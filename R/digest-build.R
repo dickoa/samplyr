@@ -1968,6 +1968,8 @@ merge_replicated_digests <- function(digests) {
 #' stage manifests. Pools of the first new stage link to the prior
 #' last stage's units through the ancestry keys stored with its
 #' selected trace.
+#' @param sample The continued sample's rows, to attach the `sample_row`
+#'   locator to the last stage's trace, or `NULL` for none.
 #' @noRd
 merge_continuation_digest <- function(
   prior,
@@ -1975,7 +1977,8 @@ merge_continuation_digest <- function(
   stage_ids,
   stage_traces,
   stage_frames,
-  input_frames
+  input_frames,
+  sample = NULL
 ) {
   reached <- which(!vapply(stage_traces, is_null, logical(1)))
   stage_ids <- stage_ids[reached]
@@ -2043,6 +2046,15 @@ merge_continuation_digest <- function(
     )
     new_stages[[i]] <- built$stage
     registry <- built$registry
+  }
+
+  # As a one-call execution does, link the last stage's trace to the rows.
+  if (!is_null(sample)) {
+    new_stages[[length(new_stages)]] <- attach_sample_rows(
+      c(prior$stages, new_stages),
+      design,
+      sample
+    )
   }
 
   digest <- prior

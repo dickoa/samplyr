@@ -1081,7 +1081,9 @@ test_that("a zoned stage's joint expectations need the frame", {
     joint_expectation(s, stages = 1),
     class = "samplyr_error_digest_unavailable"
   )
-  expect_no_error(joint_expectation(s, frame = frame, stages = 1))
+  expect_no_error(
+    quiet_joint_approximation(joint_expectation(s, frame = frame, stages = 1))
+  )
 })
 
 ## The exact joint inclusion probabilities of systematic PPS: a unit is

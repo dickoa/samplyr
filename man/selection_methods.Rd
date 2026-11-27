@@ -48,7 +48,8 @@ optionally, whereas \code{lpm2} and \code{scps} require \code{spread}.
 probabilities. Sorted with \code{control}, it spreads the sample over the
 sorted variables.
 \item \code{pps_brewer} is Brewer's general method for any \code{n}, with exact
-first-order and approximate joint probabilities. \code{PPS_BREWER} in SAS
+first-order probabilities, and joint probabilities that are exact for
+two draws per stratum and approximate beyond. \code{PPS_BREWER} in SAS
 and SPSS selects two units per stratum.
 \item \code{pps_cps} has the highest entropy and exact joint probabilities.
 \item \code{pps_sampford} has exact Sampford joint probabilities. It is the
@@ -85,7 +86,8 @@ Otherwise a general fixed-size method is the usual choice. \code{pps_brewer},
 \code{pps_cps} and \code{pps_sampford} select any number of units, ignore the frame
 order and give every pair of units a positive joint probability, so the
 variance can be estimated from the design. The joint probabilities are
-exact for CPS and Sampford and approximate for Brewer.
+exact for CPS and Sampford, and for Brewer with two draws per stratum,
+and approximate for Brewer beyond.
 
 \code{pps_systematic}, \code{pps_systematic_mr} and \code{pps_chromy} depend on the
 frame order. Sorted with \code{control}, they spread the sample over the
@@ -202,7 +204,8 @@ and any other registered method draws each stratum on its own.
 
 Its weights are \code{1 / pik}, the inclusion expectation (target inclusion
 probabilities, or expected hits for \code{type = "wr"}) samplyr hands to the
-method. The \code{probabilities} tier declared at registration is \code{"exact"}
+method. A selected unit whose \code{pik} is zero has no weight, and execution
+refuses it (\code{samplyr_error_zero_chance_selected}). The \code{probabilities} tier declared at registration is \code{"exact"}
 (the design's first-order inclusion probabilities, or expected hits,
 equal \code{pik}), \code{"approximate"} (to a documented approximation, as in
 Pareto sampling), or \code{"unknown"}, the default. \code{\link[=draw]{draw()}} refuses
@@ -220,8 +223,8 @@ unknown.
 Cochran, W.G. (1977). \emph{Sampling Techniques}, 3rd ed. Wiley.
 
 \code{pps_brewer}:
-Brewer, K.R.W. (1975). A simple procedure for sampling PPS WOR.
-\emph{Australian Journal of Statistics}, 17(3), 166-172.
+Brewer, K.R.W. (1975). A simple procedure for sampling
+\eqn{\pi}{pi}pswor. \emph{Australian Journal of Statistics}, 17(3), 166-172.
 
 \code{pps_cps}:
 \enc{Hájek}{Hajek}, J. (1964). Asymptotic theory of rejective sampling with varying

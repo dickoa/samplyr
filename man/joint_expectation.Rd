@@ -57,20 +57,16 @@ expectation within one occasion. \code{NULL} (default) keeps the stage
 behavior. Mutually exclusive with \code{stages}, \code{frame}, \code{nsim} and
 \code{seed}, none of which activation mode uses.}
 
-\item{nsim}{Positive integer number of simulations used for Chromy's
-pairwise expected hits (default 10000), also forwarded to registered
-WR \code{joint_fn}s that explicitly declare an \code{nsim} formal. Among the
-built-in methods only \code{pps_chromy} simulates, and the analytic ones,
-\code{pps_systematic_mr} included, ignore it. Raising it narrows the simulation error, at a cost
-linear in \code{nsim}.}
+\item{nsim}{Positive integer number of simulations (default 10000),
+forwarded to registered WR \code{joint_fn}s that explicitly declare an
+\code{nsim} formal. Every built-in method computes its matrix exactly and
+ignores it.}
 
-\item{seed}{Single integer seeding the simulated methods (default 1),
-which analytic methods ignore. The session's random stream is restored
-afterwards, so the result is an exact function of the sample, \code{nsim}
-and \code{seed}, and calling this never moves a later \code{\link[=execute]{execute()}}. At the
-default \code{nsim} a \code{pps_chromy} matrix carries simulation error of a few
-percent, so two seeds give slightly different answers, neither more
-correct than the other.}
+\item{seed}{Single integer seeding a registered method's simulation
+(default 1), which the built-in methods ignore. The session's random
+stream is restored afterwards, so the result is an exact function of
+the sample, \code{nsim} and \code{seed}, and calling this never moves a later
+\code{\link[=execute]{execute()}}.}
 }
 \value{
 With \code{period}, a tibble with one row per block of the frozen
@@ -182,7 +178,7 @@ Every matrix here comes from \code{sondage::joint_inclusion_prob()}.\tabular{ll}
    \code{pps_sampford} \tab \strong{Exact}, Sampford design \cr
    \code{pps_systematic} \tab \strong{Exact}, circular-interval overlap \cr
    \code{pps_poisson} \tab \strong{Exact}, independent draws \cr
-   \code{pps_brewer} \tab \strong{Approximate}\eqn{^*}, high-entropy \cr
+   \code{pps_brewer} \tab \strong{Exact} for two draws, else approximate\eqn{^*} \cr
    \code{pps_sps} \tab \strong{Approximate}, high-entropy \cr
    \code{pps_pareto} \tab \strong{Approximate}, high-entropy \cr
    \code{cube} \tab \strong{Approximate} when unconstrained \cr
@@ -200,15 +196,24 @@ Systematic PPS commonly has zero pair probabilities. Its exact matrix
 describes the design, but a zero pair probability rules out a
 design-unbiased variance estimator, and near-zero pairs make it unstable.
 
-\eqn{^*} Exact recursive formulas for Brewer's joint inclusion
-probabilities (Brewer 2002, ch. 9) are \eqn{O(N^3)}{O(N^3)},
-impractical beyond a few hundred units, whereas the high-entropy
-approximation is \eqn{O(N^2)}{O(N^2)}. It assumes the design is close
+\eqn{^*} With two draws left in a selection pool after its certainty
+units, Brewer's method has joint probabilities in closed form, which
+are those of Sampford's method (Brewer 1975). With more draws they
+follow a recursion that considers every sample of
+\eqn{n - 2}{n - 2} of the other units (Brewer 1975, sec. 3), so its
+cost grows combinatorially with the sample size, whereas the
+high-entropy approximation is \eqn{O(N^2)}{O(N^2)}. It assumes the design is close
 to the maximum-entropy design with the same marginal \eqn{\pi_i}{pi_i}
 (Hajek 1964; Brewer and Donadio 2003), which strong ordering,
 balancing or extreme probabilities can break, so validate variance and
 interval coverage for the intended design and population. SPS and
-Pareto also enter it with approximate first-order targets.
+Pareto also enter it with approximate first-order targets. Under a
+fixed size a unit's joint probabilities with the others sum to
+\eqn{(n - 1)\pi_k}{(n - 1) pi_k}. Where the approximate matrix of a
+selection pool misses that beyond sondage's tolerance, the stage is
+reported in one warning (\code{samplyr_warning_joint_approximation}). The
+check reads row sums, so a matrix that passes it can still be far off
+for some pairs.
 
 Bounded cube, LPM2, and SCPS designs are refused, because count
 constraints and spatial spreading alter pairwise selection beyond the
@@ -234,16 +239,18 @@ The matrices come from \code{sondage::joint_expected_hits()}.\tabular{ll}{
    Method \tab Quality \cr
    \code{pps_multinomial} \tab \strong{Exact}, analytic \cr
    \code{pps_systematic_mr} \tab \strong{Exact}, analytic, zero pairs possible \cr
-   \code{pps_chromy} \tab \strong{Approximate}, Monte Carlo, 10,000 draws \cr
+   \code{pps_chromy} \tab \strong{Exact}, closed form \cr
    registered \tab From the method's \code{joint_fn} \cr
 }
 
 
 For \code{pps_multinomial},
 \eqn{E(n_k \cdot n_l) = n(n-1) p_k p_l + n p_k \mathbf{1}_{k=l}}{E(n_k * n_l) = n(n-1) p_k p_l + n p_k 1(k=l)}.
-The sequential dependence of \code{pps_chromy} admits no closed form for
-\eqn{E(n_k \cdot n_l)}{E(n_k * n_l)}, so sondage estimates it by Monte
-Carlo simulation under \code{nsim} and \code{seed}.
+For \code{pps_chromy}, sondage takes the whole part of each unit's expected
+hits with certainty and runs Chromy's procedure on the fractional parts
+from a random start of the circular list, the randomized procedure whose
+joint probabilities Chauvet (2021) gives in closed form, so the matrix
+is exact.
 
 \code{pps_systematic_mr} uses one random start, so its matrix follows from the
 overlap of the units' intervals on the cumulated sizes, in the order of
@@ -377,9 +384,15 @@ conditional Poisson sampling and Pareto \eqn{\pi}{pi}ps sampling designs.
 \emph{Methodology and Computing in Applied Probability}, 1(4), 457-469.
 \doi{10.1023/A:1010091628740}
 
+Chromy's sequential procedure:
+Chauvet, G. (2021). A note on Chromy's sampling procedure.
+\emph{Journal of Survey Statistics and Methodology}, 9(5), 1050-1061.
+\doi{10.1093/jssam/smaa025}
+
 Exact Brewer joint probabilities:
-Brewer, K.R.W. (2002). \emph{Combined Survey Sampling Inference: Weighing
-Basu's Elephants}. Arnold, ch. 9.
+Brewer, K.R.W. (1975). A simple procedure for sampling
+\eqn{\pi}{pi}pswor. \emph{Australian Journal of Statistics}, 17(3),
+166-172.
 
 Occasions of a repeated survey:
 \enc{Tillé}{Tille}, Y. (2020). \emph{Sampling and Estimation from Finite

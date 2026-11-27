@@ -618,3 +618,30 @@ test_that("a source taken whole one unit per stratum exports with no variance", 
   expect_equal(as.vector(survey::SE(total)), 0)
   expect_equal(unname(stats::coef(total)), sum(shared$.weight * shared$y))
 })
+
+test_that("shared weights from a two-phase source take generalized replicates", {
+  # WS9: the target total's replicate variance is the source's for the
+  # derived variable (the operator identity), and that is survey's
+  # two-phase variance of it, since SRS then SRS has a PSD form.
+  skip_if_not_installed("survey")
+  phase1 <- sampling_design() |> cluster_by(dw_id) |> draw(n = 40) |>
+    execute(linearized_dwellings(), seed = 11)
+  phase2 <- sampling_design() |> cluster_by(dw_id) |> draw(n = 18) |>
+    execute(phase1, seed = 12)
+  shared <- linearized_shared(phase2)
+  operator <- attr(shared, "metadata")$weight_share$operator
+  totals <- rowsum(operator$share * shared$y[operator$target_row],
+    group = operator$source_row, reorder = FALSE)
+  derived <- rep(0, nrow(phase2))
+  derived[as.integer(rownames(totals))] <- totals[, 1]
+  phase2$.derived <- derived
+  fay <- as_svrepdesign(shared, type = "fay_gen_rep")
+  got <- survey::svytotal(~y, fay, na.rm = TRUE)
+  want <- survey::svytotal(~.derived, as_svydesign(phase2))
+  expect_equal(unname(coef(got)), unname(coef(want)))
+  expect_equal(as.numeric(survey::SE(got)), as.numeric(survey::SE(want)),
+    tolerance = 1e-10)
+  # The other types still refuse a two-phase source.
+  expect_error(as_svrepdesign(shared, type = "bootstrap", replicates = 10),
+    class = "samplyr_error_share_weights_twophase_source")
+})

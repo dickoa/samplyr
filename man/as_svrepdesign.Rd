@@ -11,7 +11,7 @@ as_svrepdesign(x, ...)
   x,
   ...,
   type = c("auto", "JK1", "JKn", "BRR", "bootstrap", "subbootstrap", "mrbbootstrap",
-    "rwyb", "Fay", "random_groups"),
+    "rwyb", "Fay", "random_groups", "gen_boot", "fay_gen_rep"),
   systematic_variance = c("warn", "approximate", "error"),
   stages = NULL
 )
@@ -31,11 +31,100 @@ integer at least 2), \code{mse} (default TRUE), \code{compress} (default TRUE) a
 final-stage stratum holding one noncertainty unit as taken with
 certainty, so it adds no variance of its own, whereas the default
 \code{"fail"} refuses such a stratum. For \code{type = "random_groups"}, only
-\code{mse} (default \code{FALSE}) is accepted.}
+\code{mse} (default \code{FALSE}) is accepted. For \code{type = "gen_boot"}, only
+\code{replicates} (default 500), \code{mse} (default \code{TRUE}), \code{compress}
+(default \code{TRUE}) and \code{variance_options} are accepted, and for
+\code{type = "fay_gen_rep"} the same without \code{replicates}.
+\code{variance_options} is a named list taken by those two types only
+(\code{samplyr_error_variance_options} for an entry a type does not take):
+\itemize{
+\item \code{psd}: \code{"refuse"} refuses a variance form that is not positive
+semidefinite (\code{samplyr_error_variance_indefinite}). \code{"project"} sets
+its negative eigenvalues to zero, the nearest positive semidefinite
+form in the Frobenius norm (Higham 1988), and warns
+(\code{samplyr_warning_psd_projected}). Projection changes the estimator
+and can only raise a variance. The default is \code{"refuse"} for one
+phase and \code{"project"} for two, whose exact form is often indefinite.
+\item \code{exact_vcov}: \code{FALSE} (default) or \code{TRUE}, \code{"gen_boot"} only. \code{TRUE}
+draws factors whose replicate covariance equals the estimator
+exactly. It needs more replicates than the estimator's rank.
+\item \code{tau}: \code{"auto"} (default) or one positive number, the rescaling of
+the factors described below.
+\item \code{max_rank}: the largest rank \code{exact_vcov} and \code{"fay_gen_rep"}
+accept, default 2000 (\code{samplyr_error_variance_rank_limit} above it).
+A form with stages below the first has a rank close to its number of
+final units. The rank counts the columns of the factor \eqn{B}{B}
+below, which for SD2 is one more per stratum than the matrix rank.
+\item \code{max_pool}: the largest two-phase component built or projected as
+a dense block, default 2000
+(\code{samplyr_error_variance_pool_too_large} above it).
+\item \code{systematic}: the form of \code{systematic} and \code{pps_systematic} stages,
+and of methods registered with \code{variance_family = "systematic"}.
+\code{"approximate"} (default) keeps the approximation in the table
+below. \code{"sd1"} and \code{"sd2"} use successive differences in the order
+the sampler used (Wolter 2007, ch. 8; Ash 2014), read from the frame
+digest (\code{samplyr_error_variance_sort_unavailable} without one). With
+equal probabilities both are unbiased when the order is random.
+For an outcome linear in the position, SD1's expectation is
+\eqn{6 (1 - f) k^2 / ((k^2 - 1) n)}{6 (1 - f) k^2 / ((k^2 - 1) n)}
+of the true variance for an interval \eqn{k}{k}, so it
+underestimates once \eqn{n}{n} exceeds about six. No estimator sees
+a period equal to the interval, and the \code{systematic_variance} policy
+applies to all three.
+\item \code{balanced}: the form of a \code{cube} stage, and of methods
+registered with \code{variance_family = "balanced"}. \code{"approximate"}
+(default) keeps Brewer's approximation, which ignores the balancing
+and overstates as the outcome follows the balancing variables.
+\code{"deville_tille"} uses the residuals of the outcome on the balancing
+variables (Deville and \enc{Tillé}{Tille} 2005), read from the
+sample's columns (\code{samplyr_error_variance_columns_missing} without
+them). It assumes the balancing equations hold exactly, so it
+estimates the variance of a total calibrated on the balancing
+totals. For an uncalibrated total it leaves out the variance of the
+landing phase and understates, the more so as the outcome follows
+the balancing variables (Breidt and Chauvet 2011). It needs more
+units than balancing constraints
+(\code{samplyr_error_variance_balanced_rank}).
+\item \code{neighbors}: the number of nearest sampled neighbors in the local
+mean form of \code{lpm2} and \code{scps} stages, default 3. Units tied with
+the last neighbor are included, and a stratum with fewer units uses
+those it has.
+\item \code{pps_brewer}: the form of a \code{pps_brewer} stratum with two draws left
+after its certainty units, whose joint probabilities are exact
+(Brewer 1975). \code{"auto"} (default) uses Sen-Yates-Grundy there when
+the sample was executed with \code{frame_digest = "full"}, and Brewer's
+approximation otherwise. \code{"approximate"} keeps Brewer's
+approximation, as linearization does. \code{"syg"} requires
+Sen-Yates-Grundy and refuses a sample whose record does not give
+the joint probabilities
+(\code{samplyr_error_variance_joint_unavailable}). Strata of other takes
+keep Brewer's approximation under every value.
+\item \code{seed}: one whole number, for \code{"gen_boot"}. The replicate factors
+are drawn from it and the session's random stream is left as it
+was, so the same call gives the same columns. With the same seed,
+\code{replicates} and options, the factors of a two-phase sample continue
+those of its first phase exported on its own, where its form allows
+(see Details).
+\item \code{minimum_replacement}: the form of \code{pps_chromy} and
+\code{pps_systematic_mr} stages, and of methods registered with
+\code{variance_family = "pmr"}. A unit is hit the whole part of its
+expected hits or once more, so only the extra hits are random.
+\code{"approximate"} (default) reads the units holding an extra hit as
+drawn with replacement, which ignores the dependence of the hits.
+\code{"brewer"} applies Brewer's approximation to the extra hits, as for
+\code{pps_systematic}. It assumes a frame order unrelated to the outcome,
+and understates when neighbors in the order differ more than units
+taken at random. \code{"syg"} applies Sen-Yates-Grundy to the extra hits with their exact
+joint probabilities (Chauvet 2021). It is design-unbiased for
+\code{pps_chromy}, and pairs with a small joint probability carry large
+weights, so it varies more from sample to sample. It needs the
+sample executed with \code{frame_digest = "full"}, and it is refused for
+\code{pps_systematic_mr}, whose walk never selects some pairs together.
+}}
 
 \item{type}{The replicate method. The generic types, \code{"JK1"} to
 \code{"subbootstrap"} below, resample first-stage units within first-stage
-strata and read nothing below them. The last three read more of the
+strata and read nothing below them. The last five read more of the
 design.
 \itemize{
 \item \code{"auto"} (default): survey's choice, \code{"JKn"} for a stratified first
@@ -63,6 +152,17 @@ in its stratum above a later stage
 \item \code{"rwyb"}: the Rao-Wu-Yue-Beaumont bootstrap of every stage (Beaumont
 and \enc{Émond}{Emond} 2022). It needs the svrep package and is never chosen by
 \code{"auto"}.
+\item \code{"gen_boot"}: the generalized bootstrap (Bertail and Combris 1997;
+Beaumont and Patak 2012). Its factors have mean one and the
+covariance of the sample's variance estimator, built stage by stage
+from each stage's selection method (see "Generalized replicates"
+below), so the replicate variance of a total estimates that
+estimator. With \code{exact_vcov = TRUE} in \code{variance_options} it equals
+it for every total.
+\item \code{"fay_gen_rep"}: Fay's generalized replication (Fay 1989), from the
+same estimator. It is deterministic, and the replicate variance of
+every total equals the estimator. The number of replicates is the
+order of a Hadamard matrix above the estimator's rank.
 \item \code{"random_groups"}: the spread between the independent replicates of
 \code{execute(reps = R)}, for any selection method (Wolter 2007, ch. 2).
 }
@@ -89,27 +189,33 @@ ultimate-cluster design of \code{as_svydesign(x, stages = 1)}: the stage-1
 units are resampled within their strata, the correction is left out by
 choice, and no first-stage warning is raised. It is taken by the types
 that resample stage-1 units only, and refused with \code{"mrbbootstrap"},
-\code{"rwyb"} and \code{"random_groups"} (\code{samplyr_error_survey_argument}).}
+\code{"rwyb"} and \code{"random_groups"} (\code{samplyr_error_survey_argument}), and
+with \code{"gen_boot"} and \code{"fay_gen_rep"}
+(\code{samplyr_error_genrep_unsupported}).}
 }
 \value{
-A \code{svyrep.design} object from the survey package. \code{"rwyb"} and
-\code{"random_groups"} record their method in its \code{"samplyr_replication"}
-attribute, and the treatment of systematic stages is recorded in
+A \code{svyrep.design} object from the survey package. \code{"rwyb"},
+\code{"gen_boot"}, \code{"fay_gen_rep"} and \code{"random_groups"} record their method
+in its \code{"samplyr_replication"} attribute, with the estimator's \code{rank},
+\code{tau} and whether the replicates are \code{exact} for the generalized types.
+The treatment of systematic stages is recorded in
 \code{"samplyr_systematic_variance"}.
 }
 \description{
 Creates a \code{svyrep.design} object from a \code{tbl_sample}. \code{"rwyb"} builds
 Rao-Wu-Yue-Beaumont factors with the svrep package from the recorded
-stage mechanisms, and \code{"random_groups"} reads the replicates of
-\code{execute(reps = R)}. The other types build a \code{\link[survey:svydesign]{survey::svydesign()}}
-object and convert it with \code{\link[survey:as.svrepdesign]{survey::as.svrepdesign()}}.
+stage mechanisms, \code{"gen_boot"} and \code{"fay_gen_rep"} build factors from the
+sample's own variance estimator, and \code{"random_groups"} reads the
+replicates of \code{execute(reps = R)}. The other types build a
+\code{\link[survey:svydesign]{survey::svydesign()}} object and convert it with \code{\link[survey:as.svrepdesign]{survey::as.svrepdesign()}}.
 }
 \details{
 \subsection{What is replicated}{
 
 A single-phase sample is replicated from the design \code{\link[=as_svydesign]{as_svydesign()}}
 exports, multi-stage samples, shared weights, independent frame stacks
-and settled reserves included. A materialized occasion is replicated by
+and settled reserves included. Outside \code{"gen_boot"} and
+\code{"fay_gen_rep"}, a materialized occasion is replicated by
 ultimate clusters, and a window's replicates are calibrated on the same
 totals as its linearized design. \code{"rwyb"} is refused for an occasion, and
 \code{"mrbbootstrap"} for one replicated by ultimate clusters
@@ -141,7 +247,7 @@ stage's correction and apply it to the later stages' variance too,
 which understates the variance as the first-stage fraction grows
 (\code{samplyr_warning_replicate_first_stage_fpc}).
 \item The minimum-replacement methods \code{pps_chromy} and \code{pps_systematic_mr}
-are read as drawn with replacement, as every export reads them, which
+are read as drawn with replacement, as linearization reads them, which
 ignores the dependence between hits. \code{"mrbbootstrap"} reads them that
 way too, with the same warning, and \code{"rwyb"} refuses them.
 }
@@ -243,13 +349,176 @@ hold every replicate of its
 execution (\code{samplyr_error_random_groups_input}).
 }
 
+\subsection{Generalized replicates}{
+
+\code{"gen_boot"} and \code{"fay_gen_rep"} start from a variance estimator
+\eqn{\hat V = u^\top \Sigma u}{V = u' S u}, with
+\eqn{u_k = w_k y_k}{u_k = w_k y_k} on the sample's rows. Each stage
+adds one term on its units within each stratum of each parent unit,
+chosen from the stage's selection method:\tabular{ll}{
+   Stage drawn with \tab Term on the stage's unit totals \eqn{z}{z} \cr
+   \code{srswor}, \code{systematic} \tab \eqn{(1 - f)\, n/(n-1) \sum_k (z_k - \bar z)^2}{(1 - f) n/(n - 1) sum_k (z_k - mean(z))^2} \cr
+   \code{srswr}, \code{pps_multinomial} \tab \eqn{n/(n-1) \sum_k (z_k - \bar z)^2}{n/(n - 1) sum_k (z_k - mean(z))^2}, over the draws \cr
+   \code{bernoulli}, \code{pps_poisson} \tab \eqn{\sum_k (1 - \pi_k) z_k^2}{sum_k (1 - pi_k) z_k^2} \cr
+   \code{pps_cps}, \code{pps_sampford} \tab Sen-Yates-Grundy, \eqn{\tfrac12 \sum_{k \ne l} (\pi_k \pi_l - \pi_{kl}) / \pi_{kl}\, (z_k - z_l)^2}{(1/2) sum_{k != l} (pi_k pi_l - pi_kl) / pi_kl (z_k - z_l)^2} \cr
+   \code{pps_brewer}, \code{pps_sps}, \code{pps_pareto}, \code{pps_systematic}, \code{cube} \tab Brewer's approximation, \eqn{n/(n-1) \sum_k (1 - \pi_k)(z_k - \bar z)^2}{n/(n - 1) sum_k (1 - pi_k)(z_k - mean(z))^2} \cr
+   \code{systematic}, \code{pps_systematic} with \code{systematic = "sd1"} \tab \eqn{n/(2(n-1)) \sum_{k=2}^{n} c_k (z_k - z_{k-1})^2}{n/(2(n - 1)) sum_{k=2..n} c_k (z_k - z_{k-1})^2}, in the sampler's order \cr
+   the same with \code{systematic = "sd2"} \tab \eqn{\tfrac12 \sum_{k=1}^{n} c_k (z_k - z_{k-1})^2}{(1/2) sum_{k=1..n} c_k (z_k - z_{k-1})^2}, with \eqn{z_0 = z_n}{z_0 = z_n} \cr
+   \code{cube} with \code{balanced = "deville_tille"} \tab \eqn{\sum_k c_k (z_k - a_k^\top \hat b)^2}{sum_k c_k (z_k - a_k' b)^2}, the residuals of \eqn{z}{z} on \eqn{a_k = x_k / \pi_k}{a_k = x_k / pi_k} \cr
+   \code{lpm2}, \code{scps} \tab Local mean, \eqn{\sum_k \tfrac{n_k}{n_k - 1} (z_k - \bar z_{(k)})^2}{sum_k n_k/(n_k - 1) (z_k - mean of z over N_k)^2} \cr
+   \code{pps_chromy}, \code{pps_systematic_mr} \tab \eqn{m/(m-1) \sum_k (\bar z_k - \bar z)^2}{m/(m - 1) sum_k (zbar_k - mean(zbar))^2}, over the \eqn{m}{m} units holding an extra hit \cr
+   the same with \code{minimum_replacement = "brewer"} \tab \eqn{m/(m-1) \sum_k (1 - f_k)(\bar z_k - \bar z)^2}{m/(m - 1) sum_k (1 - f_k)(zbar_k - mean(zbar))^2} \cr
+   \code{pps_chromy} with \code{minimum_replacement = "syg"} \tab Sen-Yates-Grundy on \eqn{\bar z_k}{zbar_k} over the same units, with \eqn{f_k}{f_k} for \eqn{\pi_k}{pi_k} \cr
+}
+
+
+In the successive differences, \eqn{c_k = 1 - (\pi_k + \pi_{k-1})/2}{c_k = 1 - (pi_k + pi_{k-1})/2},
+which is \eqn{1 - f}{1 - f} at equal probabilities.
+
+In the Deville-\enc{Tillé}{Tille} form, \eqn{x_k}{x_k} holds the
+balancing variables with the unit's probability as the size constraint,
+\eqn{c_k = (1 - \pi_k)\, n / (n - q)}{c_k = (1 - pi_k) n / (n - q)} for
+\eqn{q}{q} independent constraints, and \eqn{\hat b}{b} is the
+regression coefficient weighted by \eqn{c_k}{c_k}. A stratified cube is
+one draw over its strata, so its term spans them with one size
+constraint per stratum (Chauvet 2009).
+
+The local mean form (\enc{Grafström}{Grafstrom} and Schelin 2014)
+compares each unit with the mean over \eqn{N_k}{N_k}, the unit and its
+nearest sampled neighbors on the \code{spread} columns, \eqn{n_k}{n_k} units
+in all. Distances are Euclidean on those columns as the sample holds
+them, the metric of the draw. The form leaves out the factor
+\eqn{1 - \pi_k}{1 - pi_k} of sampling without replacement, so it
+overstates for an outcome with no spatial structure.
+
+A minimum-replacement stage hits unit \eqn{k}{k} the whole part
+\eqn{a_k}{a_k} of its expected hits
+\eqn{\mu_k = a_k + f_k}{mu_k = a_k + f_k}, or once more with probability
+\eqn{f_k}{f_k}. The extra hits are a sample of fixed size without
+replacement, and the stage's term is over the units holding one, each
+entering with \eqn{\bar z_k}{zbar_k}, the mean of its hits' totals. A
+stratum whose expected hits are all whole has no term. In the exact
+form, the joint probabilities of the extra hits follow from the joint
+expected hits,
+\eqn{\pi_{kl} = E(n_k n_l) - a_k a_l - a_k f_l - a_l f_k}{pi_kl = E(n_k n_l) - a_k a_l - a_k f_l - a_l f_k}.
+A stratum where a single unit holds an extra hit has no other to compare
+it with, so every hit of that stratum is read as a draw, under every
+form.
+
+The Sen-Yates-Grundy terms use the exact joint inclusion
+probabilities \eqn{\pi_{kl}}{pi_kl} of the stage, so the sample must be executed with
+\code{frame_digest = "full"} (\code{samplyr_error_variance_joint_unavailable}
+otherwise). A stratum of a \code{pps_brewer} stage with two draws left
+after its certainty units has exact joint probabilities too (Brewer
+1975), and takes Sen-Yates-Grundy when the sample was executed with
+\code{frame_digest = "full"}. Without that record, and in strata of other
+takes, the stage keeps Brewer's approximation. The \code{pps_brewer} entry
+of \code{variance_options} fixes the form either way. Brewer's approximation is the estimator of the linearized
+export's default treatment, and \code{systematic} and \code{pps_systematic} stages
+carry the \code{systematic_variance} policy as in the other types. A method
+registered with \code{\link[sondage:register_method]{sondage::register_method()}} follows its declared
+\code{variance_family}. A \code{cube} stage with \code{\link[=bound]{bound()}} categories takes the
+forms of a \code{cube} stage, and \code{"deville_tille"} adds the indicator of
+every bound category to its balancing variables, reading each count
+bound as a balancing equation. A registered method taking both \code{aux}
+and \code{spread}, and successive differences at a \code{pps_systematic_mr} stage
+are refused (\code{samplyr_error_variance_method_unsupported}), and so is a
+stratum with one sampled unit not taken with certainty
+(\code{samplyr_error_variance_singleton}). At an element stage where a unit
+can be hit twice, the hits of one unit are told apart from two units by
+the frame digest (\code{samplyr_error_variance_hits_untraced} without one).
+
+A stage below the first enters with the multiplier
+\eqn{\pi_{Ii}}{pi_Ii}, the product of the upper stages' probabilities
+of its parent unit (\enc{Särndal}{Sarndal}, Swensson and Wretman 1992,
+Result 4.3.1). A unit taken with certainty has no term of its own and
+passes a multiplier of one down. A stage drawn with replacement passes
+zero, since its term already holds the stages below it. Under minimum
+replacement every hit draws its own lower stages, and a hit of a unit
+with \eqn{n_k}{n_k} hits passes \eqn{1 - 1/n_k^2}{1 - 1/n_k^2} when the
+unit holds an extra hit and one otherwise,
+\eqn{1 - (1 - f_k)/n_k^2}{1 - (1 - f_k)/n_k^2} under Brewer's
+approximation, or
+\eqn{1 - f_k (1 - f_k) / ((a_k + 1) \mu_k)}{1 - f_k (1 - f_k) / ((a_k + 1) mu_k)}
+in the exact form. A selected unit
+with nothing below it stays in its stratum as a total of zero.
+
+With \eqn{\Sigma = B B^\top}{S = B B'} and \eqn{e^{(r)}}{e_r} the draws of
+replicate \eqn{r}{r}, the factors are
+\eqn{a^{(r)} = 1 + B e^{(r)} / \tau}{a_r = 1 + B e_r / tau}. For
+\code{"gen_boot"} the draws are standard normal, or with \code{exact_vcov = TRUE}
+the rows of one matrix with centered orthogonal rows, and the scale is
+\eqn{\tau^2 / R}{tau^2 / R} (\eqn{\tau^2 / (R - 1)}{tau^2 / (R - 1)}
+with \code{mse = FALSE}). For \code{"fay_gen_rep"} they are the rows of a
+Hadamard matrix of order \eqn{K}{K} above the rank, divided by
+\eqn{\sqrt K}{sqrt(K)}, and the scale is \eqn{\tau^2}{tau^2}. With
+\code{tau = "auto"}, \eqn{\tau}{tau} is the smallest value of at least 1 that
+keeps every factor of a row of positive weight at or above 0.01, as
+Beaumont and Patak (2012) propose, so no replicate weight is negative.
+
+A second phase drawn within phase 1's final pools is exported as one
+phase with a smaller final take, as the other types read it. Another
+second phase of one stage, drawn from phase 1's rows by SRSWOR,
+Bernoulli, Poisson PPS or a PPS method with joint probabilities, takes
+the two-phase form
+\eqn{\Sigma = \Sigma_1|_{s_2} \circ C + \Sigma_2}{S = S1|s2 (.) C + S2},
+with \eqn{C_{kl} = q_k q_l / q_{kl}}{C_kl = q_k q_l / q_kl} for the
+phase-2 probabilities given phase 1 (\enc{Särndal}{Sarndal}, Swensson and
+Wretman 1992, sec. 9.3), unbiased for the double-expansion total. With a
+Poisson or Bernoulli second phase it is positive semidefinite whenever
+the first phase's form has a diagonal of at most one, which holds for
+its HT forms. Otherwise it can be indefinite on some samples, as with a
+stratified first phase and a second phase stratified across its strata,
+and it is then projected unless \code{psd = "refuse"}. A second-phase unit
+can hold whole units of a first-phase stage, whose term is then scaled
+by the unit's \eqn{q_k}{q_k}, since two of its rows are selected
+together.
+
+A materialized occasion takes this form with its master as the first
+phase. Given the quotas of its panel assignment, an occasion activates a
+simple random sample of the assignment units of each block, so the
+second phase is SRSWOR stratified by block, and a block taken whole adds
+nothing. The estimator is the one \code{as_svydesign(method = "full")} gives
+where that export exists, and it follows the master's own form for the
+methods that export refuses.
+
+A second phase of several stages, a second-phase unit that cuts across
+the units of a first-phase stage, three or more phases, a window of
+several occasions and settled reserves are refused
+(\code{samplyr_error_genrep_unsupported},
+\code{samplyr_error_survey_multiphase_unsupported}). Shared weights replicate
+their source, a two-phase source included, and carry the replicates
+through the share operator.
+
+With a \code{seed}, the \code{"gen_boot"} factors of a two-phase sample are built
+on those of its first phase. A second-phase row takes the factor of its
+first-phase row, centered within its second-phase stratum when the
+stratum has a fixed size, plus an independent part for the second
+phase. The centering reflects that a stratum of fixed size estimates its
+first-phase count without error. The variance of a second-phase total is
+unchanged, and the first phase exported with the same seed,
+\code{replicates} and options has matched columns, so a calibration of the
+second phase on first-phase estimates can be recomputed in every
+replicate, for instance by \code{svrep::calibrate_to_sample()} with
+\code{control_col_matches = seq_len(replicates)}. Replicating the first phase
+alone and restricting it to the second-phase rows understates the
+variance of such an estimator as the first-phase fraction grows (Kim and
+Yu 2011). The construction exists for an SRSWOR, Bernoulli or Poisson
+second phase whose two-phase form is positive semidefinite without
+projection, and with \code{exact_vcov} it needs more replicates than the two
+phases' ranks together. \code{attr(design, "samplyr_replication")$phase1_aligned}
+says whether it was used.
+}
+
 \subsection{Variance by selection method}{
 
 The generic types are refused for Poisson sampling, which needs
-\code{"rwyb"}. Bounded cube, LPM2 and SCPS have only the generic bootstrap of
-\code{"subbootstrap"}, and of \code{"mrbbootstrap"} when they are drawn with equal
-probabilities, which does not recreate their constraints or spatial
-algorithm. Only \code{"random_groups"} redraws a
+\code{"rwyb"}, \code{"gen_boot"} or \code{"fay_gen_rep"}. LPM2 and SCPS take the local
+mean form under \code{"gen_boot"} and \code{"fay_gen_rep"}, and bounded cube the
+forms of a cube stage. Outside those two types, bounded cube has only
+the generic bootstrap of \code{"subbootstrap"}, and of \code{"mrbbootstrap"} when
+it is drawn with equal probabilities, which does not recreate its
+constraints. Only \code{"random_groups"} redraws a
 systematic start. \link{variance_estimation} compares the estimators by
 selection method.
 }
@@ -279,8 +548,53 @@ estimation method for multistage sampling and two-phase sampling when
 Poisson sampling is used at the second phase. \emph{Stats}, 5(2), 339-357.
 \doi{10.3390/stats5020019}
 
+Beaumont, J.-F. and Patak, Z. (2012). On the generalized bootstrap for
+sample surveys with special attention to Poisson sampling.
+\emph{International Statistical Review}, 80(1), 127-148.
+
+Bertail, P. and Combris, P. (1997). Bootstrap \enc{généralisé}{generalise}
+d'un sondage. \emph{Annales \enc{d'Économie}{d'Economie} et de Statistique}, 46.
+\doi{10.2307/20076068}
+
+Ash, S. (2014). Using successive difference replication for estimating
+variances. \emph{Survey Methodology}, 40(1), 47-59.
+
+Breidt, F. J. and Chauvet, G. (2011). Improved variance estimation for
+balanced samples drawn via the cube method. \emph{Journal of Statistical
+Planning and Inference}, 141(1), 479-487.
+\doi{10.1016/j.jspi.2010.06.022}
+
+Brewer, K. R. W. (1975). A simple procedure for sampling
+\eqn{\pi}{pi}pswor. \emph{Australian Journal of Statistics}, 17(3), 166-172.
+
 Canty, A. J. and Davison, A. C. (1999). Resampling-based variance
 estimation for labour force surveys. \emph{The Statistician}, 48, 379-391.
+
+Chauvet, G. (2009). Stratified balanced sampling. \emph{Survey Methodology},
+35(1), 115-119.
+
+Chauvet, G. (2021). A note on Chromy's sampling procedure. \emph{Journal of
+Survey Statistics and Methodology}, 9(5), 1050-1061.
+\doi{10.1093/jssam/smaa025}
+
+Deville, J.-C. and \enc{Tillé}{Tille}, Y. (2005). Variance approximation
+under balanced sampling. \emph{Journal of Statistical Planning and
+Inference}, 128(2), 569-591.
+
+Fay, R. E. (1989). Theory and application of replicate weighting for
+variance calculations. \emph{Proceedings of the Section on Survey Research
+Methods}, American Statistical Association.
+
+\enc{Grafström}{Grafstrom}, A. and Schelin, L. (2014). How to select
+representative samples. \emph{Scandinavian Journal of Statistics}, 41(2),
+277-290.
+
+Higham, N. J. (1988). Computing a nearest symmetric positive
+semidefinite matrix. \emph{Linear Algebra and its Applications}, 103,
+103-118.
+
+Kim, J. K. and Yu, C. L. (2011). Replication variance estimation under
+two-phase sampling. \emph{Survey Methodology}, 37(1), 67-74.
 
 Preston, J. (2009). Rescaled bootstrap for stratified multistage
 sampling. \emph{Survey Methodology}, 35(2), 227-234.
@@ -288,6 +602,9 @@ sampling. \emph{Survey Methodology}, 35(2), 227-234.
 Rao, J.N.K., Wu, C.F.J. and Yue, K. (1992). Some recent work on
 resampling methods for complex surveys. \emph{Survey Methodology}, 18(2),
 209-217.
+
+\enc{Särndal}{Sarndal}, C.-E., Swensson, B. and Wretman, J. (1992).
+\emph{Model Assisted Survey Sampling}. Springer.
 
 Wolter, K. M. (2007). \emph{Introduction to Variance Estimation}, 2nd ed.
 Springer.

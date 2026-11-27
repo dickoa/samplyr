@@ -87,13 +87,28 @@ needed for weighting, replay, and export to the survey and srvyr packages.
   Rao-Wu-Yue-Beaumont, random groups) cover multistage, PPS, certainty,
   balanced and two-phase designs. `variance_estimators()` reports before
   sampling which estimators a design supports.
+* The generalized bootstrap and Fay's generalized replication build
+  replicate weights from the sample's own variance estimator, stage by
+  stage, with exact joint probabilities for CPS and Sampford at every
+  stage and for Brewer's method with two draws per stratum, successive
+  differences in the sampler's order as an option for
+  systematic stages, the local mean form for spatially balanced stages,
+  the residuals on the balancing variables as an option for cube stages,
+  bounded ones included,
+  minimum-replacement stages read on their extra hits, with Brewer's
+  approximation or Chromy's exact joint probabilities as options, and
+  two-phase samples, Poisson second phases included. A `seed` makes the
+  columns reproducible and matches the two phases of a sample, so a
+  calibration of the second phase on the first is recomputed in every
+  replicate.
 * `stages = 1` exports any single-phase sample by ultimate clusters, the
   variance many survey programs publish, with certainty units and strata
   taken whole moved down a stage, and `stages = 1:k` carries the stages
   below k in the stage-k totals.
 * A materialized occasion exports by ultimate clusters, the variance rotating
   surveys publish, whatever method drew its master, and its replicate
-  weights follow the same design. `method` gives its two-phase export.
+  weights follow the same design. `method` gives its two-phase export, and
+  the generalized replicates follow that two-phase form.
 * `joint_expectation()` gives joint inclusion probabilities.
 * A sample edited after execution is detected and refused at export.
 
@@ -124,7 +139,9 @@ needed for weighting, replay, and export to the survey and srvyr packages.
 * `share_weights()` applies the generalized weight share method to reach a
   linked population.
 * `stack_frames()` combines samples from overlapping frames for
-  multiple-frame estimation.
+  multiple-frame estimation. Its replicate export offers the
+  pseudo-maximum-likelihood estimator for two frames of known sizes,
+  recomputed in every replicate.
 
 ## Datasets
 

@@ -3582,11 +3582,26 @@ decode_method <- function(
         class = "samplyr_error_design_file_malformed"
       )
     }
+    family <- decode_chr(tool_method$variance_family)
+    # A built-in method records no family, which decodes empty.
+    if (length(family) == 1L && !is.na(family) &&
+        !family %in% known_variance_families) {
+      cli_abort(
+        c(
+          "Method {.val {name}} in this design file declares the variance
+           family {.val {family}}, which this version of samplyr does not
+           read.",
+          "i" = "A newer samplyr may read the file."
+        ),
+        call = call,
+        class = "samplyr_error_design_file_unsupported"
+      )
+    }
     return(list(
       name = name,
       registry_type = decode_chr(tool_method$registry_type),
       fixed_size = decode_flag(tool_method$fixed_size),
-      variance_family = decode_chr(tool_method$variance_family),
+      variance_family = family,
       probabilities = decode_chr(quality %||% native_quality),
       implementation = decode_chr(tool_method$implementation),
       supports_strata = decode_flag(tool_method$supports_strata)

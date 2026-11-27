@@ -31,7 +31,7 @@ Imports:
     vctrs (>= 0.5.0),
     dplyr (>= 1.1.0),
     jsonlite,
-    sondage (>= 0.15.0),
+    sondage (>= 0.15.0.9009),
     svyplan (>= 0.26.2),
     withr
 Suggests:
@@ -53,5 +53,6 @@ VignetteBuilder: knitr
 URL: https://dickoa.gitlab.io/samplyr, https://gitlab.com/dickoa/samplyr
 BugReports: https://gitlab.com/dickoa/samplyr/-/work_items
 Remotes:
+    gitlab::dickoa/sondage,
     gitlab::dickoa/svyplan
 Config/roxygen2/version: 8.1.1

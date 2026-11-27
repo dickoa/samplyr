@@ -1210,3 +1210,34 @@ test_that("a without-replacement minimum above the stratum stays a census", {
   expect_identical(unique(s$.weight[s$st == "a"]), 1)
   expect_identical(sum(s$st == "b"), 3L)
 })
+
+test_that("sondage's relaxed-bounds warning becomes samplyr's refusal by class", {
+  # Three bound() margins over-constrain landing at n = 13. sondage warns
+  # with sondage_warning_bounds_relaxed, which samplyr turns into its own
+  # refusal, so the warning never reaches the caller.
+  id <- 1:300
+  frame <- data.frame(
+    id = id,
+    g1 = rep(letters[1:10], times = c(12, 18, 23, 27, 31, 34, 37, 39, 39, 40)),
+    g2 = LETTERS[(id %% 7) + 1],
+    g3 = paste0("z", ((id * 3) %% 5) + 1),
+    stringsAsFactors = FALSE
+  )
+  leaked <- character(0)
+  err <- withCallingHandlers(
+    tryCatch(
+      sampling_design() |>
+        draw(n = 13, method = "cube",
+             aux = c(bound(g1), bound(g2), bound(g3))) |>
+        execute(frame, seed = 1),
+      samplyr_error_relaxed_bounds = function(e) e
+    ),
+    sondage_warning = function(w) {
+      leaked <<- c(leaked, class(w)[1])
+      invokeRestart("muffleWarning")
+    }
+  )
+  expect_s3_class(err, "samplyr_error_relaxed_bounds")
+  expect_match(conditionMessage(err), "could not all be satisfied")
+  expect_identical(leaked, character(0))
+})

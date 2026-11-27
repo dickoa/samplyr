@@ -514,67 +514,68 @@ test_that("each design of the corpus gets the statuses its methods imply", {
     paste(short(variance_estimators(design, frame)$status), collapse = "")
   }, "")
   # Columns: linearization, joint, JK1, JKn, BRR, Fay, bootstrap,
-  # subbootstrap, mrbbootstrap, rwyb, random groups.
+  # subbootstrap, mrbbootstrap, rwyb, random groups, gen_boot, fay_gen_rep.
   expect_identical(got, c(
-    srs = "S-SRRRSASSS",
-    stratified = "S-RSAASASSS",
-    two_per_stratum = "S-RSAASASSS",
-    two_stage = "S-RARRAASSS",
-    one_per_psu = "A-RARRAASRS",
+    srs = "S-SRRRSASSSSS",
+    stratified = "S-RSAASASSSSS",
+    two_per_stratum = "S-RSAASASSSSS",
+    two_stage = "S-RARRAASSSSS",
+    one_per_psu = "A-RARRAASRSRR",
     # The rescaled bootstrap reads a PPS first stage with replacement, and
     # the multistage one has no single fraction to read in its strata.
-    brewer = "AARAAAAARAS",
-    brewer_two_stage = "ARRAAAAARAS",
-    sampford_clusters = "ARRAAAAARAS",
-    pps_systematic = "AARAAAAARAS",
-    systematic = "A-ARRRAAAAS",
+    brewer = "AARAAAAARASAA",
+    brewer_two_stage = "ARRAAAAARASAA",
+    sampford_clusters = "ARRAAAAARASSS",
+    pps_systematic = "AARAAAAARASAA",
+    systematic = "A-ARRRAAAASAA",
     # A census adds no variance, and BRR, Fay and the rescaled bootstrap
     # keep its rows at their full weight.
-    systematic_census = "S-RRSSSSSSS",
-    bernoulli = "S-RRRRRRRSS",
-    pps_poisson = "SSRRRRRRRSS",
-    poisson_clusters = "R-RRRRRRRSS",
-    later_poisson = "R-RRRRRRRSS",
-    srswr = "S-SRRRSSSSS",
-    multinomial_two_stage = "S-SRRRSSSSS",
+    systematic_census = "S-RRSSSSSSSSS",
+    bernoulli = "S-RRRRRRRSSSS",
+    pps_poisson = "SSRRRRRRRSSSS",
+    poisson_clusters = "R-RRRRRRRSSSS",
+    later_poisson = "R-RRRRRRRSSSS",
+    srswr = "S-SRRRSSSSSSS",
+    multinomial_two_stage = "S-SRRRSSSSSSS",
     # Every replicate type reads minimum replacement as with replacement.
-    chromy = "A-ARRRAAARS",
+    chromy = "A-ARRRAAARSAA",
     # One random start: no replicate type reproduces it.
-    systematic_mr = "A-ARRRAAARS",
-    systematic_mr_two_stage = "A-RAAAAAARS",
-    cube = "AARAAAAASRS",
-    lpm2 = "R-RRRRRAARS",
-    singleton_stratum = "A-RRRRSRSRS",
-    sps = "AARAAAAARRS",
-    certainty = "ARRRRRARRRS",
+    systematic_mr = "A-ARRRAAARSAA",
+    systematic_mr_two_stage = "A-RAAAAAARSAA",
+    cube = "AARAAAAASRSAA",
+    # The generalized replicates take the local mean form.
+    lpm2 = "R-RRRRRAARSAA",
+    singleton_stratum = "A-RRRRSRSRSRR",
+    sps = "AARAAAAARRSAA",
+    certainty = "ARRRRRARRRSRR",
     # A draw of one per pool is refused or approximated as its non-systematic
     # counterpart is, for its lonely strata.
-    systematic_one = "A-RRRRSRSRS",
-    pps_systematic_one = "ARRRRRARRRS",
-    systematic_mr_one = "A-RRRRARARS",
-    systematic_one_per_psu = "A-RARRAASRS",
-    systematic_certain_plus_one = "ARRRRRARRRS",
+    systematic_one = "A-RRRRSRSRSRR",
+    pps_systematic_one = "ARRRRRARRRSRR",
+    systematic_mr_one = "A-RRRRARARSRR",
+    systematic_one_per_psu = "A-RARRAASRSRR",
+    systematic_certain_plus_one = "ARRRRRARRRSRR",
     # A certainty unit taken once is a take-all stratum of the stage.
-    multinomial_certainty = "S-RSRRSSSSS",
+    multinomial_certainty = "S-RSRRSSSSSSS",
     # Its certain PSU's pools are read from the frame, which shows an odd
     # first-stage take that BRR and Fay cannot pair.
-    chromy_certainty_two_stage = "A-RARRAARRS",
-    systematic_mr_certainty = "A-RARRAAARS",
-    census = "S-SRRRSSSSS",
+    chromy_certainty_two_stage = "A-RARRAARRSAA",
+    systematic_mr_certainty = "A-RARRAAARSAA",
+    census = "S-SRRRSSSSSSS",
     # survey's JKn stops on a stratified census.
-    stratified_census = "S-RRSSSSSSS",
-    stratified_census_clusters = "S-RRSSSSSSS",
+    stratified_census = "S-RRSSSSSSSSS",
+    stratified_census_clusters = "S-RRSSSSSSSSS",
     # A first stage taken whole above a later stage is a set of certainty
     # units, which stratifies it for JK1.
-    census_two_stage = "S-RSSSSSSSS",
-    census_then_srs = "S-RSSSSSSSS",
-    stratum_taken_whole = "S-RSAASASSS",
-    pps_census = "AARSSSSSSAS",
+    census_two_stage = "S-RSSSSSSSSSS",
+    census_then_srs = "S-RSSSSSSSSSS",
+    stratum_taken_whole = "S-RSAASASSSSS",
+    pps_census = "AARSSSSSSASAA",
     # Stage 2 inside a certainty PSU is read as drawn with replacement when
     # a stage below samples or stage 2 is PPS.
-    census_then_two_stages = "S-RAAAAASSS",
-    census_then_pps = "A-RAAAAARAS",
-    certainty_then_pps = "ARRAAAAARAS"
+    census_then_two_stages = "S-RAAAAASSSSS",
+    census_then_pps = "A-RAAAAARASAA",
+    certainty_then_pps = "ARRAAAAARASAA"
   ))
 })
 

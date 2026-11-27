@@ -40,8 +40,9 @@ a matrix from \code{\link[=joint_expectation]{joint_expectation()}} passed as \c
 \code{"JKn"}), balanced repeated replication (\code{"BRR"}, \code{"Fay"}), the bootstrap
 (\code{"bootstrap"}), the rescaled bootstrap (\code{"subbootstrap"}), the
 multistage rescaled bootstrap (\code{"mrbbootstrap"}), the
-Rao-Wu-Yue-Beaumont bootstrap (\code{"rwyb"}) and random groups
-(\code{"random_groups"}).
+Rao-Wu-Yue-Beaumont bootstrap (\code{"rwyb"}), random groups
+(\code{"random_groups"}), the generalized bootstrap (\code{"gen_boot"}) and
+Fay's generalized replication (\code{"fay_gen_rep"}).
 }
 
 \code{status} is \code{"supported"} when the export carries the design with no

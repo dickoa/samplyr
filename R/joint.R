@@ -61,19 +61,15 @@
 #'   expectation within one occasion. `NULL` (default) keeps the stage
 #'   behavior. Mutually exclusive with `stages`, `frame`, `nsim` and
 #'   `seed`, none of which activation mode uses.
-#' @param nsim Positive integer number of simulations used for Chromy's
-#'   pairwise expected hits (default 10000), also forwarded to registered
-#'   WR `joint_fn`s that explicitly declare an `nsim` formal. Among the
-#'   built-in methods only `pps_chromy` simulates, and the analytic ones,
-#'   `pps_systematic_mr` included, ignore it. Raising it narrows the simulation error, at a cost
-#'   linear in `nsim`.
-#' @param seed Single integer seeding the simulated methods (default 1),
-#'   which analytic methods ignore. The session's random stream is restored
-#'   afterwards, so the result is an exact function of the sample, `nsim`
-#'   and `seed`, and calling this never moves a later [execute()]. At the
-#'   default `nsim` a `pps_chromy` matrix carries simulation error of a few
-#'   percent, so two seeds give slightly different answers, neither more
-#'   correct than the other.
+#' @param nsim Positive integer number of simulations (default 10000),
+#'   forwarded to registered WR `joint_fn`s that explicitly declare an
+#'   `nsim` formal. Every built-in method computes its matrix exactly and
+#'   ignores it.
+#' @param seed Single integer seeding a registered method's simulation
+#'   (default 1), which the built-in methods ignore. The session's random
+#'   stream is restored afterwards, so the result is an exact function of
+#'   the sample, `nsim` and `seed`, and calling this never moves a later
+#'   [execute()].
 #'
 #' @return With `period`, a tibble with one row per block of the frozen
 #'   assignment, described in the "Activation mode" section. Otherwise a
@@ -158,7 +154,7 @@
 #' | `pps_sampford`   | **Exact**, Sampford design                    |
 #' | `pps_systematic` | **Exact**, circular-interval overlap          |
 #' | `pps_poisson`    | **Exact**, independent draws                  |
-#' | `pps_brewer`     | **Approximate**\eqn{^*}, high-entropy          |
+#' | `pps_brewer`     | **Exact** for two draws, else approximate\eqn{^*} |
 #' | `pps_sps`        | **Approximate**, high-entropy                 |
 #' | `pps_pareto`     | **Approximate**, high-entropy                 |
 #' | `cube`           | **Approximate** when unconstrained            |
@@ -174,15 +170,24 @@
 #' describes the design, but a zero pair probability rules out a
 #' design-unbiased variance estimator, and near-zero pairs make it unstable.
 #'
-#' \eqn{^*} Exact recursive formulas for Brewer's joint inclusion
-#' probabilities (Brewer 2002, ch. 9) are \eqn{O(N^3)}{O(N^3)},
-#' impractical beyond a few hundred units, whereas the high-entropy
-#' approximation is \eqn{O(N^2)}{O(N^2)}. It assumes the design is close
+#' \eqn{^*} With two draws left in a selection pool after its certainty
+#' units, Brewer's method has joint probabilities in closed form, which
+#' are those of Sampford's method (Brewer 1975). With more draws they
+#' follow a recursion that considers every sample of
+#' \eqn{n - 2}{n - 2} of the other units (Brewer 1975, sec. 3), so its
+#' cost grows combinatorially with the sample size, whereas the
+#' high-entropy approximation is \eqn{O(N^2)}{O(N^2)}. It assumes the design is close
 #' to the maximum-entropy design with the same marginal \eqn{\pi_i}{pi_i}
 #' (Hajek 1964; Brewer and Donadio 2003), which strong ordering,
 #' balancing or extreme probabilities can break, so validate variance and
 #' interval coverage for the intended design and population. SPS and
-#' Pareto also enter it with approximate first-order targets.
+#' Pareto also enter it with approximate first-order targets. Under a
+#' fixed size a unit's joint probabilities with the others sum to
+#' \eqn{(n - 1)\pi_k}{(n - 1) pi_k}. Where the approximate matrix of a
+#' selection pool misses that beyond sondage's tolerance, the stage is
+#' reported in one warning (`samplyr_warning_joint_approximation`). The
+#' check reads row sums, so a matrix that passes it can still be far off
+#' for some pairs.
 #'
 #' Bounded cube, LPM2, and SCPS designs are refused, because count
 #' constraints and spatial spreading alter pairwise selection beyond the
@@ -209,14 +214,16 @@
 #' |---------------------|-----------------------------------------------|
 #' | `pps_multinomial`   | **Exact**, analytic                           |
 #' | `pps_systematic_mr` | **Exact**, analytic, zero pairs possible      |
-#' | `pps_chromy`        | **Approximate**, Monte Carlo, 10,000 draws    |
+#' | `pps_chromy`        | **Exact**, closed form                        |
 #' | registered          | From the method's `joint_fn`                  |
 #'
 #' For `pps_multinomial`,
 #' \eqn{E(n_k \cdot n_l) = n(n-1) p_k p_l + n p_k \mathbf{1}_{k=l}}{E(n_k * n_l) = n(n-1) p_k p_l + n p_k 1(k=l)}.
-#' The sequential dependence of `pps_chromy` admits no closed form for
-#' \eqn{E(n_k \cdot n_l)}{E(n_k * n_l)}, so sondage estimates it by Monte
-#' Carlo simulation under `nsim` and `seed`.
+#' For `pps_chromy`, sondage takes the whole part of each unit's expected
+#' hits with certainty and runs Chromy's procedure on the fractional parts
+#' from a random start of the circular list, the randomized procedure whose
+#' joint probabilities Chauvet (2021) gives in closed form, so the matrix
+#' is exact.
 #'
 #' `pps_systematic_mr` uses one random start, so its matrix follows from the
 #' overlap of the units' intervals on the cumulated sizes, in the order of
@@ -348,9 +355,15 @@
 #' \emph{Methodology and Computing in Applied Probability}, 1(4), 457-469.
 #' \doi{10.1023/A:1010091628740}
 #'
+#' Chromy's sequential procedure:
+#' Chauvet, G. (2021). A note on Chromy's sampling procedure.
+#' \emph{Journal of Survey Statistics and Methodology}, 9(5), 1050-1061.
+#' \doi{10.1093/jssam/smaa025}
+#'
 #' Exact Brewer joint probabilities:
-#' Brewer, K.R.W. (2002). \emph{Combined Survey Sampling Inference: Weighing
-#' Basu's Elephants}. Arnold, ch. 9.
+#' Brewer, K.R.W. (1975). A simple procedure for sampling
+#' \eqn{\pi}{pi}pswor. \emph{Australian Journal of Statistics}, 17(3),
+#' 166-172.
 #'
 #' Occasions of a repeated survey:
 #' \enc{Tillé}{Tille}, Y. (2020). \emph{Sampling and Estimation from Finite
@@ -541,33 +554,75 @@ joint_expectation <- function(
 
       # `[<-` with list() keeps a NULL result, which `[[<-` would delete.
       stage_rows <- stage_unit_rows(rows, stage_idx)
+      # sondage warns pool by pool when the high-entropy approximation
+      # misses the fixed-size identity. The stage reports it once.
+      defects <- numeric(0)
       result[stage_idx] <- list(drop_joint_first_moments(
-        if (is_null(frame)) {
-          compute_stage_jip_digest(
-            digest,
-            design,
-            stage_idx,
-            x,
-            nsim,
-            rows = stage_rows
-          )
-        } else {
-          compute_stage_jip(
-            x,
-            frames[[match(stage_idx, stages_executed)]],
-            design,
-            stage_idx,
-            stages_executed,
-            nsim,
-            rows = stage_rows
-          )
-        }
+        withCallingHandlers(
+          if (is_null(frame)) {
+            compute_stage_jip_digest(
+              digest,
+              design,
+              stage_idx,
+              x,
+              nsim,
+              rows = stage_rows
+            )
+          } else {
+            compute_stage_jip(
+              x,
+              frames[[match(stage_idx, stages_executed)]],
+              design,
+              stage_idx,
+              stages_executed,
+              nsim,
+              rows = stage_rows
+            )
+          },
+          sondage_warning_high_entropy_defect = function(w) {
+            defects <<- c(defects, w$defect %||% NA_real_)
+            invokeRestart("muffleWarning")
+          }
+        )
       ))
+      warn_joint_approximation(stage_idx, method, defects)
     }
     result
   })
 
   result
+}
+
+#' One warning for a stage whose approximate joint probabilities are poor
+#'
+#' @param defects The largest gap, per pool that sondage flagged, between
+#'   a row sum of the approximate matrix and what a fixed size gives it.
+#' @noRd
+warn_joint_approximation <- function(stage, method, defects,
+                                     call = caller_env()) {
+  if (length(defects) == 0L) {
+    return(invisible(NULL))
+  }
+  worst <- if (all(is.na(defects))) {
+    NULL
+  } else {
+    paste0("The largest gap is ", signif(max(defects, na.rm = TRUE), 3),
+           ".")
+  }
+  cli_warn(
+    c(
+      "The joint inclusion probabilities of stage {stage}, drawn with
+       {.val {method}}, are a poor approximation in {length(defects)} of
+       its selection pools.",
+      "x" = "The high-entropy approximation misses the identity of a fixed
+             size, in which a unit's joint probabilities with the others
+             sum to (n - 1) times its own. {worst}",
+      "i" = "It degrades as inclusion probabilities grow. {.val pps_cps}
+             and {.val pps_sampford} have exact joint probabilities."
+    ),
+    class = "samplyr_warning_joint_approximation",
+    call = call
+  )
 }
 
 #' Refuse a registered method that cannot supply its joint probabilities
@@ -1592,12 +1647,7 @@ compute_jip_from_pik <- function(
   cert_idx <- which(is_certainty_probability(pik))
 
   if (length(cert_idx) == 0) {
-    return(compute_jip_by_method(
-      pik,
-      method,
-      sampled_idx,
-      draw_spec = draw_spec
-    ))
+    return(compute_jip_by_method(pik, method, sampled_idx))
   }
 
   assemble_jip_with_certainty(
@@ -1609,75 +1659,28 @@ compute_jip_from_pik <- function(
   )
 }
 
-#' Dispatch to sondage::joint_inclusion_prob for WOR methods
+#' Joint inclusion probabilities of the sampled units, in their order
 #' @noRd
-compute_jip_by_method <- function(pik, method, sampled_idx, draw_spec = NULL) {
-  sondage_name <- sondage_method_name(method)
-  fixed <- if (!is_null(draw_spec$method_fixed)) {
-    draw_spec$method_fixed
-  } else {
-    !(sondage_name %in% c("poisson", "bernoulli"))
-  }
-  design <- structure(
-    list(
-      sample = as.integer(sampled_idx),
-      pik = pik,
-      n = as.integer(round(sum(pik))),
-      N = length(pik),
-      method = sondage_name,
-      fixed_size = fixed
-    ),
-    class = c("unequal_prob", "wor", "sondage_sample")
-  )
-  unname(sondage::joint_inclusion_prob(design, sampled_only = TRUE))
+compute_jip_by_method <- function(pik, method, sampled_idx) {
+  unname(sondage::joint_inclusion_prob(pik,
+    method = sondage_method_name(method), sample = as.integer(sampled_idx)))
 }
 
-#' Dispatch to sondage::joint_expected_hits for WR/PMR methods
+#' Joint expected hits of the distinct sampled units, in first-appearance
+#' order
+#'
+#' The draw normalizes by sum(pik), and systematic_mr splits n * prob into
+#' whole and fractional hits, so the matrix must see the draw's vector.
 #' @noRd
-compute_jeh_by_method <- function(
-  pik,
-  n,
-  method,
-  sampled_idx,
-  nsim = 10000L
-) {
-  sondage_name <- sondage_method_name(method)
-
-  sampled_idx <- as.integer(sampled_idx)
-  sampled_distinct <- unique(sampled_idx)
-  hits <- integer(length(pik))
-  hits[sampled_distinct] <- 1L
-
-  # The draw normalizes by sum(pik), and systematic_mr splits n * prob into
-  # whole and fractional hits, so the matrix must see the draw's vector.
-  design <- structure(
-    list(
-      sample = sampled_distinct,
-      prob = pik / sum(pik),
-      hits = hits,
-      n = as.integer(n),
-      N = length(pik),
-      method = sondage_name,
-      fixed_size = TRUE
-    ),
-    class = c("unequal_prob", "wr", "sondage_sample")
-  )
-  jeh_population_order <- unname(
-    sondage::joint_expected_hits(
-      design,
-      sampled_only = TRUE,
-      nsim = nsim
-    )
-  )
-  population_order <- sort(sampled_distinct)
-  first_appearance_order <- match(sampled_distinct, population_order)
-  jeh <- jeh_population_order[
-    first_appearance_order,
-    first_appearance_order,
-    drop = FALSE
-  ]
+compute_jeh_by_method <- function(pik, n, method, sampled_idx,
+                                  nsim = 10000L) {
+  sampled_distinct <- unique(as.integer(sampled_idx))
+  hits <- n * pik / sum(pik)
+  jeh <- unname(sondage::joint_expected_hits(hits,
+    method = sondage_method_name(method), sample = sampled_distinct,
+    nsim = nsim))
   # The diagonal holds E(n_i^2), so the blocks of other pools need E(n_i).
-  attr(jeh, "expected") <- n * pik[sampled_distinct] / sum(pik)
+  attr(jeh, "expected") <- hits[sampled_distinct]
   jeh
 }
 
@@ -1774,8 +1777,7 @@ assemble_jip_with_certainty <- function(
     jip_reduced <- compute_jip_by_method(
       pik = pik[non_cert_idx],
       method = method,
-      sampled_idx = sampled_non_cert_reduced,
-      draw_spec = draw_spec
+      sampled_idx = sampled_non_cert_reduced
     )
     result[non_cert_pos, non_cert_pos] <- jip_reduced
   } else if (length(non_cert_pos) == 1) {
@@ -1816,8 +1818,7 @@ assemble_jip_zoned <- function(
     result[pos, pos] <- compute_jip_by_method(
       pik = pik[units],
       method = method,
-      sampled_idx = match(sampled_idx[pos], units),
-      draw_spec = draw_spec
+      sampled_idx = match(sampled_idx[pos], units)
     )
   }
   result

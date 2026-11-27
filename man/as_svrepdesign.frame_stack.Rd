@@ -7,7 +7,7 @@
 \method{as_svrepdesign}{frame_stack}(
   x,
   ...,
-  estimator = c("constant", "expected"),
+  estimator = c("constant", "expected", "pml"),
   theta = NULL,
   type = c("auto", "JK1", "JKn", "BRR", "bootstrap", "subbootstrap", "mrbbootstrap",
     "rwyb", "Fay"),
@@ -24,11 +24,15 @@ refused.}
 \item{estimator}{\code{"constant"}, the default, or \code{"expected"}, which needs
 the \code{overlaps} declared on the stack. See \code{\link[=as_svydesign.frame_stack]{as_svydesign.frame_stack()}},
 which documents both. Here the expected estimator takes any number of
-frames, since nothing is delegated to \code{survey::multiframe()}.}
+frames, since nothing is delegated to \code{survey::multiframe()}. \code{"pml"}
+is the pseudo-maximum-likelihood estimator for two frames of known
+sizes, described below, which only this export offers.}
 
 \item{theta}{The compositing factor for the first frame's overlapping
 units, a single number in \verb{[0, 1]}, for two frames only. \code{NULL}, the
-default, is the multiplicity estimator and works for any number.}
+default, is the multiplicity estimator and works for any number. With
+\code{estimator = "pml"} it is the factor of that estimator, and \code{NULL}
+estimates it.}
 
 \item{type, systematic_variance}{Passed to \code{\link[=as_svrepdesign]{as_svrepdesign()}} for every
 component.}
@@ -88,6 +92,43 @@ mean-centering survey would center at the mean over \emph{all} columns and mix
 the blocks together.
 }
 
+\subsection{Pseudo-maximum likelihood}{
+
+\code{estimator = "pml"} is the estimator of Skinner and Rao (1996) for two
+frames of known sizes \eqn{N_A}{N_A} and \eqn{N_B}{N_B}. With
+\eqn{\hat N_a}{N_a} and \eqn{\hat N_{ab}^A}{N_ab^A} the estimated counts
+of the first frame's sample outside and inside the overlap, and
+\eqn{\hat N_b}{N_b} and \eqn{\hat N_{ab}^B}{N_ab^B} those of the second,
+the size of the overlap is estimated by the smaller root
+\eqn{\hat N_{ab}}{N_ab} of
+\deqn{\left(\frac{\theta}{N_B} + \frac{1 - \theta}{N_A}\right) x^2 - \left(1 + \frac{\theta \hat N_{ab}^A}{N_B} + \frac{(1 - \theta) \hat N_{ab}^B}{N_A}\right) x + \theta \hat N_{ab}^A + (1 - \theta) \hat N_{ab}^B = 0,}{(theta / N_B + (1 - theta) / N_A) x^2 - (1 + theta N_ab^A / N_B + (1 - theta) N_ab^B / N_A) x + theta N_ab^A + (1 - theta) N_ab^B = 0,}
+and the weights of the first frame are multiplied by
+\eqn{(N_A - \hat N_{ab}) / \hat N_a}{(N_A - N_ab) / N_a} outside the
+overlap and by
+\eqn{\theta \hat N_{ab} / (\theta \hat N_{ab}^A + (1 - \theta) \hat N_{ab}^B)}{theta N_ab / (theta N_ab^A + (1 - theta) N_ab^B)}
+inside it, with \eqn{N_B}{N_B}, \eqn{\hat N_b}{N_b} and
+\eqn{1 - \theta}{1 - theta} for the second (Lohr 2009, eq. 6). One set
+of weights serves every variable, and the weights of each frame's units
+sum to that frame's size.
+
+Every replicate recomputes the counts, the root and the weights from its
+own weights, so the variance carries the estimation of the overlap. With
+\code{theta = NULL} the factor is the one that minimizes the variance of the
+estimated overlap size,
+\eqn{\hat N_a N_B v_B / (\hat N_a N_B v_B + \hat N_b N_A v_A)}{N_a N_B v_B / (N_a N_B v_B + N_b N_A v_A)}
+for \eqn{v_A}{v_A} and \eqn{v_B}{v_B} the replicate variances of
+\eqn{\hat N_{ab}^A}{N_ab^A} and \eqn{\hat N_{ab}^B}{N_ab^B} (Lohr 2009,
+eq. 7). It is estimated once and held across the replicates, and the
+design records it with the frame sizes in its \code{"samplyr_frame_stack"}
+attribute.
+
+The frame sizes are the unit counts each component's frame digest
+records, so every component must be drawn in one stage of elements with
+a digest (\code{samplyr_error_survey_multiframe_sizes} otherwise). Each
+sample must hold units inside and outside the overlap, and components
+with shared or settled weights are refused.
+}
+
 \subsection{The returned data}{
 
 The rows are the components' rows in stack order, with \code{.frame} and
@@ -121,11 +162,19 @@ survey::svytotal(~spend, rep_svy)
 \dontshow{\}) # examplesIf}
 }
 \references{
+Lohr, S. L. (2009). Multiple-frame surveys. In D. Pfeffermann and C. R.
+Rao (eds.), \emph{Handbook of Statistics 29A. Sample Surveys: Design, Methods
+and Applications}, 71-88. Elsevier.
+
 Lohr, S. L. (2021). Multiple-frame surveys for a multiple-data-source
 world. \emph{Survey Methodology}, 47(2), 229-263.
 
 Mecatti, F. (2007). A single frame multiplicity estimator for multiple
 frame surveys. \emph{Survey Methodology}, 33(2), 151-157.
+
+Skinner, C. J. and Rao, J. N. K. (1996). Estimation in dual frame
+surveys with complex designs. \emph{Journal of the American Statistical
+Association}, 91, 349-356.
 }
 \seealso{
 \code{\link[=as_svydesign.frame_stack]{as_svydesign.frame_stack()}} for the linearized route,

@@ -165,3 +165,14 @@ row_block <- function(master, rows) {
   }
   block
 }
+
+## Run code whose joint probabilities are approximate on small pools, where
+## that warning is not what the test is about.
+quiet_joint_approximation <- function(expr) {
+  withCallingHandlers(
+    expr,
+    samplyr_warning_joint_approximation = function(w) {
+      invokeRestart("muffleWarning")
+    }
+  )
+}

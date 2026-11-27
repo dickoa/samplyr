@@ -149,10 +149,13 @@ test_that("a screened phase 1 has no export, its stratified phase 2 has", {
                    class = "samplyr_error_modified_sample", info = info)
       expect_error(as_svrepdesign(phase2, type = "JKn"),
                    class = "samplyr_error_modified_sample", info = info)
+      expect_error(as_svrepdesign(phase2, type = "gen_boot"),
+                   class = "samplyr_error_modified_sample", info = info)
       for (v in list(variance_estimators(phase2),
                      variance_estimators(d2, edits[[edit]]))) {
         expect_identical(v$status[v$estimator != "Random groups"],
-                         rep("refused", 10L), info = info)
+                         rep("refused", length(estimator_catalog()) - 1L),
+                         info = info)
         expect_identical(unique(v$class[v$estimator != "Random groups"]),
                          "samplyr_error_modified_sample", info = info)
       }

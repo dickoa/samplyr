@@ -79,8 +79,7 @@ build_rwyb_svrepdesign <- function(x, systematic_variance,
   digest <- get_frame_digest(x)
   # A unit a later Poisson stage emptied is a zero row only if execution
   # recorded the empty pools.
-  if (length(stages) > 1L && any(methods[-1L] == "Poisson") &&
-      is_null(attr(x, "metadata")$empty_pools)) {
+  if (empty_pools_unrecorded(x, any(methods[-1L] == "Poisson"))) {
     abort_samplyr(c(
       "This sample does not record the pools its later Poisson stages left
        empty.",
@@ -97,12 +96,8 @@ build_rwyb_svrepdesign <- function(x, systematic_variance,
     pool <- group_ids(data.frame(parent = parent, stratum = strata), c("parent", "stratum"))
     unit <- group_ids(data.frame(pool = pool, unit = entry$unit$id), c("pool", "unit"))
 
-    # The digest, when kept, only checks that every selected unit is here.
-    stage_digest <- Filter(function(s) identical(s$stage_id, i), digest$stages)
-    selected <- is.na(zero_from) | zero_from > i
-    if (pos < length(stages) && length(stage_digest) &&
-        length(unique(unit[selected])) !=
-          sum(stage_digest[[1]]$pools$n_realized)) {
+    if (pos < length(stages) &&
+        selected_units_missing(digest, i, unit, zero_from)) {
       abort_samplyr(c(
         "Some selected stage-{i} units have no rows in the final sample.",
         "i" = "RWYB export currently requires every selected parent to be represented. The missing parents cannot be discarded from variance estimation."
@@ -173,28 +168,61 @@ build_rwyb_svrepdesign <- function(x, systematic_variance,
       "i" = "It does not reproduce the sampler's exact joint inclusion probabilities."
     ), class = "samplyr_warning_rwyb_pps_approximation")
   }
-  # Rank on distinct rows: QR on the wide matrix is expensive. A zero row
-  # has weight 0 and carries nothing into an estimate, so it adds no degree
-  # of freedom.
-  informative <- factors[df$.weight > 0, , drop = FALSE]
-  distinct <- informative[!duplicated(informative), , drop = FALSE]
-  rank_matrix <- if (nrow(distinct) < ncol(distinct)) t(distinct) else distinct
-  degrees <- qr(rank_matrix, tol = 1e-5)$rank - 1L
+  degrees <- replicate_degrees(factors, df$.weight)
+  distinct <- attr(degrees, "distinct_rows")
   result <- survey::svrepdesign(
     variables = df, weights = df$.weight, repweights = factors,
     combined.weights = FALSE, type = "bootstrap", mse = mse,
-    degf = if (degrees > 1L) degrees else NULL,
+    degf = if (degrees > 1L) as.integer(degrees) else NULL,
     scale = if (mse) 1 / replicates else 1 / (replicates - 1),
     rscales = rep(1, replicates)
   )
   # survey 4.5's compressor drops the matrix dimension for one distinct row.
-  if (compress && nrow(distinct) > 1L) result <- survey::compressWeights(result)
+  if (compress && distinct > 1L) result <- survey::compressWeights(result)
   attr(result, "samplyr_replication") <- list(
     method = "rwyb", backend = "svrep", stages = stages,
     methods = methods, pps_approximation = any(methods == "PPSWOR")
   )
   result$call <- call("as_svrepdesign", x = quote(x), type = "rwyb", replicates = replicates, mse = mse)
   record_systematic_variance(result, systematic, systematic_variance, "generic_replicates")
+}
+
+#' Degrees of freedom of replicate factors, from their distinct rows
+#'
+#' Rank on distinct rows, since QR on the wide matrix is expensive. A zero
+#' row has weight 0 and carries nothing into an estimate, so it adds no
+#' degree of freedom.
+#' @return The rank minus one, with the count of distinct informative rows
+#'   as attribute `distinct_rows`.
+#' @noRd
+replicate_degrees <- function(factors, weights) {
+  informative <- factors[weights > 0, , drop = FALSE]
+  distinct <- informative[!duplicated(informative), , drop = FALSE]
+  rank_matrix <- if (nrow(distinct) < ncol(distinct)) t(distinct) else distinct
+  structure(qr(rank_matrix, tol = 1e-5)$rank - 1L,
+    distinct_rows = nrow(distinct))
+}
+
+#' A later random-size stage whose empty pools execution did not record
+#'
+#' A selected unit whose pools all drew nothing has no row, and without the
+#' record it cannot be told from a unit never selected.
+#' @noRd
+empty_pools_unrecorded <- function(x, later_random_size) {
+  isTRUE(later_random_size) && is_null(attr(x, "metadata")$empty_pools)
+}
+
+#' Selected units of a stage that have no row, by the frame digest
+#'
+#' The digest, when kept, only checks that every selected unit is here. A
+#' zero row is a selected unit down to its record's stage.
+#' @noRd
+selected_units_missing <- function(digest, stage, unit, zero_from) {
+  stage_digest <- Filter(function(s) identical(s$stage_id, stage),
+    digest$stages)
+  selected <- is.na(zero_from) | zero_from > stage
+  length(stage_digest) > 0L &&
+    length(unique(unit[selected])) != sum(stage_digest[[1]]$pools$n_realized)
 }
 
 #' Only mechanisms whose variance interpretation is known may use RWYB
@@ -207,7 +235,9 @@ rwyb_stage_method <- function(draw, call = caller_env()) {
     draw$method %in% c("srswor", "srswr", "systematic", "bernoulli",
       "pps_poisson", "pps_brewer", "pps_cps", "pps_sampford",
       "pps_systematic", "pps_multinomial") ||
-    (!is_null(declared) && declared != "unsupported")
+    # As for the built-ins: no balanced, spatial or minimum-replacement class.
+    (!is_null(declared) &&
+       declared %in% c("srs", "pps_brewer", "poisson", "wr", "systematic"))
   )
   if (!supported) {
     custom <- !is_null(draw$method_type)

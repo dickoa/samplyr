@@ -1182,11 +1182,6 @@ draw_balanced_stratified <- function(
   if (length(selected_sorted) == 0) {
     handle_empty_selection(draw_spec$method, draw_spec$on_empty %||% "error")
   }
-  if (isTRUE(draw_spec$method_supports_strata) && isTRUE(res$fixed_size)) {
-    check_stratum_takes(
-      selected_sorted, strata_sorted, pik_sorted, draw_spec$method
-    )
-  }
 
   original_idx <- row_order[selected_sorted]
   result <- frame[original_idx, , drop = FALSE]
@@ -1228,30 +1223,6 @@ draw_balanced_stratified <- function(
   list(
     sample = result,
     trace = trace_split(by = strata_vars, groups = trace_groups)
-  )
-}
-
-#' Refuse a fixed-size draw that misses a stratum's take
-#'
-#' sondage checks only the total of a registered method's selections.
-#' @noRd
-check_stratum_takes <- function(selected, strata, pik, method,
-                                call = caller_env()) {
-  expected <- round(as.numeric(rowsum(pik, strata)))
-  realized <- tabulate(strata[selected], nbins = length(expected))
-  if (identical(as.numeric(realized), expected)) {
-    return(invisible(NULL))
-  }
-  n_off <- sum(realized != expected)
-  abort_samplyr(
-    c(
-      "Registered method {.val {method}} returned the wrong number of units
-       in {n_off} strat{?um/a}.",
-      "i" = "A fixed-size method declaring {.code supports_strata = TRUE}
-             must select each stratum's take."
-    ),
-    class = "samplyr_error_method_failed",
-    call = call
   )
 }
 
@@ -1337,24 +1308,16 @@ interact_strata_cube_aux <- function(pik, aux, strata) {
 draw_cube_with_bounds <- function(pik, aux, bounds) {
   res <- withCallingHandlers(
     sondage::balanced_wor(pik, aux = aux, bounds = bounds, method = "cube"),
-    warning = function(w) {
-      if (
-        grepl(
-          "bound.*relax|relax.*bound",
-          conditionMessage(w),
-          ignore.case = TRUE
-        )
-      ) {
-        abort_samplyr(
-          c(
-            "Controlled count bounds could not all be satisfied.",
-            "i" = conditionMessage(w),
-            "i" = "Reduce or widen the {.fn bound} constraints."
-          ),
-          class = "samplyr_error_relaxed_bounds",
-          call = NULL
-        )
-      }
+    sondage_warning_bounds_relaxed = function(w) {
+      abort_samplyr(
+        c(
+          "Controlled count bounds could not all be satisfied.",
+          "i" = conditionMessage(w),
+          "i" = "Reduce or widen the {.fn bound} constraints."
+        ),
+        class = "samplyr_error_relaxed_bounds",
+        call = NULL
+      )
     }
   )
   realized <- colSums(bounds$B[res$sample, , drop = FALSE])

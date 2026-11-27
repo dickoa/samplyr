@@ -44,7 +44,8 @@
 #'   probabilities. Sorted with `control`, it spreads the sample over the
 #'   sorted variables.
 #' - `pps_brewer` is Brewer's general method for any `n`, with exact
-#'   first-order and approximate joint probabilities. `PPS_BREWER` in SAS
+#'   first-order probabilities, and joint probabilities that are exact for
+#'   two draws per stratum and approximate beyond. `PPS_BREWER` in SAS
 #'   and SPSS selects two units per stratum.
 #' - `pps_cps` has the highest entropy and exact joint probabilities.
 #' - `pps_sampford` has exact Sampford joint probabilities. It is the
@@ -79,7 +80,8 @@
 #' `pps_cps` and `pps_sampford` select any number of units, ignore the frame
 #' order and give every pair of units a positive joint probability, so the
 #' variance can be estimated from the design. The joint probabilities are
-#' exact for CPS and Sampford and approximate for Brewer.
+#' exact for CPS and Sampford, and for Brewer with two draws per stratum,
+#' and approximate for Brewer beyond.
 #'
 #' `pps_systematic`, `pps_systematic_mr` and `pps_chromy` depend on the
 #' frame order. Sorted with `control`, they spread the sample over the
@@ -191,7 +193,8 @@
 #'
 #' Its weights are `1 / pik`, the inclusion expectation (target inclusion
 #' probabilities, or expected hits for `type = "wr"`) samplyr hands to the
-#' method. The `probabilities` tier declared at registration is `"exact"`
+#' method. A selected unit whose `pik` is zero has no weight, and execution
+#' refuses it (`samplyr_error_zero_chance_selected`). The `probabilities` tier declared at registration is `"exact"`
 #' (the design's first-order inclusion probabilities, or expected hits,
 #' equal `pik`), `"approximate"` (to a documented approximation, as in
 #' Pareto sampling), or `"unknown"`, the default. [draw()] refuses
@@ -209,8 +212,8 @@
 #' Cochran, W.G. (1977). *Sampling Techniques*, 3rd ed. Wiley.
 #'
 #' `pps_brewer`:
-#' Brewer, K.R.W. (1975). A simple procedure for sampling PPS WOR.
-#' *Australian Journal of Statistics*, 17(3), 166-172.
+#' Brewer, K.R.W. (1975). A simple procedure for sampling
+#' \eqn{\pi}{pi}pswor. *Australian Journal of Statistics*, 17(3), 166-172.
 #'
 #' `pps_cps`:
 #' \enc{Hájek}{Hajek}, J. (1964). Asymptotic theory of rejective sampling with varying
@@ -1144,6 +1147,7 @@ draw <- function(
     reserve <- round(reserve)
   }
 
+  check_variance_family(custom_spec$variance_family, method)
   draw_spec <- new_draw_spec(
     n = n,
     frac = frac,

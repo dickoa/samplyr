@@ -270,6 +270,63 @@ test_that("joint_expectation() works with custom WOR method + joint_fn", {
   expect_true(isSymmetric(stage1))
 })
 
+test_that("a poor approximation of the joint probabilities is reported once per stage", {
+  on.exit(sondage::unregister_method("test_poor"), add = TRUE)
+  # A joint function that flags its pool as sondage's approximation does.
+  poor_joint_fn <- function(pik, sample_idx = NULL, ...) {
+    warning(structure(
+      class = c("sondage_warning_high_entropy_defect", "sondage_warning",
+                "warning", "condition"),
+      list(message = "sondage's own wording", call = NULL,
+           defect = max(pik) / 4)
+    ))
+    toy_joint_fn(pik, sample_idx)
+  }
+  sondage::register_method("test_poor", "wor", sample_fn = toy_wor_fn,
+    joint_fn = poor_joint_fn, probabilities = "exact")
+  s <- sampling_design() |>
+    stratify_by(region) |>
+    draw(n = 5, method = "pps_test_poor", mos = size) |>
+    execute(custom_frame, seed = 1)
+  caught <- list()
+  joint <- withCallingHandlers(
+    joint_expectation(s, custom_frame),
+    warning = function(w) {
+      caught[[length(caught) + 1L]] <<- w
+      invokeRestart("muffleWarning")
+    }
+  )
+  # Two strata were flagged, and one warning names the stage and its worst.
+  expect_length(caught, 1L)
+  expect_s3_class(caught[[1]], "samplyr_warning_joint_approximation")
+  text <- conditionMessage(caught[[1]])
+  expect_match(text, "stage 1", fixed = TRUE)
+  expect_match(text, "pps_test_poor", fixed = TRUE)
+  expect_match(text, "2 of", fixed = TRUE)
+  expect_match(text, "pps_cps", fixed = TRUE)
+  expect_false(grepl("sondage's own wording", text, fixed = TRUE))
+  frame_pik <- unlist(lapply(split(custom_frame$size, custom_frame$region),
+    function(x) 5 * x / sum(x)))
+  expect_match(text, as.character(signif(max(frame_pik) / 4, 3)),
+    fixed = TRUE)
+  expect_true(is.matrix(joint$stage_1))
+  # The frame digest's route reports it too.
+  full <- sampling_design() |>
+    stratify_by(region) |>
+    draw(n = 5, method = "pps_test_poor", mos = size) |>
+    execute(custom_frame, seed = 1, frame_digest = "full")
+  expect_warning(joint_expectation(full),
+    class = "samplyr_warning_joint_approximation")
+  # A joint function that flags nothing gives no warning.
+  on.exit(sondage::unregister_method("test_wor"), add = TRUE)
+  sondage::register_method("test_wor", "wor", sample_fn = toy_wor_fn,
+    joint_fn = toy_joint_fn, probabilities = "exact")
+  fine <- sampling_design() |>
+    draw(n = 10, method = "pps_test_wor", mos = size) |>
+    execute(custom_frame, seed = 1)
+  expect_no_warning(joint_expectation(fine, custom_frame))
+})
+
 joint_route_row <- function(s, frame) {
   rows <- variance_estimators(s, frame)
   as.list(rows[rows$estimator == "Linearization, joint probabilities", ])
@@ -1178,17 +1235,18 @@ test_that("a declared variance_family overrides stage-kind inference", {
     "unsupported"
   )
 
-  # NULL and unknown values fall back to type/fixed inference
+  # An undeclared family falls back to type/fixed inference, and an
+  # unknown one is refused, since inferring over it could misread it.
   expect_identical(
     kind_for(method = "pps_x", method_type = "wor", method_fixed = TRUE),
     "pps_wor"
   )
-  expect_identical(
+  expect_error(
     kind_for(
       method = "pps_x", method_type = "wor", method_fixed = TRUE,
       method_variance = "not_a_family"
     ),
-    "pps_wor"
+    class = "samplyr_error_unknown_variance_family"
   )
 })
 
@@ -1599,4 +1657,281 @@ test_that("fixed-size methods and allocation still need a whole n", {
     expect_match(cli::ansi_strip(conditionMessage(cnd)),
                  "Only a random-size method without `alloc`", fixed = TRUE)
   }
+})
+
+## A variance family this version does not read
+
+# sondage may add families before samplyr reads them. Every entry point
+# must refuse one rather than infer a variance from the method's type.
+
+test_that("draw() refuses a declared variance family it does not read", {
+  on.exit(sondage::unregister_method("test_wor"), add = TRUE)
+  sondage::register_method("test_wor", "wor", sample_fn = toy_wor_fn,
+    variance_family = "pps_brewer", probabilities = "exact")
+  real <- sondage::method_spec
+  local_mocked_bindings(
+    method_spec = function(name, dispatcher = NULL) {
+      spec <- real(name, dispatcher)
+      spec$variance_family <- "future_family"
+      spec
+    },
+    .package = "sondage"
+  )
+  expect_error(
+    sampling_design() |> draw(n = 10, method = "pps_test_wor", mos = size),
+    class = "samplyr_error_unknown_variance_family"
+  )
+})
+
+test_that("a design file with an unknown variance family is refused", {
+  on.exit(sondage::unregister_method("test_wor"), add = TRUE)
+  sondage::register_method("test_wor", "wor", sample_fn = toy_wor_fn,
+    variance_family = "pps_brewer", probabilities = "exact")
+  design <- sampling_design() |>
+    draw(n = 10, method = "pps_test_wor", mos = size)
+  path <- tempfile(fileext = ".json")
+  write_design(design, path)
+  text <- paste(readLines(path, warn = FALSE), collapse = "\n")
+  edited <- sub('"variance_family": "pps_brewer"',
+    '"variance_family": "future_family"', text, fixed = TRUE)
+  expect_false(identical(edited, text))
+  writeLines(edited, path)
+  expect_error(read_design(path),
+    class = "samplyr_error_design_file_unsupported")
+})
+
+test_that("stage-kind inference refuses an unknown family, never infers", {
+  spec <- samplyr:::new_draw_spec(method = "pps_x", method_type = "wor",
+    method_fixed = TRUE, method_variance = "future_family")
+  expect_error(samplyr:::survey_stage_kind(spec),
+    class = "samplyr_error_unknown_variance_family")
+})
+
+## The design classes sondage 0.15.0.9001 added
+
+# A registered method of each new class gets the treatment of the built-ins
+# of that class: systematic ones the systematic policy, balanced ones
+# Brewer's approximation as the cube, and spatial and minimum-replacement
+# ones the refusals lpm2 and pps_chromy get.
+
+toy_systematic_fn <- function(pik, n = NULL, prn = NULL, ...) {
+  sondage::unequal_prob_wor(pik, method = "systematic")$sample
+}
+
+toy_pmr_fn <- function(hits, n = NULL, prn = NULL, ...) {
+  sondage::unequal_prob_wr(hits, method = "systematic_mr")$sample
+}
+
+register_new_families <- function(env = parent.frame()) {
+  sondage::register_method("test_sys", "wor", sample_fn = toy_systematic_fn,
+    variance_family = "systematic", probabilities = "exact")
+  sondage::register_method("test_bal", "balanced", sample_fn = toy_balanced_fn,
+    variance_family = "balanced", probabilities = "exact")
+  sondage::register_method("test_spat", "balanced",
+    sample_fn = toy_spatial_balanced_fn, supports_aux = FALSE,
+    supports_spread = TRUE, variance_family = "spatial",
+    probabilities = "exact")
+  sondage::register_method("test_pmr", "wr", sample_fn = toy_pmr_fn,
+    variance_family = "pmr", probabilities = "exact")
+  withr::defer({
+    for (m in c("test_sys", "test_bal", "test_spat", "test_pmr")) {
+      sondage::unregister_method(m)
+    }
+  }, envir = env)
+}
+
+new_family_samples <- function() {
+  list(
+    # Equal probabilities, through a constant measure of size.
+    systematic_equal = sampling_design() |>
+      draw(n = 10, method = "pps_test_sys", mos = one) |>
+      execute(transform(custom_frame, one = 1), seed = 1),
+    systematic_pps = sampling_design() |>
+      draw(n = 10, method = "pps_test_sys", mos = size) |>
+      execute(custom_frame, seed = 1),
+    balanced = sampling_design() |>
+      draw(n = 10, method = "balanced_test_bal", mos = size) |>
+      execute(custom_frame, seed = 1),
+    spatial = sampling_design() |>
+      draw(n = 10, method = "balanced_test_spat", mos = size,
+           spread = c(size, prn_col)) |>
+      execute(custom_frame, seed = 1),
+    pmr = sampling_design() |>
+      draw(n = 10, method = "pps_test_pmr", mos = size) |>
+      execute(custom_frame, seed = 1)
+  )
+}
+
+test_that("each new class maps to the stage kind of its built-ins", {
+  kind_for <- function(...) {
+    samplyr:::survey_stage_kind(samplyr:::new_draw_spec(...))
+  }
+  expect_identical(kind_for(method = "pps_x", method_type = "wor",
+    method_fixed = TRUE, method_variance = "systematic"), "pps_wor")
+  expect_identical(kind_for(method = "balanced_x", method_type = "balanced",
+    method_fixed = TRUE, method_variance = "balanced"), "pps_wor")
+  expect_identical(kind_for(method = "balanced_x", method_type = "balanced",
+    method_fixed = TRUE, method_variance = "spatial"), "unsupported")
+  expect_identical(kind_for(method = "pps_x", method_type = "wr",
+    method_fixed = TRUE, method_variance = "pmr"), "wr")
+})
+
+test_that("a registered systematic method carries the systematic policy", {
+  skip_if_not_installed("survey")
+  register_new_families()
+  samples <- new_family_samples()
+  for (name in c("systematic_equal", "systematic_pps")) {
+    expect_warning(d <- as_svydesign(samples[[name]]),
+      class = "samplyr_warning_systematic_variance")
+    expect_identical(attr(d, "samplyr_systematic_variance")$approximation,
+      "brewer", info = name)
+    expect_warning(as_svrepdesign(samples[[name]], type = "fay_gen_rep"),
+      class = "samplyr_warning_systematic_variance")
+  }
+  # At equal probabilities Brewer's approximation is the SRSWOR form, as
+  # `systematic` gets.
+  s <- samples$systematic_equal
+  fay <- suppressWarnings(as_svrepdesign(s, type = "fay_gen_rep"))
+  expect_equal(
+    as.numeric(stats::vcov(survey::svytotal(~size, fay))),
+    100^2 * (1 - 10 / 100) * stats::var(s$size) / 10
+  )
+})
+
+test_that("a registered balanced method gets the cube's treatment", {
+  skip_if_not_installed("survey")
+  skip_if_not_installed("svrep")
+  register_new_families()
+  s <- new_family_samples()$balanced
+  fay <- as_svrepdesign(s, type = "fay_gen_rep")
+  expect_equal(as.numeric(stats::vcov(survey::svytotal(~size, fay))),
+    suppressWarnings(as.numeric(stats::vcov(survey::svytotal(~size,
+      as_svydesign(s))))))
+  expect_error(as_svrepdesign(s, type = "rwyb"),
+    class = "samplyr_error_rwyb_method")
+})
+
+test_that("registered spatial and minimum-replacement methods are treated as their built-ins are", {
+  skip_if_not_installed("survey")
+  skip_if_not_installed("svrep")
+  register_new_families()
+  samples <- new_family_samples()
+  # A registered minimum-replacement method is read with replacement on
+  # its extra hits, every hit here, since no unit expects a whole one.
+  s <- samples$pmr
+  expect_lt(max(1 / s$.weight), 1)
+  boot <- as_svrepdesign(s, type = "gen_boot",
+    variance_options = list(exact_vcov = TRUE))
+  z <- s$size * s$.weight
+  expect_equal(as.numeric(stats::vcov(survey::svytotal(~size, boot))),
+    10 / 9 * sum((z - mean(z))^2))
+  for (name in c("spatial", "pmr")) {
+    expect_error(as_svrepdesign(samples[[name]], type = "rwyb"),
+      class = "samplyr_error_rwyb_method", info = name)
+  }
+  # A registered spatial method takes the local mean form on its `spread`.
+  s <- samples$spatial
+  fay <- as_svrepdesign(s, type = "fay_gen_rep")
+  z <- s$size * s$.weight
+  d <- as.matrix(stats::dist(cbind(s$size, s$prn_col)))
+  expected <- sum(vapply(seq_along(z), function(i) {
+    others <- d[i, -i]
+    group <- c(i, seq_along(z)[-i][others <= sort(others)[3]])
+    m <- length(group)
+    m / (m - 1) * (z[i] - mean(z[group]))^2
+  }, 0))
+  expect_equal(as.numeric(stats::vcov(survey::svytotal(~size, fay))),
+    expected)
+})
+
+test_that("the report agrees with the exports for the new classes", {
+  register_new_families()
+  samples <- new_family_samples()
+  status <- function(name, key) {
+    report <- variance_estimators(get_design(samples[[name]]), custom_frame)
+    report[report$call == sprintf("as_svrepdesign(x, type = \"%s\")", key), ]
+  }
+  row <- status("pmr", "gen_boot")
+  expect_identical(row$status, "approximate")
+  expect_match(row$note, "beyond the whole part", fixed = TRUE)
+  row <- status("spatial", "gen_boot")
+  expect_identical(row$status, "approximate")
+  expect_match(row$note, "local mean", fixed = TRUE)
+  row <- status("balanced", "fay_gen_rep")
+  expect_identical(row$status, "approximate")
+  row <- status("systematic_pps", "fay_gen_rep")
+  expect_identical(row$status, "approximate")
+  expect_match(row$class, "samplyr_warning_systematic_variance", fixed = TRUE)
+})
+
+## A registered method that selects a unit with no chance
+
+# sondage does not check the chances of what a registered sample_fn
+# returns, so a selected unit of chance zero would reach samplyr's weights
+# as 1 / 0. Every entry point refuses it before the weights are stored.
+
+zero_chance_wor <- function(pik, n = NULL, prn = NULL, ...) {
+  zero <- which(pik == 0)[1]
+  others <- order(pik)
+  others <- others[pik[others] > 0]
+  c(zero, utils::head(others, round(sum(pik)) - 1L))
+}
+
+zero_chance_wr <- function(hits, n = NULL, prn = NULL, ...) {
+  c(which(hits == 0)[1], rep(which(hits > 0)[1], n - 1L))
+}
+
+zero_chance_frame <- function() {
+  data.frame(id = 1:8, size = c(0, 5, 3, 4, 6, 2, 5, 3), y = 1:8)
+}
+
+test_that("a selected unit of chance zero is refused, without replacement or with", {
+  # sondage refuses the sample first, and samplyr reports it as its own.
+  on.exit(sondage::unregister_method("test_zero"), add = TRUE)
+  on.exit(sondage::unregister_method("test_zero_wr"), add = TRUE)
+  sondage::register_method("test_zero", "wor", sample_fn = zero_chance_wor,
+    probabilities = "exact")
+  sondage::register_method("test_zero_wr", "wr", sample_fn = zero_chance_wr,
+    probabilities = "exact")
+  for (method in c("pps_test_zero", "pps_test_zero_wr")) {
+    err <- tryCatch(
+      suppressWarnings(sampling_design() |>
+        draw(n = 3, method = method, mos = size) |>
+        execute(zero_chance_frame(), seed = 1)),
+      error = function(e) e
+    )
+    expect_s3_class(err, "samplyr_error_method_failed")
+    expect_s3_class(err$parent, "sondage_error_invalid_sample")
+  }
+})
+
+test_that("samplyr's own guard refuses a weight of a zero chance", {
+  # The second line of defense, for a selection that reached the weights
+  # without sondage's check.
+  expect_error(check_selected_chances(c(2, Inf), 1, "pps_x"),
+    class = "samplyr_error_zero_chance_selected")
+  expect_error(check_selected_chances(c(2, NA), 1, "srswor"),
+    class = "samplyr_error_zero_chance_selected")
+  expect_no_error(check_selected_chances(c(2, 1.5), 1, "srswor"))
+})
+
+test_that("a design file executed with a re-registered method is refused too", {
+  on.exit(sondage::unregister_method("test_zero"), add = TRUE)
+  sondage::register_method("test_zero", "wor", sample_fn = toy_wor_fn,
+    probabilities = "exact")
+  design <- sampling_design() |>
+    draw(n = 3, method = "pps_test_zero", mos = size)
+  s <- suppressWarnings(execute(design, zero_chance_frame(), seed = 1))
+  expect_true(all(is.finite(s$.weight)))
+  path <- tempfile(fileext = ".json")
+  write_design(design, path)
+  sondage::unregister_method("test_zero")
+  sondage::register_method("test_zero", "wor", sample_fn = zero_chance_wor,
+    probabilities = "exact")
+  expect_error(
+    suppressWarnings(execute(read_design(path), zero_chance_frame(), seed = 1)),
+    class = "samplyr_error_method_failed"
+  )
+  expect_error(suppressWarnings(replay_design(s, zero_chance_frame())),
+    class = "samplyr_error_replay_method_mismatch")
 })

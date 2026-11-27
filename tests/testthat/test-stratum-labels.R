@@ -288,11 +288,11 @@ test_that("validation and joint expectations read the draw's threshold", {
     joint <- lapply(sl_cert_spellings, function(labels) {
       design <- sl_cert_design(labels, "certainty_size")
       s <- sl_quiet(execute(design, frame, seed = 1, frame_digest = "full"))
-      if (route == "digest") {
+      quiet_joint_approximation(if (route == "digest") {
         joint_expectation(s)
       } else {
         joint_expectation(s, frame = frame)
-      }
+      })
     })
     expect_identical(joint$scientific, joint$typed, info = route)
     expect_identical(joint$fixed, joint$typed, info = route)
@@ -302,7 +302,8 @@ test_that("validation and joint expectations read the draw's threshold", {
   s <- sl_quiet(execute(design, frame, seed = 1))
   in_1 <- which(as.data.frame(s)$id == 1L)
   expect_length(in_1, 1L)
-  expect_identical(joint_expectation(s, frame = frame)$stage_1[in_1, in_1], 1)
+  joint <- quiet_joint_approximation(joint_expectation(s, frame = frame))
+  expect_identical(joint$stage_1[in_1, in_1], 1)
 })
 
 test_that("a stratum a threshold table leaves out keeps no threshold", {
@@ -1197,7 +1198,9 @@ test_that("a row exact in every column names its stratum in either order", {
                     1 / 3)
       expect_equal(sl_probabilities(designs$certainty_size, frame), expected,
                    info = info)
-      joint <- joint_expectation(s, frame = frame)$stage_1
+      joint <- quiet_joint_approximation(
+        joint_expectation(s, frame = frame)
+      )$stage_1
       expect_equal(diag(joint), expected[s$id], info = info)
 
       s <- sl_quiet(execute(designs$n, frame, seed = 1))

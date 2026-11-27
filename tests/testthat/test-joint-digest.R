@@ -300,8 +300,12 @@ test_that("compound strata below parents follow first sample appearance", {
     draw(n = 2, method = "pps_brewer", mos = mos) |>
     execute(frame, seed = 22, frame_digest = "full")
 
-  from_frame <- joint_expectation(s, frame, stages = 2)[[2]]
-  from_digest <- joint_expectation(s, stages = 2)[[2]]
+  from_frame <- quiet_joint_approximation(
+    joint_expectation(s, frame, stages = 2)[[2]]
+  )
+  from_digest <- quiet_joint_approximation(
+    joint_expectation(s, stages = 2)[[2]]
+  )
   expect_equal(from_frame, from_digest, tolerance = 1e-9)
   expect_equal(diag(from_frame), 1 / s$.weight_2, tolerance = 1e-9)
   first_stratum_by_parent <- dplyr::distinct(
@@ -544,4 +548,60 @@ test_that("digest path tracks current row order after arrange()", {
 
   jip_r2 <- expect_jip_paths_equal(r2_rev, test_frame)
   expect_equal(diag(jip_r2[[1]]), 1 / r2_rev$.weight, tolerance = 1e-10)
+})
+
+test_that("Brewer's joint probabilities are exact with two draws per stratum", {
+  frame <- withr::with_seed(6, {
+    data.frame(id = 1:24, stratum = rep(c("a", "b", "c"), each = 8),
+      mos = stats::runif(24, 1, 3))
+  })
+  # No unit reaches half its stratum's size, so none is taken for sure.
+  s <- expect_no_message(sampling_design() |>
+    stratify_by(stratum) |>
+    draw(n = 2, method = "pps_brewer", mos = mos) |>
+    execute(frame, seed = 3, frame_digest = "full"))
+  expect_identical(nrow(s), 6L)
+  # Brewer (1975): the first draw takes k with chance proportional to
+  # pi_k (2 - pi_k) / (1 - pi_k), the second l with chance
+  # pi_l / (2 - pi_k).
+  by_hand <- vapply(split(as.data.frame(s), s$stratum), function(rows) {
+    pool <- frame[frame$stratum == rows$stratum[1], ]
+    pik <- 2 * pool$mos / sum(pool$mos)
+    at <- match(rows$id, pool$id)
+    pik[at[1]] * pik[at[2]] *
+      (1 / (1 - pik[at[1]]) + 1 / (1 - pik[at[2]])) /
+      sum(pik * (2 - pik) / (1 - pik))
+  }, numeric(1))
+  for (joint in list(expect_no_warning(joint_expectation(s)$stage_1),
+                     expect_no_warning(joint_expectation(s, frame)$stage_1))) {
+    pairs <- vapply(split(seq_len(nrow(s)), s$stratum), function(i) {
+      joint[i[1], i[2]]
+    }, numeric(1))
+    expect_equal(pairs, by_hand)
+  }
+})
+
+test_that("the two-draw rule is read on the units left after samplyr's certainty units", {
+  # sondage states the rule on the vector it is given, with units at
+  # exactly 1 removed. samplyr removes its own certainty units first, a
+  # unit within rounding of 1 included, so the rule is read on the rest
+  # and the two packages cannot disagree on a pool.
+  rest <- c(0.7, 0.5, 0.45, 0.35)
+  exact <- rest[1] * rest[3] *
+    (1 / (2 - 2 * rest[1]) + 1 / (2 - 2 * rest[3])) /
+    sum(rest * (2 - rest) / (2 - 2 * rest))
+  for (near in c(1, 1 - 1e-15)) {
+    expect_true(is_certainty_probability(near))
+    joint <- expect_no_warning(
+      compute_jip_from_pik(c(near, rest), "pps_brewer", c(1L, 2L, 4L))
+    )
+    expect_equal(joint[2, 3], exact)
+    expect_equal(joint[1, 2:3], rest[c(1, 3)])
+  }
+  # A unit further from 1 is a draw for both, so three draws remain and
+  # the matrix is the approximation.
+  near <- 1 - 1e-13
+  expect_false(is_certainty_probability(near))
+  joint <- compute_jip_from_pik(c(near, rest), "pps_brewer", c(1L, 2L, 4L))
+  expect_false(isTRUE(all.equal(joint[2, 3], exact)))
 })

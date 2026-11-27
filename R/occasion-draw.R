@@ -664,7 +664,15 @@ complete_occasion_draws <- function(master, draws) {
   parts <- lapply(draws, `[[`, "frame_digest")
   if (!is_null(prior) && !any(vapply(parts, is_null, logical(1)))) {
     digest <- tryCatch(
-      merge_occasion_draw_digests(prior, parts),
+      {
+        merged <- merge_occasion_draw_digests(prior, parts)
+        # The locator of the completed rows, where the merged trace is
+        # verified to follow them.
+        merged$stages[[length(merged$stages)]] <- attach_sample_rows(
+          merged$stages, design, rows
+        )
+        merged
+      },
       error = function(e) {
         cli_warn(c(
           "The frame digest could not be extended for this continuation.",

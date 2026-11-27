@@ -10,7 +10,8 @@
 #' single-stage sample, a joint-probability matrix from [joint_expectation()]
 #' passed as `pps = survey::ppsmat()` replaces that approximation.
 #' [as_svrepdesign()] builds replicate weights through `survey`'s generic
-#' types or svrep's Rao-Wu-Yue-Beaumont (RWYB) bootstrap.
+#' types, svrep's Rao-Wu-Yue-Beaumont (RWYB) bootstrap, or samplyr's
+#' generalized replicates of the sample's own variance estimator.
 #' [variance_estimators()] reports, before anything is drawn, which
 #' estimators a design supports, which only approximately, and which the
 #' export would refuse.
@@ -40,17 +41,19 @@
 #'     Poisson variance of a single stage, or RWYB for the supported clustered
 #'     and multi-stage designs.}
 #'   \item{`pps_brewer`, `pps_cps`, `pps_sampford`}{Exact inclusion
-#'     probabilities. Pair probabilities are approximate for Brewer and exact
-#'     for CPS and Sampford. The variance uses Brewer's approximation by
+#'     probabilities. Pair probabilities are exact for CPS and Sampford,
+#'     and for Brewer with two draws per selection pool, and approximate
+#'     for Brewer otherwise. The variance uses Brewer's approximation by
 #'     default, an explicit joint matrix, or PPS-compatible replicates,
 #'     including an approximate RWYB.}
 #'   \item{`pps_sps`, `pps_pareto`}{Approximate targets, and pair
 #'     probabilities from the high-entropy approximation using those targets.
 #'     The variance uses Brewer's approximation or generic PPS-compatible
 #'     replicates, with no built-in RWYB mapping.}
-#'   \item{`pps_chromy`}{Exact expected hit counts, and joint hits by Monte
-#'     Carlo. The variance uses a with-replacement or generic replicate
-#'     approximation to minimum replacement, with no built-in RWYB mapping.}
+#'   \item{`pps_chromy`}{Exact expected hit counts and exact joint hits.
+#'     The variance uses a with-replacement or generic replicate
+#'     approximation to minimum replacement, or Sen-Yates-Grundy on the
+#'     extra hits in the generalized types, with no built-in RWYB mapping.}
 #'   \item{`pps_systematic_mr`}{Exact expected hit counts, and exact joint
 #'     hits, in which zero pairs may occur. The variance uses a
 #'     with-replacement approximation under `systematic_variance`, or generic
@@ -61,8 +64,8 @@
 #'     replicates, with no built-in RWYB mapping.}
 #'   \item{Bounded `cube`, `lpm2`, `scps`}{Exact inclusion probabilities under
 #'     the method contract. Pair probabilities are refused, and so is
-#'     linearization. The variance uses the generic `subbootstrap` only, or
-#'     `mrbbootstrap` when no size is given.}
+#'     linearization. The variance uses the generalized replicates, the
+#'     generic `subbootstrap`, or `mrbbootstrap` when no size is given.}
 #'   \item{Custom methods}{First-order quality as declared, exact or
 #'     approximate, and joint support as registered. The variance depends on
 #'     the variance-family declaration and the adapter checks.}
@@ -89,10 +92,12 @@
 #' ## Linearization with joint probabilities
 #'
 #' A matrix from [joint_expectation()] is exact for CPS, Sampford, systematic
-#' PPS and Poisson selection. Generalized Brewer, SPS, Pareto and
+#' PPS and Poisson selection, and for Brewer's method with two draws per
+#' selection pool. Brewer with more draws, SPS, Pareto and
 #' unconstrained cube use the high-entropy approximation (Hajek 1964; Brewer
-#' and Donadio 2003). Exact recursive formulas exist for Brewer's method
-#' (Brewer 2002, ch. 9) but cost \eqn{O(N^3)}{O(N^3)}.
+#' and Donadio 2003). The exact joint probabilities of Brewer's method
+#' then follow a recursion whose cost grows combinatorially with the sample
+#' size (Brewer 1975, sec. 3).
 #'
 #' `survey` applies a matrix to one stage and reads it by row, so the sample
 #' needs one row per stage-1 unit. On a fixed-size stage drawn with unequal
@@ -119,6 +124,15 @@
 #' first-stage readings that make it approximate. Replicates do not recreate
 #' ordering, balancing, spatial spreading or hard constraints.
 #'
+#' `"gen_boot"` and `"fay_gen_rep"` build their replicates from the sample's
+#' own variance estimator, one term per stage: Sen-Yates-Grundy with exact
+#' joint probabilities for CPS and Sampford, Brewer's approximation for the
+#' other fixed-size PPS methods, and the SRS, with-replacement and Poisson
+#' estimators for the rest. A multi-stage CPS or Sampford sample keeps its
+#' exact first-stage term this way, which the joint-probability route,
+#' reading stage 1 only, cannot. [as_svrepdesign()] gives the estimator and
+#' the methods these types refuse.
+#'
 #' `"random_groups"` is the exception. Its replicates are independent samples
 #' of the whole design from `execute(reps = R)`, so their spread is a
 #' variance for any selection method, ordering, balancing and systematic
@@ -143,6 +157,14 @@
 #' accepted. Census stages are exempt, and so are stages that drew one unit
 #' in each pool, such as one unit per stratum. One random start then takes
 #' each unit with its chance, whatever the order.
+#'
+#' The generalized replicate types of [as_svrepdesign()] can use successive
+#' differences in the sampler's order instead (`variance_options =
+#' list(systematic = "sd1")` or `"sd2"`), which follow a smooth order more
+#' closely than the SRS approximation but can understate the variance of a
+#' frame ordered along a trend, as that page gives in closed form for a
+#' linear one. Periodicity stays undetectable, and the
+#' warning stays.
 #'
 #' `pps_systematic_mr` stages are exported with replacement, with no FPC,
 #' and warn the same way. The direction of the error again depends on the
@@ -287,19 +309,25 @@
 #' \eqn{\lceil E(n_i) \rceil}{ceiling(E(n_i))} hits, which is neither
 #' with nor without replacement. Following Chromy (2009), both are exported
 #' like a with-replacement stage, with no FPC and no `pps` argument, and
-#' every replicate type reads them that way. RWYB refuses them. For
+#' the generic replicate types read them that way. RWYB refuses them. For
 #' `pps_chromy`, that Hansen-Hurwitz treatment (Hansen and Hurwitz 1943) can
 #' be strongly conservative when the frame order acts as implicit
 #' stratification. In a simulated population, Chromy (2010) found it
 #' consistently above the true variance, and with-replacement forms with an
-#' approximate finite population correction moderately below it. A
-#' generalized estimator from Monte Carlo expected joint hits is not
-#' offered, since its quadratic form is not guaranteed to be positive. For
+#' approximate finite population correction moderately below it. The
+#' generalized types (`"gen_boot"`, `"fay_gen_rep"`) narrow that reading to
+#' the hits beyond the whole part of each unit's expected hits, the only
+#' random ones, so a stratum whose expected hits are all whole adds no
+#' variance at its stage. `minimum_replacement = "brewer"` adds a finite
+#' population correction to those hits, for a frame order unrelated to the
+#' outcome. With `minimum_replacement = "syg"` they apply
+#' Sen-Yates-Grundy to those hits with the exact joint probabilities of
+#' `pps_chromy`, which is design-unbiased and varies more from sample to
+#' sample (see [as_svrepdesign()]). For
 #' `pps_systematic_mr` the joint expected hits are exact. A pair
 #' can have zero joint expected hits, and then no design-unbiased variance
-#' estimator exists from one sample. The export offers no estimator built
-#' on the joint expected hits even when every pair is positive, so the same
-#' treatment applies, with the frame-order caveat of the systematic stages
+#' estimator exists from one sample, so the with-replacement reading
+#' applies, with the frame-order caveat of the systematic stages
 #' above. The weighted estimator of a total stays design-unbiased under both
 #' methods. `survey::ppsmat()` does not apply, because a PMR matrix's
 #' diagonal holds \eqn{E(n_i^2)}{E(n_i^2)} rather than
@@ -317,19 +345,34 @@
 #' shares with the balancing variables, so the reported variance overstates,
 #' the more so as the outcome follows them, and is close for an outcome
 #' unrelated to them.
+#' `as_svrepdesign(type = "gen_boot")` and `"fay_gen_rep"` read the
+#' balancing variables with
+#' `variance_options = list(balanced = "deville_tille")`, which estimates
+#' the variance of a total calibrated on the balancing totals.
 #' Bounded `cube`, `lpm2` and `scps` change pairwise selection beyond that
 #' approximation, so linearization and [joint_expectation()] refuse them, and
 #' `type = "subbootstrap"` gives a generic bootstrap, as does
 #' `"mrbbootstrap"` when no size is given, and neither recreates the
-#' constraints or the spatial algorithm.
+#' constraints or the spatial algorithm. For `lpm2` and `scps`, the two
+#' generalized types use the local mean form on the `spread` columns, and
+#' for a bounded `cube` the forms of a `cube` stage, with the bound
+#' categories among the balancing variables under
+#' `balanced = "deville_tille"`.
 #'
 #' A method registered with `sondage::register_method()` can declare a
 #' `variance_family`: `"srs"` receives the equal-probability treatment,
 #' `"pps_brewer"` Brewer's approximation, `"poisson"` the Poisson estimator
 #' (and RWYB), `"wr"` the with-replacement treatment, and `"unsupported"` is
-#' refused by linearization, leaving `type = "subbootstrap"`. A random-size
+#' refused by linearization, leaving `type = "subbootstrap"`. The other
+#' families get the treatment of the built-in methods of their class:
+#' `"systematic"` that of `pps_systematic`, under `systematic_variance`,
+#' `"balanced"` that of `cube`, `"spatial"` that of `lpm2`, and `"pmr"`
+#' that of `pps_chromy`. A random-size
 #' method with no declaration is refused, since its selections are not known
-#' to be independent.
+#' to be independent. A family this version of samplyr does not read is
+#' refused when the design is built or read
+#' (`samplyr_error_unknown_variance_family`, or
+#' `samplyr_error_design_file_unsupported` from a design file).
 #' Its matrix for the joint-probability route is the one its `joint_fn`
 #' returns, and a method registered without `joint_fn` has none.
 #'
@@ -387,8 +430,8 @@
 #' sampling without replacement. *Journal of Applied Statistics*, 31,
 #' 305-315.
 #'
-#' Brewer, K.R.W. (2002). *Combined Survey Sampling Inference: Weighing
-#' Basu's Elephants*. Arnold, ch. 9.
+#' Brewer, K.R.W. (1975). A simple procedure for sampling
+#' \eqn{\pi}{pi}pswor. *Australian Journal of Statistics*, 17(3), 166-172.
 #'
 #' Brewer, K.R.W. and Donadio, M.E. (2003). The high entropy variance of the
 #' Horvitz-Thompson estimator. *Survey Methodology*, 29(2), 189-196.

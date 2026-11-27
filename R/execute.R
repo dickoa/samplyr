@@ -1875,7 +1875,10 @@ execute_continuation <- function(
           stages,
           stage_traces = stage_traces,
           stage_frames = stage_used_frames,
-          input_frames = input_frames_used
+          input_frames = input_frames_used,
+          # One occasion's draw is a part of its master, whose completed
+          # rows are numbered when the occasions are bound.
+          sample = if (!isTRUE(parent_meta$cohort_view)) current_sample
         ),
         error = function(e) {
           cli_warn(c(
@@ -2493,18 +2496,36 @@ execute_single_stage <- function(
   trace_mode = "full"
 ) {
   rlang::local_error_call(caller_env())
+  call <- caller_env()
   collect_stage_events(
-    execute_single_stage_impl(
-      frame = frame,
-      stage_spec = stage_spec,
-      stage_num = stage_num,
-      previous_sample = previous_sample,
-      previous_stage_spec = previous_stage_spec,
-      is_final_stage = is_final_stage,
-      all_prior_cluster_vars = all_prior_cluster_vars,
-      parent_levels = parent_levels,
-      inherited_strata = inherited_strata,
-      trace_mode = trace_mode
+    # sondage refuses a registered method's invalid sample (a unit of chance
+    # zero, a certainty unit left out, a stratum off its take), and the
+    # refusal reaches the caller as samplyr's.
+    tryCatch(
+      execute_single_stage_impl(
+        frame = frame,
+        stage_spec = stage_spec,
+        stage_num = stage_num,
+        previous_sample = previous_sample,
+        previous_stage_spec = previous_stage_spec,
+        is_final_stage = is_final_stage,
+        all_prior_cluster_vars = all_prior_cluster_vars,
+        parent_levels = parent_levels,
+        inherited_strata = inherited_strata,
+        trace_mode = trace_mode
+      ),
+      sondage_error_invalid_sample = function(e) {
+        abort_samplyr(
+          c(
+            "Stage {stage_num}'s registered method returned an invalid
+             sample.",
+            "x" = conditionMessage(e)
+          ),
+          class = "samplyr_error_method_failed",
+          parent = e,
+          call = call
+        )
+      }
     ),
     stage = stage_num,
     draw_spec = stage_spec$draw_spec
@@ -2711,6 +2732,7 @@ execute_single_stage_impl <- function(
   }
 
   result$.stage <- rep.int(stage_num, nrow(result))
+  check_selected_chances(result$.weight, stage_num, draw_spec$method)
 
   stage_weight_col <- paste0(".weight_", stage_num)
   result[[stage_weight_col]] <- result$.weight
@@ -3416,4 +3438,34 @@ extract_control_vars <- function(control_quos) {
   })))
 
   vars[vars != "."]
+}
+
+#' Refuse a selected unit that had no positive chance
+#'
+#' A unit selected with chance zero gets an infinite weight, and no
+#' estimator can read it. The built-in methods never select one, so it
+#' comes from a registered method's `sample_fn` or from a defect. Every
+#' route to a stage's selection passes here: execution, continuation and
+#' replay.
+#' @noRd
+check_selected_chances <- function(weight, stage, method,
+                                   call = caller_env()) {
+  bad <- is.na(weight) | !is.finite(weight) | weight <= 0
+  if (!any(bad)) {
+    return(invisible(NULL))
+  }
+  n <- sum(bad)
+  abort_samplyr(
+    c(
+      "Stage {stage} selected {n} unit{?s} with no positive chance of
+       selection.",
+      "x" = "A unit selected with chance zero would get an infinite weight.",
+      "i" = if (startsWith(method, "pps_") || startsWith(method, "balanced_")) {
+        "Method {.val {method}} returned {?it/them}. Check the sample
+         function its registration gives."
+      }
+    ),
+    class = "samplyr_error_zero_chance_selected",
+    call = call
+  )
 }

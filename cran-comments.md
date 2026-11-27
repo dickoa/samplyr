@@ -31,7 +31,7 @@
 ## Dependencies
 
 `samplyr` imports `sondage` (selection algorithms) and `svyplan` (sample
-size and precision planning). This package requires `sondage (>= 0.15.0)`
+size and precision planning). This package requires `sondage (>= 0.15.0.9009)`
 and `svyplan (>= 0.26.2)`.
 
 ## Downstream dependencies

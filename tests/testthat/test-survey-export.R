@@ -1877,8 +1877,9 @@ test_that("joint_expectation accepts and validates Chromy nsim", {
   }
 })
 
-test_that("chromy joint expectations are a function of nsim and seed alone", {
-  # Simulated hits have no closed form, so the test pins the simulation.
+test_that("chromy joint expectations are exact and leave the random stream alone", {
+  # sondage computes them in closed form (Chauvet 2021), so neither seed nor
+  # nsim reaches them, and computing them draws nothing.
   set.seed(1)
   before <- .Random.seed
   a <- joint_expectation(fix_pps_chromy, test_frame)
@@ -1895,13 +1896,8 @@ test_that("chromy joint expectations are a function of nsim and seed alone", {
   set.seed(99)
   expect_identical(stats::runif(3), with_joint)
 
-  # seed and nsim must each move the answer, or neither argument does a job.
-  expect_false(
-    isTRUE(all.equal(a, joint_expectation(fix_pps_chromy, test_frame, seed = 2L)))
-  )
-  expect_false(
-    isTRUE(all.equal(a, joint_expectation(fix_pps_chromy, test_frame, nsim = 50L)))
-  )
+  expect_equal(joint_expectation(fix_pps_chromy, test_frame, seed = 2L), a)
+  expect_equal(joint_expectation(fix_pps_chromy, test_frame, nsim = 50L), a)
 
   # An analytic method draws nothing, so seed cannot reach it.
   expect_equal(

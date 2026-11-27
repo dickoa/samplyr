@@ -18,8 +18,9 @@
 #'   `"JKn"`), balanced repeated replication (`"BRR"`, `"Fay"`), the bootstrap
 #'   (`"bootstrap"`), the rescaled bootstrap (`"subbootstrap"`), the
 #'   multistage rescaled bootstrap (`"mrbbootstrap"`), the
-#'   Rao-Wu-Yue-Beaumont bootstrap (`"rwyb"`) and random groups
-#'   (`"random_groups"`).
+#'   Rao-Wu-Yue-Beaumont bootstrap (`"rwyb"`), random groups
+#'   (`"random_groups"`), the generalized bootstrap (`"gen_boot"`) and
+#'   Fay's generalized replication (`"fay_gen_rep"`).
 #'
 #' `status` is `"supported"` when the export carries the design with no
 #' approximation of its own, `"approximate"` when it knowingly approximates
@@ -296,7 +297,7 @@ stage_variance_traits <- function(design, stages) {
       kind = kind,
       unequal = stage_is_unequal(draw, kind),
       # A systematic draw of one PSU per zone is a draw proportional to size.
-      systematic = draw$method %in% systematic_methods &&
+      systematic = is_systematic_draw(draw) &&
         !draws_one_per_zone(draw),
       clustered = !is_null(stage$clusters),
       stratified = !is_null(stage$strata),
@@ -782,7 +783,11 @@ estimator_catalog <- function() {
     list(key = "rwyb", estimator = "Rao-Wu-Yue-Beaumont bootstrap",
          call = "as_svrepdesign(x, type = \"rwyb\")"),
     list(key = "random_groups", estimator = "Random groups",
-         call = "as_svrepdesign(x, type = \"random_groups\")")
+         call = "as_svrepdesign(x, type = \"random_groups\")"),
+    list(key = "gen_boot", estimator = "Generalized bootstrap",
+         call = "as_svrepdesign(x, type = \"gen_boot\")"),
+    list(key = "fay_gen_rep", estimator = "Fay's generalized replication",
+         call = "as_svrepdesign(x, type = \"fay_gen_rep\")")
   )
 }
 
@@ -874,6 +879,10 @@ singlephase_estimator_rows <- function(design, traits, facts,
         note = "Needs the whole design executed with `reps = R`, R >= 2, and
           estimates the variance of the estimate pooled over the replicates"
       ))),
+      gen_boot = ,
+      fay_gen_rep = estimator_row(
+        entry, genrep_findings(entry$key, traits, facts, common, one_unit)
+      ),
       estimator_row(
         entry, generic_replicate_findings(entry$key, traits, facts, common)
       )
@@ -2041,6 +2050,202 @@ rwyb_findings <- function(traits, facts, common) {
                                 "refused", advice))
 }
 
+#' What the generalized replicates meet, in the order the export meets it
+#'
+#' The stage's variance form is chosen by the export's own routing
+#' (`variance_stage_family()`), so the report cannot disagree with it.
+#' @noRd
+genrep_findings <- function(key, traits, facts, common, one_unit) {
+  out <- c(list(), common$refusals)
+  joint <- Filter(function(t) t$method %in% variance_joint_methods, traits)
+  if (length(joint) > 0) {
+    out <- c(out, list(finding(
+      "risk", "samplyr_error_variance_joint_unavailable",
+      paste0("The exact form of ", joint[[1]]$name, " needs the sample",
+             " executed with `frame_digest = \"full\"`, which keeps its",
+             " joint probabilities")
+    )))
+  }
+  for (t in traits) {
+    stage <- list(stage = t$stage, method = t$method, kind = t$kind,
+      variance_family = t$draw$method_variance,
+      balanced_and_spread = !is_null(t$draw$aux) && !is_null(t$draw$spread))
+    family <- tryCatch(
+      variance_stage_family(stage, call = NULL),
+      samplyr_error_variance_method_unsupported = function(e) NULL
+    )
+    if (is_null(family)) {
+      return(c(out, list(finding(
+        "refused", "samplyr_error_variance_method_unsupported",
+        paste0("No variance form is given yet to ", t$method, " at ",
+               t$name),
+        stage = t$stage
+      ))))
+    }
+    if (identical(family, "brewer") && !t$systematic &&
+        !t$stage %in% common$certain) {
+      note <- if (identical(t$method, "cube") ||
+                  identical(t$draw$method_variance, "balanced")) {
+        paste0("The balanced ", t$name, " gets Brewer's approximation,",
+               " which ignores the balancing")
+      } else if (identical(t$method, "pps_brewer")) {
+        paste0("Brewer's approximation at ", t$name, ", or",
+               " Sen-Yates-Grundy in a stratum of two draws when the",
+               " sample keeps a full frame digest")
+      } else {
+        paste0("Brewer's approximation at ", t$name)
+      }
+      out <- c(out, list(finding("approximate", note = note,
+        stage = t$stage)))
+    }
+    if (identical(family, "pmr_wr") && !t$stage %in% common$certain) {
+      out <- c(out, list(finding("approximate",
+        note = paste0("The hits of ", t$name, " beyond the whole part of",
+                      " each unit's expected hits are read as drawn with",
+                      " replacement, which ignores their dependence"),
+        stage = t$stage)))
+    }
+    if (identical(family, "local_mean") && !t$stage %in% common$certain) {
+      out <- c(out, list(finding("approximate",
+        note = paste0("The spatially balanced ", t$name, " gets the local",
+                      " mean estimator, which has no finite population",
+                      " correction"),
+        stage = t$stage)))
+    }
+  }
+  out <- c(out, common$systematic, common$risks)
+  poisson <- Filter(function(t) {
+    identical(t$kind, "rs_poisson") && t$stage > traits[[1]]$stage
+  }, traits)
+  if (length(poisson) > 0) {
+    out <- c(out, list(finding(
+      "risk",
+      note = paste0("A selected unit in which ", poisson[[1]]$name,
+                    " selects nothing is a zero row, so estimates need",
+                    " `na.rm = TRUE`")
+    )))
+  }
+  if (identical(key, "fay_gen_rep")) {
+    out <- c(out, list(finding(
+      "risk", "samplyr_error_variance_rank_limit",
+      "Exact replicates need a rank of the variance form within `max_rank`,
+       and the rank is close to the number of units sampled at every stage"
+    )))
+  }
+  advice <- "Collapse the strata before sampling"
+  single <- lapply(
+    Filter(function(f) identical(f$effect, "refused"), one_unit),
+    function(f) {
+      finding("refused", "samplyr_error_variance_singleton",
+        "Stage 1 holds a single unit not recorded as taken with certainty",
+        stage = f$stage, decided_by = "frame")
+    }
+  )
+  c(out, single, singleton_findings(
+    traits, facts,
+    class = "samplyr_error_variance_singleton",
+    effect = "refused",
+    advice = advice,
+    skip = function(t) identical(t$kind, "rs_poisson")
+  ), wr_certain_single_findings(traits, facts,
+    "samplyr_error_variance_singleton", "refused", advice))
+}
+
+#' What the generalized replicates meet for a two-phase sample
+#'
+#' A second phase within phase 1's final pools exports as one phase, as the
+#' other types read it, so only the phase-2 stage itself is checked there.
+#' Otherwise phase 2 must be one stage of a method with a two-phase form,
+#' drawn from phase 1's rows, and phase 1 must be a sample the generalized
+#' replicates carry. The exact form is projected when a sample makes it
+#' indefinite, which only the sample shows.
+#' @noRd
+genrep_twophase_findings <- function(key, design, traits, phase1, design1,
+                                     stages1, df1) {
+  traits1 <- stage_variance_traits(design1, stages1)
+  common1 <- common_stage_findings(traits1, NULL)
+  out <- Filter(function(f) identical(f$effect, "refused"),
+    genrep_findings(key, traits1, NULL, common1, list()))
+  out <- lapply(out, function(f) {
+    f$phase <- 1L
+    f
+  })
+  final1 <- design1$stages[[stages1[length(stages1)]]]$clusters$vars
+  upper1 <- lapply(stages1[-length(stages1)], function(i) {
+    design1$stages[[i]]$clusters$vars
+  })
+  clusters2 <- if (length(traits) == 1L) {
+    design$stages[[traits[[1]]$stage]]$clusters$vars
+  }
+  # A phase-2 cluster of phase-1 elements holds several of phase 1's final
+  # units. The form carries it when the cluster is an earlier phase-1
+  # stage's cluster or holds whole strata of the final stage, so that it
+  # holds whole pools of what is drawn below it.
+  strata1 <- design1$stages[[stages1[length(stages1)]]]$strata$vars
+  whole <- any(vapply(upper1, function(v) {
+    !is_null(v) && all(clusters2 %in% v)
+  }, logical(1))) || (length(strata1) > 0L && all(clusters2 %in% strata1))
+  # Strata nested in the clusters under other columns show in the rows.
+  if (!whole && length(strata1) > 0L && !is_null(clusters2) &&
+      !is_null(df1) && all(c(strata1, clusters2) %in% names(df1))) {
+    whole <- nrow(unique(df1[c(strata1, clusters2)])) ==
+      nrow(unique(df1[strata1]))
+  }
+  coarser <- !is_null(clusters2) && is_null(final1) && !whole
+  if (length(traits) != 1L) {
+    out <- c(out, list(finding(
+      "refused", "samplyr_error_genrep_unsupported",
+      "The second phase has several stages, which no two-phase form here
+       carries", phase = 2L
+    )))
+  } else if (coarser) {
+    out <- c(out, list(finding(
+      "refused", "samplyr_error_genrep_unsupported",
+      "A second-phase cluster cuts across the pools of the first phase's
+       units, which no two-phase form here carries",
+      stage = traits[[1]]$stage, phase = 2L
+    )))
+  } else if (is_null(variance_twophase_kind(traits[[1]]$draw,
+                                            traits[[1]]$kind))) {
+    out <- c(out, list(finding(
+      "refused", "samplyr_error_genrep_unsupported",
+      paste0("The second phase is drawn with ", traits[[1]]$method,
+             ", which has no two-phase form here"),
+      stage = traits[[1]]$stage, phase = 2L
+    )))
+  }
+  systematic <- c(
+    lapply(Filter(function(t) t$systematic, traits1), function(t) 1L),
+    lapply(Filter(function(t) t$systematic, traits), function(t) 2L)
+  )
+  if (length(systematic) > 0L) {
+    out <- c(out, list(finding(
+      "approximate", "samplyr_warning_systematic_variance",
+      "A systematic stage has no design-unbiased variance estimator, and
+       its variance is approximated", phase = systematic[[1]]
+    )))
+  }
+  if (length(traits) == 1L &&
+      traits[[1]]$method %in% c("pps_brewer", "pps_sps", "pps_pareto")) {
+    out <- c(out, list(finding("approximate",
+      note = "The second phase's joint probabilities are the high-entropy
+        approximation", phase = 2L)))
+  }
+  c(out, list(
+    finding("risk", "samplyr_warning_psd_projected",
+      "The exact two-phase form is projected to the nearest positive
+       semidefinite form when the sample makes it indefinite, which raises
+       the variance"),
+    finding("risk", "samplyr_error_variance_singleton",
+      "A second-phase stratum left with one sampled unit is refused"),
+    finding("risk", "samplyr_error_variance_pool_too_large",
+      "A two-phase component larger than `max_pool` that needs projection
+       or a dense block is refused"),
+    finding("risk", "samplyr_error_variance_joint_unavailable",
+      "A PPS stage's exact joint probabilities need the record to keep them")
+  ))
+}
+
 ## Two phases
 
 #' A phase 1 of one first-stage unit
@@ -2191,6 +2396,9 @@ twophase_estimator_rows <- function(design, traits, phase1, sample2 = NULL) {
       random_groups = estimator_row(entry, random_groups_phase1_findings(
         phase1
       )),
+      gen_boot = ,
+      fay_gen_rep = estimator_row(entry, genrep_twophase_findings(entry$key,
+        design, traits, phase1, design1, stages1, df1)),
       estimator_row(entry, list(finding(
         "refused", "samplyr_error_svrep_twophase_unsupported",
         "No replicate export exists for a two-phase sample",

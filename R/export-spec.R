@@ -48,7 +48,7 @@ export_stage_spec <- function(df, design, stages, phase = NULL) {
       method = draw_spec$method,
       kind = kind,
       unequal = stage_is_unequal(draw_spec, kind),
-      systematic = if (draw_spec$method %in% systematic_methods) {
+      systematic = if (is_systematic_draw(draw_spec)) {
         draw_spec$method
       } else {
         NA_character_

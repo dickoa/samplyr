@@ -1,6 +1,11 @@
 #' @noRd
 equal_prob_methods <- c("srswor", "srswr", "systematic", "bernoulli")
 wr_methods <- c("srswr", "pps_multinomial")
+# The variance families a registered method may declare that this version
+# reads. sondage may know more, and a family outside this set is refused.
+known_variance_families <- c("srs", "pps_brewer", "poisson", "wr",
+                             "unsupported", "systematic", "balanced",
+                             "spatial", "pmr")
 pmr_methods <- c("pps_chromy", "pps_systematic_mr")
 multi_hit_methods <- c(wr_methods, pmr_methods)
 pps_wor_methods <- c(
@@ -72,6 +77,36 @@ is_custom_method <- function(method) {
 #' @noRd
 custom_method_spec <- function(method) {
   sondage::method_spec(sondage_method_name(method))
+}
+
+#' A systematic stage, built-in or registered with that variance family
+#' @noRd
+is_systematic_draw <- function(draw_spec) {
+  draw_spec$method %in% systematic_methods ||
+    identical(draw_spec$method_variance, "systematic")
+}
+
+#' Refuse a declared variance family this version of samplyr does not read
+#'
+#' A consumer that met an unknown family would fall back to inferring the
+#' variance from the method's type, which can give a wrong variance with no
+#' message. The family enters a design at `draw()` and from a design file.
+#' @noRd
+check_variance_family <- function(family, method, call = caller_env()) {
+  if (is_null(family) || family %in% known_variance_families) {
+    return(invisible(NULL))
+  }
+  abort_samplyr(
+    c(
+      "Method {.val {method}} declares the variance family {.val {family}},
+       which this version of samplyr does not read.",
+      "i" = "samplyr reads {.val {known_variance_families}}. A newer
+             samplyr may read it, or register the method with one of
+             these."
+    ),
+    class = "samplyr_error_unknown_variance_family",
+    call = call
+  )
 }
 
 #' Probabilities tier of a built-in method, NULL for non-built-ins
