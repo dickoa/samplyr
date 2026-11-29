@@ -133,7 +133,7 @@ field protocol, the list's weights, the settlement and how to size the
 reserve.}
 
 \item{method}{Selection method, \code{"srswor"} by default.
-\link{selection_methods} lists the seventeen built-ins with what each one
+\link{selection_methods} lists the eighteen built-ins with what each one
 requires and the paper behind each.
 
 \code{"cube"} balances the sample on \code{aux} so that Horvitz-Thompson
@@ -141,7 +141,8 @@ estimates of auxiliary totals match or nearly match population totals,
 with equal or unequal (\code{mos}) inclusion probabilities, and uses the
 stratified cube algorithm (Chauvet 2009) when stratified. At most two
 stages may use a balanced-family method. \code{"balanced"} is a compatibility
-alias for \code{"cube"}.
+alias for \code{"cube"}. \code{"cube_wr"} is the cube with replacement, where
+\code{mos} gives expected hits that can exceed one.
 
 A method registered with \code{\link[sondage:register_method]{sondage::register_method()}} is named
 \code{"pps_<name>"} or \code{"balanced_<name>"}. "Registered methods" in
@@ -377,6 +378,15 @@ above \code{1 / n} gets chance 1, and the rest of the take is spread over the
 other units, repeatedly until no chance exceeds 1. Such units are
 selected with certainty, marked in \code{.certainty_k}, and counted in \code{n}.
 \code{\link[=execute]{execute()}} reports them with \code{samplyr_message_certainty_selected}.
+Rounding can leave a chance that is whole in exact arithmetic slightly
+off, as for a unit whose share is exactly \code{1 / n}, so a chance within
+about 1e-10 of a whole number of at least one is taken as that number,
+for inclusion probabilities and expected hits alike. The other chances
+of its pool are scaled so that the pool keeps its take. Where they
+cannot keep it, a balanced draw is refused
+(\code{samplyr_error_chance_rounding}) and the other methods take the chances
+as computed. Poisson sampling, whose size is random, takes them as
+computed in every case.
 \code{certainty_size} and \code{certainty_prop} state a rule in the design instead,
 which also lets the threshold sit below 1. A unit drawn with chance 0.98
 is in practice a certainty unit with an unstable weight.

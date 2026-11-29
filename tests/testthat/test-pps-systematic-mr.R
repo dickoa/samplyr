@@ -3,12 +3,17 @@
 # A frame of 19 units where unit 1 spans more than one sampling interval:
 # with n = 4 its expected hits are 4 * 70 / 160 = 1.75.
 mr_frame <- function() {
-  data.frame(id = 1:19, size = c(70, rep(5, 18)), y = c(100, 1:18),
-             st = rep(c("a", "b"), length.out = 19))
+  data.frame(
+    id = 1:19,
+    size = c(70, rep(5, 18)),
+    y = c(100, 1:18),
+    st = rep(c("a", "b"), length.out = 19)
+  )
 }
 
 mr_design <- function(n = 4, ...) {
-  sampling_design() |> draw(n = n, method = "pps_systematic_mr", mos = size, ...)
+  sampling_design() |>
+    draw(n = n, method = "pps_systematic_mr", mos = size, ...)
 }
 
 # Four equal units in the order 1, 2, 3, 4: a period that matches the
@@ -20,6 +25,7 @@ periodic_frame <- function() {
 ## Selection
 
 test_that("each unit gets the floor or the ceiling of its expected hits", {
+  skip_if_slow()
   frame <- mr_frame()
   hits <- 4 * frame$size / sum(frame$size)
   expect_identical(hits[1], 1.75)
@@ -47,22 +53,27 @@ test_that("a whole number of expected hits is taken exactly", {
 
 test_that("n above N, frac above 1, zero sizes and residue in the total", {
   frame <- data.frame(id = 1:5, size = c(0, 1, 2, 3, 4))
-  expect_warning(s <- execute(mr_design(n = 12), frame, seed = 1),
-                 class = "samplyr_warning_mos_zero")
+  expect_warning(
+    s <- execute(mr_design(n = 12), frame, seed = 1),
+    class = "samplyr_warning_mos_zero"
+  )
   expect_identical(nrow(s), 12L)
   expect_false(1L %in% s$id)
   expect_warning(
     s <- execute(
       sampling_design() |>
         draw(frac = 1.6, method = "pps_systematic_mr", mos = size),
-      frame, seed = 1
+      frame,
+      seed = 1
     ),
     class = "samplyr_warning_mos_zero"
   )
   expect_identical(nrow(s), 8L)
   # Sizes whose expected hits sum to 3 only up to floating-point residue.
-  frame <- data.frame(id = 1:7,
-                      size = c(0.22, 0.66, 0.13, 0.27, 0.39, 0.02, 0.39))
+  frame <- data.frame(
+    id = 1:7,
+    size = c(0.22, 0.66, 0.13, 0.27, 0.39, 0.02, 0.39)
+  )
 
   # The residue depends on the platform's long double: x86 leaves one,
   # Apple Silicon may not, so only the draw itself is checked everywhere.
@@ -82,7 +93,8 @@ test_that("below one expected hit it draws what pps_systematic draws", {
     wor <- execute(
       sampling_design() |>
         draw(n = 6, method = "pps_systematic", mos = size),
-      frame, seed = seed
+      frame,
+      seed = seed
     )
     expect_identical(sort(mr$id), sort(wor$id))
   }
@@ -91,9 +103,11 @@ test_that("below one expected hit it draws what pps_systematic draws", {
 test_that("a stratified draw takes each stratum's number of hits", {
   frame <- mr_frame()
   s <- execute(
-    sampling_design() |> stratify_by(st) |>
+    sampling_design() |>
+      stratify_by(st) |>
       draw(n = c(a = 3, b = 5), method = "pps_systematic_mr", mos = size),
-    frame, seed = 2
+    frame,
+    seed = 2
   )
   expect_identical(as.vector(table(s$st)[c("a", "b")]), c(3L, 5L))
 })
@@ -105,31 +119,40 @@ test_that("a PSU hit twice gets one second-stage draw per hit", {
     psize = rep(c(30, 4, 4, 4, 4, 4), each = 4)
   )
   design <- sampling_design() |>
-    add_stage() |> cluster_by(psu) |>
+    add_stage() |>
+    cluster_by(psu) |>
     draw(n = 3, method = "pps_systematic_mr", mos = psize) |>
-    add_stage() |> draw(n = 2)
+    add_stage() |>
+    draw(n = 2)
   for (seed in 1:5) {
     s <- execute(design, frame, seed = seed)
     big <- s[s$psu == 1, ]
     # PSU 1 has 3 * 30 / 50 = 1.8 expected hits.
     expect_true(length(unique(big$.draw_1)) %in% 1:2)
-    expect_identical(as.vector(table(big$.draw_1)),
-                     rep(2L, length(unique(big$.draw_1))))
+    expect_identical(
+      as.vector(table(big$.draw_1)),
+      rep(2L, length(unique(big$.draw_1)))
+    )
     expect_equal(big$.weight, rep(50 / (3 * 30) * 4 / 2, nrow(big)))
   }
-  hit_twice <- Filter(function(seed) {
-    s <- execute(design, frame, seed = seed)
-    length(unique(s$.draw_1[s$psu == 1])) == 2L
-  }, 1:10)
+  hit_twice <- Filter(
+    function(seed) {
+      s <- execute(design, frame, seed = seed)
+      length(unique(s$.draw_1[s$psu == 1])) == 2L
+    },
+    1:10
+  )
   expect_gt(length(hit_twice), 0L)
 })
 
 test_that("the method is refused where minimum replacement does not apply", {
   skip_if_not_installed("survey")
   frame <- mr_frame()
-  expect_error(sampling_design() |>
-                 draw(n = 4, method = "pps_systematic_mr"),
-               class = "samplyr_error_draw_method_argument")
+  expect_error(
+    sampling_design() |>
+      draw(n = 4, method = "pps_systematic_mr"),
+    class = "samplyr_error_draw_method_argument"
+  )
   expect_error(mr_design(reserve = 2), class = "samplyr_error_reserve_method")
   expect_error(
     sampling_design() |> draw(n = 4, method = "systematic_mr", mos = size),
@@ -137,22 +160,29 @@ test_that("the method is refused where minimum replacement does not apply", {
     class = "samplyr_error_unknown_method"
   )
   s <- execute(mr_design(), frame, seed = 1)
-  expect_error(as_svrepdesign(s, type = "rwyb"),
-               class = "samplyr_error_rwyb_method")
+  expect_error(
+    as_svrepdesign(s, type = "rwyb"),
+    class = "samplyr_error_rwyb_method"
+  )
 })
 
 test_that("summary and the unit digest show hits", {
   frame <- mr_frame()
   s <- execute(mr_design(), frame, seed = 1, frame_digest = "full")
   out <- cli::ansi_strip(capture.output(print(summary(s))))
-  expect_true(any(grepl("pps_systematic_mr (minimum replacement)", out,
-                        fixed = TRUE)))
+  expect_true(any(grepl(
+    "pps_systematic_mr (minimum replacement)",
+    out,
+    fixed = TRUE
+  )))
   units <- frame_summary(s, detail = "unit")
   expect_equal(units$chance, 4 * frame$size / sum(frame$size))
   expect_identical(
     as.integer(units$n_hits[units$is_selected]),
-    as.vector(table(s$id))[match(units$unit_id[units$is_selected],
-                                 names(table(s$id)))]
+    as.vector(table(s$id))[match(
+      units$unit_id[units$is_selected],
+      names(table(s$id))
+    )]
   )
 })
 
@@ -187,8 +217,10 @@ test_that("structural zeros sit in the population matrix, not the sample's", {
   design <- mr_design(n = 2)
   for (seed in 1:6) {
     s <- execute(design, frame, seed = seed)
-    expect_true(identical(sort(s$id), c(1L, 3L)) ||
-                  identical(sort(s$id), c(2L, 4L)))
+    expect_true(
+      identical(sort(s$id), c(1L, 3L)) ||
+        identical(sort(s$id), c(2L, 4L))
+    )
     je <- joint_expectation(s, frame)$stage_1
     expect_identical(je, matrix(0.5, 2, 2))
   }
@@ -213,16 +245,20 @@ test_that("the matrix is sondage's, exact and free of nsim and seed", {
 
   set.seed(11)
   before <- .Random.seed
-  expect_identical(joint_expectation(s, frame, nsim = 5L, seed = 9L)$stage_1,
-                   je)
+  expect_identical(
+    joint_expectation(s, frame, nsim = 5L, seed = 9L)$stage_1,
+    je
+  )
   expect_identical(.Random.seed, before)
 })
 
 test_that("the joint matrix needs the order the sample was drawn in", {
   frame <- mr_frame()
   s <- execute(mr_design(), frame, seed = 1)
-  expect_error(joint_expectation(s, frame[19:1, ]),
-               class = "samplyr_error_joint_frame_mismatch")
+  expect_error(
+    joint_expectation(s, frame[19:1, ]),
+    class = "samplyr_error_joint_frame_mismatch"
+  )
   full <- execute(mr_design(), frame, seed = 1, frame_digest = "full")
   expect_identical(joint_expectation(full), joint_expectation(full, frame))
 })
@@ -232,22 +268,31 @@ test_that("the joint matrix needs the order the sample was drawn in", {
 test_that("the export warns that a systematic stage is approximated", {
   skip_if_not_installed("survey")
   s <- execute(mr_design(), mr_frame(), seed = 1)
-  expect_warning(svy <- as_svydesign(s),
-                 class = "samplyr_warning_systematic_variance")
+  expect_warning(
+    svy <- as_svydesign(s),
+    class = "samplyr_warning_systematic_variance"
+  )
   expect_identical(unname(svy$fpc$popsize[, 1]), rep(Inf, 4))
   expect_identical(
     attr(svy, "samplyr_systematic_variance")$approximation,
     "with_replacement"
   )
   expect_no_warning(as_svydesign(s, systematic_variance = "approximate"))
-  expect_error(as_svydesign(s, systematic_variance = "error"),
-               class = "samplyr_error_systematic_variance")
+  expect_error(
+    as_svydesign(s, systematic_variance = "error"),
+    class = "samplyr_error_systematic_variance"
+  )
   for (type in c("bootstrap", "subbootstrap", "mrbbootstrap")) {
     expect_warning(
-      as_svrepdesign(s, type = type, replicates = 10,
-                     systematic_variance = "warn"),
+      as_svrepdesign(
+        s,
+        type = type,
+        replicates = 10,
+        systematic_variance = "warn"
+      ),
       class = "samplyr_warning_systematic_variance"
-    ) |> suppressWarnings()
+    ) |>
+      suppressWarnings()
   }
 })
 
@@ -320,7 +365,10 @@ test_that("fixed hit counts still get a with-replacement variance", {
   design <- sampling_design() |>
     draw(n = 4, method = "pps_systematic_mr", mos = size)
   for (seed in 1:5) {
-    expect_identical(tabulate(execute(design, frame, seed = seed)$id, 3), c(2L, 1L, 1L))
+    expect_identical(
+      tabulate(execute(design, frame, seed = seed)$id, 3),
+      c(2L, 1L, 1L)
+    )
   }
   # Hansen-Hurwitz by hand: each draw estimates the total by y / p, with
   # p = E(n) / n, giving 2, 2, 12 and 28.

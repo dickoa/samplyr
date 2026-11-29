@@ -15,9 +15,12 @@ coverage_targets <- function() {
 }
 
 # `linked` names the households this frame's source population reaches.
-coverage_component <- function(linked, seed,
-                               targets = coverage_targets(),
-                               scope = "population") {
+coverage_component <- function(
+  linked,
+  seed,
+  targets = coverage_targets(),
+  scope = "population"
+) {
   dwellings <- data.frame(dwelling_id = 1:12)
   source_sample <- sampling_design() |>
     draw(n = 8) |>
@@ -136,7 +139,8 @@ test_that("an ordinary sample carries no coverage finding at all", {
 
 coverage_stack <- function(a, b) {
   stack_frames(
-    a = a, b = b,
+    a = a,
+    b = b,
     membership = c(a = "in_a", b = "in_b"),
     key = person_id
   )
@@ -367,6 +371,7 @@ test_that("summary states the union finding it has", {
     sampling_design() |> draw(n = 10) |> execute(targets, seed = 5)
   )
   expect_false(any(grepl(
-    "Coverage", capture.output(summary(ordinary))
+    "Coverage",
+    capture.output(summary(ordinary))
   )))
 })

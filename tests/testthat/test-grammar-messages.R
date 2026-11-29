@@ -9,18 +9,30 @@ test_that("a later stage's n and frac are printed per parent unit", {
     sub("^.*Draw: ", "Draw: ", grep("Draw:", lines, value = TRUE))
   }
   design <- sampling_design() |>
-    add_stage() |> cluster_by(ea_id) |> draw(n = 10) |>
-    add_stage() |> stratify_by(urban_rural) |> draw(n = 3) |>
-    add_stage() |> stratify_by(region, alloc = "proportional") |> draw(n = 6)
-  expect_identical(draw_lines(design), c(
-    "Draw: n = 10, method = srswor",
-    "Draw: n = 3 (per stratum, per ea_id), method = srswor",
-    "Draw: n = 6 (total, per ea_id), method = srswor"
-  ))
+    add_stage() |>
+    cluster_by(ea_id) |>
+    draw(n = 10) |>
+    add_stage() |>
+    stratify_by(urban_rural) |>
+    draw(n = 3) |>
+    add_stage() |>
+    stratify_by(region, alloc = "proportional") |>
+    draw(n = 6)
+  expect_identical(
+    draw_lines(design),
+    c(
+      "Draw: n = 10, method = srswor",
+      "Draw: n = 3 (per stratum, per ea_id), method = srswor",
+      "Draw: n = 6 (total, per ea_id), method = srswor"
+    )
+  )
 
   two_keys <- sampling_design() |>
-    add_stage() |> cluster_by(region, province) |> draw(n = 2) |>
-    add_stage() |> draw(frac = 0.1)
+    add_stage() |>
+    cluster_by(region, province) |>
+    draw(n = 2) |>
+    add_stage() |>
+    draw(frac = 0.1)
   expect_identical(
     draw_lines(two_keys)[2],
     "Draw: frac = 0.1 (per region/province), method = srswor"
@@ -32,7 +44,9 @@ test_that("a later stage's n and frac are printed per parent unit", {
 test_that("a size table keyed on the parent's units teaches stratify_by()", {
   take <- data.frame(ea_id = c(1, 2, 3), n = c(2, 3, 4))
   stage_two <- sampling_design() |>
-    add_stage() |> cluster_by(ea_id) |> draw(n = 10) |>
+    add_stage() |>
+    cluster_by(ea_id) |>
+    draw(n = 10) |>
     add_stage()
   err <- tryCatch(stage_two |> draw(n = take), error = identity)
   expect_s3_class(err, "samplyr_error_draw_parent_keyed_take")
@@ -103,7 +117,11 @@ test_that("a misspelled method name is answered with the likely one", {
     conditionMessage(err)
   }
   expect_match(suggested("brewer"), "Did you mean \"pps_brewer\"", fixed = TRUE)
-  expect_match(suggested("sampford"), "Did you mean \"pps_sampford\"", fixed = TRUE)
+  expect_match(
+    suggested("sampford"),
+    "Did you mean \"pps_sampford\"",
+    fixed = TRUE
+  )
   # One edit from two methods: both are named, neither is guessed.
   tie <- suggested("srswo")
   expect_match(tie, "\"srswor\"", fixed = TRUE)
@@ -123,17 +141,27 @@ test_that("a column name in a variable is read through .data[[v]]", {
     draw(n = 5, method = "pps_brewer", mos = .data[[column]])
   expect_identical(from_pronoun$stages[[1]]$draw_spec$mos, "households")
   cube <- sampling_design() |>
-    draw(n = 5, method = "cube", aux = c(.data[[column]], bound(.data[[column]])))
+    draw(
+      n = 5,
+      method = "cube",
+      aux = c(.data[[column]], bound(.data[[column]]))
+    )
   expect_identical(cube$stages[[1]]$draw_spec$aux, "households")
   expect_identical(cube$stages[[1]]$draw_spec$bounds, "households")
 
   for (attempt in list(
-    function() sampling_design() |>
-      draw(n = 5, method = "pps_brewer", mos = "households"),
-    function() sampling_design() |>
-      draw(n = 5, method = "pps_brewer", mos = !!column),
-    function() sampling_design() |>
-      draw(n = 5, method = "cube", aux = "households")
+    function() {
+      sampling_design() |>
+        draw(n = 5, method = "pps_brewer", mos = "households")
+    },
+    function() {
+      sampling_design() |>
+        draw(n = 5, method = "pps_brewer", mos = !!column)
+    },
+    function() {
+      sampling_design() |>
+        draw(n = 5, method = "cube", aux = "households")
+    }
   )) {
     err <- tryCatch(attempt(), error = identity)
     expect_s3_class(err, "samplyr_error_draw_string_column")
@@ -156,8 +184,11 @@ test_that("a column name in a variable is read through .data[[v]]", {
 test_that("validate_frame() counts the listing rows execute() sets aside", {
   frame <- data.frame(psu = rep(1:20, each = 6), id = 1:120)
   design <- sampling_design() |>
-    add_stage() |> cluster_by(psu) |> draw(n = 5) |>
-    add_stage() |> draw(n = 2)
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 5) |>
+    add_stage() |>
+    draw(n = 2)
   first <- execute(design, frame, stages = 1, seed = 1)
   msg <- tryCatch(validate_frame(first, frame), message = identity)
   expect_s3_class(msg, "samplyr_message_frame_unselected_rows")
@@ -173,8 +204,12 @@ test_that("validate_frame() counts the listing rows execute() sets aside", {
 
 test_that("a vector of panel sizes is read as what it is", {
   err <- tryCatch(
-    execute(sampling_design() |> draw(n = 20), data.frame(id = 1:100),
-            seed = 1, panels = c(main = 20, reserve = 5)),
+    execute(
+      sampling_design() |> draw(n = 20),
+      data.frame(id = 1:100),
+      seed = 1,
+      panels = c(main = 20, reserve = 5)
+    ),
     error = identity
   )
   expect_s3_class(err, "samplyr_error_panel_count")

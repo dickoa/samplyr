@@ -159,7 +159,8 @@ test_that("validate_frame refuses a PPS pool with no positive size", {
 test_that("a random-size draw follows the route of its probabilities", {
   on.exit(sondage::unregister_method("sized_random"), add = TRUE)
   sondage::register_method(
-    "sized_random", "wor",
+    "sized_random",
+    "wor",
     fixed_size = FALSE,
     probabilities = "exact",
     variance_family = "poisson",
@@ -171,11 +172,14 @@ test_that("a random-size draw follows the route of its probabilities", {
   # A registered random-size method spreads its take by inclusion_prob().
   for (design in list(
     sampling_design() |>
-      draw(n = 3, method = "pps_sized_random", mos = size,
-           on_empty = "silent"),
+      draw(n = 3, method = "pps_sized_random", mos = size, on_empty = "silent"),
     sampling_design() |>
-      draw(frac = 0.3, method = "pps_sized_random", mos = size,
-           on_empty = "silent")
+      draw(
+        frac = 0.3,
+        method = "pps_sized_random",
+        mos = size,
+        on_empty = "silent"
+      )
   )) {
     expect_error(
       validate_frame(design, frame),
@@ -202,7 +206,8 @@ test_that("a random-size draw follows the route of its probabilities", {
 test_that("validate_frame refuses a take above the units of positive size", {
   on.exit(sondage::unregister_method("sized_wor"), add = TRUE)
   sondage::register_method(
-    "sized_wor", "wor",
+    "sized_wor",
+    "wor",
     sample_fn = function(pik, ...) {
       sondage::unequal_prob_wor(pik, method = "brewer")$sample
     },
@@ -445,8 +450,10 @@ test_that("phase-2 design with shared unique id passes silently", {
 test_that("phases that declare different units are linkable", {
   # Neither phase redeclares the other's unit. The bridge is their compound.
   frame <- data.frame(
-    psu = rep(1:8, each = 6), hh = rep(1:24, each = 2),
-    id = seq_len(48), y = 1
+    psu = rep(1:8, each = 6),
+    hh = rep(1:24, each = 2),
+    id = seq_len(48),
+    y = 1
   )
   phase1 <- sampling_design() |>
     cluster_by(psu) |>
@@ -454,8 +461,12 @@ test_that("phases that declare different units are linkable", {
     execute(frame, seed = 1)
 
   phase2_design <- sampling_design() |>
-    add_stage() |> cluster_by(hh) |> draw(n = 3) |>
-    add_stage() |> cluster_by(id) |> draw(n = 1)
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 3) |>
+    add_stage() |>
+    cluster_by(id) |>
+    draw(n = 1)
 
   expect_no_warning(validate_frame(phase2_design, phase1))
 
@@ -481,7 +492,8 @@ test_that("a phase-2 design that declares no unit still links through phase 1", 
 
   skip_if_not_installed("survey")
   expect_s3_class(
-    as_svydesign(execute(phase2_design, phase1, seed = 2)), "twophase2"
+    as_svydesign(execute(phase2_design, phase1, seed = 2)),
+    "twophase2"
   )
 })
 
@@ -546,8 +558,12 @@ na_psu_frame <- function() {
 
 na_psu_design <- function() {
   sampling_design() |>
-    add_stage() |> cluster_by(psu) |> draw(n = 6) |>
-    add_stage() |> stratify_by(st) |> draw(n = 1)
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 6) |>
+    add_stage() |>
+    stratify_by(st) |>
+    draw(n = 1)
 }
 
 test_that("a later-stage defect is refused whatever the seed", {
@@ -579,7 +595,11 @@ test_that("separate registers are judged on every reachable unit", {
   # Rows of a PSU the first register does not list are unreachable.
   reachable <- psus[!psus$psu %in% c(3, 8, 14, 19), ]
   expect_s3_class(
-    suppressWarnings(execute(na_psu_design(), list(reachable, frame), seed = 1)),
+    suppressWarnings(execute(
+      na_psu_design(),
+      list(reachable, frame),
+      seed = 1
+    )),
     "tbl_sample"
   )
 })
@@ -590,9 +610,14 @@ test_that("a defect two stages down is refused before stage 1 draws", {
   frame$st <- "A"
   frame$m[frame$psu == 11] <- NA
   design <- sampling_design() |>
-    add_stage() |> cluster_by(psu) |> draw(n = 4) |>
-    add_stage() |> cluster_by(hh) |> draw(n = 1) |>
-    add_stage() |> draw(n = 1, method = "pps_brewer", mos = m)
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 4) |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 1) |>
+    add_stage() |>
+    draw(n = 1, method = "pps_brewer", mos = m)
   for (seed in 1:10) {
     expect_error(
       execute(design, frame, seed = seed),
@@ -608,8 +633,11 @@ test_that("gaps between registers still only warn", {
   psus <- frame[!duplicated(frame$psu), c("psu", "m")]
   lower <- frame[frame$psu != 20, ]
   design <- sampling_design() |>
-    add_stage() |> cluster_by(psu) |> draw(n = 1) |>
-    add_stage() |> draw(n = 1)
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 1) |>
+    add_stage() |>
+    draw(n = 1)
   expect_warning(
     s <- execute(design, list(psus, lower), seed = 1),
     class = "samplyr_warning_frame_incomplete_register"
@@ -631,16 +659,21 @@ strata_frame <- function() {
 test_that("a size for a stratum the frame lacks is refused, not dropped", {
   frame <- strata_frame()
   designs <- list(
-    named_n = sampling_design() |> stratify_by(st) |>
+    named_n = sampling_design() |>
+      stratify_by(st) |>
       draw(n = c(A = 2, B = 3, C = 1, Z = 4)),
-    named_frac = sampling_design() |> stratify_by(st) |>
+    named_frac = sampling_design() |>
+      stratify_by(st) |>
       draw(frac = c(A = 0.1, B = 0.1, C = 0.1, Z = 0.5)),
-    table_n = sampling_design() |> stratify_by(st, g) |>
-      draw(n = data.frame(
-        st = c("A", "A", "B", "B", "C", "C", "Z"),
-        g = c("x", "y", "x", "y", "x", "y", "x"),
-        n = 1
-      ))
+    table_n = sampling_design() |>
+      stratify_by(st, g) |>
+      draw(
+        n = data.frame(
+          st = c("A", "A", "B", "B", "C", "C", "Z"),
+          g = c("x", "y", "x", "y", "x", "y", "x"),
+          n = 1
+        )
+      )
   )
   expect_identical(names(designs), c("named_n", "named_frac", "table_n"))
   for (name in names(designs)) {
@@ -658,20 +691,29 @@ test_that("a size for a stratum the frame lacks is refused, not dropped", {
 
   # Tables that describe strata may be reused and keep their extra rows.
   s <- sampling_design() |>
-    stratify_by(st, alloc = "neyman", variance = c(A = 1, B = 2, C = 3, Z = 9)) |>
+    stratify_by(
+      st,
+      alloc = "neyman",
+      variance = c(A = 1, B = 2, C = 3, Z = 9)
+    ) |>
     draw(n = 10) |>
     execute(frame, seed = 1)
   expect_identical(nrow(s), 10L)
 })
 
 test_that("a later stage is judged on every parent it could reach", {
+  skip_if_slow()
   frame <- strata_frame()
   # z exists in PSU 12 only. Most parents lack it, and that is normal.
   frame$g[frame$psu == 12] <- c("x", "y", "z", "z", "z")
   stage_two <- function(n) {
     sampling_design() |>
-      add_stage() |> cluster_by(psu) |> draw(n = 3) |>
-      add_stage() |> stratify_by(g) |> draw(n = n)
+      add_stage() |>
+      cluster_by(psu) |>
+      draw(n = 3) |>
+      add_stage() |>
+      stratify_by(g) |>
+      draw(n = n)
   }
   expect_error(
     execute(stage_two(c(x = 1, y = 1, z = 1, w = 1)), frame, seed = 1),
@@ -690,8 +732,12 @@ test_that("a later stage is judged on every parent it could reach", {
   frame$ea <- frame$id
   by_ea <- data.frame(ea = frame$ea, frac = 0.5)
   design <- sampling_design() |>
-    add_stage() |> cluster_by(psu) |> draw(n = 3) |>
-    add_stage() |> stratify_by(ea) |> draw(frac = by_ea)
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 3) |>
+    add_stage() |>
+    stratify_by(ea) |>
+    draw(frac = by_ea)
   expect_warning(
     s <- execute(design, frame, seed = 1),
     class = "samplyr_warning_census"
@@ -702,8 +748,12 @@ test_that("a later stage is judged on every parent it could reach", {
 test_that("a continuation is judged on the register it is given", {
   frame <- strata_frame()
   design <- sampling_design() |>
-    add_stage() |> cluster_by(psu) |> draw(n = 2) |>
-    add_stage() |> stratify_by(st) |> draw(n = c(A = 1, B = 1, C = 1, Z = 1))
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 2) |>
+    add_stage() |>
+    stratify_by(st) |>
+    draw(n = c(A = 1, B = 1, C = 1, Z = 1))
   first <- execute(design, frame, stages = 1, seed = 1)
   expect_error(
     execute(first, frame, seed = 2),
@@ -712,8 +762,12 @@ test_that("a continuation is judged on the register it is given", {
 
   # Two PSUs reach at most two strata, but the third is still in the register.
   complete <- sampling_design() |>
-    add_stage() |> cluster_by(psu) |> draw(n = 2) |>
-    add_stage() |> stratify_by(st) |> draw(n = c(A = 1, B = 1, C = 1))
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 2) |>
+    add_stage() |>
+    stratify_by(st) |>
+    draw(n = c(A = 1, B = 1, C = 1))
   first <- execute(complete, frame, stages = 1, seed = 1)
   expect_lt(length(unique(first$st)), 3L)
   expect_s3_class(execute(first, frame, seed = 2), "tbl_sample")
@@ -726,8 +780,10 @@ test_that("a take table over every parent continues on a selected listing", {
   frame <- expand.grid(hh = 1:10, psu = 1:4)
   frame$sex <- rep(c("f", "m"), length.out = nrow(frame))
   by_psu <- sampling_design() |>
-    cluster_by(psu) |> draw(n = 2) |>
-    add_stage() |> stratify_by(psu) |>
+    cluster_by(psu) |>
+    draw(n = 2) |>
+    add_stage() |>
+    stratify_by(psu) |>
     draw(n = data.frame(psu = 1:4, n = c(2, 3, 4, 5)))
   first <- execute(by_psu, areas, stages = 1, seed = 1)
   expect_identical(sort(first$psu), c(1L, 3L))
@@ -736,8 +792,10 @@ test_that("a take table over every parent continues on a selected listing", {
   resumed <- execute(first, listing, seed = 2)
   expect_identical(c(table(resumed$psu)), c("1" = 2L, "3" = 4L))
   named <- sampling_design() |>
-    cluster_by(psu) |> draw(n = 2) |>
-    add_stage() |> stratify_by(psu) |>
+    cluster_by(psu) |>
+    draw(n = 2) |>
+    add_stage() |>
+    stratify_by(psu) |>
     draw(n = c("1" = 2, "2" = 3, "3" = 4, "4" = 5))
   first_named <- execute(named, areas, stages = 1, seed = 1)
   resumed <- execute(first_named, listing, seed = 2)
@@ -748,8 +806,11 @@ test_that("a take table over every parent continues on a selected listing", {
   cells$n <- 1
   by_cell <- function(take) {
     sampling_design() |>
-      cluster_by(psu) |> draw(n = 2) |>
-      add_stage() |> stratify_by(psu, sex) |> draw(n = take)
+      cluster_by(psu) |>
+      draw(n = 2) |>
+      add_stage() |>
+      stratify_by(psu, sex) |>
+      draw(n = take)
   }
   first <- execute(by_cell(cells), areas, stages = 1, seed = 1)
   expect_s3_class(execute(first, listing, seed = 2), "tbl_sample")
@@ -773,9 +834,14 @@ test_that("a take keyed by a selected ancestor holds through every remaining sta
   frame$sex <- rep(c("f", "m"), length.out = nrow(frame))
   takes <- data.frame(psu = 1:4, n = c(2, 3, 4, 5))
   by_psu <- sampling_design() |>
-    cluster_by(psu) |> draw(n = 2) |>
-    add_stage() |> cluster_by(hh) |> draw(n = 2) |>
-    add_stage() |> stratify_by(psu) |> draw(n = takes)
+    cluster_by(psu) |>
+    draw(n = 2) |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 2) |>
+    add_stage() |>
+    stratify_by(psu) |>
+    draw(n = takes)
   first <- execute(by_psu, areas, stages = 1, seed = 1)
   expect_identical(sort(first$psu), c(1L, 3L))
   listing <- frame[frame$psu %in% first$psu, ]
@@ -788,9 +854,14 @@ test_that("a take keyed by a selected ancestor holds through every remaining sta
   per_home <- expand.grid(hh = 1:5, psu = 1:4)
   per_home$n <- 1
   by_home <- sampling_design() |>
-    cluster_by(psu) |> draw(n = 2) |>
-    add_stage() |> cluster_by(hh) |> draw(n = 2) |>
-    add_stage() |> stratify_by(psu, hh) |> draw(n = per_home)
+    cluster_by(psu) |>
+    draw(n = 2) |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 2) |>
+    add_stage() |>
+    stratify_by(psu, hh) |>
+    draw(n = per_home)
   first_home <- execute(by_home, areas, stages = 1, seed = 1)
   expect_no_error(validate_frame(first_home, listing, stages = 2:3))
   expect_identical(
@@ -799,13 +870,21 @@ test_that("a take keyed by a selected ancestor holds through every remaining sta
   )
 
   # An entry under a selected PSU is still judged at the lower stage.
-  cells <- expand.grid(sex = c("f", "m", "x"), psu = 1:4,
-                       stringsAsFactors = FALSE)
+  cells <- expand.grid(
+    sex = c("f", "m", "x"),
+    psu = 1:4,
+    stringsAsFactors = FALSE
+  )
   cells$n <- 1
   by_cell <- sampling_design() |>
-    cluster_by(psu) |> draw(n = 2) |>
-    add_stage() |> cluster_by(hh) |> draw(n = 2) |>
-    add_stage() |> stratify_by(psu, sex) |> draw(n = cells)
+    cluster_by(psu) |>
+    draw(n = 2) |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 2) |>
+    add_stage() |>
+    stratify_by(psu, sex) |>
+    draw(n = cells)
   first <- execute(by_cell, areas, stages = 1, seed = 1)
   expect_error(
     execute(first, listing, stages = 2:3, seed = 2),
@@ -820,9 +899,14 @@ test_that("a take keyed by a selected ancestor holds through every remaining sta
   # selected PSUs, but no household has been selected yet.
   typo <- rbind(per_home, data.frame(hh = 99, psu = 1, n = 1))
   by_home_typo <- sampling_design() |>
-    cluster_by(psu) |> draw(n = 2) |>
-    add_stage() |> cluster_by(hh) |> draw(n = 2) |>
-    add_stage() |> stratify_by(psu, hh) |> draw(n = typo)
+    cluster_by(psu) |>
+    draw(n = 2) |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 2) |>
+    add_stage() |>
+    stratify_by(psu, hh) |>
+    draw(n = typo)
   expanded <- execute(by_home_typo, frame, stages = 1, seed = 1)
   expect_true("hh" %in% names(expanded))
   expect_error(
@@ -838,12 +922,16 @@ test_that("a take keyed by a selected ancestor holds through every remaining sta
 test_that("a named size that misses a stratum has the table form's class", {
   frame <- strata_frame()
   expect_error(
-    sampling_design() |> stratify_by(st) |> draw(n = c(A = 2, B = 3)) |>
+    sampling_design() |>
+      stratify_by(st) |>
+      draw(n = c(A = 2, B = 3)) |>
       execute(frame, seed = 1),
     class = "samplyr_error_alloc_missing_coverage"
   )
   expect_error(
-    sampling_design() |> stratify_by(st) |> draw(frac = c(A = 0.1)) |>
+    sampling_design() |>
+      stratify_by(st) |>
+      draw(frac = c(A = 0.1)) |>
       execute(frame, seed = 1),
     class = "samplyr_error_alloc_missing_coverage"
   )
@@ -858,40 +946,67 @@ test_that("validate_frame() and execute() refuse the same pools before drawing",
       data.frame(id = 1:3, size = c(100, 90, 80))
     ),
     strata = list(
-      sampling_design() |> stratify_by(st) |>
+      sampling_design() |>
+        stratify_by(st) |>
         draw(n = 2, method = "pps_brewer", mos = size, certainty_size = 50),
-      data.frame(st = rep(c("a", "b"), each = 3), id = 1:6,
-                 size = c(100, 90, 80, 1, 2, 3))
+      data.frame(
+        st = rep(c("a", "b"), each = 3),
+        id = 1:6,
+        size = c(100, 90, 80, 1, 2, 3)
+      )
     ),
     stage_2 = list(
-      sampling_design() |> cluster_by(ea) |> draw(n = 4) |> add_stage() |>
+      sampling_design() |>
+        cluster_by(ea) |>
+        draw(n = 4) |>
+        add_stage() |>
         draw(n = 2, method = "pps_brewer", mos = size, certainty_size = 50),
-      data.frame(ea = rep(1:4, each = 3), hh = 1:12,
-                 size = c(100, 90, 80, rep(1:3, 3)))
+      data.frame(
+        ea = rep(1:4, each = 3),
+        hh = 1:12,
+        size = c(100, 90, 80, rep(1:3, 3))
+      )
     )
   )
   for (name in names(overflow)) {
     case <- overflow[[name]]
-    expect_error(validate_frame(case[[1]], case[[2]]),
-                 class = "samplyr_error_certainty_overflow", info = name)
-    expect_error(execute(case[[1]], case[[2]], seed = 1),
-                 class = "samplyr_error_certainty_overflow", info = name)
+    expect_error(
+      validate_frame(case[[1]], case[[2]]),
+      class = "samplyr_error_certainty_overflow",
+      info = name
+    )
+    expect_error(
+      execute(case[[1]], case[[2]], seed = 1),
+      class = "samplyr_error_certainty_overflow",
+      info = name
+    )
   }
 
   # One EA whose households all have size 0, drawn on some seeds only: the
   # refusal no longer depends on the seed.
-  frame <- data.frame(ea = rep(1:10, each = 5), hh = 1:50,
-                      size = c(rep(0, 5), (6:50 %% 4) + 1))
-  design <- sampling_design() |> cluster_by(ea) |> draw(n = 4) |>
-    add_stage() |> draw(n = 2, method = "pps_brewer", mos = size)
-  expect_error(validate_frame(design, frame),
-               class = "samplyr_error_mos_zero_sum")
+  frame <- data.frame(
+    ea = rep(1:10, each = 5),
+    hh = 1:50,
+    size = c(rep(0, 5), (6:50 %% 4) + 1)
+  )
+  design <- sampling_design() |>
+    cluster_by(ea) |>
+    draw(n = 4) |>
+    add_stage() |>
+    draw(n = 2, method = "pps_brewer", mos = size)
+  expect_error(
+    validate_frame(design, frame),
+    class = "samplyr_error_mos_zero_sum"
+  )
   drawn_ea_1 <- logical(0)
   for (seed in 1:6) {
     first <- execute(design, frame, stages = 1, seed = seed)
     drawn_ea_1 <- c(drawn_ea_1, 1 %in% first$ea)
-    expect_error(execute(design, frame, seed = seed),
-                 class = "samplyr_error_mos_zero_sum", info = seed)
+    expect_error(
+      execute(design, frame, seed = seed),
+      class = "samplyr_error_mos_zero_sum",
+      info = seed
+    )
   }
   expect_true(any(drawn_ea_1) && !all(drawn_ea_1))
 })
@@ -900,9 +1015,12 @@ test_that("on_capped = 'error' on a certainty plan's take stage names the plan",
   plan <- certainty_plan_fixture()
   err <- expect_error(
     sampling_design() |>
-      add_stage() |> stratify_by(stratum) |> cluster_by(psu_id) |>
+      add_stage() |>
+      stratify_by(stratum) |>
+      cluster_by(psu_id) |>
       draw(n = plan, method = "pps_systematic", mos = N) |>
-      add_stage() |> draw(n = plan, on_capped = "error"),
+      add_stage() |>
+      draw(n = plan, on_capped = "error"),
     class = "samplyr_error_draw_argument"
   )
   expect_match(conditionMessage(err), "certainty plan", fixed = TRUE)

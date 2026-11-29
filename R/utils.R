@@ -3,11 +3,25 @@ equal_prob_methods <- c("srswor", "srswr", "systematic", "bernoulli")
 wr_methods <- c("srswr", "pps_multinomial")
 # The variance families a registered method may declare that this version
 # reads. sondage may know more, and a family outside this set is refused.
-known_variance_families <- c("srs", "pps_brewer", "poisson", "wr",
-                             "unsupported", "systematic", "balanced",
-                             "spatial", "pmr")
+known_variance_families <- c(
+  "srs",
+  "pps_brewer",
+  "poisson",
+  "wr",
+  "unsupported",
+  "systematic",
+  "balanced",
+  "spatial",
+  "pmr"
+)
 pmr_methods <- c("pps_chromy", "pps_systematic_mr")
-multi_hit_methods <- c(wr_methods, pmr_methods)
+# Balanced with replacement: a unit takes the whole part of its expected
+# hits, and the hits beyond it are balanced and can exceed one.
+balanced_wr_methods <- "cube_wr"
+multi_hit_methods <- c(wr_methods, pmr_methods, balanced_wr_methods)
+# Hits that depend on one another, which every export but the generalized
+# replicates reads as drawn with replacement.
+dependent_hit_methods <- c(pmr_methods, balanced_wr_methods)
 pps_wor_methods <- c(
   "pps_brewer",
   "pps_systematic",
@@ -25,7 +39,12 @@ systematic_methods <- c("systematic", "pps_systematic", "pps_systematic_mr")
 prn_methods <- c("bernoulli", "pps_poisson", "pps_sps", "pps_pareto", "scps")
 spatial_balanced_methods <- c("lpm2", "scps")
 balanced_methods <- c("cube", spatial_balanced_methods)
-builtin_methods <- c(equal_prob_methods, pps_methods, balanced_methods)
+builtin_methods <- c(
+  equal_prob_methods,
+  pps_methods,
+  balanced_methods,
+  balanced_wr_methods
+)
 builtin_method_aliases <- c(balanced = "cube")
 valid_builtin_methods <- c(builtin_methods, names(builtin_method_aliases))
 jip_methods <- c(pps_methods, balanced_methods)
@@ -39,17 +58,23 @@ poisson_shortfall_tolerance <- 0.95
 #' Return the public family prefix for a registered method
 #' @noRd
 custom_method_prefix <- function(method) {
-  if (grepl("^pps_.+", method)) return("pps")
-  if (grepl("^balanced_.+", method)) return("balanced")
+  if (grepl("^pps_.+", method)) {
+    return("pps")
+  }
+  if (grepl("^balanced_.+", method)) {
+    return("balanced")
+  }
   NULL
 }
 
 #' Normalize compatibility names to their canonical public form
 #' @noRd
 canonical_method_name <- function(method, method_type = NULL) {
-  if (identical(method, "balanced")) return("cube")
+  if (identical(method, "balanced")) {
+    return("cube")
+  }
   if (
-    identical(method_type, "balanced") &&
+    is_balanced_type(method_type) &&
       grepl("^pps_.+", method)
   ) {
     return(sub("^pps_", "balanced_", method))
@@ -60,14 +85,18 @@ canonical_method_name <- function(method, method_type = NULL) {
 #' Map a samplyr method name to its sondage registry name
 #' @noRd
 sondage_method_name <- function(method) {
-  if (method %in% c("balanced", "cube")) return("cube")
+  if (method %in% c("balanced", "cube", "cube_wr")) {
+    return("cube")
+  }
   sub("^(pps|balanced)_", "", method)
 }
 
 #' Check if a method is a custom registered method in sondage
 #' @noRd
 is_custom_method <- function(method) {
-  if (is_null(custom_method_prefix(method))) return(FALSE)
+  if (is_null(custom_method_prefix(method))) {
+    return(FALSE)
+  }
   sondage_name <- sondage_method_name(method)
   sondage::is_registered_method(sondage_name)
 }
@@ -76,13 +105,31 @@ is_custom_method <- function(method) {
 #' @return A list with type, fixed_size, supports_prn, or NULL.
 #' @noRd
 custom_method_spec <- function(method) {
-  sondage::method_spec(sondage_method_name(method))
+  spec <- sondage::method_spec(sondage_method_name(method))
+  spec$type <- canonical_method_type(spec$type)
+  spec
+}
+
+#' The type of a registered method under its current name
+#'
+#' sondage names the balanced type without replacement "balanced_wor" and
+#' still reads "balanced". A design stores the first, and both are read.
+#' @noRd
+canonical_method_type <- function(type) {
+  if (identical(type, "balanced")) "balanced_wor" else type
+}
+
+#' Whether a registered method's type is the balanced one
+#' @noRd
+is_balanced_type <- function(type) {
+  identical(canonical_method_type(type), "balanced_wor")
 }
 
 #' A systematic stage, built-in or registered with that variance family
 #' @noRd
 is_systematic_draw <- function(draw_spec) {
-  draw_spec$method %in% systematic_methods ||
+  draw_spec$method %in%
+    systematic_methods ||
     identical(draw_spec$method_variance, "systematic")
 }
 
@@ -112,7 +159,9 @@ check_variance_family <- function(family, method, call = caller_env()) {
 #' Probabilities tier of a built-in method, NULL for non-built-ins
 #' @noRd
 builtin_method_probabilities <- function(method) {
-  if (!method %in% builtin_methods) return(NULL)
+  if (!method %in% builtin_methods) {
+    return(NULL)
+  }
   sampling_method_dictionary()[[method]]$probability_quality
 }
 
@@ -122,9 +171,13 @@ builtin_method_probabilities <- function(method) {
 #' enclosing environment is not covered. NULL for built-ins.
 #' @noRd
 method_implementation_hash <- function(spec) {
-  if (is_null(spec$sample_fn)) return(NULL)
+  if (is_null(spec$sample_fn)) {
+    return(NULL)
+  }
   fingerprint_fn <- function(f) {
-    if (is_null(f)) return(NULL)
+    if (is_null(f)) {
+      return(NULL)
+    }
     list(deparse(formals(f)), deparse(body(f)))
   }
   rlang::hash(list(
@@ -135,8 +188,7 @@ method_implementation_hash <- function(spec) {
 
 #' Refuse a method whose selection probabilities are unknown
 #' @noRd
-abort_unknown_probabilities <- function(method,
-                                        call = rlang::caller_env()) {
+abort_unknown_probabilities <- function(method, call = rlang::caller_env()) {
   abort_samplyr(
     c(
       "Method {.val {method}} declares its selection probabilities
@@ -159,23 +211,29 @@ abort_unknown_probabilities <- function(method,
 is_wor_method <- function(draw_spec) {
   method <- draw_spec$method
   if (!is_null(draw_spec$method_type)) {
-    return(draw_spec$method_type %in% c("wor", "balanced"))
+    return(
+      canonical_method_type(draw_spec$method_type) %in%
+        c("wor", "balanced_wor")
+    )
   }
-  !(method %in% c(wr_methods, pmr_methods))
+  !(method %in% multi_hit_methods)
 }
 
 #' Check if method is a multi-hit method (built-in or registered)
 #' @noRd
 is_multi_hit_method <- function(draw_spec) {
   method <- draw_spec$method
-  if (!is_null(draw_spec$method_type)) return(draw_spec$method_type == "wr")
+  if (!is_null(draw_spec$method_type)) {
+    return(draw_spec$method_type == "wr")
+  }
   method %in% multi_hit_methods
 }
 
 #' Check if a method draws a random number of units
 #' @noRd
 is_random_size_method <- function(draw_spec) {
-  draw_spec$method %in% rs_poisson_methods ||
+  draw_spec$method %in%
+    rs_poisson_methods ||
     identical(draw_spec$method_fixed, FALSE)
 }
 
@@ -226,8 +284,13 @@ mos_shares <- function(mos_vals, total = sum(mos_vals)) {
 #' `n_clipped` counts the units capped at one. The other routes refuse a
 #' pool `mos_shortfall()` finds, as `validate_frame()` does ahead of time.
 #' @noRd
-mos_chances <- function(mos_vals, n, draw_spec, frac = NULL,
-                        call = caller_env()) {
+mos_chances <- function(
+  mos_vals,
+  n,
+  draw_spec,
+  frac = NULL,
+  call = caller_env()
+) {
   route <- mos_route(draw_spec)
   if (identical(route, "clipped")) {
     N <- length(mos_vals)
@@ -250,7 +313,125 @@ mos_chances <- function(mos_vals, n, draw_spec, frac = NULL,
       call = NULL
     )
   )
-  list(pik = pik, n_clipped = 0L)
+  list(
+    pik = whole_chances_for(pik, draw_spec$method, call = call),
+    n_clipped = 0L
+  )
+}
+
+#' The chances a method draws with, near-whole ones set whole
+#'
+#' `snap_whole_chances()` where the pool keeps its take. Balanced draws
+#' refuse a chance within their `eps` of a whole number, so they are
+#' refused where it cannot. The other methods then take sondage's chances
+#' as they are, and a minimum-replacement draw reads their whole parts by
+#' sondage's own rule (`whole_hit_parts()`).
+#' @noRd
+whole_chances_for <- function(pik, method, call = caller_env()) {
+  snapped <- snap_whole_chances(pik)
+  if (!is_null(snapped)) {
+    return(snapped)
+  }
+  if (!method %in% c(balanced_methods, balanced_wr_methods)) {
+    return(pik)
+  }
+  abort_samplyr(
+    c(
+      "Cannot draw a pool by {.val {method}} with chances this close to whole
+       numbers.",
+      "x" = "The draw refuses a chance within 1e-10 of a whole number, and
+             setting those chances whole would leave the pool unable to keep
+             its take of {round(sum(pik))}.",
+      "i" = "A method that is not balanced, such as {.val pps_cps}, takes
+             these chances as they are."
+    ),
+    class = "samplyr_error_chance_rounding",
+    call = call
+  )
+}
+
+#' The distance to a whole number within which a chance is that number
+#'
+#' The wider of the two rules sondage applies: the balanced draws refuse a
+#' fractional part within their `eps` (1e-10) of 0 or 1, and the
+#' minimum-replacement draws read a value within 64 ulp of a whole number
+#' as that number.
+#' @noRd
+whole_chance_tol <- function(x) {
+  pmax(1e-10, 64 * .Machine$double.eps * abs(x))
+}
+
+#' Chances near a whole number of at least one, set to that number
+#'
+#' A chance that is whole in exact arithmetic often comes out a few ulp
+#' away, which a balanced draw refuses and which would leave the whole part
+#' of expected hits to rounding. Every chance a draw takes passes here, so
+#' the sampler and the variance export read the same whole parts: a whole
+#' number, or a value farther than `whole_chance_tol()` from one. A chance
+#' near zero is left alone, since rounding it would exclude the unit.
+#'
+#' `x` holds one pool's chances. The chances not set to a whole number are
+#' scaled so the pool keeps its total, which a fixed-size draw requires to
+#' be its take. They stay proportional to size, as sondage spreads the
+#' take left after its certainty units, however far that moves them. A
+#' scaled chance can come within reach of a whole number in turn, so the
+#' step repeats until none does. Inclusion probabilities only move up to
+#' one, so the others only move down. `NULL` when the total cannot be
+#' kept: no take is left for the other units, or one of them would come
+#' within rounding of zero.
+#' @noRd
+snap_whole_chances <- function(x) {
+  total <- sum(x)
+  whole <- rep(FALSE, length(x))
+  repeat {
+    nearest <- round(x)
+    close <- !whole & nearest >= 1 & abs(x - nearest) <= whole_chance_tol(x)
+    if (!any(close)) {
+      return(x)
+    }
+    moved <- any(close & x != nearest)
+    x[close] <- nearest[close]
+    whole <- whole | close
+    if (!moved) {
+      next
+    }
+    rest <- !whole & x > 0
+    left <- total - sum(x[whole])
+    if (!any(rest)) {
+      if (abs(left) > whole_chance_tol(total)) {
+        return(NULL)
+      }
+      next
+    }
+    scaled <- x[rest] * (left / sum(x[rest]))
+    # A positive chance must stay clear of zero, which no draw can take.
+    if (
+      left <= 0 ||
+        any(
+          scaled <= whole_chance_tol(scaled) &
+            x[rest] > whole_chance_tol(x[rest])
+        )
+    ) {
+      return(NULL)
+    }
+    x[rest] <- scaled
+  }
+}
+
+#' The whole and fractional parts of expected hits read from the weights
+#'
+#' sondage's rule: a value within 64 ulp of a whole number is that number,
+#' and the whole part is the floor. The expected hits a draw took are whole
+#' or farther from a whole number (`whole_chances_for()`), and the inverse
+#' of a stage weight is within one ulp of them, so the rule recovers the
+#' parts the sampler booked.
+#' @noRd
+whole_hit_parts <- function(prob) {
+  nearest <- round(prob)
+  close <- nearest >= 1 & abs(prob - nearest) <= 64 * .Machine$double.eps * prob
+  prob[close] <- nearest[close]
+  whole <- floor(prob)
+  list(whole = whole, frac = prob - whole)
 }
 
 #' Why a pool cannot take `n` by size on `route`, or `NA`
@@ -299,8 +480,9 @@ refuse_mos_shortfall <- function(mos_vals, n, route, call = caller_env()) {
 #' Check if a method belongs to the balanced family
 #' @noRd
 is_balanced_method <- function(draw_spec) {
-  draw_spec$method %in% balanced_methods ||
-    identical(draw_spec$method_type, "balanced")
+  draw_spec$method %in%
+    c(balanced_methods, balanced_wr_methods) ||
+    is_balanced_type(draw_spec$method_type)
 }
 
 #' @noRd
@@ -527,14 +709,17 @@ collect_stage_events <- function(expr, stage, draw_spec = NULL) {
 #' @noRd
 signal_stage_exhausted <- function(totals, draw_spec, stage) {
   if (
-    is_null(totals) || is_null(draw_spec) ||
-      !is_wor_method(draw_spec) || is_random_size_method(draw_spec) ||
+    is_null(totals) ||
+      is_null(draw_spec) ||
+      !is_wor_method(draw_spec) ||
+      is_random_size_method(draw_spec) ||
       identical(draw_spec$certainty_overflow, "allow")
   ) {
     return(invisible(NULL))
   }
   if (
-    is.na(totals$n_available) || totals$n_available == 0L ||
+    is.na(totals$n_available) ||
+      totals$n_available == 0L ||
       totals$n_actual < totals$n_available
   ) {
     return(invisible(NULL))
@@ -810,8 +995,9 @@ merge_replicate_aggregates <- function(per_replicate) {
 #' Stage-local. Compares totals, not counts of saturated pools.
 #' @noRd
 is_stage_census <- function(x) {
-  isTRUE(!is.na(x$n_actual) && !is.na(x$n_available) &&
-    x$n_actual >= x$n_available)
+  isTRUE(
+    !is.na(x$n_actual) && !is.na(x$n_available) && x$n_actual >= x$n_available
+  )
 }
 
 #' Name a few pools and count the rest
@@ -1004,11 +1190,13 @@ inform_singleton_strata <- function(stage, x) {
        unit outside certainty.",
       pool_lines(x, "Strata with one unit"),
       if (!is_null(x$alloc) && !is.na(x$alloc)) {
-        c("i" = cli::format_inline(
-          "These sizes come from {.code alloc = {.val {x$alloc}}}, which
+        c(
+          "i" = cli::format_inline(
+            "These sizes come from {.code alloc = {.val {x$alloc}}}, which
            shares {.arg n} across the strata. Without {.arg alloc}, {.arg n}
            is taken in each stratum."
-        ))
+          )
+        )
       },
       "i" = "A stratum needs two selections for its variance to be
              estimated. survey stops on a stratum with one unless its
@@ -1130,8 +1318,12 @@ abort_samplyr <- function(
 
 #' Find the reserved argument a stray name in `...` was most likely meant to be
 #' @noRd
-suggest_reserved_arg <- function(name, candidates, max_dist = 2L,
-                                 prefix = FALSE) {
+suggest_reserved_arg <- function(
+  name,
+  candidates,
+  max_dist = 2L,
+  prefix = FALSE
+) {
   if (!is_character(name) || length(name) != 1L || !nzchar(name)) {
     return(NULL)
   }
@@ -1189,8 +1381,12 @@ stray_arg_bullets <- function(name, candidates) {
 #' @param elsewhere Arguments of another verb, named by the argument, valued
 #'   by the verb, that a user may pass here by mistake.
 #' @noRd
-check_keyword_args <- function(dots, candidates, elsewhere = character(0),
-                               call = rlang::caller_env()) {
+check_keyword_args <- function(
+  dots,
+  candidates,
+  elsewhere = character(0),
+  call = rlang::caller_env()
+) {
   if (length(dots) == 0L) {
     return(invisible(NULL))
   }
@@ -1314,11 +1510,21 @@ check_forwarded_args <- function(
 #' @noRd
 is_samplyr_column <- function(nms) {
   exact <- c(
-    ".weight", ".sample_id", ".stage", ".panel", ".replicate", ".period",
-    ".subround", ".visit"
+    ".weight",
+    ".sample_id",
+    ".stage",
+    ".panel",
+    ".replicate",
+    ".period",
+    ".subround",
+    ".visit"
   )
-  nms %in% exact |
-    grepl("^\\.(weight|fpc|draw|certainty|reserve|zone|variance_group)_[0-9]+$", nms) |
+  nms %in%
+    exact |
+    grepl(
+      "^\\.(weight|fpc|draw|certainty|reserve|zone|variance_group)_[0-9]+$",
+      nms
+    ) |
     grepl("^\\.phase[0-9]+_(row|draw_[0-9]+)$", nms)
 }
 
@@ -1393,7 +1599,13 @@ with_phase_draw_columns <- function(df, x) {
 #' @noRd
 samplyr_reserved_names <- function(nms) {
   working <- c(
-    ".fpc", ".pik", ".draw", ".certainty", ".reserve", ".zone", ".variance_group",
+    ".fpc",
+    ".pik",
+    ".draw",
+    ".certainty",
+    ".reserve",
+    ".zone",
+    ".variance_group",
     "._prev_phase_weight"
   )
   unique(nms[is_samplyr_column(nms) | nms %in% working])
@@ -1447,7 +1659,9 @@ validate_execute_frame_names <- function(
 #' Collect cluster variables from all stages before the given stage
 #' @noRd
 collect_ancestor_cluster_vars <- function(design, stage_idx) {
-  if (stage_idx <= 1L) return(character(0))
+  if (stage_idx <= 1L) {
+    return(character(0))
+  }
   vars <- character(0)
   for (i in seq_len(stage_idx - 1L)) {
     spec <- design$stages[[i]]
@@ -1462,7 +1676,9 @@ collect_ancestor_cluster_vars <- function(design, stage_idx) {
 #' parent's row of a take table, not as a category the parent must hold.
 #' @noRd
 collect_ancestor_strata_vars <- function(design, stage_idx) {
-  if (stage_idx <= 1L) return(character(0))
+  if (stage_idx <= 1L) {
+    return(character(0))
+  }
   vars <- character(0)
   for (i in seq_len(stage_idx - 1L)) {
     spec <- design$stages[[i]]
@@ -1475,8 +1691,12 @@ collect_ancestor_strata_vars <- function(design, stage_idx) {
 #'
 #' Adds pool-qualified draw indices for with-replacement ancestors.
 #' @noRd
-collect_ancestor_occurrence_vars <- function(design, stage_idx, sample,
-                                             call = caller_env()) {
+collect_ancestor_occurrence_vars <- function(
+  design,
+  stage_idx,
+  sample,
+  call = caller_env()
+) {
   if (stage_idx <= 1L) {
     return(character(0))
   }
@@ -1486,8 +1706,12 @@ collect_ancestor_occurrence_vars <- function(design, stage_idx, sample,
     draw_col <- paste0(".draw_", i)
     if (is_multi_hit_method(spec$draw_spec)) {
       if (!draw_col %in% names(sample)) {
-        abort_panel_missing_identity(i, draw_col, occurrence = TRUE,
-                                     call = call)
+        abort_panel_missing_identity(
+          i,
+          draw_col,
+          occurrence = TRUE,
+          call = call
+        )
       }
       vars <- c(vars, spec$strata$vars, spec$clusters$vars, draw_col)
     } else if (!is_null(spec$clusters)) {
@@ -1583,14 +1807,14 @@ looks_like_stripped_tbl_sample <- function(x) {
 
   has_provenance <-
     is_sampling_design(attr(x, "design")) &&
-      !is_null(attr(x, "stages_executed")) &&
-      is.list(attr(x, "metadata"))
+    !is_null(attr(x, "stages_executed")) &&
+    is.list(attr(x, "metadata"))
 
   nms <- names(x)
   has_internal_signature <-
     all(c(".weight", ".sample_id", ".stage") %in% nms) &&
-      any(grepl("^\\.weight_[0-9]+$", nms)) &&
-      any(grepl("^\\.fpc_[0-9]+$", nms))
+    any(grepl("^\\.weight_[0-9]+$", nms)) &&
+    any(grepl("^\\.fpc_[0-9]+$", nms))
 
   has_provenance || has_internal_signature
 }
@@ -1724,8 +1948,11 @@ integrity_column_hashes <- function(data, cols) {
 #' @noRd
 integrity_changed_columns <- function(x, integrity) {
   missing <- setdiff(integrity$cols, names(x))
-  if (length(missing) > 0L || nrow(x) != integrity$n_rows ||
-        is_null(integrity$col_hashes)) {
+  if (
+    length(missing) > 0L ||
+      nrow(x) != integrity$n_rows ||
+      is_null(integrity$col_hashes)
+  ) {
     return(missing)
   }
   now <- integrity_column_hashes(x, integrity$cols)
@@ -1789,9 +2016,11 @@ verify_sample_integrity <- function(x, integrity) {
   if (nrow(x) != integrity$n_rows) {
     return("rows")
   }
-  if (!identical(protected_values_hash(x, integrity$cols), integrity$hash) &&
-        (is_null(integrity$col_hashes) ||
-           length(integrity_changed_columns(x, integrity)) > 0L)) {
+  if (
+    !identical(protected_values_hash(x, integrity$cols), integrity$hash) &&
+      (is_null(integrity$col_hashes) ||
+        length(integrity_changed_columns(x, integrity)) > 0L)
+  ) {
     return("values")
   }
   "ok"
@@ -1912,9 +2141,10 @@ extracted_replicate_id <- function(x) {
   if (length(meta$replicate_rows) < 2L || !is_complete_replicate(x)) {
     return(NULL)
   }
-  changed <- "rows" %in% sample_logged_modifications(x) ||
+  changed <- "rows" %in%
+    sample_logged_modifications(x) ||
     (!is_null(meta$integrity) &&
-       identical(verify_sample_integrity(x, meta$integrity), "rows"))
+      identical(verify_sample_integrity(x, meta$integrity), "rows"))
   if (!changed) {
     return(NULL)
   }
@@ -1962,7 +2192,9 @@ normalize_extracted_replicate <- function(x, r = NULL) {
     return(x)
   }
   counts <- meta$replicate_rows
-  empty <- !is_null(r) && nrow(x) == 0L && length(counts) >= 2L &&
+  empty <- !is_null(r) &&
+    nrow(x) == 0L &&
+    length(counts) >= 2L &&
     identical(unname(counts[as.character(r)]), 0L)
   if (!empty) {
     r <- extracted_replicate_id(x)
@@ -1998,7 +2230,9 @@ normalize_extracted_replicate <- function(x, r = NULL) {
   meta$prev_phase <- get_prev_phase(x, r)
   meta$n_selected <- nrow(x)
   meta$integrity <- sample_integrity_record(
-    x, get_design(x), get_stages_executed(x)
+    x,
+    get_design(x),
+    get_stages_executed(x)
   )
   attr(x, "metadata") <- meta
   x
@@ -2021,10 +2255,13 @@ normalize_extracted_replicate <- function(x, r = NULL) {
 get_prev_phase <- function(x, r = extracted_replicate_id(x)) {
   meta <- attr(x, "metadata")
   prev <- meta$prev_phase
-  if (!is_null(meta$extracted_from) || is_null(r) ||
+  if (
+    !is_null(meta$extracted_from) ||
+      is_null(r) ||
       !is_tbl_sample(prev$sample) ||
       !has_multiple_replicates(prev$sample) ||
-      all(prev$sample$.replicate %in% r)) {
+      all(prev$sample$.replicate %in% r)
+  ) {
     return(prev)
   }
   rows <- which(prev$sample$.replicate %in% r)
@@ -2053,8 +2290,11 @@ sample_realization_status <- function(x) {
     character(0)
   }
   status_of <- function(mods) {
-    list(ok = length(mods) == 0L && length(inherited) == 0L, mods = mods,
-         inherited = inherited)
+    list(
+      ok = length(mods) == 0L && length(inherited) == 0L,
+      mods = mods,
+      inherited = inherited
+    )
   }
 
   if (!is_null(integrity)) {
@@ -2106,8 +2346,12 @@ check_no_materialized_occasion <- function(x, fn_name, call = caller_env()) {
 #' @param provisional_ok Whether an occasion of a master still being drawn is
 #'   accepted, for a route that reads only the occasion's own rows.
 #' @noRd
-check_sample_unmodified <- function(x, fn_name, provisional_ok = FALSE,
-                                    call = caller_env()) {
+check_sample_unmodified <- function(
+  x,
+  fn_name,
+  provisional_ok = FALSE,
+  call = caller_env()
+) {
   if (!provisional_ok) {
     check_occasion_not_provisional(x, fn_name, call = call)
   }
@@ -2133,9 +2377,12 @@ check_sample_unmodified <- function(x, fn_name, provisional_ok = FALSE,
   if ("columns" %in% mods) {
     gone <- intersect(changed, setdiff(integrity$cols, names(x)))
     if (length(gone) > 0L) {
-      bullets <- c(bullets, "x" = cli::format_inline(
-        "{.field {gone}} {?was/were} dropped or renamed after {.fn execute}."
-      ))
+      bullets <- c(
+        bullets,
+        "x" = cli::format_inline(
+          "{.field {gone}} {?was/were} dropped or renamed after {.fn execute}."
+        )
+      )
     } else if (!("values" %in% mods && length(changed) > 0L)) {
       # An overwrite is named by the values bullet below.
       bullets <- c(
@@ -2158,10 +2405,13 @@ check_sample_unmodified <- function(x, fn_name, provisional_ok = FALSE,
   }
 
   if (length(status$inherited) > 0L) {
-    bullets <- c(bullets, "x" = cli::format_inline(
-      "It continues a sample whose {.field {status$inherited}} changed after
+    bullets <- c(
+      bullets,
+      "x" = cli::format_inline(
+        "It continues a sample whose {.field {status$inherited}} changed after
        {.fn execute}, and its weights carry that change."
-    ))
+      )
+    )
   }
   weights_only <- identical(changed, ".weight") && !"rows" %in% mods
   # Do not advise operations that also refuse transformed samples.
@@ -2175,8 +2425,10 @@ check_sample_unmodified <- function(x, fn_name, provisional_ok = FALSE,
       "i" = "Continue the sample as executed, from a listing of every selected unit: {.code execute(sample, listing)}.",
       "i" = "For domain (subpopulation) analysis, convert the full sample first, then subset the design: {.code subset(as_svydesign(full_sample), condition)}."
     )
-  } else if (weights_only &&
-             fn_name %in% c("as_svydesign", "as_svrepdesign")) {
+  } else if (
+    weights_only &&
+      fn_name %in% c("as_svydesign", "as_svrepdesign")
+  ) {
     c(
       "i" = "Weights adjusted for nonresponse or calibrated belong on the exported design. Export the sample as executed, then adjust the design, for instance with {.fn survey::calibrate} or {.fn survey::postStratify}."
     )

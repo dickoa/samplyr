@@ -1,23 +1,30 @@
 # varcomp.tbl_sample: design-based variance components from an
 # executed sample.
 
-varcomp_frame <- function(n_clusters = 24, per = 5, seed = 99) {
+varcomp_frame <- function(
+  n_clusters = 24,
+  per = 5,
+  seed = 99,
+  sd_cluster = 0.4
+) {
   withr::with_seed(seed, {
     sizes <- rep(c(80, 120, 160, 200), length.out = n_clusters)
     data.frame(
       cl = rep(sprintf("c%02d", seq_len(n_clusters)), each = per),
       size = rep(sizes, each = per),
       y = rnorm(n_clusters * per) +
-        rep(rnorm(n_clusters, sd = 0.4), each = per)
+        rep(rnorm(n_clusters, sd = sd_cluster), each = per)
     )
   })
 }
 
-two_stage_pps <- function(frame, seed = 11) {
+two_stage_pps <- function(frame, seed = 11, n = 8, take = 3) {
   sampling_design() |>
-    add_stage() |> cluster_by(cl) |>
-    draw(n = 8, method = "pps_brewer", mos = size) |>
-    add_stage() |> draw(n = 3) |>
+    add_stage() |>
+    cluster_by(cl) |>
+    draw(n = n, method = "pps_brewer", mos = size) |>
+    add_stage() |>
+    draw(n = take) |>
     execute(frame, seed = seed)
 }
 
@@ -49,8 +56,11 @@ test_that("varcomp matches the manual svyplan recipe on 2-stage PPS", {
 test_that("a whole-take self-weighting sample recovers frame components", {
   frame <- varcomp_frame()
   s <- sampling_design() |>
-    add_stage() |> cluster_by(cl) |> draw(frac = 1) |>
-    add_stage() |> draw(frac = 1) |>
+    add_stage() |>
+    cluster_by(cl) |>
+    draw(frac = 1) |>
+    add_stage() |>
+    draw(frac = 1) |>
     execute(frame, seed = 5)
   expect_true(all(s$.weight == 1))
   vc <- varcomp(s, ~y)
@@ -60,25 +70,40 @@ test_that("a whole-take self-weighting sample recovers frame components", {
 })
 
 test_that("mean icc over replicates tracks the population icc", {
-  frame <- varcomp_frame()
+  skip_if_slow()
+  # 20 clusters of 5 from 60 clusters of 10: every replicate identifies the
+  # between component, so no estimate is floored at zero and svyplan
+  # stays silent.
+  frame <- varcomp_frame(n_clusters = 60, per = 10, sd_cluster = 0.7)
   truth <- svyplan::varcomp(frame$y, stage_id = list(frame$cl))$icc
-  deltas <- vapply(seq_len(200), function(r) {
-    s <- two_stage_pps(frame, seed = 1000 + r)
-    varcomp(s, ~y)$icc
-  }, numeric(1))
-  mc_se <- stats::sd(deltas) / sqrt(length(deltas))
-  expect_lt(abs(mean(deltas) - truth), 1.5 * mc_se + 0.02)
+  expect_no_warning(
+    icc <- vapply(
+      seq_len(200),
+      function(r) {
+        s <- two_stage_pps(frame, seed = 1000 + r, n = 20, take = 5)
+        varcomp(s, ~y)$icc
+      },
+      numeric(1)
+    )
+  )
+  mc_se <- stats::sd(icc) / sqrt(length(icc))
+  expect_lt(abs(mean(icc) - truth), 3 * mc_se)
 })
 
 test_that("an SRS first stage takes the prob = NULL path", {
   frame <- varcomp_frame()
   s <- sampling_design() |>
-    add_stage() |> cluster_by(cl) |> draw(n = 8) |>
-    add_stage() |> draw(n = 3) |>
+    add_stage() |>
+    cluster_by(cl) |>
+    draw(n = 8) |>
+    add_stage() |>
+    draw(n = 3) |>
     execute(frame, seed = 21)
   vc <- varcomp(s, ~y)
   manual <- svyplan::varcomp(
-    s$y, stage_id = list(s$cl), weights = s$.weight_2
+    s$y,
+    stage_id = list(s$cl),
+    weights = s$.weight_2
   )
   expect_equal(vc$varb, manual$varb, tolerance = 1e-12)
   expect_equal(vc$icc, manual$icc, tolerance = 1e-12)
@@ -88,31 +113,46 @@ test_that("the estimator is passed to svyplan and changes the components", {
   # Clusters of 4 to 14 rows drawn with equal chances, where the expansion
   # and ratio components differ.
   sizes <- rep(c(4, 6, 9, 14), 6)
-  frame <- withr::with_seed(5, data.frame(
-    cl = rep(sprintf("c%02d", seq_along(sizes)), sizes),
-    y = rnorm(sum(sizes)) + rep(rnorm(length(sizes), sd = 0.5), sizes)
-  ))
+  frame <- withr::with_seed(
+    5,
+    data.frame(
+      cl = rep(sprintf("c%02d", seq_along(sizes)), sizes),
+      y = rnorm(sum(sizes)) + rep(rnorm(length(sizes), sd = 0.5), sizes)
+    )
+  )
   s <- sampling_design() |>
-    add_stage() |> cluster_by(cl) |> draw(n = 10) |>
-    add_stage() |> draw(n = 3) |>
+    add_stage() |>
+    cluster_by(cl) |>
+    draw(n = 10) |>
+    add_stage() |>
+    draw(n = 3) |>
     execute(frame, seed = 2)
   expect_gt(length(unique(s$.weight_2)), 1L)
   manual <- function(estimator) {
-    svyplan::varcomp(s$y, stage_id = list(s$cl), weights = s$.weight_2,
-                     estimator = estimator)
+    quiet_unidentified(svyplan::varcomp(
+      s$y,
+      stage_id = list(s$cl),
+      weights = s$.weight_2,
+      estimator = estimator
+    ))
   }
-  expansion <- varcomp(s, ~y)
+  expansion <- quiet_unidentified(varcomp(s, ~y))
   expect_equal(expansion$varb, manual("expansion")$varb, tolerance = 1e-12)
-  expect_equal(varcomp(s, ~y, estimator = "expansion")$varb, expansion$varb)
-  ratio <- varcomp(s, ~y, estimator = "ratio")
+  named <- quiet_unidentified(varcomp(s, ~y, estimator = "expansion"))
+  expect_equal(named$varb, expansion$varb)
+  ratio <- quiet_unidentified(varcomp(s, ~y, estimator = "ratio"))
   expect_equal(ratio$varb, manual("ratio")$varb, tolerance = 1e-12)
   expect_equal(ratio$icc, manual("ratio")$icc, tolerance = 1e-12)
   expect_false(isTRUE(all.equal(ratio$varb, expansion$varb)))
 
-  expect_error(varcomp(s, ~y, estimator = "anova"),
-               class = "samplyr_error_varcomp_argument")
-  err <- expect_error(varcomp(s, ~y, estimat = "ratio"),
-                      class = "samplyr_error_unknown_argument")
+  expect_error(
+    varcomp(s, ~y, estimator = "anova"),
+    class = "samplyr_error_varcomp_argument"
+  )
+  err <- expect_error(
+    varcomp(s, ~y, estimat = "ratio"),
+    class = "samplyr_error_unknown_argument"
+  )
   expect_match(conditionMessage(err), "estimator", fixed = TRUE)
 })
 
@@ -126,12 +166,16 @@ test_that("3-stage decomposition uses both cluster keys and stage 2-3 weights", 
     )
   })
   s <- sampling_design() |>
-    add_stage() |> cluster_by(dist) |>
+    add_stage() |>
+    cluster_by(dist) |>
     draw(n = 4, method = "pps_brewer", mos = dsize) |>
-    add_stage() |> cluster_by(vil) |> draw(n = 2) |>
-    add_stage() |> draw(n = 3) |>
+    add_stage() |>
+    cluster_by(vil) |>
+    draw(n = 2) |>
+    add_stage() |>
+    draw(n = 3) |>
     execute(frame, seed = 41)
-  vc <- varcomp(s, ~y)
+  vc <- quiet_unidentified(varcomp(s, ~y))
   expect_identical(vc$stages, 3L)
 
   pi1 <- 1 / s$.weight_1
@@ -140,21 +184,24 @@ test_that("3-stage decomposition uses both cluster keys and stage 2-3 weights", 
   vil_key <- paste(s$dist, s$vil, sep = "/")
   # svyplan's contract for three stages: the stage-2 and stage-3 weights as
   # two columns, which its element-stage correction reads apart.
-  manual <- svyplan::varcomp(
+  manual <- quiet_unidentified(svyplan::varcomp(
     s$y,
     stage_id = list(s$dist, vil_key),
     prob = share[match(s$dist, s$dist[first])],
     weights = cbind(s$.weight_2, s$.weight_3)
-  )
+  ))
   expect_equal(vc$varb, manual$varb, tolerance = 1e-12)
   expect_equal(vc$varw, manual$varw, tolerance = 1e-12)
   expect_equal(vc$icc, manual$icc, tolerance = 1e-12)
 
   # Villages taken whole below them: the element stage has weight one.
   whole <- sampling_design() |>
-    add_stage() |> cluster_by(dist) |>
+    add_stage() |>
+    cluster_by(dist) |>
     draw(n = 4, method = "pps_brewer", mos = dsize) |>
-    add_stage() |> cluster_by(vil) |> draw(n = 2) |>
+    add_stage() |>
+    cluster_by(vil) |>
+    draw(n = 2) |>
     execute(frame, seed = 41)
   vil_key <- paste(whole$dist, whole$vil, sep = "/")
   pi1 <- 1 / whole$.weight_1
@@ -179,11 +226,14 @@ test_that("stage-1 design strata give per-stratum components with per-stratum sh
     )
   })
   s <- sampling_design() |>
-    add_stage() |> stratify_by(region) |> cluster_by(cl) |>
+    add_stage() |>
+    stratify_by(region) |>
+    cluster_by(cl) |>
     draw(n = 4, method = "pps_brewer", mos = size) |>
-    add_stage() |> draw(n = 3) |>
+    add_stage() |>
+    draw(n = 3) |>
     execute(frame, seed = 61)
-  vc <- varcomp(s, ~y)
+  vc <- quiet_unidentified(varcomp(s, ~y))
   expect_s3_class(vc, "svyplan_varcomp")
   tab <- as.data.frame(vc)
   expect_identical(nrow(tab), 2L)
@@ -193,14 +243,15 @@ test_that("stage-1 design strata give per-stratum components with per-stratum sh
     pi1 <- 1 / s$.weight_1[rows]
     first <- !duplicated(s$cl[rows])
     share <- pi1[first] / sum(pi1[first])
-    manual <- svyplan::varcomp(
+    manual <- quiet_unidentified(svyplan::varcomp(
       s$y[rows],
       stage_id = list(s$cl[rows]),
       prob = share[match(s$cl[rows], s$cl[rows][first])],
       weights = s$.weight_2[rows]
-    )
+    ))
     expect_equal(
-      tab$icc_1[tab$stratum == r], manual$icc,
+      tab$icc_1[tab$stratum == r],
+      manual$icc,
       tolerance = 1e-12
     )
   }
@@ -210,10 +261,13 @@ test_that("user strata split the components when the design has none", {
   frame <- varcomp_frame()
   frame$zone <- rep(c("a", "b"), each = 60)
   s <- sampling_design() |>
-    add_stage() |> cluster_by(cl) |> draw(n = 12) |>
-    add_stage() |> draw(n = 3) |>
+    add_stage() |>
+    cluster_by(cl) |>
+    draw(n = 12) |>
+    add_stage() |>
+    draw(n = 3) |>
     execute(frame, seed = 71)
-  vc <- varcomp(s, ~y, strata = ~zone)
+  vc <- quiet_unidentified(varcomp(s, ~y, strata = ~zone))
   expect_identical(nrow(as.data.frame(vc)), 2L)
 })
 
@@ -227,8 +281,12 @@ test_that("design strata plus a strata argument is refused", {
     )
   })
   s <- sampling_design() |>
-    add_stage() |> stratify_by(region) |> cluster_by(cl) |> draw(n = 4) |>
-    add_stage() |> draw(n = 3) |>
+    add_stage() |>
+    stratify_by(region) |>
+    cluster_by(cl) |>
+    draw(n = 4) |>
+    add_stage() |>
+    draw(n = 3) |>
     execute(frame, seed = 82)
   expect_error(
     varcomp(s, ~y, strata = ~zone),
@@ -239,9 +297,11 @@ test_that("design strata plus a strata argument is refused", {
 test_that("certainty PSUs are refused with a precise message", {
   frame <- varcomp_frame()
   s <- sampling_design() |>
-    add_stage() |> cluster_by(cl) |>
+    add_stage() |>
+    cluster_by(cl) |>
     draw(n = 8, method = "pps_brewer", mos = size, certainty_size = 195) |>
-    add_stage() |> draw(n = 3) |>
+    add_stage() |>
+    draw(n = 3) |>
     execute(frame, seed = 91)
   expect_true(any(s$.certainty_1))
   expect_error(varcomp(s, ~y), class = "samplyr_error_varcomp_certainty")
@@ -251,9 +311,11 @@ test_that("capped PPS certainty is refused like explicit certainty", {
   frame <- varcomp_frame(n_clusters = 12)
   frame$size <- rep(c(1000, rep(1, 11)), each = 5)
   s <- sampling_design() |>
-    add_stage() |> cluster_by(cl) |>
+    add_stage() |>
+    cluster_by(cl) |>
     draw(n = 4, method = "pps_brewer", mos = size) |>
-    add_stage() |> draw(n = 3) |>
+    add_stage() |>
+    draw(n = 3) |>
     execute(frame, seed = 92)
 
   # c01 is capped at probability one by the PPS calculation, with no threshold.
@@ -281,9 +343,11 @@ test_that("a probability just below one is not certainty", {
     each = 5
   )
   s <- sampling_design() |>
-    add_stage() |> cluster_by(cl) |>
+    add_stage() |>
+    cluster_by(cl) |>
     draw(n = n_target, method = "pps_poisson", mos = size, prn = u) |>
-    add_stage() |> draw(n = 3) |>
+    add_stage() |>
+    draw(n = 3) |>
     execute(frame, seed = 93, frame_digest = "none")
 
   dominant_weight <- unique(s$.weight_1[s$cl == "c01"])
@@ -333,16 +397,27 @@ test_that("a third clustered stage is refused, a second is not", {
 
   # The limit counts clustered stages, not stages.
   accepted <- sampling_design() |>
-    add_stage() |> cluster_by(prov) |> draw(n = 3) |>
-    add_stage() |> cluster_by(dist) |> draw(n = 2) |>
-    add_stage() |> draw(n = 4) |>
+    add_stage() |>
+    cluster_by(prov) |>
+    draw(n = 3) |>
+    add_stage() |>
+    cluster_by(dist) |>
+    draw(n = 2) |>
+    add_stage() |>
+    draw(n = 4) |>
     execute(frame, seed = 7)
-  expect_identical(varcomp(accepted, ~y)$stages, 3L)
+  expect_identical(quiet_unidentified(varcomp(accepted, ~y))$stages, 3L)
 
   refused <- sampling_design() |>
-    add_stage() |> cluster_by(prov) |> draw(n = 3) |>
-    add_stage() |> cluster_by(dist) |> draw(n = 2) |>
-    add_stage() |> cluster_by(vil) |> draw(n = 2) |>
+    add_stage() |>
+    cluster_by(prov) |>
+    draw(n = 3) |>
+    add_stage() |>
+    cluster_by(dist) |>
+    draw(n = 2) |>
+    add_stage() |>
+    cluster_by(vil) |>
+    draw(n = 2) |>
     execute(frame, seed = 7)
 
   refusal <- expect_error(
@@ -355,9 +430,11 @@ test_that("a third clustered stage is refused, a second is not", {
 test_that("a WR first stage keys PSUs by draw, not by cluster", {
   frame <- varcomp_frame()
   s <- sampling_design() |>
-    add_stage() |> cluster_by(cl) |>
+    add_stage() |>
+    cluster_by(cl) |>
     draw(n = 8, method = "pps_multinomial", mos = size) |>
-    add_stage() |> draw(n = 3) |>
+    add_stage() |>
+    draw(n = 3) |>
     execute(frame, seed = 101)
   expect_lt(length(unique(s$cl)), 8L)
 
@@ -395,13 +472,16 @@ test_that("a stratified WR first stage qualifies draw keys by stratum", {
     )
   })
   s <- sampling_design() |>
-    add_stage() |> stratify_by(region) |> cluster_by(cl) |>
+    add_stage() |>
+    stratify_by(region) |>
+    cluster_by(cl) |>
     draw(n = 4, method = "pps_multinomial", mos = size) |>
-    add_stage() |> draw(n = 3) |>
+    add_stage() |>
+    draw(n = 3) |>
     execute(frame, seed = 8)
   expect_true(any(table(s$region, s$.draw_1) > 0))
 
-  vc <- varcomp(s, ~y)
+  vc <- quiet_unidentified(varcomp(s, ~y))
   tab <- as.data.frame(vc)
   expect_identical(nrow(tab), 2L)
 
@@ -410,14 +490,15 @@ test_that("a stratified WR first stage qualifies draw keys by stratum", {
     pi1 <- 1 / s$.weight_1[rows]
     first <- !duplicated(s$.draw_1[rows])
     share <- pi1[first] / sum(pi1[first])
-    manual <- svyplan::varcomp(
+    manual <- quiet_unidentified(svyplan::varcomp(
       s$y[rows],
       stage_id = list(s$.draw_1[rows]),
       prob = share[match(s$.draw_1[rows], s$.draw_1[rows][first])],
       weights = s$.weight_2[rows]
-    )
+    ))
     expect_equal(
-      tab$icc_1[tab$stratum == r], manual$icc,
+      tab$icc_1[tab$stratum == r],
+      manual$icc,
       tolerance = 1e-12
     )
   }
@@ -431,16 +512,16 @@ test_that("an outcome expression is the outcome analyzed", {
   s <- two_stage_pps(frame)
   s$log_y <- log(s$y)
   expect_equal(
-    as.data.frame(varcomp(s, ~log(y))),
+    as.data.frame(varcomp(s, ~ log(y))),
     as.data.frame(varcomp(s, ~log_y))
   )
   expect_false(isTRUE(all.equal(
-    as.data.frame(varcomp(s, ~log(y))),
+    as.data.frame(varcomp(s, ~ log(y))),
     as.data.frame(varcomp(s, ~y))
   )))
   s$y2 <- s$y * 100
   expect_equal(
-    as.data.frame(varcomp(s, ~I(y * 100))),
+    as.data.frame(varcomp(s, ~ I(y * 100))),
     as.data.frame(varcomp(s, ~y2))
   )
 })
@@ -450,13 +531,16 @@ test_that("a strata expression is the grouping used", {
   frame$zone <- rep(c("a", "b"), each = 60)
   frame$part <- rep(c("x", "y"), times = 60)
   s <- sampling_design() |>
-    add_stage() |> cluster_by(cl) |> draw(n = 12) |>
-    add_stage() |> draw(n = 3) |>
+    add_stage() |>
+    cluster_by(cl) |>
+    draw(n = 12) |>
+    add_stage() |>
+    draw(n = 3) |>
     execute(frame, seed = 71)
   s$zone_up <- toupper(s$zone)
   expect_equal(
-    as.data.frame(varcomp(s, ~y, strata = ~toupper(zone))),
-    as.data.frame(varcomp(s, ~y, strata = ~zone_up))
+    as.data.frame(quiet_unidentified(varcomp(s, ~y, strata = ~ toupper(zone)))),
+    as.data.frame(quiet_unidentified(varcomp(s, ~y, strata = ~zone_up)))
   )
 })
 
@@ -466,12 +550,55 @@ test_that("a formula over anything but the sample's columns is refused", {
   absent <- rep(1, nrow(s))
   expect_error(varcomp(s, ~absent), class = "samplyr_error_varcomp_formula")
   expect_error(varcomp(s, ~1), class = "samplyr_error_varcomp_formula")
-  expect_error(varcomp(s, ~mean(y)), class = "samplyr_error_varcomp_formula")
-  expect_error(varcomp(s, ~log("y")), class = "samplyr_error_varcomp_formula")
+  expect_error(varcomp(s, ~ mean(y)), class = "samplyr_error_varcomp_formula")
+  expect_error(varcomp(s, ~ log("y")), class = "samplyr_error_varcomp_formula")
   s$label <- "a"
   expect_error(varcomp(s, ~label), class = "samplyr_error_varcomp_formula")
   expect_error(
     varcomp(s, ~y, strata = y ~ cl),
     class = "samplyr_error_varcomp_formula"
   )
+})
+
+test_that("svyplan's identification diagnostics and warning reach the caller", {
+  frame <- function(sd_cl, n_cl, per, seed) {
+    withr::with_seed(
+      seed,
+      data.frame(
+        cl = rep(sprintf("c%02d", seq_len(n_cl)), each = per),
+        y = rnorm(n_cl * per) + rep(rnorm(n_cl, sd = sd_cl), each = per)
+      )
+    )
+  }
+  s <- sampling_design() |>
+    add_stage() |>
+    cluster_by(cl) |>
+    draw(n = 8) |>
+    add_stage() |>
+    draw(n = 3) |>
+    execute(frame(0, 24, 5, 3), seed = 21)
+  warnings <- list()
+  vc <- withCallingHandlers(
+    varcomp(s, ~y),
+    svyplan_component_unidentified = function(w) {
+      warnings[[length(warnings) + 1L]] <<- w
+      invokeRestart("muffleWarning")
+    }
+  )
+  expect_length(warnings, 1L)
+  manual <- quiet_unidentified(
+    svyplan::varcomp(s$y, stage_id = list(s$cl), weights = s$.weight_2)
+  )
+  expect_identical(vc$diagnostics, manual$diagnostics)
+  expect_false(vc$diagnostics$identified)
+
+  clustered <- sampling_design() |>
+    add_stage() |>
+    cluster_by(cl) |>
+    draw(n = 20) |>
+    add_stage() |>
+    draw(n = 5) |>
+    execute(frame(2, 60, 10, 4), seed = 22)
+  expect_no_warning(vc <- varcomp(clustered, ~y))
+  expect_true(vc$diagnostics$identified)
 })

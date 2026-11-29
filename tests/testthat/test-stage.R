@@ -150,9 +150,13 @@ test_that("a design from a file or a sample is closed at its last stage", {
 })
 
 test_that("strata and clusters may be declared in either order", {
-  one <- sampling_design() |> stratify_by(region) |> cluster_by(ea_id) |>
+  one <- sampling_design() |>
+    stratify_by(region) |>
+    cluster_by(ea_id) |>
     draw(n = 2)
-  other <- sampling_design() |> cluster_by(ea_id) |> stratify_by(region) |>
+  other <- sampling_design() |>
+    cluster_by(ea_id) |>
+    stratify_by(region) |>
     draw(n = 2)
   expect_identical(one$stages, other$stages)
 })

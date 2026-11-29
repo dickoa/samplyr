@@ -16,14 +16,19 @@ reserve_stage_of <- function(design) {
 #' A later stage drawn inside every listed unit would also draw inside
 #' reserve units the field never released.
 #' @noRd
-check_reserve_order <- function(design, stages, sample = NULL,
-                                call = caller_env()) {
+check_reserve_order <- function(
+  design,
+  stages,
+  sample = NULL,
+  call = caller_env()
+) {
   k <- reserve_stage_of(design)
   if (is.na(k) || !any(stages > k)) {
     return(invisible(NULL))
   }
   listed_now <- k %in% stages
-  listed_before <- !is_null(sample) && k %in% get_stages_executed(sample) &&
+  listed_before <- !is_null(sample) &&
+    k %in% get_stages_executed(sample) &&
     is_null(attr(sample, "metadata")$reserve_settlement)
   if (!listed_now && !listed_before) {
     return(invisible(NULL))
@@ -57,9 +62,20 @@ check_reserve_order <- function(design, stages, sample = NULL,
 #' takes no other execution input, since the list and its order are
 #' already drawn.
 #' @noRd
-settle_reserve <- function(sample, response_status, frames, stages, seed,
-                           panels, panel_stage, small_pool, reps, occasion,
-                           frame_digest_given = FALSE, call = caller_env()) {
+settle_reserve <- function(
+  sample,
+  response_status,
+  frames,
+  stages,
+  seed,
+  panels,
+  panel_stage,
+  small_pool,
+  reps,
+  occasion,
+  frame_digest_given = FALSE,
+  call = caller_env()
+) {
   supplied <- c(
     if (length(frames) > 0) "a frame",
     if (!is_null(stages)) "stages",
@@ -94,7 +110,8 @@ settle_reserve <- function(sample, response_status, frames, stages, seed,
     )
   }
   column <- draw_column_name(
-    rlang::quo_get_expr(response_status), rlang::quo_get_env(response_status),
+    rlang::quo_get_expr(response_status),
+    rlang::quo_get_env(response_status),
     "response_status"
   )
   if (!column %in% names(sample)) {
@@ -148,9 +165,15 @@ settle_reserve <- function(sample, response_status, frames, stages, seed,
   }
 
   parsed <- reserve_outcome_category(sample[[column]])
-  settle_reserve_codes(sample, design, k, parsed, column = column,
-                       column_type = reserve_status_type(sample[[column]]),
-                       call = call)
+  settle_reserve_codes(
+    sample,
+    design,
+    k,
+    parsed,
+    column = column,
+    column_type = reserve_status_type(sample[[column]]),
+    call = call
+  )
 }
 
 #' The type of a response status column, as a replay rebuilds it
@@ -199,8 +222,10 @@ reserve_status_column <- function(category, type) {
     },
     factor = {
       levels <- as.character(unlist(type$levels))
-      value <- levels[match(category,
-                            reserve_outcome_category(levels)$category)]
+      value <- levels[match(
+        category,
+        reserve_outcome_category(levels)$category
+      )]
       absent <- !is.na(category) & is.na(value)
       value[absent] <- words[category[absent]]
       factor(value, levels = union(levels, value[absent]))
@@ -231,8 +256,7 @@ reserve_outcome_category <- function(x) {
   } else if (is.character(x)) {
     v <- tolower(trimws(x))
     seen <- !is.na(v)
-    words <- c(interview = 1L, noninterview = 2L, unknown = 3L,
-               ineligible = 4L)
+    words <- c(interview = 1L, noninterview = 2L, unknown = 3L, ineligible = 4L)
     value <- unname(words[v[seen]])
     digit <- is.na(value) & grepl("^[1-4](\\.[0-9]+)?$", v[seen])
     value[digit] <- as.integer(substr(v[seen][digit], 1, 1))
@@ -309,7 +333,8 @@ reserve_pool_eligible <- function(pools, eligible, strata) {
   resolved <- pools$n_attempted - pools$stopped - pools$n_unknown
   missing <- pools$n_respondents == 0L
   direct <- missing & resolved > 0L
-  eligible[direct] <- pools$N[direct] * pools$n_eligible[direct] /
+  eligible[direct] <- pools$N[direct] *
+    pools$n_eligible[direct] /
     resolved[direct]
   unresolved <- which(missing & resolved == 0L)
   if (length(unresolved) == 0L) {
@@ -350,8 +375,10 @@ reserve_pool_index <- function(data, design, k) {
     design$stages[[k]]$strata$vars
   ))
   pool_vars <- intersect(pool_vars, names(data))
-  unit_vars <- intersect(design$stages[[k]]$clusters$vars %||% character(0),
-                         names(data))
+  unit_vars <- intersect(
+    design$stages[[k]]$clusters$vars %||% character(0),
+    names(data)
+  )
   pool <- if (length(pool_vars) > 0L) {
     vctrs::vec_group_id(data[pool_vars])
   } else {
@@ -365,10 +392,13 @@ reserve_pool_index <- function(data, design, k) {
   first <- match(seq_len(max(c(pool, 0L))), pool)
   labels <- if (length(pool_vars) > 0L) {
     keys <- data[first, pool_vars, drop = FALSE]
-    do.call(paste, c(
-      lapply(pool_vars, function(v) paste0(v, " = ", keys[[v]])),
-      sep = ", "
-    ))
+    do.call(
+      paste,
+      c(
+        lapply(pool_vars, function(v) paste0(v, " = ", keys[[v]])),
+        sep = ", "
+      )
+    )
   } else {
     rep("the whole frame", length(first))
   }
@@ -386,8 +416,15 @@ reserve_pool_index <- function(data, design, k) {
 #' Shared by `execute(sample, response_status = col)` and by replay, which
 #' reads the categories back from the receipt.
 #' @noRd
-settle_reserve_codes <- function(sample, design, k, parsed, column = NULL,
-                                 column_type = NULL, call = caller_env()) {
+settle_reserve_codes <- function(
+  sample,
+  design,
+  k,
+  parsed,
+  column = NULL,
+  column_type = NULL,
+  call = caller_env()
+) {
   sample <- normalize_extracted_replicate(sample)
   data <- as.data.frame(sample)
   category <- parsed$category
@@ -455,9 +492,13 @@ settle_reserve_codes <- function(sample, design, k, parsed, column = NULL,
   # eligible nonrespondents and unknowns. The export's added rows stand for
   # them, and a frame stack reads their membership.
   held <- (unit_kept & !is.na(unit_cat) & unit_cat %in% 2:4)[index$unit]
-  factor <- vapply(results, function(r) {
-    r$eligible / r$n_respondents
-  }, numeric(1))
+  factor <- vapply(
+    results,
+    function(r) {
+      r$eligible / r$n_respondents
+    },
+    numeric(1)
+  )
   keep <- unit_respondent[index$unit]
 
   out <- data[keep, , drop = FALSE]
@@ -476,20 +517,29 @@ settle_reserve_codes <- function(sample, design, k, parsed, column = NULL,
     vapply(results, function(r) r[[name]], type)
   }
   pools$N <- pool_stat("N", numeric(1))
-  for (name in c("n_listed", "n_attempted", "n_eligible", "n_unknown",
-                 "n_ineligible", "n_respondents", "stopped", "dropped")) {
+  for (name in c(
+    "n_listed",
+    "n_attempted",
+    "n_eligible",
+    "n_unknown",
+    "n_ineligible",
+    "n_respondents",
+    "stopped",
+    "dropped"
+  )) {
     pools[[name]] <- as.integer(pool_stat(name, numeric(1)))
   }
   for (name in c("ran_out", "under_released", "over_released")) {
     pools[[name]] <- pool_stat(name, logical(1))
   }
   strata_vars <- intersect(
-    c(collect_ancestor_strata_vars(design, k),
-      design$stages[[k]]$strata$vars),
+    c(collect_ancestor_strata_vars(design, k), design$stages[[k]]$strata$vars),
     names(keys)
   )
   estimate <- reserve_pool_eligible(
-    pools, pool_stat("eligible", numeric(1)), keys[strata_vars]
+    pools,
+    pool_stat("eligible", numeric(1)),
+    keys[strata_vars]
   )
   pools$eligible <- estimate$eligible
   pools$eligible_rule <- estimate$rule
@@ -548,8 +598,9 @@ abort_reserve_protocol <- function(problems, labels, call = caller_env()) {
     gap = "The released reserve units are not ranks 1 to m in release order."
   )
   # Pool labels hold frame values, which cli must not interpolate.
-  escape <- function(x) gsub("}", "}}", gsub("{", "{{", x, fixed = TRUE),
-                             fixed = TRUE)
+  escape <- function(x) {
+    gsub("}", "}}", gsub("{", "{{", x, fixed = TRUE), fixed = TRUE)
+  }
   bullets <- character(0)
   for (reason in names(problems)) {
     pools <- labels[problems[[reason]]]
@@ -586,8 +637,13 @@ replay_reserve_settlement <- function(sample, record, call = caller_env()) {
   k <- as.integer(unlist(record$stage))
   codes <- as.integer(unlist(record$codes))
   ids <- sample$.sample_id
-  if (length(codes) != nrow(sample) || is_null(ids) || anyNA(codes) ||
-      !all(codes %in% 0:4) || !identical(k, reserve_stage_of(get_design(sample)))) {
+  if (
+    length(codes) != nrow(sample) ||
+      is_null(ids) ||
+      anyNA(codes) ||
+      !all(codes %in% 0:4) ||
+      !identical(k, reserve_stage_of(get_design(sample)))
+  ) {
     abort_samplyr(
       c(
         "The recorded settlement does not fit the replayed list.",
@@ -607,9 +663,12 @@ replay_reserve_settlement <- function(sample, record, call = caller_env()) {
   column <- unlist(record$column)
   type <- record$column_type
   if (!is_null(column) && !is_null(type)) {
-    kept <- column %in% names(sample) && identical(
-      reserve_outcome_category(sample[[column]])$category, category
-    )
+    kept <- column %in%
+      names(sample) &&
+      identical(
+        reserve_outcome_category(sample[[column]])$category,
+        category
+      )
     if (!kept) {
       sample[[column]] <- reserve_status_column(category, type)
     }
@@ -617,6 +676,13 @@ replay_reserve_settlement <- function(sample, record, call = caller_env()) {
     column <- NULL
     type <- NULL
   }
-  settle_reserve_codes(sample, get_design(sample), k, parsed,
-                       column = column, column_type = type, call = call)
+  settle_reserve_codes(
+    sample,
+    get_design(sample),
+    k,
+    parsed,
+    column = column,
+    column_type = type,
+    call = call
+  )
 }

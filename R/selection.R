@@ -25,8 +25,10 @@ trace_pool <- function(
     return(NULL)
   }
   if (
-    identical(trace_mode, "summary") && compact &&
-      length(chance) > 1L && !anyNA(chance) &&
+    identical(trace_mode, "summary") &&
+      compact &&
+      length(chance) > 1L &&
+      !anyNA(chance) &&
       all(chance == chance[[1L]])
   ) {
     chance <- chance[[1L]]
@@ -102,8 +104,13 @@ cluster_invariant_vars <- function(frame, draw_spec, strata_vars) {
 #' parent can have fewer combinations than clusters. When this is FALSE,
 #' the check per parent runs and reports the offending columns.
 #' @noRd
-cluster_invariants_hold <- function(frame, split_vars, cluster_vars,
-                                    strata_vars, draw_spec) {
+cluster_invariants_hold <- function(
+  frame,
+  split_vars,
+  cluster_vars,
+  strata_vars,
+  draw_spec
+) {
   invariant_vars <- cluster_invariant_vars(frame, draw_spec, strata_vars)
   if (length(invariant_vars) == 0) {
     return(TRUE)
@@ -139,8 +146,13 @@ sample_clusters <- function(
 ) {
   cluster_vars <- cluster_spec$vars
   plan <- memo_call(
-    "cluster_plan", cluster_plan, frame, cluster_vars, strata_spec$vars,
-    draw_spec, check_invariants
+    "cluster_plan",
+    cluster_plan,
+    frame,
+    cluster_vars,
+    strata_spec$vars,
+    draw_spec,
+    check_invariants
   )
   groups <- plan$groups
   cluster_indices <- groups$indices
@@ -181,8 +193,13 @@ sample_clusters <- function(
 #' execution share it. `check_invariants = FALSE` when the caller has
 #' checked them already, see `cluster_invariants_hold()`.
 #' @noRd
-cluster_plan <- function(frame, cluster_vars, strata_vars, draw_spec,
-                         check_invariants = TRUE) {
+cluster_plan <- function(
+  frame,
+  cluster_vars,
+  strata_vars,
+  draw_spec,
+  check_invariants = TRUE
+) {
   groups <- split_row_indices(frame, cluster_vars)
   cluster_indices <- groups$indices
 
@@ -246,10 +263,12 @@ sample_within_clusters <- function(
     !is_null(draw_spec$n) &&
     length(draw_spec$n) == 1 &&
     is_integerish_numeric(draw_spec$n)
-  index_draw <- scalar_n && is_equal_index_draw(
-    draw_spec, rep.int(draw_spec$n, length(indices_list)),
-    lengths(indices_list)
-  )
+  index_draw <- scalar_n &&
+    is_equal_index_draw(
+      draw_spec,
+      rep.int(draw_spec$n, length(indices_list)),
+      lengths(indices_list)
+    )
   if (scalar_n && (is_simple_srswor_draw(draw_spec) || index_draw)) {
     res <- if (index_draw) {
       sample_equal_by_group_indices(
@@ -297,22 +316,32 @@ sample_within_clusters <- function(
 
   cols <- selection_columns(frame, strata_spec$vars, draw_spec)
   row_col <- selection_row_column(names(frame))
-  read_parent <- parent_table_reader(draw_spec, strata_spec, frame,
-                                     cluster_vars)
+  read_parent <- parent_table_reader(
+    draw_spec,
+    strata_spec,
+    frame,
+    cluster_vars
+  )
   results_list <- lapply(seq_along(indices_list), function(i) {
     data <- narrow_rows(frame, indices_list[[i]], cols, row_col)
     # The rows of the stage's tables that can name this parent.
     spec <- read_parent(frame[indices_list[[i]], cluster_vars, drop = FALSE])
     qualify_pool_events(
-      sample_units(data, spec$strata,
-                   resolve_parent_draw_spec(spec$draw, data),
-                   trace_mode = trace_mode),
+      sample_units(
+        data,
+        spec$strata,
+        resolve_parent_draw_spec(spec$draw, data),
+        trace_mode = trace_mode
+      ),
       parent_labels[[i]]
     )
   })
 
   result <- widen_drawn(
-    frame, lapply(results_list, function(r) r$sample), cols, row_col
+    frame,
+    lapply(results_list, function(r) r$sample),
+    cols,
+    row_col
   )
   if (nrow(result) > 0) {
     result$.sample_id <- seq_len(nrow(result))
@@ -366,13 +395,17 @@ is_simple_srswor_draw <- function(draw_spec) {
 #' left to `draw_sample()`, which refuses it with the pool named.
 #' @noRd
 is_equal_index_draw <- function(draw_spec, n_per_group, group_sizes) {
-  if (!draw_spec$method %in% c("srswor", "systematic") ||
-        is_simple_srswor_draw(draw_spec) ||
-        !is_null(draw_spec$mos) || !is_null(draw_spec$control) ||
-        !is_null(draw_spec$prn) || !is_null(draw_spec$method_type) ||
-        !is_null(draw_spec$certainty_size) ||
-        !is_null(draw_spec$certainty_prop) ||
-        !is_null(draw_spec$certainty_ids)) {
+  if (
+    !draw_spec$method %in% c("srswor", "systematic") ||
+      is_simple_srswor_draw(draw_spec) ||
+      !is_null(draw_spec$mos) ||
+      !is_null(draw_spec$control) ||
+      !is_null(draw_spec$prn) ||
+      !is_null(draw_spec$method_type) ||
+      !is_null(draw_spec$certainty_size) ||
+      !is_null(draw_spec$certainty_prop) ||
+      !is_null(draw_spec$certainty_ids)
+  ) {
     return(FALSE)
   }
   is_null(draw_spec$reserve) ||
@@ -386,9 +419,14 @@ is_equal_index_draw <- function(draw_spec, n_per_group, group_sizes) {
 #' columns and the trace leaves are the same. The rows are sliced from the
 #' frame once.
 #' @noRd
-sample_equal_by_group_indices <- function(frame, indices_list, n_per_group,
-                                          draw_spec, trace_mode = "full",
-                                          pool_keys = NULL) {
+sample_equal_by_group_indices <- function(
+  frame,
+  indices_list,
+  n_per_group,
+  draw_spec,
+  trace_mode = "full",
+  pool_keys = NULL
+) {
   group_sizes <- lengths(indices_list)
   reserve <- draw_spec$reserve
   systematic <- identical(draw_spec$method, "systematic")
@@ -457,7 +495,10 @@ sample_equal_by_group_indices <- function(frame, indices_list, n_per_group,
   }
   result$.weight <- unlist(weights, use.names = FALSE) %||% numeric(0)
   result$.fpc <- unlist(fpc, use.names = FALSE) %||% integer(0)
-  list(sample = result, leaves = if (identical(trace_mode, "none")) NULL else leaves)
+  list(
+    sample = result,
+    leaves = if (identical(trace_mode, "none")) NULL else leaves
+  )
 }
 
 #' @noRd
@@ -564,11 +605,18 @@ sample_stratified <- function(
   rlang::local_error_call(caller_env())
   res <- sample_stratified_impl(frame, strata_spec, draw_spec, trace_mode)
   signal_singleton_strata(
-    frame, strata_spec$vars, res$sample, draw_spec,
-    label_vars = strata_label_vars(strata_spec), alloc = strata_spec$alloc
+    frame,
+    strata_spec$vars,
+    res$sample,
+    draw_spec,
+    label_vars = strata_label_vars(strata_spec),
+    alloc = strata_spec$alloc
   )
   signal_certainty_selected(
-    frame, strata_spec$vars, res$sample, draw_spec,
+    frame,
+    strata_spec$vars,
+    res$sample,
+    draw_spec,
     label_vars = strata_label_vars(strata_spec)
   )
   res
@@ -587,10 +635,19 @@ sample_stratified <- function(
 #' reports the strata of a group holding one selection. `alloc` names the
 #' allocation method that set the sizes, if any.
 #' @noRd
-signal_singleton_strata <- function(frame, strata_vars, sample, draw_spec,
-                                    label_vars = strata_vars, alloc = NULL) {
-  if (!is_wor_method(draw_spec) || is_random_size_method(draw_spec) ||
-      nrow(sample) == 0L) {
+signal_singleton_strata <- function(
+  frame,
+  strata_vars,
+  sample,
+  draw_spec,
+  label_vars = strata_vars,
+  alloc = NULL
+) {
+  if (
+    !is_wor_method(draw_spec) ||
+      is_random_size_method(draw_spec) ||
+      nrow(sample) == 0L
+  ) {
     return(invisible(NULL))
   }
   certain <- if (".certainty" %in% names(sample)) {
@@ -627,7 +684,8 @@ signal_singleton_strata <- function(frame, strata_vars, sample, draw_spec,
   signal_selection_event(
     "singleton_pool",
     pool_keys = format_key_labels(
-      pools[single, , drop = FALSE], label_vars
+      pools[single, , drop = FALSE],
+      label_vars
     ),
     n_singleton = sum(single),
     alloc = alloc
@@ -642,14 +700,22 @@ signal_singleton_strata <- function(frame, strata_vars, sample, draw_spec,
 #' a rule (`certainty_size`, `certainty_prop` or a certainty plan) is not
 #' reported, and neither is a pool taken whole.
 #' @noRd
-signal_certainty_selected <- function(frame, strata_vars, sample, draw_spec,
-                                      label_vars = strata_vars) {
-  if (!identical(mos_route(draw_spec), "calibrated") ||
+signal_certainty_selected <- function(
+  frame,
+  strata_vars,
+  sample,
+  draw_spec,
+  label_vars = strata_vars
+) {
+  if (
+    !identical(mos_route(draw_spec), "calibrated") ||
       is_multi_hit_method(draw_spec) ||
       !is_null(draw_spec$certainty_size) ||
       !is_null(draw_spec$certainty_prop) ||
       !is_null(draw_spec$certainty_plan) ||
-      nrow(sample) == 0L || !".certainty" %in% names(sample)) {
+      nrow(sample) == 0L ||
+      !".certainty" %in% names(sample)
+  ) {
     return(invisible(NULL))
   }
   certain <- !is.na(sample$.certainty) & sample$.certainty
@@ -718,7 +784,8 @@ absent_named_strata <- function(frame, strata_vars, label_vars, n) {
     named <- named[make_group_key(named, parent_vars) %in% here, , drop = FALSE]
   }
   wanted <- make_group_key(named, label_vars)
-  missing <- !wanted %in% make_group_key(frame, label_vars) & !duplicated(wanted)
+  missing <- !wanted %in% make_group_key(frame, label_vars) &
+    !duplicated(wanted)
   key_labels(named[missing, , drop = FALSE], label_vars)
 }
 
@@ -764,7 +831,9 @@ sample_stratified_impl <- function(
   }
 
   index_draw <- is_equal_index_draw(
-    draw_spec, stratum_info$.n_h, lengths(groups$indices)
+    draw_spec,
+    stratum_info$.n_h,
+    lengths(groups$indices)
   )
   if (is_simple_srswor_draw(draw_spec) || index_draw) {
     res <- if (index_draw) {
@@ -814,16 +883,28 @@ sample_stratified_impl <- function(
   # Replicates keep every stratum's rows. A single run builds one at a time.
   parts <- if (replicate_memo_active()) {
     memo_call(
-      "stratum_parts", stratum_parts, frame, groups, strata_vars, draw_spec
+      "stratum_parts",
+      stratum_parts,
+      frame,
+      groups,
+      strata_vars,
+      draw_spec
     )
   }
   results_list <- lapply(seq_along(groups$indices), function(i) {
     idxs <- groups$indices[[i]]
     stratum_key <- groups$keys[[i]]
-    part <- parts[[i]] %||% stratum_part(
-      frame, idxs, stratum_key, strata_vars, draw_spec, draw_lookup,
-      cols, row_col
-    )
+    part <- parts[[i]] %||%
+      stratum_part(
+        frame,
+        idxs,
+        stratum_key,
+        strata_vars,
+        draw_spec,
+        draw_lookup,
+        cols,
+        row_col
+      )
     data <- part$data
 
     n_h <- stratum_info$.n_h[[i]]
@@ -844,8 +925,10 @@ sample_stratified_impl <- function(
         draw_sample(data, n_h, stratum_draw_spec, trace_mode = trace_mode),
         error = function(e) {
           where <- cli::format_inline("In stratum {.val {stratum_key}}")
-          if (inherits(e, "rlang_error") &&
-                (is_null(e$body) || is.character(e$body))) {
+          if (
+            inherits(e, "rlang_error") &&
+              (is_null(e$body) || is.character(e$body))
+          ) {
             e$body <- c(e$body, i = where)
             e$call <- NULL
             stop(e)
@@ -869,26 +952,37 @@ sample_stratified_impl <- function(
     }
     list(
       sample = selected,
-      group = if (identical(trace_mode, "none")) NULL else trace_group(
-        key = stratum_key,
-        keys = keys,
-        rows = idxs,
-        node = res$trace
-      )
+      group = if (identical(trace_mode, "none")) {
+        NULL
+      } else {
+        trace_group(
+          key = stratum_key,
+          keys = keys,
+          rows = idxs,
+          node = res$trace
+        )
+      }
     )
   })
 
   result <- widen_drawn(
-    frame, lapply(results_list, function(r) r$sample), cols, row_col
+    frame,
+    lapply(results_list, function(r) r$sample),
+    cols,
+    row_col
   )
 
   result$.sample_id <- seq_len(nrow(result))
   list(
     sample = result,
-    trace = if (identical(trace_mode, "none")) NULL else trace_split(
-      by = strata_vars,
-      groups = lapply(results_list, function(r) r$group)
-    )
+    trace = if (identical(trace_mode, "none")) {
+      NULL
+    } else {
+      trace_split(
+        by = strata_vars,
+        groups = lapply(results_list, function(r) r$group)
+      )
+    }
   )
 }
 
@@ -905,12 +999,15 @@ stratum_plan <- function(frame, strata_spec, draw_spec) {
 
   # Signal only during selection to avoid replay duplicates.
   stratum_info <- calculate_stratum_sizes(
-    stratum_info, strata_spec, draw_spec,
+    stratum_info,
+    strata_spec,
+    draw_spec,
     signal = TRUE
   )
   # A stratum the parent inherits picks its rows of the table.
   absent <- absent_named_strata(
-    frame, strata_vars,
+    frame,
+    strata_vars,
     setdiff(strata_label_vars(strata_spec), strata_spec$inherited_vars),
     draw_spec$n
   )
@@ -973,8 +1070,13 @@ selection_columns <- function(frame, strata_vars, draw_spec) {
   intersect(
     names(frame),
     c(
-      strata_vars, draw_spec$mos, draw_spec$prn, draw_spec$aux,
-      draw_spec$spread, draw_spec$bounds, draw_spec$certainty_plan$id_var,
+      strata_vars,
+      draw_spec$mos,
+      draw_spec$prn,
+      draw_spec$aux,
+      draw_spec$spread,
+      draw_spec$bounds,
+      draw_spec$certainty_plan$id_var,
       unlist(control_vars)
     )
   )
@@ -1006,13 +1108,16 @@ control_names_its_columns <- function(expr, env) {
     return(FALSE)
   }
   fn <- as.character(expr[[1L]])
-  fn %in% names(trusted) &&
+  fn %in%
+    names(trusted) &&
     identical(
       rlang::env_get(env, fn, default = NULL, inherit = TRUE),
       trusted[[fn]]
     ) &&
     all(vapply(
-      as.list(expr)[-1L], control_names_its_columns, logical(1),
+      as.list(expr)[-1L],
+      control_names_its_columns,
+      logical(1),
       env = env
     ))
 }
@@ -1059,8 +1164,16 @@ widen_drawn <- function(frame, samples, cols, row_col) {
 
 #' One stratum's narrow rows, keys and resolved draw specification
 #' @noRd
-stratum_part <- function(frame, idxs, stratum_key, strata_vars, draw_spec,
-                         lookup, cols, row_col) {
+stratum_part <- function(
+  frame,
+  idxs,
+  stratum_key,
+  strata_vars,
+  draw_spec,
+  lookup,
+  cols,
+  row_col
+) {
   data <- narrow_rows(frame, idxs, cols, row_col)
   keys <- frame[idxs[1], strata_vars, drop = FALSE]
   list(
@@ -1083,8 +1196,14 @@ stratum_parts <- function(frame, groups, strata_vars, draw_spec) {
   row_col <- selection_row_column(names(frame))
   lapply(seq_along(groups$indices), function(i) {
     stratum_part(
-      frame, groups$indices[[i]], groups$keys[[i]], strata_vars, draw_spec,
-      lookup, cols, row_col
+      frame,
+      groups$indices[[i]],
+      groups$keys[[i]],
+      strata_vars,
+      draw_spec,
+      lookup,
+      cols,
+      row_col
     )
   })
 }
@@ -1155,7 +1274,9 @@ draw_balanced_stratified <- function(
       strata = strata_sorted
     )
     aux_bounded <- interact_strata_cube_aux(
-      pik_sorted, aux_sorted, strata_sorted
+      pik_sorted,
+      aux_sorted,
+      strata_sorted
     )
     res <- draw_cube_with_bounds(pik_sorted, aux_bounded, bounds)
   } else {
@@ -1357,8 +1478,12 @@ stratum_info_from_groups <- function(frame, strata_vars, group_indices) {
 #' @param frame The rows the settings apply to, holding `strata_vars`.
 #'   Without it, labels are keyed as written.
 #' @noRd
-prepare_stratum_draw_lookup <- function(draw_spec, strata_vars, frame = NULL,
-                                        call = caller_env()) {
+prepare_stratum_draw_lookup <- function(
+  draw_spec,
+  strata_vars,
+  frame = NULL,
+  call = caller_env()
+) {
   lookup <- list(
     frac = NULL,
     frac_named = NULL,
@@ -1402,10 +1527,18 @@ prepare_stratum_draw_lookup <- function(draw_spec, strata_vars, frame = NULL,
   }
 
   frac <- draw_spec$frac
-  if (!is.data.frame(frac) && length(frac) > 1L && !is_null(names(frac)) &&
-      length(strata_vars) == 1L && !is_null(frame)) {
+  if (
+    !is.data.frame(frac) &&
+      length(frac) > 1L &&
+      !is_null(names(frac)) &&
+      length(strata_vars) == 1L &&
+      !is_null(frame)
+  ) {
     labels <- resolve_stratum_labels(
-      names(frac), frame[[strata_vars]], strata_vars, call = call
+      names(frac),
+      frame[[strata_vars]],
+      strata_vars,
+      call = call
     )
     check_allocation_names(setNames(frac, labels), "frac", call = call)
     lookup$frac_named <- setNames(unname(frac), labels)
@@ -1603,12 +1736,13 @@ handle_empty_selection <- function(method_label, on_empty) {
       call = NULL,
       class = "samplyr_error_empty_selection"
     ),
-    warn = cli_warn(c(
-      header,
-      "!" = "Returning an empty sample.",
-      "i" = "This is a valid realization of a random-size design, and it contributes zero to Horvitz-Thompson totals.",
-      "i" = "Set {.code on_empty = \"error\"} to catch this, or {.code on_empty = \"silent\"} to suppress."
-    ),
+    warn = cli_warn(
+      c(
+        header,
+        "!" = "Returning an empty sample.",
+        "i" = "This is a valid realization of a random-size design, and it contributes zero to Horvitz-Thompson totals.",
+        "i" = "Set {.code on_empty = \"error\"} to catch this, or {.code on_empty = \"silent\"} to suppress."
+      ),
       class = "samplyr_warning_empty_selection"
     ),
     silent = NULL
@@ -1666,7 +1800,10 @@ draw_reserve_list <- function(data, n, draw_spec, trace_mode = "full") {
   list_spec <- draw_spec
   list_spec$reserve <- NULL
   res <- draw_sample(
-    data, min(n + draw_spec$reserve, N), list_spec, trace_mode = trace_mode
+    data,
+    min(n + draw_spec$reserve, N),
+    list_spec,
+    trace_mode = trace_mode
   )
   m <- nrow(res$sample)
   take <- min(n, m)
@@ -1692,13 +1829,16 @@ draw_sample <- function(data, n, draw_spec, trace_mode = "full") {
   mos <- draw_spec$mos
   N <- nrow(data)
   random_size <- is_random_size_method(draw_spec)
-  if (random_size && is.numeric(draw_spec$frac) && length(draw_spec$frac) == 1L) {
+  if (
+    random_size && is.numeric(draw_spec$frac) && length(draw_spec$frac) == 1L
+  ) {
     draw_spec$frac <- frac_pool_rate(N, draw_spec$frac, draw_spec)
   }
   # Preserve nominal random-size targets before probability capping.
   n_target <- if (
     random_size &&
-      is.numeric(draw_spec$frac) && length(draw_spec$frac) == 1L
+      is.numeric(draw_spec$frac) &&
+      length(draw_spec$frac) == 1L
   ) {
     as.double(N * draw_spec$frac)
   } else {
@@ -1723,10 +1863,13 @@ draw_sample <- function(data, n, draw_spec, trace_mode = "full") {
   if (method %in% pps_methods) {
     mos_check <- data[[mos]]
     if (sum(mos_check) <= 0) {
-      cli_abort(c(
-        "Cannot use PPS sampling: sum of MOS variable {.var {mos}} is zero.",
-        "i" = "At least one unit must have a positive measure of size."
-      ), class = "samplyr_error_mos_zero_sum")
+      cli_abort(
+        c(
+          "Cannot use PPS sampling: sum of MOS variable {.var {mos}} is zero.",
+          "i" = "At least one unit must have a positive measure of size."
+        ),
+        class = "samplyr_error_mos_zero_sum"
+      )
     }
   }
 
@@ -1757,7 +1900,7 @@ draw_sample <- function(data, n, draw_spec, trace_mode = "full") {
         method = sondage_name,
         prn = prn_vals
       )$sample
-    } else if (draw_spec$method_type == "balanced") {
+    } else if (is_balanced_type(draw_spec$method_type)) {
       pik <- if (!is_null(mos)) {
         mos_chances(data[[mos]], n, draw_spec)$pik
       } else {
@@ -1826,8 +1969,7 @@ draw_sample <- function(data, n, draw_spec, trace_mode = "full") {
       },
       pps_poisson = {
         # Clipping is counted before values become exactly one.
-        chances <- mos_chances(data[[mos]], n, draw_spec,
-                               frac = draw_spec$frac)
+        chances <- mos_chances(data[[mos]], n, draw_spec, frac = draw_spec$frac)
         n_clipped <- chances$n_clipped
         pik <- chances$pik
         check_poisson_shortfall(
@@ -1903,6 +2045,30 @@ draw_sample <- function(data, n, draw_spec, trace_mode = "full") {
         } else {
           idx <- sondage::balanced_wor(pik, aux = aux_mat)$sample
         }
+      },
+      cube_wr = {
+        # Expected hits, which can exceed one.
+        pik <- if (!is_null(mos)) {
+          mos_chances(data[[mos]], n, draw_spec)$pik
+        } else {
+          rep(n / N, N)
+        }
+        aux_mat <- if (!is_null(draw_spec$aux)) {
+          as.matrix(data[, draw_spec$aux, drop = FALSE])
+        } else {
+          NULL
+        }
+        drawn <- sondage::balanced_wr(pik, aux = aux_mat)
+        # The size is a fact of the draw, which the method's declaration
+        # does not settle.
+        if (!isTRUE(drawn$fixed_size) || length(drawn$sample) != n) {
+          abort_samplyr(
+            "The balanced draw with replacement did not return {n} hit{?s}.",
+            class = "samplyr_error_method_failed",
+            call = NULL
+          )
+        }
+        idx <- drawn$sample
       },
       abort_samplyr(
         "Unknown sampling method: {.val {method}}",
@@ -2125,7 +2291,10 @@ draw_sample_pps_certainty <- function(
   result <- dplyr::bind_rows(certainty_result, prob_result)
   zones <- draw_spec$certainty_zones
   if (!is_null(zones$variance_group) && ".zone" %in% names(result)) {
-    result$.variance_group <- zones$variance_group[match(result$.zone, zones$zone)]
+    result$.variance_group <- zones$variance_group[match(
+      result$.zone,
+      zones$zone
+    )]
   }
   list(sample = result, trace = trace)
 }
@@ -2322,8 +2491,12 @@ identify_certainty <- function(
   n_remaining <- n - n_certain
   remaining_idx <- setdiff(seq_len(N), certainty_idx)
 
-  if (length(n_remaining) == 1L && n_remaining <= 0 &&
-      length(remaining_idx) > 0L && n_certain > 0L) {
+  if (
+    length(n_remaining) == 1L &&
+      n_remaining <= 0 &&
+      length(remaining_idx) > 0L &&
+      n_certain > 0L
+  ) {
     abort_samplyr(
       c(
         "Certainty selection exhausts the target sample size and gives the remainder zero inclusion probability.",

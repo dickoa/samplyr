@@ -10,6 +10,7 @@ pps_12 <- function() {
 }
 
 test_that("a certainty unit takes one period like any other", {
+  skip_if_slow()
   # Poura's largest urban EA is certain at n = 12, so a count would keep
   # it apart and leave the twelve panels unbalanced.
   certain_period <- integer(0)
@@ -45,17 +46,22 @@ test_that("a subrounds record assigns certainty with one pool per stratum", {
   expect_identical(record$version, 8L)
   expect_identical(record$certainty, "assigned")
   expect_identical(record$panels, 12L)
-  expect_identical(vapply(record$pools, `[[`, character(1), "class"),
-                   "rotating")
-  expect_identical(record$schedule$active,
-                   as.vector(diag(12) == 1))
+  expect_identical(
+    vapply(record$pools, `[[`, character(1), "class"),
+    "rotating"
+  )
+  expect_identical(record$schedule$active, as.vector(diag(12) == 1))
 })
 
 test_that("strata allocated in multiples of k get equal subrounds", {
   sample <- sampling_design() |>
     stratify_by(region) |>
-    draw(n = 24, method = "pps_systematic", mos = households,
-         control = c(province, commune)) |>
+    draw(
+      n = 24,
+      method = "pps_systematic",
+      mos = households,
+      control = c(province, commune)
+    ) |>
     execute(bfa_eas, seed = 1, panels = subrounds(12))
   counts <- table(sample$region, sample$.panel)
   expect_identical(dim(counts), c(13L, 12L))
@@ -76,12 +82,20 @@ test_that("a stratum with fewer units than subrounds is refused", {
   )
   expect_s3_class(err, "samplyr_error_panel_small_pool")
   expect_match(conditionMessage(err), "Every subround needs units")
-  expect_match(cli::ansi_strip(conditionMessage(err)), "\"st = b (5)\"",
-               fixed = TRUE)
+  expect_match(
+    cli::ansi_strip(conditionMessage(err)),
+    "\"st = b (5)\"",
+    fixed = TRUE
+  )
 
   expect_error(
-    execute(design, frame, seed = 1, panels = subrounds(12),
-            small_pool = "permanent"),
+    execute(
+      design,
+      frame,
+      seed = 1,
+      panels = subrounds(12),
+      small_pool = "permanent"
+    ),
     class = "samplyr_error_subrounds_small_pool"
   )
 })
@@ -92,11 +106,17 @@ test_that("subrounds() takes one whole number of at least 2", {
   expect_error(subrounds("a"), class = "samplyr_error_panel_count")
   expect_error(subrounds(2.5), class = "samplyr_error_panel_count")
   # A count beyond R's integers is refused, not coerced to NA.
-  expect_no_warning(expect_error(subrounds(2^31),
-                                 class = "samplyr_error_panel_count"))
   expect_no_warning(expect_error(
-    execute(sampling_design() |> draw(n = 4), data.frame(id = 1:20),
-            seed = 1, panels = 2^31),
+    subrounds(2^31),
+    class = "samplyr_error_panel_count"
+  ))
+  expect_no_warning(expect_error(
+    execute(
+      sampling_design() |> draw(n = 4),
+      data.frame(id = 1:20),
+      seed = 1,
+      panels = 2^31
+    ),
     class = "samplyr_error_panel_count"
   ))
   expect_identical(subrounds(.Machine$integer.max)$k, .Machine$integer.max)
@@ -125,10 +145,10 @@ test_that("subrounds below the first stage spread a unit's children", {
   frame$hh <- seq_len(nrow(frame))
   design <- sampling_design() |>
     add_stage() |>
-      cluster_by(psu) |>
-      draw(n = 3, method = "pps_systematic", mos = size) |>
+    cluster_by(psu) |>
+    draw(n = 3, method = "pps_systematic", mos = size) |>
     add_stage() |>
-      draw(n = 12)
+    draw(n = 12)
   sample <- suppressMessages(
     execute(design, frame, seed = 1, panels = subrounds(4), panel_stage = 2)
   )
@@ -144,8 +164,12 @@ test_that("subrounds below the first stage spread a unit's children", {
 test_that("each subround is an occasion of its own with exact weights", {
   sample <- sampling_design() |>
     stratify_by(region) |>
-    draw(n = 24, method = "pps_systematic", mos = households,
-         control = c(province, commune)) |>
+    draw(
+      n = 24,
+      method = "pps_systematic",
+      mos = households,
+      control = c(province, commune)
+    ) |>
     execute(bfa_eas, seed = 1, panels = subrounds(12))
   seen <- integer(0)
   for (t in 1:12) {
@@ -180,32 +204,61 @@ test_that("the header names subrounds, rotation groups and occasions", {
     execute(pps_12(), poura_urban(), seed = 1, panels = subrounds(12))
   )
   expect_identical(tbl_sum(periods_sample)[["Subrounds"]], "12 (in .panel)")
-  expect_identical(tbl_sum(execute(periods_sample, period = 1, subround = 3))[["Subround"]],
-                   "3 of 12")
+  expect_identical(
+    tbl_sum(execute(periods_sample, period = 1, subround = 3))[["Subround"]],
+    "3 of 12"
+  )
 
   count_sample <- suppressMessages(
     execute(pps_12(), poura_urban(), seed = 1, panels = 12)
   )
-  expect_identical(tbl_sum(count_sample)[["Panels"]],
-                   "12 rotation groups, no schedule")
+  expect_identical(
+    tbl_sum(count_sample)[["Panels"]],
+    "12 rotation groups, no schedule"
+  )
 
   schedule <- data.frame(
     panel = rep(1:4, 3),
     period = rep(1:3, each = 4),
-    active = c(TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE,
-               FALSE, FALSE, TRUE, TRUE)
+    active = c(
+      TRUE,
+      TRUE,
+      FALSE,
+      FALSE,
+      FALSE,
+      TRUE,
+      TRUE,
+      FALSE,
+      FALSE,
+      FALSE,
+      TRUE,
+      TRUE
+    )
   )
-  rotating <- execute(sampling_design() |> draw(n = 40),
-                      data.frame(id = 1:200), seed = 1, panels = schedule)
-  expect_identical(tbl_sum(rotating)[["Panels"]],
-                   "4 rotation groups over 3 periods")
-  expect_identical(tbl_sum(execute(rotating, period = 2))[["Occasion"]],
-                   "period 2")
+  rotating <- execute(
+    sampling_design() |> draw(n = 40),
+    data.frame(id = 1:200),
+    seed = 1,
+    panels = schedule
+  )
+  expect_identical(
+    tbl_sum(rotating)[["Panels"]],
+    "4 rotation groups over 3 periods"
+  )
+  expect_identical(
+    tbl_sum(execute(rotating, period = 2))[["Occasion"]],
+    "period 2"
+  )
 
-  plain <- execute(sampling_design() |> draw(n = 4), data.frame(id = 1:20),
-                   seed = 1)
-  expect_false(any(c("Subrounds", "Panels", "Subround", "Occasion") %in%
-                     names(tbl_sum(plain))))
+  plain <- execute(
+    sampling_design() |> draw(n = 4),
+    data.frame(id = 1:20),
+    seed = 1
+  )
+  expect_false(any(
+    c("Subrounds", "Panels", "Subround", "Occasion") %in%
+      names(tbl_sum(plain))
+  ))
 })
 
 ## Periods survive a design file and a replay
@@ -249,32 +302,61 @@ test_that("a count with certainty units points to subrounds()", {
   expect_identical(found[[1]]$stage, 1L)
   expect_identical(found[[1]]$payload$n_certainty, 1L)
   expect_identical(found[[1]]$payload$n_pools, 1L)
-  expect_match(conditionMessage(found[[1]]), "panels = subrounds(12)",
-               fixed = TRUE)
+  expect_match(
+    conditionMessage(found[[1]]),
+    "panels = subrounds(12)",
+    fixed = TRUE
+  )
 })
 
 test_that("subrounds, schedules and samples without certainty stay silent", {
   quiet <- function(expr) {
     capture_panel_certainty(suppressMessages(
-      expr, classes = "samplyr_message_certainty_selected"
+      expr,
+      classes = "samplyr_message_certainty_selected"
     ))
   }
-  expect_length(quiet(
-    execute(pps_12(), poura_urban(), seed = 1, panels = subrounds(12))
-  ), 0L)
+  expect_length(
+    quiet(
+      execute(pps_12(), poura_urban(), seed = 1, panels = subrounds(12))
+    ),
+    0L
+  )
   schedule <- data.frame(
     panel = rep(1:4, 3),
     period = rep(1:3, each = 4),
-    active = c(TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE,
-               FALSE, FALSE, TRUE, TRUE)
+    active = c(
+      TRUE,
+      TRUE,
+      FALSE,
+      FALSE,
+      FALSE,
+      TRUE,
+      TRUE,
+      FALSE,
+      FALSE,
+      FALSE,
+      TRUE,
+      TRUE
+    )
   )
-  expect_length(quiet(
-    execute(pps_12(), poura_urban(), seed = 1, panels = schedule)
-  ), 0L)
-  expect_length(quiet(
-    execute(sampling_design() |> draw(n = 12), poura_urban(), seed = 1,
-            panels = 12)
-  ), 0L)
+  expect_length(
+    quiet(
+      execute(pps_12(), poura_urban(), seed = 1, panels = schedule)
+    ),
+    0L
+  )
+  expect_length(
+    quiet(
+      execute(
+        sampling_design() |> draw(n = 12),
+        poura_urban(),
+        seed = 1,
+        panels = 12
+      )
+    ),
+    0L
+  )
 })
 
 ## summary() reports how evenly each stratum fills the subrounds
@@ -288,9 +370,12 @@ subrounds_by_region <- function(n) {
 
 test_that("an allocation in multiples of k is even everywhere", {
   out <- cli::ansi_strip(capture.output(summary(subrounds_by_region(24))))
-  expect_true(any(out == paste0(
-    "i Subrounds: 12, even in all 13 strata (2 units per subround)."
-  )))
+  expect_true(any(
+    out ==
+      paste0(
+        "i Subrounds: 12, even in all 13 strata (2 units per subround)."
+      )
+  ))
   periods <- summary(subrounds_by_region(24))$subrounds
   expect_identical(periods$k, 12L)
   expect_identical(periods$pools$min, rep(2L, 13))
@@ -304,10 +389,13 @@ test_that("uneven strata are named with their range", {
   )
   out <- cli::ansi_strip(capture.output(summary(subrounds_by_region(n))))
   expect_true(any(out == "i Subrounds: 12, even in 10 of 13 strata."))
-  expect_true(any(out == paste0(
-    "  Uneven: Cascades (2 to 3 per subround), Centre-Nord (3 to 4), ",
-    "Sud-Ouest (2 to 3)."
-  )))
+  expect_true(any(
+    out ==
+      paste0(
+        "  Uneven: Cascades (2 to 3 per subround), Centre-Nord (3 to 4), ",
+        "Sud-Ouest (2 to 3)."
+      )
+  ))
 })
 
 test_that("many uneven strata are cut short", {
@@ -332,23 +420,38 @@ test_that("a single pool and samples without periods print no strata", {
 
 test_that("periods of a first stage list their units before the next stage", {
   design <- sampling_design() |>
-    add_stage() |> stratify_by(region) |> cluster_by(ea_id) |>
+    add_stage() |>
+    stratify_by(region) |>
+    cluster_by(ea_id) |>
     draw(n = 24, method = "pps_systematic", mos = households) |>
-    add_stage() |> draw(n = 12, method = "systematic")
-  selected <- execute(design, bfa_eas, stages = 1, seed = 1,
-                      panels = subrounds(12))
+    add_stage() |>
+    draw(n = 12, method = "systematic")
+  selected <- execute(
+    design,
+    bfa_eas,
+    stages = 1,
+    seed = 1,
+    panels = subrounds(12)
+  )
   month <- dplyr::filter(as.data.frame(selected), .panel == 3)
   expect_identical(nrow(month), 26L)
   listing <- function(eas) {
     eas <- as.data.frame(eas)[c("ea_id", "region")]
     eas[rep(seq_len(nrow(eas)), each = 15), ]
   }
-  expect_error(execute(selected, listing(month), seed = 2),
-               class = "samplyr_error_frame_missing_parent")
-  expect_error(execute(selected, period = 1, subround = 3),
-               class = "samplyr_error_occasion_incomplete_master")
+  expect_error(
+    execute(selected, listing(month), seed = 2),
+    class = "samplyr_error_frame_missing_parent"
+  )
+  expect_error(
+    execute(selected, period = 1, subround = 3),
+    class = "samplyr_error_occasion_incomplete_master"
+  )
   complete <- execute(selected, listing(selected), seed = 2)
-  expect_setequal(execute(complete, period = 1, subround = 3)$ea_id, month$ea_id)
+  expect_setequal(
+    execute(complete, period = 1, subround = 3)$ea_id,
+    month$ea_id
+  )
 })
 
 test_that("an occasion exports a certainty unit of its subround as a draw", {
@@ -358,7 +461,9 @@ test_that("an occasion exports a certainty unit of its subround as a draw", {
   master <- suppressMessages(execute(
     sampling_design() |>
       draw(n = 12, method = "pps_brewer", mos = m, certainty_size = 5),
-    frame, seed = 1, panels = subrounds(4)
+    frame,
+    seed = 1,
+    panels = subrounds(4)
   ))
   expect_true(all(master$.certainty_1))
   occasion <- execute(master, period = 1, subround = 1)
@@ -368,18 +473,27 @@ test_that("an occasion exports a certainty unit of its subround as a draw", {
   expected <- 12^2 * (1 - 3 / 12) * stats::var(occasion$y) / 3
   svy <- as_svydesign(occasion)
   expect_null(svy$variables$.census)
-  expect_equal(as.numeric(vcov(survey::svytotal(~y, svy))), expected,
-               tolerance = 1e-12)
+  expect_equal(
+    as.numeric(vcov(survey::svytotal(~y, svy))),
+    expected,
+    tolerance = 1e-12
+  )
   for (type in c("auto", "JK1")) {
     rep <- as_svrepdesign(occasion, type = type)
-    expect_equal(as.numeric(vcov(survey::svytotal(~y, rep))), expected,
-                 tolerance = 1e-12, info = type)
+    expect_equal(
+      as.numeric(vcov(survey::svytotal(~y, rep))),
+      expected,
+      tolerance = 1e-12,
+      info = type
+    )
   }
 
   # A stratified census: each stratum's units fill one quota block, which
   # its subround draws from without replacement.
   frame <- data.frame(id = 1:20, g = rep(1:2, c(8, 12)), y = (1:20)^2)
-  master <- sampling_design() |> stratify_by(g) |> draw(frac = 1) |>
+  master <- sampling_design() |>
+    stratify_by(g) |>
+    draw(frac = 1) |>
     execute(frame, seed = 3, panels = subrounds(4))
   occasion <- execute(master, period = 1, subround = 1)
   y <- split(occasion$y, occasion$g)
@@ -402,13 +516,18 @@ test_that("an occasion exports a certainty unit of its subround as a draw", {
   for (seed in c(1, 3, 8, 14)) {
     master <- suppressMessages(execute(
       sampling_design() |> draw(n = 12, method = "pps_brewer", mos = m),
-      mixed, seed = seed, panels = subrounds(4)
+      mixed,
+      seed = seed,
+      panels = subrounds(4)
     ))
     occasion <- execute(master, period = 1, subround = 1)
     drawn_alone <- c(drawn_alone, sum(!occasion$.certainty_1) == 1L)
-    se <- survey::SE(survey::svytotal(~y, suppressWarnings(
-      as_svydesign(occasion)
-    )))
+    se <- survey::SE(survey::svytotal(
+      ~y,
+      suppressWarnings(
+        as_svydesign(occasion)
+      )
+    ))
     expect_gt(as.vector(se), 0)
   }
   expect_identical(drawn_alone, c(FALSE, FALSE, TRUE, TRUE))

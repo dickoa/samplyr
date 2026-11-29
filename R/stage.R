@@ -174,10 +174,13 @@ add_stage <- function(.data, label = NULL) {
 
     if (is_null(current_stage$draw_spec)) {
       stage_label <- current_stage$label %||% paste("Stage", current)
-      cli_abort(c(
-        "Cannot start new stage: {.val {stage_label}} has no {.fn draw}",
-        "i" = "Each stage must end with {.fn draw} before starting a new stage"
-      ), class = "samplyr_error_stage_incomplete")
+      cli_abort(
+        c(
+          "Cannot start new stage: {.val {stage_label}} has no {.fn draw}",
+          "i" = "Each stage must end with {.fn draw} before starting a new stage"
+        ),
+        class = "samplyr_error_stage_incomplete"
+      )
     }
   }
 

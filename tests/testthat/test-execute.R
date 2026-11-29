@@ -518,7 +518,9 @@ test_that("three-stage with cluster_by at all stages samples correctly", {
   expect_true(all(table(result$school_id) == 4))
 
   schools_per_region <- tapply(
-    result$school_id, result$region, function(x) length(unique(x))
+    result$school_id,
+    result$region,
+    function(x) length(unique(x))
   )
   expect_true(all(schools_per_region == 3))
 

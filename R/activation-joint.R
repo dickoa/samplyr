@@ -56,11 +56,16 @@ check_occasions_pair <- function(request, schedule, call = caller_env()) {
   period <- request$period
   subround <- request$subround
   whole <- function(x) {
-    is.numeric(x) && length(x) %in% 1:2 && !anyNA(x) &&
-      is_integerish_numeric(x) && all(x >= 1)
+    is.numeric(x) &&
+      length(x) %in% 1:2 &&
+      !anyNA(x) &&
+      is_integerish_numeric(x) &&
+      all(x >= 1)
   }
   n <- max(length(period), length(subround))
-  ok <- whole(period) && (is_null(subround) || whole(subround)) && n == 2L &&
+  ok <- whole(period) &&
+    (is_null(subround) || whole(subround)) &&
+    n == 2L &&
     (length(period) == 1L || length(subround) %in% c(0L, 1L, length(period)))
   if (!ok) {
     abort_samplyr(
@@ -78,8 +83,11 @@ check_occasions_pair <- function(request, schedule, call = caller_env()) {
   pairs <- grid_pairs(schedule)
   period <- rep_len(as.integer(period), 2L)
   if (is_null(subround)) {
-    several <- vapply(period, function(p) sum(pairs$period == p) > 1L,
-                      logical(1))
+    several <- vapply(
+      period,
+      function(p) sum(pairs$period == p) > 1L,
+      logical(1)
+    )
     if (any(several)) {
       abort_samplyr(
         c(
@@ -95,19 +103,33 @@ check_occasions_pair <- function(request, schedule, call = caller_env()) {
     subround <- rep(1L, 2L)
   }
   subround <- rep_len(as.integer(subround), 2L)
-  occasion <- match(paste(period, subround), paste(pairs$period, pairs$subround))
+  occasion <- match(
+    paste(period, subround),
+    paste(pairs$period, pairs$subround)
+  )
   if (anyNA(occasion)) {
-    missed <- paste0("period ", period[is.na(occasion)], " subround ",
-                     subround[is.na(occasion)])
-    abort_occasion_undeclared(pairs, paste(unique(missed), collapse = ", "),
-                              call)
+    missed <- paste0(
+      "period ",
+      period[is.na(occasion)],
+      " subround ",
+      subround[is.na(occasion)]
+    )
+    abort_occasion_undeclared(
+      pairs,
+      paste(unique(missed), collapse = ", "),
+      call
+    )
   }
   occasion
 }
 
 #' Joint expectations of the activation indicators of two occasions
 #' @noRd
-activation_joint_expectation <- function(master, occasions, call = caller_env()) {
+activation_joint_expectation <- function(
+  master,
+  occasions,
+  call = caller_env()
+) {
   # Validate the version before reading fields.
   record <- attr(master, "metadata")$panel_assignment
   if (!is_null(record)) {
@@ -120,10 +142,12 @@ activation_joint_expectation <- function(master, occasions, call = caller_env())
         "i" = "A schedule is declared at the master draw:
                {.code execute(design, frame, panels = <data frame with
                panel, period and active>)}.",
-        if (!is_null(record)) c(
-          "i" = "{.code panels = {record$panels}} partitions the sample but
+        if (!is_null(record)) {
+          c(
+            "i" = "{.code panels = {record$panels}} partitions the sample but
                  declares no occasions."
-        )
+          )
+        }
       ),
       class = "samplyr_error_occasion_no_schedule",
       call = call
@@ -134,12 +158,18 @@ activation_joint_expectation <- function(master, occasions, call = caller_env())
   # The quotas must hold the panels the master's units carry, as an
   # activation checks before reading them.
   data <- as.data.frame(master)
-  record_pool_rows(make_group_key(data, record$key_vars), record$pools,
-                   panel = data$.panel, call = call)
+  record_pool_rows(
+    make_group_key(data, record$key_vars),
+    record$pools,
+    panel = data$.panel,
+    call = call
+  )
   schedule <- record$schedule
   pairs <- grid_pairs(schedule)
-  named <- list(period = pairs$period[occasions],
-                subround = pairs$subround[occasions])
+  named <- list(
+    period = pairs$period[occasions],
+    subround = pairs$subround[occasions]
+  )
   active_at <- function(w) {
     schedule$panel[schedule$occasion == w & schedule$active]
   }
@@ -149,16 +179,16 @@ activation_joint_expectation <- function(master, occasions, call = caller_env())
 
   rows <- lapply(
     seq_along(record$pools),
-    function(p) activation_joint_pool(record$pools[[p]], p, named,
-                                      first, second, both)
+    function(p) {
+      activation_joint_pool(record$pools[[p]], p, named, first, second, both)
+    }
   )
   vctrs::vec_rbind(!!!rows)
 }
 
 #' One pool's contribution, a row per block
 #' @noRd
-activation_joint_pool <- function(pool, index, occasions, first, second,
-                                  both) {
+activation_joint_pool <- function(pool, index, occasions, first, second, both) {
   units <- as.integer(pool$blocks)
   n_blocks <- length(units)
 
@@ -213,4 +243,3 @@ activation_joint_pool <- function(pool, index, occasions, first, second,
     has_pair = pairs
   )
 }
-

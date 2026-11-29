@@ -347,8 +347,12 @@ is_frame_stack_design <- function(x) {
 parse_membership_map <- function(map, frames, call = caller_env()) {
   nms <- names(map)
   if (
-    !is.character(map) || length(map) == 0L ||
-      is_null(nms) || !all(nzchar(nms)) || anyNA(map) || anyNA(nms)
+    !is.character(map) ||
+      length(map) == 0L ||
+      is_null(nms) ||
+      !all(nzchar(nms)) ||
+      anyNA(map) ||
+      anyNA(nms)
   ) {
     abort_samplyr(
       c(
@@ -456,16 +460,19 @@ parse_overlap_spec <- function(overlaps, frames, call = caller_env()) {
 #'
 #' `why` says what the caller needs the key for, shown when it is missing.
 #' @noRd
-parse_frame_key <- function(quo, class = "samplyr_error_stack_frames_key",
-                            why = c(
-                              "i" = "It identifies the target-population unit,
+parse_frame_key <- function(
+  quo,
+  class = "samplyr_error_stack_frames_key",
+  why = c(
+    "i" = "It identifies the target-population unit,
                                      so that the same unit selected from two
                                      frames is recognizable as one unit.",
-                              "i" = "Use a bare column present in every
+    "i" = "Use a bare column present in every
                                      component, or {.code c()} of columns
                                      that together name a unit."
-                            ),
-                            call = caller_env()) {
+  ),
+  call = caller_env()
+) {
   if (rlang::quo_is_missing(quo)) {
     abort_samplyr(
       c("{.arg key} must be given.", why),
@@ -481,8 +488,11 @@ parse_frame_key <- function(quo, class = "samplyr_error_stack_frames_key",
   } else {
     list(expr)
   }
-  if (length(parts) == 0L || !all(vapply(parts, is.symbol, logical(1))) ||
-      !is_null(names(parts))) {
+  if (
+    length(parts) == 0L ||
+      !all(vapply(parts, is.symbol, logical(1))) ||
+      !is_null(names(parts))
+  ) {
     abort_samplyr(
       c(
         "{.arg key} must be a bare column name, or {.code c()} of bare column
@@ -522,10 +532,13 @@ key_value_labels <- function(keys) {
   if (ncol(keys) == 1L) {
     return(as.character(keys[[1L]]))
   }
-  do.call(paste, c(
-    lapply(names(keys), function(v) paste0(v, " = ", keys[[v]])),
-    sep = ", "
-  ))
+  do.call(
+    paste,
+    c(
+      lapply(names(keys), function(v) paste0(v, " = ", keys[[v]])),
+      sep = ", "
+    )
+  )
 }
 
 ## Structural checks
@@ -605,7 +618,10 @@ check_frame_components <- function(samples, call = caller_env()) {
     check_single_replicate(samples[[nm]], "stack_frames", call = call)
     check_sample_unmodified(samples[[nm]], "stack_frames", call = call)
     check_reserve_settled(
-      samples[[nm]], "stack_frames", action = "stack", call = call
+      samples[[nm]],
+      "stack_frames",
+      action = "stack",
+      call = call
     )
   }
   invisible(NULL)
@@ -634,14 +650,22 @@ frame_component_hint <- function(name) {
 #' Each check runs across all components rather than component by component,
 #' so a message names every frame with the same problem instead of the first.
 #' @noRd
-validate_frame_stack <- function(samples, membership, key, overlaps = NULL,
-                                 call = caller_env()) {
+validate_frame_stack <- function(
+  samples,
+  membership,
+  key,
+  overlaps = NULL,
+  call = caller_env()
+) {
   frames <- names(samples)
   cols <- unname(membership)
 
-  clash <- unique(unlist(lapply(samples, function(s) {
-    intersect(names(s), frame_stack_columns)
-  }), use.names = FALSE))
+  clash <- unique(unlist(
+    lapply(samples, function(s) {
+      intersect(names(s), frame_stack_columns)
+    }),
+    use.names = FALSE
+  ))
   if (length(clash) > 0) {
     abort_samplyr(
       c(
@@ -657,8 +681,9 @@ validate_frame_stack <- function(samples, membership, key, overlaps = NULL,
   }
 
   for (col in cols) {
-    without <- frames[!vapply(samples, function(s) col %in% names(s),
-                              logical(1))]
+    without <- frames[
+      !vapply(samples, function(s) col %in% names(s), logical(1))
+    ]
     if (length(without) > 0) {
       abort_samplyr(
         c(
@@ -690,16 +715,25 @@ validate_frame_stack <- function(samples, membership, key, overlaps = NULL,
 #' supplied own-frame value that disagrees with it is caught here rather than
 #' becoming a variance nobody can trace.
 #' @noRd
-check_frame_overlaps <- function(samples, membership, overlaps, key,
-                                 call = caller_env()) {
+check_frame_overlaps <- function(
+  samples,
+  membership,
+  overlaps,
+  key,
+  call = caller_env()
+) {
   if (is_null(overlaps)) {
     return(NULL)
   }
   frames <- names(samples)
 
-  shared <- frames[vapply(samples, function(component) {
-    identical(sample_weight_contract(component), "shared")
-  }, logical(1))]
+  shared <- frames[vapply(
+    samples,
+    function(component) {
+      identical(sample_weight_contract(component), "shared")
+    },
+    logical(1)
+  )]
   if (length(shared) > 0) {
     abort_samplyr(
       c(
@@ -726,8 +760,9 @@ check_frame_overlaps <- function(samples, membership, overlaps, key,
 
   cols <- overlaps$cols
   for (col in cols) {
-    without <- frames[!vapply(samples, function(s) col %in% names(s),
-                              logical(1))]
+    without <- frames[
+      !vapply(samples, function(s) col %in% names(s), logical(1))
+    ]
     if (length(without) > 0) {
       abort_samplyr(
         c(
@@ -748,12 +783,22 @@ check_frame_overlaps <- function(samples, membership, overlaps, key,
     member <- frame_component_membership(component, membership)
     for (q in frames) {
       check_overlap_column(
-        component[[cols[[q]]]], member[, q], overlaps$scale,
-        frame = nm, of = q, col = cols[[q]], call = call
+        component[[cols[[q]]]],
+        member[, q],
+        overlaps$scale,
+        frame = nm,
+        of = q,
+        col = cols[[q]],
+        call = call
       )
     }
-    check_overlap_diagonal(component, cols[[nm]], overlaps$scale, nm,
-                           call = call)
+    check_overlap_diagonal(
+      component,
+      cols[[nm]],
+      overlaps$scale,
+      nm,
+      call = call
+    )
   }
   check_overlap_agreement(samples, cols, key, call = call)
   invisible(NULL)
@@ -768,14 +813,17 @@ check_frame_overlaps <- function(samples, membership, overlaps, key,
 check_overlap_agreement <- function(samples, cols, key, call = caller_env()) {
   for (nm in names(samples)) {
     for (q in setdiff(names(samples), nm)) {
-      at <- vctrs::vec_match(as.data.frame(samples[[nm]])[key],
-                             as.data.frame(samples[[q]])[key])
+      at <- vctrs::vec_match(
+        as.data.frame(samples[[nm]])[key],
+        as.data.frame(samples[[q]])[key]
+      )
       both <- !is.na(at)
       if (!any(both)) {
         next
       }
       gap <- own_frame_disagreement(
-        samples[[nm]][[cols[[q]]]][both], samples[[q]][[cols[[q]]]][at[both]]
+        samples[[nm]][[cols[[q]]]][both],
+        samples[[q]][[cols[[q]]]][at[both]]
       )
       if (is_null(gap)) {
         next
@@ -808,8 +856,12 @@ check_overlap_agreement <- function(samples, cols, key, call = caller_env()) {
 #' A declared spec passes through unchanged, and only `exante_overlaps()` has
 #' anything to resolve.
 #' @noRd
-resolve_frame_overlaps <- function(samples, membership, overlaps,
-                                   call = caller_env()) {
+resolve_frame_overlaps <- function(
+  samples,
+  membership,
+  overlaps,
+  call = caller_env()
+) {
   if (!is_exante_overlap_spec(overlaps)) {
     return(overlaps)
   }
@@ -817,8 +869,15 @@ resolve_frame_overlaps <- function(samples, membership, overlaps,
 }
 
 #' @noRd
-check_overlap_column <- function(value, member, scale, frame, of, col,
-                                 call = caller_env()) {
+check_overlap_column <- function(
+  value,
+  member,
+  scale,
+  frame,
+  of,
+  col,
+  call = caller_env()
+) {
   if (!is.numeric(value)) {
     abort_samplyr(
       c(
@@ -845,8 +904,11 @@ check_overlap_column <- function(value, member, scale, frame, of, col,
     }
     abort_samplyr(
       c(
-        paste0("A unit's overlap value for a frame it belongs to must be ",
-               range_txt, "."),
+        paste0(
+          "A unit's overlap value for a frame it belongs to must be ",
+          range_txt,
+          "."
+        ),
         "x" = "{.field {col}} in {.val {frame}} has {length(bad)} such
                value{?s} that {?is/are} not, for units in {.val {of}}.",
         "i" = "A member of a frame had some chance of being selected from it."
@@ -893,8 +955,13 @@ own_frame_disagreement <- function(supplied, realized) {
 }
 
 #' @noRd
-check_overlap_diagonal <- function(component, col, scale, frame,
-                                   call = caller_env()) {
+check_overlap_diagonal <- function(
+  component,
+  col,
+  scale,
+  frame,
+  call = caller_env()
+) {
   supplied <- component[[col]]
   realized <- if (identical(scale, "probabilities")) {
     1 / component[[".weight"]]
@@ -936,9 +1003,11 @@ check_membership_type <- function(samples, cols, call = caller_env()) {
           "x" = "{.field {col}} in {.val {nm}} is
                  {.cls {class(value)[[1]]}}.",
           if (binary) {
-            c("i" = "Numeric {.val {0}} and {.val {1}} are refused rather than
+            c(
+              "i" = "Numeric {.val {0}} and {.val {1}} are refused rather than
                      read as membership: a number on this column is overlap
-                     information on an undeclared scale.")
+                     information on an undeclared scale."
+            )
           },
           "i" = "Convert it with {.code as.logical()} once you have decided
                  which values mean membership."
@@ -953,8 +1022,11 @@ check_membership_type <- function(samples, cols, call = caller_env()) {
 
 #' Missing memberships, a false diagonal, and rows in no frame at all
 #' @noRd
-check_membership_complete <- function(samples, membership,
-                                      call = caller_env()) {
+check_membership_complete <- function(
+  samples,
+  membership,
+  call = caller_env()
+) {
   frames <- names(samples)
 
   for (nm in frames) {
@@ -1003,17 +1075,25 @@ check_membership_complete <- function(samples, membership,
 #' unit seen in frame F is listed in F on every row. Membership of a unit
 #' seen in one sample only has nothing to be checked against.
 #' @noRd
-check_membership_consistent <- function(samples, membership, key,
-                                        call = caller_env()) {
+check_membership_consistent <- function(
+  samples,
+  membership,
+  key,
+  call = caller_env()
+) {
   # vec_rbind() casts the key pairs check_frame_key_columns() allows.
-  keys <- vctrs::vec_rbind(!!!lapply(unname(samples), function(s) {
-    as.data.frame(s)[key]
-  }))
-  pattern <- vctrs::vec_c(!!!lapply(unname(samples), function(s) {
-    m <- frame_component_membership(s, membership)
-    # One paste per frame column, not one per row.
-    do.call(paste0, lapply(seq_len(ncol(m)), function(j) as.integer(m[, j])))
-  }))
+  keys <- vctrs::vec_rbind(
+    !!!lapply(unname(samples), function(s) {
+      as.data.frame(s)[key]
+    })
+  )
+  pattern <- vctrs::vec_c(
+    !!!lapply(unname(samples), function(s) {
+      m <- frame_component_membership(s, membership)
+      # One paste per frame column, not one per row.
+      do.call(paste0, lapply(seq_len(ncol(m)), function(j) as.integer(m[, j])))
+    })
+  )
   component <- rep(names(samples), vapply(samples, nrow, integer(1)))
 
   pairs <- vctrs::vec_unique(vctrs::vec_cbind(keys, .pattern = pattern))
@@ -1047,8 +1127,9 @@ check_frame_key_columns <- function(samples, key, call = caller_env()) {
   frames <- names(samples)
 
   for (col in key) {
-    without <- frames[!vapply(samples, function(s) col %in% names(s),
-                              logical(1))]
+    without <- frames[
+      !vapply(samples, function(s) col %in% names(s), logical(1))
+    ]
     if (length(without) > 0) {
       abort_samplyr(
         c(
@@ -1111,8 +1192,10 @@ check_frame_key_columns <- function(samples, key, call = caller_env()) {
           "x" = "{.val {nm}} repeats {sum(duplicated(frame))}
                  {.field {key}} value{?s}.",
           if (length(occurrence) > 0) {
-            c("i" = "This component replicates rows with replacement, so the
-                     key was checked together with {.field {occurrence}}.")
+            c(
+              "i" = "This component replicates rows with replacement, so the
+                     key was checked together with {.field {occurrence}}."
+            )
           },
           "i" = "The same unit may appear in several frames, and does so on
                  one row per frame. Twice in one frame is a duplicated
@@ -1133,19 +1216,27 @@ check_frame_key_columns <- function(samples, key, call = caller_env()) {
 #' leaves a record, because samplyr stores the seed each execution used.
 #' @noRd
 warn_reused_frame_seeds <- function(samples, call = caller_env()) {
-  seeds <- vapply(samples, function(s) {
-    seed <- attr(s, "seed")
-    if (is_null(seed)) NA_character_ else as.character(seed)
-  }, character(1))
+  seeds <- vapply(
+    samples,
+    function(s) {
+      seed <- attr(s, "seed")
+      if (is_null(seed)) NA_character_ else as.character(seed)
+    },
+    character(1)
+  )
 
   shared <- unique(seeds[!is.na(seeds) & duplicated(seeds)])
   if (length(shared) == 0) {
     return(invisible(NULL))
   }
 
-  frames <- vapply(shared, function(value) {
-    paste(names(seeds)[!is.na(seeds) & seeds == value], collapse = " and ")
-  }, character(1))
+  frames <- vapply(
+    shared,
+    function(value) {
+      paste(names(seeds)[!is.na(seeds) & seeds == value], collapse = " and ")
+    },
+    character(1)
+  )
 
   cli_warn(
     c(
@@ -1175,7 +1266,8 @@ warn_reused_frame_seeds <- function(samples, call = caller_env()) {
 frame_component_membership <- function(component, membership) {
   column_matrix(
     lapply(unname(membership), function(col) as.logical(component[[col]])),
-    nrow(component), names(membership)
+    nrow(component),
+    names(membership)
   )
 }
 
@@ -1239,16 +1331,23 @@ frame_domain_labels <- function(m) {
     return(character(0))
   }
 
-  codes <- do.call(paste0, lapply(seq_len(ncol(m)), function(j) {
-    as.integer(m[, j])
-  }))
+  codes <- do.call(
+    paste0,
+    lapply(seq_len(ncol(m)), function(j) {
+      as.integer(m[, j])
+    })
+  )
   present <- unique(codes)
-  labels <- vapply(present, function(code) {
-    paste(
-      frames[strsplit(code, "", fixed = TRUE)[[1]] == "1"],
-      collapse = frame_domain_separator
-    )
-  }, character(1))
+  labels <- vapply(
+    present,
+    function(code) {
+      paste(
+        frames[strsplit(code, "", fixed = TRUE)[[1]] == "1"],
+        collapse = frame_domain_separator
+      )
+    },
+    character(1)
+  )
   unname(labels[match(codes, present)])
 }
 
@@ -1325,9 +1424,12 @@ as.data.frame.frame_stack <- function(x, ...) {
 #' @noRd
 frame_domain_counts <- function(x) {
   membership <- attr(x, "membership")
-  labels <- unlist(lapply(x, function(component) {
-    frame_domain_labels(frame_component_membership(component, membership))
-  }), use.names = FALSE)
+  labels <- unlist(
+    lapply(x, function(component) {
+      frame_domain_labels(frame_component_membership(component, membership))
+    }),
+    use.names = FALSE
+  )
   counts <- table(labels)
   counts[order(names(counts), method = "radix")]
 }

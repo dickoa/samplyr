@@ -9,7 +9,10 @@ trace_of <- function(res) res$trace
 test_that("unstratified srswor records a constant-chance pool", {
   d <- sampling_design() |> draw(n = 20)
   s <- stage_spec(d)
-  res <- withr::with_seed(1, samplyr:::sample_units(test_frame, s$strata, s$draw_spec))
+  res <- withr::with_seed(
+    1,
+    samplyr:::sample_units(test_frame, s$strata, s$draw_spec)
+  )
   tr <- trace_of(res)
   expect_identical(tr$type, "pool")
   expect_identical(tr$N, 120L)
@@ -27,7 +30,8 @@ test_that("requested size is recorded before capping to the pool", {
   d <- sampling_design() |> draw(n = 200)
   s <- stage_spec(d)
   res <- suppressWarnings(withr::with_seed(
-    1, samplyr:::sample_units(test_frame, s$strata, s$draw_spec)
+    1,
+    samplyr:::sample_units(test_frame, s$strata, s$draw_spec)
   ))
   tr <- trace_of(res)
   expect_equal(tr$n_target, 200)
@@ -39,12 +43,19 @@ test_that("the stratified srswor fast path records one pool per stratum", {
     stratify_by(stratum, alloc = "proportional") |>
     draw(n = 40)
   s <- stage_spec(d)
-  res <- withr::with_seed(2, samplyr:::sample_units(test_frame, s$strata, s$draw_spec))
+  res <- withr::with_seed(
+    2,
+    samplyr:::sample_units(test_frame, s$strata, s$draw_spec)
+  )
   tr <- trace_of(res)
   expect_identical(tr$type, "split")
   expect_identical(tr$by, "stratum")
   expect_length(tr$groups, 4)
-  keys <- vapply(tr$groups, function(g) as.character(g$keys$stratum), character(1))
+  keys <- vapply(
+    tr$groups,
+    function(g) as.character(g$keys$stratum),
+    character(1)
+  )
   expect_setequal(keys, c("A", "B", "C", "D"))
   all_rows <- sort(unlist(lapply(tr$groups, function(g) g$rows)))
   expect_identical(all_rows, seq_len(120L))
@@ -62,7 +73,10 @@ test_that("stratified PPS pools carry the full resolved chance vector", {
     stratify_by(stratum) |>
     draw(n = 4, method = "pps_brewer", mos = mos)
   s <- stage_spec(d)
-  res <- withr::with_seed(3, samplyr:::sample_units(test_frame, s$strata, s$draw_spec))
+  res <- withr::with_seed(
+    3,
+    samplyr:::sample_units(test_frame, s$strata, s$draw_spec)
+  )
   tr <- trace_of(res)
   expect_identical(tr$type, "split")
   offset <- 0L
@@ -88,7 +102,10 @@ test_that("stratified PPS pools carry the full resolved chance vector", {
 test_that("control ordering is recorded as a pool-local permutation", {
   d <- sampling_design() |> draw(n = 10, control = desc(y))
   s <- stage_spec(d)
-  res <- withr::with_seed(4, samplyr:::sample_units(test_frame, s$strata, s$draw_spec))
+  res <- withr::with_seed(
+    4,
+    samplyr:::sample_units(test_frame, s$strata, s$draw_spec)
+  )
   tr <- trace_of(res)
   expect_identical(tr$order_kind, "control")
   expect_identical(sort(tr$perm), seq_len(120L))
@@ -102,7 +119,10 @@ test_that("certainty selection records chance one and the rule positions", {
   d <- sampling_design() |>
     draw(n = 12, method = "pps_brewer", mos = mos, certainty_size = 180)
   s <- stage_spec(d)
-  res <- withr::with_seed(5, samplyr:::sample_units(test_frame, s$strata, s$draw_spec))
+  res <- withr::with_seed(
+    5,
+    samplyr:::sample_units(test_frame, s$strata, s$draw_spec)
+  )
   tr <- trace_of(res)
   expect_identical(tr$type, "pool")
   expect_true(length(tr$cert_rule) > 0)
@@ -141,7 +161,10 @@ test_that("cert_rule records only explicit-rule units, not capped ones", {
 test_that("with-replacement traces record expected hits and repeats", {
   d <- sampling_design() |> draw(n = 10, method = "pps_multinomial", mos = mos)
   s <- stage_spec(d)
-  res <- withr::with_seed(6, samplyr:::sample_units(test_frame, s$strata, s$draw_spec))
+  res <- withr::with_seed(
+    6,
+    samplyr:::sample_units(test_frame, s$strata, s$draw_spec)
+  )
   tr <- trace_of(res)
   expect_identical(tr$chance_kind, "expected_hits")
   expect_equal(sum(tr$chance), 10, tolerance = 1e-8)
@@ -154,7 +177,10 @@ test_that("random-size traces keep the capped per-unit probabilities", {
   d <- sampling_design() |>
     draw(frac = 0.1, method = "bernoulli", on_empty = "silent")
   s <- stage_spec(d)
-  res <- withr::with_seed(7, samplyr:::sample_units(test_frame, s$strata, s$draw_spec))
+  res <- withr::with_seed(
+    7,
+    samplyr:::sample_units(test_frame, s$strata, s$draw_spec)
+  )
   tr <- trace_of(res)
   expect_equal(tr$chance, rep(0.1, 120))
   expect_identical(res$sample$id, test_frame$id[tr$selected])
@@ -166,9 +192,15 @@ test_that("cluster selection wraps the units trace with cluster identity", {
     cluster_by(cluster) |>
     draw(n = 2, method = "pps_brewer", mos = mos)
   s <- stage_spec(d)
-  res <- withr::with_seed(8, samplyr:::sample_clusters(
-    test_frame, s$strata, s$clusters, s$draw_spec
-  ))
+  res <- withr::with_seed(
+    8,
+    samplyr:::sample_clusters(
+      test_frame,
+      s$strata,
+      s$clusters,
+      s$draw_spec
+    )
+  )
   tr <- trace_of(res)
   expect_identical(tr$type, "clusters")
   expect_identical(tr$by, "cluster")
@@ -199,9 +231,15 @@ test_that("cluster selection wraps the units trace with cluster identity", {
 test_that("within-cluster selection records one pool per parent", {
   d <- sampling_design() |> draw(n = 3)
   s <- stage_spec(d)
-  res <- withr::with_seed(9, samplyr:::sample_within_clusters(
-    test_frame, s$strata, s$draw_spec, "cluster"
-  ))
+  res <- withr::with_seed(
+    9,
+    samplyr:::sample_within_clusters(
+      test_frame,
+      s$strata,
+      s$draw_spec,
+      "cluster"
+    )
+  )
   tr <- trace_of(res)
   expect_identical(tr$type, "split")
   expect_identical(tr$by, "cluster")
@@ -215,9 +253,15 @@ test_that("within-cluster selection records one pool per parent", {
   # The frac path goes through per-pool draw_sample leaves.
   d2 <- sampling_design() |> draw(frac = 0.4)
   s2 <- stage_spec(d2)
-  res2 <- withr::with_seed(10, samplyr:::sample_within_clusters(
-    test_frame, s2$strata, s2$draw_spec, "cluster"
-  ))
+  res2 <- withr::with_seed(
+    10,
+    samplyr:::sample_within_clusters(
+      test_frame,
+      s2$strata,
+      s2$draw_spec,
+      "cluster"
+    )
+  )
   tr2 <- trace_of(res2)
   expect_length(tr2$groups, 24)
   expect_identical(tr2$groups[[1]]$node$type, "pool")
@@ -230,9 +274,15 @@ test_that("stratified cube records one pool per stratum from the joint draw", {
     cluster_by(cluster) |>
     draw(n = 2, method = "cube", mos = mos, aux = mos)
   s <- stage_spec(d)
-  res <- withr::with_seed(11, samplyr:::sample_clusters(
-    test_frame, s$strata, s$clusters, s$draw_spec
-  ))
+  res <- withr::with_seed(
+    11,
+    samplyr:::sample_clusters(
+      test_frame,
+      s$strata,
+      s$clusters,
+      s$draw_spec
+    )
+  )
   tr <- res$trace$node
   expect_identical(tr$type, "split")
   expect_length(tr$groups, 4)
@@ -251,7 +301,10 @@ test_that("empty selections leave an empty trace, not a missing one", {
   d <- sampling_design() |>
     draw(frac = 1e-9, method = "bernoulli", on_empty = "silent")
   s <- stage_spec(d)
-  res <- withr::with_seed(12, samplyr:::sample_units(frame, s$strata, s$draw_spec))
+  res <- withr::with_seed(
+    12,
+    samplyr:::sample_units(frame, s$strata, s$draw_spec)
+  )
   tr <- trace_of(res)
   expect_identical(nrow(res$sample), 0L)
   expect_identical(tr$type, "pool")

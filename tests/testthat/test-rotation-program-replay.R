@@ -42,20 +42,32 @@ rpr_cases <- function() {
 
   list(
     own_schedule_overridden = list(
-      program = rotation_program(list(a = own_source), c(a = 1),
-                                 rpr_effective()),
-      frames = list(a = frame), period = 2L, subround = NULL,
+      program = rotation_program(
+        list(a = own_source),
+        c(a = 1),
+        rpr_effective()
+      ),
+      frames = list(a = frame),
+      period = 2L,
+      subround = NULL,
       expected = list(a = list(panels = 1L, visits = 2L))
     ),
     count_of_panels = list(
-      program = rotation_program(list(a = rpr_draw(frame, 20, 2, 2L)),
-                                 c(a = 1), rpr_effective()),
-      frames = list(a = frame), period = 2L, subround = NULL,
+      program = rotation_program(
+        list(a = rpr_draw(frame, 20, 2, 2L)),
+        c(a = 1),
+        rpr_effective()
+      ),
+      frames = list(a = frame),
+      period = 2L,
+      subround = NULL,
       expected = list(a = list(panels = 1L, visits = 2L))
     ),
     program_equals_own = list(
       program = rotation_program(list(a = own_source), c(a = 1), rpr_own()),
-      frames = list(a = frame), period = 2L, subround = NULL,
+      frames = list(a = frame),
+      period = 2L,
+      subround = NULL,
       expected = list(a = list(panels = 1:2, visits = c(1L, 2L)))
     ),
     whole_refresher = list(
@@ -64,13 +76,21 @@ rpr_cases <- function() {
         c(a = 1, b = 2),
         rbind(
           transform(rpr_effective(), selection = "a"),
-          data.frame(panel = 1L, period = 1:3, active = c(FALSE, TRUE, TRUE),
-                     selection = "b")
+          data.frame(
+            panel = 1L,
+            period = 1:3,
+            active = c(FALSE, TRUE, TRUE),
+            selection = "b"
+          )
         )
       ),
-      frames = list(a = frame, b = entrants), period = 3L, subround = NULL,
-      expected = list(a = list(panels = 2L, visits = 2L),
-                      b = list(panels = NULL, visits = NULL))
+      frames = list(a = frame, b = entrants),
+      period = 3L,
+      subround = NULL,
+      expected = list(
+        a = list(panels = 2L, visits = 2L),
+        b = list(panels = NULL, visits = NULL)
+      )
     ),
     refresher_own_schedule = list(
       program = rotation_program(
@@ -78,19 +98,31 @@ rpr_cases <- function() {
         c(a = 1, b = 2),
         rbind(
           transform(rpr_effective(), selection = "a"),
-          data.frame(panel = rep(1:2, 3), period = rep(1:3, each = 2),
-                     active = c(FALSE, FALSE, FALSE, TRUE, TRUE, TRUE),
-                     selection = "b")
+          data.frame(
+            panel = rep(1:2, 3),
+            period = rep(1:3, each = 2),
+            active = c(FALSE, FALSE, FALSE, TRUE, TRUE, TRUE),
+            selection = "b"
+          )
         )
       ),
-      frames = list(a = frame, b = entrants), period = 3L, subround = NULL,
-      expected = list(a = list(panels = 2L, visits = 2L),
-                      b = list(panels = 1:2, visits = c(1L, 2L)))
+      frames = list(a = frame, b = entrants),
+      period = 3L,
+      subround = NULL,
+      expected = list(
+        a = list(panels = 2L, visits = 2L),
+        b = list(panels = 1:2, visits = c(1L, 2L))
+      )
     ),
     subrounds_overridden = list(
-      program = rotation_program(list(a = rpr_draw(frame, 20, 5, own_f)),
-                                 c(a = 1), effective_f),
-      frames = list(a = frame), period = 2L, subround = 2L,
+      program = rotation_program(
+        list(a = rpr_draw(frame, 20, 5, own_f)),
+        c(a = 1),
+        effective_f
+      ),
+      frames = list(a = frame),
+      period = 2L,
+      subround = 2L,
       expected = list(a = list(panels = 2L, visits = 3L))
     )
   )
@@ -100,13 +132,18 @@ rpr_occasion <- function(case) {
   if (is_null(case$subround)) {
     return(suppressMessages(execute(case$program, period = case$period)))
   }
-  suppressMessages(execute(case$program, period = case$period,
-                           subround = case$subround))
+  suppressMessages(execute(
+    case$program,
+    period = case$period,
+    subround = case$subround
+  ))
 }
 
 rpr_json_replay <- function(x, frame) {
-  suppressMessages(replay_design(read_design(design_json(x, frame = frame)),
-                                 frame))
+  suppressMessages(replay_design(
+    read_design(design_json(x, frame = frame)),
+    frame
+  ))
 }
 
 # What the component must hold, from the selection and the hand-worked
@@ -116,8 +153,11 @@ rpr_expect_component <- function(x, source, expected, label) {
   src <- as.data.frame(source)
   if (is_null(expected$panels)) {
     expect_identical(sort(data$id), sort(src$id), label = label)
-    expect_equal(data$.weight, src$.weight[match(data$id, src$id)],
-                 label = label)
+    expect_equal(
+      data$.weight,
+      src$.weight[match(data$id, src$id)],
+      label = label
+    )
     expect_false(".visit" %in% names(data), label = label)
     return(invisible())
   }
@@ -128,10 +168,16 @@ rpr_expect_component <- function(x, source, expected, label) {
   k <- length(sizes)
   r <- length(expected$panels)
 
-  expect_identical(sort(data$id), sort(src$id[src$.panel %in% expected$panels]),
-                   label = label)
-  expect_equal(data$.weight, src$.weight[match(data$id, src$id)] * k / r,
-               label = label)
+  expect_identical(
+    sort(data$id),
+    sort(src$id[src$.panel %in% expected$panels]),
+    label = label
+  )
+  expect_equal(
+    data$.weight,
+    src$.weight[match(data$id, src$id)] * k / r,
+    label = label
+  )
   expect_identical(
     data$.visit,
     expected$visits[match(data$.panel, expected$panels)],
@@ -145,6 +191,7 @@ rpr_expect_component <- function(x, source, expected, label) {
 }
 
 test_that("a program's components replay live and from their receipts", {
+  skip_if_slow()
   cases <- rpr_cases()
   checked <- character()
   for (case_name in names(cases)) {
@@ -162,23 +209,37 @@ test_that("a program's components replay live and from their receipts", {
       from_json <- rpr_json_replay(part, frame)
       for (replayed in list(live, from_json)) {
         rpr_expect_component(replayed, source, case$expected[[nm]], label)
-        expect_identical(as.data.frame(replayed)$id, as.data.frame(part)$id,
-                         label = label)
+        expect_identical(
+          as.data.frame(replayed)$id,
+          as.data.frame(part)$id,
+          label = label
+        )
         recorded <- attr(part, "metadata")$occasion
         again <- attr(replayed, "metadata")$occasion
         for (field in c("selection", "entry_period", "period", "subround")) {
-          expect_identical(again[[field]], recorded[[field]],
-                           label = paste(label, field))
+          expect_identical(
+            again[[field]],
+            recorded[[field]],
+            label = paste(label, field)
+          )
         }
       }
       checked <- c(checked, label)
     }
   }
-  expect_setequal(checked, c(
-    "own_schedule_overridden a", "count_of_panels a", "program_equals_own a",
-    "whole_refresher a", "whole_refresher b", "refresher_own_schedule a",
-    "refresher_own_schedule b", "subrounds_overridden a"
-  ))
+  expect_setequal(
+    checked,
+    c(
+      "own_schedule_overridden a",
+      "count_of_panels a",
+      "program_equals_own a",
+      "whole_refresher a",
+      "whole_refresher b",
+      "refresher_own_schedule a",
+      "refresher_own_schedule b",
+      "subrounds_overridden a"
+    )
+  )
 })
 
 test_that("a phase drawn from a program's component replays to its units", {
@@ -193,9 +254,11 @@ test_that("a phase drawn from a program's component replays to its units", {
   expect_true(all(as.data.frame(phase)$.panel == 1L))
 
   expect_identical(
-    rlang::hash(sort(as.data.frame(suppressMessages(
-      replay_design(phase, frame)
-    ))$id)),
+    rlang::hash(sort(
+      as.data.frame(suppressMessages(
+        replay_design(phase, frame)
+      ))$id
+    )),
     drawn
   )
   expect_identical(
@@ -207,8 +270,10 @@ test_that("a phase drawn from a program's component replays to its units", {
 test_that("a program occasion's receipt records the program's part of it", {
   cases <- rpr_cases()
   part <- rpr_occasion(cases$subrounds_overridden)$a
-  written <- jsonlite::fromJSON(design_json(part, frame = rpr_frame()),
-                                simplifyVector = TRUE)$execution$occasion
+  written <- jsonlite::fromJSON(
+    design_json(part, frame = rpr_frame()),
+    simplifyVector = TRUE
+  )$execution$occasion
   expect_identical(written$selection, "a")
   expect_identical(as.integer(written$entry_period), 1L)
   expect_identical(as.integer(written$period), 2L)
@@ -220,19 +285,26 @@ test_that("a program occasion's receipt records the program's part of it", {
   # An ordinary occasion's receipt records none of them.
   source <- cases$own_schedule_overridden$program$selections$a
   ordinary <- suppressMessages(execute(source, period = 2))
-  plain <- jsonlite::fromJSON(design_json(ordinary, frame = rpr_frame()),
-                              simplifyVector = TRUE)$execution$occasion
-  expect_setequal(names(plain),
-                  c("occasion", "active_panels", "schedule_digest", "pools"))
+  plain <- jsonlite::fromJSON(
+    design_json(ordinary, frame = rpr_frame()),
+    simplifyVector = TRUE
+  )$execution$occasion
+  expect_setequal(
+    names(plain),
+    c("occasion", "active_panels", "schedule_digest", "pools")
+  )
 })
 
 test_that("a receipt whose occasion contradicts its record is refused", {
+  skip_if_slow()
   frame <- rpr_frame()
   part <- rpr_occasion(rpr_cases()$own_schedule_overridden)$a
   json <- design_json(part, frame = frame)
   edit <- function(from, to) {
-    expect_identical(lengths(regmatches(json, gregexpr(from, json,
-                                                         fixed = TRUE))), 1L)
+    expect_identical(
+      lengths(regmatches(json, gregexpr(from, json, fixed = TRUE))),
+      1L
+    )
     sub(from, to, json, fixed = TRUE)
   }
   replay <- function(text) {
@@ -240,14 +312,20 @@ test_that("a receipt whose occasion contradicts its record is refused", {
   }
 
   # A panel the selection does not have.
-  expect_error(replay(edit('"active_panels":[1]', '"active_panels":[3]')),
-               class = "samplyr_error_replay_occasion")
+  expect_error(
+    replay(edit('"active_panels":[1]', '"active_panels":[3]')),
+    class = "samplyr_error_replay_occasion"
+  )
   # One visit for no panel.
-  expect_error(replay(edit('"visits":[2]', '"visits":[2,3]')),
-               class = "samplyr_error_replay_occasion")
+  expect_error(
+    replay(edit('"visits":[2]', '"visits":[2,3]')),
+    class = "samplyr_error_replay_occasion"
+  )
   # Pools the activation does not rebuild.
-  expect_error(replay(edit('"take":[2,2,2,2,2]', '"take":[2,2,2,2,4]')),
-               class = "samplyr_error_replay_occasion")
+  expect_error(
+    replay(edit('"take":[2,2,2,2,2]', '"take":[2,2,2,2,4]')),
+    class = "samplyr_error_replay_occasion"
+  )
   # Without the program's part, the program's digest is not the selection's.
   bare <- edit(
     ',"selection":"a","entry_period":1,"period":2,"subround":1,"n_subrounds":1,"visits":[2]',
@@ -258,23 +336,39 @@ test_that("a receipt whose occasion contradicts its record is refused", {
 
   # An ordinary occasion whose digest is another schedule's.
   source <- rpr_cases()$own_schedule_overridden$program$selections$a
-  ordinary <- design_json(suppressMessages(execute(source, period = 2)),
-                          frame = frame)
-  digest <- regmatches(ordinary,
-                       regexpr('"schedule_digest":"[0-9a-f]+"', ordinary))
+  ordinary <- design_json(
+    suppressMessages(execute(source, period = 2)),
+    frame = frame
+  )
+  digest <- regmatches(
+    ordinary,
+    regexpr('"schedule_digest":"[0-9a-f]+"', ordinary)
+  )
   expect_length(digest, 1L)
   expect_error(
-    replay(sub(digest, '"schedule_digest":"00000000000000000000000000000000"',
-               ordinary, fixed = TRUE)),
+    replay(sub(
+      digest,
+      '"schedule_digest":"00000000000000000000000000000000"',
+      ordinary,
+      fixed = TRUE
+    )),
     class = "samplyr_error_replay_occasion"
   )
   # An ordinary occasion recording fewer panels than its schedule activates.
-  expect_identical(lengths(regmatches(
-    ordinary, gregexpr('"active_panels":[1,2]', ordinary, fixed = TRUE)
-  )), 1L)
+  expect_identical(
+    lengths(regmatches(
+      ordinary,
+      gregexpr('"active_panels":[1,2]', ordinary, fixed = TRUE)
+    )),
+    1L
+  )
   expect_error(
-    replay(sub('"active_panels":[1,2]', '"active_panels":[1]', ordinary,
-               fixed = TRUE)),
+    replay(sub(
+      '"active_panels":[1,2]',
+      '"active_panels":[1]',
+      ordinary,
+      fixed = TRUE
+    )),
     class = "samplyr_error_replay_occasion"
   )
 })
@@ -284,8 +378,12 @@ test_that("a design file of format 4 is refused", {
   json <- design_json(part, frame = rpr_frame())
   expect_true(grepl('"format_version":5,', json, fixed = TRUE))
   expect_error(
-    read_design(sub('"format_version":5,', '"format_version":4,', json,
-                    fixed = TRUE)),
+    read_design(sub(
+      '"format_version":5,',
+      '"format_version":4,',
+      json,
+      fixed = TRUE
+    )),
     class = "samplyr_error_design_file_unsupported"
   )
 })

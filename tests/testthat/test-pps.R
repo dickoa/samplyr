@@ -4,8 +4,12 @@ test_that("fixed PPS methods store inverse resolved targets", {
     size = seq(10, 80, by = 10)
   )
   methods <- c(
-    "pps_brewer", "pps_systematic", "pps_cps", "pps_sampford",
-    "pps_sps", "pps_pareto"
+    "pps_brewer",
+    "pps_systematic",
+    "pps_cps",
+    "pps_sampford",
+    "pps_sps",
+    "pps_pareto"
   )
   n <- 2
 
@@ -468,6 +472,7 @@ test_that("replicates report one shortfall with one replicate's totals", {
 })
 
 test_that("the shortfall does not bias the Horvitz-Thompson total", {
+  skip_if_slow()
   frame <- skewed_pps_frame()
   frame$y <- frame$m * 2 + 1
 
@@ -482,7 +487,9 @@ test_that("the shortfall does not bias the Horvitz-Thompson total", {
           seed = s
         )
       )
-      if (nrow(sample) == 0) return(0)
+      if (nrow(sample) == 0) {
+        return(0)
+      }
       sum(sample$y * sample$.weight)
     },
     numeric(1)
@@ -510,13 +517,20 @@ test_that("PPS Poisson chances survive a total beyond double range", {
   by_size <- sampling_design() |>
     draw(n = 1, method = "pps_poisson", mos = mos, on_empty = "silent")
 
-  expect_identical(exante_probabilities(by_rate, frame, key = id)$probability,
-                   c(0.5, 0.5))
-  expect_identical(exante_probabilities(by_size, frame, key = id)$probability,
-                   c(0.5, 0.5))
+  expect_identical(
+    exante_probabilities(by_rate, frame, key = id)$probability,
+    c(0.5, 0.5)
+  )
+  expect_identical(
+    exante_probabilities(by_size, frame, key = id)$probability,
+    c(0.5, 0.5)
+  )
   # Chances of zero would leave every realization empty.
-  sizes <- vapply(1:20, function(s) nrow(execute(by_rate, frame, seed = s)),
-                  integer(1))
+  sizes <- vapply(
+    1:20,
+    function(s) nrow(execute(by_rate, frame, seed = s)),
+    integer(1)
+  )
   expect_true(any(sizes > 0L))
   drawn <- execute(by_rate, frame, seed = which(sizes > 0L)[1])
   expect_identical(drawn$.weight, rep(2, nrow(drawn)))
@@ -524,8 +538,13 @@ test_that("PPS Poisson chances survive a total beyond double range", {
 
 test_that("certainty by share finds its units when the total overflows", {
   design <- sampling_design() |>
-    draw(n = 1, method = "pps_brewer", mos = mos, certainty_prop = 0.5,
-         certainty_overflow = "allow")
+    draw(
+      n = 1,
+      method = "pps_brewer",
+      mos = mos,
+      certainty_prop = 0.5,
+      certainty_overflow = "allow"
+    )
   sample <- execute(design, overflow_frame(), seed = 1)
 
   expect_identical(sample$id, 1:2)

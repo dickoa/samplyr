@@ -36,7 +36,9 @@ demo_record <- function(result, source_sample, op = demo_operator()) {
     operator = op,
     source_sample = source_sample,
     source_integrity = weight_share_integrity_record(
-      source_sample, "src_id", character(0)
+      source_sample,
+      "src_id",
+      character(0)
     ),
     source_key_cols = "src_id",
     target_key_cols = "tgt_id",
@@ -60,7 +62,8 @@ demo_record <- function(result, source_sample, op = demo_operator()) {
 demo_attached <- function() {
   attr(
     attach_weight_share_record(
-      demo_target(), demo_record(demo_target(), demo_source())
+      demo_target(),
+      demo_record(demo_target(), demo_source())
     ),
     "metadata"
   )$weight_share
@@ -271,7 +274,8 @@ test_that("n_target is taken as declared, not inferred from the entries", {
 test_that("a complete attached record round-trips through the reader", {
   attached <- attr(
     attach_weight_share_record(
-      demo_target(), demo_record(demo_target(), demo_source())
+      demo_target(),
+      demo_record(demo_target(), demo_source())
     ),
     "metadata"
   )$weight_share
@@ -328,6 +332,7 @@ test_that("a bare value where the record belongs is refused before any field is 
 })
 
 test_that("every declared record field is required", {
+  skip_if_slow()
   complete <- demo_attached()
 
   for (field in weight_share_record_fields) {
@@ -428,13 +433,17 @@ test_that("the three modes and both scales are all readable", {
 test_that("an unasked coverage question is distinguishable from a negative answer", {
   reached <- new_weight_share_coverage(
     target_scope = "reached",
-    n_target_units = 4L, n_target_clusters = 3L,
-    n_reached_clusters = 3L, n_unlinked_units = 1L
+    n_target_units = 4L,
+    n_target_clusters = 3L,
+    n_reached_clusters = 3L,
+    n_unlinked_units = 1L
   )
   population <- new_weight_share_coverage(
     target_scope = "population",
-    n_target_units = 4L, n_target_clusters = 3L,
-    n_reached_clusters = 3L, n_unlinked_units = 1L,
+    n_target_units = 4L,
+    n_target_clusters = 3L,
+    n_reached_clusters = 3L,
+    n_unlinked_units = 1L,
     orphan_clusters = character(0)
   )
 
@@ -462,7 +471,9 @@ test_that("attaching a record mints a fresh integrity record and clears source m
 
 test_that("the target key and generated link columns are protected", {
   cols <- weight_share_protected_cols(
-    demo_target(), "tgt_id", weight_share_generated_cols$binary
+    demo_target(),
+    "tgt_id",
+    weight_share_generated_cols$binary
   )
 
   expect_true(all(
@@ -474,52 +485,63 @@ test_that("the target key and generated link columns are protected", {
 
 test_that("altering the result, the retained source, or the span is each detected", {
   result <- attach_weight_share_record(
-    demo_target(), demo_record(demo_target(), demo_source())
+    demo_target(),
+    demo_record(demo_target(), demo_source())
   )
   record <- attr(result, "metadata")$weight_share
 
   altered_result <- result
   altered_result$.weight[2] <- 999
   expect_identical(
-    verify_weight_share_alignment(altered_result, record), "result"
+    verify_weight_share_alignment(altered_result, record),
+    "result"
   )
 
   dropped_row <- result[-1, ]
   expect_identical(
-    verify_weight_share_alignment(dropped_row, record), "dimensions"
+    verify_weight_share_alignment(dropped_row, record),
+    "dimensions"
   )
 
   altered_key <- result
   altered_key$tgt_id[1] <- "elsewhere"
   expect_identical(
-    verify_weight_share_alignment(altered_key, record), "result"
+    verify_weight_share_alignment(altered_key, record),
+    "result"
   )
 
   altered_source <- record
   altered_source$source_sample$.weight[1] <- 999
   expect_identical(
-    verify_weight_share_alignment(result, altered_source), "source"
+    verify_weight_share_alignment(result, altered_source),
+    "source"
   )
 
   wrong_span <- record
   wrong_span$operator$n_source <- 2L
   expect_identical(
-    verify_weight_share_alignment(result, wrong_span), "dimensions"
+    verify_weight_share_alignment(result, wrong_span),
+    "dimensions"
   )
 })
 
 test_that("reordering is reported as its own finding, not as tampering", {
   result <- attach_weight_share_record(
-    demo_target(), demo_record(demo_target(), demo_source())
+    demo_target(),
+    demo_record(demo_target(), demo_source())
   )
   record <- attr(result, "metadata")$weight_share
   reordered <- result[c(2, 1, 4, 3), ]
 
   # The integrity hash is order-invariant, but the operator is positional.
   expect_identical(
-    verify_sample_integrity(reordered, record$result_integrity), "ok"
+    verify_sample_integrity(reordered, record$result_integrity),
+    "ok"
   )
-  expect_identical(verify_weight_share_alignment(reordered, record), "reordered")
+  expect_identical(
+    verify_weight_share_alignment(reordered, record),
+    "reordered"
+  )
 
   # Recovered rather than refused, as arrange() is an ordinary operation.
   expect_silent(check_weight_share_alignment(reordered, "as_svrepdesign"))
@@ -527,7 +549,8 @@ test_that("reordering is reported as its own finding, not as tampering", {
 
 test_that("key realignment restores the recorded row order", {
   result <- attach_weight_share_record(
-    demo_target(), demo_record(demo_target(), demo_source())
+    demo_target(),
+    demo_record(demo_target(), demo_source())
   )
   record <- attr(result, "metadata")$weight_share
   reordered <- result[c(3, 1, 4, 2), ]
@@ -538,7 +561,8 @@ test_that("key realignment restores the recorded row order", {
   expect_identical(reordered$tgt_id[pos], result$tgt_id)
   # The operator reproduces the weights only once the rows are realigned.
   recomputed <- apply_share_operator(
-    record$operator, record$source_sample$.weight
+    record$operator,
+    record$source_sample$.weight
   )
   expect_identical(recomputed, reordered$.weight[pos])
   expect_false(identical(recomputed, reordered$.weight))
@@ -546,7 +570,8 @@ test_that("key realignment restores the recorded row order", {
 
 test_that("realignment refuses a row set that is not the recorded one", {
   result <- attach_weight_share_record(
-    demo_target(), demo_record(demo_target(), demo_source())
+    demo_target(),
+    demo_record(demo_target(), demo_source())
   )
   record <- attr(result, "metadata")$weight_share
 
@@ -571,7 +596,8 @@ test_that("a target key naming two rows is refused when the record is attached",
 
   expect_error(
     attach_weight_share_record(
-      ambiguous, demo_record(ambiguous, demo_source())
+      ambiguous,
+      demo_record(ambiguous, demo_source())
     ),
     class = "samplyr_error_weight_share_duplicate_key"
   )
@@ -595,7 +621,8 @@ test_that("check_weight_share_alignment passes an ordinary sample and refuses a 
   expect_silent(check_weight_share_alignment(ordinary, "as_svrepdesign"))
 
   result <- attach_weight_share_record(
-    demo_target(), demo_record(demo_target(), demo_source())
+    demo_target(),
+    demo_record(demo_target(), demo_source())
   )
   expect_silent(check_weight_share_alignment(result, "as_svrepdesign"))
 
@@ -614,7 +641,8 @@ test_that("the contract is read from the record and nothing else", {
   expect_identical(sample_weight_contract(ordinary), "design")
 
   shared <- attach_weight_share_record(
-    demo_target(), demo_record(demo_target(), demo_source())
+    demo_target(),
+    demo_record(demo_target(), demo_source())
   )
   expect_identical(sample_weight_contract(shared), "shared")
 })
@@ -625,19 +653,22 @@ test_that("an ordinary sample passes the design-weight contract", {
 
 test_that("a shared-weight sample is refused with its own class and the family class", {
   shared <- attach_weight_share_record(
-    demo_target(), demo_record(demo_target(), demo_source())
+    demo_target(),
+    demo_record(demo_target(), demo_source())
   )
 
   expect_error(
     check_weight_contract(
-      shared, "joint_expectation",
+      shared,
+      "joint_expectation",
       class = "samplyr_error_joint_weight_contract"
     ),
     class = "samplyr_error_joint_weight_contract"
   )
   expect_error(
     check_weight_contract(
-      shared, "joint_expectation",
+      shared,
+      "joint_expectation",
       class = "samplyr_error_joint_weight_contract"
     ),
     class = "samplyr_error_weight_contract"
@@ -658,27 +689,32 @@ test_that("a shared-weight sample is refused with its own class and the family c
 
 test_that("an operation defined for shared weights accepts both contracts", {
   shared <- attach_weight_share_record(
-    demo_target(), demo_record(demo_target(), demo_source())
+    demo_target(),
+    demo_record(demo_target(), demo_source())
   )
 
   expect_silent(check_weight_contract(
-    shared, "as_svrepdesign",
+    shared,
+    "as_svrepdesign",
     allowed = c("design", "shared")
   ))
   expect_silent(check_weight_contract(
-    demo_target(), "as_svrepdesign",
+    demo_target(),
+    "as_svrepdesign",
     allowed = c("design", "shared")
   ))
 })
 
 test_that("caller advice reaches the message", {
   shared <- attach_weight_share_record(
-    demo_target(), demo_record(demo_target(), demo_source())
+    demo_target(),
+    demo_record(demo_target(), demo_source())
   )
 
   expect_error(
     check_weight_contract(
-      shared, "as_svydesign",
+      shared,
+      "as_svydesign",
       advice = c("i" = "Use as_svrepdesign() instead.")
     ),
     regexp = "as_svrepdesign"
@@ -692,7 +728,9 @@ test_that("a generated name the target data already uses is refused", {
 
   expect_error(
     check_generated_cols(
-      targets, weight_share_generated_cols$binary, "share_weights"
+      targets,
+      weight_share_generated_cols$binary,
+      "share_weights"
     ),
     class = "samplyr_error_generated_column_collision"
   )
@@ -700,12 +738,16 @@ test_that("a generated name the target data already uses is refused", {
 
 test_that("the refusal names every colliding column, not the first", {
   targets <- tibble::tibble(
-    person_id = 1:3, .unit_links = 1:3, .cluster_links = 1:3
+    person_id = 1:3,
+    .unit_links = 1:3,
+    .cluster_links = 1:3
   )
 
   expect_error(
     check_generated_cols(
-      targets, weight_share_generated_cols$binary, "share_weights"
+      targets,
+      weight_share_generated_cols$binary,
+      "share_weights"
     ),
     regexp = "\\.unit_links.*\\.cluster_links"
   )
@@ -715,11 +757,15 @@ test_that("only the pair belonging to the mode in use can collide", {
   targets <- tibble::tibble(person_id = 1:3, .link_weight = 1)
 
   expect_silent(check_generated_cols(
-    targets, weight_share_generated_cols$binary, "share_weights"
+    targets,
+    weight_share_generated_cols$binary,
+    "share_weights"
   ))
   expect_error(
     check_generated_cols(
-      targets, weight_share_generated_cols$quantitative, "share_weights"
+      targets,
+      weight_share_generated_cols$quantitative,
+      "share_weights"
     ),
     class = "samplyr_error_generated_column_collision"
   )
@@ -736,14 +782,18 @@ test_that("a record whose row keys use another spelling is refused", {
   record$target_row_keys <- NULL
   record$result_integrity <- NULL
   targets <- tibble::tibble(
-    person_id = 1e5 * seq_len(n), hh_id = paste0("h", seq_len(n)),
-    .weight = source$.weight, .unit_links = rep(1L, n),
+    person_id = 1e5 * seq_len(n),
+    hh_id = paste0("h", seq_len(n)),
+    .weight = source$.weight,
+    .unit_links = rep(1L, n),
     .cluster_links = rep(1L, n)
   )
   result <- new_tbl_sample(
-    data = targets, design = get_design(source),
+    data = targets,
+    design = get_design(source),
     stages_executed = get_stages_executed(source),
-    seed = attr(source, "seed"), metadata = list()
+    seed = attr(source, "seed"),
+    metadata = list()
   )
   result <- attach_weight_share_record(result, record)
   stored <- attr(result, "metadata")$weight_share$target_row_keys
@@ -753,7 +803,8 @@ test_that("a record whose row keys use another spelling is refused", {
   # The version-1 spelling, which the current version no longer writes.
   meta <- attr(result, "metadata")
   meta$weight_share$target_row_keys <- withr::with_options(
-    list(scipen = 0), as.character(targets$person_id)
+    list(scipen = 0),
+    as.character(targets$person_id)
   )
   attr(result, "metadata") <- meta
   expect_error(

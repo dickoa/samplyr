@@ -144,7 +144,9 @@ cluster_by <- function(.data, ..., nest = TRUE) {
   }
 
   check_grouping_dots(
-    vars_quo, "cluster_by", "nest",
+    vars_quo,
+    "cluster_by",
+    "nest",
     "Clustering variables are passed as bare column names."
   )
   if (!is.logical(nest) || length(nest) != 1L || is.na(nest)) {
@@ -160,11 +162,14 @@ cluster_by <- function(.data, ..., nest = TRUE) {
     logical(1)
   )
   if (any(!is_bare_name)) {
-    cli_abort(c(
-      "{.fn cluster_by} variables must be bare column names.",
-      "x" = "Tidy-select helpers and expressions are not supported.",
-      "i" = "Example: {.code cluster_by(ea_id)}"
-    ), class = "samplyr_error_grouping_variables")
+    cli_abort(
+      c(
+        "{.fn cluster_by} variables must be bare column names.",
+        "x" = "Tidy-select helpers and expressions are not supported.",
+        "i" = "Example: {.code cluster_by(ea_id)}"
+      ),
+      class = "samplyr_error_grouping_variables"
+    )
   }
 
   vars <- unname(vapply(vars_quo, as_label, character(1)))
@@ -214,8 +219,12 @@ resolve_cluster_nesting <- function(design, entries, previous_sample = NULL) {
     if (!is_null(parent)) {
       frame <- tryCatch(
         link_stage_frame(
-          frame, parent, design, entry$stage,
-          frame_index = entry$frame_index, frame_label = entry$frame_label,
+          frame,
+          parent,
+          design,
+          entry$stage,
+          frame_index = entry$frame_index,
+          frame_label = entry$frame_label,
           check_coverage = FALSE
         )$frame,
         error = function(e) NULL
@@ -252,7 +261,9 @@ nest_stage_clusters <- function(design, stage_idx, frame) {
   pairs <- pairs[stats::complete.cases(pairs), , drop = FALSE]
   if (anyDuplicated(pairs[, unit_vars, drop = FALSE]) > 0L) {
     design$stages[[stage_idx]]$clusters <- new_cluster_spec(
-      vars = c(added, spec$vars), nest = TRUE, within = added
+      vars = c(added, spec$vars),
+      nest = TRUE,
+      within = added
     )
   }
   design
@@ -274,7 +285,8 @@ declared_design <- function(design) {
     spec <- design$stages[[i]]$clusters
     if (!is_null(spec)) {
       design$stages[[i]]$clusters <- new_cluster_spec(
-        vars = declared_cluster_vars(spec), nest = spec$nest
+        vars = declared_cluster_vars(spec),
+        nest = spec$nest
       )
     }
   }

@@ -1,14 +1,30 @@
 test_that("deterministic zero allocations fail in validation, preview and execution", {
-  frame <- data.frame(h = c("A", "B", rep("C", 101)), y = c(1000, 1000, rep(1, 101)))
-  design <- sampling_design() |> stratify_by(h, alloc = "proportional") |> draw(n = 3)
+  frame <- data.frame(
+    h = c("A", "B", rep("C", 101)),
+    y = c(1000, 1000, rep(1, 101))
+  )
+  design <- sampling_design() |>
+    stratify_by(h, alloc = "proportional") |>
+    draw(n = 3)
   # Raised six calls down, the refusal still names the verb called.
-  cnd <- expect_error(validate_frame(design, frame), class = "samplyr_error_zero_allocation")
+  cnd <- expect_error(
+    validate_frame(design, frame),
+    class = "samplyr_error_zero_allocation"
+  )
   expect_identical(condition_header(cnd), "validate_frame")
-  cnd <- expect_error(frame_summary(design, frame), "zero inclusion probability")
+  cnd <- expect_error(
+    frame_summary(design, frame),
+    "zero inclusion probability"
+  )
   expect_identical(condition_header(cnd), "frame_summary")
-  cnd <- expect_error(execute(design, frame), class = "samplyr_error_zero_allocation")
+  cnd <- expect_error(
+    execute(design, frame),
+    class = "samplyr_error_zero_allocation"
+  )
   expect_identical(condition_header(cnd), "execute")
-  repaired <- sampling_design() |> stratify_by(h, alloc = "proportional") |> draw(n = 3, min_n = 1)
+  repaired <- sampling_design() |>
+    stratify_by(h, alloc = "proportional") |>
+    draw(n = 3, min_n = 1)
   sample <- execute(repaired, frame, seed = 1)
   expect_setequal(sample$h, c("A", "B", "C"))
   expect_equal(sum(sample$.weight * sample$y), sum(frame$y))
@@ -17,25 +33,55 @@ test_that("deterministic zero allocations fail in validation, preview and execut
 test_that("certainty cannot exhaust the draw while leaving a noncertainty population", {
   frame <- data.frame(id = 1:5, mos = c(100, 100, 1, 1, 1))
   for (overflow in c("error", "allow")) {
-    design <- sampling_design() |> draw(n = 2, method = "pps_brewer", mos = mos,
-      certainty_size = 50, certainty_overflow = overflow)
-    expect_error(validate_frame(design, frame), class = "samplyr_error_certainty_zero_probability")
-    expect_error(execute(design, frame), class = "samplyr_error_certainty_zero_probability")
-    expect_error(exante_probabilities(design, frame, key = id), "zero inclusion probability")
+    design <- sampling_design() |>
+      draw(
+        n = 2,
+        method = "pps_brewer",
+        mos = mos,
+        certainty_size = 50,
+        certainty_overflow = overflow
+      )
+    expect_error(
+      validate_frame(design, frame),
+      class = "samplyr_error_certainty_zero_probability"
+    )
+    expect_error(
+      execute(design, frame),
+      class = "samplyr_error_certainty_zero_probability"
+    )
+    expect_error(
+      exante_probabilities(design, frame, key = id),
+      "zero inclusion probability"
+    )
   }
-  census <- sampling_design() |> draw(n = 2, method = "pps_brewer", mos = mos,
-    certainty_size = 1, certainty_overflow = "allow") |> execute(frame)
+  census <- sampling_design() |>
+    draw(
+      n = 2,
+      method = "pps_brewer",
+      mos = mos,
+      certainty_size = 1,
+      certainty_overflow = "allow"
+    ) |>
+    execute(frame)
   expect_equal(census$.weight, rep(1, 5))
 })
 
 test_that("occasion and phase exports use current observations including missing values", {
   skip_if_not_installed("survey")
   frame <- data.frame(id = 1:40, y = 1, label = "old")
-  schedule <- data.frame(panel = c(1L, 2L, 1L, 2L), period = c(1L, 1L, 2L, 2L),
-    active = c(TRUE, FALSE, FALSE, TRUE))
-  master <- sampling_design() |> draw(n = 20) |> execute(frame, seed = 12, panels = schedule)
+  schedule <- data.frame(
+    panel = c(1L, 2L, 1L, 2L),
+    period = c(1L, 1L, 2L, 2L),
+    active = c(TRUE, FALSE, FALSE, TRUE)
+  )
+  master <- sampling_design() |>
+    draw(n = 20) |>
+    execute(frame, seed = 12, panels = schedule)
   occasion <- execute(master, period = 2)
-  phase1 <- sampling_design() |> cluster_by(id) |> draw(n = 20) |> execute(frame, seed = 12)
+  phase1 <- sampling_design() |>
+    cluster_by(id) |>
+    draw(n = 20) |>
+    execute(frame, seed = 12)
   phase2 <- sampling_design() |> draw(n = 10) |> execute(phase1, seed = 13)
   for (case in list(list(occasion, "full"), list(phase2, NULL))) {
     s <- case[[1]]
@@ -53,8 +99,10 @@ test_that("occasion and phase exports use current observations including missing
     expect_equal(out$label, s$label[at])
     expect_equal(out$new_measure, s$new_measure[at])
     expect_equal(out$.active, s$.active[at])
-    expect_equal(unname(coef(suppressWarnings(survey::svytotal(~y, fit, na.rm = TRUE)))),
-      sum(s$.weight * s$y, na.rm = TRUE))
+    expect_equal(
+      unname(coef(suppressWarnings(survey::svytotal(~y, fit, na.rm = TRUE)))),
+      sum(s$.weight * s$y, na.rm = TRUE)
+    )
   }
   # The ultimate-cluster export of an occasion is built on its own rows.
   occasion$y <- 100 + occasion$id
@@ -68,16 +116,22 @@ test_that("occasion and phase exports use current observations including missing
 
 test_that("random empty Poisson realizations remain valid", {
   frame <- data.frame(id = 1:10, u = rep(.99, 10))
-  sample <- sampling_design() |> draw(frac = .01, method = "bernoulli", prn = u,
-    on_empty = "silent") |> execute(frame)
+  sample <- sampling_design() |>
+    draw(frac = .01, method = "bernoulli", prn = u, on_empty = "silent") |>
+    execute(frame)
   expect_equal(nrow(sample), 0L)
 })
 
 test_that("two-phase export cannot silently use fixed-size Poisson variance", {
   skip_if_not_installed("survey")
   frame <- data.frame(id = 1:40, y = 1)
-  phase1 <- sampling_design() |> cluster_by(id) |> draw(n = 20) |> execute(frame, seed = 12)
-  phase2 <- sampling_design() |> draw(frac = .5, method = "bernoulli") |> execute(phase1, seed = 13)
+  phase1 <- sampling_design() |>
+    cluster_by(id) |>
+    draw(n = 20) |>
+    execute(frame, seed = 12)
+  phase2 <- sampling_design() |>
+    draw(frac = .5, method = "bernoulli") |>
+    execute(phase1, seed = 13)
   expect_error(as_svydesign(phase2), class = "samplyr_error_twophase_poisson")
 })
 
@@ -92,26 +146,35 @@ test_that("a phase 2 drawn with replacement is refused whatever it hit", {
   expect_false(anyDuplicated(distinct$.phase1_row) > 0L)
   for (s in list(repeated, distinct)) {
     for (method in c("full", "approx", "simple")) {
-      expect_error(as_svydesign(s, method = method),
-        class = "samplyr_error_twophase_phase2_wr")
+      expect_error(
+        as_svydesign(s, method = method),
+        class = "samplyr_error_twophase_phase2_wr"
+      )
     }
     rows <- variance_estimators(s, phase1)
     expect_identical(rows$status[1], "refused")
     expect_identical(rows$class[1], "samplyr_error_twophase_phase2_wr")
   }
   # More draws than phase-1 rows, and a declared phase-1 identifier.
-  phase1 <- sampling_design() |> cluster_by(id) |> draw(n = 4) |>
+  phase1 <- sampling_design() |>
+    cluster_by(id) |>
+    draw(n = 4) |>
     execute(frame, seed = 2)
-  more <- sampling_design() |> draw(n = 20, method = "srswr") |>
+  more <- sampling_design() |>
+    draw(n = 20, method = "srswr") |>
     execute(phase1, seed = 3)
   expect_error(as_svydesign(more), class = "samplyr_error_twophase_phase2_wr")
   # Whole phase-1 clusters drawn with replacement.
   villages <- expand.grid(hh = 1:3, v = 1:10)
   villages$y <- 1
-  phase1 <- sampling_design() |> cluster_by(v) |> draw(n = 5) |>
+  phase1 <- sampling_design() |>
+    cluster_by(v) |>
+    draw(n = 5) |>
     execute(villages, seed = 1)
-  phase2 <- sampling_design() |> cluster_by(v) |>
-    draw(n = 3, method = "srswr") |> execute(phase1, seed = 4)
+  phase2 <- sampling_design() |>
+    cluster_by(v) |>
+    draw(n = 3, method = "srswr") |>
+    execute(phase1, seed = 4)
   expect_error(as_svydesign(phase2), class = "samplyr_error_twophase_phase2_wr")
 
   # Oracle: a constant outcome has a fixed total, 4 rows of weight 5.

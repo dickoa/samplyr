@@ -55,7 +55,8 @@ export stops, and \code{"not applicable"} for the joint-probability route when
 stage 1 has no unequal probabilities to supply. \code{decided_by} says what
 settles it: \code{"design"} for the methods and the stage and phase structure,
 \code{"frame"} for what the frame fixes before any draw, such as a stratum
-that takes one unit or a stage that takes every unit. \code{class} and \code{note}
+that takes one unit or a stage that takes every unit, and \code{"sample"} for
+what an executed sample given as \code{x} holds. \code{class} and \code{note}
 give the condition the export raises and why: for a refusal, the one the
 export meets first, and for an approximation, every one that applies.
 \code{phase} and \code{stage} locate the first of them.
@@ -79,8 +80,18 @@ against it as \code{\link[=frame_summary]{frame_summary()}} does, without drawin
 random numbers.
 
 To assess a second phase, give the phase-1 sample as \code{frame}: the report
-then covers the two-phase export. A \code{tbl_sample} passed as \code{x} stands for
-its design, and when it is itself a later phase, its earlier phase is used.
+then covers the two-phase export. A \code{tbl_sample} passed as \code{x} is read
+for its design, and when it is itself a later phase, its earlier phase is
+used. Two facts are also read on the sample itself, since they settle
+its export whatever another draw would give. A sample with no rows is
+refused in every row. A stage whose exact form needs the joint
+probabilities (\code{pps_cps}, \code{pps_sampford}) is supported under the
+generalized types when the record of its phase keeps every unit's chance,
+as \code{frame_digest = "full"} does at every stage and \code{"summary"} at a stage
+drawn on clusters, and refused otherwise. A first phase is always an
+executed sample, so its record decides whether \code{x} is a sample or a
+design. For a design, the need is listed in \code{sample_risk}. The other
+risks stay risks for a sample too.
 Materialized occasions and shared-weight samples are refused, as \code{x} or as
 \code{frame}, and so is a design with a reserve, or its sample. Their exports
 follow rules of their own, so the report of the design they come from

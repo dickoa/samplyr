@@ -52,11 +52,26 @@ test_that("bound() reproduces the paper's controlled matrix rounding example", {
   # Cochran's 5 x 4 matrix from Tripet and Tille (2026), supplementary code
   cochran <- matrix(
     c(
-      15, 21, 17, 9,
-      10, 8, 13, 7,
-      6, 9, 5, 8,
-      4, 3, 6, 6,
-      3, 2, 5, 8
+      15,
+      21,
+      17,
+      9,
+      10,
+      8,
+      13,
+      7,
+      6,
+      9,
+      5,
+      8,
+      4,
+      3,
+      6,
+      6,
+      3,
+      2,
+      5,
+      8
     ),
     nrow = 5,
     byrow = TRUE
@@ -125,11 +140,14 @@ test_that("stratified cube visits each stratum in its control order", {
     draw(n = 6, method = "cube", aux = income, control = desc(income)) |>
     execute(balanced_feature_frame, seed = 42)
 
-  expected <- unlist(lapply(
-    split(balanced_feature_frame$income, balanced_feature_frame$region),
-    sort,
-    decreasing = TRUE
-  ), use.names = FALSE)
+  expected <- unlist(
+    lapply(
+      split(balanced_feature_frame$income, balanced_feature_frame$region),
+      sort,
+      decreasing = TRUE
+    ),
+    use.names = FALSE
+  )
   expect_equal(as.numeric(captured$aux), expected)
   expect_equal(captured$strata, rep(1:4, each = 30))
 })
@@ -264,8 +282,14 @@ test_that("joint and linearization export refuse constrained balanced designs", 
     draw(n = 20, method = "scps", spread = c(lon, lat)) |>
     execute(balanced_feature_frame, seed = 4)
 
-  expect_error(joint_expectation(bounded, balanced_feature_frame), "unavailable")
-  expect_error(joint_expectation(spatial, balanced_feature_frame), "unavailable")
+  expect_error(
+    joint_expectation(bounded, balanced_feature_frame),
+    "unavailable"
+  )
+  expect_error(
+    joint_expectation(spatial, balanced_feature_frame),
+    "unavailable"
+  )
 
   skip_if_not_installed("survey")
   expect_error(as_svydesign(bounded), "Cannot export")
@@ -309,13 +333,17 @@ test_that("stratified cube with bound() balances aux within every stratum", {
   pop_tot <- tapply(frame$x, frame$region, sum)
 
   # Relative error of the HT total of x in each stratum, over ten draws.
-  rel_err <- vapply(1:10, function(seed) {
-    s <- execute(design, frame, seed = seed)
-    expect_identical(as.integer(table(s$region)), c(20L, 20L))
-    expect_identical(as.integer(table(s$urban)), c(20L, 20L))
-    ht <- tapply(s$x * s$.weight, s$region, sum)
-    abs(ht / pop_tot - 1)
-  }, numeric(2))
+  rel_err <- vapply(
+    1:10,
+    function(seed) {
+      s <- execute(design, frame, seed = seed)
+      expect_identical(as.integer(table(s$region)), c(20L, 20L))
+      expect_identical(as.integer(table(s$urban)), c(20L, 20L))
+      ht <- tapply(s$x * s$.weight, s$region, sum)
+      abs(ht / pop_tot - 1)
+    },
+    numeric(2)
+  )
 
   # Balancing each stratum gives a mean error near 0.012, and balancing
   # only the total over strata gives one near 0.042.

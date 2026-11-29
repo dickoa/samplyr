@@ -36,6 +36,9 @@ PSUs are not drawn proportional to size.}
 A \code{svyplan_varcomp} object. Pass it as \code{icc} to
 \code{\link[svyplan:n_cluster]{svyplan::n_cluster()}}. Use \code{\link[=as.data.frame]{as.data.frame()}} to export either the
 one-row unstratified components or the per-stratum component table.
+Its \verb{$diagnostics} table says whether the sample identifies each
+between component, and svyplan warns when it does not. See the
+Details of \code{\link[svyplan:varcomp]{svyplan::varcomp()}}.
 }
 \description{
 Estimate design-based variance components (B, W, icc, k) from a
@@ -79,17 +82,17 @@ carries the compound weight and encodes stage probabilities in
 fpc conventions that \code{varcomp} cannot see.
 }
 \examples{
-# Two-stage sample: 8 of 24 clusters by PPS, 3 persons per cluster
+# Two-stage sample: 12 of 24 clusters by PPS, 4 persons per cluster
 set.seed(7)
 frame <- data.frame(
   cl = rep(sprintf("c\%02d", 1:24), each = 5),
   size = rep(rep(c(80, 120, 160, 200), 6), each = 5),
-  y = rnorm(120) + rep(rnorm(24, sd = 0.4), each = 5)
+  y = rnorm(120) + rep(rnorm(24, sd = 0.5), each = 5)
 )
 sam <- sampling_design() |>
   add_stage() |> cluster_by(cl) |>
-  draw(n = 8, method = "pps_brewer", mos = size) |>
-  add_stage() |> draw(n = 3) |>
+  draw(n = 12, method = "pps_brewer", mos = size) |>
+  add_stage() |> draw(n = 4) |>
   execute(frame, seed = 11)
 
 vc <- varcomp(sam, ~y)

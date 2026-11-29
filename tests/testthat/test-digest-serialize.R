@@ -3,10 +3,12 @@
 
 serialize_fixture <- function(seed = 8) {
   sampling_design() |>
-    add_stage("Clusters") |> stratify_by(stratum) |>
+    add_stage("Clusters") |>
+    stratify_by(stratum) |>
     cluster_by(cluster) |>
     draw(n = 2, method = "pps_brewer", mos = mos) |>
-    add_stage("Units") |> draw(n = 3) |>
+    add_stage("Units") |>
+    draw(n = 3) |>
     execute(test_frame, seed = seed)
 }
 
@@ -86,9 +88,11 @@ test_that("WR parent occurrences survive digest serialization", {
     parent_mos = rep(c(1, 2), each = 5)
   )
   s <- sampling_design() |>
-    add_stage() |> cluster_by(parent) |>
+    add_stage() |>
+    cluster_by(parent) |>
     draw(n = 3, method = "pps_multinomial", mos = parent_mos) |>
-    add_stage() |> draw(n = 2) |>
+    add_stage() |>
+    draw(n = 2) |>
     execute(frame, seed = 7)
   original <- samplyr::get_frame_digest(s)
   path <- withr::local_tempfile(fileext = ".json")
@@ -114,7 +118,8 @@ test_that("quantile distributions and diagnostics round-trip", {
     execute(test_frame, seed = 62)
   d0 <- samplyr::get_frame_digest(s)
   d1 <- attr(
-    read_design(suppressWarnings(design_json(s))), "execution"
+    read_design(suppressWarnings(design_json(s))),
+    "execution"
   )$frame_digest
 
   expect_equal(
@@ -157,7 +162,9 @@ test_that("schema v1 is rejected before either pool spelling is decoded", {
   expect_match(new_key, "^2\\|V")
   payload$execution$frame_digest$stages[[1]]$selected[[1]]$key <- new_key
   v1_new_names <- jsonlite::toJSON(
-    payload, auto_unbox = TRUE, na = "null"
+    payload,
+    auto_unbox = TRUE,
+    na = "null"
   )
   err <- expect_error(
     read_design(v1_new_names),
@@ -178,7 +185,9 @@ test_that("schema v1 is rejected before either pool spelling is decoded", {
     )
   }
   v1_old_names <- jsonlite::toJSON(
-    payload, auto_unbox = TRUE, na = "null"
+    payload,
+    auto_unbox = TRUE,
+    na = "null"
   )
   expect_error(
     read_design(v1_old_names),
@@ -189,7 +198,8 @@ test_that("schema v1 is rejected before either pool spelling is decoded", {
 test_that("future digest versions fail without returning a partial design", {
   s <- serialize_fixture()
   payload <- jsonlite::fromJSON(
-    design_json(s, frame = test_frame), simplifyVector = FALSE
+    design_json(s, frame = test_frame),
+    simplifyVector = FALSE
   )
   payload$execution$frame_digest$version <- 99L
   tampered <- jsonlite::toJSON(payload, auto_unbox = TRUE, na = "null")
@@ -208,7 +218,8 @@ test_that("future digest versions fail without returning a partial design", {
 test_that("a malformed stored digest version keeps its malformed class", {
   s <- serialize_fixture()
   payload <- jsonlite::fromJSON(
-    design_json(s, frame = test_frame), simplifyVector = FALSE
+    design_json(s, frame = test_frame),
+    simplifyVector = FALSE
   )
   stored <- payload$execution$frame_digest
   stored$version <- "two"
@@ -393,8 +404,11 @@ test_that("a shifted size measure surfaces as chance drift", {
     collapse = ""
   )
   expect_match(txt, "role-scoped fingerprint mismatch", fixed = TRUE)
-  expect_match(txt, "Clusters: selection chances differ in 1 of 4",
-               fixed = TRUE)
+  expect_match(
+    txt,
+    "Clusters: selection chances differ in 1 of 4",
+    fixed = TRUE
+  )
   # No pool counts moved, so no recount lines.
   expect_false(grepl("instead of the", txt, fixed = TRUE))
 })
@@ -431,9 +445,11 @@ test_that("chance drift covers quantile element pools", {
 test_that("designs the ex-ante builder refuses skip chance drift", {
   withr::local_options(cli.width = 500)
   s <- sampling_design() |>
-    add_stage() |> cluster_by(cluster) |>
+    add_stage() |>
+    cluster_by(cluster) |>
     draw(n = 4, method = "pps_multinomial", mos = mos) |>
-    add_stage() |> draw(n = 2) |>
+    add_stage() |>
+    draw(n = 2) |>
     execute(test_frame, seed = 3)
   frame8 <- test_frame[-1, ]
   # Structural drift still reports, with no chance lines and no error.
@@ -441,8 +457,7 @@ test_that("designs the ex-ante builder refuses skip chance drift", {
     testthat::capture_messages(validate_frame(s, frame8)),
     collapse = ""
   )
-  expect_match(txt, "119 rows instead of the 120 recorded",
-               fixed = TRUE)
+  expect_match(txt, "119 rows instead of the 120 recorded", fixed = TRUE)
   expect_false(grepl("selection chances", txt, fixed = TRUE))
 })
 
@@ -457,8 +472,11 @@ test_that("chance drift reports through a restored design too", {
     testthat::capture_messages(validate_frame(restored, frame9)),
     collapse = ""
   )
-  expect_match(txt, "Clusters: selection chances differ in 1 of 4",
-               fixed = TRUE)
+  expect_match(
+    txt,
+    "Clusters: selection chances differ in 1 of 4",
+    fixed = TRUE
+  )
 })
 
 test_that("probabilities round-trips and is enforced past draw", {
@@ -467,7 +485,10 @@ test_that("probabilities round-trips and is enforced past draw", {
     order(pik, decreasing = TRUE)[seq_len(n)]
   }
   sondage::register_method(
-    "rt_exact", "wor", sample_fn = sampler, probabilities = "exact"
+    "rt_exact",
+    "wor",
+    sample_fn = sampler,
+    probabilities = "exact"
   )
   s <- sampling_design() |>
     draw(n = 10, method = "pps_rt_exact", mos = mos) |>
@@ -482,7 +503,10 @@ test_that("probabilities round-trips and is enforced past draw", {
   # A re-registered method that contradicts the record is refused.
   sondage::unregister_method("rt_exact")
   sondage::register_method(
-    "rt_exact", "wor", sample_fn = sampler, probabilities = "unknown"
+    "rt_exact",
+    "wor",
+    sample_fn = sampler,
+    probabilities = "unknown"
   )
   expect_error(
     replay_design(restored, test_frame),
@@ -500,7 +524,10 @@ test_that("probabilities round-trips and is enforced past draw", {
   tampered <- read_design(
     jsonlite::toJSON(payload, auto_unbox = TRUE, na = "null")
   )
-  expect_identical(tampered$stages[[1]]$draw_spec$method_probabilities, "unknown")
+  expect_identical(
+    tampered$stages[[1]]$draw_spec$method_probabilities,
+    "unknown"
+  )
   expect_error(
     execute(tampered, test_frame, seed = 57),
     class = "samplyr_error_unknown_probabilities"

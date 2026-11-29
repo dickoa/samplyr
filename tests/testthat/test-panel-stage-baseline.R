@@ -34,9 +34,18 @@ baseline_rotation_schedule <- function() {
     panel = rep(1:4, times = 3),
     period = rep(1:3, each = 4),
     active = c(
-      TRUE, TRUE, FALSE, FALSE,
-      FALSE, TRUE, TRUE, FALSE,
-      FALSE, FALSE, TRUE, TRUE
+      TRUE,
+      TRUE,
+      FALSE,
+      FALSE,
+      FALSE,
+      TRUE,
+      TRUE,
+      FALSE,
+      FALSE,
+      FALSE,
+      TRUE,
+      TRUE
     )
   )
 }
@@ -49,7 +58,11 @@ baseline_clustered <- function() {
     draw(n = 4) |>
     add_stage() |>
     draw(n = 2) |>
-    execute(baseline_cluster_frame(), seed = 202, panels = baseline_rotation_schedule())
+    execute(
+      baseline_cluster_frame(),
+      seed = 202,
+      panels = baseline_rotation_schedule()
+    )
 }
 
 # A multi-hit first stage. Cluster g05 is selected three times, so the
@@ -154,7 +167,10 @@ test_that("element assignment selects and labels a fixed sample", {
     c(9L, 57L, 46L, 31L, 55L, 17L, 59L, 35L, 3L, 32L, 60L, 51L)
   )
   expect_identical(result$.weight, rep(5, 12))
-  expect_identical(result$.panel, c(1L, 3L, 3L, 4L, 2L, 2L, 4L, 4L, 1L, 3L, 1L, 2L))
+  expect_identical(
+    result$.panel,
+    c(1L, 3L, 3L, 4L, 2L, 2L, 4L, 4L, 1L, 3L, 1L, 2L)
+  )
 })
 
 test_that("the element assignment record is exact", {
@@ -276,7 +292,10 @@ test_that("a materialized occasion keeps fixed rows, factors and probabilities",
 })
 
 test_that("cross-occasion joint probabilities are exact", {
-  joint <- as.data.frame(joint_expectation(baseline_clustered(), period = c(1, 2)))
+  joint <- as.data.frame(joint_expectation(
+    baseline_clustered(),
+    period = c(1, 2)
+  ))
 
   expect_identical(joint$block, c(1L, 1L))
   expect_identical(joint$units, c(4L, 4L))
@@ -384,9 +403,15 @@ test_that("the draw index restarts inside each stratum", {
     rep(c("h03", "h03", "h04", "h06", "h07", "h09", "h11", "h12"), each = 2)
   )
   # Both strata number occurrences from 1, so the index alone names neither.
-  expect_identical(result$.draw_1, rep(c(2L, 4L, 1L, 3L, 2L, 4L, 3L, 1L), each = 2))
+  expect_identical(
+    result$.draw_1,
+    rep(c(2L, 4L, 1L, 3L, 2L, 4L, 3L, 1L), each = 2)
+  )
   expect_identical(sort(result$.draw_1[1:8]), sort(result$.draw_1[9:16]))
-  expect_identical(result$.panel, rep(c(2L, 1L, 2L, 1L, 1L, 2L, 1L, 2L), each = 2))
+  expect_identical(
+    result$.panel,
+    rep(c(2L, 1L, 2L, 1L, 1L, 2L, 1L, 2L), each = 2)
+  )
 })
 
 test_that("stratified multi-hit pools separate their occurrences", {
@@ -515,14 +540,30 @@ test_that("a promoted pool is permanent without being selection-certain", {
 test_that("the serialized assignment record carries fixed fields", {
   path <- withr::local_tempfile(fileext = ".json")
   suppressWarnings(write_design(baseline_clustered(), path))
-  encoded <- jsonlite::fromJSON(path, simplifyVector = FALSE)$execution$panel_assignment
+  encoded <- jsonlite::fromJSON(
+    path,
+    simplifyVector = FALSE
+  )$execution$panel_assignment
 
   # The assignment law only, since replay rebuilds the realized pools.
   expect_identical(
     names(encoded),
-    c("algorithm", "version", "panels", "assignment_stage", "block_size",
-      "r_min", "unit", "key_vars", "pool_vars", "control_ordered",
-      "certainty", "small_pool_policy", "schedule", "schedule_checksum")
+    c(
+      "algorithm",
+      "version",
+      "panels",
+      "assignment_stage",
+      "block_size",
+      "r_min",
+      "unit",
+      "key_vars",
+      "pool_vars",
+      "control_ordered",
+      "certainty",
+      "small_pool_policy",
+      "schedule",
+      "schedule_checksum"
+    )
   )
   expect_identical(encoded$algorithm, "blocked_random_quota")
   expect_identical(encoded$version, 8L)
@@ -626,7 +667,9 @@ test_that("a program occasion keeps fixed selections, rows and weights", {
     schedule = rbind(
       transform(startup_schedule, selection = "startup"),
       data.frame(
-        selection = "period_2", panel = 1L, period = 1:3,
+        selection = "period_2",
+        panel = 1L,
+        period = 1:3,
         active = c(FALSE, TRUE, TRUE)
       )
     )
@@ -636,8 +679,28 @@ test_that("a program occasion keeps fixed selections, rows and weights", {
   expect_identical(names(occasion), c("startup", "period_2"))
   expect_identical(
     occasion$startup$id,
-    c(167L, 129L, 187L, 51L, 106L, 182L, 73L, 79L, 110L, 165L,
-      34L, 89L, 172L, 163L, 188L, 42L, 148L, 20L, 121L, 87L)
+    c(
+      167L,
+      129L,
+      187L,
+      51L,
+      106L,
+      182L,
+      73L,
+      79L,
+      110L,
+      165L,
+      34L,
+      89L,
+      172L,
+      163L,
+      188L,
+      42L,
+      148L,
+      20L,
+      121L,
+      87L
+    )
   )
   # Period 2 activates one of two panels, so the master weight of 5 doubles.
   expect_identical(unique(occasion$startup$.weight), 10)
@@ -651,8 +714,12 @@ test_that("a program occasion keeps fixed selections, rows and weights", {
 
 test_that("assignment over separate registers keeps its pools and labels", {
   sample <- execute(
-    mf_design(), mf_schools(), mf_classes(), mf_students(),
-    seed = 7, panels = 2
+    mf_design(),
+    mf_schools(),
+    mf_classes(),
+    mf_students(),
+    seed = 7,
+    panels = 2
   )
 
   expect_identical(sample$.panel, c(2L, 2L, 1L, 1L))

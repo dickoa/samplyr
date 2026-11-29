@@ -27,10 +27,14 @@ overlap_component <- function(col, n, seed, population = overlap_population()) {
     execute(population[population[[col]], , drop = FALSE], seed = seed)
 }
 
-overlap_fixture <- function(population = overlap_population(),
-                            overlaps = declared_overlaps(
-                              a = "pi_a", b = "pi_b",
-    scale = "probabilities")) {
+overlap_fixture <- function(
+  population = overlap_population(),
+  overlaps = declared_overlaps(
+    a = "pi_a",
+    b = "pi_b",
+    scale = "probabilities"
+  )
+) {
   stack_frames(
     a = overlap_component("in_a", 10, 1, population),
     b = overlap_component("in_b", 20, 2, population),
@@ -130,7 +134,8 @@ test_that("the two declared scales give the same estimate", {
 
   expect_equal(
     coef(survey::svytotal(
-      ~y, as_svydesign(probabilities, estimator = "expected")
+      ~y,
+      as_svydesign(probabilities, estimator = "expected")
     )),
     coef(survey::svytotal(~y, as_svydesign(weights, estimator = "expected")))
   )
@@ -141,12 +146,16 @@ test_that("the two routes agree on the expected point estimate", {
   frames <- overlap_fixture()
 
   linearized <- coef(survey::svytotal(
-    ~y, as_svydesign(frames, estimator = "expected")
+    ~y,
+    as_svydesign(frames, estimator = "expected")
   ))
   replicate <- coef(survey::svytotal(
     ~y,
     as_svrepdesign(
-      frames, estimator = "expected", type = "bootstrap", replicates = 40
+      frames,
+      estimator = "expected",
+      type = "bootstrap",
+      replicates = 40
     )
   ))
   expect_equal(replicate, linearized)
@@ -200,7 +209,9 @@ test_that("the weight form survives the case survey's inference gets wrong", {
     membership = c(a = "in_a", b = "in_b"),
     key = id,
     overlaps = declared_overlaps(
-      a = "pi_a", b = "pi_b", scale = "probabilities"
+      a = "pi_a",
+      b = "pi_b",
+      scale = "probabilities"
     )
   )
 
@@ -224,7 +235,8 @@ test_that("the weight form survives the case survey's inference gets wrong", {
     estimator = "expected"
   )
   expect_false(isTRUE(all.equal(
-    unname(stats::weights(misread)), unname(weights)
+    unname(stats::weights(misread)),
+    unname(weights)
   )))
 })
 
@@ -241,17 +253,25 @@ test_that("three frames take the expected estimator on the replicate route", {
     membership = c(a = "in_a", b = "in_b", c = "in_c"),
     key = id,
     overlaps = declared_overlaps(
-      a = "pi_a", b = "pi_b", c = "pi_c", scale = "probabilities"
+      a = "pi_a",
+      b = "pi_b",
+      c = "pi_c",
+      scale = "probabilities"
     )
   )
 
   combined <- as_svrepdesign(
-    frames, estimator = "expected", type = "bootstrap", replicates = 30
+    frames,
+    estimator = "expected",
+    type = "bootstrap",
+    replicates = 30
   )
   view <- as.data.frame(frames)
-  by_hand <- 1 / (view$in_a * overlap_pi_a +
-                    view$in_b * overlap_pi_b +
-                    view$in_c * (12 / 35))
+  by_hand <- 1 /
+    (view$in_a *
+      overlap_pi_a +
+      view$in_b * overlap_pi_b +
+      view$in_c * (12 / 35))
 
   expect_equal(unname(stats::weights(combined, "sampling")), by_hand)
   expect_equal(
@@ -286,7 +306,9 @@ test_that("a declared scale is not checked against the values", {
   expect_error(
     overlap_fixture(
       overlaps = declared_overlaps(
-        a = "w_a", b = "w_b", scale = "probabilities"
+        a = "w_a",
+        b = "w_b",
+        scale = "probabilities"
       )
     ),
     class = "samplyr_error_stack_frames_overlaps"
@@ -323,8 +345,14 @@ test_that("the range rule is checked on cross-frame columns too", {
 
   # A character column also fails the range rule, so the message is checked.
   expect_error(
-    check_overlap_column(c("a", "b", "c"), member, "probabilities",
-                         "a", "b", "col"),
+    check_overlap_column(
+      c("a", "b", "c"),
+      member,
+      "probabilities",
+      "a",
+      "b",
+      "col"
+    ),
     regexp = "must be numeric"
   )
 })
@@ -371,8 +399,10 @@ test_that("every component must carry every overlap column", {
       membership = c(a = "in_a", b = "in_b"),
       key = id,
       overlaps = declared_overlaps(
-      a = "pi_a", b = "pi_b", scale = "probabilities"
-    )
+        a = "pi_a",
+        b = "pi_b",
+        scale = "probabilities"
+      )
     ),
     class = "samplyr_error_stack_frames_overlaps"
   )
@@ -386,27 +416,38 @@ test_that("the marker, its names and its columns are all checked", {
   )
   stack <- function(overlaps) {
     stack_frames(
-      a = components$a, b = components$b,
-      membership = c(a = "in_a", b = "in_b"), key = id,
+      a = components$a,
+      b = components$b,
+      membership = c(a = "in_a", b = "in_b"),
+      key = id,
       overlaps = overlaps
     )
   }
 
-  expect_error(stack(list(a = "pi_a", b = "pi_b")),
-               class = "samplyr_error_stack_frames_overlaps")
-  expect_error(stack(c(a = "pi_a", b = "pi_b")),
-               class = "samplyr_error_stack_frames_overlaps")
-  expect_error(stack(declared_overlaps(a = "pi_a", scale = "probabilities")),
-               class = "samplyr_error_stack_frames_overlaps")
+  expect_error(
+    stack(list(a = "pi_a", b = "pi_b")),
+    class = "samplyr_error_stack_frames_overlaps"
+  )
+  expect_error(
+    stack(c(a = "pi_a", b = "pi_b")),
+    class = "samplyr_error_stack_frames_overlaps"
+  )
+  expect_error(
+    stack(declared_overlaps(a = "pi_a", scale = "probabilities")),
+    class = "samplyr_error_stack_frames_overlaps"
+  )
   expect_error(
     stack(declared_overlaps(a = "pi_a", c = "pi_b", scale = "probabilities")),
-               class = "samplyr_error_stack_frames_overlaps")
+    class = "samplyr_error_stack_frames_overlaps"
+  )
   expect_error(
     stack(declared_overlaps(a = "pi_a", b = "pi_a", scale = "probabilities")),
-               class = "samplyr_error_stack_frames_overlaps")
+    class = "samplyr_error_stack_frames_overlaps"
+  )
   expect_error(
     stack(declared_overlaps("pi_a", "pi_b", scale = "probabilities")),
-               class = "samplyr_error_stack_frames_overlaps")
+    class = "samplyr_error_stack_frames_overlaps"
+  )
 })
 
 test_that("a spec is a value, so it can be built before the call", {
@@ -416,7 +457,8 @@ test_that("a spec is a value, so it can be built before the call", {
   expect_identical(spec$scale, "probabilities")
   expect_identical(spec$cols, c(a = "pi_a", b = "pi_b"))
   expect_identical(
-    declared_overlaps(a = "w_a", b = "w_b", scale = "weights")$scale, "weights"
+    declared_overlaps(a = "w_a", b = "w_b", scale = "weights")$scale,
+    "weights"
   )
 
   frames <- overlap_fixture(overlaps = spec)
@@ -428,7 +470,9 @@ test_that("a spec is a value, so it can be built before the call", {
 test_that("a spec is stored in frame order, not the order it was written", {
   frames <- overlap_fixture(
     overlaps = declared_overlaps(
-      b = "pi_b", a = "pi_a", scale = "probabilities"
+      b = "pi_b",
+      a = "pi_a",
+      scale = "probabilities"
     )
   )
   expect_identical(attr(frames, "overlaps")$cols, c(a = "pi_a", b = "pi_b"))
@@ -442,7 +486,9 @@ test_that("a misspelled overlaps argument is named", {
       membership = c(a = "in_a", b = "in_b"),
       key = id,
       overlap = declared_overlaps(
-        a = "pi_a", b = "pi_b", scale = "probabilities"
+        a = "pi_a",
+        b = "pi_b",
+        scale = "probabilities"
       )
     ),
     regexp = "Did you mean"
@@ -487,8 +533,10 @@ test_that("overlaps supplied with the constant estimator are simply unused", {
   skip_if_not_installed("survey")
   frames <- overlap_fixture()
   bare <- stack_frames(
-    a = frames[["a"]], b = frames[["b"]],
-    membership = c(a = "in_a", b = "in_b"), key = id
+    a = frames[["a"]],
+    b = frames[["b"]],
+    membership = c(a = "in_a", b = "in_b"),
+    key = id
   )
 
   expect_equal(
@@ -533,19 +581,23 @@ test_that("a shared weight cannot stand as an inclusion probability", {
   # Refused where the values would be recorded ...
   expect_error(
     stack_frames(
-      reached = shared, list = listed,
+      reached = shared,
+      list = listed,
       membership = c(reached = "in_reached", list = "in_list"),
       key = person_id,
       overlaps = declared_overlaps(
-        reached = "pi_reached", list = "pi_list",
-    scale = "probabilities")
+        reached = "pi_reached",
+        list = "pi_list",
+        scale = "probabilities"
+      )
     ),
     class = "samplyr_error_stack_frames_overlaps"
   )
 
   # ... and again at the estimator, whose message names the estimator.
   frames <- stack_frames(
-    reached = shared, list = listed,
+    reached = shared,
+    list = listed,
     membership = c(reached = "in_reached", list = "in_list"),
     key = person_id
   )
@@ -598,7 +650,9 @@ test_that("declared_overlaps() requires the scale and matches it exactly", {
   expect_identical(both[[1]]$scale, "probabilities")
   expect_identical(both[[2]]$scale, "weights")
   expect_identical(both[[1]]$cols, both[[2]]$cols)
-  for (spec in both) expect_s3_class(spec, "samplyr_overlap_spec")
+  for (spec in both) {
+    expect_s3_class(spec, "samplyr_overlap_spec")
+  }
 })
 
 test_that("the two removed constructors are gone", {
@@ -607,7 +661,9 @@ test_that("the two removed constructors are gone", {
   }
   # And the message that lists the accepted forms names what exists.
   bad <- tryCatch(
-    overlap_fixture(overlaps = list(scale = "probabilities", cols = c(a = "pi_a"))),
+    overlap_fixture(
+      overlaps = list(scale = "probabilities", cols = c(a = "pi_a"))
+    ),
     error = identity
   )
   expect_match(conditionMessage(bad), "declared_overlaps()", fixed = TRUE)

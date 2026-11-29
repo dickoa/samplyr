@@ -10,7 +10,7 @@ test_that("print shows stage labels, allocation scope, and control variables", {
   out <- capture.output(print(design))
   txt <- paste(out, collapse = "\n")
   expect_match(txt, "Districts")
-  expect_match(txt, "total")        # alloc set -> n is the total
+  expect_match(txt, "total") # alloc set -> n is the total
   expect_match(txt, "control = ")
 })
 
@@ -40,16 +40,28 @@ test_that("print shows certainty and empty-sample settings unless default", {
   plain <- sampling_design() |>
     draw(n = 10, method = "pps_brewer", mos = households)
   # Nothing follows the measure of size when every setting is the default.
-  expect_match(draw_line(plain),
-               "Draw: n = 10, method = pps_brewer, mos = households$")
+  expect_match(
+    draw_line(plain),
+    "Draw: n = 10, method = pps_brewer, mos = households$"
+  )
 
   set <- sampling_design() |>
-    draw(frac = 0.1, method = "pps_brewer", mos = households,
-         certainty_size = 800, certainty_overflow = "allow",
-         on_empty = "warn", round = "nearest")
+    draw(
+      frac = 0.1,
+      method = "pps_brewer",
+      mos = households,
+      certainty_size = 800,
+      certainty_overflow = "allow",
+      on_empty = "warn",
+      round = "nearest"
+    )
   line <- draw_line(set)
-  for (part in c("certainty_size = 800", "certainty_overflow = allow",
-                 "on_empty = warn", "round = nearest")) {
+  for (part in c(
+    "certainty_size = 800",
+    "certainty_overflow = allow",
+    "on_empty = warn",
+    "round = nearest"
+  )) {
     expect_match(line, part, fixed = TRUE)
   }
   # Designs differing only in these settings no longer print alike.
@@ -58,11 +70,17 @@ test_that("print shows certainty and empty-sample settings unless default", {
   thresholds <- data.frame(stratum = c("A", "B"), certainty_prop = 0.2)
   by_stratum <- sampling_design() |>
     stratify_by(stratum) |>
-    draw(n = 5, method = "pps_brewer", mos = households,
-         certainty_prop = thresholds)
-  expect_match(draw_line(by_stratum),
-               "certainty_prop = <custom data frame, per stratum>",
-               fixed = TRUE)
+    draw(
+      n = 5,
+      method = "pps_brewer",
+      mos = households,
+      certainty_prop = thresholds
+    )
+  expect_match(
+    draw_line(by_stratum),
+    "certainty_prop = <custom data frame, per stratum>",
+    fixed = TRUE
+  )
 })
 
 test_that("print flags a stage with no draw specification", {
@@ -88,8 +106,11 @@ test_that("compact coverage omits the universe after a WR ancestor", {
     unit = rep(1:5, 2)
   )
   sample <- sampling_design() |>
-    add_stage() |> cluster_by(psu) |> draw(n = 3, method = "srswr") |>
-    add_stage() |> draw(n = 2) |>
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 3, method = "srswr") |>
+    add_stage() |>
+    draw(n = 2) |>
     execute(frame, seed = 3)
 
   header <- tbl_sum(sample)
@@ -127,14 +148,20 @@ test_that("print shows balanced and spatial declarations compactly", {
 coverage_fixture <- function() {
   frame <- data.frame(psu = rep(1:20, each = 6), id = 1:120)
   design <- sampling_design() |>
-    add_stage() |> cluster_by(psu) |> draw(n = 5) |>
-    add_stage() |> draw(n = 2)
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 5) |>
+    add_stage() |>
+    draw(n = 2)
   list(frame = frame, design = design)
 }
 
 sampling_line <- function(s) {
-  grep("Sampling:", cli::ansi_strip(utils::capture.output(print(s, n = 0))),
-       value = TRUE)
+  grep(
+    "Sampling:",
+    cli::ansi_strip(utils::capture.output(print(s, n = 0))),
+    value = TRUE
+  )
 }
 
 test_that("one shared frame gives units selected out of its rows", {
@@ -155,7 +182,10 @@ test_that("separate registers and a continuation give the count alone", {
   fx <- coverage_fixture()
   psus <- fx$frame[!duplicated(fx$frame$psu), "psu", drop = FALSE]
   registers <- execute(fx$design, list(psus, fx$frame), seed = 1)
-  expect_identical(sampling_line(registers), "# Sampling:     2 stages | 10 units")
+  expect_identical(
+    sampling_line(registers),
+    "# Sampling:     2 stages | 10 units"
+  )
   summary_lines <- cli::ansi_strip(utils::capture.output(summary(registers)))
   expect_true(any(grepl("n = 10 | stages", summary_lines, fixed = TRUE)))
 
@@ -164,7 +194,10 @@ test_that("separate registers and a continuation give the count alone", {
   listing <- listing[rep(seq_len(nrow(listing)), 2), ]
   listing$id <- seq_len(nrow(listing))
   continued <- execute(first, listing, seed = 2)
-  expect_identical(sampling_line(continued), "# Sampling:     2 stages | 10 units")
+  expect_identical(
+    sampling_line(continued),
+    "# Sampling:     2 stages | 10 units"
+  )
 })
 
 ## summary() returns what it prints
@@ -173,8 +206,12 @@ test_that("the summary object's figures are the package's own", {
   cut <- stats::quantile(ken_enterprises$revenue_millions, 0.99)
   design <- sampling_design() |>
     stratify_by(sector) |>
-    draw(n = 80, method = "pps_brewer", mos = revenue_millions,
-         certainty_size = cut)
+    draw(
+      n = 80,
+      method = "pps_brewer",
+      mos = revenue_millions,
+      certainty_size = cut
+    )
   for (digest in c("summary", "full", "none")) {
     s <- execute(design, ken_enterprises, seed = 1, frame_digest = digest)
     x <- summary(s)
@@ -186,8 +223,11 @@ test_that("the summary object's figures are the package's own", {
     # The certainty count reaches the print under every digest mode.
     printed <- cli::ansi_strip(utils::capture.output(print(x)))
     expect_true(
-      any(grepl(paste(sum(s$.certainty_1), "certainty selections"), printed,
-                fixed = TRUE)),
+      any(grepl(
+        paste(sum(s$.certainty_1), "certainty selections"),
+        printed,
+        fixed = TRUE
+      )),
       label = digest
     )
   }
@@ -197,9 +237,11 @@ test_that("a clustered stage counts certainty units, not their rows", {
   frame <- data.frame(psu = rep(1:30, each = 4), id = 1:120)
   frame$size <- rep(c(80, 60, rep(5, 28)), each = 4)
   s <- sampling_design() |>
-    add_stage() |> cluster_by(psu) |>
+    add_stage() |>
+    cluster_by(psu) |>
     draw(n = 6, method = "pps_brewer", mos = size, certainty_size = 50) |>
-    add_stage() |> draw(n = 2) |>
+    add_stage() |>
+    draw(n = 2) |>
     execute(frame, seed = 1)
   expect_identical(
     summary(s)$certainty[["stage_1"]],
@@ -214,18 +256,22 @@ test_that("a truncated key list never quotes its remainder", {
   frame <- data.frame(st = paste0("s", 1:100), id = 1:100)
   messages <- c(
     conditionMessage(tryCatch(
-      sampling_design() |> stratify_by(st) |>
-        draw(n = c(s1 = 1, s2 = 1)) |> execute(frame, seed = 1),
+      sampling_design() |>
+        stratify_by(st) |>
+        draw(n = c(s1 = 1, s2 = 1)) |>
+        execute(frame, seed = 1),
       error = identity
     )),
     conditionMessage(tryCatch(
-      sampling_design() |> stratify_by(st) |>
+      sampling_design() |>
+        stratify_by(st) |>
         draw(n = data.frame(st = c("s1", "s2"), n = 1)) |>
         execute(frame, seed = 1),
       error = identity
     )),
     conditionMessage(tryCatch(
-      sampling_design() |> stratify_by(st) |>
+      sampling_design() |>
+        stratify_by(st) |>
         draw(n = stats::setNames(rep(1, 60), paste0("z", 1:60))) |>
         execute(frame, seed = 1),
       error = identity

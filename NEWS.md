@@ -43,8 +43,8 @@ needed for weighting, replay, and export to the survey and srvyr packages.
 * Seventeen built-in methods: simple random, systematic and Bernoulli
   sampling, seven PPS methods without replacement, three with or minimum
   replacement (multinomial, Chromy's sequential method and systematic PPS
-  with minimum replacement), and balanced sampling (cube, local pivotal, spatially
-  correlated Poisson).
+  with minimum replacement), and balanced sampling (cube, cube with
+  replacement, local pivotal, spatially correlated Poisson).
 * Certainty selection for large units through absolute or proportional
   thresholds, also for the methods that can take a unit more than once,
   which then take it once. Units a fixed-size PPS draw takes with
@@ -90,14 +90,17 @@ needed for weighting, replay, and export to the survey and srvyr packages.
 * The generalized bootstrap and Fay's generalized replication build
   replicate weights from the sample's own variance estimator, stage by
   stage, with exact joint probabilities for CPS and Sampford at every
-  stage and for Brewer's method with two draws per stratum, successive
+  stage and for Brewer's method with two draws per stratum or in a stratum
+  small enough to enumerate, successive
   differences in the sampler's order as an option for
   systematic stages, the local mean form for spatially balanced stages,
   the residuals on the balancing variables as an option for cube stages,
-  bounded ones included,
+  bounded ones included, with the landing phase's variance from redraws
+  on the frame as a further option,
   minimum-replacement stages read on their extra hits, with Brewer's
   approximation or Chromy's exact joint probabilities as options, and
-  two-phase samples, Poisson second phases included. A `seed` makes the
+  two-phase samples, Poisson second phases included, in the pair form of
+  Hidiroglou, Rao and Haziza, which needs no projection. A `seed` makes the
   columns reproducible and matches the two phases of a sample, so a
   calibration of the second phase on the first is recomputed in every
   replicate.

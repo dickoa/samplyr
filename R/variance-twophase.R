@@ -24,11 +24,44 @@
 #' @param kind "poisson", "srswor" or "joint".
 #' @param q_joint For "joint", a list over pools of the units' joint
 #'   probabilities, in the order of the pool's units.
+#' @param unit1 The phase-2 sampling unit of every phase-1 row, or NULL
+#'   when it is not known. A phase-1 term whose units are those units, one
+#'   to one, and whose kernels vanish on constants takes the pair form.
+#' @param twophase "syg" for the pair form where a term qualifies, "ht"
+#'   for the Horvitz-Thompson type diagonal everywhere.
+#' @param pool1 The phase-2 pool of every phase-1 row, coded as `pool2`,
+#'   NA outside every pool, or NULL when it is not known. Without it the
+#'   form carries no nested construction.
+#' @param conditional_psd What to do when the conditional part of the
+#'   nested construction is indefinite: "refuse" leaves the form without
+#'   the construction, "project" sets its negative directions to zero, so
+#'   the construction's covariance is then at or above the form.
+#'
+#' The pair form (Hidiroglou, Rao and Haziza 2009, eq. 12) writes a phase-1
+#' term on pairs,
+#' sum_{k<l} w_kl (z_k - z_l)^2 with w_kl = -Sigma_1,kl, and divides each
+#' pair of the phase-2 sample by q_kl. It has the off-diagonal entries of
+#' the form above and the diagonal q_k^2 sum_{l != k} w_kl / q_kl, in
+#' place of q_k Sigma_1,kk. Both are unbiased given phase 1.
+#' @return The form, with the attribute `twophase_terms`, the count of the
+#'   phase-1 terms taking each diagonal.
 #' @noRd
-variance_twophase_form <- function(form1, link, unit2, pool2, q, kind,
-                                   q_joint = NULL, psd = "refuse",
-                                   max_pool = 2000,
-                                   call = rlang::caller_env()) {
+variance_twophase_form <- function(
+  form1,
+  link,
+  unit2,
+  pool2,
+  q,
+  kind,
+  q_joint = NULL,
+  psd = "refuse",
+  max_pool = 2000,
+  unit1 = NULL,
+  twophase = "syg",
+  pool1 = NULL,
+  conditional_psd = "refuse",
+  call = rlang::caller_env()
+) {
   n_rows <- length(link)
   n_units <- length(q)
   # The phase-1 unit of each phase-2 unit, per term, as (k, j) pairs. A
@@ -72,14 +105,30 @@ variance_twophase_form <- function(form1, link, unit2, pool2, q, kind,
         variance_block_scale(term$blocks[[b]], q[owner[b]])
       }
     })
-    variance_term(term$unit[link], blocks, term$members,
-      n_units = term$n_units, call = call)
+    variance_term(
+      term$unit[link],
+      blocks,
+      term$members,
+      n_units = term$n_units,
+      call = call
+    )
   })
   form1$terms <- form1$terms[!fine]
   term_units <- term_units[!fine]
+  paired <- if (identical(twophase, "syg") && !identical(kind, "poisson")) {
+    vapply(form1$terms, variance_term_takes_pairs, logical(1), unit1 = unit1)
+  } else {
+    rep(FALSE, length(form1$terms))
+  }
+  counted <- c(syg = sum(paired), ht = sum(!paired))
   restricted <- lapply(form1$terms, function(term) {
-    variance_term(term$unit[link], term$blocks, term$members,
-      n_units = term$n_units, call = call)
+    variance_term(
+      term$unit[link],
+      term$blocks,
+      term$members,
+      n_units = term$n_units,
+      call = call
+    )
   })
   locate <- lapply(form1$terms, variance_term_locator)
   diag1 <- variance_twophase_diag(form1, term_units, locate, n_units)
@@ -87,17 +136,27 @@ variance_twophase_form <- function(form1, link, unit2, pool2, q, kind,
   if (identical(kind, "poisson")) {
     a <- (1 - q) * (1 - diag1)
     if (all(a >= -100 * .Machine$double.eps)) {
-      form <- variance_twophase_poisson(c(restricted, within), unit2, q,
-        pmax(a, 0), n_rows, call)
+      form <- variance_twophase_poisson(
+        c(restricted, within),
+        unit2,
+        q,
+        pmax(a, 0),
+        n_rows,
+        call
+      )
       # The phase-1 terms come first and unchanged, so the factors are the
       # phase-1 factors of the rows plus an independent part.
       attr(form, "phase1_aligned") <- !any(fine)
+      attr(form, "twophase_terms") <- counted
       return(form)
     }
     # A phase-1 diagonal above one, as Sen-Yates-Grundy can have, leaves the
     # diagonal shortcut, so the check sees each phase-1 component whole.
-    component <- variance_twophase_components(term_units, locate,
-      seq_len(n_units))
+    component <- variance_twophase_components(
+      term_units,
+      locate,
+      seq_len(n_units)
+    )
     blocks <- lapply(unique(component), function(c) {
       k <- which(component == c)
       if (length(k) > max_pool) {
@@ -114,12 +173,22 @@ variance_twophase_form <- function(form1, link, unit2, pool2, q, kind,
       low <- variance_twophase_pool_lowrank(form1, term_units, locate, k)
       variance_block_dense_matrix(
         diag(low$d + a[k], length(k)) + low$u %*% low$w %*% t(low$u),
-        paste0("phase 2, component ", c), psd = psd, call = call)
+        paste0("phase 2, component ", c),
+        psd = psd,
+        call = call
+      )
     })
     members <- lapply(unique(component), function(c) which(component == c))
-    term <- variance_term(unit2, blocks, members, n_units = n_units,
-      call = call)
-    return(variance_form(c(list(term), within), n_rows, call = call))
+    term <- variance_term(
+      unit2,
+      blocks,
+      members,
+      n_units = n_units,
+      call = call
+    )
+    form <- variance_form(c(list(term), within), n_rows, call = call)
+    attr(form, "twophase_terms") <- counted
+    return(form)
   }
   # Phase 1 couples the units of one of its blocks, and phase 2 those of
   # one pool, so the form is PSD only over the components they connect,
@@ -132,53 +201,322 @@ variance_twophase_form <- function(form1, link, unit2, pool2, q, kind,
     k <- which(component == c)
     where <- paste0("phase 2, component ", c)
     blocks[[length(blocks) + 1L]] <- if (identical(kind, "srswor")) {
-      built <- variance_twophase_srs_component(form1, term_units, locate, k,
-        pool2[k], q[k], diag1[k], where, psd, max_pool, call)
+      built <- variance_twophase_srs_component(
+        form1,
+        term_units,
+        locate,
+        k,
+        pool2[k],
+        q[k],
+        diag1[k],
+        where,
+        psd,
+        max_pool,
+        call,
+        paired = paired
+      )
       conditional <- c(conditional, list(built$conditional))
       built$block
     } else {
-      variance_twophase_joint_component(form1, term_units, locate, k,
-        pool2[k], q[k], q_joint, pool2, where, psd, max_pool, call)
+      variance_twophase_joint_component(
+        form1,
+        term_units,
+        locate,
+        k,
+        pool2[k],
+        q[k],
+        q_joint,
+        pool2,
+        where,
+        psd,
+        max_pool,
+        call,
+        paired = paired
+      )
     }
     members[[length(members) + 1L]] <- k
   }
-  term <- variance_term(unit2, blocks, members, n_units = n_units,
-    call = call)
+  term <- variance_term(unit2, blocks, members, n_units = n_units, call = call)
   form <- variance_form(c(list(term), within), n_rows, call = call)
-  nested <- identical(kind, "srswor") && !any(fine) &&
-    !any(vapply(conditional, is_null, logical(1)))
-  if (nested) {
-    # The same form as the phase-1 factors centered within each phase-2
-    # stratum, plus an independent conditional part.
-    first <- match(seq_len(n_units), unit2)
-    attr(form, "nested") <- list(
-      form1 = form1,
-      phase1_row = link[first],
-      unit = unit2,
-      pools = lapply(
-        split(seq_len(n_units), pool2)[
-          !vapply(split(q, pool2), function(v) {
-            is_certainty_probability(v[1L])
-          }, logical(1))
-        ],
-        as.integer
-      ),
-      conditional = variance_form(
-        list(variance_term(unit2, conditional, members, n_units = n_units,
-          call = call)),
-        n_rows, call = call
+  attr(form, "twophase_terms") <- counted
+  # The phase-1 factors of the phase-2 rows, with their mean within each
+  # phase-2 stratum replaced by the mean over the stratum's phase-1 units,
+  # plus an independent conditional part. A stratum of fixed size then
+  # reproduces the phase-1 factor of its count.
+  first <- match(seq_len(n_units), unit2)
+  pools <- lapply(
+    split(seq_len(n_units), pool2)[
+      !vapply(
+        split(q, pool2),
+        function(v) {
+          is_certainty_probability(v[1L])
+        },
+        logical(1)
       )
-    )
+    ],
+    as.integer
+  )
+  rows1 <- if (identical(kind, "srswor") && !any(fine)) {
+    variance_twophase_pool_rows(form1, pools, pool1, unit1, q, max_pool)
+  }
+  if (!is_null(rows1)) {
+    moving <- !vapply(rows1, is_null, logical(1))
+    # Every stratum with a fixed phase-1 count: the replaced mean is the
+    # centering, and each component keeps its own block when all of them
+    # are semidefinite. Otherwise the part is built dense over the units.
+    by_component <- !any(moving) &&
+      !any(vapply(conditional, is_null, logical(1)))
+    built <- if (by_component) {
+      list(
+        form = variance_form(
+          list(variance_term(
+            unit2,
+            conditional,
+            members,
+            n_units = n_units,
+            call = call
+          )),
+          n_rows,
+          call = call
+        ),
+        projected = FALSE
+      )
+    } else if (any(moving) || identical(conditional_psd, "project")) {
+      variance_twophase_moving_conditional(
+        form1,
+        term,
+        link[first],
+        pools,
+        rows1,
+        unit2,
+        n_rows,
+        max_pool,
+        conditional_psd,
+        call
+      )
+    }
+    if (!is_null(built)) {
+      attr(form, "nested") <- list(
+        form1 = form1,
+        phase1_row = link[first],
+        unit = unit2,
+        pools = pools,
+        rows1 = rows1,
+        conditional = built$form,
+        projected = built$projected
+      )
+    }
   }
   form
+}
+
+#' The phase-1 rows behind each phase-2 stratum whose phase-1 count varies
+#'
+#' One row per phase-1 unit of the stratum. A stratum whose indicator has
+#' no variance under the phase-1 form, as a phase-1 stratum has, gets NULL:
+#' the mean of the phase-1 factors over its units is zero.
+#' @return A list along `pools`, or NULL when the strata cannot be read on
+#'   the phase-1 rows or do not hold the units the phase-2 fractions imply.
+#' @noRd
+variance_twophase_pool_rows <- function(
+  form1,
+  pools,
+  pool1,
+  unit1,
+  q,
+  max_pool
+) {
+  if (
+    is_null(pool1) ||
+      is_null(unit1) ||
+      length(pool1) != form1$n_rows ||
+      length(unit1) != form1$n_rows
+  ) {
+    return(NULL)
+  }
+  out <- vector("list", length(pools))
+  for (h in seq_along(pools)) {
+    rows <- which(as.character(pool1) == names(pools)[h])
+    rows <- rows[!duplicated(unit1[rows])]
+    if (length(rows) != round(length(pools[[h]]) / q[pools[[h]][1L]])) {
+      return(NULL)
+    }
+    indicator <- numeric(form1$n_rows)
+    indicator[rows] <- 1
+    if (variance_form_quad(form1, indicator)[1L, 1L] > 1e-9 * length(rows)) {
+      out[[h]] <- rows
+    }
+  }
+  out
+}
+
+#' The conditional part when a phase-2 stratum's phase-1 count varies
+#'
+#' The two-phase block over the phase-2 units minus M Sigma_1 M', with M
+#' the restriction to the phase-2 units, the centering within each stratum
+#' and, for the strata of `rows1`, the mean over the stratum's phase-1
+#' units. Dense, so limited to `max_pool`.
+#' @param psd "refuse" for no part when the difference is indefinite,
+#'   "project" for its nearest semidefinite matrix, with a warning.
+#' @return A list with the `form` and whether it was `projected`, or NULL
+#'   when the difference is indefinite and refused, or too large.
+#' @noRd
+variance_twophase_moving_conditional <- function(
+  form1,
+  term,
+  phase1_row,
+  pools,
+  rows1,
+  unit2,
+  n_rows,
+  max_pool,
+  psd,
+  call
+) {
+  rank1 <- sum(variance_form_ranks(form1))
+  n_units <- term$n_units
+  if (max(n_units, form1$n_rows, rank1) > max_pool) {
+    return(NULL)
+  }
+  factor1 <- variance_form_perturb(form1, diag(rank1))
+  mapped <- factor1[phase1_row, , drop = FALSE]
+  for (h in seq_along(pools)) {
+    k <- pools[[h]]
+    shift <- colMeans(mapped[k, , drop = FALSE])
+    if (!is_null(rows1[[h]])) {
+      shift <- shift - colMeans(factor1[rows1[[h]], , drop = FALSE])
+    }
+    mapped[k, ] <- mapped[k, , drop = FALSE] - rep(shift, each = length(k))
+  }
+  sigma <- matrix(0, n_units, n_units)
+  for (b in seq_along(term$blocks)) {
+    m <- term$members[[b]]
+    sigma[m, m] <- variance_block_dense(term$blocks[[b]])
+  }
+  block <- tryCatch(
+    variance_block_dense_matrix(
+      sigma - tcrossprod(mapped),
+      "the second phase's part of the factors matched with the first phase",
+      psd = psd,
+      call = call
+    ),
+    samplyr_error_variance_indefinite = function(e) NULL
+  )
+  if (is_null(block)) {
+    return(NULL)
+  }
+  list(
+    form = variance_form(
+      list(variance_term(
+        unit2,
+        list(block),
+        list(seq_len(n_units)),
+        n_units = n_units,
+        call = call
+      )),
+      n_rows,
+      call = call
+    ),
+    projected = !is_null(block$projection)
+  )
+}
+
+#' Whether a phase-1 term can be written on pairs of phase-2 units
+#'
+#' Its kernels must vanish on constants, so that each diagonal entry is the
+#' sum of the unit's pair weights over the phase-1 sample, and the units
+#' phase 2 samples must be the term's units, one to one over the phase-1
+#' rows. A stage-1 term over clusters of several phase-2 units fails the
+#' second: its form on those units does not vanish on constants.
+#' @noRd
+variance_term_takes_pairs <- function(term, unit1) {
+  inside <- !is.na(term$unit)
+  if (
+    is_null(unit1) ||
+      length(unit1) != length(term$unit) ||
+      !any(inside) ||
+      anyNA(unit1[inside])
+  ) {
+    return(FALSE)
+  }
+  pairs <- unique(data.frame(a = term$unit[inside], b = unit1[inside]))
+  if (anyDuplicated(pairs$a) || anyDuplicated(pairs$b)) {
+    return(FALSE)
+  }
+  all(vapply(
+    term$blocks,
+    function(block) {
+      n <- variance_block_size(block)
+      on_ones <- drop(variance_block_quad(block, matrix(1, n, 1L)))
+      scale <- sum(abs(variance_block_entries(
+        block,
+        seq_len(n),
+        diagonal = TRUE
+      )))
+      abs(on_ones) <= 1e-8 * max(scale, .Machine$double.eps)
+    },
+    logical(1)
+  ))
+}
+
+#' The pair form's diagonal minus the Horvitz-Thompson type one, over a
+#' component, summed over the terms that take pairs
+#'
+#' For a term Sigma_t over the component's units, and r = 1 / q,
+#'   q_k^2 sum_{l != k} w_kl / q_kl - q_k Sigma_t,kk
+#' with 1 / q_kl = `pair(k, l)`, given as a function applying
+#' sum_l Sigma_t,kl x_kl for the off-diagonal weights it needs.
+#' @param weight A function of the term's dense-free parts returning
+#'   sum_{l != k} Sigma_t,kl / q_kl for every unit k.
+#' @noRd
+variance_twophase_pair_shift <- function(
+  form1,
+  term_units,
+  locate,
+  k,
+  q,
+  paired,
+  weight
+) {
+  shift <- numeric(length(k))
+  for (t in which(paired)) {
+    parts <- variance_twophase_term_parts(
+      form1$terms[[t]],
+      term_units[[t]],
+      locate[[t]],
+      k
+    )
+    own <- parts$d
+    for (p in seq_along(parts$u)) {
+      own <- own + rowSums((parts$u[[p]] %*% parts$w[[p]]) * parts$u[[p]])
+    }
+    apply_term <- function(x) {
+      out <- parts$d * x
+      for (p in seq_along(parts$u)) {
+        out <- out +
+          drop(
+            parts$u[[p]] %*%
+              (parts$w[[p]] %*% crossprod(parts$u[[p]], x))
+          )
+      }
+      out
+    }
+    shift <- shift - q^2 * weight(apply_term, own) - q * own
+  }
+  shift
 }
 
 #' A Poisson or Bernoulli phase 2: the phase-1 terms restricted to phase 2,
 #' and diag((1 - q_k) (1 - d_k)), nonnegative here
 #' @noRd
 variance_twophase_poisson <- function(restricted, unit2, q, a, n_rows, call) {
-  phase2 <- variance_term(unit2, list(variance_block_diagonal(a)),
-    list(seq_along(q)), n_units = length(q), call = call)
+  phase2 <- variance_term(
+    unit2,
+    list(variance_block_diagonal(a)),
+    list(seq_along(q)),
+    n_units = length(q),
+    call = call
+  )
   variance_form(c(restricted, list(phase2)), n_rows, call = call)
 }
 
@@ -196,17 +534,23 @@ variance_twophase_components <- function(term_units, locate, pool2) {
   }
   join <- function(group) {
     group <- unique(group[!is.na(group)])
-    if (length(group) < 2L) return(invisible(NULL))
+    if (length(group) < 2L) {
+      return(invisible(NULL))
+    }
     root <- find(group[1L])
     for (g in group[-1L]) {
       r <- find(g)
       if (r != root) parent[r] <<- root
     }
   }
-  for (k in split(seq_len(n), pool2)) join(k)
+  for (k in split(seq_len(n), pool2)) {
+    join(k)
+  }
   for (t in seq_along(term_units)) {
     pairs <- term_units[[t]]
-    for (k in split(pairs$k, locate[[t]]$block[pairs$j])) join(k)
+    for (k in split(pairs$k, locate[[t]]$block[pairs$j])) {
+      join(k)
+    }
   }
   roots <- vapply(seq_len(n), find, integer(1))
   match(roots, unique(roots))
@@ -229,8 +573,12 @@ variance_term_locator <- function(term) {
 variance_twophase_diag <- function(form1, term_units, locate, n_units) {
   out <- numeric(n_units)
   for (t in seq_along(form1$terms)) {
-    parts <- variance_twophase_term_parts(form1$terms[[t]], term_units[[t]],
-      locate[[t]], seq_len(n_units))
+    parts <- variance_twophase_term_parts(
+      form1$terms[[t]],
+      term_units[[t]],
+      locate[[t]],
+      seq_len(n_units)
+    )
     out <- out + parts$d
     for (p in seq_along(parts$u)) {
       out <- out + rowSums((parts$u[[p]] %*% parts$w[[p]]) * parts$u[[p]])
@@ -285,8 +633,11 @@ variance_twophase_term_parts <- function(term, pairs, locate, k) {
       cols[rows, 1] <- block$a[places]
       cols[rows, 2] <- 1
       us[[length(us) + 1L]] <- cols
-      ws[[length(ws) + 1L]] <- matrix(c(0, -1 / n, -1 / n,
-        sum(block$a) / n^2), 2, 2)
+      ws[[length(ws) + 1L]] <- matrix(
+        c(0, -1 / n, -1 / n, sum(block$a) / n^2),
+        2,
+        2
+      )
       next
     }
     g <- matrix(0, m, length(distinct))
@@ -304,12 +655,16 @@ variance_twophase_term_parts <- function(term, pairs, locate, k) {
 #' @noRd
 variance_block_entries <- function(block, i, j = i, diagonal = FALSE) {
   same <- if (!diagonal) outer(i, j, "==")
-  switch(block$kind,
+  switch(
+    block$kind,
     diagonal = if (diagonal) block$a[i] else same * block$a[i],
     projector = {
       w <- sqrt(block$a) * block$v
-      if (diagonal) block$a[i] - w[i]^2 else
+      if (diagonal) {
+        block$a[i] - w[i]^2
+      } else {
         same * block$a[i] - outer(w[i], w[j])
+      }
     },
     centered_diagonal = {
       n <- length(block$a)
@@ -341,16 +696,25 @@ variance_block_entries <- function(block, i, j = i, diagonal = FALSE) {
     },
     rows = {
       l <- variance_rows_matrix(block) * sqrt(block$c)
-      if (diagonal) colSums(l[, i, drop = FALSE]^2) else
+      if (diagonal) {
+        colSums(l[, i, drop = FALSE]^2)
+      } else {
         crossprod(l[, i, drop = FALSE], l[, j, drop = FALSE])
+      }
     },
     dense = {
       f <- block$factor
-      if (diagonal) rowSums(f[i, , drop = FALSE]^2) else
+      if (diagonal) {
+        rowSums(f[i, , drop = FALSE]^2)
+      } else {
         f[i, , drop = FALSE] %*% t(f[j, , drop = FALSE])
+      }
     },
-    raw = if (diagonal) block$matrix[cbind(i, i)] else
-      block$matrix[i, j, drop = FALSE],
+    raw = if (diagonal) {
+      block$matrix[cbind(i, i)]
+    } else {
+      block$matrix[i, j, drop = FALSE]
+    },
     lowrank = {
       ui <- block$u[i, , drop = FALSE]
       if (diagonal) {
@@ -370,8 +734,12 @@ variance_twophase_pool_lowrank <- function(form1, term_units, locate, k) {
   us <- list(matrix(0, m, 0))
   ws <- list()
   for (t in seq_along(form1$terms)) {
-    parts <- variance_twophase_term_parts(form1$terms[[t]], term_units[[t]],
-      locate[[t]], k)
+    parts <- variance_twophase_term_parts(
+      form1$terms[[t]],
+      term_units[[t]],
+      locate[[t]],
+      k
+    )
     d <- d + parts$d
     us <- c(us, parts$u)
     ws <- c(ws, parts$w)
@@ -409,12 +777,62 @@ variance_blockdiag <- function(ws) {
 #' @return A list with the `block` and the `conditional` block, NULL when
 #'   the difference is indefinite.
 #' @noRd
-variance_twophase_srs_component <- function(form1, term_units, locate, k,
-                                            pool, q, d1, where, psd,
-                                            max_pool, call) {
+variance_twophase_srs_component <- function(
+  form1,
+  term_units,
+  locate,
+  k,
+  pool,
+  q,
+  d1,
+  where,
+  psd,
+  max_pool,
+  call,
+  paired = logical(0)
+) {
   m <- length(k)
   low <- variance_twophase_pool_lowrank(form1, term_units, locate, k)
   d <- low$d
+  if (any(paired)) {
+    # 1 / q_kl is 1 / (q_k q_l), times delta_h within a pool not taken
+    # whole, so the sum over l != k is two products with the term.
+    delta <- rep(1, m)
+    for (h in unique(pool)) {
+      at <- which(pool == h)
+      q_h <- q[at[1L]]
+      if (!is_certainty_probability(q_h) && length(at) > 1L) {
+        n_h <- round(length(at) / q_h)
+        delta[at] <- length(at) * (n_h - 1) / (n_h * (length(at) - 1))
+      }
+    }
+    shift <- variance_twophase_pair_shift(
+      form1,
+      term_units,
+      locate,
+      k,
+      q,
+      paired,
+      function(apply_term, own) {
+        r <- 1 / q
+        out <- r * (apply_term(r) - own * r)
+        for (h in unique(pool)) {
+          at <- which(pool == h)
+          if (delta[at[1L]] == 1) {
+            next
+          }
+          in_h <- numeric(m)
+          in_h[at] <- r[at]
+          out[at] <- out[at] +
+            (delta[at[1L]] - 1) *
+              r[at] *
+              (apply_term(in_h)[at] - own[at] * r[at])
+        }
+        out
+      }
+    )
+    d <- d + shift
+  }
   us <- list(low$u)
   ws <- list(low$w)
   for (h in unique(pool)) {
@@ -466,8 +884,15 @@ variance_twophase_srs_component <- function(form1, term_units, locate, k,
       call = call
     )
   }
-  block <- variance_block_lowrank(d, u, variance_blockdiag(ws), where,
-    psd = psd, max_dense = max_pool, call = call)
+  block <- variance_block_lowrank(
+    d,
+    u,
+    variance_blockdiag(ws),
+    where,
+    psd = psd,
+    max_dense = max_pool,
+    call = call
+  )
   # M Sigma_1 M' = (M D M') + (M U) W (M U)', and M D M' is D plus a part of
   # rank two per centered pool.
   mu <- low$u
@@ -488,16 +913,22 @@ variance_twophase_srs_component <- function(form1, term_units, locate, k,
     cols[at, 2L] <- 1
     cd[[length(cd) + 1L]] <- cols
     cw[[length(cw) + 1L]] <- matrix(
-      c(0, -1 / m_h, -1 / m_h, sum(low$d[at]) / m_h^2), 2L)
+      c(0, -1 / m_h, -1 / m_h, sum(low$d[at]) / m_h^2),
+      2L
+    )
   }
   conditional <- tryCatch(
     variance_block_lowrank(
       d - low$d,
       do.call(cbind, c(list(u, mu), cd)),
-      variance_blockdiag(c(list(variance_blockdiag(ws), -low$w),
-        lapply(cw, function(w) -w))),
-      paste0(where, ", conditional part"), psd = "refuse",
-      max_dense = max_pool, call = call
+      variance_blockdiag(c(
+        list(variance_blockdiag(ws), -low$w),
+        lapply(cw, function(w) -w)
+      )),
+      paste0(where, ", conditional part"),
+      psd = "refuse",
+      max_dense = max_pool,
+      call = call
     ),
     samplyr_error_variance_indefinite = function(e) NULL,
     samplyr_error_variance_pool_too_large = function(e) NULL
@@ -508,9 +939,21 @@ variance_twophase_srs_component <- function(form1, term_units, locate, k,
 #' A PPS phase-2 component's block, dense, from the pools' joint
 #' probabilities: Sigma_1|c (.) C plus Sen-Yates-Grundy within each pool
 #' @noRd
-variance_twophase_joint_component <- function(form1, term_units, locate, k,
-                                              pool, q, q_joint, pool2,
-                                              where, psd, max_pool, call) {
+variance_twophase_joint_component <- function(
+  form1,
+  term_units,
+  locate,
+  k,
+  pool,
+  q,
+  q_joint,
+  pool2,
+  where,
+  psd,
+  max_pool,
+  call,
+  paired = logical(0)
+) {
   m <- length(k)
   if (m > max_pool) {
     abort_samplyr(
@@ -537,8 +980,33 @@ variance_twophase_joint_component <- function(form1, term_units, locate, k,
     diag(w2) <- 0
     syg[at, at] <- diag(rowSums(w2), length(at)) - w2
   }
-  variance_block_dense_matrix(sigma1 * cmat + syg, where, psd = psd,
-    call = call)
+  out <- sigma1 * cmat + syg
+  if (any(paired)) {
+    # 1 / q_kl = C_kl / (q_k q_l) off the diagonal.
+    inverse_joint <- cmat / tcrossprod(q)
+    diag(inverse_joint) <- 0
+    shift <- variance_twophase_pair_shift(
+      form1,
+      term_units,
+      locate,
+      k,
+      q,
+      paired,
+      function(apply_term, own) {
+        vapply(
+          seq_len(m),
+          function(i) {
+            pick <- numeric(m)
+            pick[i] <- 1
+            sum(apply_term(pick) * inverse_joint[i, ])
+          },
+          0
+        )
+      }
+    )
+    diag(out) <- diag(out) + shift
+  }
+  variance_block_dense_matrix(out, where, psd = psd, call = call)
 }
 
 ## From a two-phase sample
@@ -550,13 +1018,18 @@ variance_twophase_joint_component <- function(form1, term_units, locate, k,
 #' which are the phase-2 inclusion probabilities given phase 1.
 #' @return A list with the `form`, the phase-2 `rows` and their `weight`.
 #' @noRd
-build_twophase_variance_form <- function(x, psd = "refuse",
-                                         systematic = "approximate",
-                                         max_pool = 2000,
-                                         balanced = "approximate",
-                                         neighbors = 3L,
-                                         pps_brewer = "auto",
-                                         call = rlang::caller_env()) {
+build_twophase_variance_form <- function(
+  x,
+  psd = "refuse",
+  systematic = "approximate",
+  max_pool = 2000,
+  balanced = "approximate",
+  neighbors = 3L,
+  pps_brewer = "auto",
+  twophase = "syg",
+  conditional_psd = "refuse",
+  call = rlang::caller_env()
+) {
   refuse <- function(why) {
     abort_samplyr(
       c(
@@ -568,14 +1041,21 @@ build_twophase_variance_form <- function(x, psd = "refuse",
     )
   }
   phase1 <- get_prev_phase(x)$sample
-  input1 <- build_variance_input(phase1, pps_brewer = pps_brewer,
-    call = call)
+  input1 <- build_variance_input(phase1, pps_brewer = pps_brewer, call = call)
   if (any(vapply(input1$stages, function(s) !is_null(s$pmr), logical(1)))) {
-    refuse("Its first phase has a stage drawn with minimum replacement,
-      which has no two-phase form here.")
+    refuse(
+      "Its first phase has a stage drawn with minimum replacement,
+      which has no two-phase form here."
+    )
   }
-  form1 <- build_variance_form(input1, psd = psd, systematic = systematic,
-    balanced = balanced, neighbors = neighbors, call = call)
+  form1 <- build_variance_form(
+    input1,
+    psd = psd,
+    systematic = systematic,
+    balanced = balanced,
+    neighbors = neighbors,
+    call = call
+  )
   design2 <- get_design(x)
   stages2 <- get_stages_executed(x)
   if (length(stages2) != 1L) {
@@ -584,24 +1064,31 @@ build_twophase_variance_form <- function(x, psd = "refuse",
   df2 <- as.data.frame(x)
   n1 <- nrow(as.data.frame(phase1))
   if (!phase_rows_linked(df2, ".phase1_row", n1)) {
-    refuse("Its second-phase rows do not carry the first-phase rows they
-      came from.")
+    refuse(
+      "Its second-phase rows do not carry the first-phase rows they
+      came from."
+    )
   }
   spec <- export_stage_spec(df2, design2, stages2, phase = 2L)
   entry <- spec$stage[[1]]
   draw <- design2$stages[[stages2]]$draw_spec
   kind <- variance_twophase_kind(draw, entry$kind)
   if (is_null(kind)) {
-    refuse(paste0("Its second phase is drawn with ", draw$method,
-      ", which has no two-phase form here."))
+    refuse(paste0(
+      "Its second phase is drawn with ",
+      draw$method,
+      ", which has no two-phase form here."
+    ))
   }
   strata <- if (length(entry$strata$user)) {
     group_ids(df2, entry$strata$user)
   } else {
     rep(1L, nrow(df2))
   }
-  unit_row <- group_ids(data.frame(pool = strata, unit = entry$unit$id),
-    c("pool", "unit"))
+  unit_row <- group_ids(
+    data.frame(pool = strata, unit = entry$unit$id),
+    c("pool", "unit")
+  )
   first <- !duplicated(unit_row)
   ids <- unit_row[first]
   unit2 <- match(unit_row, ids)
@@ -609,16 +1096,57 @@ build_twophase_variance_form <- function(x, psd = "refuse",
   q <- entry$prob[first][order(ids)]
   q_joint <- NULL
   if (identical(kind, "joint")) {
-    joint <- variance_stage_joint(x, df2, design2, stages2, 1L, unit_row,
-      entry$prob, call)
+    joint <- variance_stage_joint(
+      x,
+      df2,
+      design2,
+      stages2,
+      1L,
+      unit_row,
+      entry$prob,
+      call
+    )
     q_joint <- lapply(unique(pool2), function(h) {
       k <- which(pool2 == h)
       idx <- joint$index[sort(ids)[k]]
       joint$matrix[idx, idx, drop = FALSE]
     })
   }
-  form <- variance_twophase_form(form1, df2$.phase1_row, unit2, pool2, q,
-    kind, q_joint = q_joint, psd = psd, max_pool = max_pool, call = call)
+  # The unit phase 2 samples, read on every phase-1 row.
+  rows1 <- input1$rows
+  unit_vars <- c(entry$strata$user, design2$stages[[stages2]]$clusters$vars)
+  unit1 <- if (is_null(design2$stages[[stages2]]$clusters)) {
+    seq_len(nrow(rows1))
+  } else if (all(unit_vars %in% names(rows1))) {
+    group_ids(rows1, unit_vars)
+  }
+  # The phase-2 stratum of every phase-1 row, coded as the phase-2 rows'.
+  pool1 <- if (length(entry$strata$user) == 0L) {
+    rep(1L, nrow(rows1))
+  } else if (all(entry$strata$user %in% names(rows1))) {
+    strata[match(
+      variance_frame_key(rows1, entry$strata$user),
+      variance_frame_key(df2, entry$strata$user)
+    )]
+  }
+  # input1 holds phase 1's rows in the order of its draw.
+  link <- match(df2$.phase1_row, sample_draw_order(phase1))
+  form <- variance_twophase_form(
+    form1,
+    link,
+    unit2,
+    pool2,
+    q,
+    kind,
+    q_joint = q_joint,
+    psd = psd,
+    max_pool = max_pool,
+    unit1 = unit1,
+    twophase = twophase,
+    pool1 = pool1,
+    conditional_psd = conditional_psd,
+    call = call
+  )
   list(form = form, rows = df2, weight = df2$.weight)
 }
 
@@ -631,24 +1159,38 @@ build_twophase_variance_form <- function(x, psd = "refuse",
 #' @return A list with the `form`, the occasion's `rows` among the master's
 #'   analysis rows, and their `weight`.
 #' @noRd
-build_occasion_variance_form <- function(x, psd = "refuse",
-                                         systematic = "approximate",
-                                         max_pool = 2000,
-                                         balanced = "approximate",
-                                         neighbors = 3L,
-                                         minimum_replacement = "approximate",
-                                         pps_brewer = "auto",
-                                         call = rlang::caller_env()) {
+build_occasion_variance_form <- function(
+  x,
+  psd = "refuse",
+  systematic = "approximate",
+  max_pool = 2000,
+  balanced = "approximate",
+  neighbors = 3L,
+  minimum_replacement = "approximate",
+  pps_brewer = "auto",
+  twophase = "syg",
+  conditional_psd = "refuse",
+  call = rlang::caller_env()
+) {
   prev <- get_prev_phase(x)
   master <- prev$sample
   metadata <- attr(x, "metadata")
   check_occasion_master_identity(metadata, master, call = call)
-  input1 <- build_variance_input(master,
-    minimum_replacement = minimum_replacement, pps_brewer = pps_brewer,
-    call = call)
-  form1 <- build_variance_form(input1, psd = psd, systematic = systematic,
-    balanced = balanced, neighbors = neighbors,
-    minimum_replacement = minimum_replacement, call = call)
+  input1 <- build_variance_input(
+    master,
+    minimum_replacement = minimum_replacement,
+    pps_brewer = pps_brewer,
+    call = call
+  )
+  form1 <- build_variance_form(
+    input1,
+    psd = psd,
+    systematic = systematic,
+    balanced = balanced,
+    neighbors = neighbors,
+    minimum_replacement = minimum_replacement,
+    call = call
+  )
   df1 <- input1$rows
   # The occasion's own columns, such as measurements joined to it.
   design1 <- prev$design %||% get_design(master)
@@ -677,10 +1219,28 @@ build_occasion_variance_form <- function(x, psd = "refuse",
   ids <- unique(unit[link])
   unit2 <- match(unit[link], ids)
   first <- match(seq_along(ids), unit2)
-  form <- variance_twophase_form(form1, link, unit2, block[link][first],
-    prob[link][first], "srswor", psd = psd, max_pool = max_pool, call = call)
+  form <- variance_twophase_form(
+    form1,
+    link,
+    unit2,
+    block[link][first],
+    prob[link][first],
+    "srswor",
+    psd = psd,
+    max_pool = max_pool,
+    unit1 = unit,
+    twophase = twophase,
+    pool1 = block,
+    conditional_psd = conditional_psd,
+    call = call
+  )
   rows <- df1[link, setdiff(names(df1), helpers), drop = FALSE]
-  list(form = form, rows = rows, weight = input1$weight[link] / prob[link])
+  list(
+    form = form,
+    rows = rows,
+    weight = input1$weight[link] / prob[link],
+    stages = input1$stages
+  )
 }
 
 #' The phase-2 kind a stage's method gives, or NULL
@@ -690,12 +1250,15 @@ variance_twophase_kind <- function(draw, stage_kind) {
   if (draw$method %in% rs_poisson_methods || identical(declared, "poisson")) {
     return("poisson")
   }
-  if (draw$method %in% c("srswor", "systematic") ||
-      identical(declared, "srs")) {
+  if (
+    draw$method %in% c("srswor", "systematic") || identical(declared, "srs")
+  ) {
     return("srswor")
   }
-  if (draw$method %in% c(variance_joint_methods, "pps_brewer", "pps_sps",
-                         "pps_pareto")) {
+  if (
+    draw$method %in%
+      c(variance_joint_methods, "pps_brewer", "pps_sps", "pps_pareto")
+  ) {
     return("joint")
   }
   NULL

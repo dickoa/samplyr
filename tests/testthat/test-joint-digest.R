@@ -200,7 +200,11 @@ test_that("nested WR ancestry uses every prior draw column", {
 
   sample_df <- as.data.frame(s)
   occurrences <- dplyr::distinct(
-    sample_df, region, psu, .draw_1, .draw_2
+    sample_df,
+    region,
+    psu,
+    .draw_1,
+    .draw_2
   )
   expect_identical(nrow(occurrences), 9L)
   from_frame <- joint_expectation(s, frame, stages = 3)[[3]]
@@ -233,7 +237,11 @@ test_that("clustered children deduplicate within each WR parent occurrence", {
   sample_df <- as.data.frame(s)
   # One row per child of each parent draw, in first appearance order.
   selected_children <- dplyr::distinct(
-    sample_df, parent, .draw_1, child, .weight_2
+    sample_df,
+    parent,
+    .draw_1,
+    child,
+    .weight_2
   )
   expect_identical(nrow(selected_children), 6L)
   expect_gt(nrow(sample_df), nrow(selected_children))
@@ -243,7 +251,9 @@ test_that("clustered children deduplicate within each WR parent occurrence", {
   expect_identical(dim(from_frame), c(6L, 6L))
   expect_equal(from_frame, from_digest, tolerance = 1e-9)
   expect_equal(
-    diag(from_frame), 1 / selected_children$.weight_2, tolerance = 1e-9
+    diag(from_frame),
+    1 / selected_children$.weight_2,
+    tolerance = 1e-9
   )
 })
 
@@ -284,11 +294,13 @@ test_that("compound strata below parents follow first sample appearance", {
     parent = c("P2", "P1"),
     KEEP.OUT.ATTRS = FALSE
   )
-  frame <- frame[order(
-    match(frame$parent, c("P2", "P1")),
-    match(frame$stratum_b, c("9", "10")),
-    frame$unit
-  ), ]
+  frame <- frame[
+    order(
+      match(frame$parent, c("P2", "P1")),
+      match(frame$stratum_b, c("9", "10")),
+      frame$unit
+    ),
+  ]
   frame$stratum_a <- ifelse(frame$stratum_b == "9", "zeta", "alpha")
   frame$mos <- ifelse(frame$stratum_b == "9", frame$unit, frame$unit^2)
   s <- sampling_design() |>
@@ -309,7 +321,10 @@ test_that("compound strata below parents follow first sample appearance", {
   expect_equal(from_frame, from_digest, tolerance = 1e-9)
   expect_equal(diag(from_frame), 1 / s$.weight_2, tolerance = 1e-9)
   first_stratum_by_parent <- dplyr::distinct(
-    as.data.frame(s), parent, stratum_a, stratum_b
+    as.data.frame(s),
+    parent,
+    stratum_a,
+    stratum_b
   ) |>
     dplyr::group_by(parent) |>
     dplyr::slice_head(n = 1) |>
@@ -447,10 +462,15 @@ test_that("twelve non-WR design shapes retain frame-digest parity", {
   for (case_name in names(cases)) {
     case <- cases[[case_name]]
     sample <- execute(
-      case[[1]], case[[2]], seed = 100, frame_digest = "full"
+      case[[1]],
+      case[[2]],
+      seed = 100,
+      frame_digest = "full"
     )
     from_frame <- joint_expectation(
-      sample, case[[2]], stages = case[[3]]
+      sample,
+      case[[2]],
+      stages = case[[3]]
     )
     from_digest <- joint_expectation(sample, stages = case[[3]])
     expect_equal(
@@ -552,31 +572,47 @@ test_that("digest path tracks current row order after arrange()", {
 
 test_that("Brewer's joint probabilities are exact with two draws per stratum", {
   frame <- withr::with_seed(6, {
-    data.frame(id = 1:24, stratum = rep(c("a", "b", "c"), each = 8),
-      mos = stats::runif(24, 1, 3))
+    data.frame(
+      id = 1:24,
+      stratum = rep(c("a", "b", "c"), each = 8),
+      mos = stats::runif(24, 1, 3)
+    )
   })
   # No unit reaches half its stratum's size, so none is taken for sure.
-  s <- expect_no_message(sampling_design() |>
-    stratify_by(stratum) |>
-    draw(n = 2, method = "pps_brewer", mos = mos) |>
-    execute(frame, seed = 3, frame_digest = "full"))
+  s <- expect_no_message(
+    sampling_design() |>
+      stratify_by(stratum) |>
+      draw(n = 2, method = "pps_brewer", mos = mos) |>
+      execute(frame, seed = 3, frame_digest = "full")
+  )
   expect_identical(nrow(s), 6L)
   # Brewer (1975): the first draw takes k with chance proportional to
   # pi_k (2 - pi_k) / (1 - pi_k), the second l with chance
   # pi_l / (2 - pi_k).
-  by_hand <- vapply(split(as.data.frame(s), s$stratum), function(rows) {
-    pool <- frame[frame$stratum == rows$stratum[1], ]
-    pik <- 2 * pool$mos / sum(pool$mos)
-    at <- match(rows$id, pool$id)
-    pik[at[1]] * pik[at[2]] *
-      (1 / (1 - pik[at[1]]) + 1 / (1 - pik[at[2]])) /
-      sum(pik * (2 - pik) / (1 - pik))
-  }, numeric(1))
-  for (joint in list(expect_no_warning(joint_expectation(s)$stage_1),
-                     expect_no_warning(joint_expectation(s, frame)$stage_1))) {
-    pairs <- vapply(split(seq_len(nrow(s)), s$stratum), function(i) {
-      joint[i[1], i[2]]
-    }, numeric(1))
+  by_hand <- vapply(
+    split(as.data.frame(s), s$stratum),
+    function(rows) {
+      pool <- frame[frame$stratum == rows$stratum[1], ]
+      pik <- 2 * pool$mos / sum(pool$mos)
+      at <- match(rows$id, pool$id)
+      pik[at[1]] *
+        pik[at[2]] *
+        (1 / (1 - pik[at[1]]) + 1 / (1 - pik[at[2]])) /
+        sum(pik * (2 - pik) / (1 - pik))
+    },
+    numeric(1)
+  )
+  for (joint in list(
+    expect_no_warning(joint_expectation(s)$stage_1),
+    expect_no_warning(joint_expectation(s, frame)$stage_1)
+  )) {
+    pairs <- vapply(
+      split(seq_len(nrow(s)), s$stratum),
+      function(i) {
+        joint[i[1], i[2]]
+      },
+      numeric(1)
+    )
     expect_equal(pairs, by_hand)
   }
 })
@@ -587,7 +623,8 @@ test_that("the two-draw rule is read on the units left after samplyr's certainty
   # unit within rounding of 1 included, so the rule is read on the rest
   # and the two packages cannot disagree on a pool.
   rest <- c(0.7, 0.5, 0.45, 0.35)
-  exact <- rest[1] * rest[3] *
+  exact <- rest[1] *
+    rest[3] *
     (1 / (2 - 2 * rest[1]) + 1 / (2 - 2 * rest[3])) /
     sum(rest * (2 - rest) / (2 - 2 * rest))
   for (near in c(1, 1 - 1e-15)) {
@@ -598,10 +635,19 @@ test_that("the two-draw rule is read on the units left after samplyr's certainty
     expect_equal(joint[2, 3], exact)
     expect_equal(joint[1, 2:3], rest[c(1, 3)])
   }
-  # A unit further from 1 is a draw for both, so three draws remain and
-  # the matrix is the approximation.
+  # A unit further from 1 is a draw for both, so three draws remain. On a
+  # small pool sondage enumerates them, and the result is within rounding
+  # of the two-draw value. On a pool too large to enumerate, here 348
+  # units, the matrix is the approximation, which differs from it.
   near <- 1 - 1e-13
   expect_false(is_certainty_probability(near))
+  rest <- c(rest[1:3], rep((2 - sum(rest[1:3])) / 344, 344))
+  exact <- rest[1] *
+    rest[3] *
+    (1 / (2 - 2 * rest[1]) + 1 / (2 - 2 * rest[3])) /
+    sum(rest * (2 - rest) / (2 - 2 * rest))
+  joint <- compute_jip_from_pik(c(1, rest), "pps_brewer", c(1L, 2L, 4L))
+  expect_equal(joint[2, 3], exact)
   joint <- compute_jip_from_pik(c(near, rest), "pps_brewer", c(1L, 2L, 4L))
   expect_false(isTRUE(all.equal(joint[2, 3], exact)))
 })

@@ -29,10 +29,10 @@ test_that("continuation is reproducible with the same stage seeds", {
 
   design <- sampling_design() |>
     add_stage(label = "EA") |>
-      cluster_by(ea_id) |>
-      draw(n = 12) |>
+    cluster_by(ea_id) |>
+    draw(n = 12) |>
     add_stage(label = "Units") |>
-      draw(n = 4)
+    draw(n = 4)
 
   run_once <- function() {
     s1 <- execute(design, frame, stages = 1, seed = 77)
@@ -62,8 +62,11 @@ test_that("a phase continued after its first stage keeps each row's phase-1 weig
     draw(n = c(A = 50, B = 20)) |>
     execute(frame, seed = 1)
   design <- sampling_design() |>
-    add_stage("ea") |> cluster_by(ea) |> draw(n = 4) |>
-    add_stage("hh") |> draw(n = 3)
+    add_stage("ea") |>
+    cluster_by(ea) |>
+    draw(n = 4) |>
+    add_stage("hh") |>
+    draw(n = 3)
   # Weights by hand: 10 / 4 EAs, then 3 of the EA's phase-1 households, times
   # the household's phase-1 weight.
   by_hand <- function(sample) {
@@ -71,8 +74,11 @@ test_that("a phase continued after its first stage keeps each row's phase-1 weig
     10 / 4 * as.vector(listed) / 3 * ifelse(sample$grp == "B", 2.5, 1)
   }
   at_once <- execute(design, phase1, seed = 7)
-  staged <- execute(execute(design, phase1, stages = 1, seed = 7), phase1,
-                    seed = 8)
+  staged <- execute(
+    execute(design, phase1, stages = 1, seed = 7),
+    phase1,
+    seed = 8
+  )
   expect_true(any(staged$grp == "B") && any(staged$grp == "A"))
   expect_equal(at_once$.weight, by_hand(at_once), tolerance = 1e-12)
   expect_equal(staged$.weight, by_hand(staged), tolerance = 1e-12)
@@ -86,29 +92,44 @@ test_that("a separate listing is refused when phase 1 weighted its parent's rows
     draw(n = c(A = 50, B = 20)) |>
     execute(frame, seed = 1)
   design <- sampling_design() |>
-    add_stage("ea") |> cluster_by(ea) |> draw(n = 4) |>
-    add_stage("hh") |> draw(n = 3)
+    add_stage("ea") |>
+    cluster_by(ea) |>
+    draw(n = 4) |>
+    add_stage("hh") |>
+    draw(n = 3)
   # The listing holds households phase 1 did not draw, and an EA's drawn
   # households weigh 1 or 2.5, so a listed household has no phase weight.
-  expect_error(execute(design, phase1, frame, seed = 7),
-               class = "samplyr_error_phase_key_ambiguous")
+  expect_error(
+    execute(design, phase1, frame, seed = 7),
+    class = "samplyr_error_phase_key_ambiguous"
+  )
   staged <- execute(design, phase1, stages = 1, seed = 7)
-  expect_error(execute(staged, frame, seed = 8),
-               class = "samplyr_error_phase_key_ambiguous")
+  expect_error(
+    execute(staged, frame, seed = 8),
+    class = "samplyr_error_phase_key_ambiguous"
+  )
   # Phase 1 drew whole EAs, so every listed household takes its EA's
   # weight: 10 / 5, then 5 / 2, then 10 / 3.
-  eas <- sampling_design() |> cluster_by(ea) |> draw(n = 5) |>
+  eas <- sampling_design() |>
+    cluster_by(ea) |>
+    draw(n = 5) |>
     execute(frame, seed = 1)
   design2 <- sampling_design() |>
-    add_stage("ea") |> cluster_by(ea) |> draw(n = 2) |>
-    add_stage("hh") |> draw(n = 3)
+    add_stage("ea") |>
+    cluster_by(ea) |>
+    draw(n = 2) |>
+    add_stage("hh") |>
+    draw(n = 3)
   for (sample in list(
     execute(design2, eas, frame, seed = 7),
     execute(execute(design2, eas, stages = 1, seed = 7), frame, seed = 8)
   )) {
     expect_identical(nrow(sample), 6L)
-    expect_equal(sample$.weight, rep(10 / 5 * 5 / 2 * 10 / 3, 6),
-                 tolerance = 1e-12)
+    expect_equal(
+      sample$.weight,
+      rep(10 / 5 * 5 / 2 * 10 / 3, 6),
+      tolerance = 1e-12
+    )
   }
 })
 
@@ -117,10 +138,10 @@ test_that("continuation matches single-run when downstream stage is deterministi
 
   design <- sampling_design() |>
     add_stage(label = "EA") |>
-      cluster_by(ea_id) |>
-      draw(n = 10) |>
+    cluster_by(ea_id) |>
+    draw(n = 10) |>
     add_stage(label = "Units") |>
-      draw(n = 9999)
+    draw(n = 9999)
 
   # `n = 9999` is the take-everything idiom, so every stage-2 pool caps.
   full_run <- suppressWarnings(execute(design, frame, seed = 202))

@@ -23,21 +23,28 @@
 #'   weight zero out of the choice of `tau`.
 #'
 #' A two-phase form can carry a nested construction (`attr(form, "nested")`),
-#' the phase-1 factors centered within the phase-2 strata plus an
-#' independent conditional part, with the same covariance. It consumes the
+#' the phase-1 factors with their mean within each phase-2 stratum replaced
+#' by the mean over the stratum's phase-1 units, plus an independent
+#' conditional part, with the same covariance. It consumes the
 #' phase-1 form's draws first, as an export of the phase-1 sample does, so
 #' the two exports share them. Its rank is that of the phase-1 form plus the
 #' conditional part's, so exact draws use it only with more replicates than
 #' that, and Fay's replication never does.
 #' @return A list with `factors` (rows by replicates), `scale`, `tau`,
-#'   `rank`, `method`, `mse` and `aligned`, whether the factors continue
-#'   those of the phase-1 form.
+#'   `rank`, `method`, `mse`, `aligned`, whether the factors continue
+#'   those of the phase-1 form, and `projected`, whether the part added to
+#'   them was projected.
 #' @noRd
-variance_replicate_factors <- function(form, replicates = 500L,
-                                       method = c("bootstrap", "exact", "fay"),
-                                       mse = TRUE, weights = NULL,
-                                       tau = "auto", min_factor = 0.01,
-                                       call = rlang::caller_env()) {
+variance_replicate_factors <- function(
+  form,
+  replicates = 500L,
+  method = c("bootstrap", "exact", "fay"),
+  mse = TRUE,
+  weights = NULL,
+  tau = "auto",
+  min_factor = 0.01,
+  call = rlang::caller_env()
+) {
   method <- with_error_class(rlang::arg_match(method), "samplyr_error_internal")
   r <- sum(variance_form_ranks(form))
   if (r == 0L) {
@@ -50,14 +57,17 @@ variance_replicate_factors <- function(form, replicates = 500L,
   if (!is_null(nested)) {
     nested_rank <- sum(variance_form_ranks(nested$form1)) +
       sum(variance_form_ranks(nested$conditional))
-    if (identical(method, "bootstrap") ||
-        (identical(method, "exact") && replicates > nested_rank)) {
+    if (
+      identical(method, "bootstrap") ||
+        (identical(method, "exact") && replicates > nested_rank)
+    ) {
       r <- nested_rank
     } else {
       nested <- NULL
     }
   }
-  draws <- switch(method,
+  draws <- switch(
+    method,
     bootstrap = function(rank) {
       matrix(stats::rnorm(rank * replicates), rank, replicates)
     },
@@ -85,14 +95,24 @@ variance_replicate_factors <- function(form, replicates = 500L,
   d <- d + 1
   aligned <- !identical(method, "fay") &&
     (!is_null(nested) || isTRUE(attr(form, "phase1_aligned")))
-  list(factors = d, scale = scale, tau = tau, rank = r,
-       method = method, mse = mse, aligned = aligned)
+  list(
+    factors = d,
+    scale = scale,
+    tau = tau,
+    rank = r,
+    method = method,
+    mse = mse,
+    aligned = aligned,
+    projected = !is_null(nested) && isTRUE(nested$projected)
+  )
 }
 
 #' Row perturbations of a nested two-phase construction
 #'
-#' The phase-1 perturbations of each phase-2 unit's row, centered within the
-#' phase-2 strata not taken whole, plus the conditional part's.
+#' The phase-1 perturbations of each phase-2 unit's row, plus the
+#' conditional part's. Within each phase-2 stratum not taken whole, their
+#' mean is replaced by the mean over the stratum's phase-1 units, which is
+#' zero for a stratum whose phase-1 count is fixed (`rows1` NULL).
 #' @noRd
 variance_nested_perturb <- function(nested, e, replicates) {
   if (is.function(e)) {
@@ -103,11 +123,16 @@ variance_nested_perturb <- function(nested, e, replicates) {
     first <- e[seq_len(r1), , drop = FALSE]
     second <- e[-seq_len(r1), , drop = FALSE]
   }
-  d <- variance_form_perturb(nested$form1, first, replicates)
-  d <- d[nested$phase1_row, , drop = FALSE]
-  for (k in nested$pools) {
-    d[k, ] <- d[k, , drop = FALSE] -
-      rep(colMeans(d[k, , drop = FALSE]), each = length(k))
+  d1 <- variance_form_perturb(nested$form1, first, replicates)
+  d <- d1[nested$phase1_row, , drop = FALSE]
+  for (h in seq_along(nested$pools)) {
+    k <- nested$pools[[h]]
+    shift <- colMeans(d[k, , drop = FALSE])
+    rows1 <- nested$rows1[[h]]
+    if (!is_null(rows1)) {
+      shift <- shift - colMeans(d1[rows1, , drop = FALSE])
+    }
+    d[k, ] <- d[k, , drop = FALSE] - rep(shift, each = length(k))
   }
   d[nested$unit, , drop = FALSE] +
     variance_form_perturb(nested$conditional, second, replicates)
@@ -138,7 +163,10 @@ variance_exact_draws <- function(r, replicates, mse, call) {
 #' Rows 2 to r + 1 of a +1/-1 Hadamard matrix of order K > r, over sqrt(K)
 #' @noRd
 variance_fay_draws <- function(r) {
-  rlang::check_installed("survey", reason = "for Fay's generalized replication.")
+  rlang::check_installed(
+    "survey",
+    reason = "for Fay's generalized replication."
+  )
   h <- 2 * survey::hadamard(r) - 1
   h[1L + seq_len(r), , drop = FALSE] / sqrt(ncol(h))
 }

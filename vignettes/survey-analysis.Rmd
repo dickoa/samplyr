@@ -297,10 +297,12 @@ estimator itself can carry material finite-sample bias.
 
 ## Replicate weights and PPS variance
 
-For a supported single-phase design, `as_svrepdesign()` creates replicate
-weights through `survey::as.svrepdesign()`, through the optional **svrep**
-package when `type = "rwyb"` is requested, or from the replicates of
-`execute(reps = R)` when `type = "random_groups"` is requested.
+`as_svrepdesign()` creates replicate weights in four ways. The generic
+types go through `survey::as.svrepdesign()`, `type = "rwyb"` through the
+optional **svrep** package, and `type = "random_groups"` uses the
+replicates of `execute(reps = R)`. The generalized types, `"gen_boot"` and
+`"fay_gen_rep"`, are built by samplyr from the variance form of each
+stage's selection method.
 
 ```{r}
 replicate_design <- as_svrepdesign(sample, type = "auto")
@@ -336,14 +338,76 @@ approximation and is reported as such. Increase the replicate count to reduce
 simulation error. svrep's `estimate_boot_sim_cv()` helps assess it for chosen
 estimates. No new sampling verbs are needed.
 
-A general two-phase sample has no replicate export. Two shapes do, because
-they are one design: a second phase drawn by simple random or systematic
+### Replicates from the variance form
+
+The generalized types give each stage the variance form of its method. A
+stage drawn with `pps_sampford` or `pps_cps` takes the Sen-Yates-Grundy
+form, which needs the exact joint inclusion probabilities, and those need
+every unit's chance. The default frame digest summarizes the chances, so
+such a sample is executed with `frame_digest = "full"`.
+
+```{r}
+pps_design <- sampling_design() |>
+  stratify_by(region) |>
+  draw(n = 6, method = "pps_sampford", mos = households)
+pps_sample <- execute(pps_design, bfa_eas, seed = 3, frame_digest = "full")
+```
+
+Given an executed sample, `variance_estimators()` also reads what the
+sample itself settles. With the full digest the two generalized types are
+supported. The same design executed with the default digest is refused,
+and `decided_by` says that the sample decides it.
+
+```{r}
+generalized <- c("Generalized bootstrap", "Fay's generalized replication")
+report <- variance_estimators(pps_sample)
+report[report$estimator %in% generalized, c("estimator", "status")]
+
+summarized <- variance_estimators(execute(pps_design, bfa_eas, seed = 3))
+summarized[
+  summarized$estimator %in% generalized,
+  c("estimator", "status", "decided_by")
+]
+```
+
+`"fay_gen_rep"` builds its replicates without simulation, as many as the
+first Hadamard order above the rank of the form, and its variance of a
+total equals the form's. `"gen_boot"` draws `replicates` columns at random,
+and reproduces the form exactly only with
+`variance_options = list(exact_vcov = TRUE)`, which needs more replicates
+than the rank.
+
+```{r}
+fay <- as_svrepdesign(pps_sample, type = "fay_gen_rep")
+svytotal(~population, fay)
+attr(fay, "samplyr_replication")[c("method", "rank", "exact")]
+```
+
+`exact` says that the replicates reproduce the chosen variance form for a
+total. It says nothing about the form. Sen-Yates-Grundy is design-unbiased
+here, whereas the form of another method can be an approximation, such as
+Brewer's for `pps_brewer`, and its replicates then reproduce that
+approximation exactly. The `variance_options` entries of `?as_svrepdesign`
+select the form where a method has several, and `?variance_estimation`
+says what each one assumes.
+
+### Two phases and occasions
+
+A two-phase sample takes the generalized types when its second phase has
+one stage, with the forms of the two phases combined. With a `seed` in
+`variance_options`, the first phase exported with the same seed has
+matched columns where `attr(design, "samplyr_replication")$phase1_aligned`
+is `TRUE`. `?as_svrepdesign` gives the conditions.
+
+The other types replicate two shapes of two-phase sample, because they
+are one design: a second phase drawn by simple random or systematic
 sampling within phase 1's final-stage pools, which exports as phase 1's
 design with a smaller final take, and a second phase of a phase 1 fixed in
 one primary unit (every stage taken for sure, which can be a census of its
 elements). Random groups replicate a two-phase design executed whole with
-`reps`, one whose phase 1 is refused included. A materialized occasion is replicated by ultimate
-clusters, as `as_svydesign()` exports it. Multi-stage
+`reps`, one whose phase 1 is refused included. A materialized occasion is
+replicated by ultimate clusters, as `as_svydesign()` exports it, and takes
+the generalized types as a second phase of its master. Multi-stage
 RWYB export keeps every selected unit. A unit in which a later Poisson stage
 selected nothing is a row of weight 0, from the record execution keeps of
 such pools, whatever `frame_digest` is, so estimates need `na.rm = TRUE`. A

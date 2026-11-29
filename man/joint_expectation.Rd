@@ -35,8 +35,11 @@ missing design column are refused with
 for a stage whose method depends on row order (\code{systematic},
 \code{pps_systematic}, \code{pps_systematic_mr}, \code{pps_chromy}, registered
 methods), whose matrix is
-that of the order. Under \code{frame_digest = "none"} there is nothing to
-compare against, and a warning says so.}
+that of the order. The chances the frame gives each sampled unit must
+also be those it was drawn with, its certainty and the whole part of
+its expected hits exactly, which another version of samplyr or sondage
+can change on the same frame. Under \code{frame_digest = "none"} the frame
+itself cannot be compared, and a warning says so.}
 
 \item{...}{These dots are for future extensions and must be empty.
 \code{stages} and the arguments after it must be named exactly: the
@@ -178,7 +181,7 @@ Every matrix here comes from \code{sondage::joint_inclusion_prob()}.\tabular{ll}
    \code{pps_sampford} \tab \strong{Exact}, Sampford design \cr
    \code{pps_systematic} \tab \strong{Exact}, circular-interval overlap \cr
    \code{pps_poisson} \tab \strong{Exact}, independent draws \cr
-   \code{pps_brewer} \tab \strong{Exact} for two draws, else approximate\eqn{^*} \cr
+   \code{pps_brewer} \tab \strong{Exact} on a small pool, else approximate\eqn{^*} \cr
    \code{pps_sps} \tab \strong{Approximate}, high-entropy \cr
    \code{pps_pareto} \tab \strong{Approximate}, high-entropy \cr
    \code{cube} \tab \strong{Approximate} when unconstrained \cr
@@ -198,11 +201,12 @@ design-unbiased variance estimator, and near-zero pairs make it unstable.
 
 \eqn{^*} With two draws left in a selection pool after its certainty
 units, Brewer's method has joint probabilities in closed form, which
-are those of Sampford's method (Brewer 1975). With more draws they
-follow a recursion that considers every sample of
-\eqn{n - 2}{n - 2} of the other units (Brewer 1975, sec. 3), so its
-cost grows combinatorially with the sample size, whereas the
-high-entropy approximation is \eqn{O(N^2)}{O(N^2)}. It assumes the design is close
+are those of Sampford's method (Brewer 1975). With more draws their
+cost grows combinatorially with the sample size (Brewer 1975, sec. 3),
+so sondage computes them exactly on a pool small enough to enumerate:
+any take among 20 units or fewer, and up to five draws among about 55.
+\code{\link[sondage:method_spec]{sondage::method_spec()}} states the rule. A larger pool takes the
+high-entropy approximation, which is \eqn{O(N^2)}{O(N^2)}. It assumes the design is close
 to the maximum-entropy design with the same marginal \eqn{\pi_i}{pi_i}
 (Hajek 1964; Brewer and Donadio 2003), which strong ordering,
 balancing or extreme probabilities can break, so validate variance and
@@ -213,7 +217,9 @@ fixed size a unit's joint probabilities with the others sum to
 selection pool misses that beyond sondage's tolerance, the stage is
 reported in one warning (\code{samplyr_warning_joint_approximation}). The
 check reads row sums, so a matrix that passes it can still be far off
-for some pairs.
+for some pairs. The approximation can give two units of large chance a
+joint probability above \eqn{\pi_k \pi_l}{pi_k pi_l}, so a Sen-Yates-Grundy
+variance built on it can be negative.
 
 Bounded cube, LPM2, and SCPS designs are refused, because count
 constraints and spatial spreading alter pairwise selection beyond the

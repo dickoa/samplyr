@@ -43,8 +43,11 @@
 #'   for a stage whose method depends on row order (`systematic`,
 #'   `pps_systematic`, `pps_systematic_mr`, `pps_chromy`, registered
 #'   methods), whose matrix is
-#'   that of the order. Under `frame_digest = "none"` there is nothing to
-#'   compare against, and a warning says so.
+#'   that of the order. The chances the frame gives each sampled unit must
+#'   also be those it was drawn with, its certainty and the whole part of
+#'   its expected hits exactly, which another version of samplyr or sondage
+#'   can change on the same frame. Under `frame_digest = "none"` the frame
+#'   itself cannot be compared, and a warning says so.
 #' @param ... These dots are for future extensions and must be empty.
 #'   `stages` and the arguments after it must be named exactly: the
 #'   singular `stage` is reported rather than prefix-matched.
@@ -154,7 +157,7 @@
 #' | `pps_sampford`   | **Exact**, Sampford design                    |
 #' | `pps_systematic` | **Exact**, circular-interval overlap          |
 #' | `pps_poisson`    | **Exact**, independent draws                  |
-#' | `pps_brewer`     | **Exact** for two draws, else approximate\eqn{^*} |
+#' | `pps_brewer`     | **Exact** on a small pool, else approximate\eqn{^*} |
 #' | `pps_sps`        | **Approximate**, high-entropy                 |
 #' | `pps_pareto`     | **Approximate**, high-entropy                 |
 #' | `cube`           | **Approximate** when unconstrained            |
@@ -172,11 +175,12 @@
 #'
 #' \eqn{^*} With two draws left in a selection pool after its certainty
 #' units, Brewer's method has joint probabilities in closed form, which
-#' are those of Sampford's method (Brewer 1975). With more draws they
-#' follow a recursion that considers every sample of
-#' \eqn{n - 2}{n - 2} of the other units (Brewer 1975, sec. 3), so its
-#' cost grows combinatorially with the sample size, whereas the
-#' high-entropy approximation is \eqn{O(N^2)}{O(N^2)}. It assumes the design is close
+#' are those of Sampford's method (Brewer 1975). With more draws their
+#' cost grows combinatorially with the sample size (Brewer 1975, sec. 3),
+#' so sondage computes them exactly on a pool small enough to enumerate:
+#' any take among 20 units or fewer, and up to five draws among about 55.
+#' [sondage::method_spec()] states the rule. A larger pool takes the
+#' high-entropy approximation, which is \eqn{O(N^2)}{O(N^2)}. It assumes the design is close
 #' to the maximum-entropy design with the same marginal \eqn{\pi_i}{pi_i}
 #' (Hajek 1964; Brewer and Donadio 2003), which strong ordering,
 #' balancing or extreme probabilities can break, so validate variance and
@@ -187,7 +191,9 @@
 #' selection pool misses that beyond sondage's tolerance, the stage is
 #' reported in one warning (`samplyr_warning_joint_approximation`). The
 #' check reads row sums, so a matrix that passes it can still be far off
-#' for some pairs.
+#' for some pairs. The approximation can give two units of large chance a
+#' joint probability above \eqn{\pi_k \pi_l}{pi_k pi_l}, so a Sen-Yates-Grundy
+#' variance built on it can be negative.
 #'
 #' Bounded cube, LPM2, and SCPS designs are refused, because count
 #' constraints and spatial spreading alter pairwise selection beyond the
@@ -548,6 +554,17 @@ joint_expectation <- function(
         )
       }
 
+      if (stage_spec$draw_spec$method %in% balanced_wr_methods) {
+        abort_samplyr(
+          c(
+            "Joint expected hits are unavailable for method
+             {.val {stage_spec$draw_spec$method}}.",
+            "i" = "The balanced draw with replacement has no known joint
+                   expected hits."
+          ),
+          class = "samplyr_error_joint_method_unsupported"
+        )
+      }
       if (!stage_has_joint_matrix(stage_spec$draw_spec)) {
         next
       }
@@ -598,16 +615,19 @@ joint_expectation <- function(
 #' @param defects The largest gap, per pool that sondage flagged, between
 #'   a row sum of the approximate matrix and what a fixed size gives it.
 #' @noRd
-warn_joint_approximation <- function(stage, method, defects,
-                                     call = caller_env()) {
+warn_joint_approximation <- function(
+  stage,
+  method,
+  defects,
+  call = caller_env()
+) {
   if (length(defects) == 0L) {
     return(invisible(NULL))
   }
   worst <- if (all(is.na(defects))) {
     NULL
   } else {
-    paste0("The largest gap is ", signif(max(defects, na.rm = TRUE), 3),
-           ".")
+    paste0("The largest gap is ", signif(max(defects, na.rm = TRUE), 3), ".")
   }
   cli_warn(
     c(
@@ -729,34 +749,13 @@ check_joint_frame <- function(
   for (ref in unique(refs[stage_ids %in% stages_requested])) {
     stages <- intersect(stage_ids[refs == ref], stages_requested)
     frame <- frames[[match(stages[1], stages_executed)]]
-    rec <- digest$frames[[ref]]
-    role_cols <- unique(rec$roles$column)
-    missing <- setdiff(role_cols, names(frame))
-    problem <- NULL
-    if (length(missing) > 0) {
-      problem <- cli::format_inline(
-        "Design column{?s} {.val {missing}} {?is/are} missing."
-      )
-    } else if (!is_null(rec$n_rows) && rec$n_rows != nrow(frame)) {
-      problem <- cli::format_inline(
-        "It has {nrow(frame)} row{?s} where the sample was drawn from
-         {rec$n_rows}."
-      )
-    } else if (
-      !is_null(rec$fingerprint_roles) &&
-        !identical(
-          rec$fingerprint_roles,
-          frame_content_hash(frame, columns = role_cols)
-        )
-    ) {
-      problem <- joint_frame_difference(
-        digest,
-        design,
-        frame,
-        ref,
-        stages
-      )
-    }
+    problem <- frame_record_problem(
+      digest$frames[[ref]],
+      frame,
+      differs = function() {
+        joint_frame_difference(digest, design, frame, ref, stages)
+      }
+    )
     if (!is_null(problem)) {
       abort_samplyr(
         c(
@@ -773,6 +772,39 @@ check_joint_frame <- function(
     }
   }
   invisible(NULL)
+}
+
+#' How a frame departs from the record a digest keeps of it, or NULL
+#'
+#' Missing design columns, another row count, then another fingerprint of
+#' the design columns, which also moves with the row order and the column
+#' types. `differs` gives the problem a different fingerprint amounts to,
+#' or NULL when the caller can still use the frame.
+#' @noRd
+frame_record_problem <- function(rec, frame, differs) {
+  role_cols <- unique(rec$roles$column)
+  missing <- setdiff(role_cols, names(frame))
+  if (length(missing) > 0) {
+    return(cli::format_inline(
+      "Design column{?s} {.val {missing}} {?is/are} missing."
+    ))
+  }
+  if (!is_null(rec$n_rows) && rec$n_rows != nrow(frame)) {
+    return(cli::format_inline(
+      "It has {nrow(frame)} row{?s} where the sample was drawn from
+       {rec$n_rows}."
+    ))
+  }
+  if (
+    !is_null(rec$fingerprint_roles) &&
+      !identical(
+        rec$fingerprint_roles,
+        frame_content_hash(frame, columns = role_cols)
+      )
+  ) {
+    return(differs())
+  }
+  NULL
 }
 
 #' Why a frame whose fingerprint differs cannot be used, or NULL when it can
@@ -1133,6 +1165,7 @@ compute_stage_jip <- function(
   nsim = 10000L,
   rows = as.data.frame(x)
 ) {
+  rlang::local_error_call(caller_env())
   stage_spec <- design$stages[[stage_idx]]
   draw_spec <- stage_spec$draw_spec
 
@@ -1190,7 +1223,11 @@ compute_stage_jip <- function(
       select(all_of(frame_keep)) |>
       distinct(across(all_of(frame_dedup_vars)), .keep_all = TRUE)
     sample_dedup_vars <- unique(c(prior_draw_cols, frame_dedup_vars))
-    sample_keep <- unique(c(sample_dedup_vars, strata_vars))
+    sample_keep <- unique(c(
+      sample_dedup_vars,
+      strata_vars,
+      intersect(recorded_chance_cols(stage_idx), names(sample_df))
+    ))
     sample_df <- sample_df |>
       select(all_of(sample_keep)) |>
       distinct(across(all_of(sample_dedup_vars)), .keep_all = TRUE)
@@ -1250,10 +1287,12 @@ compute_stage_jip <- function(
         nsim
       )
     })
-    return(order_by_joint_rank(assemble_block_diagonal(blocks)))
+    joint <- assemble_block_diagonal(blocks)
+    check_frame_chances(joint, sample_df, stage_idx, draw_spec)
+    return(order_by_joint_rank(joint))
   }
 
-  order_by_joint_rank(compute_stage_jip_pool(
+  joint <- compute_stage_jip_pool(
     effective_frame,
     sample_df,
     strata_spec,
@@ -1262,7 +1301,66 @@ compute_stage_jip <- function(
     ancestor_vars,
     rank_col,
     nsim
-  ))
+  )
+  check_frame_chances(joint, sample_df, stage_idx, draw_spec)
+  order_by_joint_rank(joint)
+}
+
+#' The columns holding the chance a stage drew each unit with
+#' @noRd
+recorded_chance_cols <- function(stage_idx) {
+  paste0(c(".weight_", ".certainty_"), stage_idx)
+}
+
+#' Refuse a frame whose chances differ from those the sample was drawn with
+#'
+#' The frame matches the recorded one, but the chances computed from it can
+#' still differ from the draw's when another version of samplyr or sondage
+#' drew the sample, as when a chance within rounding of one became one. A
+#' tolerance cannot see such a change, so each sampled unit's certainty, and
+#' for expected hits its whole part, must agree, as must its chance within
+#' 1e-9. `joint` holds one row per sampled unit with its `rank`, the unit's
+#' first row of `sample_df`.
+#' @noRd
+check_frame_chances <- function(
+  joint,
+  sample_df,
+  stage_idx,
+  draw_spec,
+  call = caller_env()
+) {
+  cols <- recorded_chance_cols(stage_idx)
+  rank <- attr(joint, "rank")
+  if (is_null(joint) || is_null(rank) || !cols[1] %in% names(sample_df)) {
+    return(invisible(NULL))
+  }
+  recorded <- 1 / sample_df[[cols[1]]][rank]
+  computed <- attr(joint, "expected") %||% diag(joint)
+  hits <- is_multi_hit_method(draw_spec)
+  differs <- abs(computed - recorded) > 1e-9 * pmax(1, abs(recorded))
+  if (hits) {
+    differs <- differs |
+      whole_hit_parts(computed)$whole != whole_hit_parts(recorded)$whole
+  } else if (cols[2] %in% names(sample_df)) {
+    certain <- sample_df[[cols[2]]][rank] %in% TRUE
+    differs <- differs | is_certainty_probability(computed) != certain
+  }
+  if (!any(differs)) {
+    return(invisible(NULL))
+  }
+  abort_samplyr(
+    c(
+      "The frame gives stage {stage_idx} chances other than those the
+       sample was drawn with.",
+      "x" = "{sum(differs)} sampled unit{?s} would take another chance, or
+             another certainty or whole part, as when another version of
+             samplyr or sondage drew the sample.",
+      "i" = "Omit {.arg frame} to use the chances the frame digest recorded,
+             or execute the design again with this version."
+    ),
+    class = "samplyr_error_joint_frame_mismatch",
+    call = call
+  )
 }
 
 #' Joint matrix of one parent's pool (or the whole stage-1 frame)
@@ -1333,7 +1431,9 @@ compute_stratified_jip <- function(
     make_strata_group_ids(stratum_info, strata_vars)
   )
   draw_lookup <- prepare_stratum_draw_lookup(
-    draw_spec, strata_vars, effective_frame
+    draw_spec,
+    strata_vars,
+    effective_frame
   )
 
   frame_groups <- split_row_indices(effective_frame, strata_vars)
@@ -1408,7 +1508,7 @@ resolve_unstratified_n <- function(frame, draw_spec) {
       as.integer(draw_spec$n)
     }
     is_wr <- draw_spec$method %in%
-      pps_wr_methods ||
+      c(pps_wr_methods, balanced_wr_methods) ||
       identical(draw_spec$method_type, "wr")
     return(if (is_wr) n_val else min(n_val, N))
   }
@@ -1551,10 +1651,11 @@ compute_joint_matrix <- function(
     pik[cert$certainty_idx] <- 1
     n_rest <- max(cert$n_remaining, 0)
     if (n_rest > 0 && length(cert$remaining_idx) > 0) {
-      pik[cert$remaining_idx] <- sondage::expected_hits(
+      pik[cert$remaining_idx] <- mos_chances(
         mos_vals[cert$remaining_idx],
-        n_rest
-      )
+        n_rest,
+        draw_spec
+      )$pik
     }
     return(assemble_jeh_with_certainty(
       pik,
@@ -1566,7 +1667,7 @@ compute_joint_matrix <- function(
     ))
   }
   if (is_wr) {
-    pik <- sondage::expected_hits(mos_vals, n)
+    pik <- mos_chances(mos_vals, n, draw_spec)$pik
     return(compute_jeh_by_method(pik, n, method, sampled_idx, nsim))
   }
 
@@ -1660,10 +1761,50 @@ compute_jip_from_pik <- function(
 }
 
 #' Joint inclusion probabilities of the sampled units, in their order
+#'
+#' A Brewer matrix carries `exact`, one flag per row, for the variance code.
 #' @noRd
 compute_jip_by_method <- function(pik, method, sampled_idx) {
-  unname(sondage::joint_inclusion_prob(pik,
-    method = sondage_method_name(method), sample = as.integer(sampled_idx)))
+  jip <- unname(sondage::joint_inclusion_prob(
+    pik,
+    method = sondage_method_name(method),
+    sample = as.integer(sampled_idx)
+  ))
+  if (identical(method, "pps_brewer")) {
+    attr(jip, "exact") <- rep(brewer_joint_is_exact(pik), nrow(jip))
+  }
+  jip
+}
+
+#' Whether sondage returns Brewer's exact joint probabilities for `pik`
+#'
+#' The rule of `sondage::method_spec()`, read on the vector given to
+#' sondage: two draws, or a pool small enough to enumerate. sondage states
+#' that later versions only widen the rule, so a matrix this calls exact is
+#' exact under them too.
+#' @noRd
+brewer_joint_is_exact <- function(pik) {
+  live <- pik > 0 & pik < 1
+  m <- sum(live)
+  n <- round(sum(pik[live]))
+  n == 2 || (n >= 3 && m * sum(choose(m, 0:(n - 1))) <= 20 * 2^20)
+}
+
+#' Whether stage matrices keep the `exact` flags of their rows
+#'
+#' The variance code sets it while it reads a stage's matrix, through
+#' `local_joint_exact_flags()`. A user's matrix never carries the flags.
+#' @noRd
+joint_flags <- new.env(parent = emptyenv())
+joint_flags$keep_exact <- FALSE
+
+#' Keep the `exact` flags of joint matrices until `frame` exits
+#' @noRd
+local_joint_exact_flags <- function(frame = caller_env()) {
+  old <- joint_flags$keep_exact
+  joint_flags$keep_exact <- TRUE
+  withr::defer(joint_flags$keep_exact <- old, envir = frame)
+  invisible(NULL)
 }
 
 #' Joint expected hits of the distinct sampled units, in first-appearance
@@ -1672,13 +1813,18 @@ compute_jip_by_method <- function(pik, method, sampled_idx) {
 #' The draw normalizes by sum(pik), and systematic_mr splits n * prob into
 #' whole and fractional hits, so the matrix must see the draw's vector.
 #' @noRd
-compute_jeh_by_method <- function(pik, n, method, sampled_idx,
-                                  nsim = 10000L) {
+compute_jeh_by_method <- function(pik, n, method, sampled_idx, nsim = 10000L) {
   sampled_distinct <- unique(as.integer(sampled_idx))
   hits <- n * pik / sum(pik)
-  jeh <- unname(sondage::joint_expected_hits(hits,
-    method = sondage_method_name(method), sample = sampled_distinct,
-    nsim = nsim))
+  args <- list(
+    hits,
+    method = sondage_method_name(method),
+    sample = sampled_distinct
+  )
+  if (joint_reads_nsim(method)) {
+    args$nsim <- nsim
+  }
+  jeh <- unname(do.call(sondage::joint_expected_hits, args))
   # The diagonal holds E(n_i^2), so the blocks of other pools need E(n_i).
   attr(jeh, "expected") <- hits[sampled_distinct]
   jeh
@@ -1782,6 +1928,14 @@ assemble_jip_with_certainty <- function(
     result[non_cert_pos, non_cert_pos] <- jip_reduced
   } else if (length(non_cert_pos) == 1) {
     result[non_cert_pos, non_cert_pos] <- pik[sampled_non_cert_idx]
+  }
+  if (identical(method, "pps_brewer")) {
+    # A certainty unit's pairs are exact, and so is a lone draw.
+    exact <- rep(TRUE, n_sampled)
+    if (length(non_cert_pos) > 1) {
+      exact[non_cert_pos] <- attr(jip_reduced, "exact")
+    }
+    attr(result, "exact") <- exact
   }
 
   result
@@ -2020,6 +2174,14 @@ assemble_block_diagonal <- function(matrices) {
   if (any(carried)) {
     attr(result, "expected") <- first_moments
   }
+  flags <- lapply(matrices, attr, "exact")
+  if (any(!vapply(flags, is.null, logical(1)))) {
+    attr(result, "exact") <- unlist(Map(
+      function(mat, f) f %||% rep(FALSE, nrow(mat)),
+      matrices,
+      flags
+    ))
+  }
   result
 }
 
@@ -2053,9 +2215,13 @@ order_by_joint_rank <- function(mat) {
   }
   ord <- order(rank)
   expected <- attr(mat, "expected")
+  exact <- attr(mat, "exact")
   mat <- mat[ord, ord, drop = FALSE]
   if (!is_null(expected)) {
     attr(mat, "expected") <- expected[ord]
+  }
+  if (!is_null(exact)) {
+    attr(mat, "exact") <- exact[ord]
   }
   mat
 }
@@ -2074,10 +2240,15 @@ stage_unit_rows <- function(rows, k) {
 }
 
 #' Drop the first moments a WR or PMR joint matrix carried through assembly
+#'
+#' The `exact` flags go too, unless the variance code keeps them.
 #' @noRd
 drop_joint_first_moments <- function(mat) {
   if (!is_null(mat)) {
     attr(mat, "expected") <- NULL
+    if (!isTRUE(joint_flags$keep_exact)) {
+      attr(mat, "exact") <- NULL
+    }
   }
   mat
 }
@@ -2094,4 +2265,18 @@ composed_within_pool <- function(x) {
     return(NULL)
   }
   compose_within_pool_subsample(x)
+}
+
+#' Whether a method's joint expected hits read nsim
+#'
+#' Only a registered method whose joint_fn declares `nsim`. No built-in
+#' matrix is simulated, and sondage refuses an nsim nothing reads.
+#' @noRd
+joint_reads_nsim <- function(method) {
+  name <- sondage_method_name(method)
+  if (!sondage::is_registered_method(name)) {
+    return(FALSE)
+  }
+  fn <- sondage::method_spec(name)$joint_fn
+  is.function(fn) && "nsim" %in% names(formals(fn))
 }

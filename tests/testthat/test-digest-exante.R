@@ -4,10 +4,12 @@
 
 exante_two_stage <- function() {
   sampling_design("Two-stage") |>
-    add_stage("Clusters") |> stratify_by(stratum) |>
+    add_stage("Clusters") |>
+    stratify_by(stratum) |>
     cluster_by(cluster) |>
     draw(n = 2, method = "pps_brewer", mos = mos) |>
-    add_stage("Units") |> draw(n = 3)
+    add_stage("Units") |>
+    draw(n = 3)
 }
 
 test_that("the ex-ante digest resolves what execution would resolve", {
@@ -58,7 +60,9 @@ test_that("the ex-ante digest resolves what execution would resolve", {
   expect_equal(
     sort(paste(est2$N, est2$n_target, round(est2$n_expected, 9))),
     sort(paste(
-      st2$pools$N, st2$pools$n_target, round(st2$pools$n_expected, 9)
+      st2$pools$N,
+      st2$pools$n_target,
+      round(st2$pools$n_expected, 9)
     ))
   )
 })
@@ -82,15 +86,13 @@ test_that("stratum allocation and per-stratum sizes are replayed", {
     samplyr::exante_digest(test_frame)
   pools <- d_named$stages[[1]]$pools
   expect_equal(
-    pools$n_target[match(c("A", "B", "C", "D"),
-                         as.character(pools$stratum))],
+    pools$n_target[match(c("A", "B", "C", "D"), as.character(pools$stratum))],
     c(5, 10, 15, 20)
   )
 
   d_df <- sampling_design() |>
     stratify_by(stratum) |>
-    draw(n = data.frame(stratum = c("A", "B", "C", "D"),
-                        n = c(4, 6, 8, 12))) |>
+    draw(n = data.frame(stratum = c("A", "B", "C", "D"), n = c(4, 6, 8, 12))) |>
     samplyr::exante_digest(test_frame)
   expect_equal(sum(d_df$stages[[1]]$pools$n_target), 30)
 })
@@ -108,10 +110,12 @@ test_that("varying element chances come back as a quantile profile", {
 
   # Deterministic chances: the executed digest binned the same vector.
   ed <- samplyr::get_frame_digest(fix_pps_brewer)
-  expect_equal(dist$chance, ed$stages[[1]]$chance_distribution$chance,
-               tolerance = 1e-12)
-  expect_identical(dist$n_units,
-                   ed$stages[[1]]$chance_distribution$n_units)
+  expect_equal(
+    dist$chance,
+    ed$stages[[1]]$chance_distribution$chance,
+    tolerance = 1e-12
+  )
+  expect_identical(dist$n_units, ed$stages[[1]]$chance_distribution$n_units)
 })
 
 test_that("ex-ante mixed compact and varying pools preserve pool sizes", {
@@ -169,9 +173,11 @@ test_that("certainty and with-replacement designs resolve ex-ante", {
 
 test_that("realization-dependent designs are refused", {
   wr_parent <- sampling_design() |>
-    add_stage() |> cluster_by(cluster) |>
+    add_stage() |>
+    cluster_by(cluster) |>
     draw(n = 4, method = "pps_multinomial", mos = mos) |>
-    add_stage() |> draw(n = 2)
+    add_stage() |>
+    draw(n = 2)
   expect_error(
     samplyr::exante_digest(wr_parent, test_frame),
     class = "samplyr_error_exante_unsupported"
@@ -179,8 +185,10 @@ test_that("realization-dependent designs are refused", {
 
   # The preview refuses an unexecutable design with the class execute() uses.
   element_parent <- sampling_design() |>
-    add_stage() |> draw(n = 50) |>
-    add_stage() |> draw(n = 10)
+    add_stage() |>
+    draw(n = 50) |>
+    add_stage() |>
+    draw(n = 10)
   expect_error(
     samplyr::exante_digest(element_parent, test_frame),
     class = "samplyr_error_stage_parent_id"
@@ -223,10 +231,12 @@ test_that("the synthetic three-stage design resolves ex-ante", {
   d <- samplyr::exante_digest(design, frame)
 
   expect_identical(
-    nrow(d$stages[[1]]$units), length(unique(frame$district))
+    nrow(d$stages[[1]]$units),
+    length(unique(frame$district))
   )
   expect_identical(
-    nrow(d$stages[[2]]$units), length(unique(frame$village))
+    nrow(d$stages[[2]]$units),
+    length(unique(frame$village))
   )
   expect_identical(sum(d$stages[[1]]$units$n_descendants), nrow(frame))
   expect_equal(sum(d$stages[[1]]$pools$n_expected), 6)
@@ -254,14 +264,16 @@ test_that("probability declarations gate the ex-ante digest", {
   on.exit(sondage::unregister_method("exante_exact"), add = TRUE)
   on.exit(sondage::unregister_method("exante_weight"), add = TRUE)
   sondage::register_method(
-    "exante_exact", "wor",
+    "exante_exact",
+    "wor",
     sample_fn = function(pik, n = NULL, prn = NULL, ...) {
       order(pik, decreasing = TRUE)[seq_len(n)]
     },
     probabilities = "exact"
   )
   sondage::register_method(
-    "exante_weight", "wor",
+    "exante_weight",
+    "wor",
     sample_fn = function(pik, n = NULL, prn = NULL, ...) {
       sample.int(length(pik), size = n, prob = pik)
     },
@@ -284,9 +296,11 @@ test_that("probability declarations gate the ex-ante digest", {
 
 test_that("the ex-ante digest records the probabilities tier", {
   design <- sampling_design() |>
-    add_stage("Clusters") |> cluster_by(cluster) |>
+    add_stage("Clusters") |>
+    cluster_by(cluster) |>
     draw(n = 6, method = "pps_pareto", mos = mos) |>
-    add_stage("Units") |> draw(n = 3)
+    add_stage("Units") |>
+    draw(n = 3)
   d <- samplyr::exante_digest(design, test_frame)
   expect_identical(d$stages[[1]]$probabilities, "approximate")
   expect_identical(d$stages[[2]]$probabilities, "exact")
@@ -298,13 +312,16 @@ test_that("a preview reports what the design would do, without drawing", {
   design <- exante_two_stage()
   preview <- frame_summary(design, test_frame, detail = "stage")
   recorded <- frame_summary(
-    execute(design, test_frame, seed = 8), detail = "stage"
+    execute(design, test_frame, seed = 8),
+    detail = "stage"
   )
 
   expect_s3_class(preview, "tbl_df")
   expect_identical(names(preview), names(recorded))
-  expect_identical(vapply(preview, class, character(1)),
-                   vapply(recorded, class, character(1)))
+  expect_identical(
+    vapply(preview, class, character(1)),
+    vapply(recorded, class, character(1))
+  )
   expect_equal(preview$N, recorded$N)
   expect_equal(preview$n_target, recorded$n_target)
   expect_equal(preview$n_expected, recorded$n_expected)
@@ -317,7 +334,8 @@ test_that("a preview reports what the design would do, without drawing", {
   # The same holds at the pool and unit detail levels.
   pool_preview <- frame_summary(design, test_frame, detail = "pool")
   pool_recorded <- frame_summary(
-    execute(design, test_frame, seed = 8), detail = "pool"
+    execute(design, test_frame, seed = 8),
+    detail = "pool"
   )
   expect_identical(names(pool_preview), names(pool_recorded))
   expect_true(all(is.na(pool_preview$n_realized)))
@@ -326,7 +344,8 @@ test_that("a preview reports what the design would do, without drawing", {
 
   unit_preview <- frame_summary(design, test_frame, detail = "unit")
   unit_recorded <- frame_summary(
-    execute(design, test_frame, seed = 8), detail = "unit"
+    execute(design, test_frame, seed = 8),
+    detail = "unit"
   )
   expect_identical(names(unit_preview), names(unit_recorded))
   expect_true(nrow(unit_preview) > 0)
@@ -379,7 +398,10 @@ test_that("a multistage stage row is the expected size, not the candidate total"
   expect_equal(preview$n_target, c(10, 50))
   expect_equal(preview$N, c(100, 200))
   expect_identical(nrow(sample), 50L)
-  expect_equal(preview$n_target, frame_summary(sample, detail = "stage")$n_target)
+  expect_equal(
+    preview$n_target,
+    frame_summary(sample, detail = "stage")$n_target
+  )
 
   # The per-pool table stays conditional on the parent being selected.
   pools <- frame_summary(design, frame, detail = "pool")
@@ -394,9 +416,13 @@ test_that("the preview weights three stages through the ancestry", {
     id = seq_len(2000)
   )
   design <- sampling_design() |>
-    cluster_by(cl) |> draw(n = 10) |>
-    add_stage() |> cluster_by(hh) |> draw(n = 2) |>
-    add_stage() |> draw(n = 3)
+    cluster_by(cl) |>
+    draw(n = 10) |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 2) |>
+    add_stage() |>
+    draw(n = 3)
 
   preview <- frame_summary(design, frame, detail = "stage")
   # 0.1 * 0.5 * 1200 candidate takes = 60.
@@ -411,7 +437,9 @@ test_that("the preview cannot accept a frame execute() refuses", {
   names(duplicated_names) <- c("a", "a")
   reserved <- data.frame(a = 1:3, .weight = 1)
   stripped <- execute(
-    sampling_design() |> draw(n = 2), data.frame(a = 1:10), seed = 1
+    sampling_design() |> draw(n = 2),
+    data.frame(a = 1:10),
+    seed = 1
   )
   class(stripped) <- c("tbl_df", "tbl", "data.frame")
 
@@ -423,7 +451,8 @@ test_that("the preview cannot accept a frame execute() refuses", {
   for (class in names(cases)) {
     expect_error(frame_summary(design, cases[[class]]), class = class)
     expect_error(
-      samplyr::exante_digest(design, cases[[class]]), class = class
+      samplyr::exante_digest(design, cases[[class]]),
+      class = class
     )
     expect_error(execute(design, cases[[class]], seed = 1), class = class)
   }
@@ -431,7 +460,8 @@ test_that("the preview cannot accept a frame execute() refuses", {
   # An intact previous-phase sample is a legitimate frame.
   phase1 <- execute(sampling_design() |> draw(n = 8), test_frame, seed = 1)
   expect_s3_class(
-    frame_summary(sampling_design() |> draw(n = 2), phase1), "tbl_df"
+    frame_summary(sampling_design() |> draw(n = 2), phase1),
+    "tbl_df"
   )
 })
 
@@ -441,7 +471,8 @@ test_that("each stage records the frame it would select from", {
 
   expect_length(digest$frames, 3L)
   expect_identical(
-    vapply(digest$stages, `[[`, integer(1), "frame_ref"), 1:3
+    vapply(digest$stages, `[[`, integer(1), "frame_ref"),
+    1:3
   )
   expect_identical(
     vapply(digest$frames, `[[`, integer(1), "n_rows"),
@@ -481,7 +512,8 @@ test_that("each stage records the frame it would select from", {
   shared <- samplyr::exante_digest(mf_design(), hierarchy)
   expect_length(shared$frames, 1L)
   expect_identical(
-    vapply(shared$stages, `[[`, integer(1), "frame_ref"), rep(1L, 3)
+    vapply(shared$stages, `[[`, integer(1), "frame_ref"),
+    rep(1L, 3)
   )
   expect_identical(
     shared$frames[[1]]$fingerprint_exact,
@@ -503,7 +535,8 @@ test_that("the preview takes registers as well as one hierarchy", {
 
   # One register per stage agrees pool for pool with the shared hierarchy.
   registers <- frame_summary(
-    mf_design(), list(mf_schools(), mf_classes(), mf_students()),
+    mf_design(),
+    list(mf_schools(), mf_classes(), mf_students()),
     detail = "pool"
   )
   shared <- frame_summary(mf_design(), mf_hierarchy(), detail = "pool")
@@ -542,7 +575,8 @@ test_that("capped agrees between the preview and the execution", {
     draw(n = 300)
   preview <- frame_summary(design, bfa_eas, detail = "pool")
   recorded <- frame_summary(
-    execute(design, bfa_eas, seed = 3), detail = "pool"
+    execute(design, bfa_eas, seed = 3),
+    detail = "pool"
   )
   expect_identical(preview$capped, recorded$capped)
   expect_false(any(preview$capped))
@@ -553,6 +587,8 @@ test_that("capped agrees between the preview and the execution", {
     stratify_by(stratum) |>
     draw(n = c(A = 20, B = 50))
   pools <- frame_summary(capped, short, detail = "pool")
-  expect_identical(pools$capped[order(as.character(pools$stratum))],
-                   c(TRUE, FALSE))
+  expect_identical(
+    pools$capped[order(as.character(pools$stratum))],
+    c(TRUE, FALSE)
+  )
 })

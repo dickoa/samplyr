@@ -14,8 +14,14 @@ export_stage_count <- function(svy) {
   NCOL(svy$cluster)
 }
 
-expect_export_invariants <- function(svy, sample, y, reference = NULL,
-                                     stages = NULL, tolerance = 1e-8) {
+expect_export_invariants <- function(
+  svy,
+  sample,
+  y,
+  reference = NULL,
+  stages = NULL,
+  tolerance = 1e-8
+) {
   f <- stats::reformulate(y)
   total <- survey::svytotal(f, svy)
   df <- as.data.frame(sample)
@@ -58,17 +64,21 @@ expect_export_invariants <- function(svy, sample, y, reference = NULL,
 # `export` turns a sample into an exported design.
 mc_variance_ratio <- function(design, frame, y, reps, export, seed0 = 1000L) {
   f <- stats::reformulate(y)
-  draws <- vapply(seq_len(reps), function(r) {
-    # The designs hold certainty units on purpose, reported on every run.
-    s <- withCallingHandlers(
-      suppressWarnings(execute(design, frame, seed = seed0 + r)),
-      samplyr_message_certainty_selected = function(m) {
-        invokeRestart("muffleMessage")
-      }
-    )
-    t <- survey::svytotal(f, export(s))
-    c(unname(coef(t)), unname(vcov(t))[1, 1])
-  }, numeric(2))
+  draws <- vapply(
+    seq_len(reps),
+    function(r) {
+      # The designs hold certainty units on purpose, reported on every run.
+      s <- withCallingHandlers(
+        suppressWarnings(execute(design, frame, seed = seed0 + r)),
+        samplyr_message_certainty_selected = function(m) {
+          invokeRestart("muffleMessage")
+        }
+      )
+      t <- survey::svytotal(f, export(s))
+      c(unname(coef(t)), unname(vcov(t))[1, 1])
+    },
+    numeric(2)
+  )
   est <- draws[1, ]
   list(
     ratio = mean(draws[2, ]) / stats::var(est),

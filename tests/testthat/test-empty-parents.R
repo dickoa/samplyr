@@ -8,8 +8,32 @@
 ep_eas <- function() data.frame(ea = 1:6)
 ep_households <- function() data.frame(ea = rep(1:6, each = 4), hh = 1:24)
 ep_persons <- function() {
-  n_persons <- c(2, 0, 1, 3, 0, 2, 1, 1, 0, 0, 2, 3,
-                 1, 2, 0, 1, 3, 0, 1, 1, 2, 0, 1, 2)
+  n_persons <- c(
+    2,
+    0,
+    1,
+    3,
+    0,
+    2,
+    1,
+    1,
+    0,
+    0,
+    2,
+    3,
+    1,
+    2,
+    0,
+    1,
+    3,
+    0,
+    1,
+    1,
+    2,
+    0,
+    1,
+    2
+  )
   hh <- ep_households()
   out <- data.frame(
     ea = rep(hh$ea, n_persons),
@@ -21,9 +45,14 @@ ep_persons <- function() {
 
 ep_design <- function(on_empty = "silent", ...) {
   sampling_design() |>
-    add_stage() |> cluster_by(ea) |> draw(n = 3) |>
-    add_stage() |> cluster_by(hh) |> draw(n = 2) |>
-    add_stage() |> draw(..., on_empty = on_empty)
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 3) |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 2) |>
+    add_stage() |>
+    draw(..., on_empty = on_empty)
 }
 
 test_that("the default still refuses, and names on_empty", {
@@ -31,7 +60,8 @@ test_that("the default still refuses, and names on_empty", {
   err <- tryCatch(
     suppressWarnings(execute(
       ep_design("error", frac = 1),
-      list(ep_eas(), ep_households(), ep_persons()), seed = 4
+      list(ep_eas(), ep_households(), ep_persons()),
+      seed = 4
     )),
     error = identity
   )
@@ -59,8 +89,10 @@ test_that("a refused continuation names execute() in its header", {
 test_that("empty households contribute zero and are recorded exactly", {
   persons <- ep_persons()
   two <- execute(
-    ep_design(frac = 1), list(ep_eas(), ep_households()),
-    stages = 1:2, seed = 4
+    ep_design(frac = 1),
+    list(ep_eas(), ep_households()),
+    stages = 1:2,
+    seed = 4
   )
   three <- execute(two, persons, seed = 5)
 
@@ -165,8 +197,12 @@ test_that("a primary unit found empty is a zero row, named under warn", {
   households <- households[households$ea != 6, ]
   design_for <- function(on_empty) {
     sampling_design() |>
-      add_stage() |> cluster_by(ea) |> draw(n = 6) |>
-      add_stage() |> cluster_by(hh) |> draw(n = 2, on_empty = on_empty)
+      add_stage() |>
+      cluster_by(ea) |>
+      draw(n = 6) |>
+      add_stage() |>
+      cluster_by(hh) |>
+      draw(n = 2, on_empty = on_empty)
   }
   frames <- list(ep_eas(), households)
   caught <- function(export) {
@@ -205,13 +241,15 @@ test_that("a primary unit found empty is a zero row, named under warn", {
 
 test_that("summary() counts the parents a stage found empty", {
   s <- execute(
-    ep_design(frac = 1), list(ep_eas(), ep_households(), ep_persons()),
+    ep_design(frac = 1),
+    list(ep_eas(), ep_households(), ep_persons()),
     seed = 4
   )
   n_empty <- attr(s, "metadata")$empty_parents[[1]]$n
   out <- cli::ansi_strip(utils::capture.output(summary(s)))
   expect_true(any(grepl(
-    paste0(n_empty, " selected parents with nothing to sample"), out,
+    paste0(n_empty, " selected parents with nothing to sample"),
+    out,
     fixed = TRUE
   )))
 })
@@ -226,8 +264,10 @@ test_that("replicates and continuations keep their own records", {
   )
 
   two <- execute(
-    ep_design(frac = 1), list(ep_eas(), ep_households()),
-    stages = 1:2, seed = 4
+    ep_design(frac = 1),
+    list(ep_eas(), ep_households()),
+    stages = 1:2,
+    seed = 4
   )
   expect_length(attr(two, "metadata")$empty_parents, 0L)
   three <- execute(two, ep_persons(), seed = 5)
@@ -235,6 +275,7 @@ test_that("replicates and continuations keep their own records", {
 })
 
 test_that("the person total stays unbiased with empty households", {
+  skip_if_slow()
   # Truth is 29 persons. Band of three SEs of the mean, fixed before the run.
   frames <- list(ep_eas(), ep_households(), ep_persons())
   reps <- execute(ep_design(frac = 1), frames, seed = 11, reps = 1000)
@@ -249,9 +290,14 @@ test_that("records from earlier calls are carried once, not per replicate", {
   households <- ep_households()
   households <- households[households$ea != 6, ]
   design <- sampling_design() |>
-    add_stage() |> cluster_by(ea) |> draw(n = 6) |>
-    add_stage() |> cluster_by(hh) |> draw(n = 2, on_empty = "silent") |>
-    add_stage() |> draw(frac = 1, on_empty = "silent")
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 6) |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 2, on_empty = "silent") |>
+    add_stage() |>
+    draw(frac = 1, on_empty = "silent")
   two <- execute(design, list(ep_eas(), households), stages = 1:2, seed = 4)
   expect_identical(
     vapply(attr(two, "metadata")$empty_parents, function(r) r$stage, 1L),
@@ -259,8 +305,11 @@ test_that("records from earlier calls are carried once, not per replicate", {
   )
 
   three <- execute(two, ep_persons(), seed = 5)
-  stages <- vapply(attr(three, "metadata")$empty_parents,
-                   function(r) r$stage, 1L)
+  stages <- vapply(
+    attr(three, "metadata")$empty_parents,
+    function(r) r$stage,
+    1L
+  )
   expect_identical(sum(stages == 2L), 1L)
   expect_gt(sum(stages == 3L), 0L)
 
@@ -274,7 +323,11 @@ test_that("records from earlier calls are carried once, not per replicate", {
   )
   # A replicated input keeps its own records once and adds each replicate's.
   two_reps <- execute(
-    design, list(ep_eas(), households), stages = 1:2, seed = 1, reps = 2
+    design,
+    list(ep_eas(), households),
+    stages = 1:2,
+    seed = 1,
+    reps = 2
   )
   n_input <- length(attr(two_reps, "metadata")$empty_parents)
   expect_identical(n_input, 2L)
@@ -293,10 +346,17 @@ test_that("a unit its later stages found empty keeps a panel", {
   households <- ep_households()
   households <- households[households$ea != 6, ]
   design <- sampling_design() |>
-    add_stage() |> cluster_by(ea) |> draw(n = 4) |>
-    add_stage() |> cluster_by(hh) |> draw(n = 2, on_empty = "silent")
-  schedule <- data.frame(panel = c(1, 2, 1, 2), period = c(1, 1, 2, 2),
-                         active = c(TRUE, FALSE, FALSE, TRUE))
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 4) |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 2, on_empty = "silent")
+  schedule <- data.frame(
+    panel = c(1, 2, 1, 2),
+    period = c(1, 1, 2, 2),
+    active = c(TRUE, FALSE, FALSE, TRUE)
+  )
   keys <- function(sample) {
     sort(unlist(lapply(
       attr(sample, "metadata")$panel_assignment$pools,
@@ -305,20 +365,26 @@ test_that("a unit its later stages found empty keeps a panel", {
   }
   seed <- 1
   repeat {
-    once <- execute(design, list(ep_eas(), households), seed = seed,
-                    panels = schedule)
-    if (!is.null(vanished_primary_units(once))) break
+    once <- execute(
+      design,
+      list(ep_eas(), households),
+      seed = seed,
+      panels = schedule
+    )
+    if (!is.null(vanished_primary_units(once))) {
+      break
+    }
     seed <- seed + 1
   }
   expect_false(6L %in% once$ea)
 
   # One call assigns the panels over the four EAs drawn, as stage 1 alone
   # does before the households are drawn.
-  first <- execute(design, ep_eas(), stages = 1, seed = seed,
-                   panels = schedule)
+  first <- execute(design, ep_eas(), stages = 1, seed = seed, panels = schedule)
   expect_identical(keys(once), keys(first))
   expect_identical(
-    attr(once, "metadata")$panel_assignment$pools[[1]]$size, 4L
+    attr(once, "metadata")$panel_assignment$pools[[1]]$size,
+    4L
   )
   rows <- attr(once, "metadata")$empty_parents[[1]]$rows
   expect_identical(rows$ea, 6L)
@@ -336,10 +402,17 @@ test_that("a continuation assigning panels counts a parent left empty", {
   households <- data.frame(ea = rep(1:5, each = 4), hh = 1:20)
   households$y <- households$hh %% 5 + 1
   design <- sampling_design() |>
-    add_stage() |> cluster_by(ea) |> draw(n = 4) |>
-    add_stage() |> cluster_by(hh) |> draw(n = 2, on_empty = "silent")
-  schedule <- data.frame(panel = c(1, 2, 1, 2), period = c(1, 1, 2, 2),
-                         active = c(TRUE, FALSE, FALSE, TRUE))
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 4) |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 2, on_empty = "silent")
+  schedule <- data.frame(
+    panel = c(1, 2, 1, 2),
+    period = c(1, 1, 2, 2),
+    active = c(TRUE, FALSE, FALSE, TRUE)
+  )
   stage1 <- execute(design, eas, stages = 1, seed = 1)
   # EA 6 lists no household.
   expect_true(6 %in% stage1$ea)
@@ -354,8 +427,11 @@ test_that("a continuation assigning panels counts a parent left empty", {
     # 6 / 4 EAs, 2 of 4 households, and one of two panels active.
     expect_equal(occasion$.weight, rep(6, nrow(occasion)))
     svy <- as_svydesign(occasion)
-    active <- empty$.panel == schedule$panel[schedule$period == period &
-                                               schedule$active]
+    active <- empty$.panel ==
+      schedule$panel[
+        schedule$period == period &
+          schedule$active
+      ]
     expect_identical(6L %in% svy$variables$ea, active)
   }
 })

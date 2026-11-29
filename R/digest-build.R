@@ -282,11 +282,23 @@ build_digest_stage <- function(
     memo_call(
       "digest_stage_skeleton",
       digest_stage_skeleton,
-      design, stage_idx, pos, unselected, frame, parent_registry, mode
+      design,
+      stage_idx,
+      pos,
+      unselected,
+      frame,
+      parent_registry,
+      mode
     )
   } else {
     digest_stage_skeleton(
-      design, stage_idx, pos, unselected, frame, parent_registry, mode
+      design,
+      stage_idx,
+      pos,
+      unselected,
+      frame,
+      parent_registry,
+      mode
     )
   }
   chance_kind <- skeleton$chance_kind
@@ -512,8 +524,11 @@ digest_stage_skeleton <- function(
       unit_order = sequence(counts),
       chance = chance_all,
       is_certainty = unit_certainty_flags(
-        chance_kind, chance_all, stage_spec$draw_spec,
-        lapply(records, function(r) r$leaf$cert_rule), counts
+        chance_kind,
+        chance_all,
+        stage_spec$draw_spec,
+        lapply(records, function(r) r$leaf$cert_rule),
+        counts
       )
     )
     if (is_cluster) {
@@ -744,8 +759,13 @@ expand_stage_universe <- function(
   next_pool <- max(pools$pool_id) + 1L
   first_rows <- first_row_indices_by_group(groups[new_keys])
 
-  make_pools <- function(N, n_target, n_expected, chance = NULL,
-                         n_reserve = NULL) {
+  make_pools <- function(
+    N,
+    n_target,
+    n_expected,
+    chance = NULL,
+    n_reserve = NULL
+  ) {
     out <- data.frame(
       pool_id = seq.int(next_pool, length.out = length(new_keys)),
       parent_unit = parent_all[first_rows]
@@ -825,7 +845,11 @@ expand_stage_universe <- function(
     stage$pools <- rbind(
       pools,
       make_pools(
-        N_vec, n_target, value * N_vec, chance = value, n_reserve = reserve_vec
+        N_vec,
+        n_target,
+        value * N_vec,
+        chance = value,
+        n_reserve = reserve_vec
       )
     )
     rownames(stage$pools) <- NULL
@@ -896,8 +920,11 @@ expand_stage_universe <- function(
     unit_order = sequence(N_vec),
     chance = chance,
     is_certainty = unit_certainty_flags(
-      stage$chance_kind, chance, draw_spec,
-      lapply(resolved, `[[`, "certain"), N_vec
+      stage$chance_kind,
+      chance,
+      draw_spec,
+      lapply(resolved, `[[`, "certain"),
+      N_vec
     ),
     n_descendants = lengths(children$rows)
   )
@@ -935,19 +962,31 @@ has_certainty_rule <- function(draw_spec) {
 #' `certain` holds, pool by pool, the positions a declared rule took. Without
 #' a rule such a stage has none to name, and the flags stay missing.
 #' @noRd
-unit_certainty_flags <- function(chance_kind, chance, draw_spec, certain,
-                                 counts) {
+unit_certainty_flags <- function(
+  chance_kind,
+  chance,
+  draw_spec,
+  certain,
+  counts
+) {
   if (identical(chance_kind, "inclusion_probability")) {
     return(is_certainty_probability(chance))
   }
   if (!has_certainty_rule(draw_spec)) {
     return(rep(NA, length(chance)))
   }
-  unlist(Map(function(idx, n) {
-    flags <- logical(n)
-    flags[idx] <- TRUE
-    flags
-  }, certain, counts), use.names = FALSE)
+  unlist(
+    Map(
+      function(idx, n) {
+        flags <- logical(n)
+        flags[idx] <- TRUE
+        flags
+      },
+      certain,
+      counts
+    ),
+    use.names = FALSE
+  )
 }
 
 #' First-order chances of one pool, from the design alone
@@ -1224,8 +1263,11 @@ exante_digest <- function(design, frame, call = rlang::current_env()) {
 #' frame is checked whole, since every unit needs its chance. An empty
 #' frame is left to the walk.
 #' @noRd
-check_exante_stage_frames <- function(design, frames_by_stage,
-                                      call = caller_env()) {
+check_exante_stage_frames <- function(
+  design,
+  frames_by_stage,
+  call = caller_env()
+) {
   for (i in seq_along(frames_by_stage)) {
     frame <- frames_by_stage[[i]]
     if (!is_null(frame) && nrow(frame) > 0L) {
@@ -1242,8 +1284,12 @@ check_exante_stage_frames <- function(design, frames_by_stage,
 #' frame then needs only the variables of those stages, as `execute()` with
 #' `stages` does.
 #' @noRd
-resolve_exante_digest <- function(design, frame, depth = NULL,
-                                  call = caller_env()) {
+resolve_exante_digest <- function(
+  design,
+  frame,
+  depth = NULL,
+  call = caller_env()
+) {
   rlang::local_error_call(call)
   stages_spec <- design$stages
   incomplete <- length(stages_spec) == 0 ||
@@ -1305,7 +1351,9 @@ resolve_exante_digest <- function(design, frame, depth = NULL,
   for (stage in seq_along(effective_frames_by_stage)) {
     if (!is_null(design$stages[[stage]]$draw_spec$reserve)) {
       targets <- check_stage_targets(
-        design, stage, effective_frames_by_stage[[stage]]
+        design,
+        stage,
+        effective_frames_by_stage[[stage]]
       )
       refuse_reserve_take(stage, targets$thin_reserve, call = call)
     }
@@ -1552,7 +1600,9 @@ resolve_exante_pools <- function(design, stage_idx, frame, parent_registry) {
     info_keys <- make_group_key(info, strata_vars)
     # A label names a stratum among this parent's, as the draw reads it.
     lookup <- prepare_stratum_draw_lookup(
-      parent_draw, strata_vars, frame[unit_rows, strata_vars, drop = FALSE]
+      parent_draw,
+      strata_vars,
+      frame[unit_rows, strata_vars, drop = FALSE]
     )
     # Attribute a parent's redistribution to its first pool.
     parent_moved <- attr(info, "n_moved")
@@ -1708,8 +1758,11 @@ build_exante_stage <- function(
       unit_order = sequence(counts),
       chance = chance_all,
       is_certainty = unit_certainty_flags(
-        chance_kind, chance_all, draw_spec,
-        lapply(pools_acc, `[[`, "certain"), counts
+        chance_kind,
+        chance_all,
+        draw_spec,
+        lapply(pools_acc, `[[`, "certain"),
+        counts
       ),
       n_descendants = as.integer(unlist(
         lapply(pools_acc, function(p) p$n_desc),
@@ -1747,7 +1800,12 @@ build_exante_stage <- function(
     registry = registry,
     pool_keys = pool_parent_key,
     pool_labels = exante_pool_labels(
-      design, stage_idx, frame, first_rows, strata_vars, ancestor_vars
+      design,
+      stage_idx,
+      frame,
+      first_rows,
+      strata_vars,
+      ancestor_vars
     ),
     pool_moved = vapply(pools_acc, function(p) as.double(p$moved), numeric(1)),
     pool_tied = vapply(pools_acc, function(p) as.logical(p$tied), logical(1)),
@@ -1771,8 +1829,14 @@ build_exante_stage <- function(
 #' stratum variables that repeat the parent. A stage-1 pool without strata
 #' has nothing to name and reads `NA`.
 #' @noRd
-exante_pool_labels <- function(design, stage_idx, frame, first_rows,
-                               strata_vars, ancestor_vars) {
+exante_pool_labels <- function(
+  design,
+  stage_idx,
+  frame,
+  first_rows,
+  strata_vars,
+  ancestor_vars
+) {
   label_vars <- setdiff(strata_vars %||% character(0), ancestor_vars)
   stratum <- key_labels(frame[first_rows, label_vars, drop = FALSE], label_vars)
   if (stage_idx == 1L) {
@@ -1809,7 +1873,8 @@ check_exante_cluster_invariants <- function(
   if (
     vctrs::vec_unique_count(
       frame[, unique(c(key_vars, invariant_vars)), drop = FALSE]
-    ) == n_clusters
+    ) ==
+      n_clusters
   ) {
     return(invisible(NULL))
   }
@@ -2103,7 +2168,9 @@ merge_occasion_draw_digests <- function(prior, parts) {
     if (is_null(record_ids[[key]])) {
       recs <- Map(find_record, parts, refs)
       exact <- vapply(
-        recs, function(f) f$fingerprint_exact %||% NA_character_, ""
+        recs,
+        function(f) f$fingerprint_exact %||% NA_character_,
+        ""
       )
       if (!anyNA(exact) && all(exact == exact[1]) && refs[1] %in% prior_ids) {
         record_ids[[key]] <- refs[1]
@@ -2111,12 +2178,21 @@ merge_occasion_draw_digests <- function(prior, parts) {
         next_id <- next_id + 1L
         rec <- recs[[1]]
         if (anyNA(exact) || any(exact != exact[1])) {
-          rows <- Map(function(p, ref) {
-            first <- p$stages[[match(ref, vapply(
-              p$stages, function(s) s$frame_ref, integer(1)
-            ))]]
-            digest_stage_frame_rows(first)
-          }, parts, refs)
+          rows <- Map(
+            function(p, ref) {
+              first <- p$stages[[match(
+                ref,
+                vapply(
+                  p$stages,
+                  function(s) s$frame_ref,
+                  integer(1)
+                )
+              )]]
+              digest_stage_frame_rows(first)
+            },
+            parts,
+            refs
+          )
           rec <- new_digest_frame(
             frame_id = next_id,
             n_rows = sum(unlist(rows)),
@@ -2146,8 +2222,10 @@ merge_occasion_draw_digests <- function(prior, parts) {
 #' The frame rows a stage record drew from
 #' @noRd
 digest_stage_frame_rows <- function(stage) {
-  if (identical(stage$unit_level, "cluster") &&
-        !is_null(stage$units$n_descendants)) {
+  if (
+    identical(stage$unit_level, "cluster") &&
+      !is_null(stage$units$n_descendants)
+  ) {
     return(sum(stage$units$n_descendants))
   }
   sum(stage$pools$N)
@@ -2160,8 +2238,16 @@ digest_stage_frame_rows <- function(stage) {
 #' @noRd
 merge_occasion_stage <- function(per_occasion, unit_maps) {
   base <- per_occasion[[1]]
-  fields <- c("stage_id", "unit_level", "scope", "chance_kind",
-              "probabilities", "order_kind", "storage", "strata")
+  fields <- c(
+    "stage_id",
+    "unit_level",
+    "scope",
+    "chance_kind",
+    "probabilities",
+    "order_kind",
+    "storage",
+    "strata"
+  )
   for (s in per_occasion[-1]) {
     if (!identical(s[fields], base[fields])) {
       cli_abort(
@@ -2171,8 +2257,13 @@ merge_occasion_stage <- function(per_occasion, unit_maps) {
       )
     }
   }
-  if (any(vapply(per_occasion, function(s) !is_null(s$diagnostics$spatial),
-                 logical(1)))) {
+  if (
+    any(vapply(
+      per_occasion,
+      function(s) !is_null(s$diagnostics$spatial),
+      logical(1)
+    ))
+  ) {
     cli_abort(
       "The spatial diagnostics of separate occasions do not combine.",
       call = NULL,
@@ -2180,14 +2271,16 @@ merge_occasion_stage <- function(per_occasion, unit_maps) {
     )
   }
 
-  pools <- vctrs::vec_rbind(!!!lapply(seq_along(per_occasion), function(w) {
-    p <- per_occasion[[w]]$pools
-    if (!is_null(unit_maps)) {
-      p$parent_unit <- unit_maps[[w]][p$parent_unit]
-    }
-    p$.occasion <- w
-    p
-  }))
+  pools <- vctrs::vec_rbind(
+    !!!lapply(seq_along(per_occasion), function(w) {
+      p <- per_occasion[[w]]$pools
+      if (!is_null(unit_maps)) {
+        p$parent_unit <- unit_maps[[w]][p$parent_unit]
+      }
+      p$.occasion <- w
+      p
+    })
+  )
   ord <- order(
     pools$parent_unit,
     pools$parent_occurrence %||% integer(nrow(pools)),
@@ -2244,9 +2337,14 @@ merge_occasion_stage <- function(per_occasion, unit_maps) {
   stage$pools <- pools
   stage$units <- units
   stage$chance_distribution <- stack_occasion_tables(
-    tables("chance_distribution"), pool_maps
+    tables("chance_distribution"),
+    pool_maps
   )
-  stage$selected <- stack_occasion_tables(tables("selected"), pool_maps, new_units)
+  stage$selected <- stack_occasion_tables(
+    tables("selected"),
+    pool_maps,
+    new_units
+  )
   stage$diagnostics <- diagnostics
   list(stage = stage, unit_maps = new_units)
 }
@@ -2296,8 +2394,11 @@ occasion_rows_digest <- function(master, rows) {
 #' @noRd
 cohort_master_digest <- function(master, draws) {
   prior <- master_executed_digest(master)
-  if (is_null(prior) || length(draws) == 0L ||
-        any(vapply(draws, function(d) is_null(d$frame_digest), logical(1)))) {
+  if (
+    is_null(prior) ||
+      length(draws) == 0L ||
+      any(vapply(draws, function(d) is_null(d$frame_digest), logical(1)))
+  ) {
     return(NULL)
   }
   record <- attr(master, "metadata")$panel_assignment
@@ -2307,10 +2408,13 @@ cohort_master_digest <- function(master, draws) {
   tryCatch(
     merge_occasion_draw_digests(prior, parts),
     error = function(e) {
-      cli_warn(c(
-        "The frame digest could not be extended for this cohort.",
-        "i" = conditionMessage(e)
-      ), class = "samplyr_warning_digest_unavailable")
+      cli_warn(
+        c(
+          "The frame digest could not be extended for this cohort.",
+          "i" = conditionMessage(e)
+        ),
+        class = "samplyr_warning_digest_unavailable"
+      )
       NULL
     }
   )
@@ -2365,8 +2469,12 @@ filter_draw_digest <- function(part, rows, design) {
     stage <- part$stages[[i]]
     selected <- stage$selected
     vars <- collect_ancestor_cluster_vars(design, stage$stage_id + 1L)
-    if (is_null(selected) || !"key" %in% names(selected) ||
-          length(vars) == 0L || !all(vars %in% names(rows))) {
+    if (
+      is_null(selected) ||
+        !"key" %in% names(selected) ||
+        length(vars) == 0L ||
+        !all(vars %in% names(rows))
+    ) {
       return(NULL)
     }
     keys <- unique(digest_path_keys(rows, seq_len(nrow(rows)), vars))

@@ -158,7 +158,12 @@ test_that("stratify_by() rejects missing auxiliary key values", {
 
   expect_error(
     sampling_design() |>
-      stratify_by(region, alloc = "optimal", variance = c(A = 1, B = 2), cost = cost_df),
+      stratify_by(
+        region,
+        alloc = "optimal",
+        variance = c(A = 1, B = 2),
+        cost = cost_df
+      ),
     "missing values in stratification keys"
   )
 })
@@ -166,18 +171,25 @@ test_that("stratify_by() rejects missing auxiliary key values", {
 test_that("stratify_by() enforces finite numeric auxiliary values", {
   expect_error(
     sampling_design() |>
-      stratify_by(region, alloc = "neyman", variance = data.frame(
-        region = c("A", "B"),
-        var = c(1, Inf)
-      )),
+      stratify_by(
+        region,
+        alloc = "neyman",
+        variance = data.frame(
+          region = c("A", "B"),
+          var = c(1, Inf)
+        )
+      ),
     "finite numeric"
   )
 
   expect_error(
     sampling_design() |>
-      stratify_by(region, alloc = "optimal",
-                  variance = c(A = 1, B = 2),
-                  cost = data.frame(region = c("A", "B"), cost = c(5, NA))),
+      stratify_by(
+        region,
+        alloc = "optimal",
+        variance = c(A = 1, B = 2),
+        cost = data.frame(region = c("A", "B"), cost = c(5, NA))
+      ),
     "finite numeric"
   )
 })
@@ -185,18 +197,25 @@ test_that("stratify_by() enforces finite numeric auxiliary values", {
 test_that("stratify_by() validates auxiliary value bounds", {
   expect_error(
     sampling_design() |>
-      stratify_by(region, alloc = "neyman", variance = data.frame(
-        region = c("A", "B"),
-        var = c(1, -1)
-      )),
+      stratify_by(
+        region,
+        alloc = "neyman",
+        variance = data.frame(
+          region = c("A", "B"),
+          var = c(1, -1)
+        )
+      ),
     "non-negative"
   )
 
   expect_error(
     sampling_design() |>
-      stratify_by(region, alloc = "optimal",
-                  variance = c(A = 1, B = 2),
-                  cost = data.frame(region = c("A", "B"), cost = c(10, 0))),
+      stratify_by(
+        region,
+        alloc = "optimal",
+        variance = c(A = 1, B = 2),
+        cost = data.frame(region = c("A", "B"), cost = c(10, 0))
+      ),
     "positive"
   )
 
@@ -334,10 +353,14 @@ test_that("execute() rejects duplicate auxiliary keys if design is tampered", {
   )
 
   design <- sampling_design() |>
-    stratify_by(region, alloc = "neyman", variance = data.frame(
-      region = c("A", "B"),
-      var = c(10, 20)
-    )) |>
+    stratify_by(
+      region,
+      alloc = "neyman",
+      variance = data.frame(
+        region = c("A", "B"),
+        var = c(10, 20)
+      )
+    ) |>
     draw(n = 20)
 
   design$stages[[1]]$strata$variance <- data.frame(
@@ -424,8 +447,13 @@ test_that("proportional allocation follows importance when it is given", {
 
   # Power allocation with every cv 1 and power 1 is the same rule.
   recipe <- sampling_design() |>
-    stratify_by(region, alloc = "power", cv = c(A = 1, B = 1, C = 1),
-                importance = size, power = 1) |>
+    stratify_by(
+      region,
+      alloc = "power",
+      cv = c(A = 1, B = 1, C = 1),
+      importance = size,
+      power = 1
+    ) |>
     draw(n = 12)
   expect_identical(counts(execute(recipe, frame, seed = 1)), counts(sample))
 
@@ -446,21 +474,29 @@ test_that("proportional allocation follows importance when it is given", {
 
   path <- withr::local_tempfile(fileext = ".json")
   write_design(by_size, path)
-  expect_identical(counts(execute(read_design(path), frame, seed = 1)),
-                   counts(sample))
+  expect_identical(
+    counts(execute(read_design(path), frame, seed = 1)),
+    counts(sample)
+  )
 
   expect_error(
     sampling_design() |>
-      stratify_by(region, alloc = "proportional",
-                  importance = c(A = 0, B = 30, C = 60)) |>
+      stratify_by(
+        region,
+        alloc = "proportional",
+        importance = c(A = 0, B = 30, C = 60)
+      ) |>
       draw(n = 12) |>
       execute(frame, seed = 1),
     class = "samplyr_error_aux_importance_bounds"
   )
   expect_error(
     sampling_design() |>
-      stratify_by(region, alloc = "proportional",
-                  importance = c(A = 10, B = 30)) |>
+      stratify_by(
+        region,
+        alloc = "proportional",
+        importance = c(A = 10, B = 30)
+      ) |>
       draw(n = 12) |>
       execute(frame, seed = 1),
     class = "samplyr_error_aux_missing_coverage"

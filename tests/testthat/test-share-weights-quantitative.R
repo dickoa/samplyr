@@ -47,8 +47,10 @@ wl_all_samples <- function() {
 wl_share <- function(sample, targets = wl_targets(), links = wl_links(), ...) {
   share_weights(
     sample,
-    targets = targets, links = links,
-    by = c(unit = "unit"), to = c(tid = "tid"),
+    targets = targets,
+    links = links,
+    by = c(unit = "unit"),
+    to = c(tid = "tid"),
     within = hh,
     multiplicity = weighted_links(B, total = complete_links()),
     ...
@@ -58,13 +60,18 @@ wl_share <- function(sample, targets = wl_targets(), links = wl_links(), ...) {
 ## Expectations
 
 test_that("quantitative links are exactly unbiased", {
+  skip_if_slow()
   samples <- wl_all_samples()
   expect_length(samples, 6L)
 
-  totals <- vapply(samples, function(s) {
-    r <- wl_share(s)
-    sum(r$.weight * r$y)
-  }, numeric(1))
+  totals <- vapply(
+    samples,
+    function(s) {
+      r <- wl_share(s)
+      sum(r$.weight * r$y)
+    },
+    numeric(1)
+  )
 
   # Every cluster has a positive link total, so Constraint 4.1 holds.
   expect_equal(mean(totals), sum(wl_targets()$y))
@@ -72,6 +79,7 @@ test_that("quantitative links are exactly unbiased", {
 })
 
 test_that("the weights agree with a hand-calculated B matrix", {
+  skip_if_slow()
   r <- wl_share(wl_all_samples()[["ab"]])
 
   # Sample {a, b}: B[a, H1] = 3 + 1 = 4 and B[b, H1] = 2, over B[H1] = 6.
@@ -84,6 +92,7 @@ test_that("the weights agree with a hand-calculated B matrix", {
 })
 
 test_that("the weight is constant within a target cluster", {
+  skip_if_slow()
   r <- wl_share(wl_all_samples()[["ab"]])
   h1 <- r[r$hh == "H1", ]
 
@@ -95,15 +104,20 @@ test_that("the weight is constant within a target cluster", {
 ## Counting is the unit-importance case
 
 test_that("unit importances reproduce complete_links() exactly", {
+  skip_if_slow()
   s <- wl_all_samples()[["ab"]]
   links <- wl_links()
   links$B <- 1
 
   weighted <- wl_share(s, links = links)
   counted <- share_weights(
-    s, wl_targets(), wl_links(),
-    by = c(unit = "unit"), to = c(tid = "tid"),
-    within = hh, multiplicity = complete_links()
+    s,
+    wl_targets(),
+    wl_links(),
+    by = c(unit = "unit"),
+    to = c(tid = "tid"),
+    within = hh,
+    multiplicity = complete_links()
   )
 
   expect_equal(weighted$.weight, counted$.weight)
@@ -114,11 +128,16 @@ test_that("unit importances reproduce complete_links() exactly", {
 ## The result columns
 
 test_that("only the pair belonging to the scale in use is emitted", {
+  skip_if_slow()
   quantitative <- wl_share(wl_all_samples()[["ab"]])
   counted <- share_weights(
-    wl_all_samples()[["ab"]], wl_targets(), wl_links(),
-    by = c(unit = "unit"), to = c(tid = "tid"),
-    within = hh, multiplicity = complete_links()
+    wl_all_samples()[["ab"]],
+    wl_targets(),
+    wl_links(),
+    by = c(unit = "unit"),
+    to = c(tid = "tid"),
+    within = hh,
+    multiplicity = complete_links()
   )
 
   expect_true(all(
@@ -132,6 +151,7 @@ test_that("only the pair belonging to the scale in use is emitted", {
 })
 
 test_that("the link columns hold the unit and cluster importance totals", {
+  skip_if_slow()
   r <- wl_share(wl_all_samples()[["ab"]])
 
   expect_identical(
@@ -142,6 +162,7 @@ test_that("the link columns hold the unit and cluster importance totals", {
 })
 
 test_that("a generated quantitative name the register already uses is refused", {
+  skip_if_slow()
   targets <- wl_targets()
   targets$.link_weight <- 1
 
@@ -154,15 +175,20 @@ test_that("a generated quantitative name the register already uses is refused", 
 ## The population total is a choice here too
 
 test_that("a supplied total that differs from the links is used as given", {
+  skip_if_slow()
   s <- wl_all_samples()[["ab"]]
   targets <- wl_targets()
   # The link table is incomplete: t1 carries 9 in the population, not 5.
   targets$Btotal <- c(9, 1, 10)
 
   supplied <- share_weights(
-    s, targets, wl_links(),
-    by = c(unit = "unit"), to = c(tid = "tid"),
-    within = hh, multiplicity = weighted_links(B, total = Btotal)
+    s,
+    targets,
+    wl_links(),
+    by = c(unit = "unit"),
+    to = c(tid = "tid"),
+    within = hh,
+    multiplicity = weighted_links(B, total = Btotal)
   )
   counted <- wl_share(s)
 
@@ -182,6 +208,7 @@ test_that("a supplied total that differs from the links is used as given", {
 ## Constraint 4.1 and the other refusals
 
 test_that("a reached cluster whose importance totals zero is refused", {
+  skip_if_slow()
   s <- wl_all_samples()[["ab"]]
   targets <- wl_targets()
   targets$Btotal <- c(0, 0, 10)
@@ -189,15 +216,20 @@ test_that("a reached cluster whose importance totals zero is refused", {
   # H1 was reached, so a zero total is a contradiction, not an empty cluster.
   expect_error(
     share_weights(
-      s, targets, wl_links(),
-      by = c(unit = "unit"), to = c(tid = "tid"),
-      within = hh, multiplicity = weighted_links(B, total = Btotal)
+      s,
+      targets,
+      wl_links(),
+      by = c(unit = "unit"),
+      to = c(tid = "tid"),
+      within = hh,
+      multiplicity = weighted_links(B, total = Btotal)
     ),
     class = "samplyr_error_share_weights_multiplicity"
   )
 })
 
 test_that("the divide-by-zero refusal blames a total only when one was given", {
+  skip_if_slow()
   s <- wl_all_samples()[["ab"]]
   links <- wl_links()
   links$B <- c(0, 0, 0, 4, 6)
@@ -205,8 +237,11 @@ test_that("the divide-by-zero refusal blames a total only when one was given", {
   # The denominator is counted from `links`, so no supplied total is blamed.
   expect_error(
     share_weights(
-      s, wl_targets(), links,
-      by = c(unit = "unit"), to = c(tid = "tid"),
+      s,
+      wl_targets(),
+      links,
+      by = c(unit = "unit"),
+      to = c(tid = "tid"),
       within = hh,
       multiplicity = weighted_links(B, total = complete_links())
     ),
@@ -218,15 +253,20 @@ test_that("the divide-by-zero refusal blames a total only when one was given", {
   targets$Btotal <- c(0, 0, 10)
   expect_error(
     share_weights(
-      s, targets, links,
-      by = c(unit = "unit"), to = c(tid = "tid"),
-      within = hh, multiplicity = weighted_links(B, total = Btotal)
+      s,
+      targets,
+      links,
+      by = c(unit = "unit"),
+      to = c(tid = "tid"),
+      within = hh,
+      multiplicity = weighted_links(B, total = Btotal)
     ),
     regexp = "supplied total disagrees"
   )
 })
 
 test_that("weighted_links takes its value by name as well as by position", {
+  skip_if_slow()
   s <- wl_all_samples()[["ab"]]
   targets <- wl_targets()
   targets$Btotal <- c(5, 1, 10)
@@ -239,11 +279,18 @@ test_that("weighted_links takes its value by name as well as by position", {
     quote(weighted_links(total = Btotal, x = B))
   )
   results <- lapply(spellings, function(m) {
-    do.call(share_weights, list(
-      s, targets = targets, links = wl_links(),
-      by = c(unit = "unit"), to = c(tid = "tid"),
-      within = quote(hh), multiplicity = m
-    ))
+    do.call(
+      share_weights,
+      list(
+        s,
+        targets = targets,
+        links = wl_links(),
+        by = c(unit = "unit"),
+        to = c(tid = "tid"),
+        within = quote(hh),
+        multiplicity = m
+      )
+    )
   })
   for (r in results[-1]) {
     expect_identical(r$.weight, results[[1]]$.weight)
@@ -251,30 +298,43 @@ test_that("weighted_links takes its value by name as well as by position", {
   }
 
   # The complete-register marker travels through the named spelling too.
-  named <- do.call(share_weights, list(
-    s, targets = targets, links = wl_links(),
-    by = c(unit = "unit"), to = c(tid = "tid"), within = quote(hh),
-    multiplicity = quote(weighted_links(x = B, total = complete_links()))
-  ))
+  named <- do.call(
+    share_weights,
+    list(
+      s,
+      targets = targets,
+      links = wl_links(),
+      by = c(unit = "unit"),
+      to = c(tid = "tid"),
+      within = quote(hh),
+      multiplicity = quote(weighted_links(x = B, total = complete_links()))
+    )
+  )
   expect_identical(named$.weight, wl_share(s)$.weight)
 })
 
 test_that("a zero importance on one link is allowed if its cluster is positive", {
+  skip_if_slow()
   s <- wl_all_samples()[["ab"]]
   links <- wl_links()
   links$B[2] <- 0
 
   # Constraint 4.1 is about the cluster total, not about every link.
   r <- share_weights(
-    s, wl_targets(), links,
-    by = c(unit = "unit"), to = c(tid = "tid"),
-    within = hh, multiplicity = weighted_links(B, total = complete_links())
+    s,
+    wl_targets(),
+    links,
+    by = c(unit = "unit"),
+    to = c(tid = "tid"),
+    within = hh,
+    multiplicity = weighted_links(B, total = complete_links())
   )
   expect_equal(unique(r$.weight[r$hh == "H1"]), 2 * (3 / 5) + 2 * (2 / 5))
   expect_identical(r$.link_weight[r$tid == "t2"], 0)
 })
 
 test_that("negative and missing importances are refused", {
+  skip_if_slow()
   s <- wl_all_samples()[["ab"]]
 
   negative <- wl_links()
@@ -293,6 +353,7 @@ test_that("negative and missing importances are refused", {
 })
 
 test_that("infinite importances and totals are refused", {
+  skip_if_slow()
   s <- wl_all_samples()[["ab"]]
 
   infinite <- wl_links()
@@ -306,9 +367,13 @@ test_that("infinite importances and totals are refused", {
   targets$total <- c(Inf, 4, 10)
   expect_error(
     share_weights(
-      s, targets, wl_links(),
-      by = c(unit = "unit"), to = c(tid = "tid"),
-      within = hh, multiplicity = weighted_links(B, total = total)
+      s,
+      targets,
+      wl_links(),
+      by = c(unit = "unit"),
+      to = c(tid = "tid"),
+      within = hh,
+      multiplicity = weighted_links(B, total = total)
     ),
     class = "samplyr_error_share_weights_multiplicity"
   )
@@ -320,42 +385,59 @@ test_that("infinite importances and totals are refused", {
 })
 
 test_that("weighted_links refuses columns and totals that do not exist", {
+  skip_if_slow()
   s <- wl_all_samples()[["ab"]]
 
   expect_error(
     share_weights(
-      s, wl_targets(), wl_links(),
-      by = c(unit = "unit"), to = c(tid = "tid"),
-      within = hh, multiplicity = weighted_links(nope, total = complete_links())
+      s,
+      wl_targets(),
+      wl_links(),
+      by = c(unit = "unit"),
+      to = c(tid = "tid"),
+      within = hh,
+      multiplicity = weighted_links(nope, total = complete_links())
     ),
     class = "samplyr_error_share_weights_multiplicity"
   )
   expect_error(
     share_weights(
-      s, wl_targets(), wl_links(),
-      by = c(unit = "unit"), to = c(tid = "tid"),
-      within = hh, multiplicity = weighted_links(B, total = nope)
+      s,
+      wl_targets(),
+      wl_links(),
+      by = c(unit = "unit"),
+      to = c(tid = "tid"),
+      within = hh,
+      multiplicity = weighted_links(B, total = nope)
     ),
     class = "samplyr_error_share_weights_multiplicity"
   )
   expect_error(
     share_weights(
-      s, wl_targets(), wl_links(),
-      by = c(unit = "unit"), to = c(tid = "tid"),
-      within = hh, multiplicity = weighted_links(B)
+      s,
+      wl_targets(),
+      wl_links(),
+      by = c(unit = "unit"),
+      to = c(tid = "tid"),
+      within = hh,
+      multiplicity = weighted_links(B)
     ),
     class = "samplyr_error_share_weights_multiplicity"
   )
 })
 
 test_that("quantitative links with cluster elimination are refused, not guessed", {
+  skip_if_slow()
   s <- wl_all_samples()[["ab"]]
 
   # Section 4.4 fixes no convention for the importance of an extended link.
   expect_error(
     share_weights(
-      s, wl_targets(), wl_links(),
-      by = c(unit = "unit"), to = c(tid = "tid"),
+      s,
+      wl_targets(),
+      wl_links(),
+      by = c(unit = "unit"),
+      to = c(tid = "tid"),
       within = extend_links(hh),
       multiplicity = weighted_links(B, total = complete_links())
     ),
@@ -369,16 +451,24 @@ test_that("the quantitative markers refuse to be called on their own", {
 })
 
 test_that("there is one completeness marker, and it serves both scales", {
+  skip_if_slow()
   s <- wl_all_samples()[["ab"]]
 
-  expect_false(exists("complete_weighted_links", envir = asNamespace("samplyr")))
+  expect_false(exists(
+    "complete_weighted_links",
+    envir = asNamespace("samplyr")
+  ))
   expect_false("complete_weighted_links" %in% getNamespaceExports("samplyr"))
 
   quantitative <- wl_share(s)
   counted <- share_weights(
-    s, wl_targets(), wl_links(),
-    by = c(unit = "unit"), to = c(tid = "tid"),
-    within = hh, multiplicity = complete_links()
+    s,
+    wl_targets(),
+    wl_links(),
+    by = c(unit = "unit"),
+    to = c(tid = "tid"),
+    within = hh,
+    multiplicity = complete_links()
   )
   expect_identical(
     attr(quantitative, "metadata")$weight_share$denominator$scale,
@@ -391,11 +481,21 @@ test_that("there is one completeness marker, and it serves both scales", {
 
   # complete_weighted_links() is an ordinary unknown marker call.
   expect_error(
-    do.call(share_weights, list(
-      s, targets = wl_targets(), links = wl_links(),
-      by = c(unit = "unit"), to = c(tid = "tid"), within = quote(hh),
-      multiplicity = quote(weighted_links(B, total = complete_weighted_links()))
-    )),
+    do.call(
+      share_weights,
+      list(
+        s,
+        targets = wl_targets(),
+        links = wl_links(),
+        by = c(unit = "unit"),
+        to = c(tid = "tid"),
+        within = quote(hh),
+        multiplicity = quote(weighted_links(
+          B,
+          total = complete_weighted_links()
+        ))
+      )
+    ),
     class = "samplyr_error_share_weights_multiplicity"
   )
 })
@@ -403,22 +503,30 @@ test_that("there is one completeness marker, and it serves both scales", {
 ## Record and export
 
 test_that("the record names the quantitative scale and its total mode", {
+  skip_if_slow()
   s <- wl_all_samples()[["ab"]]
 
   asserted <- attr(wl_share(s), "metadata")$weight_share
   expect_identical(asserted$denominator$scale, "quantitative")
   # The stored mode tells a totalled register from a totalled count in a file.
   expect_identical(asserted$denominator$mode, "complete_weighted_links")
-  expect_identical(asserted$generated_cols, weight_share_generated_cols$quantitative)
+  expect_identical(
+    asserted$generated_cols,
+    weight_share_generated_cols$quantitative
+  )
   expect_no_error(prepare_weight_share_record(asserted, "A test"))
 
   targets <- wl_targets()
   targets$Btotal <- c(5, 1, 10)
   supplied <- attr(
     share_weights(
-      s, targets, wl_links(),
-      by = c(unit = "unit"), to = c(tid = "tid"),
-      within = hh, multiplicity = weighted_links(B, total = Btotal)
+      s,
+      targets,
+      wl_links(),
+      by = c(unit = "unit"),
+      to = c(tid = "tid"),
+      within = hh,
+      multiplicity = weighted_links(B, total = Btotal)
     ),
     "metadata"
   )$weight_share
@@ -427,6 +535,7 @@ test_that("the record names the quantitative scale and its total mode", {
 })
 
 test_that("a quantitative sample exports to replicate weights like any other", {
+  skip_if_slow()
   skip_if_not_installed("survey")
   s <- wl_all_samples()[["ab"]]
   r <- wl_share(s)
@@ -442,6 +551,7 @@ test_that("a quantitative sample exports to replicate weights like any other", {
 })
 
 test_that("the operator reproduces the quantitative weights it recorded", {
+  skip_if_slow()
   s <- wl_all_samples()[["ab"]]
   r <- wl_share(s)
   record <- attr(r, "metadata")$weight_share
@@ -453,6 +563,7 @@ test_that("the operator reproduces the quantitative weights it recorded", {
 })
 
 test_that("the summary reports the quantitative mode", {
+  skip_if_slow()
   r <- wl_share(wl_all_samples()[["ab"]])
 
   txt <- paste(capture.output(summary(r)), collapse = "\n")
@@ -461,20 +572,32 @@ test_that("the summary reports the quantitative mode", {
 })
 
 test_that("a weighted total below the sampled importances is refused", {
-  source <- sampling_design() |> draw(n = 10) |>
+  source <- sampling_design() |>
+    draw(n = 10) |>
     execute(data.frame(s = 1:20), seed = 1)
   # Each target has two links of importance 0.5, so its total is 1.
   targets <- data.frame(t = 1:10, total = 1, low = 0.3)
   links <- data.frame(s = 1:20, t = rep(1:10, each = 2), importance = 0.5)
-  shared <- share_weights(source, targets, links, by = c(s = "s"),
-                          to = c(t = "t"), within = NULL,
-                          multiplicity = weighted_links(importance,
-                                                        total = total))
+  shared <- share_weights(
+    source,
+    targets,
+    links,
+    by = c(s = "s"),
+    to = c(t = "t"),
+    within = NULL,
+    multiplicity = weighted_links(importance, total = total)
+  )
   expect_equal(sum(shared$.weight), 10)
   expect_error(
-    share_weights(source, targets, links, by = c(s = "s"), to = c(t = "t"),
-                  within = NULL,
-                  multiplicity = weighted_links(importance, total = low)),
+    share_weights(
+      source,
+      targets,
+      links,
+      by = c(s = "s"),
+      to = c(t = "t"),
+      within = NULL,
+      multiplicity = weighted_links(importance, total = low)
+    ),
     class = "samplyr_error_share_weights_multiplicity"
   )
 })

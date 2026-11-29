@@ -38,8 +38,14 @@ test_that("fixed-size WOR methods return exactly n rows", {
   n <- 25
 
   methods <- c(
-    "srswor", "systematic", "pps_brewer", "pps_systematic", "pps_cps",
-    "pps_sampford", "pps_sps", "pps_pareto"
+    "srswor",
+    "systematic",
+    "pps_brewer",
+    "pps_systematic",
+    "pps_cps",
+    "pps_sampford",
+    "pps_sps",
+    "pps_pareto"
   )
 
   for (method in methods) {
@@ -108,10 +114,10 @@ test_that("compound weight = product of stage weights", {
 
   result <- sampling_design() |>
     add_stage(label = "EAs") |>
-      cluster_by(ea_id) |>
-      draw(n = 20) |>
+    cluster_by(ea_id) |>
+    draw(n = 20) |>
     add_stage(label = "Units") |>
-      draw(n = 3) |>
+    draw(n = 3) |>
     execute(frame, seed = 60)
 
   expect_equal(
@@ -126,10 +132,10 @@ test_that("multi-stage weight sum equals N with equal cluster sizes", {
 
   result <- sampling_design() |>
     add_stage(label = "EAs") |>
-      cluster_by(ea_id) |>
-      draw(n = 20) |>
+    cluster_by(ea_id) |>
+    draw(n = 20) |>
     add_stage(label = "Units") |>
-      draw(n = 3) |>
+    draw(n = 3) |>
     execute(frame, seed = 61)
 
   expect_equal(sum(result$.weight), nrow(frame), tolerance = 1e-10)
@@ -143,10 +149,10 @@ test_that("multistage WR weights use expected hits", {
 
   result <- sampling_design() |>
     add_stage("PSUs") |>
-      cluster_by(psu) |>
-      draw(n = 6, method = "srswr") |>
+    cluster_by(psu) |>
+    draw(n = 6, method = "srswr") |>
     add_stage("Units") |>
-      draw(n = 2, method = "srswor") |>
+    draw(n = 2, method = "srswor") |>
     execute(frame, seed = 321)
 
   expect_equal(result$.weight_1, rep(4 / 6, nrow(result)))

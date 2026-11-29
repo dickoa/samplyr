@@ -295,6 +295,23 @@
         "code": "Probability",
         "uri": "http://rdf-vocabulary.ddialliance.org/cv/SamplingProcedure/1.1.4/0d2765b"
       }
+    },
+    {
+      "id": "cube_balanced_with_replacement",
+      "family": "balanced",
+      "algorithm": "cube",
+      "replacement": "with_replacement",
+      "sample_size": "fixed",
+      "probabilities": "equal_or_unequal",
+      "implementations": {
+        "samplyr": "cube_wr"
+      },
+      "probability_quantity": "expected_hits",
+      "probability_quality": "exact",
+      "ddi": {
+        "code": "Probability",
+        "uri": "http://rdf-vocabulary.ddialliance.org/cv/SamplingProcedure/1.1.4/0d2765b"
+      }
     }
   ],
   "description": "Normative built-in method descriptors. Probability quality describes the first-order quantity under the method contract, not variance accuracy."

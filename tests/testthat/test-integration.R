@@ -331,11 +331,11 @@ test_that("per-EA frac compensation yields a self-weighting two-stage design", {
 
   design <- sampling_design() |>
     add_stage(label = "EA") |>
-      cluster_by(ea) |>
-      draw(n = m, method = "pps_systematic", mos = hh_count) |>
+    cluster_by(ea) |>
+    draw(n = m, method = "pps_systematic", mos = hh_count) |>
     add_stage(label = "HH") |>
-      stratify_by(ea) |>
-      draw(frac = rates, round = "nearest")
+    stratify_by(ea) |>
+    draw(frac = rates, round = "nearest")
 
   smpl <- execute(design, frame, seed = 7)
 

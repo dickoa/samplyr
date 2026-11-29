@@ -123,7 +123,11 @@ test_that("serp returns dense ranks so trailing keys order ties", {
     mos = c(1, 9, 2, 8, 3, 7, 4, 6)
   )
   s8 <- sampling_design() |>
-    draw(frac = 1, method = "systematic", control = c(serp(a, b), dplyr::desc(mos))) |>
+    draw(
+      frac = 1,
+      method = "systematic",
+      control = c(serp(a, b), dplyr::desc(mos))
+    ) |>
     execute(frame8, seed = 1)
   expect_identical(s8$mos[1:2], c(9, 1))
 })
@@ -157,17 +161,41 @@ test_that("serp produces correct pattern for 4 variables", {
   # At A=2 the snake carries on from where it stopped rather than restarting.
   expect_identical(
     paste0(result$A, result$B, result$C, result$D),
-    c("1111", "1112", "1122", "1121", "1221", "1222", "1212", "1211",
-      "2211", "2212", "2222", "2221", "2121", "2122", "2112", "2111")
+    c(
+      "1111",
+      "1112",
+      "1122",
+      "1121",
+      "1221",
+      "1222",
+      "1212",
+      "1211",
+      "2211",
+      "2212",
+      "2222",
+      "2221",
+      "2121",
+      "2122",
+      "2112",
+      "2111"
+    )
   )
 })
 
 test_that("serp is a snake at every level, for even and odd cardinalities", {
   # Intermediate cardinalities decide where the direction reverses.
   layouts <- list(
-    c(2, 2, 2), c(3, 2, 3), c(4, 2, 3), c(2, 4, 3), c(3, 4, 4),
-    c(2, 3, 3), c(3, 3, 3), c(3, 5, 2),
-    c(2, 2, 2, 2), c(3, 2, 2, 3), c(2, 4, 2, 3)
+    c(2, 2, 2),
+    c(3, 2, 3),
+    c(4, 2, 3),
+    c(2, 4, 3),
+    c(3, 4, 4),
+    c(2, 3, 3),
+    c(3, 3, 3),
+    c(3, 5, 2),
+    c(2, 2, 2, 2),
+    c(3, 2, 2, 3),
+    c(2, 4, 2, 3)
   )
   for (dims in layouts) {
     df <- do.call(expand.grid, rev(lapply(dims, seq_len)))
@@ -184,11 +212,21 @@ test_that("serp is a snake at every level, for even and odd cardinalities", {
 
 test_that("serp snakes through a ragged hierarchy", {
   # Unequal numbers of children leave no fixed radix to carry.
-  df <- do.call(rbind, lapply(1:4, function(a) {
-    do.call(rbind, lapply(seq_len(c(2, 3, 2, 4)[a]), function(b) {
-      data.frame(v1 = a, v2 = b, v3 = seq_len(c(3, 2, 4, 2, 3)[((a + b) %% 5) + 1]))
-    }))
-  }))
+  df <- do.call(
+    rbind,
+    lapply(1:4, function(a) {
+      do.call(
+        rbind,
+        lapply(seq_len(c(2, 3, 2, 4)[a]), function(b) {
+          data.frame(
+            v1 = a,
+            v2 = b,
+            v3 = seq_len(c(3, 2, 4, 2, 3)[((a + b) %% 5) + 1])
+          )
+        })
+      )
+    })
+  )
   ordered <- df[order(serp(df$v1, df$v2, df$v3)), ]
   within_cell <- split(ordered$v3, paste(ordered$v1, ordered$v2))
   for (v in within_cell) {
@@ -215,9 +253,9 @@ test_that("serp matches SAS SURVEYSELECT SORT=SERP behavior", {
 test_that("serp uses byte-order (radix) for character variable ranks", {
   # Byte order ranks A, B, a, b in every locale, unlike the input positions.
   df <- data.frame(
-    region   = c("a", "B", "A", "b"),
+    region = c("a", "B", "A", "b"),
     district = c(1L, 1L, 1L, 1L),
-    id       = 1:4
+    id = 1:4
   )
   result <- df[order(serp(df$region, df$district)), ]
   expect_equal(result$id, c(3L, 2L, 1L, 4L))
@@ -249,17 +287,27 @@ test_that("a control column named like a function is still a column", {
   for (column in c("c", "desc", "serp")) {
     design <- sampling_design() |>
       draw(n = 5, method = "systematic", control = !!rlang::sym(column))
-    expect_error(validate_frame(design, frame),
-                 class = "samplyr_error_frame_missing_vars", info = column)
-    expect_error(execute(design, frame, seed = 1),
-                 class = "samplyr_error_frame_missing_vars", info = column)
+    expect_error(
+      validate_frame(design, frame),
+      class = "samplyr_error_frame_missing_vars",
+      info = column
+    )
+    expect_error(
+      execute(design, frame, seed = 1),
+      class = "samplyr_error_frame_missing_vars",
+      info = column
+    )
     # A control that varies inside a cluster is refused under that name too.
     varying <- frame
     varying[[column]] <- seq_len(nrow(varying))
-    clustered <- sampling_design() |> cluster_by(ea) |>
+    clustered <- sampling_design() |>
+      cluster_by(ea) |>
       draw(n = 3, method = "systematic", control = !!rlang::sym(column))
-    expect_error(execute(clustered, varying, seed = 1),
-                 class = "samplyr_error_frame_cluster_invariant", info = column)
+    expect_error(
+      execute(clustered, varying, seed = 1),
+      class = "samplyr_error_frame_cluster_invariant",
+      info = column
+    )
   }
   frame$c <- 20:1
   ordered <- sampling_design() |>

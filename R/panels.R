@@ -8,12 +8,19 @@
 #'   `stage`, `small_pool`, and `from_plan` for an `svyplan_schedule`
 #'   (read by `resolve_small_pools()`).
 #' @noRd
-normalize_panel_input <- function(panels, panel_stage = NULL,
-                                  small_pool = NULL,
-                                  call = caller_env()) {
+normalize_panel_input <- function(
+  panels,
+  panel_stage = NULL,
+  small_pool = NULL,
+  call = caller_env()
+) {
   if (is_null(panels)) {
-    check_small_pool_applicable(small_pool, has_schedule = FALSE,
-                                has_panels = FALSE, call = call)
+    check_small_pool_applicable(
+      small_pool,
+      has_schedule = FALSE,
+      has_panels = FALSE,
+      call = call
+    )
     check_panel_stage_applicable(panel_stage, call = call)
     return(NULL)
   }
@@ -67,8 +74,12 @@ normalize_panel_input <- function(panels, panel_stage = NULL,
     )
   }
   k <- as.integer(round(panels))
-  check_small_pool_applicable(small_pool, has_schedule = FALSE,
-                              has_panels = TRUE, call = call)
+  check_small_pool_applicable(
+    small_pool,
+    has_schedule = FALSE,
+    has_panels = TRUE,
+    call = call
+  )
   list(
     k = k,
     r_min = 1L,
@@ -115,8 +126,12 @@ normalize_subrounds <- function(split, stage, small_pool, call = caller_env()) {
 
 #' Translate the startup partition from a planning schedule
 #' @noRd
-normalize_plan_panels <- function(plan, stage, small_pool,
-                                  call = caller_env()) {
+normalize_plan_panels <- function(
+  plan,
+  stage,
+  small_pool,
+  call = caller_env()
+) {
   check_svyplan_schedule(plan, "panels", call = call)
   policy <- normalize_small_pool(small_pool, call = call)
   if (identical(policy, "permanent")) {
@@ -303,8 +318,12 @@ normalize_small_pool <- function(small_pool, call = caller_env()) {
 }
 
 #' @noRd
-check_small_pool_applicable <- function(small_pool, has_schedule, has_panels,
-                                        call = caller_env()) {
+check_small_pool_applicable <- function(
+  small_pool,
+  has_schedule,
+  has_panels,
+  call = caller_env()
+) {
   if (is_null(small_pool)) {
     return(invisible(NULL))
   }
@@ -331,14 +350,20 @@ check_small_pool_applicable <- function(small_pool, has_schedule, has_panels,
 #' occasion's `period` and `subround`. The grid numbers occasions in
 #' `occasion`.
 #' @noRd
-normalize_panel_schedule <- function(schedule, min_panels = 2L,
-                                     call = caller_env()) {
+normalize_panel_schedule <- function(
+  schedule,
+  min_panels = 2L,
+  call = caller_env()
+) {
   subject <- schedule_subject("panels")
   check_schedule_columns(
-    schedule, subject,
-    extra = c("i" = "An {.field active} column is optional: without it every
+    schedule,
+    subject,
+    extra = c(
+      "i" = "An {.field active} column is optional: without it every
                      row given is active, and every combination left out is
-                     not."),
+                     not."
+    ),
     call = call
   )
 
@@ -366,7 +391,8 @@ normalize_panel_schedule <- function(schedule, min_panels = 2L,
     )
   }
   check_schedule_duplicates(
-    key, subject,
+    key,
+    subject,
     declares = "each panel once per period and subround",
     combination = cli::format_inline(
       "{.field panel}-{.field period}-{.field subround}"
@@ -399,7 +425,8 @@ normalize_panel_schedule <- function(schedule, min_panels = 2L,
   )
 
   per_occasion <- check_schedule_idle_occasions(
-    grid$active, grid$occasion,
+    grid$active,
+    grid$occasion,
     headline = "Every declared occasion must activate at least one panel.",
     detail = "No panel is active at {idle}.",
     describe = function(idle) pair_phrase(pairs, idle),
@@ -441,21 +468,39 @@ pair_phrase <- function(pairs, occasion) {
   period <- pairs$period[occasion]
   subround <- pairs$subround[occasion]
   periods <- unique(period)
-  whole <- vapply(periods, function(p) {
-    sum(period == p) == sum(pairs$period == p)
-  }, logical(1))
+  whole <- vapply(
+    periods,
+    function(p) {
+      sum(period == p) == sum(pairs$period == p)
+    },
+    logical(1)
+  )
   if (all(whole)) {
-    return(paste(if (length(periods) == 1L) "period" else "periods",
-                 occasion_span(periods)))
+    return(paste(
+      if (length(periods) == 1L) "period" else "periods",
+      occasion_span(periods)
+    ))
   }
-  pieces <- vapply(seq_along(periods), function(i) {
-    if (whole[i]) {
-      return(paste("period", periods[i]))
-    }
-    s <- subround[period == periods[i]]
-    paste("period", periods[i], if (length(s) == 1L) "subround" else
-      "subrounds", occasion_span(s))
-  }, character(1))
+  pieces <- vapply(
+    seq_along(periods),
+    function(i) {
+      if (whole[i]) {
+        return(paste("period", periods[i]))
+      }
+      s <- subround[period == periods[i]]
+      paste(
+        "period",
+        periods[i],
+        if (length(s) == 1L) {
+          "subround"
+        } else {
+          "subrounds"
+        },
+        occasion_span(s)
+      )
+    },
+    character(1)
+  )
   n <- length(pieces)
   if (n == 1L) {
     return(pieces)
@@ -484,13 +529,23 @@ schedule_period_groups <- function(grid) {
   active <- active[order(active$panel, active$occasion), , drop = FALSE]
   by_panel <- split(active, factor(active$panel, levels = seq_len(k)))
 
-  signature <- vapply(by_panel, function(rows) {
-    paste(rows$period, rows$visit, sep = ":", collapse = " ")
-  }, character(1), USE.NAMES = FALSE)
+  signature <- vapply(
+    by_panel,
+    function(rows) {
+      paste(rows$period, rows$visit, sep = ":", collapse = " ")
+    },
+    character(1),
+    USE.NAMES = FALSE
+  )
   group <- match(signature, unique(signature))
-  subround <- vapply(by_panel, function(rows) {
-    if (nrow(rows) == 0L) 1L else rows$subround[1L]
-  }, integer(1), USE.NAMES = FALSE)
+  subround <- vapply(
+    by_panel,
+    function(rows) {
+      if (nrow(rows) == 0L) 1L else rows$subround[1L]
+    },
+    integer(1),
+    USE.NAMES = FALSE
+  )
 
   live <- vapply(
     split(group[active$panel], active$period),
@@ -531,8 +586,11 @@ schedule_grid_visit <- function(grid, schedule, key, call = caller_env()) {
   }
   given <- schedule$visit
   ok <- (is.numeric(given) || all(is.na(given))) &&
-    all(is.na(given) | (is_integerish_numeric(given[!is.na(given)]) &
-                          given >= 1))
+    all(
+      is.na(given) |
+        (is_integerish_numeric(given[!is.na(given)]) &
+          given >= 1)
+    )
   if (!ok) {
     abort_samplyr(
       c(
@@ -648,8 +706,13 @@ check_schedule_cohort <- function(grid, schedule, key, call = caller_env()) {
 #' those stages in the assigning call would give every cohort the same units.
 #' @param executed The stages drawn once this call ends.
 #' @noRd
-check_cohort_stages <- function(spec, design, assignment_stage, executed,
-                                call = caller_env()) {
+check_cohort_stages <- function(
+  spec,
+  design,
+  assignment_stage,
+  executed,
+  call = caller_env()
+) {
   if (is_null(spec) || !schedule_has_cohorts(spec$schedule)) {
     return(invisible(NULL))
   }
@@ -670,9 +733,13 @@ check_cohort_stages <- function(spec, design, assignment_stage, executed,
     )
   }
   # Its master never completes, and an occasion exports no reserve.
-  listed <- which(vapply(design$stages, function(stage) {
-    !is_null(stage$draw_spec$reserve)
-  }, logical(1)))
+  listed <- which(vapply(
+    design$stages,
+    function(stage) {
+      !is_null(stage$draw_spec$reserve)
+    },
+    logical(1)
+  ))
   if (length(listed) > 0L) {
     abort_samplyr(
       c(
@@ -694,8 +761,10 @@ check_cohort_stages <- function(spec, design, assignment_stage, executed,
   # the whole listing only for an equal-probability draw of named units.
   cohort_stage <- design$stages[[assignment_stage + 1L]]
   method <- cohort_stage$draw_spec$method
-  if (is_null(cohort_stage$clusters) ||
-        !method %in% c("srswor", "systematic")) {
+  if (
+    is_null(cohort_stage$clusters) ||
+      !method %in% c("srswor", "systematic")
+  ) {
     abort_samplyr(
       c(
         "A schedule that opens several cohorts per panel needs the stage
@@ -783,8 +852,12 @@ schedule_subject <- function(arg) {
 
 #' The table shape both schedules need before any column is read
 #' @noRd
-check_schedule_columns <- function(schedule, subject, extra = NULL,
-                                   call = caller_env()) {
+check_schedule_columns <- function(
+  schedule,
+  subject,
+  extra = NULL,
+  call = caller_env()
+) {
   if (!is.data.frame(schedule)) {
     abort_samplyr(
       "{.arg {subject$arg}} must be a data frame.",
@@ -838,14 +911,23 @@ schedule_occasions <- function(schedule, subject, call = caller_env()) {
   check_schedule_integers(period, "period", subject$arg, call = call)
   period <- as.integer(period)
   subround <- if ("subround" %in% names(schedule)) {
-    check_schedule_integers(schedule$subround, "subround", subject$arg,
-                            call = call)
+    check_schedule_integers(
+      schedule$subround,
+      "subround",
+      subject$arg,
+      call = call
+    )
     as.integer(schedule$subround)
   } else {
     rep(1L, length(period))
   }
-  check_schedule_contiguous(period, max(period), "period", subject$arg,
-                            call = call)
+  check_schedule_contiguous(
+    period,
+    max(period),
+    "period",
+    subject$arg,
+    call = call
+  )
   for (p in sort(unique(period))) {
     top <- max(subround[period == p])
     gaps <- setdiff(seq_len(top), subround[period == p])
@@ -896,8 +978,13 @@ schedule_active_column <- function(schedule, subject, call = caller_env()) {
 #'
 #' `combination` names the key, panel-occasion or selection-panel-occasion.
 #' @noRd
-check_schedule_duplicates <- function(key, subject, declares, combination,
-                                      call = caller_env()) {
+check_schedule_duplicates <- function(
+  key,
+  subject,
+  declares,
+  combination,
+  call = caller_env()
+) {
   if (anyDuplicated(key) == 0L) {
     return(invisible(NULL))
   }
@@ -922,9 +1009,15 @@ schedule_grid_active <- function(grid_key, input_key, active) {
 #'
 #' @return The count active at each occasion, which is `r_min` for a master.
 #' @noRd
-check_schedule_idle_occasions <- function(active, occasion, headline, detail,
-                                      extra = NULL, describe = identity,
-                                      call = caller_env()) {
+check_schedule_idle_occasions <- function(
+  active,
+  occasion,
+  headline,
+  detail,
+  extra = NULL,
+  describe = identity,
+  call = caller_env()
+) {
   per_occasion <- vapply(split(active, occasion), sum, integer(1))
   if (any(per_occasion == 0L)) {
     idle <- describe(as.integer(names(per_occasion)[per_occasion == 0L]))
@@ -940,8 +1033,12 @@ check_schedule_idle_occasions <- function(active, occasion, headline, detail,
 #' Shared by the draw-time and program schedule paths, which differ only in
 #' which argument carried the schedule.
 #' @noRd
-check_schedule_integers <- function(x, name, arg = "panels",
-                                    call = caller_env()) {
+check_schedule_integers <- function(
+  x,
+  name,
+  arg = "panels",
+  call = caller_env()
+) {
   ok <- is.numeric(x) &&
     !anyNA(x) &&
     is_integerish_numeric(x) &&
@@ -958,8 +1055,13 @@ check_schedule_integers <- function(x, name, arg = "panels",
 }
 
 #' @noRd
-check_schedule_contiguous <- function(x, top, name, arg = "panels",
-                                      call = caller_env()) {
+check_schedule_contiguous <- function(
+  x,
+  top,
+  name,
+  arg = "panels",
+  call = caller_env()
+) {
   gaps <- setdiff(seq_len(top), unique(x))
   if (length(gaps) > 0) {
     abort_samplyr(
@@ -991,19 +1093,30 @@ panel_block_size <- function(k, r_min) {
 #' @param stage_num The assignment stage, an index into `design$stages`.
 #' @param sample The realized sample, read for the identity columns.
 #' @noRd
-panel_assignment_context <- function(design, stage_num, sample,
-                                     call = caller_env()) {
+panel_assignment_context <- function(
+  design,
+  stage_num,
+  sample,
+  call = caller_env()
+) {
   spec <- design$stages[[stage_num]]
   draw_col <- paste0(".draw_", stage_num)
   # With-replacement panel units need draw IDs.
   multi_hit <- is_multi_hit_method(spec$draw_spec)
   if (multi_hit && !draw_col %in% names(sample)) {
-    abort_panel_missing_identity(stage_num, draw_col, occurrence = TRUE,
-                                 call = call)
+    abort_panel_missing_identity(
+      stage_num,
+      draw_col,
+      occurrence = TRUE,
+      call = call
+    )
   }
   clustered <- !is_null(spec$clusters)
   ancestors <- collect_ancestor_occurrence_vars(
-    design, stage_num, sample, call = call
+    design,
+    stage_num,
+    sample,
+    call = call
   )
 
   context <- list(
@@ -1015,7 +1128,9 @@ panel_assignment_context <- function(design, stage_num, sample,
     # Qualify restarted draw indices by strata.
     key_vars = if (clustered) {
       unique(c(
-        ancestors, spec$strata$vars, spec$clusters$vars,
+        ancestors,
+        spec$strata$vars,
+        spec$clusters$vars,
         if (multi_hit) draw_col
       ))
     } else {
@@ -1034,11 +1149,16 @@ panel_assignment_context <- function(design, stage_num, sample,
   )
 
   missing <- setdiff(
-    c(context$key_vars, context$pool_vars), names(sample)
+    c(context$key_vars, context$pool_vars),
+    names(sample)
   )
   if (length(missing) > 0) {
-    abort_panel_missing_identity(stage_num, missing, occurrence = FALSE,
-                                 call = call)
+    abort_panel_missing_identity(
+      stage_num,
+      missing,
+      occurrence = FALSE,
+      call = call
+    )
   }
   context
 }
@@ -1053,8 +1173,11 @@ panel_assignment_context <- function(design, stage_num, sample,
 vanished_assignment_units <- function(records, sample, context) {
   key_vars <- context$key_vars
   rows <- lapply(records, function(r) {
-    if (r$stage <= context$stage_num || is_null(r$rows) ||
-          !all(key_vars %in% names(r$rows))) {
+    if (
+      r$stage <= context$stage_num ||
+        is_null(r$rows) ||
+        !all(key_vars %in% names(r$rows))
+    ) {
       return(NULL)
     }
     r$rows
@@ -1063,10 +1186,12 @@ vanished_assignment_units <- function(records, sample, context) {
   if (is_null(rows) || nrow(rows) == 0L) {
     return(sample[0, , drop = FALSE])
   }
-  rows <- rows[!vctrs::vec_in(rows[key_vars], sample[key_vars]), ,
-               drop = FALSE]
-  rows[!duplicated(rows[key_vars]), intersect(names(sample), names(rows)),
-       drop = FALSE]
+  rows <- rows[!vctrs::vec_in(rows[key_vars], sample[key_vars]), , drop = FALSE]
+  rows[
+    !duplicated(rows[key_vars]),
+    intersect(names(sample), names(rows)),
+    drop = FALSE
+  ]
 }
 
 #' Carry each unit's panel into the recorded rows of its empty parents
@@ -1075,8 +1200,11 @@ vanished_assignment_units <- function(records, sample, context) {
 #' the panel of their unit.
 #' @noRd
 panel_empty_parents <- function(records, assigned, key_vars) {
-  units <- assigned[!duplicated(assigned[key_vars]), c(key_vars, ".panel"),
-                    drop = FALSE]
+  units <- assigned[
+    !duplicated(assigned[key_vars]),
+    c(key_vars, ".panel"),
+    drop = FALSE
+  ]
   lapply(records, function(r) {
     if (is_null(r$rows) || !all(key_vars %in% names(r$rows))) {
       return(r)
@@ -1091,8 +1219,12 @@ panel_empty_parents <- function(records, assigned, key_vars) {
 #'
 #' A missing draw index would silently coarsen the identity.
 #' @noRd
-abort_panel_missing_identity <- function(stage_num, columns, occurrence,
-                                         call = caller_env()) {
+abort_panel_missing_identity <- function(
+  stage_num,
+  columns,
+  occurrence,
+  call = caller_env()
+) {
   abort_samplyr(
     c(
       "Panel assignment needs {cli::qty(length(columns))}{?a column/columns}
@@ -1128,8 +1260,11 @@ inform_panel_certainty <- function(pools, k, stage) {
   if (length(certain) == 0L) {
     return(invisible(NULL))
   }
-  n_certainty <- sum(vapply(certain, function(pool) length(pool$indices),
-                            integer(1)))
+  n_certainty <- sum(vapply(
+    certain,
+    function(pool) length(pool$indices),
+    integer(1)
+  ))
   n_pools <- length(certain)
   labels <- vapply(certain, format_pool_stratum, character(1))
   stratified <- !all(labels == "(unstratified)")
@@ -1178,8 +1313,11 @@ assign_panels <- function(result, spec, context, call = caller_env()) {
   }
 
   units <- result[unit_rows, , drop = FALSE]
-  pools <- panel_pools(units, context,
-                       split_certainty = !is_subrounds_spec(spec))
+  pools <- panel_pools(
+    units,
+    context,
+    split_certainty = !is_subrounds_spec(spec)
+  )
 
   # Resolve every pool before consuming RNG state.
   pools <- resolve_small_pools(pools, spec, call = call)
@@ -1251,13 +1389,21 @@ supported_panel_record_versions <- 8L
 #' @noRd
 #' @param receipt `TRUE` for the record of a receipt, whose schedule carries
 #'   no occasion index, since replay numbers the occasions again.
-prepare_panel_record <- function(record, what, receipt = FALSE,
-                                 call = caller_env()) {
+prepare_panel_record <- function(
+  record,
+  what,
+  receipt = FALSE,
+  call = caller_env()
+) {
   check_panel_record_supported(record, what, call = call)
   check_panel_record_fields(record, what, call = call)
   check_panel_record_pools(record, what, call = call)
-  checked <- check_panel_record_schedule(record, what, receipt = receipt,
-                                         call = call)
+  checked <- check_panel_record_schedule(
+    record,
+    what,
+    receipt = receipt,
+    call = call
+  )
   if (receipt && !is_null(checked)) {
     # Replay reads the schedule as checked, not the stored rows again.
     record[["schedule"]] <- checked
@@ -1315,7 +1461,9 @@ check_panel_record_supported <- function(record, what, call = caller_env()) {
     return(invisible(NULL))
   }
 
-  if (stated && version >= 1 && version < min(supported_panel_record_versions)) {
+  if (
+    stated && version >= 1 && version < min(supported_panel_record_versions)
+  ) {
     reason <- if (version == 7) {
       "The record is version 7, which writes the keys of its units by an
        earlier rule, so they may name none of this sample's units. This build
@@ -1385,8 +1533,12 @@ receipt_panel_record <- function(record) {
 #' Read a receipt's assignment record, without its pools
 #' @noRd
 prepare_receipt_record <- function(record, what, call = caller_env()) {
-  prepare_panel_record(receipt_panel_record(record), what, receipt = TRUE,
-                       call = call)
+  prepare_panel_record(
+    receipt_panel_record(record),
+    what,
+    receipt = TRUE,
+    call = call
+  )
 }
 
 #' The schedule of a saved record, as the assignment wrote it
@@ -1404,18 +1556,23 @@ prepare_receipt_record <- function(record, what, call = caller_env()) {
 #'   in place of the stored rows. For a saved sample, the schedule unchanged.
 #'   `NULL` without a schedule.
 #' @noRd
-check_panel_record_schedule <- function(record, what, receipt = FALSE,
-                                        call = caller_env()) {
+check_panel_record_schedule <- function(
+  record,
+  what,
+  receipt = FALSE,
+  call = caller_env()
+) {
   # Exact names, since `$` would read `schedule_checksum` for `schedule`.
   schedule <- record[["schedule"]]
   checksum <- record[["schedule_checksum"]]
   refuse <- function(requirement, stated) {
-    abort_panel_record_malformed(requirement, stated, what = what,
-                                 call = call)
+    abort_panel_record_malformed(requirement, stated, what = what, call = call)
   }
   # A JSON null, empty array or empty object states no schedule.
-  if (is_null(schedule) || (is.list(schedule) && !is.data.frame(schedule) &&
-                              length(schedule) == 0L)) {
+  if (
+    is_null(schedule) ||
+      (is.list(schedule) && !is.data.frame(schedule) && length(schedule) == 0L)
+  ) {
     if (receipt && length(checksum) > 0L) {
       refuse(
         "must carry the schedule its {.field schedule_checksum} was computed
@@ -1426,26 +1583,51 @@ check_panel_record_schedule <- function(record, what, receipt = FALSE,
     return(invisible(NULL))
   }
   # Every reader of a record checks it, so a schedule found valid is kept.
-  seen <- rlang::hash(list(schedule, record[["panels"]], record[["r_min"]],
-                           record[["block_size"]], checksum, receipt))
+  seen <- rlang::hash(list(
+    schedule,
+    record[["panels"]],
+    record[["r_min"]],
+    record[["block_size"]],
+    checksum,
+    receipt
+  ))
   kept <- checked_schedules[[seen]]
   if (!is_null(kept)) {
     return(kept)
   }
-  fields <- c(if (!receipt) "occasion", "panel", "period", "subround",
-              "active", "visit")
+  fields <- c(
+    if (!receipt) "occasion",
+    "panel",
+    "period",
+    "subround",
+    "active",
+    "visit"
+  )
   # A JSON schedule is a list of rows, a saved one a table of columns.
-  if (is.data.frame(schedule) &&
-        all(vapply(schedule, function(col) {
+  if (
+    is.data.frame(schedule) &&
+      all(vapply(
+        schedule,
+        function(col) {
           is.atomic(col) && !is.factor(col)
-        }, logical(1)))) {
+        },
+        logical(1)
+      ))
+  ) {
     n <- nrow(schedule)
     has <- function(name) name %in% names(schedule)
     cells <- function(name) as.list(schedule[[name]])
-  } else if (!is.data.frame(schedule) && is.list(schedule) &&
-               all(vapply(schedule, function(row) {
-                 is.list(row) && !is.data.frame(row)
-               }, logical(1)))) {
+  } else if (
+    !is.data.frame(schedule) &&
+      is.list(schedule) &&
+      all(vapply(
+        schedule,
+        function(row) {
+          is.list(row) && !is.data.frame(row)
+        },
+        logical(1)
+      ))
+  ) {
     n <- length(schedule)
     has <- function(name) {
       all(vapply(schedule, function(row) name %in% names(row), logical(1)))
@@ -1457,8 +1639,12 @@ check_panel_record_schedule <- function(record, what, receipt = FALSE,
   missing <- Filter(Negate(has), fields)
   if (length(missing) > 0L) {
     refuse(
-      paste0("must carry the {.field ", missing[[1L]], "} field on every ",
-             "row of its schedule"),
+      paste0(
+        "must carry the {.field ",
+        missing[[1L]],
+        "} field on every ",
+        "row of its schedule"
+      ),
       if (is.data.frame(schedule)) names(schedule) else n
     )
   }
@@ -1468,63 +1654,102 @@ check_panel_record_schedule <- function(record, what, receipt = FALSE,
   }
   # One whole number of 1 or more per row, checked before it is converted,
   # so "1" or 1.5 is refused rather than coerced.
-  numbered <- function(name, top = .Machine$integer.max, nullable = FALSE,
-                       requirement) {
+  numbered <- function(
+    name,
+    top = .Machine$integer.max,
+    nullable = FALSE,
+    requirement
+  ) {
     values <- cells(name)
     blank <- function(v) {
       is_null(v) || (length(v) == 1L && is.atomic(v) && is.na(v))
     }
-    ok <- vapply(values, function(v) {
-      (nullable && blank(v)) ||
-        (length(v) == 1L && is.numeric(v) && !is.na(v) && is.finite(v) &&
-           v >= 1 && v <= top && v == trunc(v))
-    }, logical(1))
+    ok <- vapply(
+      values,
+      function(v) {
+        (nullable && blank(v)) ||
+          (length(v) == 1L &&
+            is.numeric(v) &&
+            !is.na(v) &&
+            is.finite(v) &&
+            v >= 1 &&
+            v <= top &&
+            v == trunc(v))
+      },
+      logical(1)
+    )
     bad <- which(!ok)[1L]
     if (!is.na(bad)) {
-      refuse(paste0(requirement, ", and row ", bad, " does not"),
-             values[[bad]])
+      refuse(paste0(requirement, ", and row ", bad, " does not"), values[[bad]])
     }
-    vapply(values, function(v) {
-      if (blank(v)) NA_integer_ else as.integer(v)
-    }, integer(1))
+    vapply(
+      values,
+      function(v) {
+        if (blank(v)) NA_integer_ else as.integer(v)
+      },
+      integer(1)
+    )
   }
   index <- list()
   for (name in c(if (!receipt) "occasion", "period", "subround")) {
     index[[name]] <- numbered(
       name,
-      requirement = paste0("must number the {.field ", name, "} of each ",
-                           "schedule row from 1")
+      requirement = paste0(
+        "must number the {.field ",
+        name,
+        "} of each ",
+        "schedule row from 1"
+      )
     )
   }
   panel <- numbered(
-    "panel", top = k,
-    requirement = paste0("must number the {.field panel} of each schedule ",
-                         "row from 1 to ", k)
+    "panel",
+    top = k,
+    requirement = paste0(
+      "must number the {.field panel} of each schedule ",
+      "row from 1 to ",
+      k
+    )
   )
   flags <- cells("active")
-  ok <- vapply(flags, function(v) {
-    length(v) == 1L && is.logical(v) && !is.na(v)
-  }, logical(1))
+  ok <- vapply(
+    flags,
+    function(v) {
+      length(v) == 1L && is.logical(v) && !is.na(v)
+    },
+    logical(1)
+  )
   bad <- which(!ok)[1L]
   if (!is.na(bad)) {
     refuse(
-      paste0("must state whether each schedule row is {.field active}, and ",
-             "row ", bad, " (panel ", panel[bad], ", period ",
-             index$period[bad], ") does not"),
+      paste0(
+        "must state whether each schedule row is {.field active}, and ",
+        "row ",
+        bad,
+        " (panel ",
+        panel[bad],
+        ", period ",
+        index$period[bad],
+        ") does not"
+      ),
       flags[[bad]]
     )
   }
   active <- vapply(flags, isTRUE, logical(1))
   visit <- numbered(
-    "visit", nullable = TRUE,
+    "visit",
+    nullable = TRUE,
     requirement = "must number the {.field visit} of each active schedule row
                    from 1"
   )
 
   # The grid the writer builds from these rows.
   given <- data.frame(
-    panel = panel, period = index$period, subround = index$subround,
-    active = active, visit = visit
+    panel = panel,
+    period = index$period,
+    subround = index$subround,
+    active = active,
+    visit = visit
   )
   rebuilt <- tryCatch(
     normalize_panel_schedule(given, min_panels = 1L, call = call),
@@ -1548,40 +1773,64 @@ check_panel_record_schedule <- function(record, what, receipt = FALSE,
     stored$occasion <- index$occasion
   }
   by_occasion <- function(df) {
-    df <- df[order(df$period, df$subround, df$panel), names(stored),
-             drop = FALSE]
+    df <- df[
+      order(df$period, df$subround, df$panel),
+      names(stored),
+      drop = FALSE
+    ]
     rownames(df) <- NULL
     df
   }
-  if (rebuilt$k != k || nrow(grid) != nrow(stored) ||
-        !identical(by_occasion(grid), by_occasion(stored))) {
+  if (
+    rebuilt$k != k ||
+      nrow(grid) != nrow(stored) ||
+      !identical(by_occasion(grid), by_occasion(stored))
+  ) {
     refuse(
-      paste0("must carry the complete grid of its ", k, " panels by its ",
-             "occasions, each occasion numbered in order of period and ",
-             "subround"),
+      paste0(
+        "must carry the complete grid of its ",
+        k,
+        " panels by its ",
+        "occasions, each occasion numbered in order of period and ",
+        "subround"
+      ),
       paste(nrow(stored), "rows")
     )
   }
   # The assignment's block size follows from the schedule, so a schedule cut
   # to fewer occasions that changes it would replay another assignment.
   same <- function(stated, rebuilt) {
-    length(stated) == 1L && is.numeric(stated) && !is.na(stated) &&
+    length(stated) == 1L &&
+      is.numeric(stated) &&
+      !is.na(stated) &&
       stated == rebuilt
   }
-  if (!same(record[["r_min"]], rebuilt$r_min) ||
-        !same(record[["block_size"]], rebuilt$block_size)) {
+  if (
+    !same(record[["r_min"]], rebuilt$r_min) ||
+      !same(record[["block_size"]], rebuilt$block_size)
+  ) {
     refuse(
-      paste0("must state the {.field r_min} and {.field block_size} its ",
-             "schedule gives, ", rebuilt$r_min, " and ", rebuilt$block_size),
+      paste0(
+        "must state the {.field r_min} and {.field block_size} its ",
+        "schedule gives, ",
+        rebuilt$r_min,
+        " and ",
+        rebuilt$block_size
+      ),
       c(record[["r_min"]], record[["block_size"]])
     )
   }
   if (receipt) {
     stated <- checksum
-    if (!(length(stated) == 1L && is.character(stated) &&
-            grepl("^[0-9a-f]{32}$", stated))) {
-      refuse("must state the {.field schedule_checksum} of its schedule",
-             stated)
+    if (
+      !(length(stated) == 1L &&
+        is.character(stated) &&
+        grepl("^[0-9a-f]{32}$", stated))
+    ) {
+      refuse(
+        "must state the {.field schedule_checksum} of its schedule",
+        stated
+      )
     }
     if (!identical(stated, schedule_checksum(given))) {
       abort_samplyr(
@@ -1621,7 +1870,8 @@ schedule_checksum <- function(schedule) {
   rows <- order(schedule$period, schedule$subround, schedule$panel)
   visit <- as.integer(schedule$visit[rows])
   lines <- paste(
-    as.integer(schedule$panel[rows]), as.integer(schedule$period[rows]),
+    as.integer(schedule$panel[rows]),
+    as.integer(schedule$period[rows]),
     as.integer(schedule$subround[rows]),
     ifelse(as.logical(schedule$active[rows]), "true", "false"),
     ifelse(is.na(visit), "", as.character(visit)),
@@ -1683,29 +1933,47 @@ check_panel_record_pools <- function(record, what, call = caller_env()) {
       repeated <- sum(duplicated(keys))
       refuse("Pool {p} lists {repeated} unit{?s} twice.")
     }
-    if (!(length(pool$activation) == 1L &&
-            pool$activation %in% c("rotating", "permanent"))) {
+    if (
+      !(length(pool$activation) == 1L &&
+        pool$activation %in% c("rotating", "permanent"))
+    ) {
       shown <- describe_record_value(pool$activation)
-      refuse("Pool {p} states activation {shown}, not {.val rotating} or
-              {.val permanent}.")
+      refuse(
+        "Pool {p} states activation {shown}, not {.val rotating} or
+              {.val permanent}."
+      )
     }
     blocks <- pool$blocks
-    if (length(blocks) > 0L &&
-          !(is_integerish_numeric(blocks) && all(blocks >= 1))) {
+    if (
+      length(blocks) > 0L &&
+        !(is_integerish_numeric(blocks) && all(blocks >= 1))
+    ) {
       refuse("Pool {p} has block sizes that are not positive whole numbers.")
     }
     size <- pool$size
-    if (!(length(size) == 1L && is_integerish_numeric(size) &&
-            size == length(keys) && size == sum(blocks))) {
+    if (
+      !(length(size) == 1L &&
+        is_integerish_numeric(size) &&
+        size == length(keys) &&
+        size == sum(blocks))
+    ) {
       shown <- describe_record_value(size)
-      refuse("Pool {p} states a size of {shown}, lists {length(keys)}
-              key{?s} and has blocks of {sum(blocks)} unit{?s}.")
+      refuse(
+        "Pool {p} states a size of {shown}, lists {length(keys)}
+              key{?s} and has blocks of {sum(blocks)} unit{?s}."
+      )
     }
     quotas <- pool$quotas
-    if (!(is.matrix(quotas) && is.numeric(quotas) &&
-            nrow(quotas) == length(blocks) && ncol(quotas) == k)) {
-      refuse("Pool {p} has no quota matrix of {length(blocks)} block{?s} by
-              {k} panel{?s}.")
+    if (
+      !(is.matrix(quotas) &&
+        is.numeric(quotas) &&
+        nrow(quotas) == length(blocks) &&
+        ncol(quotas) == k)
+    ) {
+      refuse(
+        "Pool {p} has no quota matrix of {length(blocks)} block{?s} by
+              {k} panel{?s}."
+      )
     }
     if (anyNA(quotas) || any(quotas < 0) || any(quotas != round(quotas))) {
       refuse("Pool {p} has quotas that are not counts.")
@@ -1733,8 +2001,10 @@ check_panel_record_fields <- function(record, what, call = caller_env()) {
     return(invisible(NULL))
   }
 
-  if (!(length(record$certainty) == 1L &&
-          record$certainty %in% c("permanent", "assigned"))) {
+  if (
+    !(length(record$certainty) == 1L &&
+      record$certainty %in% c("permanent", "assigned"))
+  ) {
     abort_panel_record_malformed(
       "must state {.field certainty} as {.val permanent} or {.val assigned}",
       record$certainty,
@@ -1744,9 +2014,7 @@ check_panel_record_fields <- function(record, what, call = caller_env()) {
   }
 
   stage <- record$assignment_stage
-  if (
-    !(length(stage) == 1L && is_integerish_numeric(stage) && stage >= 1)
-  ) {
+  if (!(length(stage) == 1L && is_integerish_numeric(stage) && stage >= 1)) {
     abort_panel_record_malformed(
       "must state {.field assignment_stage} as one whole stage number of 1 or
        more",
@@ -1832,8 +2100,12 @@ abort_panel_record_malformed <- function(
     c(
       "{what} is computed from the panel assignment, and this sample's
        assignment record does not carry the version it states.",
-      "x" = paste0("A version-{supported_panel_record_versions} panel
-             assignment ", requirement, ". This record states {shown}."),
+      "x" = paste0(
+        "A version-{supported_panel_record_versions} panel
+             assignment ",
+        requirement,
+        ". This record states {shown}."
+      ),
       "i" = "The version fixes which fields the record carries and what they
              mean, so a record numbered {supported_panel_record_versions} is
              read as that version rather than repaired into it."
@@ -1865,7 +2137,9 @@ describe_record_value <- function(value) {
   }
   if (is.character(value)) {
     return(toString(ifelse(
-      is.na(value), "a missing value", encodeString(value, quote = "\"")
+      is.na(value),
+      "a missing value",
+      encodeString(value, quote = "\"")
     )))
   }
   if (length(value) > 1L) {
@@ -1942,7 +2216,9 @@ resolve_small_pools <- function(pools, spec, call = caller_env()) {
   sizes <- vapply(pools[short], function(pool) length(pool$indices), integer(1))
   labels <- paste0(
     vapply(pools[short], format_pool_stratum, character(1)),
-    " (", sizes, ")"
+    " (",
+    sizes,
+    ")"
   )
 
   if (identical(policy, "error") && is_subrounds_spec(spec)) {
@@ -2024,7 +2300,8 @@ format_pool_stratum <- function(pool, empty = "(unstratified)") {
     return(empty)
   }
   paste0(
-    names(pool$stratum), " = ",
+    names(pool$stratum),
+    " = ",
     vapply(pool$stratum, function(v) format(v)[1], character(1)),
     collapse = ", "
   )
@@ -2120,8 +2397,12 @@ panel_pool_order <- function(units, idx, control_quos) {
 #'   subrounds.
 #' @return `panel`, the labels in pool order, and `blocks`, their sizes.
 #' @noRd
-assign_blocked_panels <- function(m, k, block = panel_block_size(k, 1L),
-                                  reporting = NULL) {
+assign_blocked_panels <- function(
+  m,
+  k,
+  block = panel_block_size(k, 1L),
+  reporting = NULL
+) {
   if (m == 0L) {
     return(list(panel = integer(0), blocks = integer(0)))
   }
@@ -2130,7 +2411,9 @@ assign_blocked_panels <- function(m, k, block = panel_block_size(k, 1L),
   labels <- sample.int(k)
   if (!is_null(reporting)) {
     labels <- spread_panel_order(
-      labels, reporting$group, reporting$subround
+      labels,
+      reporting$group,
+      reporting$subround
     )
   }
   labels <- labels[rep_len(seq_len(k), m)]
@@ -2164,7 +2447,9 @@ spread_panel_order <- function(perm, group, subround) {
   for (i in seq_len(k)) {
     cand <- which(left)
     pick <- cand[order(
-      group_used[group[cand]], sub_used[subround[cand]], rank[cand]
+      group_used[group[cand]],
+      sub_used[subround[cand]],
+      rank[cand]
     )[1L]]
     out[i] <- pick
     left[pick] <- FALSE

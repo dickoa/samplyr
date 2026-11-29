@@ -75,6 +75,7 @@ test_that("as_svydesign() refuses a misspelled argument of its own", {
 })
 
 test_that("as_svydesign() forwards what survey::svydesign() accepts", {
+  skip_if_slow()
   skip_if_not_installed("survey")
   s <- dots_cluster_sample()
 
@@ -101,6 +102,7 @@ test_that("as_svydesign() refuses a name neither it nor survey owns", {
 })
 
 test_that("the export verbs refuse an argument samplyr derives itself", {
+  skip_if_slow()
   skip_if_not_installed("survey")
   s <- dots_cluster_sample()
 
@@ -139,7 +141,8 @@ test_that("the export verbs refuse an argument samplyr derives itself", {
 
   # `pps` stays the documented route to an exact PPS variance.
   expect_s3_class(
-    as_svydesign(s, pps = NULL), "survey.design"
+    as_svydesign(s, pps = NULL),
+    "survey.design"
   )
 
   # A near miss of a derived name is unknown but names what was meant.
@@ -156,12 +159,14 @@ test_that("the export verbs refuse an argument samplyr derives itself", {
   expect_false(grepl(
     "samplyr derives it",
     conditionMessage(tryCatch(
-      as_svydesign(s, fps = 1), error = function(e) e
+      as_svydesign(s, fps = 1),
+      error = function(e) e
     ))
   ))
 })
 
 test_that("a two-phase export refuses the arguments twophase() derives", {
+  skip_if_slow()
   skip_if_not_installed("survey")
   skip_if_not_installed("tidyr")
 
@@ -193,7 +198,8 @@ test_that("a two-phase export refuses the arguments twophase() derives", {
     class = "samplyr_error_unknown_argument"
   )
   expect_s3_class(
-    as_svydesign(phase2, method = "simple", pps = NULL), "twophase"
+    as_svydesign(phase2, method = "simple", pps = NULL),
+    "twophase"
   )
 })
 
@@ -306,19 +312,22 @@ test_that("the accepted survey argument sets exist in the installed survey", {
   )
   expect_setequal(
     intersect(
-      samplyr:::svydesign_accepted_args, samplyr:::svydesign_derived_args
+      samplyr:::svydesign_accepted_args,
+      samplyr:::svydesign_derived_args
     ),
     character()
   )
   expect_setequal(
     intersect(
-      samplyr:::twophase_accepted_args, samplyr:::twophase_derived_args
+      samplyr:::twophase_accepted_args,
+      samplyr:::twophase_derived_args
     ),
     character()
   )
   expect_setequal(
     intersect(
-      samplyr:::svrepdesign_accepted_args, samplyr:::svrepdesign_derived_args
+      samplyr:::svrepdesign_accepted_args,
+      samplyr:::svrepdesign_derived_args
     ),
     character()
   )
@@ -329,8 +338,13 @@ test_that("the accepted survey argument sets exist in the installed survey", {
       "default",
       envir = asNamespace("survey")
     ))),
-    "match", "small", "large", "hadamard.matrix", "lonely.psu",
-    "replicates", "multicore"
+    "match",
+    "small",
+    "large",
+    "hadamard.matrix",
+    "lonely.psu",
+    "replicates",
+    "multicore"
   )
   expect_setequal(
     setdiff(samplyr:::svrepdesign_accepted_args, svrepdesign_formals),
@@ -343,6 +357,7 @@ test_that("the accepted survey argument sets exist in the installed survey", {
 })
 
 test_that("nest is reported as inert on a two-phase export", {
+  skip_if_slow()
   skip_if_not_installed("survey")
   skip_if_not_installed("tidyr")
 
@@ -409,7 +424,7 @@ test_that("varcomp() refuses a misspelled strata instead of dropping it", {
 
   # The named spelling reaches the estimator.
   plain <- as.data.frame(varcomp(s, ~y))
-  by_dom <- as.data.frame(varcomp(s, ~y, strata = ~dom))
+  by_dom <- as.data.frame(quiet_unidentified(varcomp(s, ~y, strata = ~dom)))
   expect_false(identical(plain, by_dom))
   expect_true(nrow(by_dom) > nrow(plain))
 })
@@ -463,7 +478,10 @@ test_that("check_forwarded_args() reads names without forcing values", {
 ## Weighting-loss verbs: no outcome, but the planning arguments forward
 
 test_that("design_effect() and effective_n() refuse a positional outcome", {
-  frame <- data.frame(g = rep(1:10, each = 5), y = withr::with_seed(1, rnorm(50)))
+  frame <- data.frame(
+    g = rep(1:10, each = 5),
+    y = withr::with_seed(1, rnorm(50))
+  )
   sample <- sampling_design() |>
     cluster_by(g) |>
     draw(n = 3) |>
@@ -484,7 +502,8 @@ test_that("design_effect() and effective_n() refuse a positional outcome", {
   # Named planning arguments still forward and compute.
   expect_equal(as.double(design_effect(sample)), 1)
   expect_equal(
-    as.double(design_effect(sample, icc = 0.1, take = 5)), 1.4
+    as.double(design_effect(sample, icc = 0.1, take = 5)),
+    1.4
   )
   expect_gt(as.double(effective_n(sample)), 0)
 
@@ -499,9 +518,11 @@ test_that("varcomp() names the contract when the outcome cannot be evaluated", {
     y = withr::with_seed(3, rnorm(120))
   )
   sample <- sampling_design() |>
-    add_stage() |> cluster_by(cl) |>
+    add_stage() |>
+    cluster_by(cl) |>
     draw(n = 8, method = "pps_brewer", mos = size) |>
-    add_stage() |> draw(n = 3) |>
+    add_stage() |>
+    draw(n = 3) |>
     execute(frame, seed = 11)
 
   err <- expect_error(
@@ -569,7 +590,9 @@ test_that("the prefix fallback is opt-in and picks the longest match", {
   expect_null(samplyr:::suggest_reserved_arg("allocation", c("alloc", "cost")))
   expect_identical(
     samplyr:::suggest_reserved_arg(
-      "allocation", c("alloc", "cost"), prefix = TRUE
+      "allocation",
+      c("alloc", "cost"),
+      prefix = TRUE
     ),
     "alloc"
   )
@@ -579,7 +602,9 @@ test_that("the prefix fallback is opt-in and picks the longest match", {
   )
   expect_identical(
     samplyr:::suggest_reserved_arg(
-      "variance_data", c("var", "variance"), prefix = TRUE
+      "variance_data",
+      c("var", "variance"),
+      prefix = TRUE
     ),
     "variance"
   )
@@ -673,28 +698,38 @@ test_that("share_weights() names every required argument it was not given", {
   expect_error(
     share_weights(
       sample,
-      links = links, to = c(tid = "tid"),
-      within = hh, multiplicity = complete_links()
+      links = links,
+      to = c(tid = "tid"),
+      within = hh,
+      multiplicity = complete_links()
     ),
     class = "samplyr_error_share_weights_input"
   )
   expect_error(
     share_weights(
       sample,
-      links = links, to = c(tid = "tid"),
-      within = hh, multiplicity = complete_links()
+      links = links,
+      to = c(tid = "tid"),
+      within = hh,
+      multiplicity = complete_links()
     ),
     regexp = "Missing: `targets` and `by`"
   )
 
-  expect_error(share_weights(), regexp = "`x`, `targets`, `links`, `by`, and `to`")
+  expect_error(
+    share_weights(),
+    regexp = "`x`, `targets`, `links`, `by`, and `to`"
+  )
 
   expect_error(
     share_weights(
       sample,
-      targets = targets, links = links,
-      by = c(unit = "unit"), to = c(tid = "tid"),
-      within = hh, multiplicty = complete_links()
+      targets = targets,
+      links = links,
+      by = c(unit = "unit"),
+      to = c(tid = "tid"),
+      within = hh,
+      multiplicty = complete_links()
     ),
     class = "samplyr_error_unknown_argument"
   )
@@ -706,33 +741,54 @@ test_that("stack_frames() diagnoses a near miss instead of taking it as a frame"
     in_a = rep(c(TRUE, FALSE), times = c(40, 20)),
     in_b = rep(c(FALSE, TRUE), times = c(10, 50))
   )
-  s_a <- sampling_design() |> draw(n = 8) |>
+  s_a <- sampling_design() |>
+    draw(n = 8) |>
     execute(population[population$in_a, ], seed = 1)
-  s_b <- sampling_design() |> draw(n = 9) |>
+  s_b <- sampling_design() |>
+    draw(n = 9) |>
     execute(population[population$in_b, ], seed = 2)
 
   # These follow the dots, so a near miss lands among the components.
   expect_error(
-    stack_frames(a = s_a, b = s_b, membershp = c(a = "in_a", b = "in_b"),
-                 key = uid),
+    stack_frames(
+      a = s_a,
+      b = s_b,
+      membershp = c(a = "in_a", b = "in_b"),
+      key = uid
+    ),
     class = "samplyr_error_stack_frames_input"
   )
   expect_error(
-    stack_frames(a = s_a, b = s_b, membershp = c(a = "in_a", b = "in_b"),
-                 key = uid),
+    stack_frames(
+      a = s_a,
+      b = s_b,
+      membershp = c(a = "in_a", b = "in_b"),
+      key = uid
+    ),
     regexp = "Did you mean"
   )
   expect_error(
-    stack_frames(a = s_a, b = s_b, membership = c(a = "in_a", b = "in_b"),
-                 key = uid, overlap = declared_overlaps(
-                   a = "x", b = "y", scale = "probabilities"
-                 )),
+    stack_frames(
+      a = s_a,
+      b = s_b,
+      membership = c(a = "in_a", b = "in_b"),
+      key = uid,
+      overlap = declared_overlaps(
+        a = "x",
+        b = "y",
+        scale = "probabilities"
+      )
+    ),
     regexp = "Did you mean"
   )
 
   expect_error(
-    stack_frames(s_a, b = s_b, membership = c(a = "in_a", b = "in_b"),
-                 key = uid),
+    stack_frames(
+      s_a,
+      b = s_b,
+      membership = c(a = "in_a", b = "in_b"),
+      key = uid
+    ),
     class = "samplyr_error_stack_frames_names"
   )
 })
@@ -741,15 +797,25 @@ test_that("the expression markers refuse a near miss inside their argument", {
   frame <- data.frame(unit = c("a", "b", "c", "d"), stringsAsFactors = FALSE)
   sample <- sampling_design() |> draw(n = 2) |> execute(frame, seed = 1)
   targets <- data.frame(
-    tid = c("t1", "t2"), hh = c("H1", "H1"), y = c(1, 10), imp = c(1, 1)
+    tid = c("t1", "t2"),
+    hh = c("H1", "H1"),
+    y = c(1, 10),
+    imp = c(1, 1)
   )
   links <- data.frame(unit = c("a", "b"), tid = c("t1", "t2"), imp = c(1, 1))
   share <- function(multiplicity, within = quote(hh)) {
-    do.call(share_weights, list(
-      sample, targets = targets, links = links,
-      by = c(unit = "unit"), to = c(tid = "tid"),
-      within = within, multiplicity = multiplicity
-    ))
+    do.call(
+      share_weights,
+      list(
+        sample,
+        targets = targets,
+        links = links,
+        by = c(unit = "unit"),
+        to = c(tid = "tid"),
+        within = within,
+        multiplicity = multiplicity
+      )
+    )
   }
 
   # A misspelled marker is not read as a column of `targets`.

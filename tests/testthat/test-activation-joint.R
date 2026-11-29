@@ -45,10 +45,22 @@ joint_rotation <- function() {
     panel = rep(1:4, times = 4),
     period = rep(1:4, each = 4),
     active = c(
-      TRUE, TRUE, FALSE, FALSE,
-      FALSE, TRUE, TRUE, FALSE,
-      FALSE, FALSE, TRUE, TRUE,
-      TRUE, FALSE, FALSE, TRUE
+      TRUE,
+      TRUE,
+      FALSE,
+      FALSE,
+      FALSE,
+      TRUE,
+      TRUE,
+      FALSE,
+      FALSE,
+      FALSE,
+      TRUE,
+      TRUE,
+      TRUE,
+      FALSE,
+      FALSE,
+      TRUE
     )
   )
 }
@@ -63,6 +75,7 @@ joint_master <- function(seed = 42, n = 60) {
 ## The closed form against enumeration
 
 test_that("every block's joint expectations match enumerated arrangements", {
+  skip_if_slow()
   master <- joint_master()
   record <- attr(master, "metadata")$panel_assignment
   schedule <- record$schedule
@@ -183,7 +196,9 @@ test_that("a block of one unit has no distinct pair", {
       stratify_by(stratum) |>
       draw(n = c(big = 20, alone = 1)) |>
       execute(
-        frame, seed = 2, panels = joint_rotation(),
+        frame,
+        seed = 2,
+        panels = joint_rotation(),
         small_pool = "permanent"
       ),
     class = "samplyr_warning_panel_small_pool"
@@ -232,11 +247,24 @@ test_that("no column pre-judges what is estimable", {
   expect_identical(
     names(result),
     c(
-      "pool", "stratum", "class", "activation", "block", "period_t",
-      "subround_t", "period_u", "subround_u",
+      "pool",
+      "stratum",
+      "class",
+      "activation",
+      "block",
+      "period_t",
+      "subround_t",
+      "period_u",
+      "subround_u",
       "units",
-      "take_t", "take_u", "shared", "prob_t", "prob_u", "joint_same",
-      "joint_distinct", "has_pair"
+      "take_t",
+      "take_u",
+      "shared",
+      "prob_t",
+      "prob_u",
+      "joint_same",
+      "joint_distinct",
+      "has_pair"
     )
   )
   expect_false(any(is.na(result$joint_same)))
@@ -279,7 +307,18 @@ test_that("only a version this build reads is accepted", {
     master
   }
 
-  for (bad in list(0L, -5L, 6L, 7L, 99L, c(8L, 8L), NULL, "8", NA_integer_, 6.5)) {
+  for (bad in list(
+    0L,
+    -5L,
+    6L,
+    7L,
+    99L,
+    c(8L, 8L),
+    NULL,
+    "8",
+    NA_integer_,
+    6.5
+  )) {
     expect_error(
       joint_expectation(with_version(bad), period = c(1L, 2L)),
       class = "samplyr_error_panel_record_unsupported"
@@ -419,8 +458,11 @@ test_that("the stage modes are untouched by the new argument", {
 ## Quotas read against the panels the master's units carry
 
 aj_two_periods <- function() {
-  data.frame(panel = rep(1:2, 2), period = rep(1:2, each = 2),
-             active = c(TRUE, FALSE, FALSE, TRUE))
+  data.frame(
+    panel = rep(1:2, 2),
+    period = rep(1:2, each = 2),
+    active = c(TRUE, FALSE, FALSE, TRUE)
+  )
 }
 
 aj_edit_record <- function(sample, edit) {
@@ -432,7 +474,9 @@ aj_edit_record <- function(sample, edit) {
 
 test_that("quotas that do not hold the units' panels are refused, as activation refuses them", {
   master <- suppressMessages(execute(
-    sampling_design() |> draw(n = 9), data.frame(id = 1:12), seed = 1,
+    sampling_design() |> draw(n = 9),
+    data.frame(id = 1:12),
+    seed = 1,
     panels = aj_two_periods()
   ))
   pool <- attr(master, "metadata")$panel_assignment$pools[[1L]]
@@ -453,20 +497,32 @@ test_that("quotas that do not hold the units' panels are refused, as activation 
       joint_expectation(swapped, period = period),
       class = "samplyr_error_panel_record_malformed"
     )
-    expect_match(cli::ansi_strip(conditionMessage(err)),
-                 "do not match its block quotas")
+    expect_match(
+      cli::ansi_strip(conditionMessage(err)),
+      "do not match its block quotas"
+    )
   }
-  expect_error(execute(swapped, period = 1),
-               class = "samplyr_error_panel_record_malformed")
+  expect_error(
+    execute(swapped, period = 1),
+    class = "samplyr_error_panel_record_malformed"
+  )
 })
 
 test_that("a recorded unit with no rows left still counts in its block", {
   frame <- data.frame(psu = rep(1:10, each = 5L), id = 1:50)
   design <- sampling_design() |>
-    add_stage() |> cluster_by(psu) |> draw(n = 6) |>
-    add_stage() |> draw(frac = 0.15, method = "bernoulli", on_empty = "silent")
-  parent <- suppressMessages(execute(design, frame, seed = 1, stages = 1,
-                                     panels = aj_two_periods()))
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 6) |>
+    add_stage() |>
+    draw(frac = 0.15, method = "bernoulli", on_empty = "silent")
+  parent <- suppressMessages(execute(
+    design,
+    frame,
+    seed = 1,
+    stages = 1,
+    panels = aj_two_periods()
+  ))
   pool <- attr(parent, "metadata")$panel_assignment$pools[[1L]]
   expect_identical(as.integer(pool$blocks), 6L)
   expect_identical(unname(pool$quotas[1L, ]), c(3L, 3L))
@@ -479,7 +535,9 @@ test_that("a recorded unit with no rows left still counts in its block", {
   # 3 / 6 at each period and 3 * 3 / (6 * 5) for two distinct units.
   result <- joint_expectation(master, period = c(1L, 2L))
   expect_identical(result$units, 6L)
-  expect_equal(c(result$prob_t, result$prob_u, result$joint_distinct),
-               c(0.5, 0.5, 0.3))
+  expect_equal(
+    c(result$prob_t, result$prob_u, result$joint_distinct),
+    c(0.5, 0.5, 0.3)
+  )
   expect_identical(result, joint_expectation(parent, period = c(1L, 2L)))
 })

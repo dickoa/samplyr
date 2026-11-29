@@ -42,8 +42,10 @@ small_pool_design <- function() {
 test_that("a schedule that would strand a pool is refused", {
   expect_error(
     execute(
-      small_pool_design(), small_pool_frame(),
-      seed = 5, panels = small_pool_schedule()
+      small_pool_design(),
+      small_pool_frame(),
+      seed = 5,
+      panels = small_pool_schedule()
     ),
     class = "samplyr_error_panel_small_pool"
   )
@@ -52,8 +54,10 @@ test_that("a schedule that would strand a pool is refused", {
 test_that("the refusal names every affected pool and the remedies", {
   err <- tryCatch(
     execute(
-      small_pool_design(), small_pool_frame(),
-      seed = 5, panels = small_pool_schedule()
+      small_pool_design(),
+      small_pool_frame(),
+      seed = 5,
+      panels = small_pool_schedule()
     ),
     samplyr_error_panel_small_pool = function(cnd) cnd
   )
@@ -71,8 +75,10 @@ test_that("the refusal names every affected pool and the remedies", {
 test_that("the refusal is anchored on execute(), not an internal helper", {
   err <- tryCatch(
     execute(
-      small_pool_design(), small_pool_frame(),
-      seed = 5, panels = small_pool_schedule()
+      small_pool_design(),
+      small_pool_frame(),
+      seed = 5,
+      panels = small_pool_schedule()
     ),
     samplyr_error_panel_small_pool = function(cnd) cnd
   )
@@ -84,8 +90,10 @@ test_that("refusal does not depend on the assignment draw", {
   for (seed in c(1L, 2L, 3L, 99L)) {
     expect_error(
       execute(
-        small_pool_design(), small_pool_frame(),
-        seed = seed, panels = small_pool_schedule()
+        small_pool_design(),
+        small_pool_frame(),
+        seed = seed,
+        panels = small_pool_schedule()
       ),
       class = "samplyr_error_panel_small_pool"
     )
@@ -107,7 +115,9 @@ test_that("a pool above the threshold is not refused", {
   master <- execute(design, frame, seed = 5, panels = small_pool_schedule())
   record <- attr(master, "metadata")$panel_assignment
   expect_true(all(vapply(
-    record$pools, function(pool) pool$size >= 3L, logical(1)
+    record$pools,
+    function(pool) pool$size >= 3L,
+    logical(1)
   )))
   expect_identical(record$small_pool_policy, "error")
 })
@@ -117,8 +127,11 @@ test_that("a pool above the threshold is not refused", {
 test_that("small_pool = 'permanent' promotes the pool and says so", {
   expect_warning(
     master <- execute(
-      small_pool_design(), small_pool_frame(),
-      seed = 5, panels = small_pool_schedule(), small_pool = "permanent"
+      small_pool_design(),
+      small_pool_frame(),
+      seed = 5,
+      panels = small_pool_schedule(),
+      small_pool = "permanent"
     ),
     class = "samplyr_warning_panel_small_pool"
   )
@@ -144,8 +157,11 @@ test_that("small_pool = 'permanent' promotes the pool and says so", {
 test_that("a promoted pool appears in every occasion with its weight intact", {
   suppressWarnings(
     master <- execute(
-      small_pool_design(), small_pool_frame(),
-      seed = 5, panels = small_pool_schedule(), small_pool = "permanent"
+      small_pool_design(),
+      small_pool_frame(),
+      seed = 5,
+      panels = small_pool_schedule(),
+      small_pool = "permanent"
     )
   )
   total <- sum(master$.weight * master$y)
@@ -161,8 +177,11 @@ test_that("a promoted pool appears in every occasion with its weight intact", {
 test_that("promotion does not make a pool selection-certain", {
   suppressWarnings(
     master <- execute(
-      small_pool_design(), small_pool_frame(),
-      seed = 5, panels = small_pool_schedule(), small_pool = "permanent"
+      small_pool_design(),
+      small_pool_frame(),
+      seed = 5,
+      panels = small_pool_schedule(),
+      small_pool = "permanent"
     )
   )
   joint <- joint_expectation(master, period = c(1L, 2L))
@@ -177,15 +196,20 @@ test_that("promotion does not make a pool selection-certain", {
 test_that("small_pool needs a schedule to be meaningful", {
   expect_error(
     execute(
-      small_pool_design(), small_pool_frame(),
-      seed = 5, panels = 4, small_pool = "permanent"
+      small_pool_design(),
+      small_pool_frame(),
+      seed = 5,
+      panels = 4,
+      small_pool = "permanent"
     ),
     class = "samplyr_error_small_pool_not_applicable"
   )
   expect_error(
     execute(
-      small_pool_design(), small_pool_frame(),
-      seed = 5, small_pool = "permanent"
+      small_pool_design(),
+      small_pool_frame(),
+      seed = 5,
+      small_pool = "permanent"
     ),
     class = "samplyr_error_small_pool_not_applicable"
   )
@@ -195,8 +219,11 @@ test_that("small_pool rejects a value it does not define", {
   for (value in list("nope", 1L, c("error", "permanent"), NA_character_)) {
     expect_error(
       execute(
-        small_pool_design(), small_pool_frame(),
-        seed = 5, panels = small_pool_schedule(), small_pool = value
+        small_pool_design(),
+        small_pool_frame(),
+        seed = 5,
+        panels = small_pool_schedule(),
+        small_pool = value
       ),
       class = "samplyr_error_small_pool_value"
     )
@@ -206,8 +233,11 @@ test_that("small_pool rejects a value it does not define", {
 test_that("an occasion cannot revisit the policy its master froze", {
   suppressWarnings(
     master <- execute(
-      small_pool_design(), small_pool_frame(),
-      seed = 5, panels = small_pool_schedule(), small_pool = "permanent"
+      small_pool_design(),
+      small_pool_frame(),
+      seed = 5,
+      panels = small_pool_schedule(),
+      small_pool = "permanent"
     )
   )
   expect_error(
@@ -219,8 +249,11 @@ test_that("an occasion cannot revisit the policy its master froze", {
 test_that("a misspelled small_pool is named rather than read as a frame", {
   expect_error(
     execute(
-      small_pool_design(), small_pool_frame(),
-      seed = 5, panels = small_pool_schedule(), small_pools = "permanent"
+      small_pool_design(),
+      small_pool_frame(),
+      seed = 5,
+      panels = small_pool_schedule(),
+      small_pools = "permanent"
     ),
     class = "samplyr_error_unknown_argument"
   )
@@ -231,8 +264,11 @@ test_that("a misspelled small_pool is named rather than read as a frame", {
 test_that("replay reproduces a promoted master rather than refusing it", {
   suppressWarnings(
     master <- execute(
-      small_pool_design(), small_pool_frame(),
-      seed = 5, panels = small_pool_schedule(), small_pool = "permanent"
+      small_pool_design(),
+      small_pool_frame(),
+      seed = 5,
+      panels = small_pool_schedule(),
+      small_pool = "permanent"
     )
   )
   record <- attr(master, "metadata")$panel_assignment
@@ -260,8 +296,11 @@ test_that("an all-permanent occasion exports as the single-phase design it is", 
   skip_if_not_installed("survey")
   suppressWarnings(
     master <- execute(
-      small_pool_design(), small_pool_frame(),
-      seed = 5, panels = small_pool_schedule(), small_pool = "permanent"
+      small_pool_design(),
+      small_pool_frame(),
+      seed = 5,
+      panels = small_pool_schedule(),
+      small_pool = "permanent"
     )
   )
   occasion <- execute(master, period = 1)
@@ -302,7 +341,9 @@ test_that("an occasion activating every panel also reduces to single phase", {
 
   record <- attr(master, "metadata")$panel_assignment
   expect_true(all(vapply(
-    record$pools, function(pool) pool$activation == "rotating", logical(1)
+    record$pools,
+    function(pool) pool$activation == "rotating",
+    logical(1)
   )))
 
   full <- as_svydesign(execute(master, period = 1))
@@ -316,11 +357,14 @@ test_that("an occasion activating every panel also reduces to single phase", {
 
 test_that("a mixed occasion keeps its second phase", {
   skip_if_not_installed("survey")
-  frame <- rbind(small_pool_frame(), data.frame(
-    reg = rep("D", 400),
-    psu = rep(sprintf("D%02d", 1:20), each = 20),
-    y = 3
-  ))
+  frame <- rbind(
+    small_pool_frame(),
+    data.frame(
+      reg = rep("D", 400),
+      psu = rep(sprintf("D%02d", 1:20), each = 20),
+      y = 3
+    )
+  )
   design <- sampling_design() |>
     add_stage("psu") |>
     stratify_by(reg) |>
@@ -330,7 +374,10 @@ test_that("a mixed occasion keeps its second phase", {
     draw(n = 5)
   suppressWarnings(
     master <- execute(
-      design, frame, seed = 5, panels = small_pool_schedule(),
+      design,
+      frame,
+      seed = 5,
+      panels = small_pool_schedule(),
       small_pool = "permanent"
     )
   )
@@ -352,8 +399,11 @@ test_that("the promotion warning is anchored on execute()", {
   warning <- NULL
   withCallingHandlers(
     master <- execute(
-      small_pool_design(), small_pool_frame(),
-      seed = 5, panels = small_pool_schedule(), small_pool = "permanent"
+      small_pool_design(),
+      small_pool_frame(),
+      seed = 5,
+      panels = small_pool_schedule(),
+      small_pool = "permanent"
     ),
     samplyr_warning_panel_small_pool = function(cnd) {
       warning <<- cnd

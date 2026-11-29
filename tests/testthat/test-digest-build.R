@@ -19,22 +19,27 @@ test_that("digest collection is observational", {
       draw(n = 40),
     pps = sampling_design() |> draw(n = 10, method = "pps_brewer", mos = mos),
     twostage = sampling_design() |>
-      add_stage() |> stratify_by(stratum) |> cluster_by(cluster) |>
+      add_stage() |>
+      stratify_by(stratum) |>
+      cluster_by(cluster) |>
       draw(n = 2, method = "pps_brewer", mos = mos) |>
-      add_stage() |> draw(n = 3),
+      add_stage() |>
+      draw(n = 3),
     bernoulli = sampling_design() |>
       draw(frac = 0.2, method = "bernoulli", on_empty = "silent")
   )
   for (nm in names(designs)) {
-    none <- execute(designs[[nm]], test_frame, seed = 7,
-                    frame_digest = "none")
-    summ <- execute(designs[[nm]], test_frame, seed = 7,
-                    frame_digest = "summary")
-    full <- execute(designs[[nm]], test_frame, seed = 7,
-                    frame_digest = "full")
+    none <- execute(designs[[nm]], test_frame, seed = 7, frame_digest = "none")
+    summ <- execute(
+      designs[[nm]],
+      test_frame,
+      seed = 7,
+      frame_digest = "summary"
+    )
+    full <- execute(designs[[nm]], test_frame, seed = 7, frame_digest = "full")
     expect_identical(strip_to_data(none), strip_to_data(summ))
     expect_identical(strip_to_data(none), strip_to_data(full))
-  # Same rows, weights, and RNG consumption in every mode.
+    # Same rows, weights, and RNG consumption in every mode.
     expect_identical(attr(none, "seed"), attr(summ, "seed"))
     expect_null(digest_of(none))
     expect_false(is.null(digest_of(summ)))
@@ -43,9 +48,12 @@ test_that("digest collection is observational", {
 
 test_that("every built digest passes the validator", {
   s <- sampling_design() |>
-    add_stage() |> stratify_by(stratum) |> cluster_by(cluster) |>
+    add_stage() |>
+    stratify_by(stratum) |>
+    cluster_by(cluster) |>
     draw(n = 2, method = "pps_brewer", mos = mos) |>
-    add_stage() |> draw(n = 3) |>
+    add_stage() |>
+    draw(n = 3) |>
     execute(test_frame, seed = 11)
   expect_no_error(samplyr:::validate_frame_digest(digest_of(s)))
   s2 <- sampling_design() |>
@@ -120,13 +128,18 @@ test_that("row-level PPS compresses to a mean-faithful distribution", {
   dist <- st$chance_distribution
   expect_identical(nrow(dist), 101L)
   expect_identical(sum(dist$n_units), st$pools$N)
-  expect_equal(sum(dist$chance * dist$n_units), st$pools$n_expected,
-               tolerance = 1e-10)
+  expect_equal(
+    sum(dist$chance * dist$n_units),
+    st$pools$n_expected,
+    tolerance = 1e-10
+  )
   expect_equal(st$pools$n_expected, 100, tolerance = 1e-8)
   # Selected unit ids are executed-order positions within the pool.
   expect_identical(nrow(st$selected), 100L)
-  expect_true(all(st$selected$unit_id >= 1 &
-                    st$selected$unit_id <= st$pools$N))
+  expect_true(all(
+    st$selected$unit_id >= 1 &
+      st$selected$unit_id <= st$pools$N
+  ))
 })
 
 test_that("certainty selections surface in the compressed distribution", {
@@ -156,10 +169,16 @@ test_that("mixed compact and varying PPS pools retain the summary digest", {
     sample <- execute(design, frame, seed = 91)
   )
   no_digest <- execute(
-    design, frame, seed = 91, frame_digest = "none"
+    design,
+    frame,
+    seed = 91,
+    frame_digest = "none"
   )
   full_digest <- execute(
-    design, frame, seed = 91, frame_digest = "full"
+    design,
+    frame,
+    seed = 91,
+    frame_digest = "full"
   )
   expect_identical(strip_to_data(sample), strip_to_data(no_digest))
   expect_identical(strip_to_data(sample), strip_to_data(full_digest))
@@ -186,7 +205,9 @@ test_that("mixed compact and varying PPS pools retain the summary digest", {
 
   equal_pool <- stage$pools$pool_id[stage$pools$stratum == "equal"]
   equal_dist <- stage$chance_distribution[
-    stage$chance_distribution$pool_id == equal_pool, , drop = FALSE
+    stage$chance_distribution$pool_id == equal_pool,
+    ,
+    drop = FALSE
   ]
   expect_identical(nrow(equal_dist), 1L)
   expect_equal(equal_dist$quantile, 0.5)
@@ -290,8 +311,12 @@ test_that("random-size stages keep target, expectation, and realization", {
 
   s2 <- suppressWarnings(
     sampling_design() |>
-      draw(frac = 0.1, method = "pps_poisson", mos = mos,
-           on_empty = "silent") |>
+      draw(
+        frac = 0.1,
+        method = "pps_poisson",
+        mos = mos,
+        on_empty = "silent"
+      ) |>
       execute(test_frame, seed = 5)
   )
   p2 <- digest_of(s2)$stages[[1]]$pools
@@ -342,9 +367,12 @@ test_that("with-replacement stages record expected hits and occurrences", {
 
 test_that("cluster stages store the anonymous unit registry", {
   s <- sampling_design() |>
-    add_stage() |> stratify_by(stratum) |> cluster_by(cluster) |>
+    add_stage() |>
+    stratify_by(stratum) |>
+    cluster_by(cluster) |>
     draw(n = 2, method = "pps_brewer", mos = mos) |>
-    add_stage() |> draw(n = 3) |>
+    add_stage() |>
+    draw(n = 3) |>
     execute(test_frame, seed = 8)
   d <- digest_of(s)
 
@@ -363,7 +391,8 @@ test_that("cluster stages store the anonymous unit registry", {
   executed <- st2$pools$chance_status != "design_resolved"
   expect_identical(sum(executed), 8L)
   expect_setequal(
-    st2$pools$parent_unit[executed], st1$selected$unit_id
+    st2$pools$parent_unit[executed],
+    st1$selected$unit_id
   )
   expect_setequal(st2$pools$parent_unit, st1$units$unit_id)
   expect_identical(st2$pools$N, rep(5L, 24))
@@ -375,18 +404,22 @@ test_that("cluster stages store the anonymous unit registry", {
 
 test_that("the unit registry chances reconcile with sample weights", {
   s <- sampling_design() |>
-    add_stage() |> stratify_by(stratum) |> cluster_by(cluster) |>
+    add_stage() |>
+    stratify_by(stratum) |>
+    cluster_by(cluster) |>
     draw(n = 2, method = "pps_brewer", mos = mos) |>
-    add_stage() |> draw(n = 3) |>
+    add_stage() |>
+    draw(n = 3) |>
     execute(test_frame, seed = 9)
   d <- digest_of(s)
   st1 <- d$stages[[1]]
   sel_chance <- st1$units$chance[
     match(st1$selected$unit_id, st1$units$unit_id)
   ]
-  weight_chance <- 1 / unique(
-    as.data.frame(s)[, c("cluster", ".weight_1")]
-  )$.weight_1
+  weight_chance <- 1 /
+    unique(
+      as.data.frame(s)[, c("cluster", ".weight_1")]
+    )$.weight_1
   expect_equal(sort(sel_chance), sort(weight_chance), tolerance = 1e-10)
   # Unselected units keep their resolved chances.
   expect_identical(nrow(st1$units), 24L)
@@ -419,9 +452,11 @@ test_that("an element stage cannot be a parent stage", {
     value = 1
   )
   design <- sampling_design() |>
-    add_stage() |> stratify_by(region, alloc = "proportional") |>
+    add_stage() |>
+    stratify_by(region, alloc = "proportional") |>
     draw(n = 40) |>
-    add_stage() |> draw(n = 5)
+    add_stage() |>
+    draw(n = 5)
 
   expect_error(
     execute(design, frame, seed = 12),
@@ -433,11 +468,14 @@ test_that("an element stage cannot be a parent stage", {
 
 test_that("a zero-selection realization keeps its pool in the digest", {
   frame <- data.frame(id = 1:4, y = 1)
-  s <- withr::with_seed(30, suppressWarnings(
-    sampling_design() |>
-      draw(frac = 1e-9, method = "bernoulli", on_empty = "silent") |>
-      execute(frame)
-  ))
+  s <- withr::with_seed(
+    30,
+    suppressWarnings(
+      sampling_design() |>
+        draw(frac = 1e-9, method = "bernoulli", on_empty = "silent") |>
+        execute(frame)
+    )
+  )
   expect_identical(nrow(s), 0L)
   d <- digest_of(s)
   expect_no_error(samplyr:::validate_frame_digest(d))
@@ -453,9 +491,11 @@ test_that("stages never reached are absent from the digest", {
   # Stage 2 never executes, so it is absent rather than zero-filled.
   s <- suppressWarnings(
     sampling_design() |>
-      add_stage() |> cluster_by(cluster) |>
+      add_stage() |>
+      cluster_by(cluster) |>
       draw(frac = 1e-9, method = "bernoulli", on_empty = "silent") |>
-      add_stage() |> draw(n = 2) |>
+      add_stage() |>
+      draw(n = 2) |>
       execute(test_frame, seed = 31)
   )
   expect_identical(nrow(s), 0L)
@@ -505,9 +545,12 @@ test_that("replicate-varying realized sizes are NA, not a guess", {
 test_that("replicated multistage digests keep the shared stage prefix", {
   # Later-stage pools are replicate-specific, so only stage 1 is kept.
   r <- sampling_design() |>
-    add_stage() |> stratify_by(stratum) |> cluster_by(cluster) |>
+    add_stage() |>
+    stratify_by(stratum) |>
+    cluster_by(cluster) |>
     draw(n = 2, method = "pps_brewer", mos = mos) |>
-    add_stage() |> draw(n = 3) |>
+    add_stage() |>
+    draw(n = 3) |>
     execute(test_frame, seed = 70, reps = 2)
   d <- digest_of(r)
   expect_no_error(samplyr:::validate_frame_digest(d))
@@ -521,9 +564,12 @@ test_that("replicated multistage digests keep the shared stage prefix", {
 
 test_that("a continuation extends the prior digest with linked stages", {
   part <- sampling_design() |>
-    add_stage() |> stratify_by(stratum) |> cluster_by(cluster) |>
+    add_stage() |>
+    stratify_by(stratum) |>
+    cluster_by(cluster) |>
     draw(n = 2, method = "pps_brewer", mos = mos) |>
-    add_stage() |> draw(n = 3) |>
+    add_stage() |>
+    draw(n = 3) |>
     execute(test_frame, seed = 42, stages = 1)
   d1 <- digest_of(part)
   expect_length(d1$stages, 1)
@@ -549,9 +595,12 @@ test_that("a continuation extends the prior digest with linked stages", {
 
 test_that("a replicated continuation keeps the prior manifest as partial", {
   part <- sampling_design() |>
-    add_stage() |> stratify_by(stratum) |> cluster_by(cluster) |>
+    add_stage() |>
+    stratify_by(stratum) |>
+    cluster_by(cluster) |>
     draw(n = 2, method = "pps_brewer", mos = mos) |>
-    add_stage() |> draw(n = 3) |>
+    add_stage() |>
+    draw(n = 3) |>
     execute(test_frame, seed = 80, stages = 1, reps = 2)
   cont <- part |> execute(test_frame, seed = 81)
   d <- digest_of(cont)
@@ -564,9 +613,12 @@ test_that("a replicated continuation keeps the prior manifest as partial", {
 
 test_that("a continuation without a prior digest records none", {
   part <- sampling_design() |>
-    add_stage() |> stratify_by(stratum) |> cluster_by(cluster) |>
+    add_stage() |>
+    stratify_by(stratum) |>
+    cluster_by(cluster) |>
     draw(n = 2, method = "pps_brewer", mos = mos) |>
-    add_stage() |> draw(n = 3) |>
+    add_stage() |>
+    draw(n = 3) |>
     execute(test_frame, seed = 44, stages = 1, frame_digest = "none")
   cont <- part |> execute(test_frame, seed = 45)
   expect_null(digest_of(cont))
@@ -574,9 +626,12 @@ test_that("a continuation without a prior digest records none", {
 
 test_that("a modified input sample does not extend its stale digest", {
   part <- sampling_design() |>
-    add_stage() |> stratify_by(stratum) |> cluster_by(cluster) |>
+    add_stage() |>
+    stratify_by(stratum) |>
+    cluster_by(cluster) |>
     draw(n = 2, method = "pps_brewer", mos = mos) |>
-    add_stage() |> draw(n = 3) |>
+    add_stage() |>
+    draw(n = 3) |>
     execute(test_frame, seed = 46, stages = 1)
   part$.weight <- part$.weight * 2
   cont <- suppressWarnings(part |> execute(test_frame, seed = 47))
@@ -605,11 +660,11 @@ test_that("custom WOR methods pass their resolved chances through", {
   on.exit(sondage::unregister_method("digest_wor"), add = TRUE)
   # Deterministic: always takes the n largest-chance units.
   sondage::register_method(
-    "digest_wor", "wor",
+    "digest_wor",
+    "wor",
     sample_fn = function(pik, n = NULL, prn = NULL, ...) {
       order(pik, decreasing = TRUE)[seq_len(n)]
-    }
-  ,
+    },
     probabilities = "exact"
   )
   s <- sampling_design() |>
@@ -635,11 +690,11 @@ test_that("custom WOR methods pass their resolved chances through", {
 test_that("custom WR methods record expected hits", {
   on.exit(sondage::unregister_method("digest_wr"), add = TRUE)
   sondage::register_method(
-    "digest_wr", "wr",
+    "digest_wr",
+    "wr",
     sample_fn = function(hits, n = NULL, prn = NULL, ...) {
       sample.int(length(hits), size = n, replace = TRUE, prob = hits)
-    }
-  ,
+    },
     probabilities = "exact"
   )
   s <- sampling_design() |>
@@ -656,17 +711,16 @@ test_that("custom WR methods record expected hits", {
 test_that("custom random-size methods retain their nominal target", {
   on.exit(sondage::unregister_method("digest_rand"), add = TRUE)
   sondage::register_method(
-    "digest_rand", "wor",
+    "digest_rand",
+    "wor",
     sample_fn = function(pik, n = NULL, prn = NULL, ...) {
       which(runif(length(pik)) < pik)
     },
-    fixed_size = FALSE
-  ,
+    fixed_size = FALSE,
     probabilities = "exact"
   )
   s <- sampling_design() |>
-    draw(n = 20, method = "pps_digest_rand", mos = mos,
-         on_empty = "silent") |>
+    draw(n = 20, method = "pps_digest_rand", mos = mos, on_empty = "silent") |>
     execute(test_frame, seed = 52)
   d <- digest_of(s)
   p <- d$stages[[1]]$pools
@@ -678,11 +732,11 @@ test_that("custom balanced methods record chances and diagnostics", {
   on.exit(sondage::unregister_method("digest_bal"), add = TRUE)
   # Delegates to the cube landing so it behaves like a real method.
   sondage::register_method(
-    "digest_bal", "balanced",
+    "digest_bal",
+    "balanced",
     sample_fn = function(pik, aux = NULL, spread = NULL, ...) {
       sondage::balanced_wor(pik, aux = aux)$sample
-    }
-  ,
+    },
     probabilities = "exact"
   )
   s <- sampling_design() |>
@@ -700,17 +754,20 @@ test_that("custom balanced methods record chances and diagnostics", {
 test_that("custom cluster selection keeps registry and linkage", {
   on.exit(sondage::unregister_method("digest_wor"), add = TRUE)
   sondage::register_method(
-    "digest_wor", "wor",
+    "digest_wor",
+    "wor",
     sample_fn = function(pik, n = NULL, prn = NULL, ...) {
       order(pik, decreasing = TRUE)[seq_len(n)]
-    }
-  ,
+    },
     probabilities = "exact"
   )
   s <- sampling_design() |>
-    add_stage() |> stratify_by(stratum) |> cluster_by(cluster) |>
+    add_stage() |>
+    stratify_by(stratum) |>
+    cluster_by(cluster) |>
     draw(n = 2, method = "pps_digest_wor", mos = mos) |>
-    add_stage() |> draw(n = 3) |>
+    add_stage() |>
+    draw(n = 3) |>
     execute(test_frame, seed = 54)
   d <- digest_of(s)
   st1 <- d$stages[[1]]
@@ -737,8 +794,11 @@ test_that("custom cluster selection keeps registry and linkage", {
 test_that("expansion requires a resolvable design", {
   # Allocation needs stratum statistics the resolution does not replay.
   s <- sampling_design() |>
-    add_stage() |> cluster_by(cluster) |> draw(n = 6) |>
-    add_stage() |> stratify_by(stratum, alloc = "proportional") |>
+    add_stage() |>
+    cluster_by(cluster) |>
+    draw(n = 6) |>
+    add_stage() |>
+    stratify_by(stratum, alloc = "proportional") |>
     draw(n = 3) |>
     execute(test_frame, seed = 20)
   st2 <- digest_of(s)$stages[[2]]
@@ -749,18 +809,24 @@ test_that("expansion requires a resolvable design", {
 test_that("expansion requires a single universe frame", {
   frame2 <- test_frame
   s <- sampling_design() |>
-    add_stage() |> stratify_by(stratum) |> cluster_by(cluster) |>
+    add_stage() |>
+    stratify_by(stratum) |>
+    cluster_by(cluster) |>
     draw(n = 2, method = "pps_brewer", mos = mos) |>
-    add_stage() |> draw(n = 3) |>
+    add_stage() |>
+    draw(n = 3) |>
     execute(test_frame, frame2[frame2$stratum != "Z", ], seed = 21)
   st2 <- digest_of(s)$stages[[2]]
   # Equal content shares one registry record, but a different frame does not.
   frame3 <- test_frame
   frame3$extra <- 1
   s2 <- sampling_design() |>
-    add_stage() |> stratify_by(stratum) |> cluster_by(cluster) |>
+    add_stage() |>
+    stratify_by(stratum) |>
+    cluster_by(cluster) |>
     draw(n = 2, method = "pps_brewer", mos = mos) |>
-    add_stage() |> draw(n = 3) |>
+    add_stage() |>
+    draw(n = 3) |>
     execute(test_frame, frame3, seed = 21)
   st2b <- digest_of(s2)$stages[[2]]
   expect_identical(st2b$scope, "eligible")
@@ -769,9 +835,11 @@ test_that("expansion requires a single universe frame", {
 
 test_that("expansion stops behind a with-replacement parent stage", {
   s <- sampling_design() |>
-    add_stage() |> cluster_by(cluster) |>
+    add_stage() |>
+    cluster_by(cluster) |>
     draw(n = 4, method = "pps_multinomial", mos = mos) |>
-    add_stage() |> draw(n = 2) |>
+    add_stage() |>
+    draw(n = 2) |>
     execute(test_frame, seed = 22)
   st2 <- digest_of(s)$stages[[2]]
   expect_true(all(st2$pools$chance_status != "design_resolved"))
@@ -779,9 +847,12 @@ test_that("expansion stops behind a with-replacement parent stage", {
 
 test_that("resolved expansion is observational", {
   d <- sampling_design() |>
-    add_stage() |> stratify_by(stratum) |> cluster_by(cluster) |>
+    add_stage() |>
+    stratify_by(stratum) |>
+    cluster_by(cluster) |>
     draw(n = 2, method = "pps_brewer", mos = mos) |>
-    add_stage() |> draw(n = 3)
+    add_stage() |>
+    draw(n = 3)
   none <- execute(d, test_frame, seed = 23, frame_digest = "none")
   summ <- execute(d, test_frame, seed = 23, frame_digest = "summary")
   expect_identical(strip_to_data(none), strip_to_data(summ))
@@ -791,9 +862,12 @@ test_that("resolved expansion is observational", {
 
 test_that("the final-stage trace carries a verified sample_row", {
   s <- sampling_design() |>
-    add_stage() |> stratify_by(stratum) |> cluster_by(cluster) |>
+    add_stage() |>
+    stratify_by(stratum) |>
+    cluster_by(cluster) |>
     draw(n = 2, method = "pps_brewer", mos = mos) |>
-    add_stage() |> draw(n = 3) |>
+    add_stage() |>
+    draw(n = 3) |>
     execute(test_frame, seed = 24)
   sel <- digest_of(s)$stages[[2]]$selected
   expect_identical(sel$sample_row, seq_len(nrow(s)))
@@ -829,9 +903,11 @@ test_that("cluster-final stages carry no sample_row", {
 
 test_that("pools under a with-replacement parent record the occurrence", {
   s <- sampling_design() |>
-    add_stage() |> cluster_by(cluster) |>
+    add_stage() |>
+    cluster_by(cluster) |>
     draw(n = 6, method = "pps_multinomial", mos = mos) |>
-    add_stage() |> draw(n = 2) |>
+    add_stage() |>
+    draw(n = 2) |>
     execute(test_frame, seed = 27)
   d <- digest_of(s)
   st1 <- d$stages[[1]]
@@ -854,8 +930,10 @@ test_that("cube stages record balance targets and residuals", {
     execute(test_frame, seed = 60)
   d <- digest_of(s)
   bal <- d$stages[[1]]$diagnostics$balance
-  expect_identical(names(bal),
-                   c("pool_id", "term", "target", "realized", "residual"))
+  expect_identical(
+    names(bal),
+    c("pool_id", "term", "target", "realized", "residual")
+  )
   expect_equal(bal$target, sum(test_frame$y))
   # The realized value is the HT estimate from the recorded selection.
   expect_equal(bal$realized, sum(s$y * s$.weight), tolerance = 1e-8)
@@ -872,9 +950,13 @@ test_that("stratified cluster cube balances on cluster totals", {
   expect_identical(nrow(bal), 4L)
   expect_equal(
     bal$target,
-    vapply(c("A", "B", "C", "D"), function(h) {
-      sum(test_frame$y[test_frame$stratum == h])
-    }, numeric(1)),
+    vapply(
+      c("A", "B", "C", "D"),
+      function(h) {
+        sum(test_frame$y[test_frame$stratum == h])
+      },
+      numeric(1)
+    ),
     ignore_attr = TRUE
   )
 })
@@ -887,14 +969,24 @@ test_that("bound() constraints record expected, bounds, and realized", {
   bounds <- d$stages[[1]]$diagnostics$bounds
   expect_identical(
     names(bounds),
-    c("pool_id", "term", "level", "expected", "lower", "upper",
-      "realized", "satisfied")
+    c(
+      "pool_id",
+      "term",
+      "level",
+      "expected",
+      "lower",
+      "upper",
+      "realized",
+      "satisfied"
+    )
   )
   expect_identical(bounds$term, rep("stratum", 4))
   expect_setequal(bounds$level, c("A", "B", "C", "D"))
   expect_true(all(bounds$satisfied))
-  expect_true(all(bounds$realized >= bounds$lower &
-                    bounds$realized <= bounds$upper))
+  expect_true(all(
+    bounds$realized >= bounds$lower &
+      bounds$realized <= bounds$upper
+  ))
   for (h in c("A", "B", "C", "D")) {
     expect_identical(
       bounds$realized[bounds$level == h],
@@ -964,7 +1056,8 @@ test_that("an unknown-probabilities method is refused at draw", {
   on.exit(sondage::unregister_method("weight_only"), add = TRUE)
   # Treats pik as a selection weight, so 1/pik design weights are biased.
   sondage::register_method(
-    "weight_only", "wor",
+    "weight_only",
+    "wor",
     sample_fn = function(pik, n = NULL, prn = NULL, ...) {
       sample.int(length(pik), size = n, prob = pik)
     },
@@ -980,7 +1073,8 @@ test_that("an unknown-probabilities method is refused at draw", {
 test_that("a declared exact tier records pik", {
   on.exit(sondage::unregister_method("declared_exact"), add = TRUE)
   sondage::register_method(
-    "declared_exact", "wor",
+    "declared_exact",
+    "wor",
     sample_fn = function(pik, n = NULL, prn = NULL, ...) {
       order(pik, decreasing = TRUE)[seq_len(n)]
     },
@@ -1000,9 +1094,11 @@ test_that("a declared exact tier records pik", {
 
 test_that("digest stages record the probabilities tier", {
   s <- sampling_design() |>
-    add_stage("Clusters") |> cluster_by(cluster) |>
+    add_stage("Clusters") |>
+    cluster_by(cluster) |>
     draw(n = 6, method = "pps_sps", mos = mos) |>
-    add_stage("Units") |> draw(n = 3) |>
+    add_stage("Units") |>
+    draw(n = 3) |>
     execute(test_frame, seed = 21)
   d <- samplyr::get_frame_digest(s)
   expect_identical(d$stages[[1]]$probabilities, "approximate")
@@ -1024,9 +1120,12 @@ test_that("rows group by value, and values that print alike share a group", {
 test_that("a certainty-plan take stage keeps its digest without a warning", {
   plan <- certainty_plan_fixture()
   design <- sampling_design() |>
-    add_stage() |> stratify_by(stratum) |> cluster_by(psu_id) |>
+    add_stage() |>
+    stratify_by(stratum) |>
+    cluster_by(psu_id) |>
     draw(n = plan, method = "pps_systematic", mos = N) |>
-    add_stage() |> draw(n = plan)
+    add_stage() |>
+    draw(n = plan)
   expect_no_warning(
     s <- execute(design, certainty_element_frame(), seed = 3)
   )
@@ -1040,8 +1139,12 @@ test_that("unreached cluster pools of unequal size resolve each unit's chance", 
   frame <- data.frame(psu = rep(seq_along(households), households * 2))
   frame$hh <- unlist(lapply(households, function(h) rep(seq_len(h), each = 2)))
   design <- sampling_design() |>
-    add_stage() |> cluster_by(psu) |> draw(n = 2) |>
-    add_stage() |> cluster_by(hh) |> draw(n = 2)
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 2) |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 2)
   s <- execute(design, frame, seed = 1)
   stage <- attr(s, "metadata")$frame_digest$stages[[2]]
   resolved <- stage$pools[stage$pools$chance_status == "design_resolved", ]
@@ -1052,8 +1155,10 @@ test_that("unreached cluster pools of unequal size resolve each unit's chance", 
   expect_equal(units$chance, 2 / size)
   expect_identical(
     units$unit_order,
-    unlist(lapply(split(units$unit_order, units$pool_id), seq_along),
-           use.names = FALSE)
+    unlist(
+      lapply(split(units$unit_order, units$pool_id), seq_along),
+      use.names = FALSE
+    )
   )
   expect_true(all(units$unit_order <= size))
   expect_identical(units$n_descendants, rep(2L, nrow(units)))
@@ -1066,23 +1171,35 @@ test_that("unreached cluster pools of unequal size resolve each unit's chance", 
 test_that("key text is plain digits whatever the storage and scipen", {
   for (scipen in c(0, 100, -9)) {
     withr::local_options(scipen = scipen)
-    expect_identical(key_value_text(c(100000, 2e5, 1e6, -0, 2^53)),
-                     c("100000", "200000", "1000000", "0", "9007199254740992"),
-                     label = scipen)
-    expect_identical(key_value_text(c(100000L, NA)), c("100000", NA),
-                     label = scipen)
-    expect_identical(key_value_text(c(0.1 + 0.2, 123.456, 2^53 + 2, 1e20)),
-                     c("0.3", "123.456", "9.00719925474099e+15", "1e+20"),
-                     label = scipen)
+    expect_identical(
+      key_value_text(c(100000, 2e5, 1e6, -0, 2^53)),
+      c("100000", "200000", "1000000", "0", "9007199254740992"),
+      label = scipen
+    )
+    expect_identical(
+      key_value_text(c(100000L, NA)),
+      c("100000", NA),
+      label = scipen
+    )
+    expect_identical(
+      key_value_text(c(0.1 + 0.2, 123.456, 2^53 + 2, 1e20)),
+      c("0.3", "123.456", "9.00719925474099e+15", "1e+20"),
+      label = scipen
+    )
     # NaN stays a value apart from NA, and Inf keeps its sign.
-    expect_identical(key_value_text(c(NA, NaN, Inf, -Inf)),
-                     c(NA, "NaN", "Inf", "-Inf"), label = scipen)
+    expect_identical(
+      key_value_text(c(NA, NaN, Inf, -Inf)),
+      c(NA, "NaN", "Inf", "-Inf"),
+      label = scipen
+    )
   }
   skip_if_not_installed("bit64")
   skip_if_not_installed("haven")
   expect_identical(key_value_text(bit64::as.integer64("100000")), "100000")
-  expect_identical(key_value_text(haven::labelled(c(1e5, 2.5))),
-                   c("100000", "2.5"))
+  expect_identical(
+    key_value_text(haven::labelled(c(1e5, 2.5))),
+    c("100000", "2.5")
+  )
   expect_identical(
     key_value_text(haven::labelled_spss(c(1e5, 2e5), na_values = 1e5)),
     c(NA, "200000")
@@ -1090,8 +1207,10 @@ test_that("key text is plain digits whatever the storage and scipen", {
 })
 
 test_that("an integer stage 1 and a double stage 2 record one digest", {
-  frame1 <- data.frame(psu_id = 100000L:100005L,
-                       region = rep(c(100000L, 200000L), 3))
+  frame1 <- data.frame(
+    psu_id = 100000L:100005L,
+    region = rep(c(100000L, 200000L), 3)
+  )
   frame2 <- data.frame(
     psu_id = rep(as.double(100000:100005), each = 10L),
     region = rep(rep(c(1e5, 2e5), 3), each = 10L),
@@ -1101,20 +1220,29 @@ test_that("an integer stage 1 and a double stage 2 record one digest", {
   as_integer$psu_id <- as.integer(frame2$psu_id)
   as_integer$region <- as.integer(frame2$region)
   plain <- sampling_design() |>
-    add_stage() |> cluster_by(psu_id) |> draw(n = 3) |>
-    add_stage() |> draw(n = 4)
+    add_stage() |>
+    cluster_by(psu_id) |>
+    draw(n = 3) |>
+    add_stage() |>
+    draw(n = 4)
   # A stratified stage 1 keys stage 2's pools by two columns.
   stratified <- sampling_design() |>
-    add_stage() |> stratify_by(region) |> cluster_by(psu_id) |> draw(n = 2) |>
-    add_stage() |> draw(n = 4)
+    add_stage() |>
+    stratify_by(region) |>
+    cluster_by(psu_id) |>
+    draw(n = 2) |>
+    add_stage() |>
+    draw(n = 4)
   withr::local_options(scipen = 0)
   for (design in list(plain = plain, stratified = stratified)) {
     expect_no_warning(mixed <- execute(design, list(frame1, frame2), seed = 1))
     same <- execute(design, list(frame1, as_integer), seed = 1)
     expect_false(is.null(get_frame_digest(mixed)))
     expect_identical(mixed$unit_id, same$unit_id)
-    expect_identical(unclass(get_frame_digest(mixed))$stages,
-                     unclass(get_frame_digest(same))$stages)
+    expect_identical(
+      unclass(get_frame_digest(mixed))$stages,
+      unclass(get_frame_digest(same))$stages
+    )
   }
 })
 
@@ -1122,41 +1250,62 @@ test_that("whole doubles up to 2^53 are distinct keys at every digit", {
   # Sixteen digits, which as.character() would write alike.
   frame <- data.frame(cl = rep(1e15 + 1:4, each = 5), id = 1:20)
   design <- sampling_design() |>
-    add_stage() |> cluster_by(cl) |> draw(n = 2) |>
-    add_stage() |> draw(n = 2)
+    add_stage() |>
+    cluster_by(cl) |>
+    draw(n = 2) |>
+    add_stage() |>
+    draw(n = 2)
   s <- execute(design, frame, seed = 1, frame_digest = "full")
   expect_identical(length(unique(s$cl)), 2L)
   expect_identical(vctrs::vec_count(s$cl)$count, c(2L, 2L))
   expect_false(is.null(get_frame_digest(s)))
   # Beyond 2^53, values equal to 15 digits are still refused.
   frame$cl <- rep(1e16 + 2 * (1:4), each = 5)
-  expect_error(execute(design, frame, seed = 1),
-               class = "samplyr_error_key_precision")
+  expect_error(
+    execute(design, frame, seed = 1),
+    class = "samplyr_error_key_precision"
+  )
 })
 
 test_that("an occasion is drawn alike whatever scipen the master had", {
-  psu <- data.frame(psu_id = 1e5 * (1:12), size = rep(c(10, 12, 9), 4),
-                    region = rep(c(1e5, 2e5), 6))
-  el <- data.frame(psu_id = rep(psu$psu_id, psu$size),
-                   unit_id = seq_len(sum(psu$size)))
+  psu <- data.frame(
+    psu_id = 1e5 * (1:12),
+    size = rep(c(10, 12, 9), 4),
+    region = rep(c(1e5, 2e5), 6)
+  )
+  el <- data.frame(
+    psu_id = rep(psu$psu_id, psu$size),
+    unit_id = seq_len(sum(psu$size))
+  )
   plain <- sampling_design() |>
-    add_stage() |> cluster_by(psu_id) |>
+    add_stage() |>
+    cluster_by(psu_id) |>
     draw(n = 3, method = "pps_brewer", mos = size) |>
-    add_stage() |> draw(n = 4)
+    add_stage() |>
+    draw(n = 4)
   # A stratified master keys its cohorts' pools by the strata too.
   stratified <- sampling_design() |>
-    add_stage() |> stratify_by(region) |> cluster_by(psu_id) |>
+    add_stage() |>
+    stratify_by(region) |>
+    cluster_by(psu_id) |>
     draw(n = 2, method = "pps_brewer", mos = size) |>
-    add_stage() |> draw(n = 4)
+    add_stage() |>
+    draw(n = 4)
   rotation <- data.frame(
-    panel = rep(1:2, times = 2), period = rep(1:2, each = 2),
+    panel = rep(1:2, times = 2),
+    period = rep(1:2, each = 2),
     active = c(TRUE, FALSE, FALSE, TRUE)
   )
   occasion <- function(design, master_scipen, occasion_scipen) {
     master <- withr::with_options(
       list(scipen = master_scipen),
-      suppressWarnings(execute(design, list(psu, el), seed = 1,
-                               panels = rotation, frame_digest = "full"))
+      suppressWarnings(execute(
+        design,
+        list(psu, el),
+        seed = 1,
+        panels = rotation,
+        frame_digest = "full"
+      ))
     )
     withr::with_options(
       list(scipen = occasion_scipen),
@@ -1170,12 +1319,21 @@ test_that("an occasion is drawn alike whatever scipen the master had", {
     for (pair in list(c(100, 0), c(0, 100))) {
       label <- paste(kind, paste(pair, collapse = " then "))
       got <- occasion(design, pair[1], pair[2])
-      expect_identical(got$occasion$.sample_id,
-                       reference$occasion$.sample_id, label = label)
-      expect_equal(got$occasion$.weight, reference$occasion$.weight,
-                   label = label)
-      expect_identical(get_frame_digest(got$master),
-                       get_frame_digest(reference$master), label = label)
+      expect_identical(
+        got$occasion$.sample_id,
+        reference$occasion$.sample_id,
+        label = label
+      )
+      expect_equal(
+        got$occasion$.weight,
+        reference$occasion$.weight,
+        label = label
+      )
+      expect_identical(
+        get_frame_digest(got$master),
+        get_frame_digest(reference$master),
+        label = label
+      )
     }
   }
 })

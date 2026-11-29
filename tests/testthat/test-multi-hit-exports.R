@@ -34,6 +34,7 @@ estimator_classes <- function(rows, estimator) {
 ## A take of N or more is no census with replacement
 
 test_that("a multi-hit stage taking N or more is not read as a census", {
+  skip_if_slow()
   skip_if_not_installed("survey")
   frame <- data.frame(
     id = 1:8,
@@ -62,7 +63,8 @@ test_that("a multi-hit stage taking N or more is not read as a census", {
   census <- sampling_design() |> stratify_by(st) |> draw(n = 4)
   rows <- variance_estimators(census, frame)
   expect_identical(
-    rows$status[rows$estimator == "Stratified jackknife (JKn)"], "refused"
+    rows$status[rows$estimator == "Stratified jackknife (JKn)"],
+    "refused"
   )
   expect_error(
     as_svrepdesign(execute(census, frame, seed = 1), type = "JKn"),
@@ -71,6 +73,7 @@ test_that("a multi-hit stage taking N or more is not read as a census", {
 })
 
 test_that("a later multi-hit stage taking N or more still adds variance", {
+  skip_if_slow()
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
   frame <- data.frame(
@@ -104,7 +107,9 @@ test_that("a later multi-hit stage taking N or more still adds variance", {
           as_svrepdesign(s, type = type, systematic_variance = "approximate")
         )
         expect_null(out$error)
-        expect_true("samplyr_warning_replicate_first_stage_fpc" %in% out$warnings)
+        expect_true(
+          "samplyr_warning_replicate_first_stage_fpc" %in% out$warnings
+        )
       }
     }
   }
@@ -113,16 +118,22 @@ test_that("a later multi-hit stage taking N or more still adds variance", {
 ## Two phases linked on declared identifiers
 
 test_that("a multi-hit phase 1 links to phase 2 on its declared units", {
+  skip_if_slow()
   skip_if_not_installed("survey")
   frame <- data.frame(id = 1:20, mos = rep(1, 20), y = (1:20)^1.5)
   phase2 <- sampling_design() |> draw(n = 4)
   for (method in multi_hit) {
     design1 <- multi_hit_draw(
-      sampling_design() |> cluster_by(id), method, n = 8
+      sampling_design() |> cluster_by(id),
+      method,
+      n = 8
     )
-    seed <- Find(function(seed) {
-      !anyDuplicated(execute(design1, frame, seed = seed)$id)
-    }, 1:50)
+    seed <- Find(
+      function(seed) {
+        !anyDuplicated(execute(design1, frame, seed = seed)$id)
+      },
+      1:50
+    )
     phase1 <- execute(design1, frame, seed = seed)
     expect_false(anyDuplicated(phase1$id) > 0)
 
@@ -137,7 +148,8 @@ test_that("a multi-hit phase 1 links to phase 2 on its declared units", {
     expect_s3_class(svy, "twophase2")
     expect_equal(as.vector(weights(svy)), s$.weight)
     expect_equal(
-      as.numeric(coef(survey::svytotal(~y, svy))), sum(s$.weight * s$y)
+      as.numeric(coef(survey::svytotal(~y, svy))),
+      sum(s$.weight * s$y)
     )
   }
 })
@@ -154,6 +166,7 @@ expect_rows_linked <- function(svy, s, phase1, info = NULL) {
 }
 
 test_that("a phase 2 taking every row of a repeated unit links each hit", {
+  skip_if_slow()
   skip_if_not_installed("survey")
   frame <- data.frame(id = 1:20, mos = c(30, rep(1, 19)), y = 1:20)
   phase2 <- sampling_design() |> draw(n = 8)
@@ -177,7 +190,9 @@ test_that("a phase 2 taking every row of a repeated unit links each hit", {
       s <- execute(phase2, phase1, seed = 1)
       expect_setequal(s$.phase1_row, seq_len(nrow(phase1)))
       svy <- suppressWarnings(as_svydesign(
-        s, method = "approx", systematic_variance = "approximate"
+        s,
+        method = "approx",
+        systematic_variance = "approximate"
       ))
       expect_rows_linked(svy, s, phase1, info = method)
       checked <- c(checked, paste(method, clustered))
@@ -187,6 +202,7 @@ test_that("a phase 2 taking every row of a repeated unit links each hit", {
 })
 
 test_that("a phase 2 that reaches a repeated unit exports like one that misses it", {
+  skip_if_slow()
   skip_if_not_installed("survey")
   frame <- data.frame(id = 1:20, mos = c(8, rep(1, 19)), y = 1:20)
   phase2 <- sampling_design() |> draw(n = 2)
@@ -199,30 +215,40 @@ test_that("a phase 2 that reaches a repeated unit exports like one that misses i
     linearization <- rows[rows$estimator == "Taylor linearization", ]
     expect_false(linearization$status == "refused")
     expect_false(grepl(
-      "samplyr_error_twophase_bridge", linearization$sample_risk, fixed = TRUE
+      "samplyr_error_twophase_bridge",
+      linearization$sample_risk,
+      fixed = TRUE
     ))
     for (seed in 1:60) {
       s <- execute(phase2, phase1, seed = seed)
       reached <- any(s$id %in% phase1$id[duplicated(phase1$id)])
       svy <- suppressWarnings(as_svydesign(
-        s, method = "approx", systematic_variance = "approximate"
+        s,
+        method = "approx",
+        systematic_variance = "approximate"
       ))
       # One phase-1 cluster per hit, so every hit is its own draw.
       expect_identical(
-        length(unique(svy$phase1$full$cluster[[1]])), nrow(phase1)
+        length(unique(svy$phase1$full$cluster[[1]])),
+        nrow(phase1)
       )
       expect_rows_linked(svy, s, phase1, info = paste(method, seed))
-      outcomes <- c(outcomes, paste(method, if (reached) "reached" else "missed"))
+      outcomes <- c(
+        outcomes,
+        paste(method, if (reached) "reached" else "missed")
+      )
     }
   }
   expect_setequal(
-    outcomes, paste(rep(multi_hit, each = 2), c("reached", "missed"))
+    outcomes,
+    paste(rep(multi_hit, each = 2), c("reached", "missed"))
   )
 })
 
 ## A user pps argument needs a PPS stage 1 drawn without replacement
 
 test_that("pps specifications are refused where stage 1 cannot take them", {
+  skip_if_slow()
   skip_if_not_installed("survey")
   frame <- data.frame(
     psu = rep(1:6, each = 4),
@@ -231,8 +257,11 @@ test_that("pps specifications are refused where stage 1 cannot take them", {
     y = 1:24
   )
   specs <- function(s) {
-    list(overton = "overton", hr = survey::HR(),
-         ppsmat = survey::ppsmat(diag(length(unique(s$id)))))
+    list(
+      overton = "overton",
+      hr = survey::HR(),
+      ppsmat = survey::ppsmat(diag(length(unique(s$id))))
+    )
   }
   single <- lapply(stats::setNames(nm = multi_hit), function(method) {
     multi_hit_draw(sampling_design(), method, n = 20)
@@ -242,7 +271,9 @@ test_that("pps specifications are refused where stage 1 cannot take them", {
   repeated <- character(0)
   for (name in names(single)) {
     s <- execute(single[[name]], frame, seed = 2)
-    if (anyDuplicated(s$id) > 0) repeated <- c(repeated, name)
+    if (anyDuplicated(s$id) > 0) {
+      repeated <- c(repeated, name)
+    }
     for (spec in specs(s)) {
       expect_error(
         as_svydesign(s, pps = spec, systematic_variance = "approximate"),
@@ -260,15 +291,22 @@ test_that("pps specifications are refused where stage 1 cannot take them", {
     add_stage() |>
     draw(n = 2, method = "pps_brewer", mos = mos)
   s <- suppressMessages(execute(two_stage, frame, seed = 1))
-  expect_error(as_svydesign(s, pps = "overton"), class = "samplyr_error_pps_argument")
-  expect_error(as_svydesign(s, pps = survey::HR()), class = "samplyr_error_pps_argument")
+  expect_error(
+    as_svydesign(s, pps = "overton"),
+    class = "samplyr_error_pps_argument"
+  )
+  expect_error(
+    as_svydesign(s, pps = survey::HR()),
+    class = "samplyr_error_pps_argument"
+  )
 })
 
 test_that("the joint row names expected hits for a PPS stage with hits", {
   frame <- data.frame(id = 1:12, mos = c(9, rep(1, 11)), y = 1:12)
   for (method in c("pps_multinomial", "pps_chromy", "pps_systematic_mr")) {
     rows <- variance_estimators(
-      sampling_design() |> draw(n = 4, method = method, mos = mos), frame
+      sampling_design() |> draw(n = 4, method = method, mos = mos),
+      frame
     )
     note <- rows$note[grepl("joint", rows$call)]
     expect_identical(rows$status[grepl("joint", rows$call)], "not applicable")
@@ -277,7 +315,8 @@ test_that("the joint row names expected hits for a PPS stage with hits", {
   }
   rows <- variance_estimators(sampling_design() |> draw(n = 4), frame)
   expect_match(
-    rows$note[grepl("joint", rows$call)], "not drawn with unequal probabilities"
+    rows$note[grepl("joint", rows$call)],
+    "not drawn with unequal probabilities"
   )
 })
 
@@ -316,8 +355,10 @@ test_that("a refused export gives no approximation warning first", {
   expect_null(out$error)
   expect_setequal(
     out$warnings,
-    c("samplyr_warning_systematic_variance",
-      "samplyr_warning_replicate_wr_first_stage")
+    c(
+      "samplyr_warning_systematic_variance",
+      "samplyr_warning_replicate_wr_first_stage"
+    )
   )
   expect_length(out$warnings, 2)
 })
@@ -325,6 +366,7 @@ test_that("a refused export gives no approximation warning first", {
 ## Every replicate type reads minimum replacement as with replacement
 
 test_that("the rescaled bootstraps flag a first stage read with replacement", {
+  skip_if_slow()
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
   frame <- data.frame(
@@ -339,7 +381,9 @@ test_that("the rescaled bootstraps flag a first stage read with replacement", {
   )
   for (method in c(multi_hit, "pps_brewer")) {
     design <- multi_hit_draw(
-      sampling_design() |> stratify_by(st), method, n = 6
+      sampling_design() |> stratify_by(st),
+      method,
+      n = 6
     )
     rows <- variance_estimators(design, frame)
     s <- suppressMessages(execute(design, frame, seed = 1))
@@ -362,7 +406,8 @@ test_that("the rescaled bootstraps flag a first stage read with replacement", {
       expect_null(out$error)
       expect_identical(flagged, read_wr, info = paste(method, type))
       expect_identical(
-        "samplyr_warning_replicate_wr_first_stage" %in% out$warnings, read_wr,
+        "samplyr_warning_replicate_wr_first_stage" %in% out$warnings,
+        read_wr,
         info = paste(method, type)
       )
     }
@@ -402,14 +447,18 @@ within_hit_frame <- function() {
 
 within_hit_phase1 <- function() {
   sampling_design() |>
-    add_stage() |> cluster_by(village) |>
+    add_stage() |>
+    cluster_by(village) |>
     draw(n = 5, method = "pps_multinomial", mos = mos) |>
-    add_stage() |> draw(n = 4)
+    add_stage() |>
+    draw(n = 4)
 }
 
 test_that("phase 2 carries the hit each row was drawn under", {
   phase1 <- execute(within_hit_phase1(), within_hit_frame(), seed = 1)
-  expect_true(anyDuplicated(unique(phase1[c("village", ".draw_1")])$village) > 0)
+  expect_true(
+    anyDuplicated(unique(phase1[c("village", ".draw_1")])$village) > 0
+  )
   phase2 <- execute(sampling_design() |> draw(n = 10), phase1, seed = 2)
   expect_identical(phase2$.phase1_draw_1, phase1$.draw_1[phase2$.phase1_row])
   # A third phase drawn from phase 2 has no hits of phase 2 to carry.
@@ -417,15 +466,18 @@ test_that("phase 2 carries the hit each row was drawn under", {
   expect_false(any(grepl("draw", names(phase3))))
   frame <- within_hit_frame()
   frame$.phase1_draw_1 <- 1L
-  expect_error(execute(within_hit_phase1(), frame, seed = 1),
-               class = "samplyr_error_frame_reserved_names")
+  expect_error(
+    execute(within_hit_phase1(), frame, seed = 1),
+    class = "samplyr_error_frame_reserved_names"
+  )
 })
 
 test_that("a subsample within each hit exports as phase 1's design", {
   skip_if_not_installed("survey")
   phase1 <- execute(within_hit_phase1(), within_hit_frame(), seed = 1)
   within <- sampling_design() |>
-    stratify_by(village, .phase1_draw_1) |> draw(n = 2)
+    stratify_by(village, .phase1_draw_1) |>
+    draw(n = 2)
   expect_no_warning(validate_frame(within, phase1))
   checked <- 0L
   for (seed in 1:4) {
@@ -439,14 +491,24 @@ test_that("a subsample within each hit exports as phase 1's design", {
     df$row <- seq_len(nrow(df))
     df$f1 <- Inf
     df$f2 <- 8
-    want <- survey::svydesign(ids = ~hit + row, fpc = ~f1 + f2,
-                              weights = ~.weight, data = df)
+    want <- survey::svydesign(
+      ids = ~ hit + row,
+      fpc = ~ f1 + f2,
+      weights = ~.weight,
+      data = df
+    )
     got_total <- survey::svytotal(~y, svy)
     want_total <- survey::svytotal(~y, want)
-    expect_equal(as.numeric(coef(got_total)), as.numeric(coef(want_total)),
-                 tolerance = 1e-12)
-    expect_equal(as.numeric(survey::SE(got_total)),
-                 as.numeric(survey::SE(want_total)), tolerance = 1e-10)
+    expect_equal(
+      as.numeric(coef(got_total)),
+      as.numeric(coef(want_total)),
+      tolerance = 1e-12
+    )
+    expect_equal(
+      as.numeric(survey::SE(got_total)),
+      as.numeric(survey::SE(want_total)),
+      tolerance = 1e-10
+    )
     checked <- checked + 1L
   }
   expect_identical(checked, 4L)
@@ -465,11 +527,19 @@ test_that("a subsample within each village, across its hits, stays two-phase", {
       invokeRestart("muffleWarning")
     }
   )
-  expect_setequal(names(raised), c("samplyr_warning_twophase_across_units",
-                                   "samplyr_warning_twophase_approx"))
+  expect_setequal(
+    names(raised),
+    c(
+      "samplyr_warning_twophase_across_units",
+      "samplyr_warning_twophase_approx"
+    )
+  )
   # A village hit twice spans two units, so the advice names the hit.
-  expect_match(raised$samplyr_warning_twophase_across_units,
-               "stratify_by(village, .phase1_draw_1)", fixed = TRUE)
+  expect_match(
+    raised$samplyr_warning_twophase_across_units,
+    "stratify_by(village, .phase1_draw_1)",
+    fixed = TRUE
+  )
 })
 
 ## A phase 1 drawn with replacement, then subsampled
@@ -551,7 +621,8 @@ test_that("a stratified with-replacement phase 1 exports in two phases", {
   expect_identical(seen$warnings, character(0))
   rows <- variance_estimators(across)
   expect_identical(
-    rows$status[rows$estimator == "Taylor linearization"], "supported"
+    rows$status[rows$estimator == "Taylor linearization"],
+    "supported"
   )
 })
 
@@ -575,6 +646,8 @@ test_that("an occasion of a with-replacement master pairs its hits by stratum", 
   expected <- outer(region, region, "==") * (-1 / (20 - 1))
   diag(expected) <- 1
   expect_equal(
-    unname(as.matrix(svy$dcheck$phase1)), expected, tolerance = 1e-12
+    unname(as.matrix(svy$dcheck$phase1)),
+    expected,
+    tolerance = 1e-12
   )
 })

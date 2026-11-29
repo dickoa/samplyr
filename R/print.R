@@ -44,8 +44,10 @@ print_stage <- function(stage, num, design = NULL) {
   if (!is_null(stage$strata)) {
     strata <- stage$strata
     vars_str <- paste(strata$vars, collapse = ", ")
-    alloc_str <- if (identical(strata$alloc, "proportional") &&
-                     !is_null(strata$importance)) {
+    alloc_str <- if (
+      identical(strata$alloc, "proportional") &&
+        !is_null(strata$importance)
+    ) {
       " (proportional to importance)"
     } else if (!is_null(strata$alloc)) {
       paste0(" (", strata$alloc, ")")
@@ -103,13 +105,20 @@ format_certainty_plan <- function(plan) {
   zone <- if (!is_null(plan$n_psu_per_zone)) {
     paste(plan$n_psu_per_zone, "per zone")
   }
-  paste0("<", paste(c(
-    "svyplan plan",
-    paste(sum(register$certainty), "certainty"),
-    paste(sum(plan$n_psu_draw), "drawn"),
-    zone,
-    "per stratum"
-  ), collapse = ", "), ">")
+  paste0(
+    "<",
+    paste(
+      c(
+        "svyplan plan",
+        paste(sum(register$certainty), "certainty"),
+        paste(sum(plan$n_psu_draw), "drawn"),
+        zone,
+        "per stratum"
+      ),
+      collapse = ", "
+    ),
+    ">"
+  )
 }
 
 #' Qualify a scalar n/frac with its scope when the stage is stratified
@@ -119,8 +128,12 @@ format_certainty_plan <- function(plan) {
 #' With stratification and `alloc`, it is the total.
 #' Named vectors and data frames are already explicit per-stratum.
 #' @noRd
-format_draw_spec <- function(draw, has_strata = FALSE, alloc = NULL,
-                             parent = NULL) {
+format_draw_spec <- function(
+  draw,
+  has_strata = FALSE,
+  alloc = NULL,
+  parent = NULL
+) {
   parts <- c()
   # A later stage runs once in every unit its parent stage selected.
   per_parent <- if (length(parent) > 0L) {
@@ -136,14 +149,22 @@ format_draw_spec <- function(draw, has_strata = FALSE, alloc = NULL,
       if (is_null(alloc)) "per stratum" else "total"
     }
     tags <- c(stratum, per_parent)
-    if (length(tags) == 0L) "" else paste0(" (", paste(tags, collapse = ", "), ")")
+    if (length(tags) == 0L) {
+      ""
+    } else {
+      paste0(" (", paste(tags, collapse = ", "), ")")
+    }
   }
 
   format_scalar <- function(value_name, value, has_strata, alloc) {
     if (length(value) > 1 && !is_null(names(value))) {
       return(paste0(
-        value_name, " = <", length(value), " values, ",
-        paste(c("per stratum", per_parent), collapse = ", "), ">"
+        value_name,
+        " = <",
+        length(value),
+        " values, ",
+        paste(c("per stratum", per_parent), collapse = ", "),
+        ">"
       ))
     }
     paste0(value_name, " = ", value, scope_tag(value, has_strata, alloc))
@@ -151,10 +172,14 @@ format_draw_spec <- function(draw, has_strata = FALSE, alloc = NULL,
 
   table_form <- paste0(
     "<custom data frame, ",
-    paste(c("per stratum", per_parent), collapse = ", "), ">"
+    paste(c("per stratum", per_parent), collapse = ", "),
+    ">"
   )
   if (!is_null(draw$certainty_plan)) {
-    parts <- c(parts, paste0("n = ", format_certainty_plan(draw$certainty_plan)))
+    parts <- c(
+      parts,
+      paste0("n = ", format_certainty_plan(draw$certainty_plan))
+    )
   } else if (!is_null(draw$n)) {
     if (is.data.frame(draw$n)) {
       parts <- c(parts, paste0("n = ", table_form))
@@ -191,8 +216,11 @@ format_draw_spec <- function(draw, has_strata = FALSE, alloc = NULL,
       parts <- c(parts, paste0(arg, " = ", value))
     }
   }
-  non_default <- c(certainty_overflow = "error", on_empty = "error",
-                   round = "up")
+  non_default <- c(
+    certainty_overflow = "error",
+    on_empty = "error",
+    round = "up"
+  )
   for (arg in names(non_default)) {
     value <- draw[[arg]]
     if (!is_null(value) && !identical(value, non_default[[arg]])) {
@@ -266,7 +294,9 @@ digest_path_has_expected_hits <- function(digest, stage_ids) {
     return(FALSE)
   }
   digest_stage_ids <- vapply(
-    digest$stages, function(st) st$stage_id, integer(1)
+    digest$stages,
+    function(st) st$stage_id,
+    integer(1)
   )
   stages <- digest$stages[digest_stage_ids %in% stage_ids]
   any(vapply(
@@ -313,25 +343,42 @@ digest_coverage_line <- function(x) {
     } else {
       " units"
     }
-    return(c("Sampling" = paste0(
-      k, if (k == 1L) " stage" else " stages",
-      " | ", fmt(realized), noun
-    )))
+    return(c(
+      "Sampling" = paste0(
+        k,
+        if (k == 1L) " stage" else " stages",
+        " | ",
+        fmt(realized),
+        noun
+      )
+    ))
   }
 
   total <- digest_universe_units(digest)
   if (is.na(total)) {
     # No denominator the digest can vouch for: the count stands alone.
-    return(c("Sampling" = paste0(
-      k, if (k == 1L) " stage" else " stages",
-      " | ", fmt(realized), " units"
-    )))
+    return(c(
+      "Sampling" = paste0(
+        k,
+        if (k == 1L) " stage" else " stages",
+        " | ",
+        fmt(realized),
+        " units"
+      )
+    ))
   }
 
-  c("Sampling" = paste0(
-    k, if (k == 1L) " stage" else " stages",
-    " | ", fmt(realized), "/", fmt(total), " units"
-  ))
+  c(
+    "Sampling" = paste0(
+      k,
+      if (k == 1L) " stage" else " stages",
+      " | ",
+      fmt(realized),
+      "/",
+      fmt(total),
+      " units"
+    )
+  )
 }
 
 #' Complete ultimate-unit universe denominator of a digest, or NA
@@ -420,9 +467,11 @@ tbl_sum.tbl_sample <- function(x, ...) {
   # The log keeps its row change, which the replicate counters read. Once
   # the replicate records `extracted_from`, its log is cleared and its
   # integrity record rebuilt, so a later edit shows as on any sample.
-  if (identical(mods, "rows") &&
-        is_null(attr(x, "metadata")$extracted_from) &&
-        !is_null(extracted_replicate_id(x))) {
+  if (
+    identical(mods, "rows") &&
+      is_null(attr(x, "metadata")$extracted_from) &&
+      !is_null(extracted_replicate_id(x))
+  ) {
     mods <- character(0)
   }
   if (length(mods) > 0) {
@@ -452,7 +501,8 @@ tbl_sum.tbl_sample <- function(x, ...) {
     result <- c(
       result,
       "Shared from" = paste0(
-        nrow(share$source_sample), " sampled row",
+        nrow(share$source_sample),
+        " sampled row",
         if (nrow(share$source_sample) == 1L) "" else "s"
       )
     )
@@ -477,10 +527,17 @@ tbl_format_footer.tbl_sample <- function(x, setup, ...) {
   } else {
     "execute(master, period = p)"
   }
-  c(footer, pillar::style_subtle(paste0(
-    "# ", cli::symbol$info, " These rows are the master's. Read a drawn ",
-    "occasion with `", call, "`."
-  )))
+  c(
+    footer,
+    pillar::style_subtle(paste0(
+      "# ",
+      cli::symbol$info,
+      " These rows are the master's. Read a drawn ",
+      "occasion with `",
+      call,
+      "`."
+    ))
+  )
 }
 
 #' The header line naming a sample's panels, subrounds or occasions
@@ -506,12 +563,17 @@ panel_header_line <- function(x) {
     several <- length(occasion$occasion) > 1L
     if (periods) {
       label <- if (several) "Subrounds" else "Subround"
-      return(stats::setNames(paste0(
-        occasion_span(occasion$subround), " of ", k,
-        if (isTRUE(occasion$provisional)) {
-          ", provisional until every subround is drawn"
-        }
-      ), label))
+      return(stats::setNames(
+        paste0(
+          occasion_span(occasion$subround),
+          " of ",
+          k,
+          if (isTRUE(occasion$provisional)) {
+            ", provisional until every subround is drawn"
+          }
+        ),
+        label
+      ))
     }
     label <- if (several) "Occasions" else "Occasion"
     return(stats::setNames(occasion_label(occasion, record$schedule), label))
@@ -530,7 +592,9 @@ panel_header_line <- function(x) {
   n_periods <- length(unique(pairs$period))
   c(
     "Panels" = paste0(
-      k, " rotation groups over ", n_periods,
+      k,
+      " rotation groups over ",
+      n_periods,
       plural_suffix(n_periods, " period"),
       if (schedule_has_subrounds(schedule)) {
         paste0(", ", nrow(pairs), " subrounds")
@@ -559,8 +623,10 @@ occasion_label <- function(occasion, schedule) {
   pairs <- grid_pairs(schedule)
   if (identical(which(pairs$period %in% period), sort(occasion$occasion))) {
     unique_period <- unique(period)
-    return(paste(if (length(unique_period) == 1L) "period" else "periods",
-                 occasion_span(unique_period)))
+    return(paste(
+      if (length(unique_period) == 1L) "period" else "periods",
+      occasion_span(unique_period)
+    ))
   }
   paste0(
     "period.subround ",
@@ -579,8 +645,11 @@ print.rotation_program <- function(x, ...) {
   cat("\n")
   cli::cat_bullet(
     paste0(
-      n_selections, plural_suffix(n_selections, " selection"),
-      " over ", n_periods, plural_suffix(n_periods, " period"),
+      n_selections,
+      plural_suffix(n_selections, " selection"),
+      " over ",
+      n_periods,
+      plural_suffix(n_periods, " period"),
       if (any(x$occasions$subround > 1L)) {
         paste0(", ", nrow(x$occasions), " subrounds")
       }
@@ -590,16 +659,22 @@ print.rotation_program <- function(x, ...) {
 
   schedule <- x$schedule
   for (nm in names(x$selections)) {
-    rows <- schedule[schedule$selection == nm & schedule$active, ,
-                     drop = FALSE]
+    rows <- schedule[schedule$selection == nm & schedule$active, , drop = FALSE]
     live <- sort(unique(rows$period))
     n_panels <- x$panels[[nm]]
     cli::cat_bullet(
       paste0(
-        nm, ": ", nrow(x$selections[[nm]]), " rows, ",
-        n_panels, plural_suffix(n_panels, " panel"),
-        ", enters at period ", x$entry_period[[nm]],
-        ", live in ", plural_suffix(length(live), "period"), " ",
+        nm,
+        ": ",
+        nrow(x$selections[[nm]]),
+        " rows, ",
+        n_panels,
+        plural_suffix(n_panels, " panel"),
+        ", enters at period ",
+        x$entry_period[[nm]],
+        ", live in ",
+        plural_suffix(length(live), "period"),
+        " ",
         occasion_span(live)
       ),
       bullet = "bullet"
@@ -616,7 +691,8 @@ print.rotation_occasion <- function(x, ...) {
   sub <- attr(x, "subround")
   # A program with subrounds names subround 1 too.
   cli::cat_rule(paste0(
-    "Rotation Occasion: period ", attr(x, "period"),
+    "Rotation Occasion: period ",
+    attr(x, "period"),
     if (!is_null(sub) && (sub > 1L || isTRUE(attr(x, "n_subrounds") > 1L))) {
       paste0(", subround ", sub)
     }
@@ -624,8 +700,7 @@ print.rotation_occasion <- function(x, ...) {
   cat("\n")
 
   if (length(x) == 0) {
-    cli::cat_bullet("No selection is live at this occasion.",
-                    bullet = "info")
+    cli::cat_bullet("No selection is live at this occasion.", bullet = "info")
     cat("\n")
     return(invisible(x))
   }
@@ -634,8 +709,12 @@ print.rotation_occasion <- function(x, ...) {
     panels <- attr(x[[nm]], "metadata")$occasion$active_panels
     cli::cat_bullet(
       paste0(
-        nm, ": ", nrow(x[[nm]]), " rows, ",
-        plural_suffix(length(panels), "panel"), " ",
+        nm,
+        ": ",
+        nrow(x[[nm]]),
+        " rows, ",
+        plural_suffix(length(panels), "panel"),
+        " ",
         paste(panels, collapse = ", ")
       ),
       bullet = "bullet"
@@ -669,7 +748,8 @@ print.frame_stack <- function(x, ...) {
     seed <- attr(x[[nm]], "seed")
     cli::cat_bullet(
       cli::format_inline(paste0(
-        nm, ": {nrow(x[[nm]])} rows, {.field {membership[[nm]]}}",
+        nm,
+        ": {nrow(x[[nm]])} rows, {.field {membership[[nm]]}}",
         if (is_null(seed)) ", no seed" else ", seed {seed}"
       )),
       bullet = "bullet"
@@ -678,13 +758,17 @@ print.frame_stack <- function(x, ...) {
   overlaps <- attr(x, "overlaps")
   if (!is_null(overlaps)) {
     cli::cat_bullet(
-      cli::format_inline(if (is_resolved_overlaps(overlaps)) {
-        if (any(overlaps$probability_quality == "approximate")) {
-          "Overlap targets resolved from the registers (approximate probabilities accepted)"
-        } else "Overlap {overlaps$scale} resolved from the registers"
-      } else {
-        "Overlaps declared as {overlaps$scale}: {.field {overlaps$cols}}"
-      }),
+      cli::format_inline(
+        if (is_resolved_overlaps(overlaps)) {
+          if (any(overlaps$probability_quality == "approximate")) {
+            "Overlap targets resolved from the registers (approximate probabilities accepted)"
+          } else {
+            "Overlap {overlaps$scale} resolved from the registers"
+          }
+        } else {
+          "Overlaps declared as {overlaps$scale}: {.field {overlaps$cols}}"
+        }
+      ),
       bullet = "info"
     )
   }
@@ -770,7 +854,8 @@ print.frame_stack_design <- function(x, ...) {
     seed <- receipt$seed
     cli::cat_bullet(
       cli::format_inline(paste0(
-        nm, ": {.field {membership[[nm]]}}",
+        nm,
+        ": {.field {membership[[nm]]}}",
         if (is_null(seed)) ", no seed" else ", seed {seed}"
       )),
       bullet = "bullet"
@@ -813,7 +898,9 @@ print.samplyr_exante_overlap_spec <- function(x, ...) {
   rlang::check_dots_empty()
   # Keep the formatted note on one line.
   cli::cat_bullet(
-    cli::format_inline("Overlap {x$scale} to resolve from {length(x$frames)} register{?s}, keyed by {.field {unname(x$by)}}"),
+    cli::format_inline(
+      "Overlap {x$scale} to resolve from {length(x$frames)} register{?s}, keyed by {.field {unname(x$by)}}"
+    ),
     bullet = "info"
   )
   invisible(x)
@@ -943,13 +1030,15 @@ print_specification <- function(spec) {
   }
   cli::cat_line()
   extra <- setdiff(spec$aspect, c("method", "mos"))
-  cli::cat_line(if (length(extra) == 0L) {
-    "Methods and measures of size, outside the verdict:"
-  } else if (identical(extra, "reserve")) {
-    "Methods, measures of size and reserves, outside the verdict:"
-  } else {
-    "Specification, outside the verdict:"
-  })
+  cli::cat_line(
+    if (length(extra) == 0L) {
+      "Methods and measures of size, outside the verdict:"
+    } else if (identical(extra, "reserve")) {
+      "Methods, measures of size and reserves, outside the verdict:"
+    } else {
+      "Specification, outside the verdict:"
+    }
+  )
   for (i in seq_len(nrow(spec))) {
     what <- switch(
       spec$aspect[[i]],
@@ -966,7 +1055,9 @@ print_specification <- function(spec) {
       spec$status[[i]],
       same = paste0(value(spec$x[[i]]), " in both"),
       proportional = paste0(
-        spec$x[[i]], " in x, ", spec$y[[i]],
+        spec$x[[i]],
+        " in x, ",
+        spec$y[[i]],
         " in y, proportional on this frame"
       ),
       paste0(value(spec$x[[i]]), " in x, ", value(spec$y[[i]]), " in y")

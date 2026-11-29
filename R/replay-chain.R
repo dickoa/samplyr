@@ -24,7 +24,9 @@ execution_chain <- function(sample) {
   n <- length(entries)
   list(
     transition = entries[[n]]$view$transition,
-    calls = lapply(entries[-n], function(e) e$call %||% chain_call_of_view(e$view))
+    calls = lapply(entries[-n], function(e) {
+      e$call %||% chain_call_of_view(e$view)
+    })
   )
 }
 
@@ -52,8 +54,13 @@ chain_entries <- function(view) {
       }
       n_master <- master$meta$n_selected
       earlier <- lapply(draws[-length(draws)], function(d) {
-        list(call = occasion_draw_call(d, n_selected = n_master,
-                                   design = view$design))
+        list(
+          call = occasion_draw_call(
+            d,
+            n_selected = n_master,
+            design = view$design
+          )
+        )
       })
       return(c(head, earlier, list(list(view = view)), entries))
     }
@@ -167,14 +174,17 @@ chain_predecessor <- function(view) {
       function(k) is_multi_hit_method(view$design$stages[[k]]$draw_spec),
       logical(1)
     ))
-    return(list(transition = "continuation", view = list(
-      seed = parent$seed,
-      stages_executed = parent$stages_executed,
-      meta = parent,
-      design = view$design,
-      modified = isTRUE(parent$realization_modified) ||
-        (multi_hit && isTRUE(parent$reordered))
-    )))
+    return(list(
+      transition = "continuation",
+      view = list(
+        seed = parent$seed,
+        stages_executed = parent$stages_executed,
+        meta = parent,
+        design = view$design,
+        modified = isTRUE(parent$realization_modified) ||
+          (multi_hit && isTRUE(parent$reordered))
+      )
+    ))
   }
   prev <- view$meta$prev_phase
   if (is_null(prev)) {
@@ -188,11 +198,14 @@ chain_predecessor <- function(view) {
   if (!is_tbl_sample(prev$sample)) {
     return(list(transition = transition, view = NULL))
   }
-  list(transition = transition, view = chain_view_of_sample(
-    prev$sample,
-    modified = !sample_realization_status(prev$sample)$ok ||
-      (identical(transition, "phase") && !sample_order_intact(prev$sample))
-  ))
+  list(
+    transition = transition,
+    view = chain_view_of_sample(
+      prev$sample,
+      modified = !sample_realization_status(prev$sample)$ok ||
+        (identical(transition, "phase") && !sample_order_intact(prev$sample))
+    )
+  )
 }
 
 #' One call in the form replay reads, from memory or from a file
@@ -202,14 +215,18 @@ chain_call_of_view <- function(view) {
   # The last occasion's draw is the call such a view stands for.
   if (identical(view$transition, "occasion_draw")) {
     draws <- meta$per_occasion_draws
-    return(occasion_draw_call(draws[[length(draws)]],
-                          n_selected = meta$n_selected, design = view$design))
+    return(occasion_draw_call(
+      draws[[length(draws)]],
+      n_selected = meta$n_selected,
+      design = view$design
+    ))
   }
   list(
     transition = view$transition,
     seed = view$seed,
     stages = frame_record_or_default(
-      meta$frame_schedule, view$stages_executed
+      meta$frame_schedule,
+      view$stages_executed
     )$stages,
     n_selected = meta$n_selected,
     reps = meta$extracted_from$reps %||% meta$reps,
@@ -219,7 +236,8 @@ chain_call_of_view <- function(view) {
       encode_panel_assignment(meta$panel_assignment)
     },
     frames = frame_record_or_default(
-      meta$frame_schedule, view$stages_executed
+      meta$frame_schedule,
+      view$stages_executed
     ),
     occasion = if (!is_null(meta$occasion)) encode_occasion(meta$occasion),
     settlement = if (settled_here(meta$reserve_settlement)) {
@@ -248,13 +266,21 @@ encode_execution_chain <- function(chain) {
       transition = cl$transition,
       stages = I(as.integer(cl$stages))
     )
-    if (!is_null(cl$seed)) out$seed <- as.integer(cl$seed)
-    if (!is_null(cl$n_selected)) out$n_selected <- as.integer(cl$n_selected)
-    if (!is_null(cl$reps)) out$reps <- as.integer(cl$reps)
+    if (!is_null(cl$seed)) {
+      out$seed <- as.integer(cl$seed)
+    }
+    if (!is_null(cl$n_selected)) {
+      out$n_selected <- as.integer(cl$n_selected)
+    }
+    if (!is_null(cl$reps)) {
+      out$reps <- as.integer(cl$reps)
+    }
     if (!is_null(cl[["replicate"]])) {
       out$replicate <- as.integer(cl[["replicate"]])
     }
-    if (!is_null(cl$panels)) out$panels <- as.integer(cl$panels)
+    if (!is_null(cl$panels)) {
+      out$panels <- as.integer(cl$panels)
+    }
     out$panel_assignment <- cl$panel_assignment
     out$frames <- encode_frame_schedule(cl$frames)
     out$occasion <- cl$occasion
@@ -320,12 +346,20 @@ fill_chain_designs <- function(calls, final_design) {
 #' phase before it, and an occasion its master.
 #' @noRd
 chain_frame_counts <- function(calls) {
-  takes <- vapply(seq_along(calls), function(k) {
-    k == 1L || calls[[k]]$transition %in% c("continuation", "occasion_draw")
-  }, logical(1))
-  vapply(calls[takes], function(cl) {
-    as.integer(cl$frames$n_supplied %||% 1L)
-  }, integer(1))
+  takes <- vapply(
+    seq_along(calls),
+    function(k) {
+      k == 1L || calls[[k]]$transition %in% c("continuation", "occasion_draw")
+    },
+    logical(1)
+  )
+  vapply(
+    calls[takes],
+    function(cl) {
+      as.integer(cl$frames$n_supplied %||% 1L)
+    },
+    integer(1)
+  )
 }
 
 #' The frames of a chain, one element per call that took frames
@@ -334,9 +368,13 @@ chain_frame_counts <- function(calls) {
 #' frame stands for every call when each took one frame. The result is flat,
 #' in call order, which is the order the fingerprints are written in.
 #' @noRd
-flatten_chain_frames <- function(frame, counts, labels = NULL,
-                                 class = "samplyr_error_replay_frame_count",
-                                 call = caller_env()) {
+flatten_chain_frames <- function(
+  frame,
+  counts,
+  labels = NULL,
+  class = "samplyr_error_replay_frame_count",
+  call = caller_env()
+) {
   n_calls <- length(counts)
   if (is.data.frame(frame) && all(counts == 1L)) {
     return(list(
@@ -344,27 +382,39 @@ flatten_chain_frames <- function(frame, counts, labels = NULL,
       labels = rep(labels[1] %||% NA_character_, n_calls)
     ))
   }
-  fits <- is.list(frame) && !is.data.frame(frame) &&
-    length(frame) == n_calls
+  fits <- is.list(frame) && !is.data.frame(frame) && length(frame) == n_calls
   if (fits) {
     for (j in seq_len(n_calls)) {
       element <- frame[[j]]
-      fits <- fits && if (counts[[j]] == 1L) {
-        is.data.frame(element) ||
-          (is.list(element) && length(element) == 1L &&
-             is.data.frame(element[[1]]))
-      } else {
-        is.list(element) && !is.data.frame(element) &&
-          length(element) == counts[[j]] &&
-          all(vapply(element, is.data.frame, logical(1)))
-      }
+      fits <- fits &&
+        if (counts[[j]] == 1L) {
+          is.data.frame(element) ||
+            (is.list(element) &&
+              length(element) == 1L &&
+              is.data.frame(element[[1]]))
+        } else {
+          is.list(element) &&
+            !is.data.frame(element) &&
+            length(element) == counts[[j]] &&
+            all(vapply(element, is.data.frame, logical(1)))
+        }
     }
   }
   if (!fits) {
-    described <- vapply(seq_len(n_calls), function(j) {
-      paste0("call ", j, ": ", counts[[j]], " frame",
-             if (counts[[j]] > 1L) "s" else "")
-    }, character(1))
+    described <- vapply(
+      seq_len(n_calls),
+      function(j) {
+        paste0(
+          "call ",
+          j,
+          ": ",
+          counts[[j]],
+          " frame",
+          if (counts[[j]] > 1L) "s" else ""
+        )
+      },
+      character(1)
+    )
     abort_samplyr(
       c(
         "This sample was built by more than one {.fn execute} call, and
@@ -402,9 +452,13 @@ flatten_chain_frames <- function(frame, counts, labels = NULL,
 #' passed again, because execute() refuses them: panels on a sample that
 #' already carries an assignment, and replicates on a replicated input.
 #' @noRd
-replay_execution_chain <- function(calls, frames, frame_digest = "summary",
-                                   fingerprint = "error",
-                                   call = caller_env()) {
+replay_execution_chain <- function(
+  calls,
+  frames,
+  frame_digest = "summary",
+  fingerprint = "error",
+  call = caller_env()
+) {
   # Every call's record is read before any is replayed, an occasion's too,
   # though an occasion reads the record of the master it replays.
   for (cl in calls) {
@@ -422,8 +476,10 @@ replay_execution_chain <- function(calls, frames, frame_digest = "summary",
       slot <- slot + 1L
       own_frames <- frames[offsets[slot] + seq_len(counts[[slot]])]
     }
-    if (identical(cl$transition, "occasion") &&
-          !is_null(cl$occasion$selection)) {
+    if (
+      identical(cl$transition, "occasion") &&
+        !is_null(cl$occasion$selection)
+    ) {
       result <- replay_program_occasion(result, cl$occasion, call = call)
     } else if (identical(cl$transition, "occasion")) {
       check_recorded_occasion_schedule(result, cl$occasion, call = call)
@@ -434,14 +490,18 @@ replay_execution_chain <- function(calls, frames, frame_digest = "summary",
       # A draw at an occasion records no schedule digest, and is never one of
       # a program's, since a program takes only complete selections.
       at <- recorded_occasions(result, cl$occasion$occasion)
-      result <- with_replay_rng(cl$rng, execute(
-        result,
-        own_frames,
-        period = at$period,
-        subround = at$subround,
-        stages = cl$stages,
-        seed = cl$seed
-      ), call = call)
+      result <- with_replay_rng(
+        cl$rng,
+        execute(
+          result,
+          own_frames,
+          period = at$period,
+          subround = at$subround,
+          stages = cl$stages,
+          seed = cl$seed
+        ),
+        call = call
+      )
     } else {
       input <- switch(
         cl$transition,
@@ -515,23 +575,34 @@ replay_execution_chain <- function(calls, frames, frame_digest = "summary",
           frame_digest = frame_digest
         )
       }
-      result <- with_replay_rng(cl$rng, switch(
-        cl$transition,
-        start = run(cl$design, own_frames),
-        continuation = run(input, own_frames),
-        phase = run(cl$design, input)
-      ), call = call)
+      result <- with_replay_rng(
+        cl$rng,
+        switch(
+          cl$transition,
+          start = run(cl$design, own_frames),
+          continuation = run(input, own_frames),
+          phase = run(cl$design, input)
+        ),
+        call = call
+      )
     }
-    result <- replay_extract_replicate(result, cl[["replicate"]], cl$reps,
-                                       call = call)
+    result <- replay_extract_replicate(
+      result,
+      cl[["replicate"]],
+      cl$reps,
+      call = call
+    )
     result <- replay_reserve_settlement(result, cl$settlement, call = call)
     n_recorded <- cl$n_selected
     if (!is_null(n_recorded) && nrow(result) != as.integer(n_recorded)) {
-      cli_warn(c(
-        "Call {k} of {n} replayed {nrow(result)} row{?s}; the receipt
+      cli_warn(
+        c(
+          "Call {k} of {n} replayed {nrow(result)} row{?s}; the receipt
          recorded {n_recorded}.",
-        "i" = "The frame likely differs from the one used originally."
-      ), class = "samplyr_warning_replay_rows")
+          "i" = "The frame likely differs from the one used originally."
+        ),
+        class = "samplyr_warning_replay_rows"
+      )
     }
   }
   result
@@ -589,9 +660,12 @@ replay_program_occasion <- function(source, occasion, call = caller_env()) {
   record <- selection_assignment(source, "A replay", call = call)
   panels <- if (is_null(record)) 1L else as.integer(record$panels)
   active <- occ$active_panels
-  if (length(active) == 0L || anyDuplicated(active) > 0L ||
-        !all(active %in% seq_len(panels)) ||
-        length(occ$visits) != length(active)) {
+  if (
+    length(active) == 0L ||
+      anyDuplicated(active) > 0L ||
+      !all(active %in% seq_len(panels)) ||
+      length(occ$visits) != length(active)
+  ) {
     abort_replay_occasion(
       occ$selection,
       "Its active panels are not panels of selection {.val {selection}}, or
@@ -600,8 +674,12 @@ replay_program_occasion <- function(source, occasion, call = caller_env()) {
     )
   }
   activation <- activate_panels(source, record, active, call = call)
-  if (!identical(occasion_pool_key(activation$pools),
-                 occasion_pool_key(occasion$pools))) {
+  if (
+    !identical(
+      occasion_pool_key(activation$pools),
+      occasion_pool_key(occasion$pools)
+    )
+  ) {
     abort_replay_occasion(
       occ$selection,
       "Activating its panels in selection {.val {selection}} does not give
@@ -616,10 +694,19 @@ replay_program_occasion <- function(source, occasion, call = caller_env()) {
     activation = activation,
     schedule_digest = occ$schedule_digest,
     execution_environment = capture_execution_environment(),
-    extra = occ[c("selection", "entry_period", "period", "subround",
-                  "n_subrounds", "visits")],
-    visit_schedule = data.frame(panel = active, occasion = occ$occasion,
-                                visit = occ$visits)
+    extra = occ[c(
+      "selection",
+      "entry_period",
+      "period",
+      "subround",
+      "n_subrounds",
+      "visits"
+    )],
+    visit_schedule = data.frame(
+      panel = active,
+      occasion = occ$occasion,
+      visit = occ$visits
+    )
   )
 }
 
@@ -649,9 +736,13 @@ decode_program_occasion <- function(occasion) {
 occasion_pool_key <- function(pools) {
   lapply(pools, function(pool) {
     list(
-      stratum = vapply(pool$stratum %||% list(), function(v) {
-        as.character(unlist(v))[1]
-      }, character(1)),
+      stratum = vapply(
+        pool$stratum %||% list(),
+        function(v) {
+          as.character(unlist(v))[1]
+        },
+        character(1)
+      ),
       class = decode_chr(pool$class),
       activation = decode_chr(pool$activation),
       blocks = as.integer(unlist(pool$blocks)),
@@ -670,8 +761,11 @@ occasion_pool_key <- function(pools) {
 #' route and never reaches this check.
 #' @param master The replayed master.
 #' @noRd
-check_recorded_occasion_schedule <- function(master, occasion,
-                                             call = caller_env()) {
+check_recorded_occasion_schedule <- function(
+  master,
+  occasion,
+  call = caller_env()
+) {
   schedule <- attr(master, "metadata")$panel_assignment$schedule
   recorded <- decode_chr(occasion$schedule_digest)
   if (is_null(schedule) || !identical(recorded, rlang::hash(schedule))) {
@@ -687,8 +781,11 @@ check_recorded_occasion_schedule <- function(master, occasion,
 
 #' The replayed occasion must activate the panels recorded for it
 #' @noRd
-check_recorded_occasion_panels <- function(replayed, occasion,
-                                           call = caller_env()) {
+check_recorded_occasion_panels <- function(
+  replayed,
+  occasion,
+  call = caller_env()
+) {
   again <- sort(as.integer(attr(replayed, "metadata")$occasion$active_panels))
   if (!identical(again, sort(as.integer(unlist(occasion$active_panels))))) {
     abort_replay_occasion(
@@ -722,7 +819,8 @@ abort_replay_occasion <- function(selection, problem, call = caller_env()) {
 recorded_occasions <- function(sample, occasions) {
   # check_recorded_occasion_schedule() has seen the schedule.
   record <- prepare_panel_record(
-    attr(sample, "metadata")$panel_assignment, "A replay"
+    attr(sample, "metadata")$panel_assignment,
+    "A replay"
   )
   pairs <- grid_pairs(record$schedule)
   occasions <- as.integer(occasions)

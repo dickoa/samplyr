@@ -256,7 +256,8 @@ validate_frame <- function(
 #' @noRd
 remaining_stages <- function(sample) {
   setdiff(
-    seq_along(get_design(sample)$stages), get_stages_executed(sample)
+    seq_along(get_design(sample)$stages),
+    get_stages_executed(sample)
   )
 }
 
@@ -280,11 +281,15 @@ remaining_stages <- function(sample) {
 #'   would cause at the stage below.
 #' @return One effective frame per scheduled entry.
 #' @noRd
-effective_register_frames <- function(schedule, design, previous_sample = NULL,
-                                      phase_link_vars = character(0),
-                                      tolerate_gaps = FALSE,
-                                      check = NULL,
-                                      call = caller_env()) {
+effective_register_frames <- function(
+  schedule,
+  design,
+  previous_sample = NULL,
+  phase_link_vars = character(0),
+  tolerate_gaps = FALSE,
+  check = NULL,
+  call = caller_env()
+) {
   entries <- schedule$entries
   effective <- vector("list", length(entries))
   parent <- previous_sample
@@ -295,9 +300,14 @@ effective_register_frames <- function(schedule, design, previous_sample = NULL,
       entry$frame
     } else {
       link_stage_frame(
-        entry$frame, parent, design, entry$stage,
-        frame_index = entry$frame_index, frame_label = entry$frame_label,
-        phase_link_vars = phase_link_vars, check_coverage = !tolerate_gaps,
+        entry$frame,
+        parent,
+        design,
+        entry$stage,
+        frame_index = entry$frame_index,
+        frame_label = entry$frame_label,
+        phase_link_vars = phase_link_vars,
+        check_coverage = !tolerate_gaps,
         call = call
       )$frame
     }
@@ -317,10 +327,15 @@ effective_register_frames <- function(schedule, design, previous_sample = NULL,
 #' other check is the one execution runs, called on the same primitives so the
 #' two cannot drift.
 #' @noRd
-validate_frame_registers <- function(design, frames, stages, fingerprint,
-                                     partial_sample = NULL,
-                                     digest = NULL,
-                                     call = caller_env()) {
+validate_frame_registers <- function(
+  design,
+  frames,
+  stages,
+  fingerprint,
+  partial_sample = NULL,
+  digest = NULL,
+  call = caller_env()
+) {
   rlang::local_error_call(call)
   executed <- if (is_null(partial_sample)) {
     NULL
@@ -335,7 +350,11 @@ validate_frame_registers <- function(design, frames, stages, fingerprint,
 
   # Run all static execution preflight checks.
   schedule <- stage_frame_schedule(
-    design, frames, stages, executed = executed, call = call
+    design,
+    frames,
+    stages,
+    executed = executed,
+    call = call
   )
   design <- resolve_cluster_nesting(design, schedule$entries, previous_sample)
 
@@ -364,33 +383,51 @@ validate_frame_registers <- function(design, frames, stages, fingerprint,
   check_phase_key_invariance(schedule, design, phase_link_vars, prev_phase)
   # Inspect phase identifiers before preparation strips generated columns.
   # Rows drawn from the phase-1 sample alone link by their position.
-  from_phase1 <- vapply(schedule$entries, function(e) {
-    identical(as.integer(e$frame_index), 1L)
-  }, logical(1))
+  from_phase1 <- vapply(
+    schedule$entries,
+    function(e) {
+      identical(as.integer(e$frame_index), 1L)
+    },
+    logical(1)
+  )
   if (!all(from_phase1)) {
     check_phase_linkage(design, frames[[1]])
   }
-  if (is_null(partial_sample) && is_tbl_sample(frames[[1]]) &&
-      !sample_realization_status(frames[[1]])$ok) {
-    cli_warn(c(
-      "The phase-1 sample was modified after execution.",
-      "i" = "A second phase drawn from it is selected, but
+  if (
+    is_null(partial_sample) &&
+      is_tbl_sample(frames[[1]]) &&
+      !sample_realization_status(frames[[1]])$ok
+  ) {
+    cli_warn(
+      c(
+        "The phase-1 sample was modified after execution.",
+        "i" = "A second phase drawn from it is selected, but
              {.fn as_svydesign} and {.fn as_svrepdesign} refuse it, except
              random groups of replicates."
-    ), class = "samplyr_warning_modified_sample")
+      ),
+      class = "samplyr_warning_modified_sample"
+    )
   }
 
   # Check supplied-register ancestry before linkage filters rows.
   for (entry in schedule$entries) {
     parent_vars <- collect_ancestor_cluster_vars(design, entry$stage)
     check_parent_key_na(
-      entry$frame, intersect(parent_vars, names(entry$frame)), design,
-      entry$stage, entry$frame_index, entry$frame_label, call = call
+      entry$frame,
+      intersect(parent_vars, names(entry$frame)),
+      design,
+      entry$stage,
+      entry$frame_index,
+      entry$frame_label,
+      call = call
     )
   }
   check_register_key_types(design, schedule, call = call)
   abort_incomplete_registers(
-    schedule, design, previous_sample = previous_sample, call = call
+    schedule,
+    design,
+    previous_sample = previous_sample,
+    call = call
   )
   # A certainty plan holds for the register it was solved on, as execute()
   # checks.
@@ -398,12 +435,23 @@ validate_frame_registers <- function(design, frames, stages, fingerprint,
 
   # Judge each stage on its effective linked frame.
   effective <- effective_register_frames(
-    schedule, design, previous_sample, phase_link_vars,
+    schedule,
+    design,
+    previous_sample,
+    phase_link_vars,
     check = function(i, frame) {
-      check_clusters_within_strata(design, schedule$entries[[i]], frame,
-                                   call = call)
-      check_register_cluster_invariants(design, schedule$entries[[i]], frame,
-                                        call = call)
+      check_clusters_within_strata(
+        design,
+        schedule$entries[[i]],
+        frame,
+        call = call
+      )
+      check_register_cluster_invariants(
+        design,
+        schedule$entries[[i]],
+        frame,
+        call = call
+      )
     },
     call = call
   )
@@ -411,15 +459,24 @@ validate_frame_registers <- function(design, frames, stages, fingerprint,
   issues <- list()
   for (i in seq_along(schedule$entries)) {
     stage_idx <- schedule$entries[[i]]$stage
-    issues <- c(issues, stage_frame_issues(
-      design$stages[[stage_idx]], effective[[i]], stage_idx
-    ))
+    issues <- c(
+      issues,
+      stage_frame_issues(
+        design$stages[[stage_idx]],
+        effective[[i]],
+        stage_idx
+      )
+    )
   }
   if (length(issues) > 0) {
     report_validation_issues(issues)
   }
   check_schedule_strata_known(
-    schedule, effective, design, selected = partial_sample, call = call
+    schedule,
+    effective,
+    design,
+    selected = partial_sample,
+    call = call
   )
   inform_unselected_rows(schedule, effective, partial_sample)
 
@@ -463,34 +520,62 @@ check_stage_targets <- function(design, stage_idx, frame) {
   draw <- spec$draw_spec
   strict_certainty <- identical(draw$certainty_overflow, "error")
   allocation <- list(
-    alloc = spec$strata$alloc, n = draw$n, n_parents = 0L, n_tied = 0L,
-    pool_keys = character(0), sizes = numeric(0)
+    alloc = spec$strata$alloc,
+    n = draw$n,
+    n_parents = 0L,
+    n_tied = 0L,
+    pool_keys = character(0),
+    sizes = numeric(0)
   )
   out <- function() {
-    list(capped = short, zero_mos = zero_mos, short_mos = short_mos,
-         thin_reserve = thin_reserve, overflow = overflow, absent = absent,
-         allocation = allocation)
+    list(
+      capped = short,
+      zero_mos = zero_mos,
+      short_mos = short_mos,
+      thin_reserve = thin_reserve,
+      overflow = overflow,
+      absent = absent,
+      allocation = allocation
+    )
   }
-  if (is_null(draw) || nrow(frame) == 0L) return(out())
+  if (is_null(draw) || nrow(frame) == 0L) {
+    return(out())
+  }
   # Stored certainty plans are validated by the planning bridge.
-  if (!is_null(draw$certainty_plan)) return(out())
+  if (!is_null(draw$certainty_plan)) {
+    return(out())
+  }
   ancestors <- collect_ancestor_cluster_vars(design, stage_idx)
-  fixed_take <- !is_null(draw$n) && !is_random_size_method(draw) &&
+  fixed_take <- !is_null(draw$n) &&
+    !is_random_size_method(draw) &&
     !is_multi_hit_method(draw)
   route <- mos_route(draw)
   by_size <- !is.na(route)
   pool_record <- function(record, units, groups, which, strata) {
     first <- vapply(groups[which], function(g) g[[1]], integer(1))
     labels <- exante_pool_labels(
-      design, stage_idx, units, first, strata, ancestors
+      design,
+      stage_idx,
+      units,
+      first,
+      strata,
+      ancestors
     )
     record$pool_keys <- c(record$pool_keys, labels[!is.na(labels)])
     record$n_found <- record$n_found + length(which)
     record
   }
-  parents <- if (length(ancestors)) split_row_indices(frame, ancestors)$indices else list(seq_len(nrow(frame)))
-  read_parent <- parent_table_reader(spec$draw_spec, spec$strata, frame,
-                                     ancestors)
+  parents <- if (length(ancestors)) {
+    split_row_indices(frame, ancestors)$indices
+  } else {
+    list(seq_len(nrow(frame)))
+  }
+  read_parent <- parent_table_reader(
+    spec$draw_spec,
+    spec$strata,
+    frame,
+    ancestors
+  )
   for (rows in parents) {
     units <- frame[rows, , drop = FALSE]
     if (!is_null(spec$clusters)) {
@@ -501,18 +586,23 @@ check_stage_targets <- function(design, stage_idx, frame) {
     draw <- tables$draw
     spec$strata <- tables$strata
     strata <- spec$strata$vars
-    groups <- if (length(strata)) split_row_indices(units, strata)$indices else list(seq_len(nrow(units)))
+    groups <- if (length(strata)) {
+      split_row_indices(units, strata)$indices
+    } else {
+      list(seq_len(nrow(units)))
+    }
     # A cohort sizes its take on the whole listing, as the draw does.
     parent_draw <- resolve_parent_draw_spec(draw, units)
     sizes <- if (length(strata)) {
       info <- calculate_stratum_sizes(
-        stratum_info_from_groups(units, strata, groups), spec$strata,
+        stratum_info_from_groups(units, strata, groups),
+        spec$strata,
         parent_draw
       )
       info$.n_h
     } else {
-      parent_draw$n %||% frac_pool_size(nrow(units), parent_draw$frac,
-                                        parent_draw)
+      parent_draw$n %||%
+        frac_pool_size(nrow(units), parent_draw$frac, parent_draw)
     }
     if (!is_null(spec$strata$alloc) && length(strata)) {
       allocation$n_parents <- allocation$n_parents + 1L
@@ -535,8 +625,10 @@ check_stage_targets <- function(design, stage_idx, frame) {
       over <- which(sizes > lengths(groups))
       # An allocated total above the population exhausts every stratum.
       if (
-        !is_null(spec$strata$alloc) && !is.data.frame(draw$n) &&
-          length(draw$n) == 1L && draw$n > sum(lengths(groups))
+        !is_null(spec$strata$alloc) &&
+          !is.data.frame(draw$n) &&
+          length(draw$n) == 1L &&
+          draw$n > sum(lengths(groups))
       ) {
         over <- seq_along(groups)
       }
@@ -546,16 +638,24 @@ check_stage_targets <- function(design, stage_idx, frame) {
       if (length(over)) {
         first <- vapply(groups[over], function(g) g[[1]], integer(1))
         labels <- exante_pool_labels(
-          design, stage_idx, units, first, strata, ancestors
+          design,
+          stage_idx,
+          units,
+          first,
+          strata,
+          ancestors
         )
         short$pool_keys <- c(short$pool_keys, labels[!is.na(labels)])
       }
     }
     if (length(ancestors) > 0L && length(strata) > 0L) {
       missing <- absent_named_strata(
-        units, strata,
-        setdiff(strata, c(ancestors,
-                          collect_ancestor_strata_vars(design, stage_idx))),
+        units,
+        strata,
+        setdiff(
+          strata,
+          c(ancestors, collect_ancestor_strata_vars(design, stage_idx))
+        ),
         draw$n
       )
       if (length(missing) > 0L) {
@@ -565,7 +665,8 @@ check_stage_targets <- function(design, stage_idx, frame) {
           ancestor_cluster_levels(design, stage_idx)
         )
         absent$pool_keys <- c(
-          absent$pool_keys, paste(parent, missing, sep = " > ")
+          absent$pool_keys,
+          paste(parent, missing, sep = " > ")
         )
         absent$n_absent <- absent$n_absent + length(missing)
       }
@@ -585,12 +686,23 @@ check_stage_targets <- function(design, stage_idx, frame) {
         take <- min(sizes[j], length(mos_vals))
         if (has_certainty && sum(mos_vals) > 0) {
           pool <- units[groups[[j]], , drop = FALSE]
-          pool_draw <- if (length(strata)) resolve_stratum_draw_spec(
-            draw, pool[1, strata, drop = FALSE], strata,
-            make_group_key(pool[1, strata, drop = FALSE], strata), lookup
-          ) else draw
-          cert <- identify_certainty(mos_vals, sizes[j],
-            pool_draw$certainty_size, pool_draw$certainty_prop)
+          pool_draw <- if (length(strata)) {
+            resolve_stratum_draw_spec(
+              draw,
+              pool[1, strata, drop = FALSE],
+              strata,
+              make_group_key(pool[1, strata, drop = FALSE], strata),
+              lookup
+            )
+          } else {
+            draw
+          }
+          cert <- identify_certainty(
+            mos_vals,
+            sizes[j],
+            pool_draw$certainty_size,
+            pool_draw$certainty_prop
+          )
           if (strict_certainty && cert$n_remaining < 0) {
             overflow <- pool_record(overflow, units, groups, j, strata)
           }
@@ -612,16 +724,29 @@ check_stage_targets <- function(design, stage_idx, frame) {
       }
       next
     }
-    if (!has_certainty) next
+    if (!has_certainty) {
+      next
+    }
     lookup <- prepare_stratum_draw_lookup(draw, strata, units)
     for (j in seq_along(groups)) {
       pool <- units[groups[[j]], , drop = FALSE]
-      pool_draw <- if (length(strata)) resolve_stratum_draw_spec(
-        draw, pool[1, strata, drop = FALSE], strata,
-        make_group_key(pool[1, strata, drop = FALSE], strata), lookup
-      ) else draw
-      cert <- identify_certainty(pool[[draw$mos]], sizes[j],
-        pool_draw$certainty_size, pool_draw$certainty_prop)
+      pool_draw <- if (length(strata)) {
+        resolve_stratum_draw_spec(
+          draw,
+          pool[1, strata, drop = FALSE],
+          strata,
+          make_group_key(pool[1, strata, drop = FALSE], strata),
+          lookup
+        )
+      } else {
+        draw
+      }
+      cert <- identify_certainty(
+        pool[[draw$mos]],
+        sizes[j],
+        pool_draw$certainty_size,
+        pool_draw$certainty_prop
+      )
       if (strict_certainty && cert$n_remaining < 0) {
         overflow <- pool_record(overflow, units, groups, j, strata)
       }
@@ -649,7 +774,12 @@ inform_allocation <- function(stage_idx, x) {
   if (x$n_parents == 1L) {
     shown <- min(length(x$sizes), 8L)
     takes <- paste(
-      paste0("\"", x$pool_keys[seq_len(shown)], "\" = ", x$sizes[seq_len(shown)]),
+      paste0(
+        "\"",
+        x$pool_keys[seq_len(shown)],
+        "\" = ",
+        x$sizes[seq_len(shown)]
+      ),
       collapse = ", "
     )
     if (length(x$sizes) > shown) {
@@ -663,24 +793,30 @@ inform_allocation <- function(stage_idx, x) {
     header <- "Stage {stage_idx}: {.code {alloc_text}} shares
                {.code {n_text}} across the strata of each of {x$n_parents}
                parents."
-    detail <- c("i" = cli::format_inline(
-      "Stratum takes range from {range[[1]]} to {range[[2]]}."
-    ))
+    detail <- c(
+      "i" = cli::format_inline(
+        "Stratum takes range from {range[[1]]} to {range[[2]]}."
+      )
+    )
   }
   tie <- if (x$n_tied == 0L) {
     NULL
   } else if (x$n_parents == 1L) {
-    c("i" = "Strata with equal remainders were served by larger target,
+    c(
+      "i" = "Strata with equal remainders were served by larger target,
              then in the order of their labels. The {.field tied} column of
              {.code frame_summary(design, frame, detail = \"pool\")} marks
-             them.")
+             them."
+    )
   } else {
-    c("i" = cli::format_inline(
-      "In {x$n_tied} parent{?s}, strata with equal remainders were served
+    c(
+      "i" = cli::format_inline(
+        "In {x$n_tied} parent{?s}, strata with equal remainders were served
        by larger target, then in the order of their labels. The
        {.field tied} column of {.code frame_summary(design, frame, detail =
        \"pool\")} marks them."
-    ))
+      )
+    )
   }
   cli::cli_inform(
     c(
@@ -702,8 +838,12 @@ inform_allocation <- function(stage_idx, x) {
 #' `capped` is what `check_stage_targets()` found for the stage. Call before
 #' any random number is used.
 #' @noRd
-refuse_capped_stage <- function(design, stage_idx, capped,
-                                call = caller_env()) {
+refuse_capped_stage <- function(
+  design,
+  stage_idx,
+  capped,
+  call = caller_env()
+) {
   strict <- identical(design$stages[[stage_idx]]$draw_spec$on_capped, "error")
   if (!strict || capped$n_capped == 0L) {
     return(invisible(NULL))
@@ -733,8 +873,11 @@ refuse_capped_stage <- function(design, stage_idx, capped,
 #' `certainty_overflow = "error"`, which `execute()` refuses with the same
 #' class when it reaches the pool.
 #' @noRd
-refuse_certainty_overflow <- function(stage_idx, overflow,
-                                      call = caller_env()) {
+refuse_certainty_overflow <- function(
+  stage_idx,
+  overflow,
+  call = caller_env()
+) {
   if (overflow$n_found == 0L) {
     return(invisible(NULL))
   }
@@ -804,8 +947,12 @@ refuse_mos_pools <- function(stage_idx, targets, call = caller_env()) {
 #' `frames` holds the effective frame of each stage in `stage_ids`. A stage
 #' with a reserve is judged too, since a pool's take below 2 stops its draw.
 #' @noRd
-refuse_capped_stages <- function(design, stage_ids, frames,
-                                 call = caller_env()) {
+refuse_capped_stages <- function(
+  design,
+  stage_ids,
+  frames,
+  call = caller_env()
+) {
   for (i in seq_along(stage_ids)) {
     stage_idx <- stage_ids[[i]]
     draw <- design$stages[[stage_idx]]$draw_spec
@@ -882,13 +1029,18 @@ inform_capped_pools <- function(stage_idx, x) {
 #' `frame` is the stage's effective frame, the rows it can reach: rows under a
 #' parent the stage above cannot select can never form a cluster.
 #' @noRd
-check_clusters_within_strata <- function(design, entry, frame = entry$frame,
-                                         call = caller_env()) {
+check_clusters_within_strata <- function(
+  design,
+  entry,
+  frame = entry$frame,
+  call = caller_env()
+) {
   spec <- design$stages[[entry$stage]]
   strata_vars <- spec$strata$vars
   cluster_vars <- spec$clusters$vars
   if (
-    is_null(cluster_vars) || isTRUE(spec$clusters$nest) ||
+    is_null(cluster_vars) ||
+      isTRUE(spec$clusters$nest) ||
       length(strata_vars) == 0L ||
       !all(c(cluster_vars, strata_vars) %in% names(frame))
   ) {
@@ -943,16 +1095,20 @@ check_clusters_within_strata <- function(design, entry, frame = entry$frame,
 #' identifier alone would compare their values. `frame` is the stage's
 #' effective frame, so rows no selection can reach are not judged.
 #' @noRd
-check_register_cluster_invariants <- function(design, entry,
-                                              frame = entry$frame,
-                                              call = caller_env()) {
+check_register_cluster_invariants <- function(
+  design,
+  entry,
+  frame = entry$frame,
+  call = caller_env()
+) {
   spec <- design$stages[[entry$stage]]
   if (is_null(spec$clusters)) {
     return(invisible(NULL))
   }
   unit_vars <- intersect(
     unique(c(
-      collect_ancestor_cluster_vars(design, entry$stage), spec$clusters$vars
+      collect_ancestor_cluster_vars(design, entry$stage),
+      spec$clusters$vars
     )),
     names(frame)
   )
@@ -960,7 +1116,8 @@ check_register_cluster_invariants <- function(design, entry,
     return(invisible(NULL))
   }
   invariant <- setdiff(
-    cluster_invariant_vars(frame, spec$draw_spec, spec$strata$vars), unit_vars
+    cluster_invariant_vars(frame, spec$draw_spec, spec$strata$vars),
+    unit_vars
   )
   if (length(invariant) == 0) {
     return(invisible(NULL))
@@ -970,15 +1127,15 @@ check_register_cluster_invariants <- function(design, entry,
   if (
     vctrs::vec_unique_count(
       frame[, unique(c(unit_vars, invariant)), drop = FALSE]
-    ) == n_units
+    ) ==
+      n_units
   ) {
     return(invisible(NULL))
   }
   varying <- invariant[vapply(
     invariant,
     function(v) {
-      vctrs::vec_unique_count(frame[, c(unit_vars, v), drop = FALSE]) !=
-        n_units
+      vctrs::vec_unique_count(frame[, c(unit_vars, v), drop = FALSE]) != n_units
     },
     logical(1)
   )]
@@ -1035,7 +1192,8 @@ stage_frame_issues <- function(stage_spec, frame, stage_idx) {
         )
       }
       lossy <- Filter(
-        function(v) !is_null(key_precision_clash(frame[[v]])), strata_vars
+        function(v) !is_null(key_precision_clash(frame[[v]])),
+        strata_vars
       )
       if (length(lossy) > 0) {
         issues <- c(
@@ -1071,7 +1229,8 @@ stage_frame_issues <- function(stage_spec, frame, stage_idx) {
         )
       }
       lossy <- Filter(
-        function(v) !is_null(key_precision_clash(frame[[v]])), cluster_vars
+        function(v) !is_null(key_precision_clash(frame[[v]])),
+        cluster_vars
       )
       if (length(lossy) > 0) {
         issues <- c(
@@ -1193,17 +1352,23 @@ stage_frame_issues <- function(stage_spec, frame, stage_idx) {
   if (!is_null(stage_spec$draw_spec) && !is_null(stage_spec$draw_spec$bounds)) {
     for (var in stage_spec$draw_spec$bounds) {
       if (!var %in% names(frame)) {
-        issues <- c(issues, list(list(
-          stage = label,
-          type = "bounds",
-          vars = var
-        )))
+        issues <- c(
+          issues,
+          list(list(
+            stage = label,
+            type = "bounds",
+            vars = var
+          ))
+        )
       } else if (anyNA(frame[[var]])) {
-        issues <- c(issues, list(list(
-          stage = label,
-          type = "bounds_na",
-          vars = var
-        )))
+        issues <- c(
+          issues,
+          list(list(
+            stage = label,
+            type = "bounds_na",
+            vars = var
+          ))
+        )
       }
     }
   }
@@ -1211,32 +1376,43 @@ stage_frame_issues <- function(stage_spec, frame, stage_idx) {
   if (!is_null(stage_spec$draw_spec) && !is_null(stage_spec$draw_spec$spread)) {
     for (var in stage_spec$draw_spec$spread) {
       if (!var %in% names(frame)) {
-        issues <- c(issues, list(list(
-          stage = label,
-          type = "spread",
-          vars = var
-        )))
+        issues <- c(
+          issues,
+          list(list(
+            stage = label,
+            type = "spread",
+            vars = var
+          ))
+        )
       } else {
         values <- frame[[var]]
         if (!is.numeric(values)) {
-          issues <- c(issues, list(list(
-            stage = label,
-            type = "spread_type",
-            vars = var,
-            actual_class = class(values)[[1]]
-          )))
+          issues <- c(
+            issues,
+            list(list(
+              stage = label,
+              type = "spread_type",
+              vars = var,
+              actual_class = class(values)[[1]]
+            ))
+          )
         } else if (anyNA(values) || any(!is.finite(values))) {
-          issues <- c(issues, list(list(
-            stage = label,
-            type = "spread_na",
-            vars = var
-          )))
+          issues <- c(
+            issues,
+            list(list(
+              stage = label,
+              type = "spread_na",
+              vars = var
+            ))
+          )
         }
       }
     }
   }
 
-  if (!is_null(stage_spec$draw_spec) && !is_null(stage_spec$draw_spec$control)) {
+  if (
+    !is_null(stage_spec$draw_spec) && !is_null(stage_spec$draw_spec$control)
+  ) {
     control_vars <- extract_control_vars(stage_spec$draw_spec$control)
     missing_control <- setdiff(control_vars, names(frame))
     if (length(missing_control) > 0) {
@@ -1285,7 +1461,9 @@ stage_frame_issues <- function(stage_spec, frame, stage_idx) {
             ))
           )
         }
-        if (any(prn_vals <= 0, na.rm = TRUE) || any(prn_vals >= 1, na.rm = TRUE)) {
+        if (
+          any(prn_vals <= 0, na.rm = TRUE) || any(prn_vals >= 1, na.rm = TRUE)
+        ) {
           issues <- c(
             issues,
             list(list(
@@ -1298,7 +1476,6 @@ stage_frame_issues <- function(stage_spec, frame, stage_idx) {
       }
     }
   }
-
 
   issues
 }
@@ -1331,9 +1508,13 @@ check_phase_linkage <- function(design, frame) {
   if (!is_tbl_sample(frame)) {
     return(invisible(NULL))
   }
-  if (!is_null(within_pool_subsample_vars(
-    design, seq_along(design$stages), frame
-  ))) {
+  if (
+    !is_null(within_pool_subsample_vars(
+      design,
+      seq_along(design$stages),
+      frame
+    ))
+  ) {
     return(invisible(NULL))
   }
 
@@ -1387,86 +1568,90 @@ check_phase_linkage <- function(design, frame) {
 #' Report validation issues
 #' @noRd
 report_validation_issues <- function(issues) {
-  bullets <- vapply(issues, function(issue) {
-    stage <- issue$stage
-    vars <- issue$vars
-    switch(
-      issue$type,
-      "stratification" = cli::format_inline(
-        "{stage}: missing stratification variable{?s}: {.val {vars}}"
-      ),
-      "cluster" = cli::format_inline(
-        "{stage}: missing cluster variable{?s}: {.val {vars}}"
-      ),
-      "strata_na" = cli::format_inline(
-        "{stage}: stratification variable{?s} {.var {vars}} contain{?s/} NA values"
-      ),
-      "cluster_na" = cli::format_inline(
-        "{stage}: cluster variable{?s} {.var {vars}} contain{?s/} NA values"
-      ),
-      "key_precision" = cli::format_inline(
-        "{stage}: {.var {vars}} ha{?s/ve} distinct values that would have the
+  bullets <- vapply(
+    issues,
+    function(issue) {
+      stage <- issue$stage
+      vars <- issue$vars
+      switch(
+        issue$type,
+        "stratification" = cli::format_inline(
+          "{stage}: missing stratification variable{?s}: {.val {vars}}"
+        ),
+        "cluster" = cli::format_inline(
+          "{stage}: missing cluster variable{?s}: {.val {vars}}"
+        ),
+        "strata_na" = cli::format_inline(
+          "{stage}: stratification variable{?s} {.var {vars}} contain{?s/} NA values"
+        ),
+        "cluster_na" = cli::format_inline(
+          "{stage}: cluster variable{?s} {.var {vars}} contain{?s/} NA values"
+        ),
+        "key_precision" = cli::format_inline(
+          "{stage}: {.var {vars}} ha{?s/ve} distinct values that would have the
          same grouping key"
-      ),
-      "mos" = cli::format_inline(
-        "{stage}: missing MOS variable: {.var {vars}}"
-      ),
-      "mos_type" = cli::format_inline(
-        "{stage}: MOS variable {.var {vars}} must be numeric, not {.cls {issue$actual_class}}"
-      ),
-      "mos_na" = cli::format_inline(
-        "{stage}: MOS variable {.var {vars}} contains NA values"
-      ),
-      "mos_negative" = cli::format_inline(
-        "{stage}: MOS variable {.var {vars}} contains negative values"
-      ),
-      "mos_infinite" = cli::format_inline(
-        "{stage}: MOS variable {.var {vars}} contains infinite values"
-      ),
-      "aux" = cli::format_inline(
-        "{stage}: missing auxiliary variable: {.var {vars}}"
-      ),
-      "aux_type" = cli::format_inline(
-        "{stage}: auxiliary variable {.var {vars}} must be numeric, not {.cls {issue$actual_class}}"
-      ),
-      "aux_na" = cli::format_inline(
-        "{stage}: auxiliary variable {.var {vars}} contains NA values"
-      ),
-      "aux_infinite" = cli::format_inline(
-        "{stage}: auxiliary variable {.var {vars}} contains infinite values"
-      ),
-      "bounds" = cli::format_inline(
-        "{stage}: missing count-bound variable: {.var {vars}}"
-      ),
-      "bounds_na" = cli::format_inline(
-        "{stage}: count-bound variable {.var {vars}} contains NA values"
-      ),
-      "spread" = cli::format_inline(
-        "{stage}: missing spatial coordinate variable: {.var {vars}}"
-      ),
-      "spread_type" = cli::format_inline(
-        "{stage}: spatial coordinate variable {.var {vars}} must be numeric, not {.cls {issue$actual_class}}"
-      ),
-      "spread_na" = cli::format_inline(
-        "{stage}: spatial coordinate variable {.var {vars}} must be finite with no missing values"
-      ),
-      "control" = cli::format_inline(
-        "{stage}: missing control variable{?s}: {.val {vars}}"
-      ),
-      "prn" = cli::format_inline(
-        "{stage}: missing PRN variable: {.var {vars}}"
-      ),
-      "prn_type" = cli::format_inline(
-        "{stage}: PRN variable {.var {vars}} must be numeric, not {.cls {issue$actual_class}}"
-      ),
-      "prn_na" = cli::format_inline(
-        "{stage}: PRN variable {.var {vars}} contains NA values"
-      ),
-      "prn_range" = cli::format_inline(
-        "{stage}: PRN variable {.var {vars}} must have values in (0, 1)"
+        ),
+        "mos" = cli::format_inline(
+          "{stage}: missing MOS variable: {.var {vars}}"
+        ),
+        "mos_type" = cli::format_inline(
+          "{stage}: MOS variable {.var {vars}} must be numeric, not {.cls {issue$actual_class}}"
+        ),
+        "mos_na" = cli::format_inline(
+          "{stage}: MOS variable {.var {vars}} contains NA values"
+        ),
+        "mos_negative" = cli::format_inline(
+          "{stage}: MOS variable {.var {vars}} contains negative values"
+        ),
+        "mos_infinite" = cli::format_inline(
+          "{stage}: MOS variable {.var {vars}} contains infinite values"
+        ),
+        "aux" = cli::format_inline(
+          "{stage}: missing auxiliary variable: {.var {vars}}"
+        ),
+        "aux_type" = cli::format_inline(
+          "{stage}: auxiliary variable {.var {vars}} must be numeric, not {.cls {issue$actual_class}}"
+        ),
+        "aux_na" = cli::format_inline(
+          "{stage}: auxiliary variable {.var {vars}} contains NA values"
+        ),
+        "aux_infinite" = cli::format_inline(
+          "{stage}: auxiliary variable {.var {vars}} contains infinite values"
+        ),
+        "bounds" = cli::format_inline(
+          "{stage}: missing count-bound variable: {.var {vars}}"
+        ),
+        "bounds_na" = cli::format_inline(
+          "{stage}: count-bound variable {.var {vars}} contains NA values"
+        ),
+        "spread" = cli::format_inline(
+          "{stage}: missing spatial coordinate variable: {.var {vars}}"
+        ),
+        "spread_type" = cli::format_inline(
+          "{stage}: spatial coordinate variable {.var {vars}} must be numeric, not {.cls {issue$actual_class}}"
+        ),
+        "spread_na" = cli::format_inline(
+          "{stage}: spatial coordinate variable {.var {vars}} must be finite with no missing values"
+        ),
+        "control" = cli::format_inline(
+          "{stage}: missing control variable{?s}: {.val {vars}}"
+        ),
+        "prn" = cli::format_inline(
+          "{stage}: missing PRN variable: {.var {vars}}"
+        ),
+        "prn_type" = cli::format_inline(
+          "{stage}: PRN variable {.var {vars}} must be numeric, not {.cls {issue$actual_class}}"
+        ),
+        "prn_na" = cli::format_inline(
+          "{stage}: PRN variable {.var {vars}} contains NA values"
+        ),
+        "prn_range" = cli::format_inline(
+          "{stage}: PRN variable {.var {vars}} must have values in (0, 1)"
+        )
       )
-    )
-  }, character(1))
+    },
+    character(1)
+  )
   names(bullets) <- rep("x", length(bullets))
   abort_samplyr(
     c("Frame validation failed:", bullets),
@@ -1486,8 +1671,12 @@ report_validation_issues <- function(issues) {
 #' stage is left to execution, which already judges it whole or on the
 #' parents a continuation realized.
 #' @noRd
-preflight_later_stages <- function(schedule, design, sample = NULL,
-                                   call = caller_env()) {
+preflight_later_stages <- function(
+  schedule,
+  design,
+  sample = NULL,
+  call = caller_env()
+) {
   # Design variables only, read by name, so no class method runs.
   keep <- unique(
     unlist(lapply(design$stages, stage_required_vars), use.names = FALSE)
@@ -1514,15 +1703,24 @@ preflight_later_stages <- function(schedule, design, sample = NULL,
   # The first scheduled stage keeps its selection-time invariant check, which
   # already sees every unit it can reach.
   effective <- effective_register_frames(
-    schedule, design,
+    schedule,
+    design,
     previous_sample = if (is_null(sample)) NULL else narrow(sample),
     tolerate_gaps = TRUE,
     check = function(i, frame) {
-      check_clusters_within_strata(design, schedule$entries[[i]], frame,
-                                   call = call)
+      check_clusters_within_strata(
+        design,
+        schedule$entries[[i]],
+        frame,
+        call = call
+      )
       if (i > 1L) {
-        check_register_cluster_invariants(design, schedule$entries[[i]],
-                                          frame, call = call)
+        check_register_cluster_invariants(
+          design,
+          schedule$entries[[i]],
+          frame,
+          call = call
+        )
       }
     },
     call = call
@@ -1531,16 +1729,25 @@ preflight_later_stages <- function(schedule, design, sample = NULL,
     issues <- list()
     for (i in seq_along(schedule$entries)[-1L]) {
       stage_idx <- schedule$entries[[i]]$stage
-      issues <- c(issues, stage_frame_issues(
-        design$stages[[stage_idx]], effective[[i]], stage_idx
-      ))
+      issues <- c(
+        issues,
+        stage_frame_issues(
+          design$stages[[stage_idx]],
+          effective[[i]],
+          stage_idx
+        )
+      )
     }
     if (length(issues) > 0L) {
       report_validation_issues(issues)
     }
   }
   check_schedule_strata_known(
-    schedule, effective, design, selected = sample, call = call
+    schedule,
+    effective,
+    design,
+    selected = sample,
+    call = call
   )
   # A later stage's pools a draw cannot take from are refused before any
   # draw, as validate_frame() refuses them, whichever parents are selected.
@@ -1587,13 +1794,19 @@ preflight_later_stages <- function(schedule, design, sample = NULL,
 #' @param selected The sample a continuation extends, or NULL. Its executed
 #'   stages say which ancestors are selected, not the columns it carries.
 #' @noRd
-check_schedule_strata_known <- function(schedule, effective, design,
-                                        selected = NULL,
-                                        call = caller_env()) {
+check_schedule_strata_known <- function(
+  schedule,
+  effective,
+  design,
+  selected = NULL,
+  call = caller_env()
+) {
   for (i in seq_along(schedule$entries)) {
     stage_idx <- schedule$entries[[i]]$stage
     check_stage_strata_known(
-      design, stage_idx, effective[[i]],
+      design,
+      stage_idx,
+      effective[[i]],
       selected = selected,
       supplied = if (i == 1L) schedule$entries[[1]]$frame,
       call = call
@@ -1606,9 +1819,14 @@ check_schedule_strata_known <- function(schedule, effective, design,
 #' @param supplied The register the stage was given, when it holds more
 #'   units than it can reach, or NULL.
 #' @noRd
-check_stage_strata_known <- function(design, stage_idx, frame,
-                                     selected = NULL, supplied = NULL,
-                                     call = caller_env()) {
+check_stage_strata_known <- function(
+  design,
+  stage_idx,
+  frame,
+  selected = NULL,
+  supplied = NULL,
+  call = caller_env()
+) {
   rlang::local_error_call(call)
   spec <- design$stages[[stage_idx]]
   strata_vars <- spec$strata$vars
@@ -1625,7 +1843,8 @@ check_stage_strata_known <- function(design, stage_idx, frame,
   # ancestor selected within this call is not known yet, so it stays judged,
   # even when an expanded sample already carries its column.
   parent_vars <- intersect(
-    strata_vars, collect_ancestor_cluster_vars(design, stage_idx)
+    strata_vars,
+    collect_ancestor_cluster_vars(design, stage_idx)
   )
   completed <- if (is_null(selected)) {
     character(0)
@@ -1639,7 +1858,8 @@ check_stage_strata_known <- function(design, stage_idx, frame,
   reachable <- function(value) TRUE
   if (length(parent_vars) > 0L) {
     selected_keys <- make_group_key(
-      vctrs::vec_unique(as.data.frame(selected)[parent_vars]), parent_vars
+      vctrs::vec_unique(as.data.frame(selected)[parent_vars]),
+      parent_vars
     )
     reachable <- function(value) {
       make_group_key(value[parent_vars], parent_vars) %in% selected_keys
@@ -1651,20 +1871,28 @@ check_stage_strata_known <- function(design, stage_idx, frame,
   }
   # A later stage draws within each parent, and reads a label there.
   ancestors <- intersect(
-    collect_ancestor_cluster_vars(design, stage_idx), names(frame)
+    collect_ancestor_cluster_vars(design, stage_idx),
+    names(frame)
   )
   scoped <- present
   scope <- NULL
   if (length(ancestors) > 0L) {
     scope_vars <- unique(c(ancestors, strata_vars))
     scoped <- vctrs::vec_slice(
-      frame[, scope_vars, drop = FALSE], unique_key_loc(frame, scope_vars)
+      frame[, scope_vars, drop = FALSE],
+      unique_key_loc(frame, scope_vars)
     )
     scope <- make_group_key(scoped, ancestors)
   }
   resolve <- function(table) {
-    resolve_stratum_columns(table, scoped, strata_vars, scope = scope,
-                            by_column = TRUE, call = call)
+    resolve_stratum_columns(
+      table,
+      scoped,
+      strata_vars,
+      scope = scope,
+      by_column = TRUE,
+      call = call
+    )
   }
   # A row read in each parent names a stratum of every parent it is in.
   read_per_parent <- function(table) {
@@ -1674,7 +1902,9 @@ check_stage_strata_known <- function(design, stage_idx, frame,
   unreached <- function(table, extra) {
     if (any(extra) && !is_null(supplied)) {
       extra[extra] <- !stratum_rows_named(
-        table[extra, , drop = FALSE], supplied, strata_vars
+        table[extra, , drop = FALSE],
+        supplied,
+        strata_vars
       )
     }
     extra
@@ -1683,7 +1913,9 @@ check_stage_strata_known <- function(design, stage_idx, frame,
   for (arg in c("n", "frac")) {
     value <- spec$draw_spec[[arg]]
     if (is.data.frame(value)) {
-      if (!all(strata_vars %in% names(value))) next
+      if (!all(strata_vars %in% names(value))) {
+        next
+      }
       written <- value
       value <- resolve(value)
       keys <- make_group_key(value, strata_vars)
@@ -1692,14 +1924,16 @@ check_stage_strata_known <- function(design, stage_idx, frame,
         !keys %in% present_keys & !read_per_parent(value) & reachable(value)
       )
       labels <- format_key_labels(
-        value[extra, strata_vars, drop = FALSE], strata_vars
+        value[extra, strata_vars, drop = FALSE],
+        strata_vars
       )
     } else if (!is_null(names(value)) && length(strata_vars) == 1L) {
       written <- stats::setNames(data.frame(names(value)), strata_vars)
       named <- resolve(written)
       extra <- unreached(
         written,
-        !named[[strata_vars]] %in% present_keys & !read_per_parent(named) &
+        !named[[strata_vars]] %in% present_keys &
+          !read_per_parent(named) &
           reachable(named)
       )
       labels <- names(value)[extra]
@@ -1771,9 +2005,13 @@ check_digest_drift <- function(digest, design, frame, fingerprint) {
 #' @noRd
 digest_frame_drift <- function(digest, design, frame, parts = FALSE) {
   rec <- digest$frames[[1]]
-  as_parts <- function(exact = FALSE, missing_roles = character(0),
-                       roles_match = FALSE, pool_diffs = NULL,
-                       chance = NULL) {
+  as_parts <- function(
+    exact = FALSE,
+    missing_roles = character(0),
+    roles_match = FALSE,
+    pool_diffs = NULL,
+    chance = NULL
+  ) {
     list(
       exact = exact,
       missing_roles = missing_roles,
@@ -1789,7 +2027,9 @@ digest_frame_drift <- function(digest, design, frame, parts = FALSE) {
     !is_null(rec$fingerprint_exact) &&
       identical(rec$fingerprint_exact, frame_content_hash(frame))
   ) {
-    return(if (parts) as_parts(exact = TRUE, roles_match = TRUE) else character(0))
+    return(
+      if (parts) as_parts(exact = TRUE, roles_match = TRUE) else character(0)
+    )
   }
 
   diffs <- character(0)
@@ -1806,9 +2046,7 @@ digest_frame_drift <- function(digest, design, frame, parts = FALSE) {
     )
   }
   roles_match <- FALSE
-  if (
-    length(missing_roles) == 0 && !is_null(rec$fingerprint_roles)
-  ) {
+  if (length(missing_roles) == 0 && !is_null(rec$fingerprint_roles)) {
     roles_match <- identical(
       rec$fingerprint_roles,
       frame_content_hash(frame, columns = role_cols)
@@ -1855,10 +2093,13 @@ digest_frame_drift <- function(digest, design, frame, parts = FALSE) {
         break
       }
       scope_keys <- digest_path_keys(
-        frame, seq_len(nrow(frame)), ancestor_vars
+        frame,
+        seq_len(nrow(frame)),
+        ancestor_vars
       )
       key_of_pool <- parent_keys[
-        match(st$pools$parent_unit, parent_keys$unit_id), "key"
+        match(st$pools$parent_unit, parent_keys$unit_id),
+        "key"
       ]
     }
 
@@ -1877,7 +2118,9 @@ digest_frame_drift <- function(digest, design, frame, parts = FALSE) {
       n_now <- if (identical(st$unit_level, "cluster")) {
         cluster_vars <- spec$clusters$vars
         length(unique(digest_path_keys(
-          frame, rows, c(ancestor_vars, cluster_vars)
+          frame,
+          rows,
+          c(ancestor_vars, cluster_vars)
         )))
       } else {
         length(rows)
@@ -1916,7 +2159,8 @@ digest_frame_drift <- function(digest, design, frame, parts = FALSE) {
     sel <- st$selected
     if (
       identical(st$unit_level, "cluster") &&
-        !is_null(sel) && "key" %in% names(sel)
+        !is_null(sel) &&
+        "key" %in% names(sel)
     ) {
       parent_keys <- sel[!duplicated(sel$unit_id), c("unit_id", "key")]
     } else {
@@ -1944,8 +2188,7 @@ digest_frame_drift <- function(digest, design, frame, parts = FALSE) {
   }
   all_diffs <- c(diffs, pool_diffs, chance$diffs)
   if (
-    length(all_diffs) > 0 && length(chance$diffs) == 0 &&
-      chance$n_compared > 0
+    length(all_diffs) > 0 && length(chance$diffs) == 0 && chance$n_compared > 0
   ) {
     all_diffs <- c(
       all_diffs,
@@ -1968,8 +2211,7 @@ digest_frame_drift <- function(digest, design, frame, parts = FALSE) {
 #'   a stage below the first.
 #' @return A function of a pool's position that returns its rows.
 #' @noRd
-drift_pool_rows <- function(frame, st, scope_keys = NULL,
-                            key_of_pool = NULL) {
+drift_pool_rows <- function(frame, st, scope_keys = NULL, key_of_pool = NULL) {
   strata <- st$strata %||% character(0)
   # Key text, so a stratum reads alike whatever its storage and scipen.
   frame_labels <- lapply(strata, function(v) key_value_text(frame[[v]]))
@@ -2082,7 +2324,8 @@ digest_chance_drift <- function(digest, design, frame) {
     ex_match <- rep(NA_integer_, nrow(st$pools))
     comparable <- logical(nrow(st$pools))
     if (
-      !is_null(ex) && st$frame_ref == 1L &&
+      !is_null(ex) &&
+        st$frame_ref == 1L &&
         identical(st$chance_kind, ex$chance_kind)
     ) {
       rec_key_df <- data.frame(
@@ -2098,7 +2341,8 @@ digest_chance_drift <- function(digest, design, frame) {
         rec_key,
         make_group_key(ex_key_df, names(ex_key_df))
       )
-      comparable <- !is.na(rec_parent) & !is.na(ex_match) &
+      comparable <- !is.na(rec_parent) &
+        !is.na(ex_match) &
         st$pools$chance_status != "unavailable"
     }
 
@@ -2111,7 +2355,9 @@ digest_chance_drift <- function(digest, design, frame) {
       rec_ch <- pool_chances(st, p, rec_rows)
       ex_ch <- pool_chances(ex, ex_match[p], ex_rows)
       if (
-        is_null(rec_ch) || is_null(ex_ch) || anyNA(rec_ch) ||
+        is_null(rec_ch) ||
+          is_null(ex_ch) ||
+          anyNA(rec_ch) ||
           length(rec_ch) != length(ex_ch)
       ) {
         next
@@ -2140,7 +2386,8 @@ digest_chance_drift <- function(digest, design, frame) {
     sel <- st$selected
     if (
       identical(st$unit_level, "cluster") &&
-        !is_null(sel) && "key" %in% names(sel)
+        !is_null(sel) &&
+        "key" %in% names(sel)
     ) {
       parent_keys <- sel[!duplicated(sel$unit_id), c("unit_id", "key")]
     } else {
@@ -2167,7 +2414,8 @@ chance_rows_by_pool <- function(stg) {
   ids <- table$pool_id
   by_row <- function(pid) ids == pid
   if (
-    is_null(ids) || anyNA(ids) ||
+    is_null(ids) ||
+      anyNA(ids) ||
       !identical(typeof(ids), typeof(stg$pools$pool_id))
   ) {
     return(by_row)
@@ -2269,11 +2517,14 @@ fingerprint_diffs <- function(frame_info, frames) {
       next
     }
     # A single frame needs no position label.
-    diffs <- c(diffs, if (length(recorded) == 1L) {
-      one
-    } else {
-      paste0(frame_token(i, recorded[[i]][["name"]]), ": ", one)
-    })
+    diffs <- c(
+      diffs,
+      if (length(recorded) == 1L) {
+        one
+      } else {
+        paste0(frame_token(i, recorded[[i]][["name"]]), ": ", one)
+      }
+    )
   }
   diffs
 }

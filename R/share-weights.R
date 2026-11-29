@@ -205,7 +205,8 @@ share_weights <- function(
   check_share_source_not_occasion(x)
   x <- normalize_extracted_replicate(x)
   check_weight_contract(
-    x, "share_weights",
+    x,
+    "share_weights",
     class = "samplyr_error_share_weights_weight_contract",
     advice = c(
       "i" = "Weights are shared once. Chaining a second transformation would
@@ -234,7 +235,8 @@ share_weights <- function(
   result_targets[[generated[[1]]]] <- parts$unit_links[parts$kept]
   result_targets[[generated[[2]]]] <- parts$cluster_links[parts$kept]
   result_targets[[".weight"]] <- apply_share_operator(
-    parts$operator, x[[".weight"]]
+    parts$operator,
+    x[[".weight"]]
   )
 
   record <- new_weight_share_record(
@@ -352,7 +354,8 @@ complete_links <- function() {
 #' @export
 weighted_links <- function(x, total) {
   abort_marker_misused(
-    "weighted_links", "{.code share_weights(multiplicity = ...)}"
+    "weighted_links",
+    "{.code share_weights(multiplicity = ...)}"
   )
 }
 
@@ -400,8 +403,11 @@ share_column_name <- function(expr, env) {
     }
     return(NULL)
   }
-  if (is_call(expr, "$") && identical(expr[[2L]], quote(.data)) &&
-      is.symbol(expr[[3L]])) {
+  if (
+    is_call(expr, "$") &&
+      identical(expr[[2L]], quote(.data)) &&
+      is.symbol(expr[[3L]])
+  ) {
     return(as.character(expr[[3L]]))
   }
   NULL
@@ -497,15 +503,19 @@ parse_multiplicity <- function(quo, call = caller_env()) {
       )
     }
     return(list(
-      mode = "complete_links", scale = "binary",
-      col = NULL, total_col = NULL
+      mode = "complete_links",
+      scale = "binary",
+      col = NULL,
+      total_col = NULL
     ))
   }
   col <- share_column_name(expr, env)
   if (!is_null(col)) {
     return(list(
-      mode = "supplied", scale = "binary",
-      col = col, total_col = NULL
+      mode = "supplied",
+      scale = "binary",
+      col = col,
+      total_col = NULL
     ))
   }
 
@@ -555,15 +565,19 @@ parse_weighted_links <- function(expr, env, call = caller_env()) {
   if (is_call(total_expr, "complete_links", ns = marker_namespaces)) {
     # Preserve the legacy stored mode for file compatibility.
     return(list(
-      mode = "complete_weighted_links", scale = "quantitative",
-      col = value_col, total_col = NULL
+      mode = "complete_weighted_links",
+      scale = "quantitative",
+      col = value_col,
+      total_col = NULL
     ))
   }
   total_col <- share_column_name(total_expr, env)
   if (!is_null(total_col)) {
     return(list(
-      mode = "weighted_links", scale = "quantitative",
-      col = value_col, total_col = total_col
+      mode = "weighted_links",
+      scale = "quantitative",
+      col = value_col,
+      total_col = total_col
     ))
   }
 
@@ -601,9 +615,13 @@ check_share_required <- function(absent, call = caller_env()) {
        arguments} the call does not give.",
       "x" = "Missing: {.arg {absent}}.",
       stats::setNames(
-        vapply(absent, function(a) {
-          cli::format_inline("{.arg {a}} is {says[[a]]}.")
-        }, character(1)),
+        vapply(
+          absent,
+          function(a) {
+            cli::format_inline("{.arg {a}} is {says[[a]]}.")
+          },
+          character(1)
+        ),
         rep("i", length(absent))
       )
     ),
@@ -675,12 +693,17 @@ check_share_table <- function(value, arg, call = caller_env()) {
 #' already refuses: two tables sharing a column name is not evidence that the
 #' column means the same thing in both.
 #' @noRd
-parse_join_map <- function(map, arg, local, local_label, links,
-                           call = caller_env()) {
+parse_join_map <- function(
+  map,
+  arg,
+  local,
+  local_label,
+  links,
+  call = caller_env()
+) {
   nms <- names(map)
   if (
-    !is.character(map) || length(map) == 0L ||
-      is_null(nms) || !all(nzchar(nms))
+    !is.character(map) || length(map) == 0L || is_null(nms) || !all(nzchar(nms))
   ) {
     abort_samplyr(
       c(
@@ -723,8 +746,16 @@ parse_join_map <- function(map, arg, local, local_label, links,
 ## Input validation
 
 #' @noRd
-validate_share_inputs <- function(x, targets, links, by, to, within, mult,
-                                  call = caller_env()) {
+validate_share_inputs <- function(
+  x,
+  targets,
+  links,
+  by,
+  to,
+  within,
+  mult,
+  call = caller_env()
+) {
   check_key_types(x, links, by, "by", call = call)
   check_key_types(targets, links, to, "to", call = call)
   check_no_missing_keys(x, names(by), "the sample", call = call)
@@ -804,20 +835,43 @@ validate_share_inputs <- function(x, targets, links, by, to, within, mult,
 
   if (identical(mult$mode, "supplied")) {
     check_supplied_multiplicity(
-      x, targets, links, by, to, mult$col, within, call = call
+      x,
+      targets,
+      links,
+      by,
+      to,
+      mult$col,
+      within,
+      call = call
     )
   }
   if (identical(mult$scale, "quantitative")) {
-    check_weighted_links(targets, links, within, mult, x = x, by = by,
-                         to = to, call = call)
+    check_weighted_links(
+      targets,
+      links,
+      within,
+      mult,
+      x = x,
+      by = by,
+      to = to,
+      call = call
+    )
   }
 
   invisible(NULL)
 }
 
 #' @noRd
-check_weighted_links <- function(targets, links, within, mult, x, by, to,
-                                 call = caller_env()) {
+check_weighted_links <- function(
+  targets,
+  links,
+  within,
+  mult,
+  x,
+  by,
+  to,
+  call = caller_env()
+) {
   # No accepted normalization exists for this extended weighted case.
   if (identical(within$mode, "extended")) {
     abort_samplyr(
@@ -909,8 +963,16 @@ check_weighted_links <- function(targets, links, within, mult, x, by, to,
 }
 
 #' @noRd
-check_supplied_multiplicity <- function(x, targets, links, by, to, col,
-                                        within, call = caller_env()) {
+check_supplied_multiplicity <- function(
+  x,
+  targets,
+  links,
+  by,
+  to,
+  col,
+  within,
+  call = caller_env()
+) {
   if (!col %in% names(targets)) {
     abort_samplyr(
       "{.arg multiplicity} names {.field {col}}, which {.arg targets} does not
@@ -921,7 +983,9 @@ check_supplied_multiplicity <- function(x, targets, links, by, to, col,
   }
   value <- targets[[col]]
   if (
-    !is.numeric(value) || !all(is.finite(value)) || any(value < 0) ||
+    !is.numeric(value) ||
+      !all(is.finite(value)) ||
+      any(value < 0) ||
       any(value != trunc(value))
   ) {
     abort_samplyr(
@@ -1066,8 +1130,16 @@ check_no_missing_keys <- function(data, cols, label, call = caller_env()) {
 #' left to `apply_share_operator()`, so the map and the arithmetic stay
 #' separable and the same map serves every replicate.
 #' @noRd
-gwsm_compute <- function(x, targets, links, by, to, within, mult,
-                         call = caller_env()) {
+gwsm_compute <- function(
+  x,
+  targets,
+  links,
+  by,
+  to,
+  within,
+  mult,
+  call = caller_env()
+) {
   n_src <- nrow(x)
   n_tgt <- nrow(targets)
 
@@ -1114,13 +1186,26 @@ gwsm_compute <- function(x, targets, links, by, to, within, mult,
   }
 
   population <- gwsm_population_links(
-    links, link_tgt, link_value, src_key_links, cluster_of_target,
-    n_tgt, n_clusters, targets, within, mult
+    links,
+    link_tgt,
+    link_value,
+    src_key_links,
+    cluster_of_target,
+    n_tgt,
+    n_clusters,
+    targets,
+    within,
+    mult
   )
 
   contrib <- gwsm_contributions(
-    link_tgt, link_src_grp, link_value, src_index,
-    cluster_of_target, cl_index, within
+    link_tgt,
+    link_src_grp,
+    link_value,
+    src_index,
+    cluster_of_target,
+    cl_index,
+    within
   )
 
   reached <- unique(contrib$cluster)
@@ -1192,9 +1277,18 @@ gwsm_compute <- function(x, targets, links, by, to, within, mult,
 #' either reading what the user supplied or counting a table they asserted is
 #' complete.
 #' @noRd
-gwsm_population_links <- function(links, link_tgt, link_value, src_key_links,
-                                  cluster_of_target, n_tgt, n_clusters,
-                                  targets, within, mult) {
+gwsm_population_links <- function(
+  links,
+  link_tgt,
+  link_value,
+  src_key_links,
+  cluster_of_target,
+  n_tgt,
+  n_clusters,
+  targets,
+  within,
+  mult
+) {
   known <- !is.na(link_tgt)
 
   if (identical(within$mode, "extended")) {
@@ -1212,9 +1306,16 @@ gwsm_population_links <- function(links, link_tgt, link_value, src_key_links,
       per_cluster[cluster_of_target]
     }
     # Every cluster member carries the cluster total.
-    return(list(unit = unit, denominator = unit,
-                cluster_total = cluster_totals(unit, cluster_of_target,
-                                               n_clusters, mean_within = TRUE)))
+    return(list(
+      unit = unit,
+      denominator = unit,
+      cluster_total = cluster_totals(
+        unit,
+        cluster_of_target,
+        n_clusters,
+        mean_within = TRUE
+      )
+    ))
   }
 
   supplied_col <- switch(
@@ -1235,13 +1336,20 @@ gwsm_population_links <- function(links, link_tgt, link_value, src_key_links,
     totals
   }
   total <- cluster_totals(unit, cluster_of_target, n_clusters)
-  list(unit = unit, denominator = total[cluster_of_target],
-       cluster_total = total)
+  list(
+    unit = unit,
+    denominator = total[cluster_of_target],
+    cluster_total = total
+  )
 }
 
 #' @noRd
-cluster_totals <- function(unit, cluster_of_target, n_clusters,
-                           mean_within = FALSE) {
+cluster_totals <- function(
+  unit,
+  cluster_of_target,
+  n_clusters,
+  mean_within = FALSE
+) {
   if (mean_within) {
     # Any member states the cluster-constant value.
     out <- numeric(n_clusters)
@@ -1255,12 +1363,18 @@ cluster_totals <- function(unit, cluster_of_target, n_clusters,
 
 #' Numerator counts: which sample rows reach which target cluster, how often
 #' @noRd
-gwsm_contributions <- function(link_tgt, link_src_grp, link_value, src_index,
-                               cluster_of_target, cl_index, within) {
+gwsm_contributions <- function(
+  link_tgt,
+  link_src_grp,
+  link_value,
+  src_index,
+  cluster_of_target,
+  cl_index,
+  within
+) {
   usable <- !is.na(link_tgt) & !is.na(link_src_grp)
   if (!any(usable)) {
-    return(list(cluster = integer(0), source = integer(0),
-                count = numeric(0)))
+    return(list(cluster = integer(0), source = integer(0), count = numeric(0)))
   }
 
   cl <- cluster_of_target[link_tgt[usable]]

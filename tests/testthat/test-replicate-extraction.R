@@ -78,9 +78,11 @@ test_that("the nonempty replicate of a stack with empty siblings settles", {
   skip_if_not_installed("survey")
   frame <- data.frame(ea = rep(1:20, each = 5), hh = 1:100, y = 1)
   design <- sampling_design() |>
-    add_stage() |> cluster_by(ea) |>
+    add_stage() |>
+    cluster_by(ea) |>
     draw(frac = 0.06, method = "bernoulli", on_empty = "silent") |>
-    add_stage() |> draw(n = 2, reserve = 1)
+    add_stage() |>
+    draw(n = 2, reserve = 1)
   stack <- suppressWarnings(suppressMessages(
     execute(design, frame, seed = 5, reps = 3)
   ))
@@ -107,20 +109,29 @@ test_that("a replicate shared to its targets exports like a lone sample", {
   design <- sampling_design() |> draw(n = 3)
   stack <- execute(design, frame, seed = 1, reps = 2)
   alone <- execute(
-    design, frame, seed = attr(stack, "metadata")$replicate_seeds[[2]]
+    design,
+    frame,
+    seed = attr(stack, "metadata")$replicate_seeds[[2]]
   )
   share <- function(x) {
     share_weights(
-      x, targets = targets, links = links,
-      by = c(unit = "unit"), to = c(tid = "tid"),
-      within = hh, multiplicity = complete_links()
+      x,
+      targets = targets,
+      links = links,
+      by = c(unit = "unit"),
+      to = c(tid = "tid"),
+      within = hh,
+      multiplicity = complete_links()
     )
   }
   shared <- share(dplyr::filter(stack, .replicate == 2))
   reference <- share(alone)
   expect_identical(shared$tid, reference$tid)
   expect_identical(shared$.weight, reference$.weight)
-  expect_equal(total_se(as_svydesign(shared)), total_se(as_svydesign(reference)))
+  expect_equal(
+    total_se(as_svydesign(shared)),
+    total_se(as_svydesign(reference))
+  )
   expect_equal(
     total_se(as_svrepdesign(shared, type = "JK1")),
     total_se(as_svrepdesign(reference, type = "JK1"))
@@ -130,8 +141,11 @@ test_that("a replicate shared to its targets exports like a lone sample", {
 test_that("a replicate continued to stage 2 carries only its own digest", {
   frame <- data.frame(ea = rep(1:20, each = 5), hh = 1:100, y = (1:100) %% 7)
   design <- sampling_design() |>
-    add_stage() |> cluster_by(ea) |> draw(n = 4) |>
-    add_stage() |> draw(n = 2)
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 4) |>
+    add_stage() |>
+    draw(n = 2)
   stack <- execute(design, frame, stages = 1, seed = 1, reps = 2)
   one <- dplyr::filter(stack, .replicate == 2)
   continued <- execute(one, frame, seed = 2)
@@ -176,7 +190,9 @@ test_that("extractions that are no replicate stay refused", {
 
 test_that("a receipt of one replicate replays that replicate", {
   frame <- extraction_frame()
-  stack <- sampling_design() |> draw(n = 3) |> execute(frame, seed = 1, reps = 2)
+  stack <- sampling_design() |>
+    draw(n = 3) |>
+    execute(frame, seed = 1, reps = 2)
   expected <- list(c(20L, 12L, 5L), c(16L, 14L, 10L))
   for (r in 1:2) {
     one <- dplyr::filter(stack, .replicate == r)
@@ -197,7 +213,9 @@ test_that("a receipt of one replicate replays that replicate", {
 
 test_that("a receipt of a reordered replicate replays its units", {
   frame <- extraction_frame()
-  stack <- sampling_design() |> draw(n = 3) |> execute(frame, seed = 1, reps = 2)
+  stack <- sampling_design() |>
+    draw(n = 3) |>
+    execute(frame, seed = 1, reps = 2)
   one <- dplyr::arrange(dplyr::filter(stack, .replicate == 2), id)
   for (z in replay_both_ways(one, frame)) {
     expect_identical(sort(z$id), sort(one$id))
@@ -227,17 +245,25 @@ test_that("a receipt of a shared replicate replays the share", {
   frame <- data.frame(unit = letters[1:8])
   targets <- data.frame(tid = paste0("t", 1:8), hh = paste0("H", 1:8))
   links <- data.frame(unit = letters[1:8], tid = paste0("t", 1:8))
-  stack <- sampling_design() |> draw(n = 3) |> execute(frame, seed = 1, reps = 2)
+  stack <- sampling_design() |>
+    draw(n = 3) |>
+    execute(frame, seed = 1, reps = 2)
   shared <- share_weights(
     dplyr::filter(stack, .replicate == 2),
-    targets = targets, links = links,
-    by = c(unit = "unit"), to = c(tid = "tid"),
-    within = hh, multiplicity = complete_links()
+    targets = targets,
+    links = links,
+    by = c(unit = "unit"),
+    to = c(tid = "tid"),
+    within = hh,
+    multiplicity = complete_links()
   )
   path <- withr::local_tempfile(fileext = ".json")
   write_design(shared, path, frame = frame)
   replayed <- replay_design(
-    read_design(path), frame, links = links, targets = targets
+    read_design(path),
+    frame,
+    links = links,
+    targets = targets
   )
   expect_identical(replayed$tid, shared$tid)
   expect_identical(replayed$.weight, shared$.weight)
@@ -246,8 +272,11 @@ test_that("a receipt of a shared replicate replays the share", {
 test_that("a receipt replays a continuation or a phase drawn from one replicate", {
   frame <- data.frame(ea = rep(1:20, each = 5), hh = 1:100, y = (1:100) %% 7)
   design <- sampling_design() |>
-    add_stage() |> cluster_by(ea) |> draw(n = 4) |>
-    add_stage() |> draw(n = 2)
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 4) |>
+    add_stage() |>
+    draw(n = 2)
   stack <- execute(design, frame, stages = 1, seed = 1, reps = 2)
   one <- dplyr::filter(stack, .replicate == 2)
 
@@ -269,8 +298,11 @@ test_that("a receipt replays a continuation or a phase drawn from one replicate"
 test_that("a replicate extracted after a replicated continuation replays", {
   frame <- data.frame(ea = rep(1:20, each = 5), hh = 1:100, y = (1:100) %% 7)
   design <- sampling_design() |>
-    add_stage() |> cluster_by(ea) |> draw(n = 4) |>
-    add_stage() |> draw(n = 2)
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 4) |>
+    add_stage() |>
+    draw(n = 2)
   stack <- execute(design, frame, stages = 1, seed = 1, reps = 2)
   continued <- execute(stack, frame, seed = 2)
   one <- dplyr::filter(continued, .replicate == 2)
@@ -297,7 +329,9 @@ test_that("a receipt of one replicate replays under every digest mode", {
 
 test_that("a receipt of one replicate still reports a changed frame", {
   frame <- extraction_frame()
-  stack <- sampling_design() |> draw(n = 3) |> execute(frame, seed = 1, reps = 2)
+  stack <- sampling_design() |>
+    draw(n = 3) |>
+    execute(frame, seed = 1, reps = 2)
   path <- withr::local_tempfile(fileext = ".json")
   write_design(dplyr::filter(stack, .replicate == 2), path, frame = frame)
   changed <- frame[-1, ]
@@ -309,7 +343,9 @@ test_that("a receipt of one replicate still reports a changed frame", {
 
 test_that("a receipt that selects a replicate it cannot hold is refused", {
   frame <- extraction_frame()
-  stack <- sampling_design() |> draw(n = 3) |> execute(frame, seed = 1, reps = 2)
+  stack <- sampling_design() |>
+    draw(n = 3) |>
+    execute(frame, seed = 1, reps = 2)
   path <- withr::local_tempfile(fileext = ".json")
   write_design(dplyr::filter(stack, .replicate == 2), path, frame = frame)
   text <- readLines(path)
@@ -330,12 +366,16 @@ test_that("a receipt that selects a replicate it cannot hold is refused", {
 })
 
 test_that("replicates continued from one replicate replay that replicate", {
+  skip_if_slow()
   frame <- expand.grid(hh = 1:12, ea = 1:15)
   frame$id <- seq_len(nrow(frame))
   frames <- list(frame, frame)
   design <- sampling_design() |>
-    add_stage() |> cluster_by(ea) |> draw(n = 6) |>
-    add_stage() |> draw(n = 4)
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 6) |>
+    add_stage() |>
+    draw(n = 4)
   stack <- execute(design, frame, stages = 1, seed = 1, reps = 3)
   for (parent in c(1L, 3L)) {
     one <- dplyr::filter(stack, .replicate == parent)
@@ -356,7 +396,9 @@ test_that("replicates continued from one replicate replay that replicate", {
 test_that("the digest and summaries of one replicate describe that replicate", {
   frame <- data.frame(ea = rep(1:10, each = 4), hh = 1:40, y = 1:40)
   stack <- sampling_design() |>
-    add_stage() |> cluster_by(ea) |> draw(n = 3) |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 3) |>
     execute(frame, seed = 1, reps = 2, frame_digest = "full")
   one <- dplyr::filter(stack, .replicate == 2)
   replayed <- replay_design(one, frame)
@@ -417,8 +459,11 @@ test_that("a settled replicate with no row left keeps its empty parents", {
   primary <- data.frame(ea = 1:6)
   listing <- data.frame(ea = rep(5:6, each = 5), hh = 1:10, y = 1:10)
   design <- sampling_design() |>
-    add_stage() |> cluster_by(ea) |> draw(n = 2) |>
-    add_stage() |> draw(n = 2, reserve = 1, on_empty = "silent")
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 2) |>
+    add_stage() |>
+    draw(n = 2, reserve = 1, on_empty = "silent")
   stack <- execute(design, list(primary, listing), seed = 2, reps = 2)
   seed <- attr(stack, "metadata")$replicate_seeds[[2]]
   alone <- execute(design, list(primary, listing), seed = seed)
@@ -440,7 +485,9 @@ test_that("a settled replicate with no row left keeps its empty parents", {
 
 test_that("the header of one replicate flags only real edits", {
   frame <- extraction_frame()
-  stack <- sampling_design() |> draw(n = 6) |> execute(frame, seed = 1, reps = 2)
+  stack <- sampling_design() |>
+    draw(n = 6) |>
+    execute(frame, seed = 1, reps = 2)
   one <- dplyr::filter(stack, .replicate == 2)
   # The log keeps the row change the replicate counters read.
   expect_identical(sample_modifications(one), "rows")
@@ -485,10 +532,12 @@ test_that("a replicate replayed empty on another frame is an empty sample", {
 
   # On the smaller frame replicate 2 draws nothing while replicate 3 draws.
   expect_identical(
-    unname(attr(
-      suppressWarnings(execute(design, smaller, seed = 1, reps = 3)),
-      "metadata"
-    )$replicate_rows),
+    unname(
+      attr(
+        suppressWarnings(execute(design, smaller, seed = 1, reps = 3)),
+        "metadata"
+      )$replicate_rows
+    ),
     c(0L, 0L, 1L)
   )
   replayed <- suppressWarnings(
@@ -503,31 +552,42 @@ test_that("a replicate replayed empty on another frame is an empty sample", {
 })
 
 test_that("one replicate of a replicated second phase reads its own phase 1", {
+  skip_if_slow()
   skip_if_not_installed("survey")
   # Each replicate of phase 2 was drawn from its own replicate of phase 1.
   # Extracted, it exported against the whole stack of phase 1: a key
   # refusal when replicates shared units, a total divided by the
   # replicate count when they did not.
   frame <- data.frame(
-    id = 1:100, stratum = rep(c("A", "B"), each = 50),
-    x = (1:100 %% 9) + 1, y = 400 + (1:100 %% 13) * 10
+    id = 1:100,
+    stratum = rep(c("A", "B"), each = 50),
+    x = (1:100 %% 9) + 1,
+    y = 400 + (1:100 %% 13) * 10
   )
-  big <- data.frame(id = 1:1000, x = (1:1000 %% 9) + 1,
-                    y = 400 + (1:1000 %% 13) * 10)
+  big <- data.frame(
+    id = 1:1000,
+    x = (1:1000 %% 9) + 1,
+    y = 400 + (1:1000 %% 13) * 10
+  )
+  # The variance, not its root: a two-phase linearization can be negative.
   fit <- function(s) {
     e <- survey::svytotal(~y, suppressWarnings(as_svydesign(s)))
-    c(unname(coef(e)), unname(survey::SE(e)))
+    c(unname(coef(e)), as.numeric(stats::vcov(e)))
   }
   pps <- sampling_design() |> draw(n = 6, method = "pps_brewer", mos = x)
   # A simple random phase 2 of an unstratified phase 1 composes with it.
   cases <- list(
-    apart = list(frame = big, d1 = sampling_design() |> draw(n = 10),
-                 d2 = pps),
-    composed = list(frame = big, d1 = sampling_design() |> draw(n = 15),
-                    d2 = sampling_design() |> draw(n = 6)),
-    shared = list(frame = frame, d2 = pps,
-                  d1 = sampling_design() |> stratify_by(stratum) |>
-                    draw(n = 15))
+    apart = list(frame = big, d1 = sampling_design() |> draw(n = 10), d2 = pps),
+    composed = list(
+      frame = big,
+      d1 = sampling_design() |> draw(n = 15),
+      d2 = sampling_design() |> draw(n = 6)
+    ),
+    shared = list(
+      frame = frame,
+      d2 = pps,
+      d1 = sampling_design() |> stratify_by(stratum) |> draw(n = 15)
+    )
   )
   seeds <- samplyr:::replicate_seed_values(2, 3)
   for (case in names(cases)) {
@@ -537,8 +597,7 @@ test_that("one replicate of a replicated second phase reads its own phase 1", {
     for (r in c(1L, 3L)) {
       alone <- dplyr::filter(p2, .replicate == r)
       # The same draw from that replicate of phase 1, as a phase of its own.
-      direct <- execute(d2, dplyr::filter(p1, .replicate == r),
-                        seed = seeds[r])
+      direct <- execute(d2, dplyr::filter(p1, .replicate == r), seed = seeds[r])
       expect_identical(alone$id, direct$id)
       info <- paste(case, r)
       expect_equal(fit(alone), fit(direct), info = info)
@@ -546,18 +605,27 @@ test_that("one replicate of a replicated second phase reads its own phase 1", {
       phase1 <- samplyr:::get_prev_phase(alone)$sample
       expect_identical(unique(phase1$.replicate), r)
       expect_true(samplyr:::sample_realization_status(phase1)$ok)
-      expect_identical(variance_estimators(alone)$status,
-                       variance_estimators(direct)$status, info = info)
+      expect_identical(
+        variance_estimators(alone)$status,
+        variance_estimators(direct)$status,
+        info = info
+      )
     }
   }
   # Composed with phase 1, a replicate keeps the records of its own empty
   # primary units only.
   psus <- data.frame(psu = 1:12)
-  hh <- data.frame(psu = rep(1:9, each = 4), hh = 1:36,
-                   y = (1:36 %% 7) * 10 + 5)
+  hh <- data.frame(
+    psu = rep(1:9, each = 4),
+    hh = 1:36,
+    y = (1:36 %% 7) * 10 + 5
+  )
   clustered <- sampling_design() |>
-    add_stage() |> cluster_by(psu) |> draw(n = 6) |>
-    add_stage() |> draw(n = 3, on_empty = "silent")
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 6) |>
+    add_stage() |>
+    draw(n = 3, on_empty = "silent")
   within <- sampling_design() |> stratify_by(psu) |> draw(n = 2)
   stack1 <- execute(clustered, psus, hh, reps = 3, seed = 4)
   stack2 <- execute(within, stack1, seed = 2)
@@ -567,10 +635,16 @@ test_that("one replicate of a replicated second phase reads its own phase 1", {
     c(nrow(svy$variables), unname(coef(e)), unname(survey::SE(e)))
   }
   for (r in 1:3) {
-    direct <- execute(within, dplyr::filter(stack1, .replicate == r),
-                      seed = seeds[r])
-    expect_equal(fit_na(dplyr::filter(stack2, .replicate == r)),
-                 fit_na(direct), info = paste("composed", r))
+    direct <- execute(
+      within,
+      dplyr::filter(stack1, .replicate == r),
+      seed = seeds[r]
+    )
+    expect_equal(
+      fit_na(dplyr::filter(stack2, .replicate == r)),
+      fit_na(direct),
+      info = paste("composed", r)
+    )
   }
 
   # Its receipt and a saved copy read the same phase 1.
@@ -592,21 +666,30 @@ test_that("one replicate of a replicated second phase reads its own phase 1", {
 })
 
 test_that("new replicates drawn from one replicate keep the whole of it", {
+  skip_if_slow()
   skip_if_not_installed("survey")
   # Replicate 2 of phase 1, taken as a sample of its own, keeps
   # `.replicate == 2` in its rows. Phase 2 drawn from it with `reps = 3`
   # numbers its own replicates 1 to 3, and those labels do not name
   # replicates of phase 1. Cutting phase 1 by them left replicates 1 and 3
   # with no phase-1 row, refused as drawn from a modified phase 1.
-  frame <- data.frame(id = 1:100, x = (1:100 %% 9) + 1,
-                      y = 400 + (1:100 %% 13) * 10)
+  frame <- data.frame(
+    id = 1:100,
+    x = (1:100 %% 9) + 1,
+    y = 400 + (1:100 %% 13) * 10
+  )
   srs <- sampling_design() |> draw(n = 6)
   pps <- sampling_design() |> draw(n = 6, method = "pps_brewer", mos = x)
   seeds <- samplyr:::replicate_seed_values(2, 3)
   checked <- character(0)
   for (digest in c("none", "summary", "full")) {
-    p1 <- execute(sampling_design() |> draw(n = 20), frame,
-                  seed = 1, reps = 3, frame_digest = digest)
+    p1 <- execute(
+      sampling_design() |> draw(n = 20),
+      frame,
+      seed = 1,
+      reps = 3,
+      frame_digest = digest
+    )
     parent <- dplyr::filter(p1, .replicate == 2L)
     for (d2 in list(srs, pps)) {
       method <- d2$stages[[1]]$draw_spec$method
@@ -616,8 +699,7 @@ test_that("new replicates drawn from one replicate keep the whole of it", {
         one <- dplyr::filter(p2, .replicate == r)
         prev <- samplyr:::get_prev_phase(one)$sample
         expect_identical(prev$id, parent$id, info = info)
-        expect_true(samplyr:::sample_realization_status(prev)$ok,
-                    info = info)
+        expect_true(samplyr:::sample_realization_status(prev)$ok, info = info)
         svy <- as_svydesign(one)
         total <- unname(coef(survey::svytotal(~y, svy)))
         if (method == "srswor") {
@@ -625,28 +707,37 @@ test_that("new replicates drawn from one replicate keep the whole of it", {
           # 100 / 6.
           expect_equal(total, sum(one$y) * 100 / 6, info = info)
           expect_s3_class(
-            withr::with_seed(1, as_svrepdesign(one, type = "rwyb",
-                                               replicates = 20)),
+            withr::with_seed(
+              1,
+              as_svrepdesign(one, type = "rwyb", replicates = 20)
+            ),
             "svyrep.design"
           )
-          expect_identical(replay_design(one, frame)$id, one$id,
-                           info = info)
+          expect_identical(replay_design(one, frame)$id, one$id, info = info)
         }
         # The same draw from the same parent, as a phase of its own.
         direct <- execute(d2, parent, seed = seeds[r], frame_digest = digest)
         expect_identical(one$id, direct$id, info = info)
-        expect_equal(vcov(survey::svytotal(~y, svy)),
-                     vcov(survey::svytotal(~y, as_svydesign(direct))),
-                     info = info)
+        expect_equal(
+          vcov(survey::svytotal(~y, svy)),
+          vcov(survey::svytotal(~y, as_svydesign(direct))),
+          info = info
+        )
         checked <- c(checked, info)
       }
     }
   }
-  expect_setequal(checked, as.vector(outer(
-    paste(rep(c("none", "summary", "full"), each = 2),
-          c("srswor", "pps_brewer")),
-    1:3, paste
-  )))
+  expect_setequal(
+    checked,
+    as.vector(outer(
+      paste(
+        rep(c("none", "summary", "full"), each = 2),
+        c("srswor", "pps_brewer")
+      ),
+      1:3,
+      paste
+    ))
+  )
   # A replicate whose rows were edited before phase 2 is still refused.
   p1 <- execute(sampling_design() |> draw(n = 20), frame, seed = 1, reps = 3)
   two <- dplyr::filter(p1, .replicate == 2L)
@@ -654,8 +745,10 @@ test_that("new replicates drawn from one replicate keep the whole of it", {
   expect_identical(nrow(edited), nrow(two) - 1L)
   p2 <- suppressWarnings(execute(srs, edited, seed = 2, reps = 3))
   for (r in 1:3) {
-    expect_error(as_svydesign(dplyr::filter(p2, .replicate == r)),
-                 class = "samplyr_error_modified_sample",
-                 info = as.character(r))
+    expect_error(
+      as_svydesign(dplyr::filter(p2, .replicate == r)),
+      class = "samplyr_error_modified_sample",
+      info = as.character(r)
+    )
   }
 })

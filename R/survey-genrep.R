@@ -11,10 +11,16 @@ genrep_types <- c("gen_boot", "fay_gen_rep")
 #' replicate variance of a total estimates the form's variance, exactly for
 #' `"fay_gen_rep"` and for `"gen_boot"` with `exact_vcov = TRUE`.
 #' @noRd
-build_genrep_svrepdesign <- function(x, type, systematic_variance,
-                                     stages = NULL, replicates = 500,
-                                     mse = TRUE, compress = TRUE,
-                                     variance_options = list()) {
+build_genrep_svrepdesign <- function(
+  x,
+  type,
+  systematic_variance,
+  stages = NULL,
+  replicates = 500,
+  mse = TRUE,
+  compress = TRUE,
+  variance_options = list()
+) {
   rlang::local_error_call(caller_env())
   call <- current_env()
   if (identical(type, "gen_boot")) {
@@ -23,8 +29,10 @@ build_genrep_svrepdesign <- function(x, type, systematic_variance,
   for (arg in c("mse", "compress")) {
     val <- get(arg)
     if (!is.logical(val) || length(val) != 1L || is.na(val)) {
-      abort_samplyr("{.arg {arg}} must be TRUE or FALSE.",
-        class = "samplyr_error_survey_argument")
+      abort_samplyr(
+        "{.arg {arg}} must be TRUE or FALSE.",
+        class = "samplyr_error_survey_argument"
+      )
     }
   }
   options <- check_variance_options(variance_options, type)
@@ -32,22 +40,45 @@ build_genrep_svrepdesign <- function(x, type, systematic_variance,
   # through the share operator, a two-phase source included.
   if (identical(sample_weight_contract(x), "shared")) {
     check_no_export_stages(stages, "a sample with shared weights")
-    dots <- list(mse = mse, compress = compress,
-      variance_options = variance_options)
+    dots <- list(
+      mse = mse,
+      compress = compress,
+      variance_options = variance_options
+    )
     if (identical(type, "gen_boot")) {
       dots$replicates <- replicates
     }
-    return(svrep_from_shared_weights(x, type = type,
-      systematic_variance = systematic_variance, dots = dots))
+    return(svrep_from_shared_weights(
+      x,
+      type = type,
+      systematic_variance = systematic_variance,
+      dots = dots
+    ))
   }
   # A second phase drawn within phase 1's pools, or of a phase 1 fixed in one
   # primary unit, is one phase of a smaller take, as the other types read it.
   check_prev_phase_unmodified(x, "as_svrepdesign")
+  # The rows in the order of the draw, so a reordering changes no column.
+  x <- sample_in_draw_order(x)
   # With a seed, the two-phase form is kept where its factors continue the
   # first phase's, so the two exports share their columns.
+  # The part a seeded second phase adds to the first phase's factors
+  # follows the policy of the two-phase form, which projects unless the
+  # caller chose otherwise. Without a seed nothing is matched, and the
+  # factors keep the form's covariance.
+  conditional_psd <- if (is_null(options$seed)) {
+    "refuse"
+  } else if ("psd" %in% names(variance_options)) {
+    options$psd
+  } else {
+    "project"
+  }
   composed <- composed_subsample(x)
-  if (!is_null(composed) &&
-      !(!is_null(options$seed) && genrep_continues_phase1(x, options))) {
+  if (
+    !is_null(composed) &&
+      !(!is_null(options$seed) &&
+        genrep_continues_phase1(x, options, conditional_psd))
+  ) {
     x <- composed
   }
   check_genrep_structure(x, type, stages)
@@ -64,53 +95,114 @@ build_genrep_svrepdesign <- function(x, type, systematic_variance,
   stages_executed <- get_stages_executed(x)
   df <- as.data.frame(x)
   systematic <- if (!occasion) {
-    systematic_approximated_stages(design, stages_executed, df,
-      phase = if (twophase) 2L, sample = x)
+    systematic_approximated_stages(
+      design,
+      stages_executed,
+      df,
+      phase = if (twophase) 2L,
+      sample = x
+    )
   }
   if (twophase) {
     phase1 <- get_prev_phase(x)$sample
-    systematic <- c(systematic_approximated_stages(get_design(phase1),
-      get_stages_executed(phase1), as.data.frame(phase1), phase = 1L,
-      sample = phase1), systematic)
+    systematic <- c(
+      systematic_approximated_stages(
+        get_design(phase1),
+        get_stages_executed(phase1),
+        as.data.frame(phase1),
+        phase = 1L,
+        sample = phase1
+      ),
+      systematic
+    )
   }
   approximation <- if (identical(options$systematic, "approximate")) {
     "srswor"
   } else {
     options$systematic
   }
-  check_systematic_variance(systematic, systematic_variance,
-    approximation = approximation, fn_name = "as_svrepdesign")
+  check_systematic_variance(
+    systematic,
+    systematic_variance,
+    approximation = approximation,
+    fn_name = "as_svrepdesign"
+  )
 
   if (occasion) {
-    input <- build_occasion_variance_form(x, psd = options$psd,
-      systematic = options$systematic, max_pool = options$max_pool,
-      balanced = options$balanced, neighbors = options$neighbors,
+    input <- build_occasion_variance_form(
+      x,
+      psd = options$psd,
+      systematic = options$systematic,
+      max_pool = options$max_pool,
+      balanced = options$balanced,
+      neighbors = options$neighbors,
       minimum_replacement = options$minimum_replacement,
-      pps_brewer = options$pps_brewer, call = call)
+      pps_brewer = options$pps_brewer,
+      twophase = options$twophase,
+      conditional_psd = conditional_psd,
+      call = call
+    )
     form <- input$form
   } else if (twophase) {
-    input <- build_twophase_variance_form(x, psd = options$psd,
-      systematic = options$systematic, max_pool = options$max_pool,
-      balanced = options$balanced, neighbors = options$neighbors,
-      pps_brewer = options$pps_brewer, call = call)
+    input <- build_twophase_variance_form(
+      x,
+      psd = options$psd,
+      systematic = options$systematic,
+      max_pool = options$max_pool,
+      balanced = options$balanced,
+      neighbors = options$neighbors,
+      pps_brewer = options$pps_brewer,
+      twophase = options$twophase,
+      conditional_psd = conditional_psd,
+      call = call
+    )
     form <- input$form
   } else {
-    input <- build_variance_input(x,
+    check_variance_frame(x, options, design, stages_executed, call = call)
+    input <- build_variance_input(
+      x,
       minimum_replacement = options$minimum_replacement,
-      pps_brewer = options$pps_brewer)
-    form <- build_variance_form(input, psd = options$psd,
-      systematic = options$systematic, balanced = options$balanced,
+      pps_brewer = options$pps_brewer,
+      frame = options$frame,
+      landing = if (identical(options$balanced, "landing")) {
+        list(draws = options$landing_draws, seed = options$seed %||% 1L)
+      }
+    )
+    form <- build_variance_form(
+      input,
+      psd = options$psd,
+      systematic = options$systematic,
+      balanced = options$balanced,
       neighbors = options$neighbors,
-      minimum_replacement = options$minimum_replacement)
+      minimum_replacement = options$minimum_replacement
+    )
   }
   rank <- sum(variance_form_ranks(form))
   rows <- input$rows
+  pmr <- variance_pmr_record(input$stages, options$minimum_replacement)
   if (rank == 0L) {
-    result <- zero_variance_svrep(rows, input$weight, type, mse)
+    result <- zero_variance_svrep(
+      rows,
+      input$weight,
+      type,
+      mse,
+      replicates = if (identical(type, "gen_boot")) replicates
+    )
     result$type <- "other"
-    return(genrep_finish(result, x, type, rank, tau = NA_real_,
-      exact = TRUE, systematic, systematic_variance, replicates = replicates,
-      mse = mse, approximation = approximation))
+    return(genrep_finish(
+      result,
+      x,
+      type,
+      rank,
+      tau = NA_real_,
+      exact = TRUE,
+      systematic,
+      systematic_variance,
+      replicates = replicates,
+      mse = mse,
+      approximation = approximation,
+      pmr = pmr
+    ))
   }
   method <- if (identical(type, "fay_gen_rep")) {
     "fay"
@@ -135,9 +227,15 @@ build_genrep_svrepdesign <- function(x, type, systematic_variance,
     )
   }
   draw_factors <- function() {
-    variance_replicate_factors(form, replicates = replicates,
-      method = method, mse = mse, weights = input$weight, tau = options$tau,
-      call = call)
+    variance_replicate_factors(
+      form,
+      replicates = replicates,
+      method = method,
+      mse = mse,
+      weights = input$weight,
+      tau = options$tau,
+      call = call
+    )
   }
   # A seed gives the same columns again, and leaves the session's stream.
   rep <- if (is_null(options$seed)) {
@@ -147,10 +245,15 @@ build_genrep_svrepdesign <- function(x, type, systematic_variance,
   }
   degrees <- replicate_degrees(rep$factors, input$weight)
   result <- survey::svrepdesign(
-    variables = rows, weights = input$weight, repweights = rep$factors,
-    combined.weights = FALSE, type = "other", mse = mse,
+    variables = rows,
+    weights = input$weight,
+    repweights = rep$factors,
+    combined.weights = FALSE,
+    type = "other",
+    mse = mse,
     degf = if (degrees > 1L) as.integer(degrees) else NULL,
-    scale = rep$scale, rscales = rep(1, ncol(rep$factors))
+    scale = rep$scale,
+    rscales = rep(1, ncol(rep$factors))
   )
   # The design keeps survey's type "other", which svrep and survey rebuild
   # from, and the replication record names the method.
@@ -158,52 +261,157 @@ build_genrep_svrepdesign <- function(x, type, systematic_variance,
   if (compress && attr(degrees, "distinct_rows") > 1L) {
     result <- survey::compressWeights(result)
   }
-  genrep_finish(result, x, type, rank, rep$tau,
-    exact = method %in% c("exact", "fay"), systematic, systematic_variance,
-    replicates = replicates, mse = mse, approximation = approximation,
-    aligned = if (twophase) rep$aligned)
+  genrep_finish(
+    result,
+    x,
+    type,
+    rank,
+    rep$tau,
+    exact = method %in% c("exact", "fay"),
+    systematic,
+    systematic_variance,
+    replicates = replicates,
+    mse = mse,
+    approximation = approximation,
+    aligned = if (twophase) rep$aligned,
+    projected = if (twophase && isTRUE(rep$aligned)) rep$projected,
+    twophase = if (twophase) variance_twophase_label(form),
+    pmr = pmr
+  )
+}
+
+#' What the minimum-replacement stages of a sample took
+#'
+#' The form asked for, and the number of strata where a single unit holds
+#' an extra hit, whose hits are all read as draws with replacement. NULL
+#' for a sample without such a stage.
+#' @noRd
+variance_pmr_record <- function(stages, minimum_replacement) {
+  held <- Filter(function(s) !is_null(s$pmr), stages)
+  if (length(held) == 0L) {
+    return(NULL)
+  }
+  list(
+    # The option is read by the minimum-replacement stages only.
+    form = if (
+      !all(vapply(held, function(s) isTRUE(s$balanced_wr), logical(1)))
+    ) {
+      minimum_replacement
+    },
+    single_extra_hit_strata = sum(vapply(
+      held,
+      function(s) {
+        as.integer(s$single_extra_pools)
+      },
+      integer(1)
+    ))
+  )
+}
+
+#' Which diagonal the phase-1 terms of a two-phase form took
+#'
+#' "syg" when every term took the pair form, "ht" when none did, "mixed"
+#' otherwise, and NULL for a form that records none, as a Poisson phase 2.
+#' @noRd
+variance_twophase_label <- function(form) {
+  counted <- attr(form, "twophase_terms")
+  if (is_null(counted) || sum(counted) == 0L) {
+    return(NULL)
+  }
+  if (counted[["ht"]] == 0L) {
+    "syg"
+  } else if (counted[["syg"]] == 0L) {
+    "ht"
+  } else {
+    "mixed"
+  }
 }
 
 #' @noRd
-genrep_finish <- function(result, x, type, rank, tau, exact, systematic,
-                          systematic_variance, replicates = NULL,
-                          mse = TRUE, approximation = "srswor",
-                          aligned = NULL) {
+genrep_finish <- function(
+  result,
+  x,
+  type,
+  rank,
+  tau,
+  exact,
+  systematic,
+  systematic_variance,
+  replicates = NULL,
+  mse = TRUE,
+  approximation = "srswor",
+  aligned = NULL,
+  twophase = NULL,
+  pmr = NULL,
+  projected = NULL
+) {
   attr(result, "samplyr_replication") <- list(
-    method = type, backend = "samplyr", rank = rank, tau = tau,
+    method = type,
+    backend = "samplyr",
+    rank = rank,
+    tau = tau,
     exact = exact
   )
   # Whether a two-phase sample's factors continue those of its first phase
   # exported with the same seed.
   attr(result, "samplyr_replication")$phase1_aligned <- aligned
+  # Whether the part added to the first phase's factors was projected, so
+  # that the columns match and the variance is at or above the form's.
+  attr(result, "samplyr_replication")$phase1_projected <- projected
+  # The diagonal the phase-1 terms of a two-phase form took.
+  attr(result, "samplyr_replication")$twophase <- twophase
+  # The form of the minimum-replacement stages, and their strata read with
+  # replacement for want of a second extra hit.
+  attr(result, "samplyr_replication")$minimum_replacement <- pmr$form
+  attr(result, "samplyr_replication")$single_extra_hit_strata <-
+    pmr$single_extra_hit_strata
   args <- list(x = quote(x), type = type)
   if (identical(type, "gen_boot") && !is_null(replicates)) {
     args$replicates <- replicates
   }
   args$mse <- mse
   result$call <- as.call(c(list(as.name("as_svrepdesign")), args))
-  record_systematic_variance(result, systematic, systematic_variance,
-    approximation)
+  record_systematic_variance(
+    result,
+    systematic,
+    systematic_variance,
+    approximation
+  )
 }
 
 #' @noRd
 check_genrep_replicates <- function(replicates) {
-  if (!is.numeric(replicates) || length(replicates) != 1L ||
-      !is.finite(replicates) || replicates < 2 ||
-      replicates != floor(replicates)) {
-    abort_samplyr("{.arg replicates} must be an integer of at least 2.",
-      class = "samplyr_error_survey_argument")
+  if (
+    !is.numeric(replicates) ||
+      length(replicates) != 1L ||
+      !is.finite(replicates) ||
+      replicates < 2 ||
+      replicates != floor(replicates)
+  ) {
+    abort_samplyr(
+      "{.arg replicates} must be an integer of at least 2.",
+      class = "samplyr_error_survey_argument"
+    )
   }
 }
 
 #' Whether a two-phase sample's form has factors that continue phase 1's
 #' @noRd
-genrep_continues_phase1 <- function(x, options) {
+genrep_continues_phase1 <- function(x, options, conditional_psd = "refuse") {
   form <- tryCatch(
-    suppressWarnings(build_twophase_variance_form(x, psd = "project",
-      systematic = options$systematic, max_pool = options$max_pool,
-      balanced = options$balanced, neighbors = options$neighbors,
-      pps_brewer = options$pps_brewer)$form),
+    suppressWarnings(
+      build_twophase_variance_form(
+        x,
+        psd = "project",
+        systematic = options$systematic,
+        max_pool = options$max_pool,
+        balanced = options$balanced,
+        neighbors = options$neighbors,
+        pps_brewer = options$pps_brewer,
+        twophase = options$twophase,
+        conditional_psd = conditional_psd
+      )$form
+    ),
     samplyr_error = function(e) NULL
   )
   !is_null(form) &&
@@ -213,83 +421,176 @@ genrep_continues_phase1 <- function(x, options) {
 #' The entries of `variance_options` and their defaults
 #' @noRd
 check_variance_options <- function(options, type, call = caller_env()) {
-  defaults <- list(psd = "refuse", exact_vcov = FALSE, tau = "auto",
-    max_rank = 2000, systematic = "approximate", max_pool = 2000,
-    balanced = "approximate", neighbors = 3,
-    minimum_replacement = "approximate", pps_brewer = "auto")
+  defaults <- list(
+    psd = "refuse",
+    exact_vcov = FALSE,
+    tau = "auto",
+    max_rank = 2000,
+    systematic = "approximate",
+    max_pool = 2000,
+    balanced = "approximate",
+    neighbors = 3,
+    minimum_replacement = "approximate",
+    pps_brewer = "auto",
+    twophase = "syg",
+    landing_draws = 500
+  )
   allowed <- if (identical(type, "gen_boot")) {
-    c(names(defaults), "seed")
+    c(names(defaults), "frame", "seed")
   } else {
-    setdiff(names(defaults), "exact_vcov")
+    c(setdiff(names(defaults), "exact_vcov"), "frame")
   }
   refuse <- function(message) {
-    abort_samplyr(c(message,
-      "i" = "{.val {type}} accepts {.field {allowed}}."),
-      class = "samplyr_error_variance_options", call = call)
+    abort_samplyr(
+      c(message, "i" = "{.val {type}} accepts {.field {allowed}}."),
+      class = "samplyr_error_variance_options",
+      call = call
+    )
   }
-  if (!is.list(options) || (length(options) > 0L &&
-      (is_null(names(options)) || any(!nzchar(names(options)))))) {
+  if (
+    !is.list(options) ||
+      (length(options) > 0L &&
+        (is_null(names(options)) || any(!nzchar(names(options)))))
+  ) {
     refuse("{.arg variance_options} must be a named list.")
   }
   unknown <- setdiff(names(options), allowed)
   if (length(unknown) > 0L) {
-    refuse("{.arg variance_options} has entries {.val {type}} does not take:
-            {.field {unknown}}.")
+    refuse(
+      "{.arg variance_options} has entries {.val {type}} does not take:
+            {.field {unknown}}."
+    )
   }
   if (anyDuplicated(names(options))) {
     refuse("{.arg variance_options} names an entry twice.")
   }
+  # The frame is a data frame, which modifyList() would merge by column.
+  frame <- options$frame
+  options$frame <- NULL
   out <- utils::modifyList(defaults, options)
-  if (!is.character(out$psd) || length(out$psd) != 1L ||
-      !out$psd %in% c("refuse", "project")) {
+  if (!is_null(frame) && !is.data.frame(frame)) {
+    refuse("{.field frame} must be a data frame.")
+  }
+  out["frame"] <- list(frame)
+  if (
+    !is.character(out$psd) ||
+      length(out$psd) != 1L ||
+      !out$psd %in% c("refuse", "project")
+  ) {
     refuse("{.field psd} must be {.val refuse} or {.val project}.")
   }
-  if (!is.logical(out$exact_vcov) || length(out$exact_vcov) != 1L ||
-      is.na(out$exact_vcov)) {
+  if (
+    !is.logical(out$exact_vcov) ||
+      length(out$exact_vcov) != 1L ||
+      is.na(out$exact_vcov)
+  ) {
     refuse("{.field exact_vcov} must be TRUE or FALSE.")
   }
-  if (!identical(out$tau, "auto") && (!is.numeric(out$tau) ||
-      length(out$tau) != 1L || !is.finite(out$tau) || out$tau <= 0)) {
+  if (
+    !identical(out$tau, "auto") &&
+      (!is.numeric(out$tau) ||
+        length(out$tau) != 1L ||
+        !is.finite(out$tau) ||
+        out$tau <= 0)
+  ) {
     refuse("{.field tau} must be {.val auto} or one positive number.")
   }
-  if (!is.numeric(out$max_rank) || length(out$max_rank) != 1L ||
-      !is.finite(out$max_rank) || out$max_rank < 1) {
+  if (
+    !is.numeric(out$max_rank) ||
+      length(out$max_rank) != 1L ||
+      !is.finite(out$max_rank) ||
+      out$max_rank < 1
+  ) {
     refuse("{.field max_rank} must be one positive number.")
   }
-  if (!is.numeric(out$max_pool) || length(out$max_pool) != 1L ||
-      !is.finite(out$max_pool) || out$max_pool < 1) {
+  if (
+    !is.numeric(out$max_pool) ||
+      length(out$max_pool) != 1L ||
+      !is.finite(out$max_pool) ||
+      out$max_pool < 1
+  ) {
     refuse("{.field max_pool} must be one positive number.")
   }
-  if (!is.character(out$systematic) || length(out$systematic) != 1L ||
-      !out$systematic %in% c("approximate", "sd1", "sd2")) {
-    refuse("{.field systematic} must be {.val approximate}, {.val sd1} or
-            {.val sd2}.")
+  if (
+    !is.character(out$systematic) ||
+      length(out$systematic) != 1L ||
+      !out$systematic %in% c("approximate", "sd1", "sd2")
+  ) {
+    refuse(
+      "{.field systematic} must be {.val approximate}, {.val sd1} or
+            {.val sd2}."
+    )
   }
-  if (!is.character(out$balanced) || length(out$balanced) != 1L ||
-      !out$balanced %in% c("approximate", "deville_tille")) {
-    refuse("{.field balanced} must be {.val approximate} or
-            {.val deville_tille}.")
+  if (
+    !is.character(out$balanced) ||
+      length(out$balanced) != 1L ||
+      !out$balanced %in% c("approximate", "deville_tille", "landing")
+  ) {
+    refuse(
+      "{.field balanced} must be {.val approximate},
+            {.val deville_tille} or {.val landing}."
+    )
   }
-  if (!is.character(out$minimum_replacement) ||
+  if (identical(out$balanced, "landing") && is_null(frame)) {
+    refuse(
+      "{.code balanced = \"landing\"} needs the {.field frame} the
+            sample was drawn from."
+    )
+  }
+  if (
+    !is.numeric(out$landing_draws) ||
+      length(out$landing_draws) != 1L ||
+      !is.finite(out$landing_draws) ||
+      out$landing_draws < 2 ||
+      out$landing_draws != round(out$landing_draws)
+  ) {
+    refuse("{.field landing_draws} must be one whole number of at least 2.")
+  }
+  out$landing_draws <- as.integer(out$landing_draws)
+  if (
+    !is.character(out$minimum_replacement) ||
       length(out$minimum_replacement) != 1L ||
-      !out$minimum_replacement %in% c("approximate", "brewer", "syg")) {
-    refuse("{.field minimum_replacement} must be {.val approximate},
-            {.val brewer} or {.val syg}.")
+      !out$minimum_replacement %in% c("approximate", "brewer", "syg")
+  ) {
+    refuse(
+      "{.field minimum_replacement} must be {.val approximate},
+            {.val brewer} or {.val syg}."
+    )
   }
-  if (!is.character(out$pps_brewer) || length(out$pps_brewer) != 1L ||
-      !out$pps_brewer %in% c("auto", "approximate", "syg")) {
-    refuse("{.field pps_brewer} must be {.val auto}, {.val approximate} or
-            {.val syg}.")
+  if (
+    !is.character(out$pps_brewer) ||
+      length(out$pps_brewer) != 1L ||
+      !out$pps_brewer %in% c("auto", "approximate", "syg")
+  ) {
+    refuse(
+      "{.field pps_brewer} must be {.val auto}, {.val approximate} or
+            {.val syg}."
+    )
   }
-  if (!is.numeric(out$neighbors) || length(out$neighbors) != 1L ||
-      !is.finite(out$neighbors) || out$neighbors < 1 ||
-      out$neighbors != round(out$neighbors)) {
+  if (
+    !is.character(out$twophase) ||
+      length(out$twophase) != 1L ||
+      !out$twophase %in% c("syg", "ht")
+  ) {
+    refuse("{.field twophase} must be {.val syg} or {.val ht}.")
+  }
+  if (
+    !is.numeric(out$neighbors) ||
+      length(out$neighbors) != 1L ||
+      !is.finite(out$neighbors) ||
+      out$neighbors < 1 ||
+      out$neighbors != round(out$neighbors)
+  ) {
     refuse("{.field neighbors} must be one whole number of at least 1.")
   }
   out$neighbors <- as.integer(out$neighbors)
-  if (!is_null(out$seed) && (!is.numeric(out$seed) ||
-      length(out$seed) != 1L || !is.finite(out$seed) ||
-      out$seed != round(out$seed))) {
+  if (
+    !is_null(out$seed) &&
+      (!is.numeric(out$seed) ||
+        length(out$seed) != 1L ||
+        !is.finite(out$seed) ||
+        out$seed != round(out$seed))
+  ) {
     refuse("{.field seed} must be one whole number.")
   }
   out
@@ -312,17 +613,26 @@ check_genrep_structure <- function(x, type, stages, call = caller_env()) {
     )
   }
   if (!is_null(stages)) {
-    refuse("a subset of stages", "{.arg stages} truncates the design, and
-      these replicates follow every stage.")
+    refuse(
+      "a subset of stages",
+      "{.arg stages} truncates the design, and
+      these replicates follow every stage."
+    )
   }
   if (holds_settled_reserve(x)) {
-    refuse("a settled reserve", "The settled stage's probabilities are
-      unknown.")
+    refuse(
+      "a settled reserve",
+      "The settled stage's probabilities are
+      unknown."
+    )
   }
   phase_info <- survey_phase_info(x)
   if (is_occasion_window(x)) {
-    refuse("a window of occasions", "Several occasions together are not
-      given a variance form yet.")
+    refuse(
+      "a window of occasions",
+      "Several occasions together have no
+      variance form under these replicates."
+    )
   }
   if (isTRUE(phase_info$has_three_phase)) {
     abort_samplyr(
@@ -334,6 +644,97 @@ check_genrep_structure <- function(x, type, stages, call = caller_env()) {
       class = "samplyr_error_survey_multiphase_unsupported",
       call = call
     )
+  }
+  invisible(NULL)
+}
+
+#' Refuse a `frame` option that is not the frame the sample was drawn from
+#'
+#' The landing form draws the design again on the frame, and a balanced
+#' stage of clusters reads each cluster's sum on it, so another frame gives
+#' the variance of a selection that did not happen. The digest recorded at
+#' execution is the reference, and any difference is refused: the redraws
+#' follow the row order and every design column. A frame no stage reads is
+#' not checked. Without a digest there is nothing to compare against, which
+#' is said and not refused.
+#' @noRd
+check_variance_frame <- function(
+  x,
+  options,
+  design,
+  stages_executed,
+  call = caller_env()
+) {
+  frame <- options$frame
+  if (is_null(frame)) {
+    return(invisible(NULL))
+  }
+  reads <- vapply(
+    stages_executed,
+    function(i) {
+      stage <- design$stages[[i]]
+      balanced <- identical(stage$draw_spec$method, "cube") ||
+        identical(stage$draw_spec$method_variance, "balanced")
+      balanced &&
+        ((identical(options$balanced, "landing") && i == 1L) ||
+          (!is_null(stage$draw_spec$aux) && !is_null(stage$clusters)))
+    },
+    logical(1)
+  )
+  if (!any(reads)) {
+    return(invisible(NULL))
+  }
+  digest <- get_frame_digest(x)
+  refs <- if (
+    !is_null(digest) &&
+      !identical(digest$status, "invalidated")
+  ) {
+    ids <- vapply(digest$stages, function(st) st$stage_id, integer(1))
+    unique(vapply(
+      digest$stages[ids %in% stages_executed[reads]],
+      function(st) st$frame_ref,
+      integer(1)
+    ))
+  }
+  records <- lapply(refs, function(ref) digest$frames[[ref]])
+  if (
+    length(records) == 0L ||
+      any(vapply(
+        records,
+        function(rec) is_null(rec$fingerprint_roles),
+        logical(1)
+      ))
+  ) {
+    cli_warn(
+      c(
+        "The {.field frame} of {.arg variance_options} could not be checked
+         against the one the sample was drawn from.",
+        "i" = "The sample carries no usable frame digest. The variance is
+               that of the frame as supplied."
+      ),
+      class = "samplyr_warning_variance_frame_unverified",
+      call = call
+    )
+    return(invisible(NULL))
+  }
+  for (rec in records) {
+    problem <- frame_record_problem(rec, frame, differs = function() {
+      "Its design columns differ in their values, their types or the order
+       of the rows."
+    })
+    if (!is_null(problem)) {
+      abort_samplyr(
+        c(
+          "The {.field frame} of {.arg variance_options} is not the one the
+           sample was drawn from.",
+          "x" = problem,
+          "i" = "Pass the frame {.fn execute} used, unchanged and in its
+                 original row order."
+        ),
+        class = "samplyr_error_variance_frame_mismatch",
+        call = call
+      )
+    }
   }
   invisible(NULL)
 }

@@ -550,7 +550,7 @@ validate_digest_stage <- function(
   if (
     !is_null(stage$probabilities) &&
       (!is_scalar_string(stage$probabilities) ||
-         !stage$probabilities %in% digest_probabilities_values)
+        !stage$probabilities %in% digest_probabilities_values)
   ) {
     abort_digest(
       "Stage {id}: {.field probabilities} must be NULL or one of
@@ -1098,8 +1098,10 @@ validate_digest_n_expected <- function(stage, pools, units, tol, quantile_tol) {
       dist <- stage$chance_distribution
       has_n <- "n_units" %in% names(dist)
       vals <- vapply(
-        split(if (has_n) dist$chance * dist$n_units else dist$chance,
-              dist$pool_id),
+        split(
+          if (has_n) dist$chance * dist$n_units else dist$chance,
+          dist$pool_id
+        ),
         if (has_n) sum else mean,
         numeric(1)
       )
@@ -1345,7 +1347,8 @@ scope_digest_to_replicate <- function(digest, r) {
     st$selected <- sel
     if (!is_null(st$pools) && "n_realized" %in% names(st$pools)) {
       st$pools$n_realized <- tabulate(
-        match(sel$pool_id, st$pools$pool_id), nrow(st$pools)
+        match(sel$pool_id, st$pools$pool_id),
+        nrow(st$pools)
       )
     }
     st
@@ -1665,14 +1668,24 @@ frame_summary <- function(
     }
     depth <- if (!is_null(stages)) {
       max(normalize_stage_selector(
-        stages, seq_along(design$stages), what = "stages of this design"
+        stages,
+        seq_along(design$stages),
+        what = "stages of this design"
       ))
     }
     digest <- resolve_exante_digest(
-      design, frame, depth = depth, call = current_env()
+      design,
+      frame,
+      depth = depth,
+      call = current_env()
     )
     return(frame_summary_report(
-      x, digest, stages, scope, detail, exante = TRUE
+      x,
+      digest,
+      stages,
+      scope,
+      detail,
+      exante = TRUE
     ))
   }
 
@@ -1752,8 +1765,14 @@ frame_summary <- function(
 #' pool design-resolved, which a partial or empty realization can also
 #' resemble, and only the caller knows which it built.
 #' @noRd
-frame_summary_report <- function(x, digest, stages, scope, detail,
-                                 exante = FALSE) {
+frame_summary_report <- function(
+  x,
+  digest,
+  stages,
+  scope,
+  detail,
+  exante = FALSE
+) {
   rlang::local_error_call(caller_env())
   stage_records <- digest$stages
   stage_ids <- vapply(stage_records, function(s) s$stage_id, integer(1))
@@ -1779,17 +1798,20 @@ frame_summary_report <- function(x, digest, stages, scope, detail,
   }
   replicated <- !exante && is_tbl_sample(x) && has_multiple_replicates(x)
   if (length(dropped) > 0 && is_null(stages)) {
-    cli::cli_inform(c(
-      "The digest records {cli::qty(length(stage_ids))} stage{?s}
+    cli::cli_inform(
+      c(
+        "The digest records {cli::qty(length(stage_ids))} stage{?s}
        {.val {stage_ids}} of the {length(get_stages_executed(x))}
        executed.",
-      "i" = if (replicated) {
-        "Later stages are replicate-specific, execute with
+        "i" = if (replicated) {
+          "Later stages are replicate-specific, execute with
          {.code reps = 1} for a full-depth digest."
-      } else {
-        "The remaining stages are not part of this manifest."
-      }
-    ), class = "samplyr_message_digest_partial")
+        } else {
+          "The remaining stages are not part of this manifest."
+        }
+      ),
+      class = "samplyr_message_digest_partial"
+    )
   }
 
   if (!is_null(stages)) {
@@ -1808,21 +1830,25 @@ frame_summary_report <- function(x, digest, stages, scope, detail,
       )
     }
     stages <- normalize_stage_selector(
-      stages, stage_ids, what = "stages recorded in the frame digest"
+      stages,
+      stage_ids,
+      what = "stages recorded in the frame digest"
     )
     stage_records <- stage_records[stage_ids %in% stages]
   }
 
   # An unmodified sample still holds the rows its digest points at.
-  recorded_sample <- if (!exante && is_tbl_sample(x) &&
-                         length(sample_modifications(x)) == 0L) {
+  recorded_sample <- if (
+    !exante && is_tbl_sample(x) && length(sample_modifications(x)) == 0L
+  ) {
     x
   }
 
   switch(
     detail,
     stage = frame_summary_stage(
-      stage_records, scope,
+      stage_records,
+      scope,
       random_size = stage_random_size(x, stage_records),
       moved = attr(digest, "exante_pool_moved"),
       tied = attr(digest, "exante_pool_tied"),
@@ -1831,7 +1857,9 @@ frame_summary_report <- function(x, digest, stages, scope, detail,
       exante = exante
     ),
     pool = frame_summary_pool(
-      stage_records, scope, replicate_ids,
+      stage_records,
+      scope,
+      replicate_ids,
       random_size = stage_random_size(x, stage_records),
       labels = attr(digest, "exante_pool_labels"),
       tied = attr(digest, "exante_pool_tied"),
@@ -1840,7 +1868,9 @@ frame_summary_report <- function(x, digest, stages, scope, detail,
       exante = exante
     ),
     unit = frame_summary_unit(
-      stage_records, explicit = !is_null(stages), exante = exante
+      stage_records,
+      explicit = !is_null(stages),
+      exante = exante
     )
   )
 }
@@ -1861,7 +1891,8 @@ pool_certainty_counts <- function(s, certain = NULL, sample = NULL) {
   # A stage drawn with replacement names its certainty units only under a
   # declared rule. Otherwise its counts are unknown. Without the units, the
   # sample's flags name them, and its chances are expected hits.
-  named <- !is_null(s$units) && "is_certainty" %in% names(s$units) &&
+  named <- !is_null(s$units) &&
+    "is_certainty" %in% names(s$units) &&
     !all(is.na(s$units$is_certainty))
   hits <- !identical(s$chance_kind, "inclusion_probability") && !named
   if (hits && !stage_declares_certainty(sample, s$stage_id)) {
@@ -1870,28 +1901,36 @@ pool_certainty_counts <- function(s, certain = NULL, sample = NULL) {
   if (!hits && !is_null(s$units) && "is_certainty" %in% names(s$units)) {
     hit <- !is.na(s$units$is_certainty) & s$units$is_certainty
     return(tabulate(
-      match(s$units$pool_id[hit], pools$pool_id), nrow(pools)
+      match(s$units$pool_id[hit], pools$pool_id),
+      nrow(pools)
     ))
   }
-  if (!hits && identical(s$storage, "constant") &&
-      "chance" %in% names(pools)) {
+  if (!hits && identical(s$storage, "constant") && "chance" %in% names(pools)) {
     return(ifelse(
       is_certainty_probability(as.double(pools$chance)),
-      as.integer(pools$N), 0L
+      as.integer(pools$N),
+      0L
     ))
   }
   column <- paste0(".certainty_", s$stage_id)
   selected <- s$selected
-  if (!is_null(sample) && column %in% names(sample) &&
-      ".sample_id" %in% names(sample) && !is_null(selected) &&
-      all(c("pool_id", "unit_id", "sample_row") %in% names(selected))) {
+  if (
+    !is_null(sample) &&
+      column %in% names(sample) &&
+      ".sample_id" %in% names(sample) &&
+      !is_null(selected) &&
+      all(c("pool_id", "unit_id", "sample_row") %in% names(selected))
+  ) {
     # `sample_row` is the `.sample_id` of the row, which survives reordering.
     in_rep <- rep(TRUE, nrow(sample))
     if ("replicate" %in% names(selected) && ".replicate" %in% names(sample)) {
       # Chance one is fixed by the design, so the first replicate holds
       # every such unit.
-      selected <- selected[selected$replicate == selected$replicate[1], ,
-                           drop = FALSE]
+      selected <- selected[
+        selected$replicate == selected$replicate[1],
+        ,
+        drop = FALSE
+      ]
       in_rep <- sample$.replicate == selected$replicate[1]
     }
     ids <- sample$.sample_id[in_rep] - replicate_sample_id_offset(sample)
@@ -1982,9 +2021,16 @@ exante_pool_weights <- function(stages) {
 }
 
 #' @noRd
-frame_summary_stage <- function(stages, scope, random_size = NULL,
-                                moved = NULL, tied = NULL, certain = NULL,
-                                sample = NULL, exante = FALSE) {
+frame_summary_stage <- function(
+  stages,
+  scope,
+  random_size = NULL,
+  moved = NULL,
+  tied = NULL,
+  certain = NULL,
+  sample = NULL,
+  exante = FALSE
+) {
   pool_weights <- if (exante) exante_pool_weights(stages) else NULL
   rows <- lapply(seq_along(stages), function(stage_pos) {
     s <- stages[[stage_pos]]
@@ -2170,8 +2216,10 @@ frame_summary_pool <- function(
     }
     supported <- supported[pool_rows]
     take_rate <- ifelse(
-      supported & !is.na(n_realized) &
-        !is.na(pools$N[pool_rows]) & pools$N[pool_rows] > 0,
+      supported &
+        !is.na(n_realized) &
+        !is.na(pools$N[pool_rows]) &
+        pools$N[pool_rows] > 0,
       n_realized / pools$N[pool_rows],
       NA_real_
     )

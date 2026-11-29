@@ -137,7 +137,9 @@ test_that("WR fallback counts clustered draw occurrences", {
   txt <- paste(capture.output(summary(sample)), collapse = "\n")
   expect_match(txt, "n = 5 draws (no FPC)", fixed = TRUE)
   expect_false(grepl(
-    paste0("n = ", nrow(sample), " draws"), txt, fixed = TRUE
+    paste0("n = ", nrow(sample), " draws"),
+    txt,
+    fixed = TRUE
   ))
 
   sample$.draw_1 <- NULL
@@ -155,10 +157,13 @@ test_that("WR fallback counts clustered draw occurrences", {
     execute(data.frame(id = seq_len(10)), seed = 6, frame_digest = "none")
   element_sample$.draw_1 <- NULL
   element_txt <- paste(
-    capture.output(summary(element_sample)), collapse = "\n"
+    capture.output(summary(element_sample)),
+    collapse = "\n"
   )
   expect_match(
-    element_txt, "n = 5 selected units (no FPC)", fixed = TRUE
+    element_txt,
+    "n = 5 selected units (no FPC)",
+    fixed = TRUE
   )
   expect_false(grepl("n = 5 draws", element_txt, fixed = TRUE))
 })
@@ -171,12 +176,18 @@ test_that("WR fallback qualifies restarted draw indices by ancestry", {
     KEEP.OUT.ATTRS = FALSE
   )
   sample <- sampling_design() |>
-    add_stage() |> cluster_by(parent) |> draw(n = 2) |>
-    add_stage() |> cluster_by(child) |> draw(n = 3, method = "srswr") |>
+    add_stage() |>
+    cluster_by(parent) |>
+    draw(n = 2) |>
+    add_stage() |>
+    cluster_by(child) |>
+    draw(n = 3, method = "srswr") |>
     execute(frame, seed = 5, frame_digest = "none")
 
   occurrences <- dplyr::distinct(
-    as.data.frame(sample), parent, .draw_2
+    as.data.frame(sample),
+    parent,
+    .draw_2
   )
   expect_identical(nrow(occurrences), 6L)
   expect_gt(nrow(sample), nrow(occurrences))
@@ -185,6 +196,7 @@ test_that("WR fallback qualifies restarted draw indices by ancestry", {
 })
 
 test_that("WOR fallback counts later stages in pools of parent units", {
+  skip_if_slow()
   # EA ids restart in each stratum, so a parent is a stratum and an EA.
   frame <- data.frame(
     h = rep(c("a", "b", "c"), each = 24),
@@ -203,11 +215,20 @@ test_that("WOR fallback counts later stages in pools of parent units", {
   }
 
   stratified <- sampling_design() |>
-    add_stage() |> stratify_by(h) |> cluster_by(ea) |> draw(n = 2) |>
-    add_stage() |> stratify_by(sex) |> draw(n = 1)
+    add_stage() |>
+    stratify_by(h) |>
+    cluster_by(ea) |>
+    draw(n = 2) |>
+    add_stage() |>
+    stratify_by(sex) |>
+    draw(n = 1)
   plain <- sampling_design() |>
-    add_stage() |> stratify_by(h) |> cluster_by(ea) |> draw(n = 2) |>
-    add_stage() |> draw(n = 2)
+    add_stage() |>
+    stratify_by(h) |>
+    cluster_by(ea) |>
+    draw(n = 2) |>
+    add_stage() |>
+    draw(n = 2)
   expect_identical(
     realization(stratified, "none")[2],
     "* 12 pools: N_h 3, n_h 1, f_h 0.3333"
@@ -217,15 +238,18 @@ test_that("WOR fallback counts later stages in pools of parent units", {
     "* 6 pools: N_h 6, n_h 2, f_h 0.3333"
   )
   expect_identical(
-    realization(stratified, "none"), realization(stratified, "summary")
+    realization(stratified, "none"),
+    realization(stratified, "summary")
   )
   expect_identical(realization(plain, "none"), realization(plain, "summary"))
 
   # A with-replacement parent hit twice is two pools.
   repeated <- sampling_design() |>
-    add_stage() |> cluster_by(h, ea) |>
+    add_stage() |>
+    cluster_by(h, ea) |>
     draw(n = 4, mos = size, method = "pps_multinomial") |>
-    add_stage() |> draw(n = 2)
+    add_stage() |>
+    draw(n = 2)
   sample <- suppressMessages(
     execute(repeated, frame, seed = 3, frame_digest = "none")
   )
@@ -235,7 +259,8 @@ test_that("WOR fallback counts later stages in pools of parent units", {
     "* 4 pools: N_h 6, n_h 2, f_h 0.3333"
   )
   expect_identical(
-    realization(repeated, "none"), realization(repeated, "summary")
+    realization(repeated, "none"),
+    realization(repeated, "summary")
   )
 })
 
@@ -266,7 +291,9 @@ test_that("replicated WR ranges place draws before the qualifier", {
     collapse = "\n"
   )
   expect_match(
-    txt, "n = 5-7 draws across replicates (no FPC)", fixed = TRUE
+    txt,
+    "n = 5-7 draws across replicates (no FPC)",
+    fixed = TRUE
   )
   expect_false(grepl("across replicates draws", txt, fixed = TRUE))
 })
@@ -292,8 +319,11 @@ test_that("large reached and universe pool counts use separators", {
   # One unit per parent, so stage 2 takes them all.
   expect_warning(
     sample <- sampling_design() |>
-      add_stage() |> cluster_by(parent) |> draw(n = 1200) |>
-      add_stage() |> draw(n = 1) |>
+      add_stage() |>
+      cluster_by(parent) |>
+      draw(n = 1200) |>
+      add_stage() |>
+      draw(n = 1) |>
       execute(frame, seed = 8),
     class = "samplyr_warning_census"
   )
@@ -382,8 +412,11 @@ test_that("pools of one unit are counted apart from certainty selections", {
   )
 
   printed <- cli::ansi_strip(utils::capture.output(print(x)))
-  expect_true(any(grepl("8 pools of one unit taken whole", printed,
-                        fixed = TRUE)))
+  expect_true(any(grepl(
+    "8 pools of one unit taken whole",
+    printed,
+    fixed = TRUE
+  )))
   expect_false(any(grepl("certainty selection", printed, fixed = TRUE)))
 })
 
@@ -406,7 +439,8 @@ test_that("a stage with both reports both counts", {
   expect_identical(x$single_unit_pools, c(stage_1 = 1L))
   printed <- cli::ansi_strip(utils::capture.output(print(x)))
   expect_true(any(grepl(
-    "1 certainty selection | 1 pool of one unit taken whole", printed,
+    "1 certainty selection | 1 pool of one unit taken whole",
+    printed,
     fixed = TRUE
   )))
 })

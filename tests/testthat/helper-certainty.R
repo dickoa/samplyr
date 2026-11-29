@@ -14,15 +14,25 @@ certainty_plan_register <- function() {
 
 certainty_plan_fixture <- function(psu = certainty_plan_register()) {
   frame <- data.frame(
-    stratum = c("A", "B"), N = c(2000, 1600), take_2 = 10,
+    stratum = c("A", "B"),
+    N = c(2000, 1600),
+    take_2 = 10,
     stringsAsFactors = FALSE
   )
   measures <- data.frame(
-    stratum = c("A", "B"), name = "y", p = c(0.5, 0.4), icc_1 = 0.05,
+    stratum = c("A", "B"),
+    name = "y",
+    p = c(0.5, 0.4),
+    icc_1 = 0.05,
     stringsAsFactors = FALSE
   )
   targets <- data.frame(name = "y", cv = 0.10)
-  svyplan::n_alloc_joint(frame, measures = measures, targets = targets, psu = psu)
+  svyplan::n_alloc_joint(
+    frame,
+    measures = measures,
+    targets = targets,
+    psu = psu
+  )
 }
 
 ## The default register with two stratum B sizes changed. Its fitted plan
@@ -71,19 +81,30 @@ certainty_zone_register <- function() {
   )
 }
 
-certainty_zone_fixture <- function(psu = certainty_zone_register(), m = 2,
-                                   cv = 0.12) {
+certainty_zone_fixture <- function(
+  psu = certainty_zone_register(),
+  m = 2,
+  cv = 0.12
+) {
   frame <- data.frame(
-    stratum = c("A", "B"), N = c(3160, 1762), take_2 = 8,
+    stratum = c("A", "B"),
+    N = c(3160, 1762),
+    take_2 = 8,
     stringsAsFactors = FALSE
   )
   measures <- data.frame(
-    stratum = c("A", "B"), name = "y", p = c(0.5, 0.4), icc_1 = 0.05,
+    stratum = c("A", "B"),
+    name = "y",
+    p = c(0.5, 0.4),
+    icc_1 = 0.05,
     stringsAsFactors = FALSE
   )
   targets <- data.frame(name = "y", cv = cv)
   svyplan::n_alloc_joint(
-    frame, measures = measures, targets = targets, psu = psu,
+    frame,
+    measures = measures,
+    targets = targets,
+    psu = psu,
     n_psu_per_zone = m
   )
 }
@@ -97,7 +118,9 @@ certainty_pair_register <- function() {
   rbind(
     certainty_zone_register(),
     data.frame(
-      psu_id = sprintf("C%02d", 1:6), stratum = "C", N = 40 + 3 * (1:6),
+      psu_id = sprintf("C%02d", 1:6),
+      stratum = "C",
+      N = 40 + 3 * (1:6),
       stringsAsFactors = FALSE
     )
   )
@@ -107,12 +130,18 @@ certainty_pair_fixture <- function(psu = certainty_pair_register()) {
   frame <- stats::aggregate(N ~ stratum, psu, sum)
   frame$take_2 <- 8
   measures <- data.frame(
-    stratum = c("A", "B", "C"), name = "y", p = c(0.5, 0.4, 0.3),
-    icc_1 = 0.05, stringsAsFactors = FALSE
+    stratum = c("A", "B", "C"),
+    name = "y",
+    p = c(0.5, 0.4, 0.3),
+    icc_1 = 0.05,
+    stringsAsFactors = FALSE
   )
   targets <- data.frame(name = "y", cv = 0.15)
   svyplan::n_alloc_joint(
-    frame, measures = measures, targets = targets, psu = psu,
+    frame,
+    measures = measures,
+    targets = targets,
+    psu = psu,
     n_psu_per_zone = 1
   )
 }
@@ -141,13 +170,16 @@ certainty_zone_pik <- function(plan) {
   psu <- plan$psu
   zone_key <- paste(psu$stratum, psu$.zone)
   ifelse(
-    psu$certainty, 1,
+    psu$certainty,
+    1,
     plan$params$n_psu_per_zone * psu$N / ave(psu$N, zone_key, FUN = sum)
   )
 }
 
-certainty_zone_design <- function(plan = certainty_zone_fixture(),
-                                  method = "pps_brewer") {
+certainty_zone_design <- function(
+  plan = certainty_zone_fixture(),
+  method = "pps_brewer"
+) {
   sampling_design() |>
     add_stage() |>
     stratify_by(stratum) |>
@@ -161,14 +193,19 @@ certainty_zone_design <- function(plan = certainty_zone_fixture(),
 ## zone and its one variance group has no partner.
 certainty_single_zone_fixture <- function() {
   psu <- data.frame(
-    psu_id = sprintf("A%02d", 1:10), stratum = "A",
-    N = c(400, 60 + 5 * (1:9)), stringsAsFactors = FALSE
+    psu_id = sprintf("A%02d", 1:10),
+    stratum = "A",
+    N = c(400, 60 + 5 * (1:9)),
+    stringsAsFactors = FALSE
   )
   frame <- data.frame(stratum = "A", N = sum(psu$N), take_2 = 8)
   measures <- data.frame(stratum = "A", name = "y", p = 0.5, icc_1 = 0.05)
   targets <- data.frame(name = "y", cv = 0.5)
   svyplan::n_alloc_joint(
-    frame, measures = measures, targets = targets, psu = psu,
+    frame,
+    measures = measures,
+    targets = targets,
+    psu = psu,
     n_psu_per_zone = 1
   )
 }

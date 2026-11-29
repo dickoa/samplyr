@@ -31,9 +31,14 @@ svrep_fixture <- function(population = svrep_population()) {
 
 # The multiplicity factor, written from the membership columns.
 svrep_factor <- function(component, cols = c("in_a", "in_b")) {
-  1 / rowSums(vapply(cols, function(col) {
-    as.numeric(component[[col]])
-  }, numeric(nrow(component))))
+  1 /
+    rowSums(vapply(
+      cols,
+      function(col) {
+        as.numeric(component[[col]])
+      },
+      numeric(nrow(component))
+    ))
 }
 
 # What one frame's block would compute on its own, which is the quantity the
@@ -96,11 +101,15 @@ test_that("three frames composite by multiplicity against a hand total", {
     key = id
   )
 
-  by_hand <- sum(vapply(names(frames), function(nm) {
-    component <- frames[[nm]]
-    factor <- svrep_factor(component, c("in_a", "in_b", "in_c"))
-    sum(component$.weight * factor * component$y)
-  }, numeric(1)))
+  by_hand <- sum(vapply(
+    names(frames),
+    function(nm) {
+      component <- frames[[nm]]
+      factor <- svrep_factor(component, c("in_a", "in_b", "in_c"))
+      sum(component$.weight * factor * component$y)
+    },
+    numeric(1)
+  ))
 
   expect_equal(
     unname(coef(survey::svytotal(~y, as_svrepdesign(frames)))),
@@ -117,9 +126,13 @@ test_that("the combined variance is the sum of the frames' own", {
   combined <- as_svrepdesign(frames)
 
   total_variance <- survey::SE(survey::svytotal(~y, combined))^2
-  parts <- vapply(names(frames), function(nm) {
-    svrep_component_variance(frames[[nm]], svrep_factor(frames[[nm]]))
-  }, numeric(1))
+  parts <- vapply(
+    names(frames),
+    function(nm) {
+      svrep_component_variance(frames[[nm]], svrep_factor(frames[[nm]]))
+    },
+    numeric(1)
+  )
 
   expect_equal(total_variance, sum(parts))
   expect_true(all(parts > 0))
@@ -163,8 +176,10 @@ test_that("each component's scale is folded into the combined rscales", {
   expect_identical(combined$scale, 1)
   expect_equal(
     combined$rscales,
-    unlist(lapply(components, function(r) r$scale * r$rscales),
-           use.names = FALSE)
+    unlist(
+      lapply(components, function(r) r$scale * r$rscales),
+      use.names = FALSE
+    )
   )
   expect_true(combined$mse)
 })
@@ -175,16 +190,24 @@ test_that("frames may take different replicate methods", {
   skip_if_not_installed("survey")
   frames <- svrep_fixture()
 
-  types <- vapply(names(frames), function(nm) {
-    suppressWarnings(as_svrepdesign(frames[[nm]], type = "auto"))$type
-  }, character(1))
+  types <- vapply(
+    names(frames),
+    function(nm) {
+      suppressWarnings(as_svrepdesign(frames[[nm]], type = "auto"))$type
+    },
+    character(1)
+  )
   expect_identical(unname(types), c("JKn", "JK1"))
 
   # Mixing them costs nothing: the blocks do not interact.
   combined <- as_svrepdesign(frames)
-  parts <- vapply(names(frames), function(nm) {
-    svrep_component_variance(frames[[nm]], svrep_factor(frames[[nm]]))
-  }, numeric(1))
+  parts <- vapply(
+    names(frames),
+    function(nm) {
+      svrep_component_variance(frames[[nm]], svrep_factor(frames[[nm]]))
+    },
+    numeric(1)
+  )
   expect_equal(survey::SE(survey::svytotal(~y, combined))^2, sum(parts))
 })
 
@@ -220,9 +243,12 @@ test_that("the data carries the composited weight and the frame labels", {
   frames <- svrep_fixture()
   combined <- as_svrepdesign(frames)
 
-  expected <- unlist(lapply(names(frames), function(nm) {
-    frames[[nm]]$.weight * svrep_factor(frames[[nm]])
-  }), use.names = FALSE)
+  expected <- unlist(
+    lapply(names(frames), function(nm) {
+      frames[[nm]]$.weight * svrep_factor(frames[[nm]])
+    }),
+    use.names = FALSE
+  )
 
   expect_equal(unname(stats::weights(combined, "sampling")), expected)
   expect_equal(combined$variables$.weight, expected)
@@ -294,11 +320,15 @@ test_that("a component whose weights were shared composites here", {
   expect_s3_class(combined, "svyrep.design")
 
   # The point estimate does not depend on the replicates, so it is exact.
-  by_hand <- sum(vapply(names(frames), function(nm) {
-    component <- frames[[nm]]
-    factor <- svrep_factor(component, c("in_reached", "in_list"))
-    sum(component$.weight * factor * component$y)
-  }, numeric(1)))
+  by_hand <- sum(vapply(
+    names(frames),
+    function(nm) {
+      component <- frames[[nm]]
+      factor <- svrep_factor(component, c("in_reached", "in_list"))
+      sum(component$.weight * factor * component$y)
+    },
+    numeric(1)
+  ))
   expect_equal(
     unname(coef(survey::svytotal(~y, combined))),
     by_hand
@@ -422,28 +452,49 @@ test_that("a frame with an empty primary unit keeps its zero row", {
   # adds a zero row, which the blocks were sized without.
   psus <- data.frame(psu = 1:4)
   hh <- data.frame(
-    psu = rep(1:3, each = 3), id = 1:9, in_a = TRUE,
-    in_b = rep(c(TRUE, FALSE, FALSE), 3), pi_a = 0.5,
-    pi_b = rep(c(4 / 9, 0, 0), 3), y = as.numeric(1:9)
+    psu = rep(1:3, each = 3),
+    id = 1:9,
+    in_a = TRUE,
+    in_b = rep(c(TRUE, FALSE, FALSE), 3),
+    pi_a = 0.5,
+    pi_b = rep(c(4 / 9, 0, 0), 3),
+    y = as.numeric(1:9)
   )
   b_frame <- data.frame(
-    id = c(1, 4, 7, 10:15), in_a = c(rep(TRUE, 3), rep(FALSE, 6)),
-    in_b = TRUE, pi_a = c(0.5, 0.5, 0.5, rep(0, 6)), pi_b = 4 / 9,
+    id = c(1, 4, 7, 10:15),
+    in_a = c(rep(TRUE, 3), rep(FALSE, 6)),
+    in_b = TRUE,
+    pi_a = c(0.5, 0.5, 0.5, rep(0, 6)),
+    pi_b = 4 / 9,
     y = as.numeric(11:19)
   )
   a <- sampling_design() |>
-    add_stage() |> cluster_by(psu) |> draw(n = 3) |>
-    add_stage() |> draw(n = 2, on_empty = "silent") |>
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 3) |>
+    add_stage() |>
+    draw(n = 2, on_empty = "silent") |>
     execute(psus, hh, seed = 1)
   expect_identical(attr(a, "metadata")$empty_parents[[1]]$rows$psu, 4L)
   b <- sampling_design() |> draw(n = 4) |> execute(b_frame, seed = 2)
   stacks <- list(
-    constant = stack_frames(a = a, b = b, membership = c(a = "in_a",
-                            b = "in_b"), key = id),
-    expected = stack_frames(a = a, b = b, membership = c(a = "in_a",
-                            b = "in_b"), key = id,
-                            overlaps = declared_overlaps(a = "pi_a",
-                              b = "pi_b", scale = "probabilities"))
+    constant = stack_frames(
+      a = a,
+      b = b,
+      membership = c(a = "in_a", b = "in_b"),
+      key = id
+    ),
+    expected = stack_frames(
+      a = a,
+      b = b,
+      membership = c(a = "in_a", b = "in_b"),
+      key = id,
+      overlaps = declared_overlaps(
+        a = "pi_a",
+        b = "pi_b",
+        scale = "probabilities"
+      )
+    )
   )
   for (estimator in names(stacks)) {
     frames <- stacks[[estimator]]
@@ -463,24 +514,33 @@ test_that("a frame with an empty primary unit keeps its zero row", {
       factor[real] <- if (estimator == "constant") {
         ifelse(rows$in_a[real] & rows$in_b[real], 0.5, 1)
       } else {
-        1 / (rows$pi_a[real] + rows$pi_b[real]) /
+        1 /
+          (rows$pi_a[real] + rows$pi_b[real]) /
           stats::weights(own, "sampling")[real]
       }
       design <- survey::svrepdesign(
         data = rows,
         repweights = stats::weights(own, "analysis") * factor,
         weights = stats::weights(own, "sampling") * factor,
-        combined.weights = TRUE, type = "other", scale = own$scale,
-        rscales = own$rscales, mse = TRUE
+        combined.weights = TRUE,
+        type = "other",
+        scale = own$scale,
+        rscales = own$rscales,
+        mse = TRUE
       )
       survey::svytotal(~y, design, na.rm = TRUE)
     })
     est <- survey::svytotal(~y, combined, na.rm = TRUE)
-    expect_equal(unname(coef(est)), sum(vapply(parts, coef, 1)),
-                 info = estimator)
-    expect_equal(unname(survey::SE(est))^2,
-                 sum(vapply(parts, function(p) survey::SE(p)^2, 1)),
-                 info = estimator)
+    expect_equal(
+      unname(coef(est)),
+      sum(vapply(parts, coef, 1)),
+      info = estimator
+    )
+    expect_equal(
+      unname(survey::SE(est))^2,
+      sum(vapply(parts, function(p) survey::SE(p)^2, 1)),
+      info = estimator
+    )
     zero <- combined$variables[is.na(combined$variables$.sample_id), ]
     expect_identical(nrow(zero), 1L)
     expect_identical(zero$psu, 4L)
@@ -490,8 +550,10 @@ test_that("a frame with an empty primary unit keeps its zero row", {
   }
   # The linearized route reads one probability per stage, which a
   # multistage export does not carry.
-  expect_error(as_svydesign(stacks$constant),
-               class = "samplyr_error_survey_multiframe_stages")
+  expect_error(
+    as_svydesign(stacks$constant),
+    class = "samplyr_error_survey_multiframe_stages"
+  )
 })
 
 test_that("a settled reserve's dropped units composite with their membership", {
@@ -503,28 +565,43 @@ test_that("a settled reserve's dropped units composite with their membership", {
   # 2,000 samples 6.00 ineligible units for 5, against 5.00 with each unit's
   # own membership.
   ineligible <- c(1, 2, 5, 6, 9)
-  frame_a <- data.frame(id = 1:8, st = "s", in_A = TRUE, in_B = 1:8 >= 5,
-                        y = 1:8)
+  frame_a <- data.frame(
+    id = 1:8,
+    st = "s",
+    in_A = TRUE,
+    in_B = 1:8 >= 5,
+    y = 1:8
+  )
   frame_a$eligible <- !frame_a$id %in% ineligible
   frame_b <- data.frame(id = 5:12, in_A = 5:12 <= 8, in_B = TRUE, y = 5:12)
   frame_b$eligible <- !frame_b$id %in% ineligible
-  listed <- execute(sampling_design() |> stratify_by(st) |>
-                      draw(n = 4, reserve = 2), frame_a, seed = 1)
+  listed <- execute(
+    sampling_design() |> stratify_by(st) |> draw(n = 4, reserve = 2),
+    frame_a,
+    seed = 1
+  )
   # Released in rank order until four interviews.
   listed$disp <- ifelse(listed$eligible, "interview", "ineligible")
   got <- sum(listed$disp[listed$.reserve_1 == 0L] == "interview")
   for (r in 1:2) {
     at <- listed$.reserve_1 == r
-    if (got >= 4) listed$disp[at] <- NA else
+    if (got >= 4) {
+      listed$disp[at] <- NA
+    } else {
       got <- got + sum(listed$disp[at] == "interview")
+    }
   }
   dropped <- as.data.frame(listed)[listed$disp %in% "ineligible", ]
   expect_true(any(dropped$in_B) && any(!dropped$in_B))
   settled <- suppressWarnings(execute(listed, response_status = disp))
   b <- execute(sampling_design() |> draw(n = 4), frame_b, seed = 1001)
   b$disp <- ifelse(b$eligible, "interview", "ineligible")
-  stack <- stack_frames(A = settled, B = b, key = id,
-                        membership = c(A = "in_A", B = "in_B"))
+  stack <- stack_frames(
+    A = settled,
+    B = b,
+    key = id,
+    membership = c(A = "in_A", B = "in_B")
+  )
   replicate <- suppressWarnings(as_svrepdesign(stack, type = "auto"))
   replicate <- update(replicate, counted = disp %in% "ineligible")
   # By hand, with the multiplicity factor 1/2 on the overlap.
@@ -532,10 +609,10 @@ test_that("a settled reserve's dropped units composite with their membership", {
   weight <- unique(exported$.weight[is.na(exported$.sample_id)])
   expect_length(weight, 1L)
   share <- function(both) ifelse(both, 1 / 2, 1)
-  by_hand <- weight * sum(share(dropped$in_B)) +
+  by_hand <- weight *
+    sum(share(dropped$in_B)) +
     sum((b$.weight * share(b$in_A))[!b$eligible])
-  expect_equal(unname(coef(survey::svytotal(~counted, replicate)))[2],
-               by_hand)
+  expect_equal(unname(coef(survey::svytotal(~counted, replicate)))[2], by_hand)
   y_total <- sum(settled$.weight * share(settled$in_B) * settled$y) +
     sum((b$.weight * share(b$in_A) * b$y)[b$eligible])
   replicate <- update(replicate, y_eligible = ifelse(eligible, y, 0))
@@ -554,8 +631,12 @@ test_that("a settled reserve's dropped units composite with their membership", {
   path <- withr::local_tempfile(fileext = ".json")
   write_design(settled, path, frame = frame_a)
   replayed <- replay_design(read_design(path), frame_a)
-  again <- stack_frames(A = replayed, B = b, key = id,
-                        membership = c(A = "in_A", B = "in_B"))
+  again <- stack_frames(
+    A = replayed,
+    B = b,
+    key = id,
+    membership = c(A = "in_A", B = "in_B")
+  )
   again <- suppressWarnings(as_svrepdesign(again, type = "auto"))
   expect_equal(added_a(again), added_a(replicate))
 
@@ -563,22 +644,37 @@ test_that("a settled reserve's dropped units composite with their membership", {
   bare <- listed[setdiff(names(listed), "in_B")]
   late <- suppressWarnings(execute(bare, response_status = disp))
   late$in_B <- late$id >= 5
-  stack <- stack_frames(A = late, B = b, key = id,
-                        membership = c(A = "in_A", B = "in_B"))
-  expect_error(suppressWarnings(as_svrepdesign(stack, type = "auto")),
-               regexp = "in_B",
-               class = "samplyr_error_stack_frames_membership_missing")
+  stack <- stack_frames(
+    A = late,
+    B = b,
+    key = id,
+    membership = c(A = "in_A", B = "in_B")
+  )
+  expect_error(
+    suppressWarnings(as_svrepdesign(stack, type = "auto")),
+    regexp = "in_B",
+    class = "samplyr_error_stack_frames_membership_missing"
+  )
 })
 
 test_that("a census component composites with no replicate column", {
+  skip_if_slow()
   skip_if_not_installed("survey")
   # A census exports no replicate column under the jackknife. Its block in
   # the stack's matrix then ran backwards and the export failed, with a
   # census beside a sampled frame as with two censuses.
-  frame_a <- data.frame(id = 1:6, in_A = TRUE, in_B = 1:6 >= 4,
-                        y = c(3, 1, 4, 1, 5, 9))
-  frame_b <- data.frame(id = 4:12, in_A = 4:12 <= 6, in_B = TRUE,
-                        y = c(2, 6, 5, 3, 5, 8, 9, 7, 9))
+  frame_a <- data.frame(
+    id = 1:6,
+    in_A = TRUE,
+    in_B = 1:6 >= 4,
+    y = c(3, 1, 4, 1, 5, 9)
+  )
+  frame_b <- data.frame(
+    id = 4:12,
+    in_A = 4:12 <= 6,
+    in_B = TRUE,
+    y = c(2, 6, 5, 3, 5, 8, 9, 7, 9)
+  )
   census <- function(frame, seed) {
     execute(sampling_design() |> draw(frac = 1), frame, seed = seed)
   }
@@ -589,10 +685,15 @@ test_that("a census component composites with no replicate column", {
   # replicate system had no column either, and survey's constructor failed
   # on it with "missing value where TRUE/FALSE needed".
   shared <- function(frame, seed) {
-    share_weights(census(frame, seed), targets = frame,
-                  links = data.frame(id = frame$id), by = c(id = "id"),
-                  to = c(id = "id"), within = NULL,
-                  multiplicity = complete_links())
+    share_weights(
+      census(frame, seed),
+      targets = frame,
+      links = data.frame(id = frame$id),
+      by = c(id = "id"),
+      to = c(id = "id"),
+      within = NULL,
+      multiplicity = complete_links()
+    )
   }
   # By hand: each frame's total of y, halved on the overlap, and for a
   # simple random sample of n from N its variance N^2 (1 - n / N) s^2 / n.
@@ -600,8 +701,10 @@ test_that("a census component composites with no replicate column", {
   by_hand <- function(s, N, other) {
     z <- s$y * ifelse(s[[other]], 1 / 2, 1)
     n <- nrow(s)
-    c(total = N * mean(z),
-      variance = if (n == N) 0 else N^2 * (1 - n / N) * stats::var(z) / n)
+    c(
+      total = N * mean(z),
+      variance = if (n == N) 0 else N^2 * (1 - n / N) * stats::var(z) / n
+    )
   }
   cases <- list(
     census_sampled = list(census(frame_a, 1), sampled(frame_b, 2)),
@@ -616,85 +719,124 @@ test_that("a census component composites with no replicate column", {
     a <- cases[[case]][[1]]
     b <- cases[[case]][[2]]
     expected <- by_hand(a, 6, "in_B") + by_hand(b, 9, "in_A")
-    stack <- stack_frames(A = a, B = b, key = id,
-                          membership = c(A = "in_A", B = "in_B"))
+    stack <- stack_frames(
+      A = a,
+      B = b,
+      key = id,
+      membership = c(A = "in_A", B = "in_B")
+    )
     for (type in c("auto", "JK1")) {
       design <- as_svrepdesign(stack, type = type)
       total <- survey::svytotal(~y, design)
-      expect_equal(unname(coef(total)), unname(expected[["total"]]),
-                   info = paste(case, type))
-      expect_equal(as.numeric(survey::SE(total)),
-                   sqrt(unname(expected[["variance"]])),
-                   info = paste(case, type))
+      expect_equal(
+        unname(coef(total)),
+        unname(expected[["total"]]),
+        info = paste(case, type)
+      )
+      expect_equal(
+        as.numeric(survey::SE(total)),
+        sqrt(unname(expected[["variance"]])),
+        info = paste(case, type)
+      )
       checked <- c(checked, paste(case, type))
     }
   }
-  expect_setequal(checked, paste(rep(names(cases), each = 2),
-                                 c("auto", "JK1")))
+  expect_setequal(checked, paste(rep(names(cases), each = 2), c("auto", "JK1")))
   # Two censuses are a census: variance zero, and a calibration runs.
   design <- update(as_svrepdesign(stack), one = 1)
   expect_identical(as.numeric(survey::SE(survey::svytotal(~y, design))), 0)
-  calibrated <- survey::calibrate(design, ~one - 1,
-                                  population = c(one = 30))
+  calibrated <- survey::calibrate(design, ~ one - 1, population = c(one = 30))
   expect_equal(sum(weights(calibrated, type = "sampling")), 30)
 
   # Disjoint frames give every row the weight 1. survey 4.5's calibrate()
   # then reads compress = NA as NA || FALSE on the uncompressed matrix and
   # fails, so it needs compress = FALSE.
-  frame_c <- data.frame(id = 13:18, in_A = FALSE, in_B = TRUE,
-                        y = c(1, 2, 3, 4, 5, 6))
+  frame_c <- data.frame(
+    id = 13:18,
+    in_A = FALSE,
+    in_B = TRUE,
+    y = c(1, 2, 3, 4, 5, 6)
+  )
   frame_a$in_B <- FALSE
   checked <- character(0)
   for (a in list(census(frame_a, 1), shared(frame_a, 1))) {
-    stack <- stack_frames(A = a, B = census(frame_c, 2), key = id,
-                          membership = c(A = "in_A", B = "in_B"))
+    stack <- stack_frames(
+      A = a,
+      B = census(frame_c, 2),
+      key = id,
+      membership = c(A = "in_A", B = "in_B")
+    )
     for (type in c("auto", "JK1")) {
       design <- update(as_svrepdesign(stack, type = type), one = 1)
       expect_identical(unique(weights(design, type = "sampling")), 1)
-      expect_lt(as.numeric(stats::vcov(survey::svytotal(~y, design))),
-                1e-20)
-      calibrated <- survey::calibrate(design, ~one - 1,
-                                      population = c(one = 24),
-                                      compress = FALSE)
+      expect_lt(as.numeric(stats::vcov(survey::svytotal(~y, design))), 1e-20)
+      calibrated <- survey::calibrate(
+        design,
+        ~ one - 1,
+        population = c(one = 24),
+        compress = FALSE
+      )
       expect_equal(sum(weights(calibrated, type = "sampling")), 24)
-      expect_lt(as.numeric(stats::vcov(survey::svytotal(~y, calibrated))),
-                1e-20)
-      checked <- c(checked, paste(inherits(a, "tbl_sample") &&
-                                    !is.null(attr(a, "metadata")$weight_share),
-                                  type))
+      expect_lt(
+        as.numeric(stats::vcov(survey::svytotal(~y, calibrated))),
+        1e-20
+      )
+      checked <- c(
+        checked,
+        paste(
+          inherits(a, "tbl_sample") &&
+            !is.null(attr(a, "metadata")$weight_share),
+          type
+        )
+      )
     }
   }
-  expect_setequal(checked, c("FALSE auto", "FALSE JK1", "TRUE auto",
-                             "TRUE JK1"))
+  expect_setequal(
+    checked,
+    c("FALSE auto", "FALSE JK1", "TRUE auto", "TRUE JK1")
+  )
 })
 
 test_that("a reordered shared component stacks as its recorded order does", {
   skip_if_not_installed("survey")
   dwellings <- data.frame(dwelling_id = 1:40, region = rep(1:2, each = 20))
-  source <- sampling_design() |> stratify_by(region) |>
-    draw(n = c(`1` = 6, `2` = 10)) |> execute(dwellings, seed = 11)
+  source <- sampling_design() |>
+    stratify_by(region) |>
+    draw(n = c(`1` = 6, `2` = 10)) |>
+    execute(dwellings, seed = 11)
   people <- data.frame(
-    person_id = 1:40, dwelling_id = 1:40, y = as.numeric((1:40)^1.5),
-    in_reached = TRUE, in_list = rep(c(TRUE, FALSE), 20)
+    person_id = 1:40,
+    dwelling_id = 1:40,
+    y = as.numeric((1:40)^1.5),
+    in_reached = TRUE,
+    in_list = rep(c(TRUE, FALSE), 20)
   )
   shared <- share_weights(
-    source, targets = people,
+    source,
+    targets = people,
     links = data.frame(dwelling_id = 1:40, person_id = 1:40),
-    by = c(dwelling_id = "dwelling_id"), to = c(person_id = "person_id"),
-    within = NULL, multiplicity = complete_links()
+    by = c(dwelling_id = "dwelling_id"),
+    to = c(person_id = "person_id"),
+    within = NULL,
+    multiplicity = complete_links()
   )
-  listed <- sampling_design() |> draw(n = 8) |>
+  listed <- sampling_design() |>
+    draw(n = 8) |>
     execute(people[people$in_list, ], seed = 12)
   stacked <- function(component) {
     frames <- stack_frames(
-      reached = component, list = listed,
+      reached = component,
+      list = listed,
       membership = c(reached = "in_reached", list = "in_list"),
       key = person_id
     )
     set.seed(5)
-    survey::svytotal(~y, suppressWarnings(
-      as_svrepdesign(frames, type = "bootstrap", replicates = 50)
-    ))
+    survey::svytotal(
+      ~y,
+      suppressWarnings(
+        as_svrepdesign(frames, type = "bootstrap", replicates = 50)
+      )
+    )
   }
   recorded <- stacked(shared)
   reversed <- stacked(shared[rev(seq_len(nrow(shared))), ])
@@ -703,6 +845,9 @@ test_that("a reordered shared component stacks as its recorded order does", {
     sum(listed$.weight * listed$y * 0.5)
   expect_equal(unname(stats::coef(recorded)), by_hand, tolerance = 1e-10)
   expect_equal(unname(stats::coef(reversed)), by_hand, tolerance = 1e-10)
-  expect_equal(unname(survey::SE(reversed)), unname(survey::SE(recorded)),
-               tolerance = 1e-10)
+  expect_equal(
+    unname(survey::SE(reversed)),
+    unname(survey::SE(recorded)),
+    tolerance = 1e-10
+  )
 })

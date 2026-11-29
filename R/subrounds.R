@@ -104,8 +104,11 @@
 #' @export
 subrounds <- function(k) {
   if (
-    !is.numeric(k) || length(k) != 1L || !is_integerish_numeric(k) ||
-      k < 2 || k > .Machine$integer.max
+    !is.numeric(k) ||
+      length(k) != 1L ||
+      !is_integerish_numeric(k) ||
+      k < 2 ||
+      k > .Machine$integer.max
   ) {
     abort_samplyr(
       c(

@@ -27,7 +27,9 @@ test_that("cluster_by rejects a second clustering on the same stage", {
 
 nested_ids_frame <- function() {
   frame <- expand.grid(
-    hh = 1:5, town = 1:4, county = c("A", "B", "C"),
+    hh = 1:5,
+    town = 1:4,
+    county = c("A", "B", "C"),
     stringsAsFactors = FALSE
   )
   frame$block <- (frame$hh - 1L) %/% 3L + 1L
@@ -86,9 +88,17 @@ test_that("nest = FALSE refuses ids repeated across strata", {
   for (f in calls) {
     cnd <- expect_error(f(), class = "samplyr_error_frame_cluster_invariant")
     msg <- cli::ansi_strip(conditionMessage(cnd))
-    expect_match(msg, "Cluster ids in town repeat across strata of county", fixed = TRUE)
+    expect_match(
+      msg,
+      "Cluster ids in town repeat across strata of county",
+      fixed = TRUE
+    )
     expect_match(msg, "declares them unique with `nest = FALSE`", fixed = TRUE)
-    expect_match(msg, "cluster \"1\" would join rows from 3 strata", fixed = TRUE)
+    expect_match(
+      msg,
+      "cluster \"1\" would join rows from 3 strata",
+      fixed = TRUE
+    )
     expect_match(msg, "drop `nest = FALSE`", fixed = TRUE)
   }
 })
@@ -123,15 +133,24 @@ test_that("later-stage cluster ids are judged within their parent", {
     18L
   )
   expect_identical(
-    get_design(s)$stages[[2]]$clusters$vars, c("nbr", "block")
+    get_design(s)$stages[[2]]$clusters$vars,
+    c("nbr", "block")
   )
   cnd <- expect_error(
     execute(later(FALSE), frame, seed = 1),
     class = "samplyr_error_frame_cluster_invariant"
   )
   msg <- cli::ansi_strip(conditionMessage(cnd))
-  expect_match(msg, "Cluster ids in block repeat across strata of nbr", fixed = TRUE)
-  expect_match(msg, "cluster \"A/1/1\" would join rows from 3 strata", fixed = TRUE)
+  expect_match(
+    msg,
+    "Cluster ids in block repeat across strata of nbr",
+    fixed = TRUE
+  )
+  expect_match(
+    msg,
+    "cluster \"A/1/1\" would join rows from 3 strata",
+    fixed = TRUE
+  )
 })
 
 ## Cluster checks judge the rows a stage can reach
@@ -182,43 +201,95 @@ test_that("a continuation judges only the parents it selected", {
   other <- setdiff(1:6, picked)[1]
 
   # Under a PSU the sample did not select, the rows cannot be reached.
-  unreached <- rbind(listing, transform(listing[listing$psu == other &
-                                                  listing$blk == 1, ], nbr = 2))
+  unreached <- rbind(
+    listing,
+    transform(
+      listing[
+        listing$psu == other &
+          listing$blk == 1,
+      ],
+      nbr = 2
+    )
+  )
   expect_true(suppressMessages(validate_frame(s1, unreached)))
   expect_identical(
-    as.data.frame(suppressMessages(execute(s1, unreached, seed = 2)))[c("psu", "blk")],
-    as.data.frame(suppressMessages(execute(s1, listing, seed = 2)))[c("psu", "blk")]
+    as.data.frame(suppressMessages(execute(s1, unreached, seed = 2)))[c(
+      "psu",
+      "blk"
+    )],
+    as.data.frame(suppressMessages(execute(s1, listing, seed = 2)))[c(
+      "psu",
+      "blk"
+    )]
   )
 
   # Under a selected PSU they can.
-  reached <- rbind(listing, transform(listing[listing$psu == picked[1] &
-                                                listing$blk == 1, ], nbr = 2))
-  cnd <- expect_error(execute(s1, reached, seed = 2),
-                      class = "samplyr_error_frame_cluster_invariant")
-  expect_match(cli::ansi_strip(conditionMessage(cnd)),
-               "drop `nest = FALSE`", fixed = TRUE)
-  expect_error(suppressMessages(validate_frame(s1, reached)),
-               class = "samplyr_error_frame_cluster_invariant")
+  reached <- rbind(
+    listing,
+    transform(
+      listing[
+        listing$psu == picked[1] &
+          listing$blk == 1,
+      ],
+      nbr = 2
+    )
+  )
+  cnd <- expect_error(
+    execute(s1, reached, seed = 2),
+    class = "samplyr_error_frame_cluster_invariant"
+  )
+  expect_match(
+    cli::ansi_strip(conditionMessage(cnd)),
+    "drop `nest = FALSE`",
+    fixed = TRUE
+  )
+  expect_error(
+    suppressMessages(validate_frame(s1, reached)),
+    class = "samplyr_error_frame_cluster_invariant"
+  )
 })
 
 test_that("a later-stage cluster defect is refused whatever the seed", {
+  skip_if_slow()
   listing <- reach_listing()
-  spanning <- rbind(listing, transform(listing[listing$psu == 4 &
-                                                 listing$blk == 1, ], nbr = 2))
-  varying <- rbind(listing, transform(listing[listing$psu == 4 &
-                                                listing$blk == 1, ], m = 9))
+  spanning <- rbind(
+    listing,
+    transform(
+      listing[
+        listing$psu == 4 &
+          listing$blk == 1,
+      ],
+      nbr = 2
+    )
+  )
+  varying <- rbind(
+    listing,
+    transform(
+      listing[
+        listing$psu == 4 &
+          listing$blk == 1,
+      ],
+      m = 9
+    )
+  )
   cases <- list(
     list(design = reach_design(), frame = spanning),
     list(design = reach_design(stage2_mos = TRUE), frame = varying)
   )
   for (case in cases) {
-    refused <- vapply(1:12, function(seed) {
-      inherits(
-        tryCatch(suppressMessages(execute(case$design, case$frame, seed = seed)),
-                 error = identity),
-        "samplyr_error_frame_cluster_invariant"
-      )
-    }, logical(1))
+    refused <- vapply(
+      1:12,
+      function(seed) {
+        inherits(
+          tryCatch(
+            suppressMessages(execute(case$design, case$frame, seed = seed)),
+            error = identity
+          ),
+          "samplyr_error_frame_cluster_invariant"
+        )
+      },
+      logical(1)
+    )
     expect_true(all(refused))
   }
 })
@@ -238,6 +309,7 @@ two_by_two_frame <- function() {
 }
 
 test_that("nested towns get the probabilities of a hand computation", {
+  skip_if_slow()
   frame <- two_by_two_frame()
   design <- sampling_design() |>
     add_stage() |>
@@ -269,6 +341,7 @@ test_that("nested towns get the probabilities of a hand computation", {
 })
 
 test_that("nesting selects what a global id selects, method by method", {
+  skip_if_slow()
   frame <- two_by_two_frame()
   frame$prn <- c(0.2, 0.7, 0.4, 0.9)[match(frame$gid, unique(frame$gid))]
   run <- function(clusters, method, ...) {
@@ -298,8 +371,12 @@ test_that("nesting selects what a global id selects, method by method", {
   )
   for (case in cases) {
     args <- case[setdiff(names(case), "method")]
-    if (!is.null(args$mos)) args$mos <- as.name(args$mos)
-    if (!is.null(args$prn)) args$prn <- as.name(args$prn)
+    if (!is.null(args$mos)) {
+      args$mos <- as.name(args$mos)
+    }
+    if (!is.null(args$prn)) {
+      args$prn <- as.name(args$prn)
+    }
     nested <- do.call(run, c(list("town", case$method), args))
     global <- do.call(run, c(list("gid", case$method), args))
     expect_identical(nested$rows, global$rows, label = case$method)
@@ -332,10 +409,14 @@ test_that("every entry point reads nested ids like the explicit key", {
     attributes(x) <- attributes(x)[c("names", "row.names", "class")]
     x
   }
-  expect_identical(strip(frame_summary(nested, frame)),
-                   strip(frame_summary(explicit, frame)))
-  expect_identical(variance_estimators(nested, frame),
-                   variance_estimators(explicit, frame))
+  expect_identical(
+    strip(frame_summary(nested, frame)),
+    strip(frame_summary(explicit, frame))
+  )
+  expect_identical(
+    variance_estimators(nested, frame),
+    variance_estimators(explicit, frame)
+  )
   expect_identical(joint_expectation(sn, frame), joint_expectation(se, frame))
   expect_true(validate_frame(nested, frame))
   frame$key <- seq_len(nrow(frame))
@@ -345,11 +426,14 @@ test_that("every entry point reads nested ids like the explicit key", {
   )
 
   partial <- execute(nested, frame, seed = 4, stages = 1)
-  expect_identical(as.data.frame(execute(partial, frame, seed = 4))[cols],
-                   as.data.frame(execute(
-                     execute(explicit, frame, seed = 4, stages = 1),
-                     frame, seed = 4
-                   ))[cols])
+  expect_identical(
+    as.data.frame(execute(partial, frame, seed = 4))[cols],
+    as.data.frame(execute(
+      execute(explicit, frame, seed = 4, stages = 1),
+      frame,
+      seed = 4
+    ))[cols]
+  )
 
   skip_if_not_installed("survey")
   withr::local_options(survey.lonely.psu = "adjust")
@@ -376,17 +460,27 @@ test_that("a register for a later stage needs the strata only when ids repeat", 
 
   # Town ids repeat across counties, so households cannot link by town alone.
   cnd <- expect_error(
-    execute(design, list(towns, frame[setdiff(names(frame), "county")]), seed = 1),
+    execute(
+      design,
+      list(towns, frame[setdiff(names(frame), "county")]),
+      seed = 1
+    ),
     class = "samplyr_error_frame_missing_ancestry"
   )
-  expect_match(cli::ansi_strip(conditionMessage(cnd)), "is missing county",
-               fixed = TRUE)
+  expect_match(
+    cli::ansi_strip(conditionMessage(cnd)),
+    "is missing county",
+    fixed = TRUE
+  )
 
   # Unique town ids keep linking by the town id alone.
   frame$town <- paste0(frame$county, frame$town)
   towns <- unique(frame[c("county", "town")])
-  s <- execute(design, list(towns, frame[setdiff(names(frame), "county")]),
-               seed = 1)
+  s <- execute(
+    design,
+    list(towns, frame[setdiff(names(frame), "county")]),
+    seed = 1
+  )
   expect_identical(get_design(s)$stages[[1]]$clusters$vars, "town")
   expect_identical(nrow(s), 12L)
 })
@@ -409,22 +503,35 @@ test_that("delimiters in values do not merge nested units", {
 })
 
 test_that("nest is a single TRUE or FALSE and has no effect without strata", {
+  skip_if_slow()
   base <- sampling_design()
   for (bad in list(NA, c(TRUE, TRUE), "yes", 1L, NULL)) {
-    expect_error(cluster_by(base, ea_id, nest = bad),
-                 class = "samplyr_error_cluster_argument")
+    expect_error(
+      cluster_by(base, ea_id, nest = bad),
+      class = "samplyr_error_cluster_argument"
+    )
   }
-  cnd <- expect_error(cluster_by(base, ea_id, Nest = TRUE),
-                      class = "samplyr_error_unknown_argument")
-  expect_match(cli::ansi_strip(conditionMessage(cnd)), "Did you mean `nest`?",
-               fixed = TRUE)
-  expect_error(cluster_by(base, nets = ea_id),
-               class = "samplyr_error_unknown_argument")
+  cnd <- expect_error(
+    cluster_by(base, ea_id, Nest = TRUE),
+    class = "samplyr_error_unknown_argument"
+  )
+  expect_match(
+    cli::ansi_strip(conditionMessage(cnd)),
+    "Did you mean `nest`?",
+    fixed = TRUE
+  )
+  expect_error(
+    cluster_by(base, nets = ea_id),
+    class = "samplyr_error_unknown_argument"
+  )
 
   # A column called nest is still a clustering variable.
   frame <- data.frame(nest = rep(1:4, each = 2), y = 1:8)
-  s <- execute(sampling_design() |> cluster_by(nest) |> draw(n = 2), frame,
-               seed = 1)
+  s <- execute(
+    sampling_design() |> cluster_by(nest) |> draw(n = 2),
+    frame,
+    seed = 1
+  )
   expect_identical(nrow(s), 4L)
 
   unstratified <- function(nest) {
@@ -447,7 +554,11 @@ test_that("nesting is resolved at execution and written as declared", {
 
   s <- execute(design, frame, seed = 1)
   printed <- cli::ansi_strip(capture.output(print(get_design(s))))
-  expect_true(any(grepl("Cluster: town (within county)", printed, fixed = TRUE)))
+  expect_true(any(grepl(
+    "Cluster: town (within county)",
+    printed,
+    fixed = TRUE
+  )))
   printed <- cli::ansi_strip(capture.output(print(design)))
   expect_true(any(grepl("Cluster: town$", printed)))
 
@@ -473,6 +584,7 @@ test_that("nesting is resolved at execution and written as declared", {
 })
 
 test_that("only rows a stage can reach decide whether its key gains strata", {
+  skip_if_slow()
   psus <- data.frame(psu = 1:4)
   blocks <- data.frame(
     psu = rep(1:4, each = 4),

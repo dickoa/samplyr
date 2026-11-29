@@ -32,12 +32,16 @@ materialize_occasion <- function(
     call = call
   )
   occasion <- check_occasion_declared(
-    occasion, record$schedule, window = TRUE, call = call
+    occasion,
+    record$schedule,
+    window = TRUE,
+    call = call
   )
 
   schedule <- record$schedule
   remaining <- setdiff(
-    seq_along(get_design(master)$stages), get_stages_executed(master)
+    seq_along(get_design(master)$stages),
+    get_stages_executed(master)
   )
   if (length(occasion) > 1L) {
     if (length(remaining) > 0 && length(occasion_draws(master)) == 0L) {
@@ -55,7 +59,10 @@ materialize_occasion <- function(
       )
     }
     return(build_window_sample(
-      master, record, occasion, execution_environment,
+      master,
+      record,
+      occasion,
+      execution_environment,
       remaining = remaining,
       call = call
     ))
@@ -64,7 +71,12 @@ materialize_occasion <- function(
 
   if (length(remaining) > 0) {
     return(materialize_drawn_occasion(
-      master, record, occasion, active, remaining, execution_environment,
+      master,
+      record,
+      occasion,
+      active,
+      remaining,
+      execution_environment,
       call = call
     ))
   }
@@ -100,7 +112,9 @@ build_occasion_sample <- function(
   data$.weight <- data$.weight * activation$factor[activation$keep]
   if (!is_null(record)) {
     data$.visit <- occasion_row_visits(
-      visit_schedule, data$.panel, occasion,
+      visit_schedule,
+      data$.panel,
+      occasion,
       activation$permanent[activation$keep]
     )
   }
@@ -168,14 +182,27 @@ build_window_sample <- function(
   parts <- list()
   for (block in blocks) {
     activations <- lapply(block, function(j) {
-      activate_panels(sources[[j]], record, active_at[[j]],
-                      allow_empty = TRUE, window = occasions,
-                      at = occasions[j], call = call)
+      activate_panels(
+        sources[[j]],
+        record,
+        active_at[[j]],
+        allow_empty = TRUE,
+        window = occasions,
+        at = occasions[j],
+        call = call
+      )
     })
     empty <- window_empty_pools(activations)
     if (any(empty)) {
-      check_collapsible_block(record, active_at[block], activations, empty,
-                              occasions, block, call = call)
+      check_collapsible_block(
+        record,
+        active_at[block],
+        activations,
+        empty,
+        occasions,
+        block,
+        call = call
+      )
       collapsed[[length(collapsed) + 1L]] <- list(
         occasions = occasions[block],
         pools = which(empty)
@@ -189,18 +216,27 @@ build_window_sample <- function(
       factor <- activation$factor[rows] / n_occasions
       if (any(empty)) {
         together <- activation$pool[rows] %in% which(empty)
-        union <- activate_panels(sources[[j]], record, block_panels,
-                                 window = occasions, part = occasions[block],
-                                 call = call)
+        union <- activate_panels(
+          sources[[j]],
+          record,
+          block_panels,
+          window = occasions,
+          part = occasions[block],
+          call = call
+        )
         factor[together] <- union$factor[rows][together] *
-          length(block) / n_occasions
+          length(block) /
+          n_occasions
       }
       part <- as.data.frame(sources[[j]])[rows, , drop = FALSE]
       part$.weight <- part$.weight * factor
       part$.period <- rep(pairs$period[occasions[j]], nrow(part))
       part$.subround <- rep(pairs$subround[occasions[j]], nrow(part))
       part$.visit <- occasion_row_visits(
-        record$schedule, part$.panel, occasions[j], activation$permanent[rows]
+        record$schedule,
+        part$.panel,
+        occasions[j],
+        activation$permanent[rows]
       )
       parts[[length(parts) + 1L]] <- part
     }
@@ -219,9 +255,12 @@ build_window_sample <- function(
   if (length(remaining) > 0L) {
     vars <- get_design(source)$stages[[1L]]$clusters$vars
     # The sources share the records of the draws before them.
-    records <- unlist(lapply(sources, function(s) {
-      attr(s, "metadata")$empty_parents
-    }), recursive = FALSE)
+    records <- unlist(
+      lapply(sources, function(s) {
+        attr(s, "metadata")$empty_parents
+      }),
+      recursive = FALSE
+    )
     attr(source, "metadata")$empty_parents <- keep_empty_parents(
       records[!duplicated(records)],
       vars,
@@ -247,8 +286,13 @@ build_window_sample <- function(
       # A window that reaches each unit once and every panel is an identity
       # activation, which keeps the master's empty primary units.
       pools = if (!anyDuplicated(unlist(active_at))) {
-        activate_panels(sources[[n_occasions]], record, union_panels,
-                        allow_empty = TRUE, call = call)$pools
+        activate_panels(
+          sources[[n_occasions]],
+          record,
+          union_panels,
+          allow_empty = TRUE,
+          call = call
+        )$pools
       },
       master_digest = occasion_source_digest(master),
       provisional = if (length(remaining) > 0L) TRUE,
@@ -277,9 +321,11 @@ build_window_sample <- function(
 #' @return A data frame with `.sample_id` and `.weight`, one row per id.
 #' @noRd
 source_weights <- function(sources) {
-  rows <- vctrs::vec_rbind(!!!lapply(sources, function(s) {
-    as.data.frame(s)[c(".sample_id", ".weight")]
-  }))
+  rows <- vctrs::vec_rbind(
+    !!!lapply(sources, function(s) {
+      as.data.frame(s)[c(".sample_id", ".weight")]
+    })
+  )
   rows <- rows[!duplicated(rows$.sample_id), , drop = FALSE]
   rownames(rows) <- NULL
   rows
@@ -312,8 +358,15 @@ window_empty_pools <- function(activations) {
 #' The labels cover rotation groups first and subrounds second, so the
 #' schedule must also treat the block's subrounds alike.
 #' @noRd
-check_collapsible_block <- function(record, active_at, activations, empty,
-                                    occasions, block, call = caller_env()) {
+check_collapsible_block <- function(
+  record,
+  active_at,
+  activations,
+  empty,
+  occasions,
+  block,
+  call = caller_env()
+) {
   counts <- lengths(active_at)
   reason <- if (length(block) == 1L) {
     "alone"
@@ -331,9 +384,16 @@ check_collapsible_block <- function(record, active_at, activations, empty,
   for (i in seq_along(activations)) {
     take <- activations[[i]]$pools[[p]]$take
     if (any(take == 0L)) {
-      abort_inactive_pool(record$pools[[p]], take, record, occasions,
-                          occasions[block], at = occasions[block[[i]]],
-                          reason = reason, call = call)
+      abort_inactive_pool(
+        record$pools[[p]],
+        take,
+        record,
+        occasions,
+        occasions[block],
+        at = occasions[block[[i]]],
+        reason = reason,
+        call = call
+      )
     }
   }
 }
@@ -517,9 +577,11 @@ check_occasion_extra_arguments <- function(
        input.",
       "x" = "Also given: {supplied}.",
       if (isTRUE(frame_digest_given)) {
-        c("i" = "An occasion is materialized from a stored schedule and reads no
+        c(
+          "i" = "An occasion is materialized from a stored schedule and reads no
                  frame, so there is nothing for {.arg frame_digest} to
-                 describe.")
+                 describe."
+        )
       },
       "i" = "Every input an occasion needs is stored with {stored_with}."
     ),
@@ -560,8 +622,13 @@ check_occasion_call <- function(
   }
 
   check_occasion_extra_arguments(
-    frames = frames, stages = stages, seed = seed, panels = panels,
-    panel_stage = panel_stage, small_pool = small_pool, reps = reps,
+    frames = frames,
+    stages = stages,
+    seed = seed,
+    panels = panels,
+    panel_stage = panel_stage,
+    small_pool = small_pool,
+    reps = reps,
     frame_digest_given = frame_digest_given,
     selects = "units the master already assigned",
     stored_with = "the master",
@@ -586,7 +653,6 @@ check_occasion_call <- function(
     )
   }
 
-
   # Validate record version before checking whether it declares occasions.
   record <- metadata$panel_assignment
   if (!is_null(record)) {
@@ -599,10 +665,12 @@ check_occasion_call <- function(
         "i" = "A schedule is declared at the master draw:
                {.code execute(design, frame, panels = <data frame with
                panel, occasion and active>)}.",
-        if (!is_null(record)) c(
-          "i" = "{.code panels = {record$panels}} partitions the sample but
+        if (!is_null(record)) {
+          c(
+            "i" = "{.code panels = {record$panels}} partitions the sample but
                  declares no occasions."
-        )
+          )
+        }
       ),
       class = "samplyr_error_occasion_no_schedule",
       call = call
@@ -633,8 +701,11 @@ occasion_request <- function(period, subround, call = caller_env()) {
     )
   }
   whole <- function(x) {
-    is.numeric(x) && length(x) >= 1L && !anyNA(x) &&
-      is_integerish_numeric(x) && all(x >= 1)
+    is.numeric(x) &&
+      length(x) >= 1L &&
+      !anyNA(x) &&
+      is_integerish_numeric(x) &&
+      all(x >= 1)
   }
   if (!whole(period) || (!is_null(subround) && !whole(subround))) {
     abort_samplyr(
@@ -644,8 +715,12 @@ occasion_request <- function(period, subround, call = caller_env()) {
       call = call
     )
   }
-  if (!is_null(subround) && length(period) != length(subround) &&
-      length(period) != 1L && length(subround) != 1L) {
+  if (
+    !is_null(subround) &&
+      length(period) != length(subround) &&
+      length(period) != 1L &&
+      length(subround) != 1L
+  ) {
     abort_samplyr(
       c(
         "{.arg period} and {.arg subround} are read as pairs, so they must
@@ -660,8 +735,10 @@ occasion_request <- function(period, subround, call = caller_env()) {
     )
   }
   structure(
-    list(period = as.integer(period),
-         subround = if (!is_null(subround)) as.integer(subround)),
+    list(
+      period = as.integer(period),
+      subround = if (!is_null(subround)) as.integer(subround)
+    ),
     class = "samplyr_occasion_request"
   )
 }
@@ -677,8 +754,12 @@ occasion_request <- function(period, subround, call = caller_env()) {
 #' @param window Whether several occasions may be asked for at once.
 #' @return The occasion numbers, sorted.
 #' @noRd
-check_occasion_declared <- function(request, schedule, window = FALSE,
-                                call = caller_env()) {
+check_occasion_declared <- function(
+  request,
+  schedule,
+  window = FALSE,
+  call = caller_env()
+) {
   pairs <- grid_pairs(schedule)
   period <- request$period
   subround <- request$subround
@@ -689,8 +770,11 @@ check_occasion_declared <- function(request, schedule, window = FALSE,
     unknown <- setdiff(period, pairs$period)
     if (length(unknown) > 0L) {
       abort_occasion_undeclared(
-        pairs, paste(if (length(unknown) == 1L) "period" else "periods",
-                     occasion_span(unknown)),
+        pairs,
+        paste(
+          if (length(unknown) == 1L) "period" else "periods",
+          occasion_span(unknown)
+        ),
         call
       )
     }
@@ -702,11 +786,17 @@ check_occasion_declared <- function(request, schedule, window = FALSE,
     if (anyDuplicated(paste(period, subround)) > 0L) {
       abort_occasion_duplicates(call)
     }
-    occasion <- match(paste(period, subround),
-                  paste(pairs$period, pairs$subround))
+    occasion <- match(
+      paste(period, subround),
+      paste(pairs$period, pairs$subround)
+    )
     if (anyNA(occasion)) {
-      missed <- paste0("period ", period[is.na(occasion)], " subround ",
-                       subround[is.na(occasion)])
+      missed <- paste0(
+        "period ",
+        period[is.na(occasion)],
+        " subround ",
+        subround[is.na(occasion)]
+      )
       abort_occasion_undeclared(pairs, paste(missed, collapse = ", "), call)
     }
   }
@@ -741,8 +831,13 @@ abort_occasion_undeclared <- function(pairs, missed, call) {
     paste("periods", occasion_span(unique(pairs$period)))
   } else {
     sizes <- tapply(pairs$subround, pairs$period, max)
-    paste0("periods ", occasion_span(unique(pairs$period)), ", with ",
-           paste(unique(sizes), collapse = " or "), " subrounds each")
+    paste0(
+      "periods ",
+      occasion_span(unique(pairs$period)),
+      ", with ",
+      paste(unique(sizes), collapse = " or "),
+      " subrounds each"
+    )
   }
   abort_samplyr(
     c(
@@ -763,8 +858,10 @@ row_occasions <- function(data, schedule) {
     return(NULL)
   }
   pairs <- grid_pairs(schedule)
-  match(paste(data$.period, data$.subround),
-        paste(pairs$period, pairs$subround))
+  match(
+    paste(data$.period, data$.subround),
+    paste(pairs$period, pairs$subround)
+  )
 }
 
 #' The arguments that ask for these occasions again
@@ -785,8 +882,12 @@ occasion_code <- function(schedule, occasions) {
   if (identical(whole, occasions)) {
     return(paste0("period = ", values_code(unique(period))))
   }
-  paste0("period = ", values_code(period), ", subround = ",
-         values_code(pairs$subround[occasions]))
+  paste0(
+    "period = ",
+    values_code(period),
+    ", subround = ",
+    values_code(pairs$subround[occasions])
+  )
 }
 
 #' Integers as R code, in their order: `2`, `1:3` or `c(1, 1, 2)`
@@ -843,7 +944,8 @@ sample_occasion_phrase <- function(metadata) {
       subround = rep(seq_len(n_subrounds), times = occasion$period)
     )
     return(pair_phrase(
-      pairs, (occasion$period - 1L) * n_subrounds + occasion$subround
+      pairs,
+      (occasion$period - 1L) * n_subrounds + occasion$subround
     ))
   }
   occasion_phrase(
@@ -873,8 +975,13 @@ is_occasion_window <- function(x) {
 #' @return One element per pool: `rows`, the sample rows in the pool in
 #'   order, and `at`, each row's position in the pool's keys.
 #' @noRd
-record_pool_rows <- function(keys, pools, complete = TRUE, panel = NULL,
-                             call = caller_env()) {
+record_pool_rows <- function(
+  keys,
+  pools,
+  complete = TRUE,
+  panel = NULL,
+  call = caller_env()
+) {
   located <- locate_pool_rows(keys, pools)
   if (complete) {
     # Count by row position, so that a row found in two pools does not stand
@@ -965,8 +1072,10 @@ check_pool_panels <- function(located, pools, panel, call = caller_env()) {
       nrow = n_blocks
     )
     whole <- tabulate(block, n_blocks) == blocks
-    if (any(counts > quotas) ||
-          any(counts[whole, , drop = FALSE] != quotas[whole, , drop = FALSE])) {
+    if (
+      any(counts > quotas) ||
+        any(counts[whole, , drop = FALSE] != quotas[whole, , drop = FALSE])
+    ) {
       refuse("The panels of pool {p}'s units do not match its block quotas.")
     }
   }
@@ -982,7 +1091,8 @@ locate_pool_rows <- function(keys, pools) {
     function(k) is_null(k) || is.character(k),
     logical(1)
   )
-  one_match <- is.character(keys) && all(character_keys) &&
+  one_match <- is.character(keys) &&
+    all(character_keys) &&
     anyDuplicated(flat) == 0L
   if (!one_match) {
     return(lapply(pool_keys, function(k) {
@@ -1014,8 +1124,16 @@ locate_pool_rows <- function(keys, pools) {
 #' that occasion could not be read with the others of its period: `"alone"`,
 #' `"revisit"`, `"uneven"` or `"unbalanced"`.
 #' @noRd
-abort_inactive_pool <- function(pool, take, record, window, part, at,
-                                reason = "revisit", call = caller_env()) {
+abort_inactive_pool <- function(
+  pool,
+  take,
+  record,
+  window,
+  part,
+  at,
+  reason = "revisit",
+  call = caller_env()
+) {
   stratum <- format_pool_stratum(pool)
   empty <- sum(take == 0L)
   if (!is_null(window)) {
@@ -1061,7 +1179,8 @@ abort_inactive_pool <- function(pool, take, record, window, part, at,
       "x" = "The pool has {empty} block{?s} with no active unit in
              {at_phrase}."
     )
-    hint <- switch(reason,
+    hint <- switch(
+      reason,
       alone = "The window holds only this occasion of its period, and the
                master leaves every pool a unit in each whole reporting period
                only. Give the stratum more units, or start and end the window
@@ -1108,9 +1227,16 @@ abort_inactive_pool <- function(pool, take, record, window, part, at,
 #'   for kept rows, `active`, the activated panels, `pools`, the per-block
 #'   activation record, and `pool`, the record pool of each row.
 #' @noRd
-activate_panels <- function(sample, record, active, allow_empty = FALSE,
-                            window = NULL, part = window, at = NULL,
-                            call = caller_env()) {
+activate_panels <- function(
+  sample,
+  record,
+  active,
+  allow_empty = FALSE,
+  window = NULL,
+  part = window,
+  at = NULL,
+  call = caller_env()
+) {
   if (is_null(record)) {
     n <- nrow(sample)
     live <- length(active) > 0L
@@ -1152,8 +1278,7 @@ activate_panels <- function(sample, record, active, allow_empty = FALSE,
       # Reporting periods leave an occasion empty legitimately, and older records
       # did not enforce positive activation.
       if (any(take == 0L) && !allow_empty) {
-        abort_inactive_pool(pool, take, record, window, part, at,
-                            call = call)
+        abort_inactive_pool(pool, take, record, window, part, at, call = call)
       }
       probability <- take / pool$blocks
       block_of_unit <- rep(seq_along(pool$blocks), pool$blocks)

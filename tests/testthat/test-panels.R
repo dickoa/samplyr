@@ -78,10 +78,10 @@ test_that("multi-stage panels assigned at PSU level", {
 
   result <- sampling_design() |>
     add_stage(label = "Schools") |>
-      cluster_by(school_id) |>
-      draw(n = 20) |>
+    cluster_by(school_id) |>
+    draw(n = 20) |>
     add_stage(label = "Students") |>
-      draw(n = 5) |>
+    draw(n = 5) |>
     execute(frame, seed = 42, panels = 4)
 
   expect_true(".panel" %in% names(result))
@@ -149,7 +149,8 @@ test_that("panel blocking supports mixed desc() and serp() control ordering", {
   }
   region_keys <- function(region, psus) {
     samplyr:::make_group_key(
-      data.frame(region = region, psu = psus), c("region", "psu")
+      data.frame(region = region, psu = psus),
+      c("region", "psu")
     )
   }
   expect_identical(
@@ -243,10 +244,10 @@ test_that("panels work with continuation (execute_continuation path)", {
 
   design <- sampling_design() |>
     add_stage(label = "Schools") |>
-      cluster_by(school_id) |>
-      draw(n = 20) |>
+    cluster_by(school_id) |>
+    draw(n = 20) |>
     add_stage(label = "Students") |>
-      draw(n = 5)
+    draw(n = 5)
 
   s1 <- execute(design, frame, stages = 1, seed = 42)
   result <- execute(s1, frame, seed = 43, panels = 4)
@@ -516,10 +517,10 @@ test_that("panels cannot be redeclared on a sample that already has them", {
 
   design <- sampling_design() |>
     add_stage(label = "Schools") |>
-      cluster_by(school_id) |>
-      draw(n = 20) |>
+    cluster_by(school_id) |>
+    draw(n = 20) |>
     add_stage(label = "Students") |>
-      draw(n = 5)
+    draw(n = 5)
 
   master <- execute(design, frame, stages = 1, seed = 42, panels = 4)
 
@@ -543,10 +544,10 @@ test_that("a continuation keeps the assignment its master recorded", {
 
   design <- sampling_design() |>
     add_stage(label = "Schools") |>
-      cluster_by(school_id) |>
-      draw(n = 20) |>
+    cluster_by(school_id) |>
+    draw(n = 20) |>
     add_stage(label = "Students") |>
-      draw(n = 5)
+    draw(n = 5)
 
   master <- execute(design, frame, stages = 1, seed = 42, panels = 4)
   continued <- execute(master, frame, seed = 43)
@@ -576,10 +577,10 @@ test_that("panels do not change which units are selected", {
 
   design <- sampling_design() |>
     add_stage(label = "Schools") |>
-      cluster_by(school_id) |>
-      draw(n = 20) |>
+    cluster_by(school_id) |>
+    draw(n = 20) |>
     add_stage(label = "Students") |>
-      draw(n = 5)
+    draw(n = 5)
 
   without <- execute(design, frame, seed = 42)
   with <- execute(design, frame, seed = 42, panels = 4)
@@ -626,11 +627,18 @@ test_that("panels does not alter weights", {
 
 ctx_frame <- function() {
   frame <- expand.grid(
-    person = 1:2, hh = 1:6, psu = sprintf("P%d", 1:6),
-    KEEP.OUT.ATTRS = FALSE, stringsAsFactors = FALSE
+    person = 1:2,
+    hh = 1:6,
+    psu = sprintf("P%d", 1:6),
+    KEEP.OUT.ATTRS = FALSE,
+    stringsAsFactors = FALSE
   )
   frame <- frame[order(frame$psu, frame$hh, frame$person), ]
-  frame$psu_stratum <- ifelse(frame$psu %in% c("P1", "P2", "P3"), "urban", "rural")
+  frame$psu_stratum <- ifelse(
+    frame$psu %in% c("P1", "P2", "P3"),
+    "urban",
+    "rural"
+  )
   frame$hh_stratum <- ifelse(frame$hh <= 3, "small", "large")
   frame$mos <- rep(seq(10, 60, by = 10), each = 2, times = 6)
   frame$psu_mos <- rep(seq(100, 600, by = 100), each = 12)
@@ -738,9 +746,11 @@ test_that("a public execution cannot assign over collapsed occurrences", {
     y = seq_len(40)
   )
   design <- sampling_design() |>
-    add_stage() |> cluster_by(psu) |>
+    add_stage() |>
+    cluster_by(psu) |>
     draw(n = 5, method = "pps_multinomial", mos = mos) |>
-    add_stage() |> draw(n = 2)
+    add_stage() |>
+    draw(n = 2)
 
   stage1 <- execute(design, frame, stages = 1, seed = 4)
   expect_gt(
@@ -778,9 +788,15 @@ test_that("the declared-ancestor helper keeps its own contract", {
   design <- ctx_design_multihit()
 
   # It takes no sample, since validation and linkage call it before execution.
-  expect_identical(samplyr:::collect_ancestor_cluster_vars(design, 1L), character(0))
+  expect_identical(
+    samplyr:::collect_ancestor_cluster_vars(design, 1L),
+    character(0)
+  )
   expect_identical(samplyr:::collect_ancestor_cluster_vars(design, 2L), "psu")
-  expect_identical(samplyr:::collect_ancestor_cluster_vars(design, 3L), c("psu", "hh"))
+  expect_identical(
+    samplyr:::collect_ancestor_cluster_vars(design, 3L),
+    c("psu", "hh")
+  )
 })
 
 test_that("the context resolves a lower stage's key, pools and certainty", {
@@ -802,16 +818,22 @@ test_that("the context resolves a lower stage's key, pools and certainty", {
 
 test_that("the context takes the draw index of a multi-hit assignment stage", {
   design <- sampling_design() |>
-    add_stage() |> cluster_by(psu) |> draw(n = 2) |>
-    add_stage() |> stratify_by(hh_stratum) |> cluster_by(hh) |>
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 2) |>
+    add_stage() |>
+    stratify_by(hh_stratum) |>
+    cluster_by(hh) |>
     draw(n = 2, method = "pps_multinomial", mos = mos) |>
-    add_stage() |> draw(n = 1)
+    add_stage() |>
+    draw(n = 1)
   sample <- execute(design, ctx_frame(), seed = 13)
   context <- samplyr:::panel_assignment_context(design, 2L, sample)
 
   expect_true(context$multi_hit)
   expect_identical(
-    context$key_vars, c("psu", "hh_stratum", "hh", ".draw_2")
+    context$key_vars,
+    c("psu", "hh_stratum", "hh", ".draw_2")
   )
   expect_identical(context$pool_vars, c("psu", "hh_stratum"))
 })
@@ -836,8 +858,12 @@ test_that("the context and the record it produced agree at stage 1", {
     y = seq_len(60)
   )
   design <- sampling_design() |>
-    add_stage() |> stratify_by(stratum) |> cluster_by(cluster) |> draw(n = 4) |>
-    add_stage() |> draw(n = 2)
+    add_stage() |>
+    stratify_by(stratum) |>
+    cluster_by(cluster) |>
+    draw(n = 4) |>
+    add_stage() |>
+    draw(n = 2)
   sample <- execute(design, frame, seed = 202, panels = 4)
 
   context <- samplyr:::panel_assignment_context(design, 1L, sample)
@@ -863,9 +889,15 @@ test_that("the context and the record it produced agree at stage 1", {
 # PSU and a stage-3 pool is a proper subset of a household.
 ctx_lower_design <- function() {
   sampling_design() |>
-    add_stage() |> cluster_by(psu) |> draw(n = 2) |>
-    add_stage() |> stratify_by(hh_stratum) |> cluster_by(hh) |> draw(n = 2) |>
-    add_stage() |> draw(n = 2)
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 2) |>
+    add_stage() |>
+    stratify_by(hh_stratum) |>
+    cluster_by(hh) |>
+    draw(n = 2) |>
+    add_stage() |>
+    draw(n = 2)
 }
 
 ctx_assign <- function(design, sample, stage_num, panels = 2) {
@@ -889,9 +921,13 @@ test_that("stage-2 pools are the parent occurrence crossed with its strata", {
   )
   selected_psus <- sort(unique(sample$psu))
   expect_identical(
-    sort(vapply(pools, function(p) {
-      paste(p$stratum$psu, p$stratum$hh_stratum)
-    }, character(1))),
+    sort(vapply(
+      pools,
+      function(p) {
+        paste(p$stratum$psu, p$stratum$hh_stratum)
+      },
+      character(1)
+    )),
     sort(paste(rep(selected_psus, each = 2), c("large", "small")))
   )
 
@@ -900,7 +936,8 @@ test_that("stage-2 pools are the parent occurrence crossed with its strata", {
   for (pool in pools) {
     in_pool <- data[
       data$psu == pool$stratum$psu &
-        data$hh_stratum == pool$stratum$hh_stratum, ,
+        data$hh_stratum == pool$stratum$hh_stratum,
+      ,
       drop = FALSE
     ]
     expect_identical(
@@ -923,7 +960,9 @@ test_that("stage-2 assignment rotates households inside a retained parent", {
   expect_true(all(by_psu > 1L))
   # Every person of one household still carries that household's panel.
   by_hh <- tapply(
-    data$.panel, paste(data$psu, data$hh), function(x) length(unique(x))
+    data$.panel,
+    paste(data$psu, data$hh),
+    function(x) length(unique(x))
   )
   expect_true(all(by_hh == 1L))
 })
@@ -934,27 +973,43 @@ test_that("certainty at the assignment stage decides permanence, not below", {
   frame$hh_mos <- ifelse(frame$hh == 1L, 400, 10)
 
   design <- sampling_design() |>
-    add_stage() |> cluster_by(psu) |> draw(n = 2) |>
-    add_stage() |> cluster_by(hh) |>
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 2) |>
+    add_stage() |>
+    cluster_by(hh) |>
     draw(n = 3, method = "pps_systematic", mos = hh_mos) |>
-    add_stage() |> draw(n = 1)
+    add_stage() |>
+    draw(n = 1)
   sample <- execute(design, frame, seed = 21)
   expect_true(any(sample$.certainty_2))
 
   # Stage 2 reads `.certainty_2`, so the certain household is its own pool.
   at_2 <- ctx_assign(design, sample, 2L)$record$pools
-  expect_true(any(vapply(at_2, function(p) {
-    identical(p$class, "certainty")
-  }, logical(1))))
-  expect_true(any(vapply(at_2, function(p) {
-    identical(p$class, "rotating")
-  }, logical(1))))
+  expect_true(any(vapply(
+    at_2,
+    function(p) {
+      identical(p$class, "certainty")
+    },
+    logical(1)
+  )))
+  expect_true(any(vapply(
+    at_2,
+    function(p) {
+      identical(p$class, "rotating")
+    },
+    logical(1)
+  )))
 
   # No stage produced `.certainty_3`, so the people inside stay rotating.
   at_3 <- ctx_assign(design, sample, 3L)$record$pools
-  expect_true(all(vapply(at_3, function(p) {
-    identical(p$class, "rotating")
-  }, logical(1))))
+  expect_true(all(vapply(
+    at_3,
+    function(p) {
+      identical(p$class, "rotating")
+    },
+    logical(1)
+  )))
 })
 
 test_that("the assignment stage's own control order fixes the key order", {
@@ -963,9 +1018,14 @@ test_that("the assignment stage's own control order fixes the key order", {
   frame$hh_score <- (frame$hh * 7L) %% 6L
 
   design <- sampling_design() |>
-    add_stage() |> cluster_by(psu) |> draw(n = 2, control = psu) |>
-    add_stage() |> cluster_by(hh) |> draw(n = 4, control = hh_score) |>
-    add_stage() |> draw(n = 1)
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 2, control = psu) |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 4, control = hh_score) |>
+    add_stage() |>
+    draw(n = 1)
   sample <- execute(design, frame, seed = 31)
   pools <- ctx_assign(design, sample, 2L)$record$pools
 
@@ -1008,9 +1068,15 @@ test_that("a terminal stage pools within its complete ancestry", {
 
 test_that("a stage stratified by its own parent names that parent once", {
   design <- sampling_design() |>
-    add_stage() |> cluster_by(psu) |> draw(n = 3) |>
-    add_stage() |> stratify_by(psu) |> cluster_by(hh) |> draw(n = 2) |>
-    add_stage() |> draw(n = 1)
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 3) |>
+    add_stage() |>
+    stratify_by(psu) |>
+    cluster_by(hh) |>
+    draw(n = 2) |>
+    add_stage() |>
+    draw(n = 1)
   sample <- execute(design, ctx_frame(), seed = 41)
   context <- samplyr:::panel_assignment_context(design, 2L, sample)
 
@@ -1029,15 +1095,27 @@ test_that("a stage stratified by its own parent names that parent once", {
 
 test_that("the panel count refusal carries a class, like every other in the file", {
   expect_error(
-    execute(sampling_design() |> draw(n = 5), data.frame(id = 1:20), panels = 1),
+    execute(
+      sampling_design() |> draw(n = 5),
+      data.frame(id = 1:20),
+      panels = 1
+    ),
     class = "samplyr_error_panel_count"
   )
   expect_error(
-    execute(sampling_design() |> draw(n = 5), data.frame(id = 1:20), panels = 2.5),
+    execute(
+      sampling_design() |> draw(n = 5),
+      data.frame(id = 1:20),
+      panels = 2.5
+    ),
     class = "samplyr_error_panel_count"
   )
   expect_error(
-    execute(sampling_design() |> draw(n = 5), data.frame(id = 1:20), panels = "four"),
+    execute(
+      sampling_design() |> draw(n = 5),
+      data.frame(id = 1:20),
+      panels = "four"
+    ),
     class = "samplyr_error_panel_count"
   )
 })
@@ -1048,7 +1126,8 @@ test_that("a defect in either schedule kind carries the same class", {
   # Both paths share one implementation, so this pins the class pairing.
   frame <- data.frame(id = 1:200)
   master_schedule <- data.frame(
-    panel = rep(1:2, times = 3), period = rep(1:3, each = 2),
+    panel = rep(1:2, times = 3),
+    period = rep(1:3, each = 2),
     active = c(TRUE, TRUE, TRUE, FALSE, FALSE, TRUE)
   )
   cohort <- sampling_design() |>
@@ -1056,12 +1135,15 @@ test_that("a defect in either schedule kind carries the same class", {
     execute(frame, seed = 1, panels = master_schedule)
 
   as_panels <- function(schedule) {
-    sampling_design() |> draw(n = 10) |>
+    sampling_design() |>
+      draw(n = 10) |>
       execute(data.frame(id = 1:100), seed = 1, panels = schedule)
   }
   as_program <- function(schedule) {
     rotation_program(
-      list(startup = cohort), entry_period = c(startup = 1), schedule = schedule
+      list(startup = cohort),
+      entry_period = c(startup = 1),
+      schedule = schedule
     )
   }
 
@@ -1074,11 +1156,14 @@ test_that("a defect in either schedule kind carries the same class", {
     list(
       class = "samplyr_error_schedule_active",
       panels = data.frame(
-        panel = rep(1:2, 2), period = rep(1:2, each = 2),
+        panel = rep(1:2, 2),
+        period = rep(1:2, each = 2),
         active = c("y", "n", "y", "n")
       ),
       program = data.frame(
-        panel = c(1, 2), period = c(1, 1), active = c("y", "n")
+        panel = c(1, 2),
+        period = c(1, 1),
+        active = c("y", "n")
       )
     ),
     list(
@@ -1094,11 +1179,13 @@ test_that("a defect in either schedule kind carries the same class", {
     list(
       class = "samplyr_error_schedule_idle_occasion",
       panels = data.frame(
-        panel = rep(1:2, 2), period = rep(1:2, each = 2),
+        panel = rep(1:2, 2),
+        period = rep(1:2, each = 2),
         active = c(TRUE, TRUE, FALSE, FALSE)
       ),
       program = data.frame(
-        panel = c(1, 2, 1, 2), period = c(1, 1, 2, 2),
+        panel = c(1, 2, 1, 2),
+        period = c(1, 1, 2, 2),
         active = c(TRUE, TRUE, FALSE, FALSE)
       )
     )
@@ -1114,11 +1201,20 @@ test_that("a defect in either schedule kind carries the same class", {
   expect_error(as_program(data.frame(panel = 1:2)), regexp = "program schedule")
 
   # Sentence case survives the shared cli-formatted template.
-  expect_error(as_panels(data.frame(panel = 1:2)), regexp = "^A `panels` schedule")
-  expect_error(as_program(data.frame(panel = 1:2)), regexp = "^A program schedule")
+  expect_error(
+    as_panels(data.frame(panel = 1:2)),
+    regexp = "^A `panels` schedule"
+  )
+  expect_error(
+    as_program(data.frame(panel = 1:2)),
+    regexp = "^A program schedule"
+  )
 
   # The argument-naming message names the argument, not the description.
-  expect_error(as_program(list(panel = 1)), regexp = "`schedule` must be a data frame")
+  expect_error(
+    as_program(list(panel = 1)),
+    regexp = "`schedule` must be a data frame"
+  )
 })
 
 ## Shared fragments
@@ -1138,18 +1234,21 @@ test_that("one renderer serves both stratum labels", {
   )
   expect_identical(format_pool_stratum(unstratified), "(unstratified)")
   expect_identical(
-    format_pool_stratum(unstratified, empty = NA_character_), NA_character_
+    format_pool_stratum(unstratified, empty = NA_character_),
+    NA_character_
   )
   # A pool whose stratum is present but empty is unstratified too.
   expect_identical(
-    format_pool_stratum(list(stratum = list())), "(unstratified)"
+    format_pool_stratum(list(stratum = list())),
+    "(unstratified)"
   )
 })
 
 test_that("one take computation, which is where a malformed quotas surfaces", {
-  pool <- list(quotas = matrix(c(2L, 1L, 1L, 1L, 1L, 1L, 1L, 1L), nrow = 2,
-                               byrow = TRUE),
-               blocks = c(5L, 4L))
+  pool <- list(
+    quotas = matrix(c(2L, 1L, 1L, 1L, 1L, 1L, 1L, 1L), nrow = 2, byrow = TRUE),
+    blocks = c(5L, 4L)
+  )
 
   expect_identical(pool_take(pool, c(1L, 2L)), c(3L, 2L))
   expect_identical(pool_take(pool, 1L), c(2L, 1L))
@@ -1163,14 +1262,22 @@ test_that("one take computation, which is where a malformed quotas surfaces", {
 test_that("a malformed version is described the way every other field is", {
   record <- function(version) {
     list(
-      algorithm = "blocked_random_quota", version = version, panels = 4L,
-      assignment_stage = 1L, block_size = 8L, r_min = 1L, unit = "element",
-      key_vars = ".sample_id", pool_vars = character(0), pools = list()
+      algorithm = "blocked_random_quota",
+      version = version,
+      panels = 4L,
+      assignment_stage = 1L,
+      block_size = 8L,
+      r_min = 1L,
+      unit = "element",
+      key_vars = ".sample_id",
+      pool_vars = character(0),
+      pools = list()
     )
   }
   shown <- function(version) {
     conditionMessage(tryCatch(
-      prepare_panel_record(record(version), "A probe"), error = identity
+      prepare_panel_record(record(version), "A probe"),
+      error = identity
     ))
   }
 

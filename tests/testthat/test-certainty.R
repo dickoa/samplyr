@@ -305,7 +305,12 @@ test_that("certainty_size as data frame applies stratum-specific thresholds", {
 
   result <- sampling_design() |>
     stratify_by(stratum) |>
-    draw(n = c(A = 3, B = 3, C = 4), method = "pps_brewer", mos = mos, certainty_size = cert_df) |>
+    draw(
+      n = c(A = 3, B = 3, C = 4),
+      method = "pps_brewer",
+      mos = mos,
+      certainty_size = cert_df
+    ) |>
     execute(frame, seed = 1)
 
   expect_equal(nrow(result), 10)
@@ -498,10 +503,18 @@ test_that("certainty data frame with multi-variable stratification works", {
 
 test_that("certainty_overflow cannot exclude the remaining population", {
   frame <- data.frame(id = 1:10, mos = seq(100, 1000, 100))
-  design <- sampling_design() |> draw(n = 2, method = "pps_systematic",
-    mos = mos, certainty_size = 700, certainty_overflow = "allow")
-  expect_error(execute(design, frame, seed = 42),
-    class = "samplyr_error_certainty_zero_probability")
+  design <- sampling_design() |>
+    draw(
+      n = 2,
+      method = "pps_systematic",
+      mos = mos,
+      certainty_size = 700,
+      certainty_overflow = "allow"
+    )
+  expect_error(
+    execute(design, frame, seed = 42),
+    class = "samplyr_error_certainty_zero_probability"
+  )
 })
 
 test_that("certainty_overflow = 'allow' works with certainty_prop cascade", {
@@ -706,10 +719,16 @@ test_that("custom balanced and custom WOR methods resolve certainty", {
     order(pik, decreasing = TRUE)[seq_len(n)]
   }
   sondage::register_method(
-    "cert_wor", "wor", sample_fn = top_n_fn, probabilities = "exact"
+    "cert_wor",
+    "wor",
+    sample_fn = top_n_fn,
+    probabilities = "exact"
   )
   sondage::register_method(
-    "cert_bal", "balanced", sample_fn = top_n_fn, probabilities = "exact"
+    "cert_bal",
+    "balanced",
+    sample_fn = top_n_fn,
+    probabilities = "exact"
   )
 
   frame <- dominant_frame()
@@ -887,7 +906,8 @@ test_that("the certainty tolerance is an exactness test", {
 
 test_that("a refusal inside a stratum keeps its class and names the stratum", {
   frame <- data.frame(
-    s = rep(c("a", "b"), each = 5), id = 1:10,
+    s = rep(c("a", "b"), each = 5),
+    id = 1:10,
     mos = c(10, 10, 10, 10, 10, 100, 100, 1, 1, 1)
   )
   design <- sampling_design() |>
@@ -897,7 +917,8 @@ test_that("a refusal inside a stratum keeps its class and names the stratum", {
   expect_s3_class(err, "samplyr_error_certainty_zero_probability")
   expect_identical(names(err$body), c("x", "i", "i"))
   expect_identical(
-    cli::ansi_strip(unname(err$body[[3]])), "In stratum \"b\""
+    cli::ansi_strip(unname(err$body[[3]])),
+    "In stratum \"b\""
   )
 })
 
@@ -974,10 +995,14 @@ test_that("a declared rule, a pool taken whole and other routes are silent", {
         execute(frame, seed = 1)
     ))
   }
-  expect_length(run(n = 3, method = "pps_systematic", mos = size,
-                    certainty_size = 50), 0L)
-  expect_length(run(n = 3, method = "pps_systematic", mos = size,
-                    certainty_prop = 0.5), 0L)
+  expect_length(
+    run(n = 3, method = "pps_systematic", mos = size, certainty_size = 50),
+    0L
+  )
+  expect_length(
+    run(n = 3, method = "pps_systematic", mos = size, certainty_prop = 0.5),
+    0L
+  )
   expect_length(run(n = 9, method = "pps_systematic", mos = size), 0L)
   expect_length(run(n = 3, method = "pps_poisson", mos = size), 0L)
   expect_length(run(n = 3, method = "pps_multinomial", mos = size), 0L)
@@ -989,10 +1014,10 @@ test_that("a later stage reports its pools under their parent", {
   found <- capture_certainty_selected(
     sampling_design() |>
       add_stage() |>
-        cluster_by(st) |>
-        draw(n = 2) |>
+      cluster_by(st) |>
+      draw(n = 2) |>
       add_stage() |>
-        draw(n = 3, method = "pps_systematic", mos = size) |>
+      draw(n = 3, method = "pps_systematic", mos = size) |>
       execute(frame, seed = 1)
   )
   expect_length(found, 1L)
@@ -1008,8 +1033,7 @@ test_that("a pool taken whole adds nothing to the count of another", {
   found <- capture_certainty_selected(
     sampling_design() |>
       stratify_by(st) |>
-      draw(n = c(a = 3, b = 3, c = 3), method = "pps_systematic",
-           mos = size) |>
+      draw(n = c(a = 3, b = 3, c = 3), method = "pps_systematic", mos = size) |>
       execute(frame, seed = 1)
   )
   expect_length(found, 1L)
@@ -1046,11 +1070,15 @@ test_that("after the draw the count follows the sample's rows by id", {
     draw(n = 3, method = "pps_systematic", mos = size)
   sample <- suppressMessages(execute(design, late_certain_frame(), seed = 1))
   expect_identical(sample$id[sample$.certainty_1], 18L)
-  expect_identical(frame_summary(sample, detail = "pool")$n_certainty,
-                   c(0L, 1L))
+  expect_identical(
+    frame_summary(sample, detail = "pool")$n_certainty,
+    c(0L, 1L)
+  )
   sorted <- dplyr::arrange(sample, dplyr::desc(size))
-  expect_identical(frame_summary(sorted, detail = "pool")$n_certainty,
-                   c(0L, 1L))
+  expect_identical(
+    frame_summary(sorted, detail = "pool")$n_certainty,
+    c(0L, 1L)
+  )
 
   replicated <- suppressMessages(
     execute(design, late_certain_frame(), seed = 1, reps = 2)
@@ -1060,15 +1088,19 @@ test_that("after the draw the count follows the sample's rows by id", {
   expect_identical(pools$n_certainty[pools$st == "a"], c(0L, 0L))
 
   # Replicates can record the certain unit under different unit ids.
-  poura <- bfa_eas[bfa_eas$commune == "Poura" &
-                     bfa_eas$urban_rural == "Urban", ]
+  poura <- bfa_eas[
+    bfa_eas$commune == "Poura" &
+      bfa_eas$urban_rural == "Urban",
+  ]
   replicated <- suppressMessages(
     sampling_design() |>
       draw(n = 12, method = "pps_systematic", mos = households) |>
       execute(poura, seed = 1, reps = 3)
   )
-  expect_identical(frame_summary(replicated, detail = "pool")$n_certainty,
-                   c(1L, 1L, 1L))
+  expect_identical(
+    frame_summary(replicated, detail = "pool")$n_certainty,
+    c(1L, 1L, 1L)
+  )
 })
 
 test_that("a pool taken whole counts all its units, expected hits none", {
@@ -1076,16 +1108,22 @@ test_that("a pool taken whole counts all its units, expected hits none", {
   whole <- sampling_design() |>
     stratify_by(st) |>
     draw(n = c(a = 9, b = 3), method = "pps_systematic", mos = size)
-  expect_identical(frame_summary(whole, frame, detail = "pool")$n_certainty,
-                   c(9L, 1L))
+  expect_identical(
+    frame_summary(whole, frame, detail = "pool")$n_certainty,
+    c(9L, 1L)
+  )
   hits <- sampling_design() |>
     stratify_by(st) |>
     draw(n = 3, method = "pps_multinomial", mos = size)
-  expect_identical(frame_summary(hits, frame, detail = "pool")$n_certainty,
-                   c(NA_integer_, NA_integer_))
+  expect_identical(
+    frame_summary(hits, frame, detail = "pool")$n_certainty,
+    c(NA_integer_, NA_integer_)
+  )
   drawn <- execute(hits, frame, seed = 1)
-  expect_identical(frame_summary(drawn, detail = "pool")$n_certainty,
-                   c(NA_integer_, NA_integer_))
+  expect_identical(
+    frame_summary(drawn, detail = "pool")$n_certainty,
+    c(NA_integer_, NA_integer_)
+  )
 })
 
 test_that("a clustered stage counts its certain clusters", {
@@ -1095,9 +1133,13 @@ test_that("a clustered stage counts its certain clusters", {
     stratify_by(st) |>
     cluster_by(cl) |>
     draw(n = 3, method = "pps_systematic", mos = size)
-  expect_identical(frame_summary(design, frame, detail = "pool")$n_certainty,
-                   c(0L, 1L))
+  expect_identical(
+    frame_summary(design, frame, detail = "pool")$n_certainty,
+    c(0L, 1L)
+  )
   sample <- suppressMessages(execute(design, frame, seed = 1))
-  expect_identical(frame_summary(sample, detail = "pool")$n_certainty,
-                   c(0L, 1L))
+  expect_identical(
+    frame_summary(sample, detail = "pool")$n_certainty,
+    c(0L, 1L)
+  )
 })

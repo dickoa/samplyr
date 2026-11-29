@@ -14,10 +14,22 @@ stack_rotation <- function() {
     panel = rep(1:4, times = 4),
     period = rep(1:4, each = 4),
     active = c(
-      TRUE, TRUE, FALSE, FALSE,
-      FALSE, TRUE, TRUE, FALSE,
-      FALSE, FALSE, TRUE, TRUE,
-      TRUE, FALSE, FALSE, TRUE
+      TRUE,
+      TRUE,
+      FALSE,
+      FALSE,
+      FALSE,
+      TRUE,
+      TRUE,
+      FALSE,
+      FALSE,
+      FALSE,
+      TRUE,
+      TRUE,
+      TRUE,
+      FALSE,
+      FALSE,
+      TRUE
     )
   )
 }
@@ -99,7 +111,9 @@ test_that("occasions carrying different analysis columns still stack", {
 
   tab <- stack_periods(w1, w2)
 
-  expect_true(all(c("asked_at_occasion_1", "asked_at_occasion_2") %in% names(tab)))
+  expect_true(all(
+    c("asked_at_occasion_1", "asked_at_occasion_2") %in% names(tab)
+  ))
   expect_true(all(is.na(tab$asked_at_occasion_2[tab$period == 1L])))
   expect_true(all(is.na(tab$asked_at_occasion_1[tab$period == 2L])))
 })
@@ -149,8 +163,10 @@ test_that("occasions of different masters refuse, though nothing structural diff
   )
   expect_false(identical(as.data.frame(a)$id, as.data.frame(b)$id))
   expect_gt(
-    length(intersect(execute(a, period = 1)$.sample_id,
-                     execute(b, period = 2)$.sample_id)),
+    length(intersect(
+      execute(a, period = 1)$.sample_id,
+      execute(b, period = 2)$.sample_id
+    )),
     0L
   )
   expect_error(
@@ -201,8 +217,14 @@ test_that("an unreadable assignment record refuses", {
 test_that("a data column named for a generated one refuses", {
   # None is reserved, and vctrs would rename them to panel...3 and panel...8.
   master <- stack_master()
-  for (column in c("period", "subround", "master_id", "panel", "visit",
-                   "design_weight")) {
+  for (column in c(
+    "period",
+    "subround",
+    "master_id",
+    "panel",
+    "visit",
+    "design_weight"
+  )) {
     w1 <- execute(master, period = 1)
     w2 <- execute(master, period = 2)
     w1[[column]] <- "user data"
@@ -330,7 +352,10 @@ test_that("operations samplyr calls harmless do not invent a new realization", {
 
   reordered <- master[rev(seq_len(nrow(master))), ]
   expect_true(sample_realization_status(reordered)$ok)
-  expect_identical(nrow(stack_periods(w1, execute(reordered, period = 2))), 120L)
+  expect_identical(
+    nrow(stack_periods(w1, execute(reordered, period = 2))),
+    120L
+  )
 })
 
 test_that("materializing an occasion does not depend on reading the frame digest", {
@@ -343,7 +368,10 @@ test_that("materializing an occasion does not depend on reading the frame digest
   expect_error(get_frame_digest(master))
   expect_s3_class(execute(master, period = 1), "tbl_sample")
   expect_identical(
-    nrow(stack_periods(execute(master, period = 1), execute(master, period = 2))),
+    nrow(stack_periods(
+      execute(master, period = 1),
+      execute(master, period = 2)
+    )),
     120L
   )
 })
@@ -353,15 +381,24 @@ test_that("materializing an occasion does not depend on reading the frame digest
 test_that("a field that is not a scalar is reported, not raised on", {
   record <- function(unit, period) {
     list(
-      occasion = period, level = "period", period = period, subround = 1L,
-      master_digest = "d", schedule_digest = "s",
-      algorithm = "x", version = 7L, unit = unit
+      occasion = period,
+      level = "period",
+      period = period,
+      subround = 1L,
+      master_digest = "d",
+      schedule_digest = "s",
+      algorithm = "x",
+      version = 7L,
+      unit = unit
     )
   }
 
   # The comparison reads each field as given, so `unit` need not be a scalar.
   expect_error(
-    check_stack_periods_agreement(list(record(c("a", "b"), 1), record("cluster", 2))),
+    check_stack_periods_agreement(list(
+      record(c("a", "b"), 1),
+      record("cluster", 2)
+    )),
     class = "samplyr_error_occasion_master_mismatch"
   )
   expect_error(
@@ -370,34 +407,47 @@ test_that("a field that is not a scalar is reported, not raised on", {
   )
 
   expect_no_error(
-    check_stack_periods_agreement(list(record("cluster", 1), record("cluster", 2)))
+    check_stack_periods_agreement(list(
+      record("cluster", 1),
+      record("cluster", 2)
+    ))
   )
   expect_no_error(
     check_stack_periods_agreement(list(record(NULL, 1), record(NULL, 2)))
   )
   expect_no_error(
-    check_stack_periods_agreement(list(record(c("a", "b"), 1), record(c("a", "b"), 2)))
+    check_stack_periods_agreement(list(
+      record(c("a", "b"), 1),
+      record(c("a", "b"), 2)
+    ))
   )
 })
 
 test_that("a period that reads a certainty unit at each subround stacks by occasion", {
   frame <- data.frame(id = 1:30, m = c(rep(50, 2), rep(1, 28)))
   schedule <- data.frame(
-    panel = rep(1:2, times = 4), period = rep(1:2, each = 4),
+    panel = rep(1:2, times = 4),
+    period = rep(1:2, each = 4),
     subround = rep(rep(1:2, each = 2), 2),
     active = c(TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE)
   )
   master <- suppressMessages(execute(
     sampling_design() |> draw(n = 8, method = "pps_brewer", mos = m),
-    frame, seed = 1, panels = schedule
+    frame,
+    seed = 1,
+    panels = schedule
   ))
   expect_identical(sum(master$.certainty_1), 2L)
   # Each certainty unit is read at both subrounds of the period.
   whole <- execute(master, period = 1)
   expect_gt(anyDuplicated(whole$.sample_id), 0)
-  expect_error(stack_periods(whole, execute(master, period = 2)),
-               class = "samplyr_error_stack_periods_input")
-  occasions <- lapply(1:2, function(s) execute(master, period = 1, subround = s))
+  expect_error(
+    stack_periods(whole, execute(master, period = 2)),
+    class = "samplyr_error_stack_periods_input"
+  )
+  occasions <- lapply(1:2, function(s) {
+    execute(master, period = 1, subround = s)
+  })
   stacked <- stack_periods(occasions[[1]], occasions[[2]])
   expect_false(anyDuplicated(stacked[c("period", "subround", "master_id")]) > 0)
 })

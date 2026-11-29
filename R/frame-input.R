@@ -130,8 +130,11 @@ is_known_frame_class <- function(frame) {
 #'   diagnostic only: it must never change acceptance or persisted schema,
 #'   which is what made a singleton list write a different file.
 #' @noRd
-normalize_frame_input <- function(frame, arg = "frame",
-                                  call = rlang::caller_env()) {
+normalize_frame_input <- function(
+  frame,
+  arg = "frame",
+  call = rlang::caller_env()
+) {
   # Data frames are lists, so this test comes first.
   if (is.data.frame(frame)) {
     return(list(
@@ -206,12 +209,14 @@ normalize_frame_input <- function(frame, arg = "frame",
 #'   execution, so a sample whose class was dropped cannot silently rerun
 #'   stage 1.
 #' @noRd
-check_frames_executable <- function(frames,
-                                    labels = NULL,
-                                    allow_generated = FALSE,
-                                    allow_stripped = TRUE,
-                                    require_rows = TRUE,
-                                    call = rlang::caller_env()) {
+check_frames_executable <- function(
+  frames,
+  labels = NULL,
+  allow_generated = FALSE,
+  allow_stripped = TRUE,
+  require_rows = TRUE,
+  call = rlang::caller_env()
+) {
   labels <- labels %||% rep("", length(frames))
 
   for (i in seq_along(frames)) {
@@ -252,8 +257,12 @@ sentence_frame_token <- function(frame_index, frame_label = NULL) {
 #' sample attributes and every generated design column on an apparently plain
 #' frame. Starting a design from it would rerun stage 1 silently.
 #' @noRd
-check_stripped_sample_frame <- function(frame, index, label = "",
-                                        call = rlang::caller_env()) {
+check_stripped_sample_frame <- function(
+  frame,
+  index,
+  label = "",
+  call = rlang::caller_env()
+) {
   if (!looks_like_stripped_tbl_sample(frame)) {
     return(invisible(NULL))
   }
@@ -295,8 +304,12 @@ check_stripped_sample_frame <- function(frame, index, label = "",
 #' it at the write side means the contradictory artifact is never created,
 #' rather than being diagnosed on read.
 #' @noRd
-check_serialization_frame_count <- function(x, design, n_supplied,
-                                            call = rlang::caller_env()) {
+check_serialization_frame_count <- function(
+  x,
+  design,
+  n_supplied,
+  call = rlang::caller_env()
+) {
   if (is_tbl_sample(x)) {
     record <- attr(x, "metadata")$frame_schedule
     recorded <- record$n_supplied

@@ -107,8 +107,7 @@ summary.tbl_sample <- function(object, ...) {
   stages <- get_stages_executed(object)
   stage_sample <- summary_stage_sample(object)
   w <- object[[".weight"]]
-  weighted <- !is_null(w) && length(w) > 0L &&
-    !has_multiple_replicates(object)
+  weighted <- !is_null(w) && length(w) > 0L && !has_multiple_replicates(object)
   structure(
     list(
       sample = object,
@@ -126,15 +125,23 @@ summary.tbl_sample <- function(object, ...) {
       design_effect = if (weighted) design_effect(weights = w),
       effective_n = if (weighted) effective_n(weights = w),
       certainty = stats::setNames(
-        vapply(stages, function(k) {
-          summary_certainty_count(stage_sample, design, k)[["certainty"]]
-        }, integer(1)),
+        vapply(
+          stages,
+          function(k) {
+            summary_certainty_count(stage_sample, design, k)[["certainty"]]
+          },
+          integer(1)
+        ),
         paste0("stage_", stages)
       ),
       single_unit_pools = stats::setNames(
-        vapply(stages, function(k) {
-          summary_certainty_count(stage_sample, design, k)[["single_unit"]]
-        }, integer(1)),
+        vapply(
+          stages,
+          function(k) {
+            summary_certainty_count(stage_sample, design, k)[["single_unit"]]
+          },
+          integer(1)
+        ),
         paste0("stage_", stages)
       ),
       subrounds = summary_subrounds(object)
@@ -169,13 +176,17 @@ format_seeds <- function(seeds) {
     return(paste0("seed = ", seeds))
   }
   runs <- split(seeds, cumsum(c(1L, diff(seeds) != 1L)))
-  parts <- vapply(runs, function(run) {
-    if (length(run) >= 3L) {
-      paste(run[[1L]], "to", run[[length(run)]])
-    } else {
-      paste(run, collapse = ", ")
-    }
-  }, character(1))
+  parts <- vapply(
+    runs,
+    function(run) {
+      if (length(run) >= 3L) {
+        paste(run[[1L]], "to", run[[length(run)]])
+      } else {
+        paste(run, collapse = ", ")
+      }
+    },
+    character(1)
+  )
   paste0("seeds = ", paste(parts, collapse = ", "))
 }
 
@@ -285,7 +296,8 @@ render_sample_summary <- function(object) {
   # A window repeats a unit once per occasion it is active.
   if (is_occasion && ".sample_id" %in% names(object_for_alloc)) {
     object_for_alloc <- object_for_alloc[
-      !duplicated(object_for_alloc$.sample_id), ,
+      !duplicated(object_for_alloc$.sample_id),
+      ,
       drop = FALSE
     ]
   }
@@ -322,16 +334,21 @@ render_sample_summary <- function(object) {
       )
     } else {
       summary_stage_fallback(
-        object_for_alloc, design, stage_spec, stage_idx,
+        object_for_alloc,
+        design,
+        stage_spec,
+        stage_idx,
         is_replicated = is_replicated,
         n_cert = n_cert
       )
     }
     summary_empty_parents(
-      attr(stage_sample, "metadata")$empty_parents, stage_idx
+      attr(stage_sample, "metadata")$empty_parents,
+      stage_idx
     )
     summary_reserve_settlement(
-      attr(object, "metadata")$reserve_settlement, stage_idx
+      attr(object, "metadata")$reserve_settlement,
+      stage_idx
     )
   }
 
@@ -350,7 +367,8 @@ render_sample_summary <- function(object) {
         paste0(
           "Weight diagnostics omitted for stacked replicates. ",
           "Filter to one first: x |> filter(.replicate == ",
-          min(object$.replicate), ")"
+          min(object$.replicate),
+          ")"
         ),
         bullet = "info"
       )
@@ -361,8 +379,13 @@ render_sample_summary <- function(object) {
         paste(
           c(
             paste0(
-              "Mean ", round(mean(w), 2),
-              " [", round(min(w), 2), ", ", round(max(w), 2), "]"
+              "Mean ",
+              round(mean(w), 2),
+              " [",
+              round(min(w), 2),
+              ", ",
+              round(max(w), 2),
+              "]"
             ),
             paste0("CV ", round(cv_w, 2)),
             paste0("Kish DEFF ", round(design_effect(weights = w), 2)),
@@ -390,16 +413,28 @@ summary_reserve_settlement <- function(settlement, stage_idx) {
   }
   pools <- settlement$pools
   fmt_n <- function(v) format(v, big.mark = ",", trim = TRUE)
-  counts <- c("n_listed", "n_attempted", "n_eligible", "n_unknown",
-              "n_respondents")
+  counts <- c(
+    "n_listed",
+    "n_attempted",
+    "n_eligible",
+    "n_unknown",
+    "n_respondents"
+  )
   flags <- c("ran_out", "under_released", "over_released", "no_respondent")
   cli::cat_bullet(
     paste0(
       "Settled: ",
       paste(
-        paste(counts, vapply(counts, function(v) {
-          summary_range(pools[[v]], fmt_n)
-        }, character(1))),
+        paste(
+          counts,
+          vapply(
+            counts,
+            function(v) {
+              summary_range(pools[[v]], fmt_n)
+            },
+            character(1)
+          )
+        ),
         collapse = ", "
       )
     ),
@@ -407,10 +442,23 @@ summary_reserve_settlement <- function(settlement, stage_idx) {
   )
   cli::cat_bullet(
     paste0(
-      paste(paste(flags, vapply(flags, function(v) {
-        fmt_n(sum(pools[[v]]))
-      }, character(1))), collapse = ", "),
-      " of ", fmt_n(nrow(pools)), " pools, dropped ", fmt_n(sum(pools$dropped))
+      paste(
+        paste(
+          flags,
+          vapply(
+            flags,
+            function(v) {
+              fmt_n(sum(pools[[v]]))
+            },
+            character(1)
+          )
+        ),
+        collapse = ", "
+      ),
+      " of ",
+      fmt_n(nrow(pools)),
+      " pools, dropped ",
+      fmt_n(sum(pools$dropped))
     ),
     bullet = "bullet"
   )
@@ -419,8 +467,12 @@ summary_reserve_settlement <- function(settlement, stage_idx) {
   if (!is_null(rule) && any(rule != "resolved")) {
     cli::cat_bullet(
       paste0(
-        "eligible_rule strata ", fmt_n(sum(rule == "strata")),
-        ", all ", fmt_n(sum(rule == "all")), " of ", fmt_n(nrow(pools)),
+        "eligible_rule strata ",
+        fmt_n(sum(rule == "strata")),
+        ", all ",
+        fmt_n(sum(rule == "all")),
+        " of ",
+        fmt_n(nrow(pools)),
         " pools, an assumed eligible count"
       ),
       bullet = "bullet"
@@ -430,10 +482,14 @@ summary_reserve_settlement <- function(settlement, stage_idx) {
   fmt_rate <- function(x) formatC(x, format = "f", digits = 3)
   cli::cat_bullet(
     paste0(
-      "Realized eligibility_rate ", fmt_rate(rates[["eligibility_rate"]]),
-      ", resp_rate ", fmt_rate(rates[["resp_rate"]]),
-      ", n_respondents / n_attempted ", fmt_rate(rates[["completes"]]),
-      ", sd between pools ", fmt_rate(rates[["completes_sd"]])
+      "Realized eligibility_rate ",
+      fmt_rate(rates[["eligibility_rate"]]),
+      ", resp_rate ",
+      fmt_rate(rates[["resp_rate"]]),
+      ", n_respondents / n_attempted ",
+      fmt_rate(rates[["completes"]]),
+      ", sd between pools ",
+      fmt_rate(rates[["completes_sd"]])
     ),
     bullet = "bullet"
   )
@@ -487,8 +543,12 @@ reserve_realized_rates <- function(pools) {
 summary_subrounds <- function(object) {
   metadata <- attr(object, "metadata")
   record <- metadata$panel_assignment
-  if (is_null(record) || !identical(record$certainty, "assigned") ||
-      !is_null(metadata$occasion) || !".panel" %in% names(object)) {
+  if (
+    is_null(record) ||
+      !identical(record$certainty, "assigned") ||
+      !is_null(metadata$occasion) ||
+      !".panel" %in% names(object)
+  ) {
     return(NULL)
   }
   k <- as.integer(record$panels)
@@ -509,8 +569,10 @@ summary_subrounds <- function(object) {
       paste(trimws(as.character(v)), collapse = " > ")
     })
   }
-  counts <- lapply(split(units$.panel, factor(pool, unique(pool))),
-                   function(p) tabulate(p, k))
+  counts <- lapply(
+    split(units$.panel, factor(pool, unique(pool))),
+    function(p) tabulate(p, k)
+  )
   list(
     k = k,
     pools = data.frame(
@@ -546,7 +608,11 @@ summary_occasion_line <- function(object) {
     active <- nrow(vctrs::vec_unique(as.data.frame(object)[key_vars]))
     fmt_n <- function(v) format(v, big.mark = ",", trim = TRUE)
     line <- paste0(
-      line, " It holds ", fmt_n(active), " of the master's ", fmt_n(total),
+      line,
+      " It holds ",
+      fmt_n(active),
+      " of the master's ",
+      fmt_n(total),
       " units."
     )
   }
@@ -572,8 +638,13 @@ summary_subrounds_lines <- function(split, shown = 5L) {
   if (nrow(pools) == 1L) {
     cli::cat_bullet(
       paste0(
-        "Subrounds: ", split$k, ", ", per_period(pools$min, pools$max),
-        " ", units_word(pools$min, pools$max), " per subround."
+        "Subrounds: ",
+        split$k,
+        ", ",
+        per_period(pools$min, pools$max),
+        " ",
+        units_word(pools$min, pools$max),
+        " per subround."
       ),
       bullet = "info"
     )
@@ -584,8 +655,16 @@ summary_subrounds_lines <- function(split, shown = 5L) {
     hi <- max(pools$max)
     cli::cat_bullet(
       paste0(
-        "Subrounds: ", split$k, ", even in all ", nrow(pools), " ",
-        split$unit, " (", per_period(lo, hi), " ", units_word(lo, hi),
+        "Subrounds: ",
+        split$k,
+        ", even in all ",
+        nrow(pools),
+        " ",
+        split$unit,
+        " (",
+        per_period(lo, hi),
+        " ",
+        units_word(lo, hi),
         " per subround)."
       ),
       bullet = "info"
@@ -594,17 +673,28 @@ summary_subrounds_lines <- function(split, shown = 5L) {
   }
   uneven <- pools[!even, , drop = FALSE]
   ranges <- paste0(
-    uneven$pool, " (", uneven$min, " to ", uneven$max,
-    c(" per subround", rep("", nrow(uneven) - 1L)), ")"
+    uneven$pool,
+    " (",
+    uneven$min,
+    " to ",
+    uneven$max,
+    c(" per subround", rep("", nrow(uneven) - 1L)),
+    ")"
   )
   if (length(ranges) > shown) {
-    ranges <- c(ranges[seq_len(shown)],
-                paste(length(ranges) - shown, "more"))
+    ranges <- c(ranges[seq_len(shown)], paste(length(ranges) - shown, "more"))
   }
   cli::cat_bullet(
     paste0(
-      "Subrounds: ", split$k, ", even in ", sum(even), " of ", nrow(pools),
-      " ", split$unit, "."
+      "Subrounds: ",
+      split$k,
+      ", even in ",
+      sum(even),
+      " of ",
+      nrow(pools),
+      " ",
+      split$unit,
+      "."
     ),
     bullet = "info"
   )
@@ -641,7 +731,8 @@ summary_design_line <- function(stage_spec) {
     parts <- c(
       parts,
       paste0(
-        "cluster ", paste(declared_cluster_vars(stage_spec$clusters), collapse = "/")
+        "cluster ",
+        paste(declared_cluster_vars(stage_spec$clusters), collapse = "/")
       )
     )
   }
@@ -654,7 +745,9 @@ summary_design_line <- function(stage_spec) {
     parts <- c(
       parts,
       paste0(
-        "by ", paste(stage_spec$strata$vars, collapse = ", "), alloc_str
+        "by ",
+        paste(stage_spec$strata$vars, collapse = ", "),
+        alloc_str
       )
     )
   }
@@ -703,8 +796,12 @@ summary_range <- function(v, fmt = function(x) format(x, trim = TRUE)) {
 #' resolution, and the per-pool rows live in frame_summary(). Method
 #' diagnostics (balance, bounds, spatial) follow as their own bullets.
 #' @noRd
-summary_stage_realization <- function(st, is_replicated, random_size = NULL,
-                                      n_cert = no_certainty()) {
+summary_stage_realization <- function(
+  st,
+  is_replicated,
+  random_size = NULL,
+  n_cert = no_certainty()
+) {
   pools <- st$pools
   fmt_f <- function(f) sprintf("%.4f", f)
   fmt_n <- function(v) format(v, big.mark = ",", trim = TRUE)
@@ -747,7 +844,8 @@ summary_stage_realization <- function(st, is_replicated, random_size = NULL,
     fmt_n
   )
   n_scoped_txt <- paste0(
-    n_txt, if (varies) " across replicates" else ""
+    n_txt,
+    if (varies) " across replicates" else ""
   )
 
   single <- nrow(pools) == 1L &&
@@ -757,7 +855,9 @@ summary_stage_realization <- function(st, is_replicated, random_size = NULL,
   main <- if (single) {
     if (is_wr) {
       paste0(
-        "n = ", n_txt, " draws",
+        "n = ",
+        n_txt,
+        " draws",
         if (varies) " across replicates" else "",
         " (no FPC)"
       )
@@ -766,15 +866,15 @@ summary_stage_realization <- function(st, is_replicated, random_size = NULL,
       if (!is_null(reserve_txt)) {
         base <- paste0(base, ", ", reserve_txt)
       }
-      if (
-        !varies && !anyNA(n_realized) && !is.na(pools$N) && pools$N > 0
-      ) {
+      if (!varies && !anyNA(n_realized) && !is.na(pools$N) && pools$N > 0) {
         base <- paste0(base, ", f = ", fmt_f(n_realized / pools$N))
       }
       if (random_size && !anyNA(pools$n_expected)) {
         base <- paste0(
           base,
-          " (random size, n_expected ", round(sum(pools$n_expected), 1), ")"
+          " (random size, n_expected ",
+          round(sum(pools$n_expected), 1),
+          ")"
         )
       }
       base
@@ -794,13 +894,13 @@ summary_stage_realization <- function(st, is_replicated, random_size = NULL,
     # A later cohort draws from the units its exclusion left, and its
     # weights count the whole listing.
     excluded <- pools$n_excluded
-    listed <- if (!is_null(excluded) && !anyNA(excluded) &&
-                    any(excluded > 0)) {
+    listed <- if (!is_null(excluded) && !anyNA(excluded) && any(excluded > 0)) {
       pools$N + excluded
     }
     parts <- c(
       paste0(
-        "N_h ", summary_range(pools$N, fmt_n),
+        "N_h ",
+        summary_range(pools$N, fmt_n),
         if (!is_null(listed)) {
           paste0(" of ", summary_range(listed, fmt_n), " listed")
         }
@@ -809,16 +909,21 @@ summary_stage_realization <- function(st, is_replicated, random_size = NULL,
       reserve_txt
     )
     if (
-      !is_wr && !varies && !anyNA(n_realized) &&
-        !anyNA(pools$N) && all(pools$N > 0)
+      !is_wr &&
+        !varies &&
+        !anyNA(n_realized) &&
+        !anyNA(pools$N) &&
+        all(pools$N > 0)
     ) {
       parts <- c(
         parts,
         paste0(
-          "f_h ", summary_range(n_realized / pools$N, fmt_f),
+          "f_h ",
+          summary_range(n_realized / pools$N, fmt_f),
           if (!is_null(listed)) {
             paste0(
-              " of eligible, ", summary_range(n_realized / listed, fmt_f),
+              " of eligible, ",
+              summary_range(n_realized / listed, fmt_f),
               " of listed"
             )
           }
@@ -832,7 +937,9 @@ summary_stage_realization <- function(st, is_replicated, random_size = NULL,
       )
     }
     base <- paste0(count_txt, ": ", paste(parts, collapse = ", "))
-    if (is_wr) base <- paste0(base, " (draws, no FPC)")
+    if (is_wr) {
+      base <- paste0(base, " (draws, no FPC)")
+    }
     base
   }
 
@@ -843,9 +950,7 @@ summary_stage_realization <- function(st, is_replicated, random_size = NULL,
   # Without universe context, denominators cover reached pools only.
   if (!any_resolved && identical(st$scope, "eligible")) {
     suffix <- c(suffix, "eligible units under realized parents")
-  } else if (
-    !any_resolved && !identical(st$scope, "universe") && !single
-  ) {
+  } else if (!any_resolved && !identical(st$scope, "universe") && !single) {
     suffix <- c(suffix, paste0("scope ", st$scope))
   }
 
@@ -857,16 +962,23 @@ summary_stage_realization <- function(st, is_replicated, random_size = NULL,
   diags <- st$diagnostics
   if (!is_null(diags$balance)) {
     agg <- stats::aggregate(
-      cbind(target, realized) ~ term, data = diags$balance, FUN = sum
+      cbind(target, realized) ~ term,
+      data = diags$balance,
+      FUN = sum
     )
     for (i in seq_len(nrow(agg))) {
       resid <- agg$realized[i] - agg$target[i]
       cli::cat_bullet(
         paste0(
-          "Balance on ", agg$term[i], ": target ",
-          signif(agg$target[i], 6), ", HT estimate ",
+          "Balance on ",
+          agg$term[i],
+          ": target ",
+          signif(agg$target[i], 6),
+          ", HT estimate ",
           signif(agg$realized[i], 6),
-          " (residual ", sprintf("%+.4g", resid), ")"
+          " (residual ",
+          sprintf("%+.4g", resid),
+          ")"
         ),
         bullet = "bullet"
       )
@@ -884,15 +996,19 @@ summary_stage_realization <- function(st, is_replicated, random_size = NULL,
     sp <- diags$spatial
     dup_note <- if (sp$n_duplicate_coordinates > 0) {
       paste0(
-        " (", sp$n_duplicate_coordinates, " duplicate coordinates)"
+        " (",
+        sp$n_duplicate_coordinates,
+        " duplicate coordinates)"
       )
     } else {
       ""
     }
     cli::cat_bullet(
       paste0(
-        "Spatial spread on ", paste(sp$variables, collapse = ", "),
-        dup_note, "."
+        "Spatial spread on ",
+        paste(sp$variables, collapse = ", "),
+        dup_note,
+        "."
       ),
       bullet = "bullet"
     )
@@ -917,9 +1033,14 @@ summary_stage_sample <- function(object) {
 #' inclusion probability for unequal-probability designs. WR/PMR
 #' stages have no sampling fraction because their FPC is Inf.
 #' @noRd
-summary_stage_fallback <- function(object_for_alloc, design, stage_spec,
-                                   stage_idx, is_replicated,
-                                   n_cert = no_certainty()) {
+summary_stage_fallback <- function(
+  object_for_alloc,
+  design,
+  stage_spec,
+  stage_idx,
+  is_replicated,
+  n_cert = no_certainty()
+) {
   fpc_col <- paste0(".fpc_", stage_idx)
   if (!fpc_col %in% names(object_for_alloc)) {
     cli::cat_bullet("FPC information unavailable.", bullet = "warning")
@@ -927,7 +1048,8 @@ summary_stage_fallback <- function(object_for_alloc, design, stage_spec,
   }
 
   stage_method <- stage_spec$draw_spec$method
-  is_wr_stage <- stage_method %in% c(wr_methods, pmr_methods) ||
+  is_wr_stage <- stage_method %in%
+    multi_hit_methods ||
     identical(stage_spec$draw_spec$method_type, "wr")
 
   suffix <- paste(
@@ -956,15 +1078,19 @@ summary_stage_fallback <- function(object_for_alloc, design, stage_spec,
     draw_col <- paste0(".draw_", stage_idx)
     if (draw_col %in% names(object_for_alloc)) {
       occurrence_vars <- unique(c(
-        ancestor_vars, stage_strata_vars, draw_col
+        ancestor_vars,
+        stage_strata_vars,
+        draw_col
       ))
       n_selected <- nrow(dplyr::distinct(
-        object_for_alloc, across(all_of(occurrence_vars))
+        object_for_alloc,
+        across(all_of(occurrence_vars))
       ))
       count_label <- "draws"
     } else if (!is_null(stage_unit_vars)) {
       n_selected <- nrow(dplyr::distinct(
-        object_for_alloc, across(all_of(stage_unit_vars))
+        object_for_alloc,
+        across(all_of(stage_unit_vars))
       ))
       count_label <- "selected clusters"
     } else {
@@ -973,7 +1099,12 @@ summary_stage_fallback <- function(object_for_alloc, design, stage_spec,
     }
     cli::cat_bullet(
       paste0(
-        "n = ", n_selected, " ", count_label, " (no FPC)", suffix
+        "n = ",
+        n_selected,
+        " ",
+        count_label,
+        " (no FPC)",
+        suffix
       ),
       bullet = "bullet"
     )
@@ -981,9 +1112,13 @@ summary_stage_fallback <- function(object_for_alloc, design, stage_spec,
     # A later stage draws within each unit its parent stages selected, once
     # per hit of a with-replacement parent, so a pool is a parent by stratum.
     prior <- seq_len(stage_idx - 1L)
-    multi_hit <- vapply(prior, function(i) {
-      is_multi_hit_method(design$stages[[i]]$draw_spec)
-    }, logical(1))
+    multi_hit <- vapply(
+      prior,
+      function(i) {
+        is_multi_hit_method(design$stages[[i]]$draw_spec)
+      },
+      logical(1)
+    )
     pool_vars <- unique(c(
       ancestor_vars,
       intersect(paste0(".draw_", prior[multi_hit]), names(object_for_alloc)),
@@ -992,8 +1127,10 @@ summary_stage_fallback <- function(object_for_alloc, design, stage_spec,
     count_data <- object_for_alloc
     if (!is_null(stage_unit_vars)) {
       count_data <- count_data |>
-        distinct(across(all_of(unique(c(pool_vars, stage_unit_vars)))),
-                 .keep_all = TRUE)
+        distinct(
+          across(all_of(unique(c(pool_vars, stage_unit_vars)))),
+          .keep_all = TRUE
+        )
     }
     fmt_f <- function(f) sprintf("%.4f", f)
     fmt_n <- function(v) format(v, big.mark = ",", trim = TRUE)
@@ -1009,9 +1146,13 @@ summary_stage_fallback <- function(object_for_alloc, design, stage_spec,
     if (length(pool_vars) == 0L) {
       N <- count_data[[fpc_col]][1]
       main <- paste0(
-        "N = ", fmt_n(N), ", n = ", fmt_n(sum(!in_reserve)),
+        "N = ",
+        fmt_n(N),
+        ", n = ",
+        fmt_n(sum(!in_reserve)),
         if (has_reserve) paste0(", n_reserve ", fmt_n(sum(in_reserve))),
-        ", f = ", fmt_f(nrow(count_data) / N)
+        ", f = ",
+        fmt_f(nrow(count_data) / N)
       )
     } else {
       count_data$.in_reserve <- in_reserve
@@ -1025,14 +1166,21 @@ summary_stage_fallback <- function(object_for_alloc, design, stage_spec,
         )
       noun <- if (length(ancestor_vars) == 0L) "strata" else "pools"
       main <- paste0(
-        fmt_n(nrow(alloc_tbl)), " ", noun, ": ",
-        "N_h ", summary_range(alloc_tbl$N_h, fmt_n), ", ",
-        "n_h ", summary_range(alloc_tbl$n_list - alloc_tbl$n_reserve, fmt_n),
+        fmt_n(nrow(alloc_tbl)),
+        " ",
+        noun,
+        ": ",
+        "N_h ",
+        summary_range(alloc_tbl$N_h, fmt_n),
+        ", ",
+        "n_h ",
+        summary_range(alloc_tbl$n_list - alloc_tbl$n_reserve, fmt_n),
         ", ",
         if (has_reserve) {
           paste0("n_reserve ", summary_range(alloc_tbl$n_reserve, fmt_n), ", ")
         },
-        "f_h ", summary_range(alloc_tbl$n_list / alloc_tbl$N_h, fmt_f)
+        "f_h ",
+        summary_range(alloc_tbl$n_list / alloc_tbl$N_h, fmt_f)
       )
     }
     cli::cat_bullet(paste0(main, suffix), bullet = "bullet")
@@ -1149,10 +1297,15 @@ summary.frame_stack <- function(object, ...) {
     frame = nms,
     rows = vapply(object, nrow, integer(1), USE.NAMES = FALSE),
     membership = unname(as.character(membership[nms])),
-    seed = vapply(object, function(component) {
-      seed <- attr(component, "seed")
-      if (is_null(seed)) NA_real_ else as.numeric(seed)
-    }, numeric(1), USE.NAMES = FALSE)
+    seed = vapply(
+      object,
+      function(component) {
+        seed <- attr(component, "seed")
+        if (is_null(seed)) NA_real_ else as.numeric(seed)
+      },
+      numeric(1),
+      USE.NAMES = FALSE
+    )
   )
   counts <- frame_domain_counts(object)
   coverage <- stack_share_coverage(object)
@@ -1196,7 +1349,8 @@ print.summary_frame_stack <- function(x, ...) {
     seed <- frames$seed[[i]]
     cli::cat_bullet(
       cli::format_inline(paste0(
-        frames$frame[[i]], ": {frames$rows[[i]]} rows | ",
+        frames$frame[[i]],
+        ": {frames$rows[[i]]} rows | ",
         "{.field {frames$membership[[i]]}}",
         if (is.na(seed)) " | no seed" else " | seed {seed}"
       )),
@@ -1267,7 +1421,9 @@ summary_empty_parents <- function(records, stage_idx) {
     return(invisible(NULL))
   }
   counts <- vapply(records, function(r) r$n, integer(1))
-  replicated <- any(!is.na(vapply(records, function(r) r$replicate, integer(1))))
+  replicated <- any(
+    !is.na(vapply(records, function(r) r$replicate, integer(1)))
+  )
   text <- if (replicated) {
     paste0(
       summary_range(counts),
@@ -1275,7 +1431,9 @@ summary_empty_parents <- function(records, stage_idx) {
     )
   } else {
     paste0(
-      sum(counts), " selected parent", if (sum(counts) == 1L) "" else "s",
+      sum(counts),
+      " selected parent",
+      if (sum(counts) == 1L) "" else "s",
       " with nothing to sample (on_empty)"
     )
   }
@@ -1310,7 +1468,8 @@ summary_certainty_count <- function(sample, design, stage_idx) {
   } else {
     keys <- intersect(
       unique(c(
-        collect_ancestor_cluster_vars(design, stage_idx), spec$clusters$vars
+        collect_ancestor_cluster_vars(design, stage_idx),
+        spec$clusters$vars
       )),
       names(sample)
     )
@@ -1336,7 +1495,10 @@ summary_certainty_text <- function(n_cert) {
     if (n > 0L) paste0(n, " certainty selection", if (n > 1L) "s"),
     if (n_single > 0L) {
       paste0(
-        n_single, " pool", if (n_single > 1L) "s", " of one unit taken whole"
+        n_single,
+        " pool",
+        if (n_single > 1L) "s",
+        " of one unit taken whole"
       )
     }
   )

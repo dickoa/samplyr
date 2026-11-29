@@ -43,7 +43,10 @@ The replayed \code{tbl_sample}, or the rebuilt \code{frame_stack} for a
 frame collection. When the receipt carries a frame digest, the replay
 captures its own digest in the same mode (\code{"summary"} or \code{"full"}) and
 compares pool sizes, targets, expected sizes and chances, plus chance
-quantiles or every unit's chance. A difference warns with
+quantiles or every unit's chance, within rounding. The units selected,
+and under \code{"full"} the units taken with certainty, must be the same
+exactly, since a chance can cross to one within any rounding
+tolerance. A difference warns with
 \code{samplyr_warning_replay_digest}. That catches
 a frame saved without its fingerprint, and a version of samplyr or its
 dependencies that resolves the design differently. The comparison is

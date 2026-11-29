@@ -13,8 +13,11 @@ test_that("draw() stores a reserve as an integer and prints it", {
   design <- two_stage_reserve(reserve = 2)
   expect_identical(design$stages[[2]]$draw_spec$reserve, 2L)
   expect_null(design$stages[[1]]$draw_spec$reserve)
-  expect_output(print(design), "n = 4 (per ea_id), method = srswor, reserve = 2",
-                fixed = TRUE)
+  expect_output(
+    print(design),
+    "n = 4 (per ea_id), method = srswor, reserve = 2",
+    fixed = TRUE
+  )
   expect_identical(
     two_stage_reserve(method = "systematic")$stages[[2]]$draw_spec$reserve,
     2L
@@ -61,7 +64,9 @@ test_that("draw() refuses a reserve with a take below 2", {
 
 test_that("a take below 2 from a rate or an allocation is refused before a draw", {
   frame <- data.frame(st = rep(c("A", "B"), c(5, 20)), id = 1:25)
-  by_rate <- sampling_design() |> stratify_by(st) |> draw(frac = 0.2, reserve = 2)
+  by_rate <- sampling_design() |>
+    stratify_by(st) |>
+    draw(frac = 0.2, reserve = 2)
   allocated <- sampling_design() |>
     stratify_by(st, alloc = "proportional") |>
     draw(n = 5, reserve = 2)
@@ -82,8 +87,11 @@ test_that("a take below 2 from a rate or an allocation is refused before a draw"
   # A later stage is judged on every parent before stage 1 is drawn.
   hierarchy <- data.frame(ea = rep(1:4, c(5, 20, 20, 20)), hh = 1:65)
   two_stage <- sampling_design() |>
-    add_stage() |> cluster_by(ea) |> draw(n = 2) |>
-    add_stage() |> draw(frac = 0.2, reserve = 2)
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 2) |>
+    add_stage() |>
+    draw(frac = 0.2, reserve = 2)
   for (run in list(validate_frame, execute)) {
     expect_error(
       run(two_stage, hierarchy),
@@ -119,8 +127,11 @@ test_that("a plan inflated for losses the reserve covers warns", {
   msg <- plan_message(sampling_design() |> draw(n = gross, reserve = 3))
   expect_match(msg, "resp_rate = 0.8", fixed = TRUE)
   expect_match(msg, "with a rate below 1", fixed = TRUE)
-  expect_match(msg, "The reserve also covers nonresponse at this stage, so",
-               fixed = TRUE)
+  expect_match(
+    msg,
+    "The reserve also covers nonresponse at this stage, so",
+    fixed = TRUE
+  )
   expect_no_match(msg, "ineligible", fixed = TRUE)
   expect_match(
     msg,
@@ -132,12 +143,19 @@ test_that("a plan inflated for losses the reserve covers warns", {
   net$params$eligibility_rate <- 0.9
   msg <- plan_message(sampling_design() |> draw(n = net, reserve = 3))
   expect_match(msg, "eligibility_rate = 0.9", fixed = TRUE)
-  expect_match(msg, "The reserve also replaces ineligible units, so",
-               fixed = TRUE)
+  expect_match(
+    msg,
+    "The reserve also replaces ineligible units, so",
+    fixed = TRUE
+  )
   expect_no_match(msg, "resp_rate|persons|nonresponse")
 
-  both <- svyplan::n_prop(p = 0.3, moe = 0.1, resp_rate = 0.8,
-                          eligibility_rate = 0.9)
+  both <- svyplan::n_prop(
+    p = 0.3,
+    moe = 0.1,
+    resp_rate = 0.8,
+    eligibility_rate = 0.9
+  )
   msg <- plan_message(sampling_design() |> draw(n = both, reserve = 3))
   expect_match(msg, "with rates below 1", fixed = TRUE)
   expect_match(
@@ -154,11 +172,16 @@ test_that("a plan inflated for losses the reserve covers warns", {
   # A take of PSUs is inflated by the PSU rate only. n_cluster() keeps one
   # rate per stage.
   cluster <- svyplan::n_cluster(
-    stage_cost = c(500, 50), icc = 0.05, cv = 0.05,
-    resp_rate = c(0.9, 0.8)
+    stage_cost = c(500, 50),
+    icc = 0.05,
+    cv = 0.05,
+    resp_rate = c(0.9, 0.8),
+    unit_relvar = 1
   )
   msg <- plan_message(
-    sampling_design() |> add_stage() |> cluster_by(ea_id) |>
+    sampling_design() |>
+      add_stage() |>
+      cluster_by(ea_id) |>
       draw(n = cluster, reserve = 3)
   )
   expect_match(msg, "resp_rate_1 = 0.9", fixed = TRUE)
@@ -166,8 +189,12 @@ test_that("a plan inflated for losses the reserve covers warns", {
   # A rate above the last stage covers units, not persons within them.
   expect_no_match(msg, "Keep", fixed = TRUE)
   msg <- plan_message(
-    sampling_design() |> add_stage() |> cluster_by(ea_id) |> draw(n = 3) |>
-      add_stage() |> draw(n = cluster, reserve = 3)
+    sampling_design() |>
+      add_stage() |>
+      cluster_by(ea_id) |>
+      draw(n = 3) |>
+      add_stage() |>
+      draw(n = cluster, reserve = 3)
   )
   expect_match(msg, "resp_rate = 0.8", fixed = TRUE)
   expect_match(msg, "covers nonresponse within responding units.$")
@@ -175,28 +202,47 @@ test_that("a plan inflated for losses the reserve covers warns", {
 
   # Custom stage names do not change the rate names, as for an allocation.
   named <- svyplan::n_cluster(
-    stage_cost = c(ea = 500, hh = 50), icc = 0.05, cv = 0.05,
-    resp_rate = c(0.9, 0.8)
+    stage_cost = c(ea = 500, hh = 50),
+    icc = 0.05,
+    cv = 0.05,
+    resp_rate = c(0.9, 0.8),
+    unit_relvar = 1
   )
   msg <- plan_message(
-    sampling_design() |> add_stage() |> cluster_by(ea_id) |>
+    sampling_design() |>
+      add_stage() |>
+      cluster_by(ea_id) |>
       draw(n = named, reserve = 3)
   )
   expect_match(msg, "resp_rate_1 = 0.9", fixed = TRUE)
 
   # A rate of 1 at the stage at hand is no inflation, whatever the others.
   early <- svyplan::n_cluster(
-    stage_cost = c(500, 50), icc = 0.05, cv = 0.05,
-    resp_rate = c(1, 0.8)
+    stage_cost = c(500, 50),
+    icc = 0.05,
+    cv = 0.05,
+    resp_rate = c(1, 0.8),
+    unit_relvar = 1
   )
   expect_no_warning(
-    sampling_design() |> add_stage() |> cluster_by(ea_id) |>
+    sampling_design() |>
+      add_stage() |>
+      cluster_by(ea_id) |>
       draw(n = early, reserve = 3)
   )
-  ones <- svyplan::n_cluster(stage_cost = c(500, 50), icc = 0.05, cv = 0.05)
+  ones <- svyplan::n_cluster(
+    stage_cost = c(500, 50),
+    icc = 0.05,
+    cv = 0.05,
+    unit_relvar = 1
+  )
   expect_no_warning(
-    sampling_design() |> add_stage() |> cluster_by(ea_id) |> draw(n = 3) |>
-      add_stage() |> draw(n = ones, reserve = 3)
+    sampling_design() |>
+      add_stage() |>
+      cluster_by(ea_id) |>
+      draw(n = 3) |>
+      add_stage() |>
+      draw(n = ones, reserve = 3)
   )
 })
 
@@ -206,7 +252,10 @@ test_that("an allocation's rates are read per stratum and per stage", {
     cli::ansi_strip(conditionMessage(w))
   }
   frame <- data.frame(
-    stratum = c("A", "B"), N = c(4000, 3000), sd = c(10, 15), mean = c(50, 60)
+    stratum = c("A", "B"),
+    N = c(4000, 3000),
+    sd = c(10, 15),
+    mean = c(50, 60)
   )
 
   # n_alloc() keeps one rate per stratum. The lowest is named, so a first
@@ -229,47 +278,70 @@ test_that("an allocation's rates are read per stratum and per stage", {
 
   # A two-stage allocation sets its PSU rate as a frame column.
   clustered <- transform(
-    frame, icc_1 = 0.05, cost_1 = 400, cost_2 = 40,
+    frame,
+    icc_1 = 0.05,
+    cost_1 = 400,
+    cost_2 = 40,
     resp_rate_1 = c(1, 0.85)
   )
   plan <- svyplan::n_alloc(clustered, cv = 0.02)
   expect_identical(plan$stages, 2L)
   msg <- plan_message(
-    sampling_design() |> stratify_by(stratum) |> cluster_by(ea) |>
+    sampling_design() |>
+      stratify_by(stratum) |>
+      cluster_by(ea) |>
       draw(n = plan, reserve = 3)
   )
   expect_match(msg, "resp_rate_1 = 0.85` in stratum B", fixed = TRUE)
   expect_no_warning(
-    sampling_design() |> stratify_by(stratum) |> cluster_by(ea) |>
+    sampling_design() |>
+      stratify_by(stratum) |>
+      cluster_by(ea) |>
       draw(n = 3) |>
-      add_stage() |> stratify_by(stratum) |> draw(n = plan, reserve = 3)
+      add_stage() |>
+      stratify_by(stratum) |>
+      draw(n = plan, reserve = 3)
   )
 
   # A joint allocation can override the rate per stratum and indicator.
   joint_frame <- data.frame(
-    stratum = c("A", "B"), N = c(20000, 8000), N_1 = c(400, 160),
-    cost_1 = 400, cost_2 = 40, take_2 = c(12, 8)
+    stratum = c("A", "B"),
+    N = c(20000, 8000),
+    N_1 = c(400, 160),
+    cost_1 = 400,
+    cost_2 = 40,
+    take_2 = c(12, 8)
   )
   measures <- data.frame(
     stratum = c("A", "B", "A", "B"),
     name = rep(c("coverage", "anc"), each = 2),
-    p = c(0.5, 0.4, 0.6, 0.7), icc_1 = 0.05,
+    p = c(0.5, 0.4, 0.6, 0.7),
+    icc_1 = 0.05,
     resp_rate = c(1, 1, 1, 0.65)
   )
   plan <- svyplan::n_alloc_joint(
-    joint_frame, measures,
+    joint_frame,
+    measures,
     targets = data.frame(name = c("coverage", "anc"), cv = 0.10)
   )
   msg <- plan_message(
-    sampling_design() |> stratify_by(stratum) |> cluster_by(ea) |>
+    sampling_design() |>
+      stratify_by(stratum) |>
+      cluster_by(ea) |>
       draw(n = 3) |>
-      add_stage() |> stratify_by(stratum) |> draw(n = plan, reserve = 3)
+      add_stage() |>
+      stratify_by(stratum) |>
+      draw(n = plan, reserve = 3)
   )
   expect_match(
-    msg, "resp_rate = 0.65` in stratum B for indicator anc", fixed = TRUE
+    msg,
+    "resp_rate = 0.65` in stratum B for indicator anc",
+    fixed = TRUE
   )
   expect_no_warning(
-    sampling_design() |> stratify_by(stratum) |> cluster_by(ea) |>
+    sampling_design() |>
+      stratify_by(stratum) |>
+      cluster_by(ea) |>
       draw(n = plan, reserve = 3)
   )
 })
@@ -277,13 +349,19 @@ test_that("an allocation's rates are read per stratum and per stage", {
 test_that("a register plan's take stage reads the plan's final rate", {
   plan <- svyplan::n_alloc_joint(
     data.frame(stratum = c("A", "B"), N = c(2000, 1600), take_2 = 10),
-    data.frame(stratum = c("A", "B"), name = "y", p = c(0.5, 0.4),
-               icc_1 = 0.05),
+    data.frame(
+      stratum = c("A", "B"),
+      name = "y",
+      p = c(0.5, 0.4),
+      icc_1 = 0.05
+    ),
     targets = data.frame(name = "y", cv = 0.10),
-    psu = certainty_plan_register(), resp_rate = 0.8
+    psu = certainty_plan_register(),
+    resp_rate = 0.8
   )
   stage1 <- sampling_design() |>
-    stratify_by(stratum) |> cluster_by(psu_id) |>
+    stratify_by(stratum) |>
+    cluster_by(psu_id) |>
     draw(n = plan, method = "pps_brewer", mos = N)
   w <- expect_warning(
     stage1 |> add_stage() |> draw(n = plan, reserve = 2),
@@ -293,7 +371,8 @@ test_that("a register plan's take stage reads the plan's final rate", {
   # Stage 1 of a register plan still takes no reserve.
   expect_error(
     sampling_design() |>
-      stratify_by(stratum) |> cluster_by(psu_id) |>
+      stratify_by(stratum) |>
+      cluster_by(psu_id) |>
       draw(n = plan, method = "pps_brewer", mos = N, reserve = 2),
     class = "samplyr_error_reserve_method"
   )
@@ -301,9 +380,11 @@ test_that("a register plan's take stage reads the plan's final rate", {
   unit_rate <- certainty_plan_fixture()
   expect_no_warning(
     sampling_design() |>
-      stratify_by(stratum) |> cluster_by(psu_id) |>
+      stratify_by(stratum) |>
+      cluster_by(psu_id) |>
       draw(n = unit_rate, method = "pps_brewer", mos = N) |>
-      add_stage() |> draw(n = unit_rate, reserve = 2)
+      add_stage() |>
+      draw(n = unit_rate, reserve = 2)
   )
 })
 
@@ -337,8 +418,12 @@ test_that("execute() checks the reserve of a design read from file", {
   # read_design() does not rerun draw(), so execute() is the gate.
   path <- withr::local_tempfile(fileext = ".json")
   write_design(sampling_design() |> draw(n = 4, reserve = 2), path)
-  text <- sub('"n": 4', '"n": 1', paste(readLines(path), collapse = "\n"),
-              fixed = TRUE)
+  text <- sub(
+    '"n": 4',
+    '"n": 1',
+    paste(readLines(path), collapse = "\n"),
+    fixed = TRUE
+  )
   writeLines(text, path)
   restored <- read_design(path)
   expect_error(
@@ -630,39 +715,72 @@ test_that("a design without a reserve draws the same units as before", {
     "d0586b795af17d68a7504a6981bcdbcf"
   )
   expect_identical(
-    ids(q(sampling_design() |> stratify_by(region) |> draw(n = 5) |>
-            execute(bfa_eas, seed = 2))),
+    ids(q(
+      sampling_design() |>
+        stratify_by(region) |>
+        draw(n = 5) |>
+        execute(bfa_eas, seed = 2)
+    )),
     "74eed1a7089c4763d68b507a5699d773"
   )
   expect_identical(
-    ids(q(sampling_design() |> add_stage() |> stratify_by(region) |>
-            cluster_by(province) |> draw(n = 2) |> add_stage() |>
-            draw(n = 4) |> execute(bfa_eas, seed = 3))),
+    ids(q(
+      sampling_design() |>
+        add_stage() |>
+        stratify_by(region) |>
+        cluster_by(province) |>
+        draw(n = 2) |>
+        add_stage() |>
+        draw(n = 4) |>
+        execute(bfa_eas, seed = 3)
+    )),
     "fb5af7c5d09b5cd90ae39bbe7979cec7"
   )
   # Re-recorded when sondage 0.11.0 began returning brewer samples in
   # ascending unit order. The selected units are unchanged.
   expect_identical(
-    ids(q(sampling_design() |> stratify_by(region) |>
-            draw(n = 4, method = "pps_brewer", mos = households) |>
-            execute(bfa_eas, seed = 4))),
+    ids(q(
+      sampling_design() |>
+        stratify_by(region) |>
+        draw(n = 4, method = "pps_brewer", mos = households) |>
+        execute(bfa_eas, seed = 4)
+    )),
     "c07e714214959367cad729e983874da3"
   )
   expect_identical(
-    ids(q(sampling_design() |> stratify_by(region) |>
-            draw(n = 4, method = "systematic") |>
-            execute(bfa_eas, seed = 5))),
+    ids(q(
+      sampling_design() |>
+        stratify_by(region) |>
+        draw(n = 4, method = "systematic") |>
+        execute(bfa_eas, seed = 5)
+    )),
     "477d53e2174c2419b03882ea9ddfd252"
   )
   expect_identical(
-    ids(q(sampling_design() |> stratify_by(region) |> draw(n = 8) |>
-            execute(bfa_eas, seed = 6, panels = 4)), ".panel"),
+    ids(
+      q(
+        sampling_design() |>
+          stratify_by(region) |>
+          draw(n = 8) |>
+          execute(bfa_eas, seed = 6, panels = 4)
+      ),
+      ".panel"
+    ),
     "ad572b4d6ec2525eae365952dc42a0c0"
   )
   expect_identical(
-    ids(q(sampling_design() |> add_stage() |> cluster_by(province) |>
-            draw(n = 3) |> add_stage() |> draw(n = 2) |>
-            execute(bfa_eas, seed = 7, reps = 3)), ".replicate"),
+    ids(
+      q(
+        sampling_design() |>
+          add_stage() |>
+          cluster_by(province) |>
+          draw(n = 3) |>
+          add_stage() |>
+          draw(n = 2) |>
+          execute(bfa_eas, seed = 7, reps = 3)
+      ),
+      ".replicate"
+    ),
     "05396ce603ee518cf9f31cc24c03ff7b"
   )
 })
@@ -674,11 +792,14 @@ ordered_lists <- function(B, m) {
   if (m == 0) {
     return(matrix(integer(), 1, 0))
   }
-  do.call(rbind, lapply(seq_len(B), function(i) {
-    rest <- setdiff(seq_len(B), i)
-    sub <- ordered_lists(B - 1, m - 1)
-    cbind(i, matrix(rest[sub], nrow(sub)))
-  }))
+  do.call(
+    rbind,
+    lapply(seq_len(B), function(i) {
+      rest <- setdiff(seq_len(B), i)
+      sub <- ordered_lists(B - 1, m - 1)
+      cbind(i, matrix(rest[sub], nrow(sub)))
+    })
+  )
 }
 
 # Releases one reserve unit per failure, then `extra` more, at most `cap`.
@@ -701,13 +822,13 @@ expected_eligible <- function(type, b, r, ...) {
     main <- t[seq_len(b)]
     released <- field_release(main, t[b + seq_len(r)], b, ...)
     x <- settle_reserve_pool(main, released, B, r)
-    B * (x$n_eligible - x$stopped) /
-      (x$n_attempted - x$stopped - x$n_unknown)
+    B * (x$n_eligible - x$stopped) / (x$n_attempted - x$stopped - x$n_unknown)
   })
   mean(est)
 }
 
 test_that("the settled eligible count is exact over every release order", {
+  skip_if_slow()
   # Categories: 1 interview, 2 eligible non-interview, 4 not eligible.
   type <- c(4L, 1L, 1L, 1L, 2L, 2L, 1L)
   expect_equal(expected_eligible(type, b = 2, r = 3), 6)
@@ -806,15 +927,19 @@ test_that("a settled sample keeps the respondents at their exact weights", {
   expect_identical(pools$eligible_rule, rep("resolved", 5))
   expect_output(
     print(summary(settled)),
-    paste("ran_out 2, under_released 1, over_released 1, no_respondent 1",
-          "of 5 pools, dropped 1"),
+    paste(
+      "ran_out 2, under_released 1, over_released 1, no_respondent 1",
+      "of 5 pools, dropped 1"
+    ),
     fixed = TRUE
   )
   # 14 eligible, 4 ineligible and 5 unknown among 23 units, 10 respondents.
   expect_output(
     print(summary(settled)),
-    paste("Realized eligibility_rate 0.778, resp_rate 0.559,",
-          "n_respondents / n_attempted 0.435, sd between pools 0.047"),
+    paste(
+      "Realized eligibility_rate 0.778, resp_rate 0.559,",
+      "n_respondents / n_attempted 0.435, sd between pools 0.047"
+    ),
     fixed = TRUE
   )
   rates <- reserve_realized_rates(pools)
@@ -828,24 +953,38 @@ test_that("a settled sample keeps the respondents at their exact weights", {
   expect_equal(rates[["completes_sd"]], sqrt(var(share) - mean(noise)))
   # With no unit resolved, unknowns count as eligible, as in the weights.
   unresolved <- tibble::tibble(
-    n_attempted = 4L, n_eligible = 0L, n_ineligible = 0L, n_respondents = 0L
+    n_attempted = 4L,
+    n_eligible = 0L,
+    n_ineligible = 0L,
+    n_respondents = 0L
   )
   unresolved$stopped <- 0L
   expect_identical(
     reserve_realized_rates(unresolved),
-    c(eligibility_rate = 1, resp_rate = 0, completes = 0,
-      completes_sd = NA_real_)
+    c(
+      eligibility_rate = 1,
+      resp_rate = 0,
+      completes = 0,
+      completes_sd = NA_real_
+    )
   )
   unresolved$n_ineligible <- 4L
   expect_identical(
     reserve_realized_rates(unresolved),
-    c(eligibility_rate = 0, resp_rate = NA_real_, completes = 0,
-      completes_sd = NA_real_)
+    c(
+      eligibility_rate = 0,
+      resp_rate = NA_real_,
+      completes = 0,
+      completes_sd = NA_real_
+    )
   )
   # Pools as alike as their noise allows have no spread beyond it.
   alike <- tibble::tibble(
-    n_attempted = c(10L, 10L), n_eligible = 10L, n_ineligible = 0L,
-    n_respondents = c(5L, 6L), stopped = 0L
+    n_attempted = c(10L, 10L),
+    n_eligible = 10L,
+    n_ineligible = 0L,
+    n_respondents = c(5L, 6L),
+    stopped = 0L
   )
   expect_identical(reserve_realized_rates(alike)[["completes_sd"]], 0)
 })
@@ -872,32 +1011,48 @@ test_that("outcomes that break the release protocol are refused by pool", {
   listed$code <- set_codes(listed, codes)
   bad <- listed
   bad$code[which(bad$code == 4.6)[1]] <- 9
-  expect_error(execute(bad, response_status = code),
-               class = "samplyr_error_reserve_protocol")
+  expect_error(
+    execute(bad, response_status = code),
+    class = "samplyr_error_reserve_protocol"
+  )
   bad <- listed
   bad$code[bad$ea_id == 1L & bad$.reserve_2 == 0L][1] <- NA
-  expect_error(execute(bad, response_status = code), "ea_id = 1",
-               class = "samplyr_error_reserve_protocol")
+  expect_error(
+    execute(bad, response_status = code),
+    "ea_id = 1",
+    class = "samplyr_error_reserve_protocol"
+  )
   bad <- listed
   bad$code[bad$ea_id == 2L & bad$.reserve_2 == 1L] <- NA
-  expect_error(execute(bad, response_status = code), "ea_id = 2",
-               class = "samplyr_error_reserve_protocol")
+  expect_error(
+    execute(bad, response_status = code),
+    "ea_id = 2",
+    class = "samplyr_error_reserve_protocol"
+  )
 })
 
 test_that("settling is refused once settled, without a reserve, or with other input", {
   listed <- listed_sample()
   listed$code <- set_codes(listed, settle_codes(3))
   settled <- execute(listed, response_status = code)
-  expect_error(execute(settled, response_status = code),
-               class = "samplyr_error_reserve_already_settled")
-  expect_error(execute(listed, response_status = code, seed = 1),
-               class = "samplyr_error_execute_argument")
-  expect_error(execute(listed, response_status = nothing_here),
-               class = "samplyr_error_execute_argument")
+  expect_error(
+    execute(settled, response_status = code),
+    class = "samplyr_error_reserve_already_settled"
+  )
+  expect_error(
+    execute(listed, response_status = code, seed = 1),
+    class = "samplyr_error_execute_argument"
+  )
+  expect_error(
+    execute(listed, response_status = nothing_here),
+    class = "samplyr_error_execute_argument"
+  )
   plain <- sampling_design() |> draw(n = 3) |> execute(settle_frame(), seed = 1)
   plain$code <- 1
-  expect_error(execute(plain, response_status = code),
-               class = "samplyr_error_execute_argument")
+  expect_error(
+    execute(plain, response_status = code),
+    class = "samplyr_error_execute_argument"
+  )
 })
 
 test_that("a stage below a first-stage reserve waits for its settlement", {
@@ -910,11 +1065,15 @@ test_that("a stage below a first-stage reserve waits for its settlement", {
     add_stage() |>
     draw(n = 2)
   frame <- settle_frame()
-  expect_error(execute(design, frame, seed = 1),
-               class = "samplyr_error_reserve_unsettled")
+  expect_error(
+    execute(design, frame, seed = 1),
+    class = "samplyr_error_reserve_unsettled"
+  )
   listed <- execute(design, frame, stages = 1, seed = 1) |> suppressWarnings()
-  expect_error(execute(listed, frame, seed = 2),
-               class = "samplyr_error_reserve_unsettled")
+  expect_error(
+    execute(listed, frame, seed = 2),
+    class = "samplyr_error_reserve_unsettled"
+  )
 
   # The first EA of the north take is inaccessible, its reserve responds.
   north_take <- listed$ea_id[listed$region == "north" & listed$.reserve_1 == 0L]
@@ -924,8 +1083,10 @@ test_that("a stage below a first-stage reserve waits for its settlement", {
   # Every household row of an EA carries the EA's code.
   mixed <- listed
   mixed$access[which(mixed$ea_id == min(north_take))[1]] <- 1
-  expect_error(execute(mixed, response_status = access),
-               class = "samplyr_error_reserve_protocol")
+  expect_error(
+    execute(mixed, response_status = access),
+    class = "samplyr_error_reserve_protocol"
+  )
 
   settled <- execute(listed, response_status = access)
   north <- settled[settled$region == "north", ]
@@ -992,14 +1153,18 @@ test_that("a settlement records the attempted units its sample drops", {
     reserve <- rows[listed$.reserve_2[rows] > 0L & !is.na(listed$code[rows])]
     reserve <- reserve[order(listed$.reserve_2[reserve])]
     for (r in reserve) {
-      if (sum(digit[kept] == 1) >= 3) break
+      if (sum(digit[kept] == 1) >= 3) {
+        break
+      }
       kept <- c(kept, r)
     }
     expected <- c(expected, kept[digit[kept] %in% 2:4])
   }
   expect_setequal(units$rows$hh_id, listed$hh_id[expected])
-  expect_identical(units$code[order(units$rows$hh_id)],
-                   as.integer(digit[expected][order(listed$hh_id[expected])]))
+  expect_identical(
+    units$code[order(units$rows$hh_id)],
+    as.integer(digit[expected][order(listed$hh_id[expected])])
+  )
   # EA 2 released a reserve after its stop, which is not kept.
   late <- listed$ea_id == 2 & listed$.reserve_2 == 2L
   expect_identical(digit[late], 4)
@@ -1020,20 +1185,33 @@ test_that("a settlement records the attempted units its sample drops", {
   write_design(settled, path, frame = settle_frame())
   replayed <- replay_design(read_design(path), settle_frame())
   again <- attr(replayed, "metadata")$reserve_settlement$units
-  expect_identical(again[c("pool", "unit", "code")],
-                   units[c("pool", "unit", "code")])
+  expect_identical(
+    again[c("pool", "unit", "code")],
+    units[c("pool", "unit", "code")]
+  )
   expect_setequal(names(again$rows), names(units$rows))
   others <- setdiff(names(units$rows), "code")
   expect_identical(again$rows[others], units$rows[others])
   expect_identical(again$rows$code, floor(units$rows$code))
 
   # A stage-1 settlement keeps them through the continuation.
-  design <- sampling_design() |> add_stage() |> cluster_by(ea_id) |>
-    draw(n = 2, reserve = 2) |> add_stage() |> draw(n = 2)
-  first <- suppressWarnings(execute(design, settle_frame(), seed = 1,
-                                    stages = 1))
-  first$code <- ifelse(first$.reserve_1 == 0L,
-                       ifelse(first$ea_id == min(first$ea_id), 4, 1), NA)
+  design <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea_id) |>
+    draw(n = 2, reserve = 2) |>
+    add_stage() |>
+    draw(n = 2)
+  first <- suppressWarnings(execute(
+    design,
+    settle_frame(),
+    seed = 1,
+    stages = 1
+  ))
+  first$code <- ifelse(
+    first$.reserve_1 == 0L,
+    ifelse(first$ea_id == min(first$ea_id), 4, 1),
+    NA
+  )
   rank_one <- first$.reserve_1 == 1L
   first$code[rank_one] <- 1
   first <- suppressWarnings(execute(first, response_status = code))
@@ -1114,11 +1292,15 @@ test_that("a settled reserve below stage 1 exports by ultimate clusters", {
   # and 4 once the unit that stopped the list and an unknown are left out.
   expect_identical(data$ea_id[!respondent], c(1L, 3L, 4L))
   expect_identical(data$code[!respondent], c(4, 4, 4))
-  expect_equal(data$.weight[!respondent],
-               c(4 / 3 * 10 / 4, 4 / 3 * 10 / 3, 3 / 2 * 10 / 4))
+  expect_equal(
+    data$.weight[!respondent],
+    c(4 / 3 * 10 / 4, 4 / 3 * 10 / 3, 3 / 2 * 10 / 4)
+  )
   # Every pool's weights then sum to its size times the stage-1 weight.
-  expect_equal(as.vector(tapply(data$.weight, data$ea_id, sum)),
-               c(4 / 3 * c(10, 10, 10), 3 / 2 * c(10, 3)))
+  expect_equal(
+    as.vector(tapply(data$.weight, data$ea_id, sum)),
+    c(4 / 3 * c(10, 10, 10), 3 / 2 * c(10, 3))
+  )
   # The added rows sit in their EAs and hold NA, so an analysis total and
   # its variance are the ultimate-cluster ones of the respondents: with
   # replacement, over each region's EA totals.
@@ -1142,8 +1324,10 @@ test_that("the weighting-loss verbs and varcomp() wait for the settlement", {
   listed <- export_listed()
   expect_error(design_effect(listed), class = "samplyr_error_reserve_unsettled")
   expect_error(effective_n(listed), class = "samplyr_error_reserve_unsettled")
-  expect_error(varcomp(listed, ~hh_id),
-               class = "samplyr_error_reserve_unsettled")
+  expect_error(
+    varcomp(listed, ~hh_id),
+    class = "samplyr_error_reserve_unsettled"
+  )
 
   # A stage 1 whose reserve stage is still to be drawn holds no list.
   stage1 <- execute(settle_design(), export_frame(), stages = 1, seed = 15) |>
@@ -1156,7 +1340,10 @@ test_that("the weighting-loss verbs and varcomp() wait for the settlement", {
   settled <- settled_sample()
   w <- settled$.weight
   expect_equal(effective_n(settled), sum(w)^2 / sum(w^2))
-  expect_equal(as.double(design_effect(settled)), length(w) * sum(w^2) / sum(w)^2)
+  expect_equal(
+    as.double(design_effect(settled)),
+    length(w) * sum(w^2) / sum(w)^2
+  )
   expect_s3_class(varcomp(settled, ~hh_id), "svyplan_varcomp")
 })
 
@@ -1170,10 +1357,14 @@ test_that("the full and two-phase routes refuse a settled reserve", {
     )
   }
   phase2 <- sampling_design() |> draw(n = 4) |> execute(settled, seed = 1)
-  expect_error(as_svydesign(phase2),
-               class = "samplyr_error_reserve_full_export")
-  expect_error(as_svrepdesign(phase2),
-               class = "samplyr_error_reserve_full_export")
+  expect_error(
+    as_svydesign(phase2),
+    class = "samplyr_error_reserve_full_export"
+  )
+  expect_error(
+    as_svrepdesign(phase2),
+    class = "samplyr_error_reserve_full_export"
+  )
 })
 
 no_respondent_codes <- list(main = c(2, 4, 3), reserve = c(2, 4, 3))
@@ -1200,11 +1391,20 @@ alternating <- function(cohorts) {
 
 test_that("a schedule with several cohorts per panel takes no reserve", {
   below <- sampling_design() |>
-    add_stage() |> cluster_by(ea) |> draw(n = 8) |>
-    add_stage() |> cluster_by(hh) |> draw(n = 2, reserve = 2)
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 8) |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 2, reserve = 2)
   expect_error(
-    execute(below, panel_eas(), stages = 1, panels = alternating(TRUE),
-            seed = 1),
+    execute(
+      below,
+      panel_eas(),
+      stages = 1,
+      panels = alternating(TRUE),
+      seed = 1
+    ),
     "Stage 2 draws a `reserve`",
     class = "samplyr_error_cohort_stages"
   )
@@ -1212,20 +1412,37 @@ test_that("a schedule with several cohorts per panel takes no reserve", {
   regions <- data.frame(region = 1:6)
   eas <- data.frame(region = rep(1:6, each = 2), ea = 1:12)
   above <- sampling_design() |>
-    add_stage() |> cluster_by(region) |> draw(n = 2, reserve = 2) |>
-    add_stage() |> cluster_by(ea) |> draw(n = 2) |>
-    add_stage() |> cluster_by(hh) |> draw(n = 2)
+    add_stage() |>
+    cluster_by(region) |>
+    draw(n = 2, reserve = 2) |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 2) |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 2)
   listed <- execute(above, regions, stages = 1, seed = 1)
   listed$code <- ifelse(listed$.reserve_1 == 0L, 1, NA)
   settled <- execute(listed, response_status = code)
   expect_error(
-    execute(settled, eas, stages = 2, panels = alternating(TRUE),
-            panel_stage = 2, seed = 2),
+    execute(
+      settled,
+      eas,
+      stages = 2,
+      panels = alternating(TRUE),
+      panel_stage = 2,
+      seed = 2
+    ),
     class = "samplyr_error_cohort_stages"
   )
   # One cohort per panel completes, so the master settles.
-  master <- execute(below, panel_eas(), stages = 1,
-                    panels = alternating(FALSE), seed = 1)
+  master <- execute(
+    below,
+    panel_eas(),
+    stages = 1,
+    panels = alternating(FALSE),
+    seed = 1
+  )
   for (t in 1:2) {
     master <- execute(master, panel_listing(), period = t, seed = t + 1)
   }
@@ -1236,10 +1453,18 @@ test_that("an occasion of a master with a reserve is refused, settled or not", {
   skip_if_not_installed("survey")
   skip_if_not_installed("srvyr")
   design <- sampling_design() |>
-    add_stage() |> cluster_by(ea) |> draw(n = 8) |>
-    add_stage() |> cluster_by(hh) |> draw(n = 2, reserve = 2)
-  master <- execute(design, list(panel_eas(), panel_listing()),
-                    panels = alternating(FALSE), seed = 1)
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 8) |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 2, reserve = 2)
+  master <- execute(
+    design,
+    list(panel_eas(), panel_listing()),
+    panels = alternating(FALSE),
+    seed = 1
+  )
   master$code <- ifelse(master$.reserve_2 == 0L, 1, NA)
   settled <- execute(master, response_status = code)
   expect_s3_class(as_svydesign(settled), "survey.design")
@@ -1251,12 +1476,18 @@ test_that("an occasion of a master with a reserve is refused, settled or not", {
       "Stage 2 lists a take and a reserve",
       class = "samplyr_error_reserve_full_export"
     )
-    expect_error(as_svrepdesign(occasion),
-                 class = "samplyr_error_reserve_full_export")
-    expect_error(srvyr::as_survey_design(occasion),
-                 class = "samplyr_error_reserve_full_export")
-    expect_error(srvyr::as_survey_rep(occasion),
-                 class = "samplyr_error_reserve_full_export")
+    expect_error(
+      as_svrepdesign(occasion),
+      class = "samplyr_error_reserve_full_export"
+    )
+    expect_error(
+      srvyr::as_survey_design(occasion),
+      class = "samplyr_error_reserve_full_export"
+    )
+    expect_error(
+      srvyr::as_survey_rep(occasion),
+      class = "samplyr_error_reserve_full_export"
+    )
   }
 })
 
@@ -1304,11 +1535,15 @@ test_that("the added rows carry their codes in the column's type", {
     data$code[is.na(data$.sample_id) & data$ea_id == 3L]
   }
   expect_identical(placeholder_code(identity), c(4, 4, 2, 2))
-  expect_identical(placeholder_code(code_words),
-                   rep(c("ineligible", "noninterview"), each = 2))
+  expect_identical(
+    placeholder_code(code_words),
+    rep(c("ineligible", "noninterview"), each = 2)
+  )
   held <- placeholder_code(function(code) factor(code_words(code)))
-  expect_identical(as.character(held),
-                   rep(c("ineligible", "noninterview"), each = 2))
+  expect_identical(
+    as.character(held),
+    rep(c("ineligible", "noninterview"), each = 2)
+  )
   # A factor without the level gains it.
   without <- factor("interview", levels = c("interview", "ineligible"))
   added <- reserve_category_value(without, 2L, 2, "noninterview")
@@ -1319,8 +1554,10 @@ test_that("the added rows carry their codes in the column's type", {
 test_that("a pool of unknowns takes the resolved rate of its strata", {
   settled <- settled_sample(list(main = c(3, 3, 3), reserve = c(3, 3, 3)))
   pools <- attr(settled, "metadata")$reserve_settlement$pools
-  expect_identical(pools$eligible_rule,
-                   c("resolved", "resolved", "strata", "resolved", "resolved"))
+  expect_identical(
+    pools$eligible_rule,
+    c("resolved", "resolved", "strata", "resolved", "resolved")
+  )
   # North resolved units: 3 of 4 eligible in pool 1, and 2 of 2 in pool 2
   # once the unit that stopped it is left out.
   expect_equal(pools$eligible[3], 10 * (3 + 2) / (4 + 2))
@@ -1362,12 +1599,14 @@ test_that("a pool of unknowns shares its estimate among its units", {
   svy <- suppressWarnings(as_svydesign(settled))
   rows <- pool_3(svy)
   expect_identical(rows$code, c(rep(2, 6), 4))
-  expect_equal(rows$.weight,
-               c(rep(4 / 3 * 10 * 5 / 6 / 6, 6), 4 / 3 * 10 / 6))
+  expect_equal(rows$.weight, c(rep(4 / 3 * 10 * 5 / 6 / 6, 6), 4 / 3 * 10 / 6))
   # It names no recorded unit, which the export marks with 0.
-  expect_identical(attr(svy, "samplyr_reserve_units")[
-    which(is.na(svy$variables$.sample_id) & svy$variables$ea_id == 3L)[7]
-  ], 0L)
+  expect_identical(
+    attr(svy, "samplyr_reserve_units")[
+      which(is.na(svy$variables$.sample_id) & svy$variables$ea_id == 3L)[7]
+    ],
+    0L
+  )
   # Every pool's weights sum to its stage-1 weight times its N (closed form).
   pools <- attr(settled, "metadata")$reserve_settlement$pools
   sums <- tapply(svy$variables$.weight, svy$variables$ea_id, sum)
@@ -1449,8 +1688,10 @@ test_that("svrep moves a pool's nonrespondent weight to the respondents of its s
 
   # The rows stay, with NA in the analysis variables.
   expect_true(all(is.na(data$hh_id[held])))
-  expect_error(survey::svytotal(~hh_id, adjusted),
-               "All replicates contained NAs")
+  expect_error(
+    survey::svytotal(~hh_id, adjusted),
+    "All replicates contained NAs"
+  )
   expect_false(anyNA(coef(survey::svytotal(~hh_id, adjusted, na.rm = TRUE))))
   svy <- suppressWarnings(as_svydesign(settled))
   expect_true(is.na(coef(survey::svytotal(~hh_id, svy))))
@@ -1548,9 +1789,12 @@ test_that("a pool estimated to hold no eligible unit is exported as ineligible",
   # At stage 1, the ineligible units carry the pool, and a stage drawn after
   # the settlement exports.
   design <- sampling_design() |>
-    add_stage() |> stratify_by(region) |> cluster_by(ea) |>
+    add_stage() |>
+    stratify_by(region) |>
+    cluster_by(ea) |>
     draw(n = 2, reserve = 2) |>
-    add_stage() |> draw(n = 2)
+    add_stage() |>
+    draw(n = 2)
   frame <- data.frame(region = rep(c("a", "b"), each = 10), ea = 1:20)
   listed <- execute(design, frame, stages = 1, seed = 1)
   b <- listed$region == "b"
@@ -1562,8 +1806,10 @@ test_that("a pool estimated to hold no eligible unit is exported as ineligible",
   data <- svy$variables
   expect_identical(data$code[data$region == "b"], c(4, 4))
   expect_equal(data$.weight[data$region == "b"], c(5, 5))
-  listing <- data.frame(ea = rep(settled$ea, each = 5),
-                        hh = seq_len(5 * nrow(settled)))
+  listing <- data.frame(
+    ea = rep(settled$ea, each = 5),
+    hh = seq_len(5 * nrow(settled))
+  )
   full <- execute(settled, listing, seed = 2)
   expect_s3_class(as_svydesign(full), "survey.design")
 })
@@ -1605,7 +1851,8 @@ test_that("a first-stage reserve exports its ineligible units as zero rows", {
   expect_identical(nrow(rep$variables), nrow(data))
   rep_na <- survey::svytotal(~y, rep, na.rm = TRUE)
   rep_zero <- survey::svytotal(
-    ~y, update(rep, y = ifelse(is.na(y), 0, y))
+    ~y,
+    update(rep, y = ifelse(is.na(y), 0, y))
   )
   expect_equal(coef(rep_na), coef(rep_zero))
   expect_equal(survey::SE(rep_na), survey::SE(rep_zero))
@@ -1636,9 +1883,12 @@ test_that("a primary unit taken with certainty settles as a stratum of its own",
   frame$y <- (frame$hh * 3 + frame$psu) %% 7
   listed <- suppressMessages(
     sampling_design() |>
-      add_stage() |> stratify_by(h) |> cluster_by(psu) |>
+      add_stage() |>
+      stratify_by(h) |>
+      cluster_by(psu) |>
       draw(n = 4, method = "pps_brewer", mos = mos) |>
-      add_stage() |> draw(n = 3, reserve = 3) |>
+      add_stage() |>
+      draw(n = 3, reserve = 3) |>
       execute(frame, seed = 1)
   )
   expect_identical(unique(listed$psu[listed$.certainty_1]), 1L)
@@ -1667,7 +1917,10 @@ test_that("a primary unit taken with certainty settles as a stratum of its own",
     df$unit[added & sure] <- paste0("row", which(added & sure))
     df$stratum <- interaction(df$h, sure)
     survey::svydesign(
-      ids = ~unit, strata = ~stratum, weights = ~.weight, data = df
+      ids = ~unit,
+      strata = ~stratum,
+      weights = ~.weight,
+      data = df
     )
   }
   expect_same_variance <- function(svy) {
@@ -1717,9 +1970,12 @@ zoned_settled <- function(m) {
   frame <- certainty_element_frame(certainty_zone_register())
   frame$y <- (frame$person * 3 + frame$N) %% 11
   design <- sampling_design() |>
-    add_stage() |> stratify_by(stratum) |> cluster_by(psu_id) |>
+    add_stage() |>
+    stratify_by(stratum) |>
+    cluster_by(psu_id) |>
     draw(n = plan, method = "pps_brewer", mos = N) |>
-    add_stage() |> draw(n = plan, reserve = 3)
+    add_stage() |>
+    draw(n = plan, reserve = 3)
   listed <- suppressWarnings(execute(design, frame, seed = 4))
   refused <- sort(unique(listed$psu_id[!listed$.certainty_1]))[1]
   code <- rep(NA, nrow(listed))
@@ -1759,6 +2015,7 @@ zoned_strata <- function(plan, m) {
 }
 
 test_that("a settled reserve keeps the zones and variance groups of stage 1", {
+  skip_if_slow()
   skip_if_not_installed("survey")
   withr::local_options(survey.lonely.psu = "fail")
   reached <- character(0)
@@ -1779,10 +2036,14 @@ test_that("a settled reserve keeps the zones and variance groups of stage 1", {
     # the added rows in the stratum of their own PSU.
     expected <- zoned_strata(case$plan, m)[data$psu_id]
     got <- as.character(svy$strata[[1]])
-    expect_identical(nrow(unique(data.frame(expected, got))),
-                     length(unique(expected)))
-    expect_identical(nrow(unique(data.frame(expected, got))),
-                     length(unique(got)))
+    expect_identical(
+      nrow(unique(data.frame(expected, got))),
+      length(unique(expected))
+    )
+    expect_identical(
+      nrow(unique(data.frame(expected, got))),
+      length(unique(got))
+    )
 
     # Oracle: the ultimate-cluster variance computed by hand. A PSU drawn
     # at random is a cluster of its zone or group. A certainty PSU is a
@@ -1796,20 +2057,26 @@ test_that("a settled reserve keeps the zones and variance groups of stage 1", {
     }))
     total <- survey::svytotal(~y, svy, na.rm = TRUE)
     expect_equal(unname(coef(total)), sum(z), tolerance = 1e-12)
-    expect_equal(as.numeric(survey::SE(total)), sqrt(by_hand),
-                 tolerance = 1e-10)
+    expect_equal(
+      as.numeric(survey::SE(total)),
+      sqrt(by_hand),
+      tolerance = 1e-10
+    )
 
     # survey on the same rows, with strata and clusters built from the
     # register, agrees for the linearized and the jackknife designs.
     data$ref_stratum <- expected
     data$ref_cluster <- cluster
     ref <- survey::svydesign(
-      ids = ~ref_cluster, strata = ~ref_stratum, weights = ~.weight,
+      ids = ~ref_cluster,
+      strata = ~ref_stratum,
+      weights = ~.weight,
       data = data
     )
     expect_equal(
       as.numeric(survey::SE(survey::svytotal(~y, ref, na.rm = TRUE))),
-      as.numeric(survey::SE(total)), tolerance = 1e-10
+      as.numeric(survey::SE(total)),
+      tolerance = 1e-10
     )
     expect_warning(
       rep <- as_svrepdesign(case$settled, type = "JKn"),
@@ -1818,7 +2085,9 @@ test_that("a settled reserve keeps the zones and variance groups of stage 1", {
     expect_equal(
       as.numeric(survey::SE(survey::svytotal(~y, rep, na.rm = TRUE))),
       as.numeric(survey::SE(survey::svytotal(
-        ~y, survey::as.svrepdesign(ref, type = "JKn"), na.rm = TRUE
+        ~y,
+        survey::as.svrepdesign(ref, type = "JKn"),
+        na.rm = TRUE
       ))),
       tolerance = 1e-10
     )
@@ -1885,8 +2154,10 @@ test_that("frame columns named like pool statistics keep their values", {
       add_stage() |>
       draw(n = 3, reserve = 3)
     listed <- export_listed(frame, design)
-    view <- data.frame(ea_id = listed$n_respondents,
-                       .reserve_2 = listed$.reserve_2)
+    view <- data.frame(
+      ea_id = listed$n_respondents,
+      .reserve_2 = listed$.reserve_2
+    )
     listed$code <- set_codes(view, export_codes(codes))
     execute(listed, response_status = code)
   }
@@ -1896,8 +2167,10 @@ test_that("frame columns named like pool statistics keep their values", {
     expect_identical(b$variables$eligible, a$variables$region)
     expect_identical(b$variables$n_respondents, a$variables$ea_id)
     expect_equal(b$variables$.weight, a$variables$.weight)
-    expect_equal(survey::SE(survey::svytotal(~code, b, na.rm = TRUE)),
-                 survey::SE(survey::svytotal(~code, a, na.rm = TRUE)))
+    expect_equal(
+      survey::SE(survey::svytotal(~code, b, na.rm = TRUE)),
+      survey::SE(survey::svytotal(~code, a, na.rm = TRUE))
+    )
   }
   # A placeholder row, then a primary unit kept as a zero row.
   same_export(no_respondent_codes)
@@ -1957,8 +2230,10 @@ test_that("each draw of a parent drawn with replacement settles its own list", {
     add_stage() |>
     draw(n = 2, reserve = 2) |>
     execute(frame, seed = 1)
-  expect_identical(as.vector(table(listed$ea[!duplicated(listed$.draw_1)])),
-                   c(3L, 1L))
+  expect_identical(
+    as.vector(table(listed$ea[!duplicated(listed$.draw_1)])),
+    c(3L, 1L)
+  )
   listed$code <- code_each_draw(listed, ".draw_1")
   settled <- execute(listed, response_status = code)
   record <- attr(settled, "metadata")$reserve_settlement
@@ -1992,8 +2267,12 @@ test_that("a household listed under two draws of its EA takes two codes", {
   settled <- execute(listed, response_status = code)
   pools <- attr(settled, "metadata")$reserve_settlement$pools
   expect_identical(pools$n_respondents, rep(2L, 4))
-  expect_true(all(table(settled$.draw_1, settled$hh)[
-    table(settled$.draw_1, settled$hh) > 0] == 2L))
+  expect_true(all(
+    table(settled$.draw_1, settled$hh)[
+      table(settled$.draw_1, settled$hh) > 0
+    ] ==
+      2L
+  ))
 })
 
 test_that("a draw of a parent found wholly ineligible stays as a zero total", {
@@ -2257,7 +2536,10 @@ test_that("a parent taken by an SRS census represents itself in a settled reserv
   for (method in c("srswor", "pps_brewer")) {
     settled <- census_parents(method, 3L)
     reference <- survey::svydesign(
-      ids = ~hh, strata = ~ea, weights = ~.weight, nest = TRUE,
+      ids = ~hh,
+      strata = ~ea,
+      weights = ~.weight,
+      nest = TRUE,
       data = as.data.frame(settled)
     )
     expect_equal(svy_total(as_svydesign(settled)), svy_total(reference))
@@ -2275,18 +2557,28 @@ test_that("only the census stratum of a settled reserve represents itself", {
   frame$region <- ifelse(frame$ea <= 2L, "A", "B")
   frame$y <- (frame$hh * 7 + frame$ea * 3) %% 11
   listed <- sampling_design() |>
-    add_stage() |> stratify_by(region) |> cluster_by(ea) |>
+    add_stage() |>
+    stratify_by(region) |>
+    cluster_by(ea) |>
     draw(n = c(A = 2, B = 2)) |>
-    add_stage() |> draw(n = 3, reserve = 2) |>
+    add_stage() |>
+    draw(n = 3, reserve = 2) |>
     execute(frame, seed = 5)
   settled <- settle_take(listed)
 
   df <- as.data.frame(settled)
   census <- df$region == "A"
   df$stratum <- ifelse(census, paste0("A", df$ea), "B")
-  df$cluster <- ifelse(census, paste0("hh", df$ea, ".", df$hh), paste0("ea", df$ea))
+  df$cluster <- ifelse(
+    census,
+    paste0("hh", df$ea, ".", df$hh),
+    paste0("ea", df$ea)
+  )
   reference <- survey::svydesign(
-    ids = ~cluster, strata = ~stratum, weights = ~.weight, data = df
+    ids = ~cluster,
+    strata = ~stratum,
+    weights = ~.weight,
+    data = df
   )
   expect_equal(svy_total(as_svydesign(settled)), svy_total(reference))
 })
@@ -2317,7 +2609,10 @@ test_that("added rows under a census parent join its stratum", {
     settled <- suppressWarnings(execute(listed, response_status = code))
     svy <- suppressWarnings(as_svydesign(settled))
     # One stratum per EA, and every row of an EA, added or not, in it.
-    by_ea <- unique(data.frame(ea = svy$variables$ea, stratum = svy$strata[, 1]))
+    by_ea <- unique(data.frame(
+      ea = svy$variables$ea,
+      stratum = svy$strata[, 1]
+    ))
     expect_identical(nrow(by_ea), 3L, label = method)
     expect_false(anyDuplicated(by_ea$stratum) > 0L)
   }
@@ -2331,8 +2626,11 @@ test_that("expected hits and settled weights of 1 are no census", {
   frame$y <- (frame$hh * 7 + frame$ea * 3) %% 11
   listed <- suppressMessages(
     sampling_design() |>
-      add_stage() |> cluster_by(ea) |> draw(n = 3, method = "srswr") |>
-      add_stage() |> draw(n = 3, reserve = 2) |>
+      add_stage() |>
+      cluster_by(ea) |>
+      draw(n = 3, method = "srswr") |>
+      add_stage() |>
+      draw(n = 3, reserve = 2) |>
       execute(frame, seed = 6)
   )
   settled <- settle_take(listed)
@@ -2347,8 +2645,11 @@ test_that("expected hits and settled weights of 1 are no census", {
   frame <- expand.grid(hh = 1:6, ea = 1:4)
   frame$y <- (frame$hh * 7 + frame$ea * 3) %% 11
   first <- sampling_design() |>
-    add_stage() |> cluster_by(ea) |> draw(n = 2, reserve = Inf) |>
-    add_stage() |> draw(n = 2) |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 2, reserve = Inf) |>
+    add_stage() |>
+    draw(n = 2) |>
     execute(frame, stages = 1, seed = 7)
   take <- first$ea[first$.reserve_1 == 0L]
   first$code <- ifelse(first$ea == min(take), 4, 1)
@@ -2362,6 +2663,7 @@ test_that("expected hits and settled weights of 1 are no census", {
 })
 
 test_that("a replay rebuilds the response status its export codes", {
+  skip_if_slow()
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
   # The receipt held the categories alone. The response status column is
@@ -2374,22 +2676,31 @@ test_that("a replay rebuilds the response status its export codes", {
     words = code_words,
     digits = function(code) ifelse(is.na(code), NA, as.character(code)),
     factor_words = function(code) factor(code_words(code)),
-    factor_digits = function(code) factor(ifelse(is.na(code), NA,
-                                                 as.character(code)))
+    factor_digits = function(code) {
+      factor(ifelse(is.na(code), NA, as.character(code)))
+    }
   )
   category <- function(x) samplyr:::reserve_outcome_category(x)$category
   adjusted <- function(svy) {
     rep <- survey::as.svrepdesign(svy, type = "JKn")
     rep <- update(rep, status = category(code))
-    weights(svrep::redistribute_weights(
-      rep, reduce_if = status == 2, increase_if = status == 1, by = "region"
-    ), type = "sampling")
+    weights(
+      svrep::redistribute_weights(
+        rep,
+        reduce_if = status == 2,
+        increase_if = status == 1,
+        by = "region"
+      ),
+      type = "sampling"
+    )
   }
   checked <- character(0)
   for (kind in names(as_kind)) {
     listed <- export_listed()
-    listed$code <- as_kind[[kind]](set_codes(listed,
-                                             export_codes(no_respondent_codes)))
+    listed$code <- as_kind[[kind]](set_codes(
+      listed,
+      export_codes(no_respondent_codes)
+    ))
     settled <- execute(listed, response_status = code)
     path <- withr::local_tempfile(fileext = ".json")
     write_design(settled, path, frame = export_frame())
@@ -2410,8 +2721,11 @@ test_that("a replay rebuilds the response status its export codes", {
     expect_identical(category(b$code), category(a$code), info = kind)
     # A respondent's code is rebuilt as its category, in the column's form.
     respondent <- if (kind %in% c("words", "factor_words")) "interview" else "1"
-    expect_identical(unique(as.character(b$code[!added])), respondent,
-                     info = kind)
+    expect_identical(
+      unique(as.character(b$code[!added])),
+      respondent,
+      info = kind
+    )
     expect_equal(adjusted(again), adjusted(original), info = kind)
     checked <- c(checked, kind)
   }
@@ -2425,9 +2739,10 @@ test_that("a user column named after the added rows' unit column is kept", {
   # failed to bind when it was not an integer.
   settle <- function(extra, drop) {
     frame <- data.frame(id = 1:12, y = 1:12)
-    for (nm in names(extra)) frame[[nm]] <- extra[[nm]]
-    s <- execute(sampling_design() |> draw(n = 4, reserve = 2), frame,
-                 seed = 1)
+    for (nm in names(extra)) {
+      frame[[nm]] <- extra[[nm]]
+    }
+    s <- execute(sampling_design() |> draw(n = 4, reserve = 2), frame, seed = 1)
     s$code <- ifelse(s$.reserve_1 == 0, "interview", NA_character_)
     if (drop) {
       s$code[which(s$.reserve_1 == 0)[1]] <- "ineligible"
@@ -2451,24 +2766,32 @@ test_that("a user column named after the added rows' unit column is kept", {
       v <- svy$variables
       sampled <- !is.na(v$.sample_id)
       for (nm in names(extras[[kind]])) {
-        expect_identical(v[[nm]][sampled],
-                         extras[[kind]][[nm]][v$id[sampled]])
+        expect_identical(v[[nm]][sampled], extras[[kind]][[nm]][v$id[sampled]])
         expect_true(all(is.na(v[[nm]][!sampled])))
       }
       expect_identical(stats::weights(svy), stats::weights(base))
-      expect_identical(attr(svy, "samplyr_reserve_units"),
-                       attr(base, "samplyr_reserve_units"))
+      expect_identical(
+        attr(svy, "samplyr_reserve_units"),
+        attr(base, "samplyr_reserve_units")
+      )
       checked <- c(checked, paste(kind, drop))
     }
   }
-  expect_setequal(checked, c("numeric FALSE", "character FALSE",
-                             "two FALSE", "numeric TRUE", "character TRUE",
-                             "two TRUE"))
+  expect_setequal(
+    checked,
+    c(
+      "numeric FALSE",
+      "character FALSE",
+      "two FALSE",
+      "numeric TRUE",
+      "character TRUE",
+      "two TRUE"
+    )
+  )
 
   # The response status may itself be called `.reserve_unit`.
   frame <- data.frame(id = 1:12, y = 1:12)
-  s <- execute(sampling_design() |> draw(n = 4, reserve = 2), frame,
-               seed = 1)
+  s <- execute(sampling_design() |> draw(n = 4, reserve = 2), frame, seed = 1)
   s$.reserve_unit <- ifelse(s$.reserve_1 == 0, "interview", NA_character_)
   s$.reserve_unit[which(s$.reserve_1 == 0)[1]] <- "ineligible"
   s$.reserve_unit[s$.reserve_1 == 1] <- "interview"
@@ -2477,8 +2800,10 @@ test_that("a user column named after the added rows' unit column is kept", {
   added <- is.na(svy$variables$.sample_id)
   expect_identical(svy$variables$.reserve_unit[added], "ineligible")
   expect_identical(stats::weights(svy), stats::weights(base))
-  expect_identical(attr(svy, "samplyr_reserve_units"),
-                   attr(base, "samplyr_reserve_units"))
+  expect_identical(
+    attr(svy, "samplyr_reserve_units"),
+    attr(base, "samplyr_reserve_units")
+  )
 })
 
 test_that("the reserve note reads the rates each plan used", {
@@ -2490,27 +2815,41 @@ test_that("the reserve note reads the rates each plan used", {
   # n_cluster() with indicator rows: each row carries its own stage rates.
   indicators <- data.frame(
     name = c("early_nonresponse", "final_nonresponse"),
-    p = c(0.35, 0.45), cv = 0.08, icc_1 = 0.05,
-    resp_rate_1 = c(0.75, 1), resp_rate = c(1, 0.60)
+    p = c(0.35, 0.45),
+    cv = 0.08,
+    icc_1 = 0.05,
+    resp_rate_1 = c(0.75, 1),
+    resp_rate = c(1, 0.60)
   )
   cluster <- svyplan::n_cluster(indicators, stage_cost = c(500, 50))
   first <- sampling_design() |> cluster_by(psu)
   msg <- plan_message(first |> draw(n = cluster, reserve = 2))
-  expect_match(msg, "resp_rate_1 = 0.75` for indicator early_nonresponse",
-               fixed = TRUE)
+  expect_match(
+    msg,
+    "resp_rate_1 = 0.75` for indicator early_nonresponse",
+    fixed = TRUE
+  )
   msg <- plan_message(
     first |> draw(n = 5) |> add_stage() |> draw(n = cluster, reserve = 2)
   )
-  expect_match(msg, "resp_rate = 0.6` for indicator final_nonresponse",
-               fixed = TRUE)
+  expect_match(
+    msg,
+    "resp_rate = 0.6` for indicator final_nonresponse",
+    fixed = TRUE
+  )
   # A flat total is inflated by every stage's rate.
   msg <- plan_message(sampling_design() |> draw(n = cluster, reserve = 2))
   expect_match(msg, "resp_rate = 0.6`", fixed = TRUE)
   expect_no_warning(first |> draw(n = cluster))
 
   # A classic rate vector takes precedence over the frame column.
-  frame <- data.frame(stratum = c("A", "B"), N = c(4000, 3000),
-                      sd = c(10, 15), mean = c(50, 60), resp_rate = 0.5)
+  frame <- data.frame(
+    stratum = c("A", "B"),
+    N = c(4000, 3000),
+    sd = c(10, 15),
+    mean = c(50, 60),
+    resp_rate = 0.5
+  )
   ones <- svyplan::n_alloc(frame, cv = 0.02, resp_rate = c(1, 1))
   expect_identical(ones$rates$resp_rate, c(1, 1))
   expect_no_warning(
@@ -2524,11 +2863,16 @@ test_that("the reserve note reads the rates each plan used", {
 
   # A joint measure value of 1 wins over a lower frame rate, a missing one
   # falls back to the frame, and an indicator no target reads is ignored.
-  joint_frame <- data.frame(stratum = c("A", "B"), N = c(4000, 3000),
-                            resp_rate = c(0.7, 0.6))
+  joint_frame <- data.frame(
+    stratum = c("A", "B"),
+    N = c(4000, 3000),
+    resp_rate = c(0.7, 0.6)
+  )
   measures <- data.frame(
-    stratum = rep(c("A", "B"), 2), name = rep(c("y", "z"), each = 2),
-    p = c(0.5, 0.4, 0.3, 0.2), resp_rate = c(1, 1, 0.5, 0.5)
+    stratum = rep(c("A", "B"), 2),
+    name = rep(c("y", "z"), each = 2),
+    p = c(0.5, 0.4, 0.3, 0.2),
+    resp_rate = c(1, 1, 0.5, 0.5)
   )
   targets <- data.frame(name = "y", cv = 0.1)
   held <- svyplan::n_alloc_joint(joint_frame, measures, targets = targets)
@@ -2539,16 +2883,20 @@ test_that("the reserve note reads the rates each plan used", {
   measures$resp_rate[2] <- NA
   fallback <- svyplan::n_alloc_joint(joint_frame, measures, targets = targets)
   msg <- plan_message(
-    sampling_design() |> stratify_by(stratum) |>
-      draw(n = fallback, reserve = 2)
+    sampling_design() |> stratify_by(stratum) |> draw(n = fallback, reserve = 2)
   )
-  expect_match(msg, "resp_rate = 0.6` in stratum B for indicator y",
-               fixed = TRUE)
+  expect_match(
+    msg,
+    "resp_rate = 0.6` in stratum B for indicator y",
+    fixed = TRUE
+  )
 
   # Final eligibility, as well as response.
   scoped <- svyplan::n_alloc_joint(
-    joint_frame[c("stratum", "N")], measures[1:2, c("stratum", "name", "p")],
-    targets = targets, eligibility_rate = 0.9
+    joint_frame[c("stratum", "N")],
+    measures[1:2, c("stratum", "name", "p")],
+    targets = targets,
+    eligibility_rate = 0.9
   )
   msg <- plan_message(
     sampling_design() |> stratify_by(stratum) |> draw(n = scoped, reserve = 2)
@@ -2557,31 +2905,52 @@ test_that("the reserve note reads the rates each plan used", {
 
   # A free take reports its PSU rate per stratum and indicator.
   free <- svyplan::n_alloc_joint(
-    data.frame(stratum = c("A", "B"), N = c(20000, 8000), N_1 = c(400, 160),
-               cost_1 = 400, cost_2 = 40),
-    data.frame(stratum = c("A", "B"), name = "coverage", p = c(0.5, 0.4),
-               icc_1 = 0.05, resp_rate_1 = c(0.9, 1)),
+    data.frame(
+      stratum = c("A", "B"),
+      N = c(20000, 8000),
+      N_1 = c(400, 160),
+      cost_1 = 400,
+      cost_2 = 40
+    ),
+    data.frame(
+      stratum = c("A", "B"),
+      name = "coverage",
+      p = c(0.5, 0.4),
+      icc_1 = 0.05,
+      resp_rate_1 = c(0.9, 1)
+    ),
     targets = data.frame(name = "coverage", cv = 0.1),
-    take_2_min = 2, take_2_max = 20
+    take_2_min = 2,
+    take_2_max = 20
   )
   with_reserve <- function(reserve) {
     suppressWarnings(
-      sampling_design() |> stratify_by(stratum) |> cluster_by(ea) |>
+      sampling_design() |>
+        stratify_by(stratum) |>
+        cluster_by(ea) |>
         draw(n = free, reserve = reserve)
     )
   }
   msg <- plan_message(
-    sampling_design() |> stratify_by(stratum) |> cluster_by(ea) |>
+    sampling_design() |>
+      stratify_by(stratum) |>
+      cluster_by(ea) |>
       draw(n = free, reserve = 2)
   )
-  expect_match(msg, "resp_rate_1 = 0.9` in stratum A for indicator coverage",
-               fixed = TRUE)
+  expect_match(
+    msg,
+    "resp_rate_1 = 0.9` in stratum A for indicator coverage",
+    fixed = TRUE
+  )
   # The note leaves the fielded counts as the plan gives them.
-  expect_identical(with_reserve(2)$stages[[1]]$draw_spec$n,
-                   with_reserve(NULL)$stages[[1]]$draw_spec$n)
+  expect_identical(
+    with_reserve(2)$stages[[1]]$draw_spec$n,
+    with_reserve(NULL)$stages[[1]]$draw_spec$n
+  )
 })
 
 test_that("a slack indicator with a low rate warns", {
+  skip_if_slow()
   plan_message <- function(design) {
     w <- expect_warning(design, class = "samplyr_warning_reserve_plan_rates")
     cli::ansi_strip(conditionMessage(w))
@@ -2603,21 +2972,31 @@ test_that("a slack indicator with a low rate warns", {
   # n_alloc_joint(): the target of z has slack, but its rate is read.
   frame <- data.frame(stratum = c("A", "B"), N = c(4000, 3000))
   measures <- data.frame(
-    stratum = rep(c("A", "B"), 2), name = rep(c("y", "z"), each = 2),
-    p = c(0.5, 0.4, 0.3, 0.2), resp_rate = c(1, 1, 0.3, 0.3)
+    stratum = rep(c("A", "B"), 2),
+    name = rep(c("y", "z"), each = 2),
+    p = c(0.5, 0.4, 0.3, 0.2),
+    resp_rate = c(1, 1, 0.3, 0.3)
   )
   targets <- data.frame(name = c("y", "z"), cv = c(0.05, 0.3))
   strata <- sampling_design() |> stratify_by(stratum)
   slack <- svyplan::n_alloc_joint(frame, measures, targets = targets)
   expect_identical(slack$constraints$.binding, c(TRUE, FALSE))
   msg <- plan_message(strata |> draw(n = slack, reserve = 2))
-  expect_match(msg, "resp_rate = 0.3` in stratum A for indicator z",
-               fixed = TRUE)
+  expect_match(
+    msg,
+    "resp_rate = 0.3` in stratum A for indicator z",
+    fixed = TRUE
+  )
   expect_false(rates_warn(strata |> draw(n = slack)))
-  expect_identical(fielded(strata |> draw(n = slack, reserve = 2)),
-                   fielded(strata |> draw(n = slack)))
-  ones <- svyplan::n_alloc_joint(frame, transform(measures, resp_rate = 1),
-                                 targets = targets)
+  expect_identical(
+    fielded(strata |> draw(n = slack, reserve = 2)),
+    fielded(strata |> draw(n = slack))
+  )
+  ones <- svyplan::n_alloc_joint(
+    frame,
+    transform(measures, resp_rate = 1),
+    targets = targets
+  )
   expect_false(rates_warn(strata |> draw(n = ones, reserve = 2)))
   # An indicator no target reads has no rate in the fit.
   untargeted <- svyplan::n_alloc_joint(frame, measures, targets = targets[1, ])
@@ -2626,44 +3005,79 @@ test_that("a slack indicator with a low rate warns", {
 
   # A target of y binds in N and has slack in S, and the floor sets B.
   # The South rate leaves the counts as they are and is still read.
-  zoned <- data.frame(stratum = c("A", "B"), region = c("N", "S"),
-                      N = c(4000, 3000))
-  by_region <- data.frame(stratum = c("A", "B"), name = "y", p = c(0.5, 0.4),
-                          resp_rate = c(1, 0.2))
-  domain_targets <- data.frame(name = "y", domain = "region",
-                               level = c("N", "S"), cv = c(0.05, 0.9))
-  split <- svyplan::n_alloc_joint(zoned, by_region, targets = domain_targets,
-                                  min_n_stratum = 30)
+  zoned <- data.frame(
+    stratum = c("A", "B"),
+    region = c("N", "S"),
+    N = c(4000, 3000)
+  )
+  by_region <- data.frame(
+    stratum = c("A", "B"),
+    name = "y",
+    p = c(0.5, 0.4),
+    resp_rate = c(1, 0.2)
+  )
+  domain_targets <- data.frame(
+    name = "y",
+    domain = "region",
+    level = c("N", "S"),
+    cv = c(0.05, 0.9)
+  )
+  split <- svyplan::n_alloc_joint(
+    zoned,
+    by_region,
+    targets = domain_targets,
+    min_n_stratum = 30
+  )
   neutral <- svyplan::n_alloc_joint(
-    zoned, transform(by_region, resp_rate = 1), targets = domain_targets,
+    zoned,
+    transform(by_region, resp_rate = 1),
+    targets = domain_targets,
     min_n_stratum = 30
   )
   expect_identical(split$constraints$.binding, c(TRUE, FALSE))
   expect_identical(split$detail$n_int, neutral$detail$n_int)
   msg <- plan_message(strata |> draw(n = split, reserve = 2))
-  expect_match(msg, "resp_rate = 0.2` in stratum B for indicator y",
-               fixed = TRUE)
-  expect_identical(fielded(strata |> draw(n = split, reserve = 2)),
-                   fielded(strata |> draw(n = neutral, reserve = 2)))
+  expect_match(
+    msg,
+    "resp_rate = 0.2` in stratum B for indicator y",
+    fixed = TRUE
+  )
+  expect_identical(
+    fielded(strata |> draw(n = split, reserve = 2)),
+    fielded(strata |> draw(n = neutral, reserve = 2))
+  )
   expect_false(rates_warn(strata |> draw(n = neutral, reserve = 2)))
 
   # Under a budget the objective's rates are read.
   spent <- svyplan::n_alloc_joint(
-    frame, transform(measures, resp_rate = c(0.7, 0.7, 1, 1)),
-    objective = data.frame(name = "y"), budget = 500
+    frame,
+    transform(measures, resp_rate = c(0.7, 0.7, 1, 1)),
+    objective = data.frame(name = "y"),
+    budget = 500
   )
   expect_identical(nrow(spent$constraints), 0L)
   msg <- plan_message(strata |> draw(n = spent, reserve = 2))
-  expect_match(msg, "resp_rate = 0.7` in stratum A for indicator y",
-               fixed = TRUE)
-  expect_identical(fielded(strata |> draw(n = spent, reserve = 2)),
-                   fielded(strata |> draw(n = spent)))
+  expect_match(
+    msg,
+    "resp_rate = 0.7` in stratum A for indicator y",
+    fixed = TRUE
+  )
+  expect_identical(
+    fielded(strata |> draw(n = spent, reserve = 2)),
+    fielded(strata |> draw(n = spent))
+  )
 
   # n_cluster(): a sets the size, and the rate of b is read.
-  indicators <- data.frame(name = c("a", "b"), p = c(0.3, 0.5),
-                           cv = c(0.08, 0.3), icc_1 = 0.05,
-                           resp_rate = c(1, 0.3))
-  stage_two <- sampling_design() |> cluster_by(psu) |> draw(n = 5) |>
+  indicators <- data.frame(
+    name = c("a", "b"),
+    p = c(0.3, 0.5),
+    cv = c(0.08, 0.3),
+    icc_1 = 0.05,
+    resp_rate = c(1, 0.3)
+  )
+  stage_two <- sampling_design() |>
+    cluster_by(psu) |>
+    draw(n = 5) |>
     add_stage()
   cluster <- svyplan::n_cluster(indicators, stage_cost = c(500, 50))
   expect_identical(cluster$detail$.binding, c(TRUE, FALSE))
@@ -2676,8 +3090,10 @@ test_that("a slack indicator with a low rate warns", {
     fielded(sampling_design() |> draw(n = cluster, reserve = 2)),
     fielded(sampling_design() |> draw(n = cluster))
   )
-  ones <- svyplan::n_cluster(transform(indicators, resp_rate = 1),
-                             stage_cost = c(500, 50))
+  ones <- svyplan::n_cluster(
+    transform(indicators, resp_rate = 1),
+    stage_cost = c(500, 50)
+  )
   expect_false(rates_warn(stage_two |> draw(n = ones, reserve = 2)))
   # svyplan labels an unnamed indicator by its row.
   unnamed <- svyplan::n_cluster(indicators[-1], stage_cost = c(500, 50))
@@ -2685,8 +3101,11 @@ test_that("a slack indicator with a low rate warns", {
   expect_match(msg, "resp_rate = 0.3` for indicator 2.", fixed = TRUE)
 
   # n_multi(): a row below the largest requirement cannot change the take.
-  multi <- svyplan::n_multi(data.frame(p = c(0.1, 0.5), moe = 0.06,
-                                       resp_rate = c(0.5, 1)))
+  multi <- svyplan::n_multi(data.frame(
+    p = c(0.1, 0.5),
+    moe = 0.06,
+    resp_rate = c(0.5, 1)
+  ))
   expect_identical(multi$detail$.binding, c(FALSE, TRUE))
   expect_false(rates_warn(sampling_design() |> draw(n = multi, reserve = 2)))
 })
@@ -2729,8 +3148,12 @@ test_that("the reserve note reads the indicators that set an n_multi() take", {
   expect_no_match(msg, "resp_rate")
 
   # Indicator a needs 192 at its rate and b sets the take of 267 alone.
-  loose <- data.frame(name = c("a", "b"), p = c(0.1, 0.5), moe = 0.06,
-                      resp_rate = c(0.5, 1))
+  loose <- data.frame(
+    name = c("a", "b"),
+    p = c(0.1, 0.5),
+    moe = 0.06,
+    resp_rate = c(0.5, 1)
+  )
   expect_identical(as.integer(svyplan::n_multi(loose)), 267L)
   expect_false(rates_warn(svyplan::n_multi(loose)))
 
@@ -2745,7 +3168,9 @@ test_that("the reserve note reads the indicators that set an n_multi() take", {
   # Tied to 13 digits, svyplan flags b as binding, but a's rate of 0.5
   # sets the same take.
   tied <- svyplan::n_multi(data.frame(
-    name = c("b", "a"), p = 0.5, moe = c(0.06 / sqrt(2), 0.06),
+    name = c("b", "a"),
+    p = 0.5,
+    moe = c(0.06 / sqrt(2), 0.06),
     resp_rate = c(1, 0.5)
   ))
   expect_identical(tied$detail$.binding, c(TRUE, FALSE))
@@ -2754,31 +3179,46 @@ test_that("the reserve note reads the indicators that set an n_multi() take", {
 
   # Per domain, the indicator that sets each domain's size.
   domains <- data.frame(
-    name = rep(c("a", "b"), 2), p = c(0.1, 0.5, 0.1, 0.5), moe = 0.06,
-    region = rep(c("N", "S"), each = 2), resp_rate = c(0.5, 1, 0.2, 1)
+    name = rep(c("a", "b"), 2),
+    p = c(0.1, 0.5, 0.1, 0.5),
+    moe = 0.06,
+    region = rep(c("N", "S"), each = 2),
+    resp_rate = c(0.5, 1, 0.2, 1)
   )
   by_region <- sampling_design() |> stratify_by(region)
   split <- svyplan::n_multi(domains, domains = "region")
   expect_identical(split$domains$.binding, c("b", "a"))
   msg <- plan_message(by_region |> draw(n = split, reserve = 2))
-  expect_match(msg, "resp_rate = 0.2` for indicator a in region S",
-               fixed = TRUE)
+  expect_match(
+    msg,
+    "resp_rate = 0.2` for indicator a in region S",
+    fixed = TRUE
+  )
   expect_no_match(msg, "lowest value")
   unnamed_domains <- domains[setdiff(names(domains), "name")]
   msg <- plan_message(
     by_region |>
-      draw(n = svyplan::n_multi(unnamed_domains, domains = "region"),
-           reserve = 2)
+      draw(
+        n = svyplan::n_multi(unnamed_domains, domains = "region"),
+        reserve = 2
+      )
   )
-  expect_match(msg, "resp_rate = 0.2` for indicator 3 in region S",
-               fixed = TRUE)
+  expect_match(
+    msg,
+    "resp_rate = 0.2` for indicator 3 in region S",
+    fixed = TRUE
+  )
   natural <- svyplan::n_multi(
     transform(domains, share = rep(c(0.7, 0.3), each = 2)),
-    domains = "region", domain_sampling = "natural"
+    domains = "region",
+    domain_sampling = "natural"
   )
   msg <- plan_message(by_region |> draw(n = natural, reserve = 2))
-  expect_match(msg, "resp_rate = 0.2` for indicator a in region S",
-               fixed = TRUE)
+  expect_match(
+    msg,
+    "resp_rate = 0.2` for indicator a in region S",
+    fixed = TRUE
+  )
 
   # In N indicator a does not bind, and S has no rate below 1.
   domains$resp_rate <- c(0.5, 1, 1, 1)
@@ -2814,13 +3254,23 @@ test_that("a stack refuses the ineligible row of a pool of unknowns", {
   frame$in_B <- frame$hh_id %% 2 == 0
   listed <- export_listed(frame)
   listed$code <- set_codes(
-    listed, export_codes(list(main = c(3, 3, 3), reserve = c(3, 3, 3)))
+    listed,
+    export_codes(list(main = c(3, 3, 3), reserve = c(3, 3, 3)))
   )
   settled <- execute(listed, response_status = code)
-  other <- execute(sampling_design() |> draw(n = 10), frame[frame$in_B, ],
-                   seed = 3)
-  stack <- stack_frames(A = settled, B = other, key = uid,
-                        membership = c(A = "in_A", B = "in_B"))
-  expect_error(suppressWarnings(as_svrepdesign(stack, type = "auto")),
-               class = "samplyr_error_stack_frames_membership")
+  other <- execute(
+    sampling_design() |> draw(n = 10),
+    frame[frame$in_B, ],
+    seed = 3
+  )
+  stack <- stack_frames(
+    A = settled,
+    B = other,
+    key = uid,
+    membership = c(A = "in_A", B = "in_B")
+  )
+  expect_error(
+    suppressWarnings(as_svrepdesign(stack, type = "auto")),
+    class = "samplyr_error_stack_frames_membership"
+  )
 })

@@ -58,11 +58,14 @@ test_that("grouped SRS fast path matches direct sample.int draws", {
   n_per_group <- c(2L, 4L, 3L)
 
   expected <- withr::with_seed(72, {
-    unlist(Map(
-      function(rows, n) rows[sample.int(length(rows), n)],
-      indices,
-      n_per_group
-    ), use.names = FALSE)
+    unlist(
+      Map(
+        function(rows, n) rows[sample.int(length(rows), n)],
+        indices,
+        n_per_group
+      ),
+      use.names = FALSE
+    )
   })
   actual <- withr::with_seed(
     72,
@@ -276,7 +279,8 @@ test_that("a stratum plan consumes no random numbers", {
     bounded = base |> draw(n = 60, min_n = 15, max_n = 25),
     pps_systematic = base |> draw(n = 60, method = "pps_systematic", mos = mos),
     srswr = base |> draw(n = 400, method = "srswr"),
-    bernoulli = sampling_design() |> stratify_by(st) |>
+    bernoulli = sampling_design() |>
+      stratify_by(st) |>
       draw(frac = 0.5, method = "bernoulli"),
     cube = base |> draw(n = 60, method = "balanced", aux = x)
   )
@@ -299,9 +303,12 @@ test_that("a cluster plan consumes no random numbers", {
   )
   designs <- list(
     srswor = sampling_design() |> cluster_by(cl) |> draw(n = 6),
-    pps = sampling_design() |> stratify_by(st) |> cluster_by(cl) |>
+    pps = sampling_design() |>
+      stratify_by(st) |>
+      cluster_by(cl) |>
       draw(n = 2, method = "pps_brewer", mos = mos),
-    cube = sampling_design() |> cluster_by(cl) |>
+    cube = sampling_design() |>
+      cluster_by(cl) |>
       draw(n = 6, method = "balanced", aux = x)
   )
   for (nm in names(designs)) {
@@ -309,7 +316,10 @@ test_that("a cluster plan consumes no random numbers", {
     set.seed(12)
     before <- .Random.seed
     plan <- samplyr:::cluster_plan(
-      frame, spec$clusters$vars, spec$strata$vars, spec$draw_spec
+      frame,
+      spec$clusters$vars,
+      spec$strata$vars,
+      spec$draw_spec
     )
     expect_identical(.Random.seed, before, info = nm)
     expect_identical(plan$first_rows, seq(1L, 117L, by = 4L), info = nm)
@@ -358,9 +368,12 @@ test_that("replicates share the digest skeleton of stage 1", {
     mos = rep(1:30, each = 4)
   )
   design <- sampling_design() |>
-    add_stage() |> stratify_by(st) |> cluster_by(cl) |>
+    add_stage() |>
+    stratify_by(st) |>
+    cluster_by(cl) |>
     draw(n = 3, method = "pps_brewer", mos = mos) |>
-    add_stage() |> draw(n = 2)
+    add_stage() |>
+    draw(n = 2)
   built <- integer()
   skeleton <- samplyr:::digest_stage_skeleton
   local_mocked_bindings(
@@ -401,8 +414,12 @@ test_that("a digest lists repeated selections in order within each pool", {
 test_that("a cluster digest keys each selected cluster", {
   frame <- data.frame(cl = rep(1:8, each = 3), st = rep(c("a", "b"), each = 12))
   design <- sampling_design() |>
-    add_stage() |> stratify_by(st) |> cluster_by(cl) |> draw(n = 2) |>
-    add_stage() |> draw(n = 1)
+    add_stage() |>
+    stratify_by(st) |>
+    cluster_by(cl) |>
+    draw(n = 2) |>
+    add_stage() |>
+    draw(n = 1)
   sample <- execute(design, frame, seed = 4, reps = 3)
   selected <- get_frame_digest(sample)$stages[[1]]$selected
   units <- get_frame_digest(sample)$stages[[1]]$units
@@ -425,7 +442,10 @@ test_that("values that would share a key never reach the singleton check", {
   sample <- frame[c(4, 7, 8), , drop = FALSE]
   expect_error(
     samplyr:::signal_singleton_strata(
-      frame, "x", sample, design$stages[[1]]$draw_spec
+      frame,
+      "x",
+      sample,
+      design$stages[[1]]$draw_spec
     ),
     class = "samplyr_error_key_precision"
   )
@@ -446,8 +466,11 @@ test_that("replicate blocks are the rows each replicate holds in the stack", {
 test_that("replicates share the parent units of a lower-stage frame", {
   frame <- data.frame(cl = rep(1:20, each = 5), id = 1:100)
   design <- sampling_design() |>
-    add_stage() |> cluster_by(cl) |> draw(n = 4) |>
-    add_stage() |> draw(n = 2)
+    add_stage() |>
+    cluster_by(cl) |>
+    draw(n = 4) |>
+    add_stage() |>
+    draw(n = 2)
   calls <- 0L
   distinct <- samplyr:::distinct_parent_units
   local_mocked_bindings(
@@ -480,7 +503,9 @@ test_that("only replicates keep every stratum's rows", {
   expect_identical(calls, 1L)
   first <- dplyr::filter(as.data.frame(replicated), .replicate == 1)
   alone <- execute(
-    design, frame, seed = attr(replicated, "metadata")$replicate_seeds[[1]]
+    design,
+    frame,
+    seed = attr(replicated, "metadata")$replicate_seeds[[1]]
   )
   expect_identical(first$id, alone$id)
 })
@@ -522,7 +547,10 @@ test_that("a stratum draws on every column selection reads", {
   )
   expect_identical(samplyr:::selection_row_column(c("st", ".row")), "..row")
   parts <- samplyr:::stratum_parts(
-    frame, samplyr:::split_row_indices(frame, "st"), "st", spec$draw_spec
+    frame,
+    samplyr:::split_row_indices(frame, "st"),
+    "st",
+    spec$draw_spec
   )
   expect_identical(names(parts[[2L]]$data), c("st", "c", ".row", "..row"))
   expect_identical(parts[[2L]]$data[["..row"]], 31:60)
@@ -779,8 +807,12 @@ test_that("a control that reads a column by name sees the frame's column", {
 
 test_that("linking a frame to its own rows matches the general link", {
   design <- sampling_design() |>
-    add_stage() |> stratify_by(h) |> cluster_by(psu) |> draw(n = 2) |>
-    add_stage() |> draw(n = 1)
+    add_stage() |>
+    stratify_by(h) |>
+    cluster_by(psu) |>
+    draw(n = 2) |>
+    add_stage() |>
+    draw(n = 1)
   base <- data.frame(
     psu = rep(1:6, each = 3),
     h = rep(c("a", "b"), each = 9),
@@ -800,8 +832,7 @@ test_that("linking a frame to its own rows matches the general link", {
     copy <- vctrs::vec_slice(frame, seq_len(nrow(frame)))
     attributes(copy) <- attributes(frame)
     fast <- link_stage_frame(frame, frame, design, 2L, check_coverage = FALSE)
-    general <- link_stage_frame(frame, copy, design, 2L,
-                                check_coverage = FALSE)
+    general <- link_stage_frame(frame, copy, design, 2L, check_coverage = FALSE)
     # Base identical(): waldo reads explicit 1:n row names as automatic.
     expect_true(identical(fast, general), info = nm)
   }
@@ -809,9 +840,12 @@ test_that("linking a frame to its own rows matches the general link", {
 
 test_that("a stratum varying within a unit is refused on its own rows too", {
   design <- sampling_design() |>
-    add_stage() |> stratify_by(h) |> cluster_by(psu, nest = FALSE) |>
+    add_stage() |>
+    stratify_by(h) |>
+    cluster_by(psu, nest = FALSE) |>
     draw(n = 1) |>
-    add_stage() |> draw(n = 1)
+    add_stage() |>
+    draw(n = 1)
   frame <- data.frame(psu = rep(1:4, each = 2), h = c("a", "b", rep("b", 6)))
   expect_error(
     link_stage_frame(frame, frame, design, 2L, check_coverage = FALSE),
@@ -832,8 +866,15 @@ test_that("cached key locations equal a direct deduplication", {
   direct <- function(vars) vctrs::vec_unique_loc(frame[vars])
   # A column named twice is the set without the repeat, and a cached set
   # of three columns is not it.
-  sets <- list("m", "h", c("m", "h"), c("h", "m"), c("m", "h", "r"), "r",
-               c("h", "m", "h"))
+  sets <- list(
+    "m",
+    "h",
+    c("m", "h"),
+    c("h", "m"),
+    c("m", "h", "r"),
+    "r",
+    c("h", "m", "h")
+  )
 
   # Inactive, and active with each order of first requests.
   for (vars in sets) {
@@ -843,8 +884,11 @@ test_that("cached key locations equal a direct deduplication", {
     local({
       local_key_loc_cache()
       for (vars in order) {
-        expect_identical(unique_key_loc(frame, vars), direct(vars),
-                         info = paste(vars, collapse = "+"))
+        expect_identical(
+          unique_key_loc(frame, vars),
+          direct(vars),
+          info = paste(vars, collapse = "+")
+        )
       }
     })
   }

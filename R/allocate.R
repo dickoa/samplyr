@@ -34,8 +34,12 @@ round_sample_size <- function(x, round_method = "up") {
 #' and the bounds apply to that expectation. `alloc` refuses `frac`, so these
 #' bounds never meet an allocation.
 #' @noRd
-frac_pool_size <- function(N, frac, draw_spec,
-                           rounded = !is_random_size_method(draw_spec)) {
+frac_pool_size <- function(
+  N,
+  frac,
+  draw_spec,
+  rounded = !is_random_size_method(draw_spec)
+) {
   n <- N * frac
   if (rounded) {
     n <- round_sample_size(n, draw_spec$round %||% "up")
@@ -95,8 +99,10 @@ round_preserve_total_bounded <- function(x, n, min_vals, max_vals) {
     head <- Inf
     current <- 0L
     for (i in order(scores, decreasing = TRUE, method = "radix")) {
-      if (head - scores[[i]] >
-            sqrt(.Machine$double.eps) * max(1, abs(scores[[i]]))) {
+      if (
+        head - scores[[i]] >
+          sqrt(.Machine$double.eps) * max(1, abs(scores[[i]]))
+      ) {
         current <- current + 1L
         head <- scores[[i]]
       }
@@ -121,11 +127,17 @@ round_preserve_total_bounded <- function(x, n, min_vals, max_vals) {
   # Increment strata furthest below target.
   while (shortfall > 0L) {
     eligible <- which(a < hi)
-    if (length(eligible) == 0L) break
+    if (length(eligible) == 0L) {
+      break
+    }
     scores <- (x - a)[eligible]
     k <- min(shortfall, length(eligible))
-    ord <- order(level_groups(scores), a[eligible], decreasing = TRUE,
-                 method = "radix")
+    ord <- order(
+      level_groups(scores),
+      a[eligible],
+      decreasing = TRUE,
+      method = "radix"
+    )
     tied <- split_tie(eligible, scores, ord, k)
     top <- eligible[ord[seq_len(k)]]
     a[top] <- a[top] + 1L
@@ -134,11 +146,17 @@ round_preserve_total_bounded <- function(x, n, min_vals, max_vals) {
 
   while (shortfall < 0L) {
     eligible <- which(a > lo)
-    if (length(eligible) == 0L) break
+    if (length(eligible) == 0L) {
+      break
+    }
     scores <- (a - x)[eligible]
     k <- min(-shortfall, length(eligible))
-    ord <- order(level_groups(scores), a[eligible], decreasing = TRUE,
-                 method = "radix")
+    ord <- order(
+      level_groups(scores),
+      a[eligible],
+      decreasing = TRUE,
+      method = "radix"
+    )
     tied <- split_tie(eligible, scores, ord, k)
     top <- eligible[ord[seq_len(k)]]
     a[top] <- a[top] - 1L
@@ -162,8 +180,7 @@ round_preserve_total_bounded <- function(x, n, min_vals, max_vals) {
 #' segment holding the total, which is solved in closed form.
 #'
 #' @noRd
-allocate_bounded <- function(factors, total, lower, upper,
-                             report_tie = FALSE) {
+allocate_bounded <- function(factors, total, lower, upper, report_tie = FALSE) {
   f <- factors
   f[!is.finite(f) | f < 0] <- 0
 
@@ -400,7 +417,10 @@ calculate_stratum_sizes <- function(
     do.call(order, c(labels, list(na.last = TRUE, method = "radix")))
   }
   out <- allocate_strata(
-    stratum_info[ord, , drop = FALSE], strata_spec, draw_spec, signal
+    stratum_info[ord, , drop = FALSE],
+    strata_spec,
+    draw_spec,
+    signal
   )
   moved <- attr(out, "n_moved")
   tied <- attr(out, "tied")
@@ -651,22 +671,33 @@ allocate_strata <- function(
     if (!is_null(n_total)) {
       if (!is_null(names(n_total))) {
         if (is_null(strata_ids)) {
-          abort_samplyr(c(
-            "Named {.arg n} vectors are only supported for single stratification variables.",
-            "i" = "Use a data frame for multi-variable stratification: {.val {strata_spec$vars}}"
-          ), class = "samplyr_error_alloc_invalid_input_type", call = NULL)
+          abort_samplyr(
+            c(
+              "Named {.arg n} vectors are only supported for single stratification variables.",
+              "i" = "Use a data frame for multi-variable stratification: {.val {strata_spec$vars}}"
+            ),
+            class = "samplyr_error_alloc_invalid_input_type",
+            call = NULL
+          )
         }
         names(n_total) <- resolve_stratum_labels(
-          names(n_total), strata_ids, strata_spec$vars, call = NULL
+          names(n_total),
+          strata_ids,
+          strata_spec$vars,
+          call = NULL
         )
         check_allocation_names(n_total, "n", call = NULL)
         matched <- n_total[key_value_text(strata_ids)]
         if (anyNA(matched)) {
           missing <- strata_ids[is.na(matched)]
-          abort_samplyr(c(
-            "Named {.arg n} does not cover all strata in the frame.",
-            "x" = "Missing allocation for: {format_pool_sample(missing)}"
-          ), class = "samplyr_error_alloc_missing_coverage", call = NULL)
+          abort_samplyr(
+            c(
+              "Named {.arg n} does not cover all strata in the frame.",
+              "x" = "Missing allocation for: {format_pool_sample(missing)}"
+            ),
+            class = "samplyr_error_alloc_missing_coverage",
+            call = NULL
+          )
         }
         if (expected_size) as.double(matched) else as.integer(matched)
       } else {
@@ -675,22 +706,33 @@ allocate_strata <- function(
     } else if (!is_null(frac)) {
       if (!is_null(names(frac))) {
         if (is_null(strata_ids)) {
-          abort_samplyr(c(
-            "Named {.arg frac} vectors are only supported for single stratification variables.",
-            "i" = "Use a data frame for multi-variable stratification: {.val {strata_spec$vars}}"
-          ), class = "samplyr_error_alloc_invalid_input_type", call = NULL)
+          abort_samplyr(
+            c(
+              "Named {.arg frac} vectors are only supported for single stratification variables.",
+              "i" = "Use a data frame for multi-variable stratification: {.val {strata_spec$vars}}"
+            ),
+            class = "samplyr_error_alloc_invalid_input_type",
+            call = NULL
+          )
         }
         names(frac) <- resolve_stratum_labels(
-          names(frac), strata_ids, strata_spec$vars, call = NULL
+          names(frac),
+          strata_ids,
+          strata_spec$vars,
+          call = NULL
         )
         check_allocation_names(frac, "frac", call = NULL)
         frac_matched <- frac[key_value_text(strata_ids)]
         if (anyNA(frac_matched)) {
           missing <- strata_ids[is.na(frac_matched)]
-          abort_samplyr(c(
-            "Named {.arg frac} does not cover all strata in the frame.",
-            "x" = "Missing allocation for: {format_pool_sample(missing)}"
-          ), class = "samplyr_error_alloc_missing_coverage", call = NULL)
+          abort_samplyr(
+            c(
+              "Named {.arg frac} does not cover all strata in the frame.",
+              "x" = "Missing allocation for: {format_pool_sample(missing)}"
+            ),
+            class = "samplyr_error_alloc_missing_coverage",
+            call = NULL
+          )
         }
         frac_pool_size(stratum_info$.N_h, frac_matched, draw_spec)
       } else {
@@ -704,7 +746,8 @@ allocate_strata <- function(
       )
     }
   } else {
-    switch(alloc,
+    switch(
+      alloc,
       equal = {
         finalize_allocation(rep(1, H), n_total, stratum_info$.N_h, alloc)
       },
@@ -728,7 +771,9 @@ allocate_strata <- function(
         importance_df <- strata_spec$importance
         q <- strata_spec$power %||% 0.5
 
-        if (!is.numeric(q) || length(q) != 1 || !is.finite(q) || q < 0 || q > 1) {
+        if (
+          !is.numeric(q) || length(q) != 1 || !is.finite(q) || q < 0 || q > 1
+        ) {
           abort_samplyr(
             "{.arg power} must be a single finite number between 0 and 1",
             class = "samplyr_error_alloc_power_bounds"
@@ -763,7 +808,7 @@ allocate_strata <- function(
           )
         }
 
-        stratum_info$.factor <- stratum_info$cv * (stratum_info$importance ^ q)
+        stratum_info$.factor <- stratum_info$cv * (stratum_info$importance^q)
         total_factor <- sum(stratum_info$.factor)
         if (!is.finite(total_factor) || total_factor <= 0) {
           abort_samplyr(
@@ -776,7 +821,10 @@ allocate_strata <- function(
           )
         }
         finalize_allocation(
-          stratum_info$.factor, n_total, stratum_info$.N_h, alloc
+          stratum_info$.factor,
+          n_total,
+          stratum_info$.N_h,
+          alloc
         )
       },
       neyman = {
@@ -808,7 +856,10 @@ allocate_strata <- function(
           )
         }
         finalize_allocation(
-          stratum_info$.factor, n_total, stratum_info$.N_h, alloc
+          stratum_info$.factor,
+          n_total,
+          stratum_info$.N_h,
+          alloc
         )
       },
       optimal = {
@@ -856,7 +907,10 @@ allocate_strata <- function(
           )
         }
         finalize_allocation(
-          stratum_info$.factor, n_total, stratum_info$.N_h, alloc
+          stratum_info$.factor,
+          n_total,
+          stratum_info$.N_h,
+          alloc
         )
       }
     )

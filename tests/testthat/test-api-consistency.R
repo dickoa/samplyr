@@ -1,6 +1,7 @@
 ## API consistency: each block states a contract at a public boundary.
 
 test_that("forwarded dots protect package-owned tail arguments lazily", {
+  skip_if_slow()
   skip_if_not_installed("survey")
   frame <- data.frame(id = 1:20, y = seq_len(20))
   sample <- sampling_design() |>
@@ -39,7 +40,9 @@ test_that("selection and serialization modifiers are keyword-only", {
   )
   expect_error(
     write_design(
-      draw(design, n = 2), withr::local_tempfile(), frame,
+      draw(design, n = 2),
+      withr::local_tempfile(),
+      frame,
       prettyy = stop("forced")
     ),
     class = "samplyr_error_unknown_argument"
@@ -115,10 +118,12 @@ test_that("validate_frame() cannot approve what execute() refuses", {
   # Schema: both spellings raise the class execute() raises.
   cases <- list(
     samplyr_error_frame_duplicate_names = stats::setNames(
-      frame, c("id", "id", "z")
+      frame,
+      c("id", "id", "z")
     ),
     samplyr_error_frame_reserved_names = stats::setNames(
-      frame, c("id", ".weight", "z")
+      frame,
+      c("id", ".weight", "z")
     )
   )
   design <- sampling_design() |> draw(n = 2)
@@ -161,20 +166,23 @@ test_that("a singleton frame list is canonical one-frame input", {
 
   expect_true(validate_frame(design, list(frame)))
   payload <- jsonlite::fromJSON(
-    design_json(design, frame = list(frame)), simplifyVector = FALSE
+    design_json(design, frame = list(frame)),
+    simplifyVector = FALSE
   )
   expect_named(payload$frame, c("required_variables", "fingerprint"))
   expect_null(payload$frame$fingerprints)
 
   # Identical to the data-frame spelling, field for field.
   direct <- jsonlite::fromJSON(
-    design_json(design, frame = frame), simplifyVector = FALSE
+    design_json(design, frame = frame),
+    simplifyVector = FALSE
   )
   expect_identical(names(direct$frame), names(payload$frame))
   expect_identical(direct$format_version, payload$format_version)
   expect_identical(direct$frame$fingerprint, payload$frame$fingerprint)
   expect_identical(
-    names(direct$tools$samplyr$frame), names(payload$tools$samplyr$frame)
+    names(direct$tools$samplyr$frame),
+    names(payload$tools$samplyr$frame)
   )
 
   # A name on the singleton stays a diagnostic label and nothing more.
@@ -189,7 +197,8 @@ test_that("a singleton frame list is canonical one-frame input", {
 test_that("genuinely several frames keep the plural schema", {
   frames <- list(mf_schools(), mf_classes(), mf_students())
   payload <- jsonlite::fromJSON(
-    design_json(mf_design(), frame = frames), simplifyVector = FALSE
+    design_json(mf_design(), frame = frames),
+    simplifyVector = FALSE
   )
   expect_named(payload$frame, c("required_variables", "fingerprints"))
   expect_length(payload$frame$fingerprints, 3L)
@@ -204,7 +213,8 @@ test_that("a one-element plural artifact is still readable", {
   sample <- execute(design, frame, seed = 3, frame_digest = "none")
 
   payload <- jsonlite::fromJSON(
-    design_json(sample, frame = frame), simplifyVector = FALSE
+    design_json(sample, frame = frame),
+    simplifyVector = FALSE
   )
   payload$frame$fingerprints <- list(payload$frame$fingerprint)
   payload$frame$fingerprint <- NULL
@@ -218,9 +228,14 @@ test_that("a one-element plural artifact is still readable", {
 })
 
 test_that("serialized frame counts agree with design and receipt shapes", {
+  skip_if_slow()
   shared <- execute(mf_design(), mf_hierarchy(), seed = 7)
   separate <- execute(
-    mf_design(), mf_schools(), mf_classes(), mf_students(), seed = 7
+    mf_design(),
+    mf_schools(),
+    mf_classes(),
+    mf_students(),
+    seed = 7
   )
 
   expect_error(
@@ -244,8 +259,10 @@ test_that("serialized frame counts agree with design and receipt shapes", {
   # The counts a design and a receipt do allow still round-trip.
   expect_s3_class(design_json(shared, frame = mf_hierarchy()), "json")
   expect_s3_class(
-    design_json(separate, frame = list(mf_schools(), mf_classes(),
-                                       mf_students())),
+    design_json(
+      separate,
+      frame = list(mf_schools(), mf_classes(), mf_students())
+    ),
     "json"
   )
   expect_s3_class(design_json(mf_design(), frame = mf_hierarchy()), "json")
@@ -259,6 +276,7 @@ test_that("serialized frame counts agree with design and receipt shapes", {
 })
 
 test_that("a matching frame count round-trips through write, read and replay", {
+  skip_if_slow()
   frames <- list(mf_schools(), mf_classes(), mf_students())
   sample <- execute(mf_design(), frames, seed = 7)
   path <- withr::local_tempfile(fileext = ".json")
@@ -295,8 +313,12 @@ test_that("fingerprints normalize singular and plural fields exactly", {
 })
 
 test_that("stage selectors share type and uniqueness rules", {
+  skip_if_slow()
   sample <- execute(
-    mf_design(), mf_hierarchy(), seed = 7, frame_digest = "full"
+    mf_design(),
+    mf_hierarchy(),
+    seed = 7,
+    frame_digest = "full"
   )
   calls <- list(
     execute = function(stages) {

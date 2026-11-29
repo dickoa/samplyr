@@ -115,7 +115,9 @@ test_that("two-phase enumeration has its probabilities and an unbiased total", {
 
 test_that("a Poisson second phase includes the empty phase-2 sample", {
   first <- enum_srswor(4, 3)
-  records <- enum_two_phase(first, function(s1) enum_poisson(rep(0.5, length(s1))))
+  records <- enum_two_phase(first, function(s1) {
+    enum_poisson(rep(0.5, length(s1)))
+  })
   expect_true(any(vapply(records, function(r) length(r$s2) == 0L, TRUE)))
   expect_equal(sum(vapply(records, `[[`, 0, "prob")), 1)
 })

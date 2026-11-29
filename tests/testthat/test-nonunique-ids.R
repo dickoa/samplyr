@@ -21,11 +21,11 @@ test_that("two-stage execute: non-unique EA IDs across districts", {
 
   design <- sampling_design() |>
     add_stage() |>
-      cluster_by(district) |>
-      draw(n = 2) |>
+    cluster_by(district) |>
+    draw(n = 2) |>
     add_stage() |>
-      cluster_by(ea) |>
-      draw(n = 2)
+    cluster_by(ea) |>
+    draw(n = 2)
 
   result <- execute(design, frame, seed = 42)
 
@@ -56,14 +56,14 @@ test_that("three-stage execute: non-unique IDs at multiple levels", {
 
   design <- sampling_design() |>
     add_stage() |>
-      cluster_by(region) |>
-      draw(n = 2) |>
+    cluster_by(region) |>
+    draw(n = 2) |>
     add_stage() |>
-      cluster_by(district) |>
-      draw(n = 1) |>
+    cluster_by(district) |>
+    draw(n = 1) |>
     add_stage() |>
-      cluster_by(ea) |>
-      draw(n = 2)
+    cluster_by(ea) |>
+    draw(n = 2)
 
   result <- execute(design, frame3, seed = 1)
 
@@ -84,11 +84,11 @@ test_that("continuation: non-unique EA IDs across districts", {
 
   design <- sampling_design() |>
     add_stage() |>
-      cluster_by(district) |>
-      draw(n = 2) |>
+    cluster_by(district) |>
+    draw(n = 2) |>
     add_stage() |>
-      cluster_by(ea) |>
-      draw(n = 2)
+    cluster_by(ea) |>
+    draw(n = 2)
 
   stage1 <- execute(design, frame, stages = 1, seed = 42)
   expect_equal(length(unique(stage1$district)), 2)
@@ -114,11 +114,11 @@ test_that("joint_expectation: non-unique cluster IDs", {
 
   design <- sampling_design() |>
     add_stage() |>
-      cluster_by(district) |>
-      draw(n = 2) |>
+    cluster_by(district) |>
+    draw(n = 2) |>
     add_stage() |>
-      cluster_by(ea) |>
-      draw(n = 3, method = "pps_brewer", mos = pop)
+    cluster_by(ea) |>
+    draw(n = 3, method = "pps_brewer", mos = pop)
 
   result <- execute(design, frame_jip, seed = 42)
   jip <- joint_expectation(result, frame_jip, stages = 2)
@@ -138,11 +138,11 @@ test_that("summary: clustered stage shows cluster counts not row counts", {
   # 2 of 4 EAs per district at stage 1.
   design <- sampling_design() |>
     add_stage() |>
-      stratify_by(district) |>
-      cluster_by(district, ea) |>
-      draw(n = 2) |>
+    stratify_by(district) |>
+    cluster_by(district, ea) |>
+    draw(n = 2) |>
     add_stage() |>
-      draw(n = 3)
+    draw(n = 3)
 
   result <- execute(design, frame, seed = 42)
 
@@ -171,11 +171,11 @@ test_that("summary: unstratified clustered stage with non-unique IDs", {
 
   design <- sampling_design() |>
     add_stage() |>
-      cluster_by(district) |>
-      draw(n = 2) |>
+    cluster_by(district) |>
+    draw(n = 2) |>
     add_stage() |>
-      cluster_by(ea) |>
-      draw(n = 1)
+    cluster_by(ea) |>
+    draw(n = 1)
 
   s <- execute(design, frame, seed = 2)
 
@@ -185,8 +185,11 @@ test_that("summary: unstratified clustered stage with non-unique IDs", {
   output <- capture.output(summary(s))
 
   # Each district is its own pool of 3 EAs, not a merged N = 3, n = 2.
-  expect_true(any(grepl("2 pools: N_h 3, n_h 1, f_h 0.3333", output,
-                        fixed = TRUE)))
+  expect_true(any(grepl(
+    "2 pools: N_h 3, n_h 1, f_h 0.3333",
+    output,
+    fixed = TRUE
+  )))
   expect_false(any(grepl("0.6667", output, fixed = TRUE)))
   fs <- frame_summary(s, stages = 2, detail = "pool")
   expect_equal(fs$N, c(3, 3))
@@ -205,12 +208,12 @@ test_that("summary: stratified clustered stage with non-unique IDs", {
 
   design <- sampling_design() |>
     add_stage() |>
-      cluster_by(district) |>
-      draw(n = 2) |>
+    cluster_by(district) |>
+    draw(n = 2) |>
     add_stage() |>
-      stratify_by(district) |>
-      cluster_by(ea) |>
-      draw(n = 1)
+    stratify_by(district) |>
+    cluster_by(ea) |>
+    draw(n = 1)
 
   s <- execute(design, frame, seed = 2)
   output <- capture.output(summary(s))
@@ -224,11 +227,11 @@ test_that("WR parent stage with non-unique child IDs", {
 
   design <- sampling_design() |>
     add_stage() |>
-      cluster_by(district) |>
-      draw(n = 2, method = "srswr") |>
+    cluster_by(district) |>
+    draw(n = 2, method = "srswr") |>
     add_stage() |>
-      cluster_by(ea) |>
-      draw(n = 2)
+    cluster_by(ea) |>
+    draw(n = 2)
 
   result <- execute(design, frame, seed = 42)
 

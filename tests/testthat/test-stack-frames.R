@@ -190,8 +190,11 @@ test_that("domains at K = 3 come from the membership columns", {
   )
 
   view <- as.data.frame(frames)
-  by_unit <- vapply(1:7, function(u) view$.domain[view$id == u][[1]],
-                    character(1))
+  by_unit <- vapply(
+    1:7,
+    function(u) view$.domain[view$id == u][[1]],
+    character(1)
+  )
   expect_identical(
     by_unit,
     c("a", "a+b", "a+c", "a+b+c", "b", "b+c", "c")
@@ -235,13 +238,21 @@ test_that("a key of several columns names a unit by all of them", {
   )
   a <- frame_component("in_a", population, seed = 1)
   b <- frame_component("in_b", population, seed = 2)
-  frames <- stack_frames(a = a, b = b, membership = c(a = "in_a", b = "in_b"),
-                         key = c(region, id))
+  frames <- stack_frames(
+    a = a,
+    b = b,
+    membership = c(a = "in_a", b = "in_b"),
+    key = c(region, id)
+  )
   expect_identical(attr(frames, "key"), c("region", "id"))
   expect_output(print(frames), "key region and id")
   expect_error(
-    stack_frames(a = a, b = b, membership = c(a = "in_a", b = "in_b"),
-                 key = id),
+    stack_frames(
+      a = a,
+      b = b,
+      membership = c(a = "in_a", b = "in_b"),
+      key = id
+    ),
     "repeats",
     class = "samplyr_error_stack_frames_key"
   )
@@ -250,9 +261,12 @@ test_that("a key of several columns names a unit by all of them", {
   conflicted <- b
   conflicted$in_a[conflicted$region == "N" & conflicted$id == 3] <- FALSE
   expect_error(
-    stack_frames(a = a, b = conflicted,
-                 membership = c(a = "in_a", b = "in_b"),
-                 key = c(region, id)),
+    stack_frames(
+      a = a,
+      b = conflicted,
+      membership = c(a = "in_a", b = "in_b"),
+      key = c(region, id)
+    ),
     "region = N, id = 3",
     class = "samplyr_error_stack_frames_membership_conflict"
   )
@@ -261,8 +275,11 @@ test_that("a key of several columns names a unit by all of them", {
   path <- withr::local_tempfile(fileext = ".json")
   rows <- function(col) population[population[[col]], , drop = FALSE]
   write_design(frames, path, frame = list(a = rows("in_a"), b = rows("in_b")))
-  expect_true(any(grepl('"key": ["region", "id"]', readLines(path),
-                        fixed = TRUE)))
+  expect_true(any(grepl(
+    '"key": ["region", "id"]',
+    readLines(path),
+    fixed = TRUE
+  )))
   replayed <- replay_design(
     read_design(path),
     list(a = rows("in_a"), b = rows("in_b"))
@@ -394,22 +411,28 @@ test_that("membership must be a named character vector naming every frame", {
 
   expect_error(
     stack_frames(
-      a = component_a, b = component_b,
-      membership = c("in_a", "in_b"), key = id
+      a = component_a,
+      b = component_b,
+      membership = c("in_a", "in_b"),
+      key = id
     ),
     class = "samplyr_error_stack_frames_membership"
   )
   expect_error(
     stack_frames(
-      a = component_a, b = component_b,
-      membership = c(a = "in_a"), key = id
+      a = component_a,
+      b = component_b,
+      membership = c(a = "in_a"),
+      key = id
     ),
     class = "samplyr_error_stack_frames_membership"
   )
   expect_error(
     stack_frames(
-      a = component_a, b = component_b,
-      membership = c(a = "in_a", b = "in_b", c = "in_c"), key = id
+      a = component_a,
+      b = component_b,
+      membership = c(a = "in_a", b = "in_b", c = "in_c"),
+      key = id
     ),
     class = "samplyr_error_stack_frames_membership"
   )
@@ -538,7 +561,8 @@ test_that("agreeing memberships stack, whatever the component shapes", {
 
   expect_s3_class(
     stack_frames(
-      a = one_row, b = with_replacement,
+      a = one_row,
+      b = with_replacement,
       membership = c(a = "in_a", b = "in_b"),
       key = pid
     ),
@@ -564,15 +588,18 @@ test_that("key must be given as a bare column", {
 
   expect_error(
     stack_frames(
-      a = component_a, b = component_b,
+      a = component_a,
+      b = component_b,
       membership = c(a = "in_a", b = "in_b")
     ),
     class = "samplyr_error_stack_frames_key"
   )
   expect_error(
     stack_frames(
-      a = component_a, b = component_b,
-      membership = c(a = "in_a", b = "in_b"), key = "id"
+      a = component_a,
+      b = component_b,
+      membership = c(a = "in_a", b = "in_b"),
+      key = "id"
     ),
     class = "samplyr_error_stack_frames_key"
   )
@@ -811,9 +838,26 @@ test_that("a materialized occasion may be a component, and is refused at export"
     stringsAsFactors = FALSE
   )
   schedule <- data.frame(
-    panel = rep(1:4, times = 4), period = rep(1:4, each = 4),
-    active = c(TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE,
-               FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE)
+    panel = rep(1:4, times = 4),
+    period = rep(1:4, each = 4),
+    active = c(
+      TRUE,
+      TRUE,
+      FALSE,
+      FALSE,
+      FALSE,
+      TRUE,
+      TRUE,
+      FALSE,
+      FALSE,
+      FALSE,
+      TRUE,
+      TRUE,
+      TRUE,
+      FALSE,
+      FALSE,
+      TRUE
+    )
   )
   master <- sampling_design() |>
     stratify_by(region) |>
@@ -824,8 +868,10 @@ test_that("a materialized occasion may be a component, and is refused at export"
 
   # An occasion has membership and a key, which is all `stack_frames()` reads.
   stack <- stack_frames(
-    w = occasion, o = other,
-    membership = c(w = "in_w", o = "in_o"), key = ea_id
+    w = occasion,
+    o = other,
+    membership = c(w = "in_w", o = "in_o"),
+    key = ea_id
   )
   expect_s3_class(stack, "frame_stack")
   expect_identical(nrow(stack[["w"]]), nrow(occasion))
@@ -850,35 +896,49 @@ test_that("a materialized occasion may be a component, and is refused at export"
 
   # The master is not two-phase, so the same stack built from it exports.
   from_master <- stack_frames(
-    w = master, o = other,
-    membership = c(w = "in_w", o = "in_o"), key = ea_id
+    w = master,
+    o = other,
+    membership = c(w = "in_w", o = "in_o"),
+    key = ea_id
   )
   expect_s3_class(as_svydesign(from_master), "multiframe")
 })
 
 test_that("a unit sampled in two frames states one chance in each", {
   population <- data.frame(
-    id = 1:60, y = 1:60,
-    in_a = rep(c(TRUE, FALSE), c(40, 20)), in_b = rep(c(FALSE, TRUE), c(20, 40))
+    id = 1:60,
+    y = 1:60,
+    in_a = rep(c(TRUE, FALSE), c(40, 20)),
+    in_b = rep(c(FALSE, TRUE), c(20, 40))
   )
   population$pi_a <- ifelse(population$in_a, 10 / 40, 0)
   population$pi_b <- ifelse(population$in_b, 10 / 40, 0)
-  a <- sampling_design() |> draw(n = 10) |>
+  a <- sampling_design() |>
+    draw(n = 10) |>
     execute(population[population$in_a, ], seed = 1)
-  b <- sampling_design() |> draw(n = 10) |>
+  b <- sampling_design() |>
+    draw(n = 10) |>
     execute(population[population$in_b, ], seed = 2)
   both <- intersect(a$id, b$id)
   expect_gt(length(both), 0)
-  overlaps <- declared_overlaps(a = "pi_a", b = "pi_b",
-                                scale = "probabilities")
-  expect_no_error(stack_frames(a = a, b = b,
-                               membership = c(a = "in_a", b = "in_b"),
-                               key = id, overlaps = overlaps))
+  overlaps <- declared_overlaps(a = "pi_a", b = "pi_b", scale = "probabilities")
+  expect_no_error(stack_frames(
+    a = a,
+    b = b,
+    membership = c(a = "in_a", b = "in_b"),
+    key = id,
+    overlaps = overlaps
+  ))
   # Frame b drew those units with chance 1/4, which frame a's row restates.
   a$pi_b[a$id %in% both] <- 0.9
   expect_error(
-    stack_frames(a = a, b = b, membership = c(a = "in_a", b = "in_b"),
-                 key = id, overlaps = overlaps),
+    stack_frames(
+      a = a,
+      b = b,
+      membership = c(a = "in_a", b = "in_b"),
+      key = id,
+      overlaps = overlaps
+    ),
     class = "samplyr_error_stack_frames_overlaps"
   )
 })

@@ -451,10 +451,13 @@ read_design <- function(file) {
   # Never let design reading fetch URL-shaped input.
   if (!grepl("^[[:space:]]*[{[]", file)) {
     if (grepl("^[A-Za-z][A-Za-z0-9+.-]+://", file)) {
-      cli_abort(c(
-        "{.arg file} must be a local file path or a JSON string, not a URL.",
-        "i" = "Download the file first and read the local copy."
-      ), class = "samplyr_error_serialize_argument")
+      cli_abort(
+        c(
+          "{.arg file} must be a local file path or a JSON string, not a URL.",
+          "i" = "Download the file first and read the local copy."
+        ),
+        class = "samplyr_error_serialize_argument"
+      )
     }
     if (!file.exists(file)) {
       cli_abort(
@@ -463,8 +466,11 @@ read_design <- function(file) {
       )
     }
   }
-  json <- if (grepl("^[[:space:]]*[{[]", file)) file else
+  json <- if (grepl("^[[:space:]]*[{[]", file)) {
+    file
+  } else {
     paste(readLines(file, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+  }
   call <- current_env()
   payload <- tryCatch(
     jsonlite::fromJSON(json, simplifyVector = FALSE),
@@ -598,7 +604,10 @@ read_design <- function(file) {
 #'   frame collection. When the receipt carries a frame digest, the replay
 #'   captures its own digest in the same mode (`"summary"` or `"full"`) and
 #'   compares pool sizes, targets, expected sizes and chances, plus chance
-#'   quantiles or every unit's chance. A difference warns with
+#'   quantiles or every unit's chance, within rounding. The units selected,
+#'   and under `"full"` the units taken with certainty, must be the same
+#'   exactly, since a chance can cross to one within any rounding
+#'   tolerance. A difference warns with
 #'   `samplyr_warning_replay_digest`. That catches
 #'   a frame saved without its fingerprint, and a version of samplyr or its
 #'   dependencies that resolves the design differently. The comparison is
@@ -692,7 +701,8 @@ replay_design <- function(
     design <- x
     receipt <- attr(x, "execution")
     frame_record <- frame_record_or_default(
-      receipt$frames, as.integer(unlist(receipt$stages_executed))
+      receipt$frames,
+      as.integer(unlist(receipt$stages_executed))
     )
     frame_info <- attr(x, "frame_info")
     execution_environment <- attr(
@@ -752,7 +762,8 @@ replay_design <- function(
         transition = decode_chr(receipt$transition),
         seed = seed,
         stages = frame_record_or_default(
-          frame_record, unlist(receipt$stages_executed)
+          frame_record,
+          unlist(receipt$stages_executed)
         )$stages,
         n_selected = receipt$n_selected,
         reps = receipt$reps,
@@ -760,7 +771,8 @@ replay_design <- function(
         panels = receipt$panels,
         panel_assignment = receipt$panel_assignment,
         frames = frame_record_or_default(
-          frame_record, unlist(receipt$stages_executed)
+          frame_record,
+          unlist(receipt$stages_executed)
         ),
         occasion = receipt$occasion,
         settlement = receipt$settlement,
@@ -774,7 +786,8 @@ replay_design <- function(
     recipe <- chained_replay_recipe(
       seed,
       frame_record_or_default(
-        frame_record, unlist(receipt$stages_executed)
+        frame_record,
+        unlist(receipt$stages_executed)
       )$stages,
       execution_environment$rng,
       modified = isTRUE(receipt$earlier_modified)
@@ -803,7 +816,10 @@ replay_design <- function(
   frames <- if (is_null(calls)) {
     normalize_replay_frames(frame_record, frame)
   } else {
-    chain_frames <- flatten_chain_frames(frame, chain_frame_counts(calls))$frames
+    chain_frames <- flatten_chain_frames(
+      frame,
+      chain_frame_counts(calls)
+    )$frames
     as_frame_list(chain_frames)
   }
 
@@ -835,15 +851,21 @@ replay_design <- function(
 
   # Capture what the recording captured, so the two digests compare in full.
   digest_mode <- recorded_digest$privacy$mode
-  if (!(is.character(digest_mode) && length(digest_mode) == 1L &&
-          digest_mode %in% c("summary", "full"))) {
+  if (
+    !(is.character(digest_mode) &&
+      length(digest_mode) == 1L &&
+      digest_mode %in% c("summary", "full"))
+  ) {
     digest_mode <- "summary"
   }
 
   if (!is_null(calls)) {
-    result <- replay_execution_chain(calls, chain_frames,
-                                     frame_digest = digest_mode,
-                                     fingerprint = fingerprint)
+    result <- replay_execution_chain(
+      calls,
+      chain_frames,
+      frame_digest = digest_mode,
+      fingerprint = fingerprint
+    )
     if (check_digest) {
       check_replay_digest(recorded_digest, get_frame_digest(result))
     }
@@ -883,11 +905,14 @@ replay_design <- function(
 
   n_recorded <- receipt$n_selected
   if (!is_null(n_recorded) && nrow(result) != as.integer(n_recorded)) {
-    cli_warn(c(
-      "The replayed sample has {nrow(result)} row{?s}; the receipt
+    cli_warn(
+      c(
+        "The replayed sample has {nrow(result)} row{?s}; the receipt
        recorded {n_recorded}.",
-      "i" = "The frame likely differs from the one used originally."
-    ), class = "samplyr_warning_replay_rows")
+        "i" = "The frame likely differs from the one used originally."
+      ),
+      class = "samplyr_warning_replay_rows"
+    )
   }
   if (check_digest) {
     check_replay_digest(recorded_digest, get_frame_digest(result))
@@ -916,8 +941,12 @@ check_replay_digest <- function(recorded, replayed) {
     return(invisible(NULL))
   }
   same <- function(a, b) {
-    isTRUE(all.equal(as.numeric(a), as.numeric(b), tolerance = 1e-9,
-                     check.attributes = FALSE))
+    isTRUE(all.equal(
+      as.numeric(a),
+      as.numeric(b),
+      tolerance = 1e-9,
+      check.attributes = FALSE
+    ))
   }
   diffs <- character()
   if (length(recorded$stages) != length(replayed$stages)) {
@@ -931,41 +960,94 @@ check_replay_digest <- function(recorded, replayed) {
     a <- recorded$stages[[k]]
     b <- replayed$stages[[k]]
     if (NROW(a$pools) != NROW(b$pools)) {
-      diffs <- c(diffs, cli::format_inline(
-        "stage {k}: {NROW(a$pools)} pool{?s} at execution,
+      diffs <- c(
+        diffs,
+        cli::format_inline(
+          "stage {k}: {NROW(a$pools)} pool{?s} at execution,
          {NROW(b$pools)} in the replay"
-      ))
+        )
+      )
       next
     }
-    for (field in intersect(fields, intersect(names(a$pools), names(b$pools)))) {
+    for (field in intersect(
+      fields,
+      intersect(names(a$pools), names(b$pools))
+    )) {
       if (!same(a$pools[[field]], b$pools[[field]])) {
         diffs <- c(diffs, cli::format_inline("stage {k}: {.field {field}}"))
       }
     }
-    if (!is_null(a$units$chance) && !is_null(b$units$chance) &&
-          !same(a$units$chance, b$units$chance)) {
+    if (
+      !is_null(a$units$chance) &&
+        !is_null(b$units$chance) &&
+        !same(a$units$chance, b$units$chance)
+    ) {
       diffs <- c(diffs, cli::format_inline("stage {k}: unit chances"))
+    }
+    # A chance can cross to one within any tolerance, so these are exact.
+    if (
+      !is_null(a$units$is_certainty) &&
+        !is_null(b$units$is_certainty) &&
+        !identical(
+          as.logical(a$units$is_certainty),
+          as.logical(b$units$is_certainty)
+        )
+    ) {
+      diffs <- c(diffs, cli::format_inline("stage {k}: certainty units"))
+    }
+    if (!same_digest_selection(a$selected, b$selected)) {
+      diffs <- c(diffs, cli::format_inline("stage {k}: selected units"))
     }
     # A summary digest keeps chance quantiles per pool instead of units.
     qa <- a$chance_distribution
     qb <- b$chance_distribution
-    if (!is_null(qa) && !is_null(qb) &&
-          (NROW(qa) != NROW(qb) || !same(qa$chance, qb$chance) ||
-             !same(qa$n_units, qb$n_units))) {
+    if (
+      !is_null(qa) &&
+        !is_null(qb) &&
+        (NROW(qa) != NROW(qb) ||
+          !same(qa$chance, qb$chance) ||
+          !same(qa$n_units, qb$n_units))
+    ) {
       diffs <- c(diffs, cli::format_inline("stage {k}: chance distribution"))
     }
   }
   if (length(diffs) > 0) {
-    cli_warn(c(
-      "The replay does not match the digest recorded at execution:",
-      setNames(diffs, rep("*", length(diffs))),
-      "i" = "The replay drew with other pool sizes or probabilities. Either
+    cli_warn(
+      c(
+        "The replay does not match the digest recorded at execution:",
+        setNames(diffs, rep("*", length(diffs))),
+        "i" = "The replay drew with other pool sizes or probabilities. Either
              the frame differs, or this version of samplyr or its
              dependencies resolves the design differently from the one that
              recorded it."
-    ), class = "samplyr_warning_replay_digest")
+      ),
+      class = "samplyr_warning_replay_digest"
+    )
   }
   invisible(NULL)
+}
+
+#' Whether two digests record the same units selected
+#'
+#' Each selection is a pool, a unit within it and an occurrence, and a
+#' replicate where the sample has them, compared as sets. Either side
+#' without a record of its selection compares equal.
+#' @noRd
+same_digest_selection <- function(a, b) {
+  if (is_null(a) || is_null(b)) {
+    return(TRUE)
+  }
+  cols <- intersect(
+    c("replicate", "pool_id", "unit_id", "occurrence", "key"),
+    intersect(names(a), names(b))
+  )
+  if (length(cols) == 0L || NROW(a) != NROW(b)) {
+    return(NROW(a) == NROW(b))
+  }
+  key <- function(d) {
+    sort(do.call(paste, c(lapply(d[cols], as.character), sep = "\r")))
+  }
+  identical(key(a), key(b))
 }
 
 #' Require the replay to supply the frames the recorded call was given
@@ -979,11 +1061,12 @@ check_replay_digest <- function(recorded, replayed) {
 #' its frame. A direct `execute()` does not set the recorded RNG kind the way
 #' `replay_design()` does, so the recipe names it.
 #' @noRd
-chained_replay_recipe <- function(seed, stages, rng = NULL,
-                                  modified = FALSE) {
+chained_replay_recipe <- function(seed, stages, rng = NULL, modified = FALSE) {
   stages <- as.integer(unlist(stages))
-  stages_txt <- if (length(stages) > 1L &&
-                    identical(stages, seq(min(stages), max(stages)))) {
+  stages_txt <- if (
+    length(stages) > 1L &&
+      identical(stages, seq(min(stages), max(stages)))
+  ) {
     paste0(min(stages), ":", max(stages))
   } else if (length(stages) == 1L) {
     as.character(stages)
@@ -993,7 +1076,11 @@ chained_replay_recipe <- function(seed, stages, rng = NULL,
   continuation <- length(stages) > 0L && min(stages) > 1L
   call_txt <- if (continuation) {
     paste0(
-      "execute(earlier, frame, seed = ", seed, ", stages = ", stages_txt, ")"
+      "execute(earlier, frame, seed = ",
+      seed,
+      ", stages = ",
+      stages_txt,
+      ")"
     )
   } else {
     paste0("execute(design, earlier, seed = ", seed, ")")
@@ -1012,20 +1099,30 @@ chained_replay_recipe <- function(seed, stages, rng = NULL,
        call."
     },
     "i" = paste0(
-      "Then run this call again: {.code ", call_txt, "}",
+      "Then run this call again: {.code ",
+      call_txt,
+      "}",
       if (continuation) ", with the frame this call was given." else "."
     )
   )
   kind <- unlist(rng[c("kind", "normal_kind", "sample_kind")])
   if (length(kind) == 3L) {
     kind_txt <- paste0(
-      "RNGkind(\"", kind[[1]], "\", \"", kind[[2]], "\", \"", kind[[3]], "\")"
+      "RNGkind(\"",
+      kind[[1]],
+      "\", \"",
+      kind[[2]],
+      "\", \"",
+      kind[[3]],
+      "\")"
     )
     bullets <- c(
       bullets,
       "i" = paste0(
         "{.fn execute} does not set the recorded RNG kind, as ",
-        "{.fn replay_design} does. It was {.code ", kind_txt, "}."
+        "{.fn replay_design} does. It was {.code ",
+        kind_txt,
+        "}."
       )
     )
   }
@@ -1048,12 +1145,16 @@ normalize_replay_frames <- function(record, frame, call = caller_env()) {
        {length(frames)} {?was/were} given.",
       "x" = "Frames map to stages by position, so replay needs the same
              frames in the same order.",
-      if (identical(record$mode, "separate_frames")) c(
-        "i" = "This sample was drawn from one register per stage:
+      if (identical(record$mode, "separate_frames")) {
+        c(
+          "i" = "This sample was drawn from one register per stage:
                {.code replay_design(x, list(<frame 1>, ...))}."
-      ) else c(
-        "i" = "This sample was drawn from one frame covering every stage."
-      )
+        )
+      } else {
+        c(
+          "i" = "This sample was drawn from one frame covering every stage."
+        )
+      }
     ),
     class = "samplyr_error_replay_frame_count",
     call = call
@@ -1076,8 +1177,11 @@ normalize_replay_frames <- function(record, frame, call = caller_env()) {
 #' under an unchanged contract is a different matter, and warns: the design is
 #' still the design, and the caller may well have re-registered on purpose.
 #' @noRd
-check_custom_methods_match_record <- function(design, strict = TRUE,
-                                              call = caller_env()) {
+check_custom_methods_match_record <- function(
+  design,
+  strict = TRUE,
+  call = caller_env()
+) {
   specs <- lapply(design$stages, function(stage) stage$draw_spec)
   specs <- Filter(function(spec) !is_null(spec$method_type), specs)
   if (length(specs) == 0) {
@@ -1099,11 +1203,11 @@ check_custom_methods_match_record <- function(design, strict = TRUE,
       )
     }
 
-    current <- sondage::method_spec(native_name)
+    current <- custom_method_spec(spec$method)
     # Fingerprint registered formals and bodies for replay safety.
     current$implementation <- method_implementation_hash(current)
     recorded <- list(
-      type = spec$method_type,
+      type = canonical_method_type(spec$method_type),
       fixed_size = spec$method_fixed,
       variance_family = spec$method_variance,
       probabilities = spec$method_probabilities,
@@ -1207,8 +1311,7 @@ with_replay_rng <- function(rng, code, call = caller_env()) {
   normal_kind <- decode_chr(rng$normal_kind)
   sample_kind <- decode_chr(rng$sample_kind)
   if (
-    length(kind) != 1 || length(normal_kind) != 1 ||
-      length(sample_kind) != 1
+    length(kind) != 1 || length(normal_kind) != 1 || length(sample_kind) != 1
   ) {
     abort_samplyr(
       "The execution receipt contains an invalid RNG configuration.",
@@ -1222,21 +1325,24 @@ with_replay_rng <- function(rng, code, call = caller_env()) {
   if (had_seed) {
     old_seed <- get(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
   }
-  on.exit({
-    do.call(
-      RNGkind,
-      list(
-        kind = old_kind[[1]],
-        normal.kind = old_kind[[2]],
-        sample.kind = old_kind[[3]]
+  on.exit(
+    {
+      do.call(
+        RNGkind,
+        list(
+          kind = old_kind[[1]],
+          normal.kind = old_kind[[2]],
+          sample.kind = old_kind[[3]]
+        )
       )
-    )
-    if (had_seed) {
-      assign(".Random.seed", old_seed, envir = .GlobalEnv)
-    } else if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) {
-      rm(".Random.seed", envir = .GlobalEnv)
-    }
-  }, add = TRUE)
+      if (had_seed) {
+        assign(".Random.seed", old_seed, envir = .GlobalEnv)
+      } else if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) {
+        rm(".Random.seed", envir = .GlobalEnv)
+      }
+    },
+    add = TRUE
+  )
 
   tryCatch(
     do.call(
@@ -1307,7 +1413,8 @@ build_design_json <- function(
     pretty = pretty
   )
   validate_design_document(
-    jsonlite::fromJSON(json, simplifyVector = FALSE), call = call
+    jsonlite::fromJSON(json, simplifyVector = FALSE),
+    call = call
   )
   json
 }
@@ -1318,8 +1425,12 @@ build_design_json <- function(
 #' while believing a transformation was re-applied, and get an untransformed
 #' result that looks like the one they asked for.
 #' @noRd
-check_replay_link_args <- function(links, targets, subject,
-                                   call = caller_env()) {
+check_replay_link_args <- function(
+  links,
+  targets,
+  subject,
+  call = caller_env()
+) {
   given <- c("links", "targets")[c(!is_null(links), !is_null(targets))]
   if (length(given) == 0) {
     return(invisible(NULL))
@@ -1352,15 +1463,23 @@ check_replay_link_args <- function(links, targets, subject,
 #' assume the supplied tables match a layout nothing has checked. Re-running
 #' the verb holds the inputs to every rule the first call was held to.
 #' @noRd
-replay_shared_sample <- function(x, frame, fingerprint, links, targets,
-                                 call = caller_env()) {
+replay_shared_sample <- function(
+  x,
+  frame,
+  fingerprint,
+  links,
+  targets,
+  call = caller_env()
+) {
   spec <- if (is_shared_sample_design(x)) {
     attr(x, "transformation")
   } else {
     record <- attr(x, "metadata")$weight_share
     check_weight_share_record_writable(record, "replay_design", call = call)
-    c(record$call[c("by", "to", "within", "multiplicity", "target_scope")],
-      record[c("source_integrity", "result_integrity")])
+    c(
+      record$call[c("by", "to", "within", "multiplicity", "target_scope")],
+      record[c("source_integrity", "result_integrity")]
+    )
   }
   if (is_null(links) || is_null(targets)) {
     abort_samplyr(
@@ -1385,10 +1504,16 @@ replay_shared_sample <- function(x, frame, fingerprint, links, targets,
   } else {
     attr(x, "metadata")$weight_share$source_sample
   }
-  source_sample <- replay_design(source_design, frame, fingerprint = fingerprint)
+  source_sample <- replay_design(
+    source_design,
+    frame,
+    fingerprint = fingerprint
+  )
   check_replayed_integrity(
     verify_sample_integrity(source_sample, spec$source_integrity),
-    spec$source_integrity, "source", call = call
+    spec$source_integrity,
+    "source",
+    call = call
   )
 
   result <- rlang::inject(share_weights(
@@ -1403,7 +1528,9 @@ replay_shared_sample <- function(x, frame, fingerprint, links, targets,
   ))
   check_replayed_integrity(
     verify_sample_integrity(result, spec$result_integrity),
-    spec$result_integrity, "result", call = call
+    spec$result_integrity,
+    "result",
+    call = call
   )
   result
 }
@@ -1460,8 +1587,12 @@ decode_multiplicity_marker <- function(multiplicity) {
 #' from. A result mismatch means the links or the targets are not the ones
 #' the transformation was built from.
 #' @noRd
-check_replayed_integrity <- function(verdict, recorded, stage,
-                                     call = caller_env()) {
+check_replayed_integrity <- function(
+  verdict,
+  recorded,
+  stage,
+  call = caller_env()
+) {
   if (is_null(recorded) || identical(verdict, "ok")) {
     return(invisible(NULL))
   }
@@ -1536,8 +1667,11 @@ shared_sample_payload <- function(
 #' than written under the current one, because the file would then claim a
 #' transformation nobody performed.
 #' @noRd
-check_weight_share_record_writable <- function(record, fn_name,
-                                               call = caller_env()) {
+check_weight_share_record_writable <- function(
+  record,
+  fn_name,
+  call = caller_env()
+) {
   if (
     !identical(record$algorithm, weight_share_record_algorithm) ||
       !identical(record$version, supported_weight_share_record_versions)
@@ -1597,7 +1731,11 @@ replay_frame_stack <- function(x, frame, fingerprint, call = caller_env()) {
   check_overlap_spec_portable(attr(x, "overlaps"), "replay_design", call = call)
   names_x <- names(x)
   frames <- frame_stack_component_frames(
-    frame, names_x, "replay_design", required = TRUE, call = call
+    frame,
+    names_x,
+    "replay_design",
+    required = TRUE,
+    call = call
   )
   # Gate every component before any selection runs.
   if (is_frame_stack(x)) {
@@ -1699,8 +1837,11 @@ encode_overlap_spec <- function(overlaps) {
 }
 
 #' @noRd
-check_overlap_spec_portable <- function(overlaps, fn_name,
-                                        call = caller_env()) {
+check_overlap_spec_portable <- function(
+  overlaps,
+  fn_name,
+  call = caller_env()
+) {
   if (is_null(overlaps)) {
     return(invisible(NULL))
   }
@@ -1735,9 +1876,13 @@ check_overlap_spec_portable <- function(overlaps, fn_name,
 #' position: a list in the wrong order would fingerprint each component
 #' against another's register and report a mismatch naming the wrong frame.
 #' @noRd
-frame_stack_component_frames <- function(frame, names_x, fn_name,
-                                         required = FALSE,
-                                         call = caller_env()) {
+frame_stack_component_frames <- function(
+  frame,
+  names_x,
+  fn_name,
+  required = FALSE,
+  call = caller_env()
+) {
   if (is_null(frame)) {
     # Frames are optional for saving and required for replay.
     if (!required) {
@@ -1769,8 +1914,10 @@ frame_stack_component_frames <- function(frame, names_x, fn_name,
           c("x" = "No frame for {.val {missing}}.")
         },
         if (length(extra) > 0) {
-          c("x" = "{.val {extra}} {?is/are} not {?a component/components} of
-                   this collection.")
+          c(
+            "x" = "{.val {extra}} {?is/are} not {?a component/components} of
+                   this collection."
+          )
         }
       ),
       class = "samplyr_error_serialize_frame_stack_frame",
@@ -1798,33 +1945,46 @@ design_payload <- function(
     # Refuse transformed samples before receipt encoding.
     check_weight_contract_serialize(x, fn_name, call = call)
     execution <- encode_execution(x, call = call)
-    execution_environment <- occasion_draw_final_call(x)$execution_environment %||%
+    execution_environment <- occasion_draw_final_call(
+      x
+    )$execution_environment %||%
       attr(x, "metadata")$execution_environment
     if (is_null(execution$seed)) {
-      cli_warn(c(
-        "{.arg x} was executed without a seed.",
-        "i" = "The execution receipt cannot reproduce the sample. Re-run
+      cli_warn(
+        c(
+          "{.arg x} was executed without a seed.",
+          "i" = "The execution receipt cannot reproduce the sample. Re-run
                {.fn execute} with {.arg seed} for a reproducible receipt."
-      ), class = "samplyr_warning_receipt_no_seed")
+        ),
+        class = "samplyr_warning_receipt_no_seed"
+      )
     }
     if (isTRUE(execution$chained) && !is_null(execution[["earlier_calls"]])) {
-      unseeded <- vapply(execution[["earlier_calls"]], function(entry) {
-        !identical(entry$transition, "occasion") && is_null(entry$seed)
-      }, logical(1))
+      unseeded <- vapply(
+        execution[["earlier_calls"]],
+        function(entry) {
+          !identical(entry$transition, "occasion") && is_null(entry$seed)
+        },
+        logical(1)
+      )
       if (any(unseeded)) {
-        cli_warn(c(
-          "An earlier {.fn execute} call behind {.arg x} ran without a
+        cli_warn(
+          c(
+            "An earlier {.fn execute} call behind {.arg x} ran without a
            seed.",
-          "i" = "The execution receipt cannot reproduce the sample. Re-run
+            "i" = "The execution receipt cannot reproduce the sample. Re-run
                  that call and the ones after it with {.arg seed} for a
                  reproducible receipt."
-        ), class = "samplyr_warning_receipt_no_seed")
+          ),
+          class = "samplyr_warning_receipt_no_seed"
+        )
       }
     } else if (isTRUE(execution$chained)) {
       recipe <- chained_replay_recipe(
         execution$seed,
         frame_record_or_default(
-          attr(x, "metadata")$frame_schedule, get_stages_executed(x)
+          attr(x, "metadata")$frame_schedule,
+          get_stages_executed(x)
         )$stages,
         execution_environment$rng,
         modified = isTRUE(execution$earlier_modified)
@@ -1844,13 +2004,16 @@ design_payload <- function(
       )
     }
     if (isTRUE(execution$modified)) {
-      cli_warn(c(
-        "{.arg x} was modified after execution (rows or design columns
+      cli_warn(
+        c(
+          "{.arg x} was modified after execution (rows or design columns
          changed).",
-        "i" = "The receipt describes the original execution;
+          "i" = "The receipt describes the original execution;
                {.fn replay_design} reproduces the full original sample,
                not this object."
-      ), class = "samplyr_warning_modified_sample")
+        ),
+        class = "samplyr_warning_modified_sample"
+      )
     }
     design <- get_design(x)
     if (is_null(design)) {
@@ -1897,20 +2060,27 @@ design_payload <- function(
   } else if (!is_null(frame)) {
     supplied <- normalize_frame_input(frame, call = call)
     check_serialization_frame_count(
-      x, design, supplied$n_supplied, call = call
+      x,
+      design,
+      supplied$n_supplied,
+      call = call
     )
   }
   if (
-    is_tbl_sample(x) && is_null(frame) &&
+    is_tbl_sample(x) &&
+      is_null(frame) &&
       is_null(recorded_fingerprints(attr(design, "portable_frame_info")))
   ) {
-    cli_warn(c(
-      "{.arg x} is being saved without a frame fingerprint.",
-      "i" = "The receipt can be replayed, but {.fn replay_design} cannot
+    cli_warn(
+      c(
+        "{.arg x} is being saved without a frame fingerprint.",
+        "i" = "The receipt can be replayed, but {.fn replay_design} cannot
              verify that the supplied frame is the one originally sampled.",
-      "i" = "Supply {.arg frame} to {.fn write_design} for verifiable
+        "i" = "Supply {.arg frame} to {.fn write_design} for verifiable
              replay."
-    ), class = "samplyr_warning_no_fingerprint")
+      ),
+      class = "samplyr_warning_no_fingerprint"
+    )
   }
 
   payload <- list(
@@ -1949,14 +2119,21 @@ sampling_method_dictionary <- local({
   function() {
     if (is_null(dictionary)) {
       registry <- jsonlite::fromJSON(
-        system.file("schema", "sampling-methods-v2.json",
-                    package = "samplyr", mustWork = TRUE),
+        system.file(
+          "schema",
+          "sampling-methods-v2.json",
+          package = "samplyr",
+          mustWork = TRUE
+        ),
         simplifyVector = FALSE
       )
       dictionary <<- setNames(
         registry$methods,
-        vapply(registry$methods, function(x) x$implementations$samplyr,
-               character(1))
+        vapply(
+          registry$methods,
+          function(x) x$implementations$samplyr,
+          character(1)
+        )
       )
     }
     dictionary
@@ -1970,17 +2147,17 @@ encode_method <- function(spec) {
     entry <- list(
       id = "tool_specific",
       family = switch(
-        spec$method_type %||% "",
-        balanced = "balanced",
+        canonical_method_type(spec$method_type) %||% "",
+        balanced_wor = "balanced",
         wr = "probability_proportional_to_size",
         wor = "probability_proportional_to_size",
         "tool_specific"
       ),
       algorithm = "tool_specific",
       replacement = switch(
-        spec$method_type %||% "",
+        canonical_method_type(spec$method_type) %||% "",
         wr = "with_replacement",
-        balanced = "without_replacement",
+        balanced_wor = "without_replacement",
         wor = "without_replacement",
         "tool_specific"
       ),
@@ -2009,9 +2186,14 @@ encode_method <- function(spec) {
     sample_size = entry$sample_size,
     probabilities = entry$probabilities,
     probability_quantity = entry$probability_quantity %||%
-      if (identical(spec$method_type, "wr")) "expected_hits" else "inclusion_probability",
+      if (identical(spec$method_type, "wr")) {
+        "expected_hits"
+      } else {
+        "inclusion_probability"
+      },
     probability_quality = entry$probability_quality %||%
-      spec$method_probabilities %||% "unknown",
+      spec$method_probabilities %||%
+      "unknown",
     standards = list(list(
       vocabulary = "DDI SamplingProcedure",
       version = "1.1.4",
@@ -2264,7 +2446,8 @@ decode_control_term <- function(term, call = caller_env()) {
       logical(1)
     ))
   if (
-    !is.character(type) || length(type) != 1 ||
+    !is.character(type) ||
+      length(type) != 1 ||
       !type %in% c("ascending", "descending", "serpentine") ||
       !valid_variables
   ) {
@@ -2359,8 +2542,10 @@ frame_arg_labels <- function(expr, frames) {
   n <- length(frames)
   labels <- names(frames) %||% rep("", n)
   if (
-    is.call(expr) && is.symbol(expr[[1]]) &&
-      identical(as.character(expr[[1]]), "list") && length(expr) == n + 1L
+    is.call(expr) &&
+      is.symbol(expr[[1]]) &&
+      identical(as.character(expr[[1]]), "list") &&
+      length(expr) == n + 1L
   ) {
     args <- as.list(expr)[-1]
     arg_names <- names(args) %||% rep("", n)
@@ -2431,9 +2616,11 @@ encode_samplyr_metadata <- function(
     out$frame <- if (length(frames) == 1L) {
       samplyr_frame_fingerprint(frames[[1]], frame_label[1])
     } else {
-      list(frames = lapply(seq_along(frames), function(i) {
-        samplyr_frame_fingerprint(frames[[i]], frame_label[i])
-      }))
+      list(
+        frames = lapply(seq_along(frames), function(i) {
+          samplyr_frame_fingerprint(frames[[i]], frame_label[i])
+        })
+      )
     }
   } else {
     out$frame <- attr(design, "design_tools")$samplyr$frame
@@ -2450,15 +2637,17 @@ encode_samplyr_stage_metadata <- function(stage) {
   if (is_null(spec)) {
     return(list())
   }
-  list(method = list(
-    name = spec$method,
-    registry_type = spec$method_type,
-    fixed_size = spec$method_fixed,
-    variance_family = spec$method_variance,
-    probabilities = spec$method_probabilities,
-    implementation = spec$method_implementation,
-    supports_strata = spec$method_supports_strata
-  ))
+  list(
+    method = list(
+      name = spec$method,
+      registry_type = spec$method_type,
+      fixed_size = spec$method_fixed,
+      variance_family = spec$method_variance,
+      probabilities = spec$method_probabilities,
+      implementation = spec$method_implementation,
+      supports_strata = spec$method_supports_strata
+    )
+  )
 }
 
 #' Derive the frame variables a design requires, stage by stage
@@ -2505,17 +2694,39 @@ portable_frame_fingerprint <- function(frame) {
 
 #' @noRd
 portable_column_type <- function(x) {
-  if (inherits(x, "POSIXt")) return("date_time")
-  if (inherits(x, "Date")) return("date")
-  if (inherits(x, "difftime")) return("duration")
-  if (is.ordered(x)) return("ordered_categorical")
-  if (is.factor(x)) return("categorical")
-  if (is.logical(x)) return("boolean")
-  if (is.integer(x)) return("integer")
-  if (is.numeric(x)) return("number")
-  if (is.character(x)) return("string")
-  if (is.raw(x)) return("binary")
-  if (is.list(x)) return("composite")
+  if (inherits(x, "POSIXt")) {
+    return("date_time")
+  }
+  if (inherits(x, "Date")) {
+    return("date")
+  }
+  if (inherits(x, "difftime")) {
+    return("duration")
+  }
+  if (is.ordered(x)) {
+    return("ordered_categorical")
+  }
+  if (is.factor(x)) {
+    return("categorical")
+  }
+  if (is.logical(x)) {
+    return("boolean")
+  }
+  if (is.integer(x)) {
+    return("integer")
+  }
+  if (is.numeric(x)) {
+    return("number")
+  }
+  if (is.character(x)) {
+    return("string")
+  }
+  if (is.raw(x)) {
+    return("binary")
+  }
+  if (is.list(x)) {
+    return("composite")
+  }
   "tool_specific"
 }
 
@@ -2631,7 +2842,8 @@ encode_execution <- function(sample, call = caller_env()) {
   }
   receipt$frames <- encode_frame_schedule(
     frame_record_or_default(
-      meta$frame_schedule, get_stages_executed(sample)
+      meta$frame_schedule,
+      get_stages_executed(sample)
     )
   )
   if (!is_null(meta[["occasion"]])) {
@@ -2645,7 +2857,9 @@ encode_execution <- function(sample, call = caller_env()) {
   if (!is_null(final)) {
     receipt$seed <- final$seed
     receipt$executed_at <- format(
-      final$executed_at, "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"
+      final$executed_at,
+      "%Y-%m-%dT%H:%M:%SZ",
+      tz = "UTC"
     )
     receipt$frames <- encode_frame_schedule(
       frame_record_or_default(final$frame_schedule, final$stages)
@@ -2653,8 +2867,11 @@ encode_execution <- function(sample, call = caller_env()) {
     receipt$occasion <- encode_occasion_draw(final)
   }
   # A chain records every earlier call it can replay.
-  if (!is_null(meta$continued_from) || !is_null(meta$prev_phase) ||
-      !is_null(final)) {
+  if (
+    !is_null(meta$continued_from) ||
+      !is_null(meta$prev_phase) ||
+      !is_null(final)
+  ) {
     receipt$chained <- TRUE
     chain <- execution_chain(sample)
     if (!is_null(chain)) {
@@ -2685,15 +2902,25 @@ encode_execution <- function(sample, call = caller_env()) {
 #' replicate can be empty. It then becomes an empty sample, as the same draw
 #' run on its own gives.
 #' @noRd
-replay_extract_replicate <- function(sample, replicate, reps,
-                                     call = caller_env()) {
+replay_extract_replicate <- function(
+  sample,
+  replicate,
+  reps,
+  call = caller_env()
+) {
   if (is_null(replicate)) {
     return(sample)
   }
   r <- suppressWarnings(as.integer(replicate))
   n <- if (length(reps) == 1L) suppressWarnings(as.integer(reps)) else NA
-  if (length(r) != 1L || is.na(r) || is.na(n) || r < 1L || r > n ||
-        !".replicate" %in% names(sample)) {
+  if (
+    length(r) != 1L ||
+      is.na(r) ||
+      is.na(n) ||
+      r < 1L ||
+      r > n ||
+      !".replicate" %in% names(sample)
+  ) {
     abort_samplyr(
       c(
         "The receipt selects replicate {.val {replicate}}, which the replayed
@@ -2964,7 +3191,8 @@ decode_frame_digest <- function(x) {
       fingerprint_roles = chr1(f$fingerprint_roles),
       n_rows = as.integer(f$n_rows),
       roles = decode_digest_table(
-        f$roles, c(column = "chr", role = "chr", stage = "int")
+        f$roles,
+        c(column = "chr", role = "chr", stage = "int")
       ),
       scope = chr1(f$scope)
     )
@@ -2973,10 +3201,18 @@ decode_frame_digest <- function(x) {
   stages <- lapply(x$stages, function(s) {
     strata <- chrs(s$strata)
     pool_spec <- c(
-      pool_id = "int", parent_unit = "int", parent_occurrence = "int",
-      cohort = "int", n_excluded = "int", N = "int",
-      n_target = "dbl", n_reserve = "int", n_expected = "dbl",
-      n_realized = "int", scope = "chr", chance_status = "chr",
+      pool_id = "int",
+      parent_unit = "int",
+      parent_occurrence = "int",
+      cohort = "int",
+      n_excluded = "int",
+      N = "int",
+      n_target = "dbl",
+      n_reserve = "int",
+      n_expected = "dbl",
+      n_realized = "int",
+      scope = "chr",
+      chance_status = "chr",
       chance = "dbl",
       n_descendants = "int",
       setNames(rep("chr", length(strata)), strata)
@@ -2986,14 +3222,26 @@ decode_frame_digest <- function(x) {
       diagnostics <- list()
       diagnostics$balance <- decode_digest_table(
         s$diagnostics$balance,
-        c(pool_id = "int", term = "chr", target = "dbl",
-          realized = "dbl", residual = "dbl")
+        c(
+          pool_id = "int",
+          term = "chr",
+          target = "dbl",
+          realized = "dbl",
+          residual = "dbl"
+        )
       )
       diagnostics$bounds <- decode_digest_table(
         s$diagnostics$bounds,
-        c(pool_id = "int", term = "chr", level = "chr",
-          expected = "dbl", lower = "dbl", upper = "dbl",
-          realized = "dbl", satisfied = "lgl")
+        c(
+          pool_id = "int",
+          term = "chr",
+          level = "chr",
+          expected = "dbl",
+          lower = "dbl",
+          upper = "dbl",
+          realized = "dbl",
+          satisfied = "lgl"
+        )
       )
       if (!is_null(s$diagnostics$spatial)) {
         sp <- s$diagnostics$spatial
@@ -3001,7 +3249,8 @@ decode_frame_digest <- function(x) {
           variables = chrs(sp$variables),
           dimensions = as.integer(sp$dimensions),
           ranges = decode_digest_table(
-            sp$ranges, c(variable = "chr", min = "dbl", max = "dbl")
+            sp$ranges,
+            c(variable = "chr", min = "dbl", max = "dbl")
           ),
           n_duplicate_coordinates = as.integer(
             sp$n_duplicate_coordinates
@@ -3023,18 +3272,29 @@ decode_frame_digest <- function(x) {
       pools = decode_digest_table(s$pools, pool_spec),
       units = decode_digest_table(
         s$units,
-        c(unit_id = "int", pool_id = "int", unit_order = "int",
-          chance = "dbl", is_certainty = "lgl", n_descendants = "int")
+        c(
+          unit_id = "int",
+          pool_id = "int",
+          unit_order = "int",
+          chance = "dbl",
+          is_certainty = "lgl",
+          n_descendants = "int"
+        )
       ),
       chance_distribution = decode_digest_table(
         s$chance_distribution,
-        c(pool_id = "int", quantile = "dbl", chance = "dbl",
-          n_units = "int")
+        c(pool_id = "int", quantile = "dbl", chance = "dbl", n_units = "int")
       ),
       selected = decode_digest_table(
         s$selected,
-        c(pool_id = "int", unit_id = "int", occurrence = "int",
-          replicate = "int", key = "chr", sample_row = "int")
+        c(
+          pool_id = "int",
+          unit_id = "int",
+          occurrence = "int",
+          replicate = "int",
+          key = "chr",
+          sample_row = "int"
+        )
       ),
       strata = strata,
       diagnostics = diagnostics
@@ -3071,18 +3331,34 @@ decode_digest_table <- function(rows, spec) {
     values <- lapply(rows, function(row) row[[col]])
     switch(
       spec[[col]],
-      int = vapply(values, function(v) {
-        if (is_null(v)) NA_integer_ else as.integer(v)
-      }, integer(1)),
-      dbl = vapply(values, function(v) {
-        if (is_null(v)) NA_real_ else as.double(v)
-      }, numeric(1)),
-      chr = vapply(values, function(v) {
-        if (is_null(v)) NA_character_ else as.character(v)
-      }, character(1)),
-      lgl = vapply(values, function(v) {
-        if (is_null(v)) NA else as.logical(v)
-      }, logical(1))
+      int = vapply(
+        values,
+        function(v) {
+          if (is_null(v)) NA_integer_ else as.integer(v)
+        },
+        integer(1)
+      ),
+      dbl = vapply(
+        values,
+        function(v) {
+          if (is_null(v)) NA_real_ else as.double(v)
+        },
+        numeric(1)
+      ),
+      chr = vapply(
+        values,
+        function(v) {
+          if (is_null(v)) NA_character_ else as.character(v)
+        },
+        character(1)
+      ),
+      lgl = vapply(
+        values,
+        function(v) {
+          if (is_null(v)) NA else as.logical(v)
+        },
+        logical(1)
+      )
     )
   })
   names(out) <- cols
@@ -3100,8 +3376,11 @@ decode_digest_table <- function(rows, spec) {
 decode_shared_sample_payload <- function(payload, call = caller_env()) {
   version <- payload$format_version
   if (
-    !is.numeric(version) || length(version) != 1 || is.na(version) ||
-      version < 1 || version != floor(version) ||
+    !is.numeric(version) ||
+      length(version) != 1 ||
+      is.na(version) ||
+      version < 1 ||
+      version != floor(version) ||
       version > shared_sample_format_version
   ) {
     cli_abort(
@@ -3122,7 +3401,10 @@ decode_shared_sample_payload <- function(payload, call = caller_env()) {
     transformation = spec
   )
   attr(restored, "wrapper_document") <- payload[
-    intersect(c("format", "format_version", "annotations", "tools"), names(payload))
+    intersect(
+      c("format", "format_version", "annotations", "tools"),
+      names(payload)
+    )
   ]
   restored
 }
@@ -3135,7 +3417,9 @@ decode_weight_share_call <- function(transformation, call = caller_env()) {
   # Check transformation type before reading its fields.
   if (
     !identical(algorithm, weight_share_record_algorithm) ||
-      !is.numeric(version) || length(version) != 1 || is.na(version) ||
+      !is.numeric(version) ||
+      length(version) != 1 ||
+      is.na(version) ||
       version != shared_sample_transformation_version
   ) {
     abort_samplyr(
@@ -3177,8 +3461,12 @@ decode_weight_share_call <- function(transformation, call = caller_env()) {
     result_integrity = decode_integrity(transformation$result_integrity)
   )
   if (
-    is_null(spec$by) || is_null(spec$to) || anyNA(spec$by) || anyNA(spec$to) ||
-      is_null(names(spec$by)) || is_null(names(spec$to)) ||
+    is_null(spec$by) ||
+      is_null(spec$to) ||
+      anyNA(spec$by) ||
+      anyNA(spec$to) ||
+      is_null(names(spec$by)) ||
+      is_null(names(spec$to)) ||
       !is_scalar_string(spec$within$mode) ||
       !is_scalar_string(spec$multiplicity$mode) ||
       !is_scalar_string(spec$target_scope)
@@ -3219,8 +3507,11 @@ decode_frame_stack_payload <- function(payload, call = caller_env()) {
   rlang::local_error_call(call)
   version <- payload$format_version
   if (
-    !is.numeric(version) || length(version) != 1 || is.na(version) ||
-      version < 1 || version != floor(version) ||
+    !is.numeric(version) ||
+      length(version) != 1 ||
+      is.na(version) ||
+      version < 1 ||
+      version != floor(version) ||
       version > frame_stack_format_version
   ) {
     cli_abort(
@@ -3245,8 +3536,13 @@ decode_frame_stack_payload <- function(payload, call = caller_env()) {
   }
   # One column, or the columns of a compound key.
   key <- decode_chr(payload$key)
-  if (!is.character(key) || length(key) == 0L || anyNA(key) ||
-      !all(nzchar(key)) || anyDuplicated(key) > 0L) {
+  if (
+    !is.character(key) ||
+      length(key) == 0L ||
+      anyNA(key) ||
+      !all(nzchar(key)) ||
+      anyDuplicated(key) > 0L
+  ) {
     cli_abort(
       "Frame collection file has no {.field key} entry",
       call = call,
@@ -3254,12 +3550,20 @@ decode_frame_stack_payload <- function(payload, call = caller_env()) {
     )
   }
 
-  names_x <- vapply(components, function(component) {
-    decode_chr(component$name) %||% NA_character_
-  }, character(1))
-  membership <- vapply(components, function(component) {
-    decode_chr(component$membership) %||% NA_character_
-  }, character(1))
+  names_x <- vapply(
+    components,
+    function(component) {
+      decode_chr(component$name) %||% NA_character_
+    },
+    character(1)
+  )
+  membership <- vapply(
+    components,
+    function(component) {
+      decode_chr(component$membership) %||% NA_character_
+    },
+    character(1)
+  )
   if (anyNA(names_x) || anyNA(membership) || anyDuplicated(names_x) > 0) {
     cli_abort(
       c(
@@ -3285,7 +3589,10 @@ decode_frame_stack_payload <- function(payload, call = caller_env()) {
     overlaps = decode_overlap_spec(payload$overlaps, names_x, call = call)
   )
   attr(restored, "wrapper_document") <- payload[
-    intersect(c("format", "format_version", "annotations", "tools"), names(payload))
+    intersect(
+      c("format", "format_version", "annotations", "tools"),
+      names(payload)
+    )
   ]
   restored
 }
@@ -3296,9 +3603,13 @@ decode_overlap_spec <- function(overlaps, frames, call = caller_env()) {
   if (is_null(overlaps)) {
     return(NULL)
   }
-  cols <- vapply(overlaps$cols, function(col) {
-    decode_chr(col) %||% NA_character_
-  }, character(1))
+  cols <- vapply(
+    overlaps$cols,
+    function(col) {
+      decode_chr(col) %||% NA_character_
+    },
+    character(1)
+  )
   scale <- decode_chr(overlaps$scale)
   if (anyNA(cols) || !setequal(names(cols), frames) || is_null(scale)) {
     cli_abort(
@@ -3329,7 +3640,9 @@ decode_design_payload <- function(payload, call = caller_env()) {
   }
   version <- payload$format_version
   if (
-    !is.numeric(version) || length(version) != 1 || is.na(version) ||
+    !is.numeric(version) ||
+      length(version) != 1 ||
+      is.na(version) ||
       version != design_format_version
   ) {
     abort_samplyr(
@@ -3352,7 +3665,8 @@ decode_design_payload <- function(payload, call = caller_env()) {
   vocabulary <- payload$schema$method_vocabulary
   if (
     !identical(vocabulary$id, method_vocabulary_id) ||
-      !is.numeric(vocabulary$version) || length(vocabulary$version) != 1 ||
+      !is.numeric(vocabulary$version) ||
+      length(vocabulary$version) != 1 ||
       vocabulary$version != method_vocabulary_version
   ) {
     abort_samplyr(
@@ -3384,11 +3698,14 @@ decode_design_payload <- function(payload, call = caller_env()) {
         if (inherits(e, "samplyr_error_digest_version")) {
           stop(e)
         }
-        cli_warn(c(
-          "The frame digest stored with this design could not be read
+        cli_warn(
+          c(
+            "The frame digest stored with this design could not be read
            and was dropped.",
-          "i" = conditionMessage(e)
-        ), class = "samplyr_warning_digest_unavailable")
+            "i" = conditionMessage(e)
+          ),
+          class = "samplyr_warning_digest_unavailable"
+        )
         NULL
       }
     )
@@ -3517,14 +3834,26 @@ decode_method <- function(
   if (!is.na(common_match)) {
     expected <- dictionary[[common_match]]
     fields <- c(
-      "family", "algorithm", "replacement", "sample_size", "probabilities"
+      "family",
+      "algorithm",
+      "replacement",
+      "sample_size",
+      "probabilities"
     )
-    fields <- c(fields, intersect(
-      c("probability_quantity", "probability_quality"), names(method)
-    ))
-    matches <- vapply(fields, function(field) {
-      identical(decode_chr(method[[field]]), expected[[field]])
-    }, logical(1))
+    fields <- c(
+      fields,
+      intersect(
+        c("probability_quantity", "probability_quality"),
+        names(method)
+      )
+    )
+    matches <- vapply(
+      fields,
+      function(field) {
+        identical(decode_chr(method[[field]]), expected[[field]])
+      },
+      logical(1)
+    )
     if (!all(matches)) {
       cli_abort(
         "Common sampling method {.val {common_id}} has contradictory
@@ -3574,8 +3903,11 @@ decode_method <- function(
     }
     quality <- method$probability_quality
     native_quality <- decode_chr(tool_method$probabilities)
-    if (!is_null(quality) && !is_null(native_quality) &&
-        !identical(quality, native_quality)) {
+    if (
+      !is_null(quality) &&
+        !is_null(native_quality) &&
+        !identical(quality, native_quality)
+    ) {
       cli_abort(
         "Common and samplyr probability quality disagree.",
         call = call,
@@ -3584,8 +3916,11 @@ decode_method <- function(
     }
     family <- decode_chr(tool_method$variance_family)
     # A built-in method records no family, which decodes empty.
-    if (length(family) == 1L && !is.na(family) &&
-        !family %in% known_variance_families) {
+    if (
+      length(family) == 1L &&
+        !is.na(family) &&
+        !family %in% known_variance_families
+    ) {
       cli_abort(
         c(
           "Method {.val {name}} in this design file declares the variance
@@ -3761,16 +4096,23 @@ decode_certainty_plan <- function(x, call = caller_env()) {
   strata_var <- decode_chr(x$strata_var)
   id_var <- decode_chr(x$id_var)
   if (
-    is_null(strata_var) || length(strata_var) != 1 || !nzchar(strata_var) ||
-      is_null(id_var) || length(id_var) != 1 || !nzchar(id_var)
+    is_null(strata_var) ||
+      length(strata_var) != 1 ||
+      !nzchar(strata_var) ||
+      is_null(id_var) ||
+      length(id_var) != 1 ||
+      !nzchar(id_var)
   ) {
     malformed("the stratum and PSU id variables must be single names")
   }
 
   register <- decode_value(x$register)
   needed <- c("psu_id", "stratum", "N", "certainty", "take_2")
-  if (!is.data.frame(register) || !all(needed %in% names(register)) ||
-        nrow(register) == 0) {
+  if (
+    !is.data.frame(register) ||
+      !all(needed %in% names(register)) ||
+      nrow(register) == 0
+  ) {
     malformed("the register must have psu_id, stratum, N, certainty, take_2")
   }
   zoned <- "zone" %in% names(register)
@@ -3787,14 +4129,18 @@ decode_certainty_plan <- function(x, call = caller_env()) {
     malformed("the register's certainty column must be logical")
   }
   if (
-    !is.numeric(register$N) || anyNA(register$N) ||
-      any(!is.finite(register$N)) || any(register$N <= 0)
+    !is.numeric(register$N) ||
+      anyNA(register$N) ||
+      any(!is.finite(register$N)) ||
+      any(register$N <= 0)
   ) {
     malformed("register sizes must be positive and finite")
   }
   if (
-    !is.numeric(register$take_2) || anyNA(register$take_2) ||
-      any(!is.finite(register$take_2)) || any(register$take_2 < 1) ||
+    !is.numeric(register$take_2) ||
+      anyNA(register$take_2) ||
+      any(!is.finite(register$take_2)) ||
+      any(register$take_2 < 1) ||
       any(register$take_2 != floor(register$take_2))
   ) {
     malformed("register takes must be positive whole numbers")
@@ -3834,7 +4180,9 @@ decode_certainty_plan <- function(x, call = caller_env()) {
     if (all(is.na(zone))) {
       zone <- as.integer(zone)
     }
-    if (!is.numeric(zone) || any(!is.na(zone) & (zone < 1 | zone != floor(zone)))) {
+    if (
+      !is.numeric(zone) || any(!is.na(zone) & (zone < 1 | zone != floor(zone)))
+    ) {
       malformed("register zones must be positive whole numbers or null")
     }
     register$zone <- as.integer(zone)
@@ -3843,7 +4191,9 @@ decode_certainty_plan <- function(x, call = caller_env()) {
     }
   }
   if (paired != (zoned && identical(as.numeric(zone_m), 1))) {
-    malformed("variance groups are recorded exactly for a plan drawing one PSU per zone")
+    malformed(
+      "variance groups are recorded exactly for a plan drawing one PSU per zone"
+    )
   }
   if (paired) {
     group <- register$variance_group
@@ -3851,8 +4201,13 @@ decode_certainty_plan <- function(x, call = caller_env()) {
     if (all(is.na(group))) {
       group <- as.integer(group)
     }
-    if (!is.numeric(group) || any(!is.na(group) & (group < 1 | group != floor(group)))) {
-      malformed("register variance groups must be positive whole numbers or null")
+    if (
+      !is.numeric(group) ||
+        any(!is.na(group) & (group < 1 | group != floor(group)))
+    ) {
+      malformed(
+        "register variance groups must be positive whole numbers or null"
+      )
     }
     register$variance_group <- as.integer(group)
   }
@@ -3881,7 +4236,8 @@ decode_rows <- function(rows) {
   consistent <- vapply(
     rows,
     function(row) {
-      length(row) == length(cols) && !anyDuplicated(names(row)) &&
+      length(row) == length(cols) &&
+        !anyDuplicated(names(row)) &&
         setequal(names(row), cols)
     },
     logical(1)

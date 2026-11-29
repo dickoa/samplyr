@@ -95,8 +95,13 @@ test_that("stratified sampling handles single-unit strata", {
 
 test_that("proportional allocation refuses to silently exclude a tiny stratum", {
   frame <- data.frame(id = 1:101, region = c("A", rep("B", 100)))
-  design <- sampling_design() |> stratify_by(region, alloc = "proportional") |> draw(n = 10)
-  expect_error(execute(design, frame, seed = 42), class = "samplyr_error_zero_allocation")
+  design <- sampling_design() |>
+    stratify_by(region, alloc = "proportional") |>
+    draw(n = 10)
+  expect_error(
+    execute(design, frame, seed = 42),
+    class = "samplyr_error_zero_allocation"
+  )
 })
 
 test_that("proportional allocation respects min_n for tiny strata", {
@@ -746,7 +751,8 @@ test_that("a cluster coded into two strata is refused only under nest = FALSE", 
   # Nested, cluster 1 becomes one unit in A and another in B.
   s <- suppressMessages(execute(design(TRUE), frame, seed = 42))
   expect_identical(
-    get_design(s)$stages[[1]]$clusters$vars, c("region", "cluster_id")
+    get_design(s)$stages[[1]]$clusters$vars,
+    c("region", "cluster_id")
   )
   expect_true("B" %in% s$region)
   expect_identical(s$.weight[s$region == "B"], 1)
@@ -1875,7 +1881,10 @@ test_that("power allocation follows cv * importance^power weights", {
       region,
       alloc = "power",
       cv = data.frame(region = c("A", "B", "C"), cv = c(1, 2, 3)),
-      importance = data.frame(region = c("A", "B", "C"), importance = c(1, 1, 1)),
+      importance = data.frame(
+        region = c("A", "B", "C"),
+        importance = c(1, 1, 1)
+      ),
       power = 0.5
     ) |>
     draw(n = 12)
@@ -1993,25 +2002,40 @@ test_that("strata whose values print alike are refused, not merged", {
   thresholds <- data.frame(h = c(0.1 + 0.2, 0.3), certainty_size = c(5, 20))
   certainty <- sampling_design() |>
     stratify_by(h) |>
-    draw(n = 1, method = "pps_brewer", mos = mos,
-         certainty_size = thresholds, certainty_overflow = "allow")
+    draw(
+      n = 1,
+      method = "pps_brewer",
+      mos = mos,
+      certainty_size = thresholds,
+      certainty_overflow = "allow"
+    )
   plain <- sampling_design() |> stratify_by(h) |> draw(n = 1)
 
-  expect_error(execute(certainty, frame, seed = 1),
-               class = "samplyr_error_key_precision")
-  expect_error(execute(plain, frame, seed = 1),
-               class = "samplyr_error_key_precision")
-  expect_error(exante_probabilities(plain, frame, key = id),
-               class = "samplyr_error_key_precision")
-  expect_error(frame_summary(plain, frame),
-               class = "samplyr_error_key_precision")
-  expect_error(validate_frame(plain, frame),
-               "would have the same grouping key")
+  expect_error(
+    execute(certainty, frame, seed = 1),
+    class = "samplyr_error_key_precision"
+  )
+  expect_error(
+    execute(plain, frame, seed = 1),
+    class = "samplyr_error_key_precision"
+  )
+  expect_error(
+    exante_probabilities(plain, frame, key = id),
+    class = "samplyr_error_key_precision"
+  )
+  expect_error(
+    frame_summary(plain, frame),
+    class = "samplyr_error_key_precision"
+  )
+  expect_error(validate_frame(plain, frame), "would have the same grouping key")
   # One component of a compound stratum is enough.
   frame$b <- "x"
   expect_error(
-    execute(sampling_design() |> stratify_by(h, b) |> draw(n = 1), frame,
-            seed = 1),
+    execute(
+      sampling_design() |> stratify_by(h, b) |> draw(n = 1),
+      frame,
+      seed = 1
+    ),
     class = "samplyr_error_key_precision"
   )
 })
@@ -2020,23 +2044,37 @@ test_that("clusters whose ids print alike are refused, not merged", {
   frame <- alike_frame()
   design <- sampling_design() |> cluster_by(cl) |> draw(n = 1)
 
-  expect_error(execute(design, frame, seed = 1),
-               class = "samplyr_error_key_precision")
-  expect_error(exante_probabilities(design, frame, key = id),
-               class = "samplyr_error_key_precision")
-  expect_error(validate_frame(design, frame),
-               "would have the same grouping key")
+  expect_error(
+    execute(design, frame, seed = 1),
+    class = "samplyr_error_key_precision"
+  )
+  expect_error(
+    exante_probabilities(design, frame, key = id),
+    class = "samplyr_error_key_precision"
+  )
+  expect_error(
+    validate_frame(design, frame),
+    "would have the same grouping key"
+  )
   two_stage <- sampling_design() |>
-    add_stage() |> cluster_by(cl) |> draw(n = 1) |>
-    add_stage() |> draw(n = 1)
-  expect_error(execute(two_stage, frame, seed = 1),
-               class = "samplyr_error_key_precision")
+    add_stage() |>
+    cluster_by(cl) |>
+    draw(n = 1) |>
+    add_stage() |>
+    draw(n = 1)
+  expect_error(
+    execute(two_stage, frame, seed = 1),
+    class = "samplyr_error_key_precision"
+  )
 })
 
 test_that("the refusal names the column and both values", {
   err <- expect_error(
-    execute(sampling_design() |> stratify_by(h) |> draw(n = 1),
-            alike_frame(), seed = 1),
+    execute(
+      sampling_design() |> stratify_by(h) |> draw(n = 1),
+      alike_frame(),
+      seed = 1
+    ),
     class = "samplyr_error_frame_invalid"
   )
   msg <- cli::ansi_strip(conditionMessage(err))
@@ -2055,10 +2093,15 @@ test_that("the refusal names the column and both values", {
 date_panel <- function(days) {
   psu <- data.frame(key = as.Date("2020-01-01") + days)
   el <- data.frame(key = rep(psu$key, each = 5L), id = seq_len(5L * nrow(psu)))
-  design <- sampling_design() |> add_stage("psu") |> cluster_by(key) |>
-    draw(n = 5) |> add_stage("el") |> draw(n = 2)
+  design <- sampling_design() |>
+    add_stage("psu") |>
+    cluster_by(key) |>
+    draw(n = 5) |>
+    add_stage("el") |>
+    draw(n = 2)
   rotation <- data.frame(
-    panel = rep(1:2, 2), period = rep(1:2, each = 2),
+    panel = rep(1:2, 2),
+    period = rep(1:2, each = 2),
     active = c(TRUE, FALSE, FALSE, TRUE)
   )
   execute(design, list(psu = psu, el = el), seed = 1, panels = rotation)
@@ -2079,11 +2122,15 @@ test_that("dates that print alike are refused before panels are assigned", {
   # One component of a compound key is enough.
   frame <- data.frame(
     d = rep(as.Date("2020-01-01") + c(0.1, 0.2), each = 3),
-    b = "x", id = 1:6
+    b = "x",
+    id = 1:6
   )
   expect_error(
-    execute(sampling_design() |> stratify_by(d, b) |> draw(n = 1), frame,
-            seed = 1),
+    execute(
+      sampling_design() |> stratify_by(d, b) |> draw(n = 1),
+      frame,
+      seed = 1
+    ),
     class = "samplyr_error_key_precision"
   )
 })
@@ -2094,11 +2141,15 @@ test_that("difftimes that print alike are refused", {
     cl = as.difftime(rep(c(1, 1 + 4e-16), each = 3), units = "secs")
   )
   expect_identical(
-    key_precision_clash(frame$cl), c("1", "1.0000000000000004")
+    key_precision_clash(frame$cl),
+    c("1", "1.0000000000000004")
   )
   expect_error(
-    execute(sampling_design() |> cluster_by(cl) |> draw(n = 1), frame,
-            seed = 1),
+    execute(
+      sampling_design() |> cluster_by(cl) |> draw(n = 1),
+      frame,
+      seed = 1
+    ),
     class = "samplyr_error_key_precision"
   )
 })
@@ -2108,7 +2159,8 @@ test_that("missing values are not a clash, and never shown as one", {
   # Two codes declared missing are two values of the column, both missing.
   frame <- data.frame(
     stratum = haven::labelled_spss(
-      c(1, 1, 2, 2, -8, -8, -9, -9), na_values = c(-8, -9)
+      c(1, 1, 2, 2, -8, -8, -9, -9),
+      na_values = c(-8, -9)
     ),
     id = 1:8
   )
@@ -2148,8 +2200,10 @@ test_that("a character code declared missing is missing in every key", {
   expect_identical(key_value_text(x), c("a", NA, "b"))
   df <- data.frame(x = x, y = 1:3)
   expect_identical(make_group_key(df, "x"), c("a", NA, "b"))
-  expect_identical(make_group_key(df, c("x", "y")),
-                   c("2|V1:aV1:1", "2|NV1:2", "2|V1:bV1:3"))
+  expect_identical(
+    make_group_key(df, c("x", "y")),
+    c("2|V1:aV1:1", "2|NV1:2", "2|V1:bV1:3")
+  )
   # Classes whose as.character() already writes NA are unchanged.
   f <- factor(c("a", NA, "b"))
   expect_identical(key_value_text(f), c("a", NA, "b"))
@@ -2167,7 +2221,9 @@ test_that("ordinary numeric and date groups are accepted", {
   )
   frame$h[frame$h == 0] <- c(rep(0, 5), rep(-0, 5))
   sample <- sampling_design() |>
-    stratify_by(h) |> cluster_by(cl) |> draw(n = 1) |>
+    stratify_by(h) |>
+    cluster_by(cl) |>
+    draw(n = 1) |>
     execute(frame, seed = 1)
   expect_identical(length(unique(sample$h)), 4L)
   expect_no_error(
@@ -2178,20 +2234,32 @@ test_that("ordinary numeric and date groups are accepted", {
 test_that("a count computed as a near-whole double is read as the whole number", {
   thirty <- (0.3 / 0.1) * 10
   expect_lt(thirty, 30)
-  frame <- data.frame(id = 1:100, ea = rep(1:50, each = 2),
-                      st = rep(c("a", "b"), 50), size = rep(1:10, 10))
+  frame <- data.frame(
+    id = 1:100,
+    ea = rep(1:50, each = 2),
+    st = rep(c("a", "b"), 50),
+    size = rep(1:10, 10)
+  )
   for (method in c("srswor", "systematic", "srswr")) {
-    s <- execute(sampling_design() |> draw(n = thirty, method = method),
-                 frame, seed = 1)
+    s <- execute(
+      sampling_design() |> draw(n = thirty, method = method),
+      frame,
+      seed = 1
+    )
     expect_identical(nrow(s), 30L, info = method)
   }
-  clusters <- execute(sampling_design() |> cluster_by(ea) |> draw(n = thirty),
-                      frame, seed = 1)
+  clusters <- execute(
+    sampling_design() |> cluster_by(ea) |> draw(n = thirty),
+    frame,
+    seed = 1
+  )
   expect_identical(length(unique(clusters$ea)), 30L)
   allocated <- execute(
-    sampling_design() |> stratify_by(st, alloc = "proportional") |>
+    sampling_design() |>
+      stratify_by(st, alloc = "proportional") |>
       draw(n = 2 * thirty),
-    frame, seed = 1
+    frame,
+    seed = 1
   )
   expect_identical(nrow(allocated), 60L)
   expect_identical(
@@ -2202,30 +2270,49 @@ test_that("a count computed as a near-whole double is read as the whole number",
     subrounds((0.3 / 0.1) * 1)$k,
     3L
   )
-  master <- execute(sampling_design() |> draw(n = 30), frame, seed = 1,
-                    panels = (0.3 / 0.1) * 1)
+  master <- execute(
+    sampling_design() |> draw(n = 30),
+    frame,
+    seed = 1,
+    panels = (0.3 / 0.1) * 1
+  )
   expect_identical(attr(master, "metadata")$panel_assignment$panels, 3L)
   # Two stages read as the second stage alone, not truncated to the first.
-  two <- sampling_design() |> add_stage() |> cluster_by(ea) |> draw(n = 5) |>
-    add_stage() |> draw(n = 1)
-  expect_error(execute(two, frame, stages = (0.2 / 0.1) * 1 - 1e-15, seed = 1),
-               class = "samplyr_error_stage_selector")
+  two <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 5) |>
+    add_stage() |>
+    draw(n = 1)
+  expect_error(
+    execute(two, frame, stages = (0.2 / 0.1) * 1 - 1e-15, seed = 1),
+    class = "samplyr_error_stage_selector"
+  )
 })
 
 test_that("a size beyond the largest integer is refused at draw()", {
-  expect_error(draw(sampling_design(), n = 3e9),
-               class = "samplyr_error_alloc_n_bounds")
-  expect_error(draw(sampling_design(), n = 3e9, method = "srswr"),
-               class = "samplyr_error_alloc_n_bounds")
   expect_error(
-    sampling_design() |> stratify_by(st) |>
+    draw(sampling_design(), n = 3e9),
+    class = "samplyr_error_alloc_n_bounds"
+  )
+  expect_error(
+    draw(sampling_design(), n = 3e9, method = "srswr"),
+    class = "samplyr_error_alloc_n_bounds"
+  )
+  expect_error(
+    sampling_design() |>
+      stratify_by(st) |>
       draw(n = data.frame(st = c("a", "b"), n = c(2, 3e9))),
     class = "samplyr_error_alloc_n_bounds"
   )
   proportional <- sampling_design() |> stratify_by(st, alloc = "proportional")
-  expect_error(draw(proportional, n = 4, min_n = 3e9),
-               class = "samplyr_error_draw_argument")
-  expect_error(draw(proportional, n = 4, max_n = 3e9),
-               class = "samplyr_error_draw_argument")
+  expect_error(
+    draw(proportional, n = 4, min_n = 3e9),
+    class = "samplyr_error_draw_argument"
+  )
+  expect_error(
+    draw(proportional, n = 4, max_n = 3e9),
+    class = "samplyr_error_draw_argument"
+  )
   expect_no_error(draw(sampling_design(), n = .Machine$integer.max))
 })

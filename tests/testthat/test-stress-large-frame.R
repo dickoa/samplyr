@@ -48,11 +48,11 @@ test_that("large multi-stage execution remains stable", {
 
   design <- sampling_design() |>
     add_stage(label = "EA") |>
-      stratify_by(region, alloc = "proportional") |>
-      cluster_by(ea_id) |>
-      draw(n = 400, method = "pps_brewer", mos = hh_count) |>
+    stratify_by(region, alloc = "proportional") |>
+    cluster_by(ea_id) |>
+    draw(n = 400, method = "pps_brewer", mos = hh_count) |>
     add_stage(label = "Household") |>
-      draw(n = 5)
+    draw(n = 5)
 
   elapsed <- system.time({
     sample <- execute(design, frame, seed = 11)
@@ -74,7 +74,10 @@ test_that("high-cardinality strata with two-stage clustered srswor remains stabl
 
   clusters <- data.frame(
     cluster_id = seq_len(n_strata * clusters_per_stratum),
-    stratum_id = rep(sprintf("S%04d", seq_len(n_strata)), each = clusters_per_stratum),
+    stratum_id = rep(
+      sprintf("S%04d", seq_len(n_strata)),
+      each = clusters_per_stratum
+    ),
     stringsAsFactors = FALSE
   )
 
@@ -87,11 +90,11 @@ test_that("high-cardinality strata with two-stage clustered srswor remains stabl
 
   design <- sampling_design() |>
     add_stage(label = "PSU") |>
-      stratify_by(stratum_id, alloc = "proportional") |>
-      cluster_by(cluster_id) |>
-      draw(n = n_strata) |>
+    stratify_by(stratum_id, alloc = "proportional") |>
+    cluster_by(cluster_id) |>
+    draw(n = n_strata) |>
     add_stage(label = "SSU") |>
-      draw(n = 3)
+    draw(n = 3)
 
   elapsed <- system.time({
     sample <- execute(design, frame, seed = 99)
@@ -104,6 +107,10 @@ test_that("high-cardinality strata with two-stage clustered srswor remains stabl
   expect_equal(unique(sample$.weight_1), 2, tolerance = 1e-10)
   expect_equal(unique(sample$.fpc_1), clusters_per_stratum)
   expect_equal(unique(sample$.fpc_2), cluster_size)
-  expect_equal(sample$.weight, sample$.weight_1 * sample$.weight_2, tolerance = 1e-10)
+  expect_equal(
+    sample$.weight,
+    sample$.weight_1 * sample$.weight_2,
+    tolerance = 1e-10
+  )
   expect_lt(elapsed, 60)
 })

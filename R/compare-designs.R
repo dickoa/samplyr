@@ -163,10 +163,17 @@
 #'   [frame_summary()] for the pools of one design
 #' @family diagnostics
 #' @export
-compare_designs <- function(x, y, frame, ..., key,
-                            level = c("allocation", "probabilities"),
-                            atol = sqrt(.Machine$double.eps), rtol = 0,
-                            allow_approximate = FALSE) {
+compare_designs <- function(
+  x,
+  y,
+  frame,
+  ...,
+  key,
+  level = c("allocation", "probabilities"),
+  atol = sqrt(.Machine$double.eps),
+  rtol = 0,
+  allow_approximate = FALSE
+) {
   check_keyword_args(
     enquos(...),
     c("key", "level", "atol", "rtol", "allow_approximate")
@@ -178,8 +185,10 @@ compare_designs <- function(x, y, frame, ..., key,
         c(
           "{.arg {arg}} must be a {.cls sampling_design}.",
           if (is_tbl_sample(get(arg))) {
-            c("i" = "Compare designs before execution. An executed sample
-                     carries one realization, not the design alone.")
+            c(
+              "i" = "Compare designs before execution. An executed sample
+                     carries one realization, not the design alone."
+            )
           }
         ),
         class = "samplyr_error_compare_argument"
@@ -192,8 +201,12 @@ compare_designs <- function(x, y, frame, ..., key,
   )
   for (arg in c("atol", "rtol")) {
     value <- get(arg)
-    if (!is.numeric(value) || length(value) != 1L || !is.finite(value) ||
-        value < 0) {
+    if (
+      !is.numeric(value) ||
+        length(value) != 1L ||
+        !is.finite(value) ||
+        value < 0
+    ) {
       abort_samplyr(
         "{.arg {arg}} must be one finite number, zero or more.",
         class = "samplyr_error_compare_argument"
@@ -205,8 +218,10 @@ compare_designs <- function(x, y, frame, ..., key,
   check_exante_design_complete(y, call = call)
   # Pools are matched by the rows they hold, so only units need a key.
   key_quo <- rlang::enquo(key)
-  key_col <- if (identical(level, "allocation") &&
-                   rlang::quo_is_missing(key_quo)) {
+  key_col <- if (
+    identical(level, "allocation") &&
+      rlang::quo_is_missing(key_quo)
+  ) {
     NULL
   } else {
     parse_frame_key(
@@ -221,8 +236,13 @@ compare_designs <- function(x, y, frame, ..., key,
       )
     )
   }
-  generated <- c("probability_x", "probability_y", "abs_diff", "rel_diff",
-                 "agree")
+  generated <- c(
+    "probability_x",
+    "probability_y",
+    "abs_diff",
+    "rel_diff",
+    "agree"
+  )
   taken <- intersect(key_col, generated)
   if (length(taken) > 0L) {
     abort_samplyr(
@@ -239,12 +259,21 @@ compare_designs <- function(x, y, frame, ..., key,
     compare_allocations(x, y, frame, key_col, atol, rtol, call = call)
   } else {
     compare_probabilities(
-      x, y, frame, key_col, atol, rtol, allow_approximate,
+      x,
+      y,
+      frame,
+      key_col,
+      atol,
+      rtol,
+      allow_approximate,
       call = call
     )
   }
   new_design_comparison(
-    level, result$checks, result$pools, result$units,
+    level,
+    result$checks,
+    result$pools,
+    result$units,
     probability_quality = result$probability_quality %||% NA_character_,
     specification = compare_specifications(x, y, frame)
   )
@@ -266,8 +295,10 @@ compare_specifications <- function(x, y, frame) {
       mos_y <- dy$mos %||% NA_character_
       mos_status <- if (identical(mos_x, mos_y)) {
         "same"
-      } else if (!anyNA(c(mos_x, mos_y)) &&
-                   proportional_columns(frame, mos_x, mos_y)) {
+      } else if (
+        !anyNA(c(mos_x, mos_y)) &&
+          proportional_columns(frame, mos_x, mos_y)
+      ) {
         "proportional"
       } else {
         "differ"
@@ -304,8 +335,11 @@ compare_specifications <- function(x, y, frame) {
   )
   if (length(rows) == 0L) {
     return(tibble::tibble(
-      stage = integer(), aspect = character(), x = character(),
-      y = character(), status = character()
+      stage = integer(),
+      aspect = character(),
+      x = character(),
+      y = character(),
+      status = character()
     ))
   }
   do.call(rbind, rows)
@@ -348,8 +382,14 @@ proportional_columns <- function(frame, a, b) {
   }
   u <- frame[[a]]
   v <- frame[[b]]
-  if (!is.numeric(u) || !is.numeric(v) || !all(is.finite(u)) ||
-      !all(is.finite(v)) || max(abs(u)) == 0 || max(abs(v)) == 0) {
+  if (
+    !is.numeric(u) ||
+      !is.numeric(v) ||
+      !all(is.finite(u)) ||
+      !all(is.finite(v)) ||
+      max(abs(u)) == 0 ||
+      max(abs(v)) == 0
+  ) {
     return(FALSE)
   }
   # Scaled first, so that the sums of large sizes cannot overflow.
@@ -438,8 +478,12 @@ resolved_pool_labels <- function(walked, stage_idx) {
   resolved <- walked$stages[[stage_idx]]
   first_rows <- vapply(resolved$pools, function(p) p$first_row, integer(1))
   exante_pool_labels(
-    walked$design, stage_idx, walked$frames[[stage_idx]], first_rows,
-    resolved$strata_vars, resolved$ancestor_vars
+    walked$design,
+    stage_idx,
+    walked$frames[[stage_idx]],
+    first_rows,
+    resolved$strata_vars,
+    resolved$ancestor_vars
   )
 }
 
@@ -455,24 +499,42 @@ split_pools <- function(a, b, labels) {
 #' @noRd
 compare_allocations <- function(x, y, frame, key_col, atol, rtol, call) {
   no_pools <- tibble::tibble(
-    stage = integer(), pool_key = character(), N = double(),
-    n_target_x = double(), n_target_y = double(),
-    n_expected_x = double(), n_expected_y = double(), agree = logical()
+    stage = integer(),
+    pool_key = character(),
+    N = double(),
+    n_target_x = double(),
+    n_target_y = double(),
+    n_expected_x = double(),
+    n_expected_y = double(),
+    agree = logical()
   )
   if (length(x$stages) != length(y$stages)) {
     return(list(
       checks = comparison_check(
-        NA, "stages", "unresolved",
+        NA,
+        "stages",
+        "unresolved",
         sprintf(
           "x has %d stages and y has %d, so no stage can be matched.",
-          length(x$stages), length(y$stages)
+          length(x$stages),
+          length(y$stages)
         )
       ),
       pools = no_pools
     ))
   }
-  walked_x <- try_resolve(resolve_exante_register(x, frame, key_col, call = call))
-  walked_y <- try_resolve(resolve_exante_register(y, frame, key_col, call = call))
+  walked_x <- try_resolve(resolve_exante_register(
+    x,
+    frame,
+    key_col,
+    call = call
+  ))
+  walked_y <- try_resolve(resolve_exante_register(
+    y,
+    frame,
+    key_col,
+    call = call
+  ))
   if (!is_null(walked_x$reason) || !is_null(walked_y$reason)) {
     reasons <- c(
       if (!is_null(walked_x$reason)) paste0("x: ", walked_x$reason),
@@ -480,7 +542,10 @@ compare_allocations <- function(x, y, frame, key_col, atol, rtol, call) {
     )
     return(list(
       checks = comparison_check(
-        NA, "stages", "unresolved", paste(reasons, collapse = " ")
+        NA,
+        "stages",
+        "unresolved",
+        paste(reasons, collapse = " ")
       ),
       pools = no_pools
     ))
@@ -500,51 +565,81 @@ compare_allocations <- function(x, y, frame, key_col, atol, rtol, call) {
     labels_y <- resolved_pool_labels(wy, k)
 
     if (!same_partition(px$unit, py$unit)) {
-      checks <- c(checks, list(
-        comparison_check(
-          k, "units", "differ",
-          sprintf(
-            "x forms %d units and y forms %d, from different rows.",
-            length(unique(stats::na.omit(px$unit))),
-            length(unique(stats::na.omit(py$unit)))
-          )
-        ),
-        comparison_check(k, "pools", "not_run", "The units differ."),
-        comparison_check(k, "targets", "not_run", "The units differ.")
-      ))
+      checks <- c(
+        checks,
+        list(
+          comparison_check(
+            k,
+            "units",
+            "differ",
+            sprintf(
+              "x forms %d units and y forms %d, from different rows.",
+              length(unique(stats::na.omit(px$unit))),
+              length(unique(stats::na.omit(py$unit)))
+            )
+          ),
+          comparison_check(k, "pools", "not_run", "The units differ."),
+          comparison_check(k, "targets", "not_run", "The units differ.")
+        )
+      )
       next
     }
-    checks <- c(checks, list(comparison_check(
-      k, "units", "agree",
-      count_text(length(unique(stats::na.omit(px$unit))), "unit")
-    )))
+    checks <- c(
+      checks,
+      list(comparison_check(
+        k,
+        "units",
+        "agree",
+        count_text(length(unique(stats::na.omit(px$unit))), "unit")
+      ))
+    )
 
     if (!same_partition(px$pool, py$pool)) {
       split_by_y <- split_pools(px$pool, py$pool, labels_x)
       split_by_x <- split_pools(py$pool, px$pool, labels_y)
-      detail <- paste(c(
-        sprintf("x forms %s and y forms %d.",
-                pool_count(length(rx$pools)), length(ry$pools)),
-        split_text("y", "x", split_by_y),
-        split_text("x", "y", split_by_x)
-      ), collapse = " ")
-      checks <- c(checks, list(
-        comparison_check(k, "pools", "differ", detail),
-        comparison_check(k, "targets", "not_run", "The pools differ.")
-      ))
+      detail <- paste(
+        c(
+          sprintf(
+            "x forms %s and y forms %d.",
+            pool_count(length(rx$pools)),
+            length(ry$pools)
+          ),
+          split_text("y", "x", split_by_y),
+          split_text("x", "y", split_by_x)
+        ),
+        collapse = " "
+      )
+      checks <- c(
+        checks,
+        list(
+          comparison_check(k, "pools", "differ", detail),
+          comparison_check(k, "targets", "not_run", "The pools differ.")
+        )
+      )
       next
     }
-    checks <- c(checks, list(comparison_check(
-      k, "pools", "agree", count_text(length(rx$pools), "pool")
-    )))
+    checks <- c(
+      checks,
+      list(comparison_check(
+        k,
+        "pools",
+        "agree",
+        count_text(length(rx$pools), "pool")
+      ))
+    )
 
     first_x <- vapply(rx$pools, function(p) p$rows[[1]], integer(1))
     match_y <- py$pool[first_x]
     target_x <- vapply(rx$pools, function(p) as.double(p$n_target), double(1))
-    target_y <- vapply(ry$pools, function(p) as.double(p$n_target), double(1))[match_y]
+    target_y <- vapply(ry$pools, function(p) as.double(p$n_target), double(1))[
+      match_y
+    ]
     expected_x <- vapply(rx$pools, function(p) sum(p$chance), double(1))
-    expected_y <- vapply(ry$pools, function(p) sum(p$chance), double(1))[match_y]
-    agree <- (target_x == target_y) %in% TRUE &
+    expected_y <- vapply(ry$pools, function(p) sum(p$chance), double(1))[
+      match_y
+    ]
+    agree <- (target_x == target_y) %in%
+      TRUE &
       within_tolerance(expected_x, expected_y, atol, rtol)
     pools[[k]] <- tibble::tibble(
       stage = k,
@@ -587,25 +682,31 @@ compare_allocations <- function(x, y, frame, key_col, atol, rtol, call) {
     } else {
       ""
     }
-    checks <- c(checks, list(comparison_check(
-      k, "targets",
-      if (all(agree)) "agree" else "differ",
-      if (all(agree)) {
-        paste0("Every pool takes the same.", totals)
-      } else {
-        paste0(
-          if (length(agree) == 1L) {
-            "The pool differs."
-          } else {
-            sprintf(
-              "%d of %d pools differ%s.",
-              sum(!agree), length(agree), label_note(labels_x[!agree])
-            )
-          },
-          if (all(same_take[!agree])) listed else paste0(totals, listed)
-        )
-      }
-    )))
+    checks <- c(
+      checks,
+      list(comparison_check(
+        k,
+        "targets",
+        if (all(agree)) "agree" else "differ",
+        if (all(agree)) {
+          paste0("Every pool takes the same.", totals)
+        } else {
+          paste0(
+            if (length(agree) == 1L) {
+              "The pool differs."
+            } else {
+              sprintf(
+                "%d of %d pools differ%s.",
+                sum(!agree),
+                length(agree),
+                label_note(labels_x[!agree])
+              )
+            },
+            if (all(same_take[!agree])) listed else paste0(totals, listed)
+          )
+        }
+      ))
+    )
   }
   list(
     checks = do.call(rbind, checks),
@@ -614,12 +715,23 @@ compare_allocations <- function(x, y, frame, key_col, atol, rtol, call) {
 }
 
 #' @noRd
-compare_probabilities <- function(x, y, frame, key_col, atol, rtol,
-                                  allow_approximate, call) {
+compare_probabilities <- function(
+  x,
+  y,
+  frame,
+  key_col,
+  atol,
+  rtol,
+  allow_approximate,
+  call
+) {
   resolve <- function(design) {
     try_resolve(resolve_exante_probabilities(
-      design, frame, key_col,
-      allow_approximate = allow_approximate, call = call
+      design,
+      frame,
+      key_col,
+      allow_approximate = allow_approximate,
+      call = call
     ))
   }
   rx <- resolve(x)
@@ -627,8 +739,11 @@ compare_probabilities <- function(x, y, frame, key_col, atol, rtol,
   no_units <- tibble::as_tibble(c(
     stats::setNames(rep(list(character()), length(key_col)), key_col),
     list(
-      probability_x = double(), probability_y = double(),
-      abs_diff = double(), rel_diff = double(), agree = logical()
+      probability_x = double(),
+      probability_y = double(),
+      abs_diff = double(),
+      rel_diff = double(),
+      agree = logical()
     )
   ))
   if (!is_null(rx$reason) || !is_null(ry$reason)) {
@@ -638,7 +753,10 @@ compare_probabilities <- function(x, y, frame, key_col, atol, rtol,
     )
     return(list(
       checks = comparison_check(
-        NA, "probabilities", "unresolved", paste(reasons, collapse = " ")
+        NA,
+        "probabilities",
+        "unresolved",
+        paste(reasons, collapse = " ")
       ),
       units = no_units
     ))
@@ -648,10 +766,13 @@ compare_probabilities <- function(x, y, frame, key_col, atol, rtol,
   if (!identical(rx$probability_quality, ry$probability_quality)) {
     return(list(
       checks = comparison_check(
-        NA, "probabilities", "unresolved",
+        NA,
+        "probabilities",
+        "unresolved",
         sprintf(
           "x has %s probabilities and y %s, which are not compared.",
-          rx$probability_quality, ry$probability_quality
+          rx$probability_quality,
+          ry$probability_quality
         )
       ),
       units = no_units
@@ -676,7 +797,9 @@ compare_probabilities <- function(x, y, frame, key_col, atol, rtol,
   units$agree <- diff$agree
   list(
     checks = comparison_check(
-      NA, "probabilities", if (all(diff$agree)) "agree" else "differ",
+      NA,
+      "probabilities",
+      if (all(diff$agree)) "agree" else "differ",
       diff$detail
     ),
     units = units,
@@ -703,8 +826,10 @@ probability_differences <- function(p_x, p_y, atol, rtol) {
       format(max(c(0, abs_diff)), digits = 3)
     ),
     if (any(positive)) {
-      sprintf(", largest relative difference %s",
-              format(max(rel_diff, na.rm = TRUE), digits = 3))
+      sprintf(
+        ", largest relative difference %s",
+        format(max(rel_diff, na.rm = TRUE), digits = 3)
+      )
     },
     "."
   )
@@ -758,7 +883,11 @@ split_text <- function(by, of, labels) {
 #' @noRd
 label_note <- function(labels) {
   labels <- labels[!is.na(labels)]
-  if (length(labels) == 0L) "" else paste0(" (", format_label_sample(labels), ")")
+  if (length(labels) == 0L) {
+    ""
+  } else {
+    paste0(" (", format_label_sample(labels), ")")
+  }
 }
 
 #' Name a few labels and count the rest, as plain text
@@ -773,9 +902,14 @@ format_label_sample <- function(labels, max_shown = 3L) {
 }
 
 #' @noRd
-new_design_comparison <- function(level, checks, pools = NULL, units = NULL,
-                                  probability_quality = NA_character_,
-                                  specification = NULL) {
+new_design_comparison <- function(
+  level,
+  checks,
+  pools = NULL,
+  units = NULL,
+  probability_quality = NA_character_,
+  specification = NULL
+) {
   verdict <- if (any(checks$status == "differ")) {
     "differ"
   } else if (any(checks$status %in% c("unresolved", "not_run"))) {

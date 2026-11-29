@@ -12,8 +12,10 @@ enum_design <- function(hits, prob) {
   first <- !duplicated(key)
   prob <- as.vector(tapply(prob, factor(key, levels = key[first]), sum))
   keep <- prob > 0
-  list(hits = hits[first, , drop = FALSE][keep, , drop = FALSE],
-       prob = prob[keep])
+  list(
+    hits = hits[first, , drop = FALSE][keep, , drop = FALSE],
+    prob = prob[keep]
+  )
 }
 
 enum_subsets <- function(N, n) {
@@ -63,10 +65,14 @@ enum_systematic <- function(mu) {
   # Rounding must not leave a sliver between two equal breakpoints.
   breaks <- breaks[c(TRUE, diff(breaks) > 1e-12)]
   breaks[length(breaks)] <- 1
-  hits <- t(vapply(seq_len(length(breaks) - 1L), function(b) {
-    u <- (breaks[b] + breaks[b + 1L]) / 2
-    floor(cum[-1L] - u) - floor(cum[-length(cum)] - u)
-  }, numeric(length(mu))))
+  hits <- t(vapply(
+    seq_len(length(breaks) - 1L),
+    function(b) {
+      u <- (breaks[b] + breaks[b + 1L]) / 2
+      floor(cum[-1L] - u) - floor(cum[-length(cum)] - u)
+    },
+    numeric(length(mu))
+  ))
   enum_design(hits, diff(breaks))
 }
 
@@ -91,7 +97,9 @@ enum_chromy <- function(mu) {
   rows <- list()
   prob <- numeric(0)
   walk <- function(ord, t, hits_so_far, taken, p) {
-    if (p == 0) return(invisible())
+    if (p == 0) {
+      return(invisible())
+    }
     if (t > K) {
       h <- whole
       h[taken] <- h[taken] + 1
@@ -105,12 +113,22 @@ enum_chromy <- function(mu) {
     f0 <- max(v0 - i0, 0)
     i1 <- floor(v1 + 1e-9)
     f1 <- max(v1 - i1, 0)
-    if (f0 < 1e-9) f0 <- 0
-    if (f1 < 1e-9) f1 <- 0
+    if (f0 < 1e-9) {
+      f0 <- 0
+    }
+    if (f1 < 1e-9) {
+      f1 <- 0
+    }
     q <- if (i1 == i0) {
       if (hits_so_far == i0) (f1 - f0) / (1 - f0) else 0
     } else {
-      if (hits_so_far == i0) 1 else if (f0 > 0) f1 / f0 else 0
+      if (hits_so_far == i0) {
+        1
+      } else if (f0 > 0) {
+        f1 / f0
+      } else {
+        0
+      }
     }
     walk(ord, t + 1L, hits_so_far + 1L, c(taken, ord[t]), p * q)
     walk(ord, t + 1L, hits_so_far, taken, p * (1 - q))
@@ -165,13 +183,16 @@ enum_srswr <- function(N, n) enum_ppswr(rep(1 / N, N), n)
 ## the order given.
 enum_independent <- function(...) {
   parts <- list(...)
-  Reduce(function(a, b) {
-    grid <- expand.grid(i = seq_along(a$prob), j = seq_along(b$prob))
-    enum_design(
-      cbind(a$hits[grid$i, , drop = FALSE], b$hits[grid$j, , drop = FALSE]),
-      a$prob[grid$i] * b$prob[grid$j]
-    )
-  }, parts)
+  Reduce(
+    function(a, b) {
+      grid <- expand.grid(i = seq_along(a$prob), j = seq_along(b$prob))
+      enum_design(
+        cbind(a$hits[grid$i, , drop = FALSE], b$hits[grid$j, , drop = FALSE]),
+        a$prob[grid$i] * b$prob[grid$j]
+      )
+    },
+    parts
+  )
 }
 
 ## Two stages: `first` over the primary units, and `second[[i]]` over the
@@ -184,7 +205,9 @@ enum_two_stage <- function(first, second) {
   probs <- numeric(0)
   for (r in seq_along(first$prob)) {
     selected <- which(first$hits[r, ] == 1)
-    combos <- expand.grid(lapply(selected, function(i) seq_along(second[[i]]$prob)))
+    combos <- expand.grid(lapply(selected, function(i) {
+      seq_along(second[[i]]$prob)
+    }))
     for (k in seq_len(nrow(combos))) {
       hits <- numeric(sum(sizes))
       p <- first$prob[r]
@@ -214,7 +237,9 @@ enum_two_phase <- function(first, second) {
     q_joint <- enum_joint_hits(d2)
     for (j in seq_along(d2$prob)) {
       records[[length(records) + 1L]] <- list(
-        s1 = s1, s2 = s1[d2$hits[j, ] == 1], prob = first$prob[r] * d2$prob[j],
+        s1 = s1,
+        s2 = s1[d2$hits[j, ] == 1],
+        prob = first$prob[r] * d2$prob[j],
         q = q[d2$hits[j, ] == 1],
         q_joint = q_joint[d2$hits[j, ] == 1, d2$hits[j, ] == 1, drop = FALSE]
       )
@@ -228,13 +253,20 @@ enum_two_phase <- function(first, second) {
 ## the phase-1 inclusion probabilities `pi1`.
 enum_two_phase_moments <- function(records, y, pi1, estimate) {
   prob <- vapply(records, `[[`, 0, "prob")
-  totals <- vapply(records, function(rec) {
-    sum(y[rec$s2] / (pi1[rec$s2] * rec$q))
-  }, 0)
+  totals <- vapply(
+    records,
+    function(rec) {
+      sum(y[rec$s2] / (pi1[rec$s2] * rec$q))
+    },
+    0
+  )
   values <- vapply(records, estimate, 0)
   mean_total <- sum(prob * totals)
-  list(truth = sum(prob * (totals - mean_total)^2),
-       expectation = sum(prob * values), mean_total = mean_total)
+  list(
+    truth = sum(prob * (totals - mean_total)^2),
+    expectation = sum(prob * values),
+    mean_total = mean_total
+  )
 }
 
 ## Moments and expectations

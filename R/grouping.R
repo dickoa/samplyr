@@ -57,8 +57,11 @@ stratum_label_candidates <- function(labels, values) {
     ambiguous = vector("list", length(labels)),
     contested = vector("list", length(labels))
   )
-  if (!is.numeric(values) || inherits(values, "integer64") ||
-      !(is.character(labels) || is.factor(labels))) {
+  if (
+    !is.numeric(values) ||
+      inherits(values, "integer64") ||
+      !(is.character(labels) || is.factor(labels))
+  ) {
     return(unresolved)
   }
   labels <- as.character(labels)
@@ -123,14 +126,21 @@ labels_name_strata <- function(labels, values, keys = key_value_text(values)) {
 #' label that names several strata rather than choosing one.
 #' @param var The stratum column, for the refusal.
 #' @noRd
-resolve_stratum_labels <- function(labels, values, var = NULL,
-                                   call = caller_env()) {
+resolve_stratum_labels <- function(
+  labels,
+  values,
+  var = NULL,
+  call = caller_env()
+) {
   resolved <- stratum_label_candidates(labels, values)
   several <- which(lengths(resolved$ambiguous) > 0L)
   if (length(several) > 0L) {
     i <- several[1L]
     abort_ambiguous_stratum_label(
-      labels[[i]], resolved$ambiguous[[i]], var, call = call
+      labels[[i]],
+      resolved$ambiguous[[i]],
+      var,
+      call = call
     )
   }
   resolved$labels
@@ -155,8 +165,14 @@ resolve_stratum_labels <- function(labels, values, var = NULL,
 #'   a column resolved alone can make a row of another parent look like a
 #'   row of a stratum here.
 #' @noRd
-resolve_stratum_columns <- function(table, frame, vars, scope = NULL,
-                                    by_column = FALSE, call = caller_env()) {
+resolve_stratum_columns <- function(
+  table,
+  frame,
+  vars,
+  scope = NULL,
+  by_column = FALSE,
+  call = caller_env()
+) {
   vars <- intersect(vars, intersect(names(table), names(frame)))
   per_scope <- logical(nrow(table))
   done <- function() {
@@ -173,9 +189,12 @@ resolve_stratum_columns <- function(table, frame, vars, scope = NULL,
   for (v in vars) {
     table[[v]] <- resolved[[v]]$labels
   }
-  open <- Reduce(`|`, lapply(resolved, function(r) {
-    lengths(r$ambiguous) > 0L | lengths(r$contested) > 0L
-  }))
+  open <- Reduce(
+    `|`,
+    lapply(resolved, function(r) {
+      lengths(r$ambiguous) > 0L | lengths(r$contested) > 0L
+    })
+  )
   if (length(vars) > 1L && !by_column) {
     # A row names a stratum only by its whole tuple.
     keys <- function(df) {
@@ -193,15 +212,18 @@ resolve_stratum_columns <- function(table, frame, vars, scope = NULL,
   }
 
   # The strata of the frame, as the key text of each column.
-  texts <- as.data.frame(lapply(frame[vars], key_value_text),
-                         stringsAsFactors = FALSE)
+  texts <- as.data.frame(
+    lapply(frame[vars], key_value_text),
+    stringsAsFactors = FALSE
+  )
   strata <- vctrs::vec_unique(texts)
   # Each parent with the strata its rows hold, once.
   held <- if (is_null(scope)) {
     data.frame(scope = 1L, stratum = seq_len(nrow(strata)))
   } else {
     vctrs::vec_unique(data.frame(
-      scope = scope, stratum = vctrs::vec_match(texts, strata)
+      scope = scope,
+      stratum = vctrs::vec_match(texts, strata)
     ))
   }
   for (r in which(open)) {
@@ -220,15 +242,27 @@ resolve_stratum_columns <- function(table, frame, vars, scope = NULL,
       if (length(own) == 0L || length(idx) < 2L) {
         return(idx)
       }
-      exact <- vapply(own, function(v) {
-        strata[[v]][idx] == resolved[[v]]$labels[r]
-      }, logical(length(idx)))
+      exact <- vapply(
+        own,
+        function(v) {
+          strata[[v]][idx] == resolved[[v]]$labels[r]
+        },
+        logical(length(idx))
+      )
       exact <- matrix(exact, nrow = length(idx))
-      beaten <- vapply(seq_along(idx), function(i) {
-        any(vapply(seq_along(idx), function(j) {
-          all(exact[j, ] >= exact[i, ]) && any(exact[j, ] > exact[i, ])
-        }, logical(1)))
-      }, logical(1))
+      beaten <- vapply(
+        seq_along(idx),
+        function(i) {
+          any(vapply(
+            seq_along(idx),
+            function(j) {
+              all(exact[j, ] >= exact[i, ]) && any(exact[j, ] > exact[i, ])
+            },
+            logical(1)
+          ))
+        },
+        logical(1)
+      )
       idx[!beaten]
     }
     within <- held[held$stratum %in% which(in_row), , drop = FALSE]
@@ -238,31 +272,43 @@ resolve_stratum_columns <- function(table, frame, vars, scope = NULL,
       found <- strata[crowded, , drop = FALSE]
       if (length(vars) > 1L) {
         abort_ambiguous_stratum_key(
-          paste(vapply(vars, function(v) as.character(written[[v]][r]), ""),
-                collapse = "/"),
+          paste(
+            vapply(vars, function(v) as.character(written[[v]][r]), ""),
+            collapse = "/"
+          ),
           do.call(paste, c(unname(as.list(found)), sep = "/")),
-          contested = any(vapply(vars, function(v) {
-            length(resolved[[v]]$contested[[r]]) > 0L
-          }, logical(1))),
+          contested = any(vapply(
+            vars,
+            function(v) {
+              length(resolved[[v]]$contested[[r]]) > 0L
+            },
+            logical(1)
+          )),
           call = call
         )
       }
       shared <- Filter(
-        function(v) length(unique(found[[v]])) > 1L &&
-          (length(resolved[[v]]$ambiguous[[r]]) > 0L ||
-             length(resolved[[v]]$contested[[r]]) > 0L),
+        function(v) {
+          length(unique(found[[v]])) > 1L &&
+            (length(resolved[[v]]$ambiguous[[r]]) > 0L ||
+              length(resolved[[v]]$contested[[r]]) > 0L)
+        },
         vars
       )[1L]
       abort_ambiguous_stratum_label(
-        as.character(table[[shared]][r]), unique(found[[shared]]), shared,
+        as.character(table[[shared]][r]),
+        unique(found[[shared]]),
+        shared,
         call = call
       )
     }
     chosen <- unique(unlist(picks, use.names = FALSE))
     if (length(chosen) == 1L) {
       for (v in vars) {
-        if (length(resolved[[v]]$ambiguous[[r]]) > 0L ||
-              length(resolved[[v]]$contested[[r]]) > 0L) {
+        if (
+          length(resolved[[v]]$ambiguous[[r]]) > 0L ||
+            length(resolved[[v]]$contested[[r]]) > 0L
+        ) {
           table[[v]][r] <- strata[[v]][chosen]
         }
       }
@@ -289,16 +335,20 @@ stratum_rows_named <- function(table, frame, vars) {
   strata <- vctrs::vec_unique(
     as.data.frame(lapply(frame[vars], key_value_text), stringsAsFactors = FALSE)
   )
-  vapply(seq_len(nrow(table)), function(r) {
-    in_row <- rep(TRUE, nrow(strata))
-    for (k in seq_along(vars)) {
-      allowed <- resolved[[k]]$ambiguous[[r]] %||%
-        resolved[[k]]$contested[[r]] %||%
-        key_value_text(resolved[[k]]$labels[r])
-      in_row <- in_row & strata[[vars[k]]] %in% allowed
-    }
-    any(in_row)
-  }, logical(1))
+  vapply(
+    seq_len(nrow(table)),
+    function(r) {
+      in_row <- rep(TRUE, nrow(strata))
+      for (k in seq_along(vars)) {
+        allowed <- resolved[[k]]$ambiguous[[r]] %||%
+          resolved[[k]]$contested[[r]] %||%
+          key_value_text(resolved[[k]]$labels[r])
+        in_row <- in_row & strata[[vars[k]]] %in% allowed
+      }
+      any(in_row)
+    },
+    logical(1)
+  )
 }
 
 #' The rows of a stage's stratum tables each parent can read
@@ -316,8 +366,7 @@ stratum_rows_named <- function(table, frame, vars) {
 #' @noRd
 parent_table_reader <- function(draw_spec, strata_spec, frame, ancestors) {
   fields <- list(
-    draw = c("n", "frac", "certainty_size", "certainty_prop", "min_n",
-             "max_n"),
+    draw = c("n", "frac", "certainty_size", "certainty_prop", "min_n", "max_n"),
     strata = c("variance", "cost", "cv", "importance")
   )
   plans <- list()
@@ -325,20 +374,28 @@ parent_table_reader <- function(draw_spec, strata_spec, frame, ancestors) {
     spec <- if (where == "draw") draw_spec else strata_spec
     for (field in fields[[where]]) {
       table <- spec[[field]]
-      if (!is.data.frame(table)) next
-      parent_vars <- intersect(intersect(ancestors, names(table)),
-                               names(frame))
-      if (length(parent_vars) == 0L) next
+      if (!is.data.frame(table)) {
+        next
+      }
+      parent_vars <- intersect(intersect(ancestors, names(table)), names(frame))
+      if (length(parent_vars) == 0L) {
+        next
+      }
       # The key text a row's label names, or NA where it can name several.
       named <- lapply(parent_vars, function(v) {
         found <- stratum_label_candidates(table[[v]], frame[[v]])
         text <- key_value_text(found$labels)
-        text[lengths(found$ambiguous) > 0L |
-               lengths(found$contested) > 0L] <- NA_character_
+        text[
+          lengths(found$ambiguous) > 0L |
+            lengths(found$contested) > 0L
+        ] <- NA_character_
         text
       })
       plans[[length(plans) + 1L]] <- list(
-        where = where, field = field, vars = parent_vars, named = named
+        where = where,
+        field = field,
+        vars = parent_vars,
+        named = named
       )
     }
   }
@@ -359,8 +416,12 @@ parent_table_reader <- function(draw_spec, strata_spec, frame, ancestors) {
 
 #' Refuse a label that names several strata
 #' @noRd
-abort_ambiguous_stratum_label <- function(label, candidates, var = NULL,
-                                          call = caller_env()) {
+abort_ambiguous_stratum_label <- function(
+  label,
+  candidates,
+  var = NULL,
+  call = caller_env()
+) {
   column <- if (is_null(var)) {
     "its column"
   } else {
@@ -385,8 +446,12 @@ abort_ambiguous_stratum_label <- function(label, candidates, var = NULL,
 #' @param contested `TRUE` when a value is one stratum's key text and another
 #'   stratum's spelling, which no text can write more fully.
 #' @noRd
-abort_ambiguous_stratum_key <- function(label, candidates, contested,
-                                        call = caller_env()) {
+abort_ambiguous_stratum_key <- function(
+  label,
+  candidates,
+  contested,
+  call = caller_env()
+) {
   abort_samplyr(
     c(
       "Stratum key {.val {label}} names more than one stratum.",
@@ -471,7 +536,8 @@ display_path_key <- function(key) {
     }
     n_components <- suppressWarnings(as.double(n_text))
     if (
-      !is.finite(n_components) || n_components != floor(n_components) ||
+      !is.finite(n_components) ||
+        n_components != floor(n_components) ||
         n_components > length(bytes) + 1L
     ) {
       return(invalid_key(bytes))
@@ -510,8 +576,10 @@ display_path_key <- function(key) {
       value_start <- colon + 1L
       available <- length(bytes) - value_start + 1L
       if (
-        !is.finite(n_bytes) || n_bytes != floor(n_bytes) ||
-          n_bytes < 0 || n_bytes > available
+        !is.finite(n_bytes) ||
+          n_bytes != floor(n_bytes) ||
+          n_bytes < 0 ||
+          n_bytes > available
       ) {
         return(invalid_key(bytes))
       }
@@ -673,7 +741,8 @@ unique_key_loc <- function(df, vars) {
     return(vctrs::vec_unique_loc(vctrs::new_data_frame(cols, n = n)))
   }
   for (entry in entries) {
-    covers <- entry$n == n && all(vars %in% names(entry$cols)) &&
+    covers <- entry$n == n &&
+      all(vars %in% names(entry$cols)) &&
       all(vapply(
         vars,
         function(v) rlang::is_reference(entry$cols[[v]], cols[[v]]),

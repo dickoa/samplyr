@@ -128,8 +128,11 @@ sampling_design <- function(title = NULL) {
 #' three first mistakes, `sampling_design(frame)`, `frame |> draw()` and
 #' `execute(frame, design)`, are each refused with a message that names it.
 #' @noRd
-abort_frame_misplaced <- function(verb, design_given = FALSE,
-                                  call = caller_env()) {
+abort_frame_misplaced <- function(
+  verb,
+  design_given = FALSE,
+  call = caller_env()
+) {
   what <- if (identical(verb, "sampling_design")) {
     "{.fn sampling_design} takes a title, not a frame."
   } else if (identical(verb, "execute")) {

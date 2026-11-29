@@ -4,7 +4,7 @@
 \alias{selection_methods}
 \title{Selection methods}
 \description{
-The seventeen selection methods samplyr ships, what each one requires, and
+The eighteen selection methods samplyr ships, what each one requires, and
 how registered methods extend the set. \code{\link[=draw]{draw()}} chooses among them with
 its \code{method} argument.
 }
@@ -27,6 +27,7 @@ Seventeen methods are built in, in three families: equal probability, PPS
    \code{pps_chromy} \tab Minimum \tab Fixed \tab Required \tab - \cr
    \code{pps_systematic_mr} \tab Minimum \tab Fixed \tab Required \tab - \cr
    \code{cube} \tab Without \tab Fixed \tab Optional \tab \code{aux} \cr
+   \code{cube_wr} \tab With \tab Fixed \tab Optional \tab \code{aux} \cr
    \code{lpm2} \tab Without \tab Fixed \tab Optional \tab \code{spread} \cr
    \code{scps} \tab Without \tab Fixed \tab Optional \tab \code{spread}, \code{prn} \cr
 }
@@ -49,7 +50,8 @@ probabilities. Sorted with \code{control}, it spreads the sample over the
 sorted variables.
 \item \code{pps_brewer} is Brewer's general method for any \code{n}, with exact
 first-order probabilities, and joint probabilities that are exact for
-two draws per stratum and approximate beyond. \code{PPS_BREWER} in SAS
+two draws per stratum or in a stratum small enough to enumerate, and
+approximate beyond. \code{PPS_BREWER} in SAS
 and SPSS selects two units per stratum.
 \item \code{pps_cps} has the highest entropy and exact joint probabilities.
 \item \code{pps_sampford} has exact Sampford joint probabilities. It is the
@@ -66,6 +68,14 @@ of SAS \code{PPS_SYS}. \code{pps_systematic} caps each chance at 1 and takes a
 large unit once, whereas \code{pps_systematic_mr} hits it once per sampling
 interval its size spans.
 \item \code{cube} is the cube method of Deville and \enc{Tillé}{Tille} (2004).
+\item \code{cube_wr} is the cube method with replacement of Rubin and Chauvet
+(2026), for a sample balanced on \code{aux} whose units can be hit several
+times. A unit takes the whole part of its expected hits for sure, and
+the hits beyond it are balanced. It can take more than one hit beyond
+the whole part, so the draw is not of minimum replacement. Strata are
+drawn apart. The stages below it must take every unit
+(\code{draw(frac = 1)}), and \code{spread}, \code{prn}, count bounds and certainty
+rules are not taken.
 \item \code{lpm2} and \code{scps} spread the sample in space.
 }
 
@@ -86,8 +96,9 @@ Otherwise a general fixed-size method is the usual choice. \code{pps_brewer},
 \code{pps_cps} and \code{pps_sampford} select any number of units, ignore the frame
 order and give every pair of units a positive joint probability, so the
 variance can be estimated from the design. The joint probabilities are
-exact for CPS and Sampford, and for Brewer with two draws per stratum,
-and approximate for Brewer beyond.
+exact for CPS and Sampford, and for Brewer with two draws per stratum or
+in a stratum small enough to enumerate, and approximate for Brewer
+beyond.
 
 \code{pps_systematic}, \code{pps_systematic_mr} and \code{pps_chromy} depend on the
 frame order. Sorted with \code{control}, they spread the sample over the
@@ -192,7 +203,8 @@ Combining \code{alloc} with \code{frac} is not supported.
 
 A method registered with \code{\link[sondage:register_method]{sondage::register_method()}} is named
 \code{"pps_<name>"} for \code{type = "wor"} or \code{type = "wr"}, and
-\code{"balanced_<name>"} for \code{type = "balanced"}, where \code{mos} is optional.
+\code{"balanced_<name>"} for \code{type = "balanced_wor"}, where \code{mos} is
+optional. sondage still reads \code{type = "balanced"} as that type.
 \code{supports_aux = TRUE} permits ordinary balancing variables in \code{aux}, and
 \code{supports_spread = TRUE} requires coordinates in \code{spread}. To draw such
 a function without coordinates, register it again under another name,
@@ -269,6 +281,10 @@ sampling: the cube method. \emph{Biometrika}, 91(4), 893-912.
 
 Chauvet, G. (2009). Stratified balanced sampling.
 \emph{Survey Methodology}, 35(1), 115-119.
+
+\code{cube_wr}:
+Rubin, J. and Chauvet, G. (2026). With-replacement balanced sampling.
+\emph{Scandinavian Journal of Statistics}. \doi{10.1111/sjos.70091}
 
 \code{lpm2}:
 \enc{Grafström}{Grafstrom}, A., \enc{Lundström}{Lundstrom}, N.L.P. and

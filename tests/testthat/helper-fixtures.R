@@ -120,12 +120,16 @@ synth_three_stage_frame <- function() {
 # The reference three-stage design over synth_three_stage_frame().
 synth_three_stage_design <- function() {
   sampling_design("Synthetic three-stage") |>
-    add_stage("Districts") |> stratify_by(region) |>
+    add_stage("Districts") |>
+    stratify_by(region) |>
     cluster_by(district) |>
     draw(n = 2, method = "pps_systematic", mos = district_pop) |>
-    add_stage("Villages") |> stratify_by(phc) |> cluster_by(village) |>
+    add_stage("Villages") |>
+    stratify_by(phc) |>
+    cluster_by(village) |>
     draw(n = 2, method = "pps_systematic", mos = village_pop) |>
-    add_stage("Compounds") |> draw(n = 3)
+    add_stage("Compounds") |>
+    draw(n = 3)
 }
 
 # The function a condition names in its header, as the user reads it.

@@ -16,10 +16,22 @@ rotation_2_2 <- function() {
     panel = rep(1:4, times = 4),
     period = rep(1:4, each = 4),
     active = c(
-      TRUE, TRUE, FALSE, FALSE,
-      FALSE, TRUE, TRUE, FALSE,
-      FALSE, FALSE, TRUE, TRUE,
-      TRUE, FALSE, FALSE, TRUE
+      TRUE,
+      TRUE,
+      FALSE,
+      FALSE,
+      FALSE,
+      TRUE,
+      TRUE,
+      FALSE,
+      FALSE,
+      FALSE,
+      TRUE,
+      TRUE,
+      TRUE,
+      FALSE,
+      FALSE,
+      TRUE
     )
   )
 }
@@ -219,8 +231,10 @@ test_that("the recorded probability matches the realized take of each block", {
     rows <- which(!is.na(at))
     selected <- master$.panel[rows] %in% active
     expect_identical(
-      as.integer(tabulate(block_of_unit[at[rows]][selected],
-                          length(pool$blocks))),
+      as.integer(tabulate(
+        block_of_unit[at[rows]][selected],
+        length(pool$blocks)
+      )),
       recorded$take
     )
   }
@@ -288,12 +302,14 @@ test_that("pool rows are the rows a lookup pool by pool finds", {
     list(keys = c("d", "c", "e"))
   )
   expect_identical(
-    record_pool_rows(keys, pools, complete = FALSE), per_pool(keys, pools)
+    record_pool_rows(keys, pools, complete = FALSE),
+    per_pool(keys, pools)
   )
   # A key two pools list is read by each.
   shared <- list(list(keys = c("a", "b")), list(keys = c("b", "c")))
   expect_identical(
-    record_pool_rows(keys, shared, complete = FALSE), per_pool(keys, shared)
+    record_pool_rows(keys, shared, complete = FALSE),
+    per_pool(keys, shared)
   )
 })
 
@@ -321,7 +337,8 @@ test_that("a row found twice does not stand in for a row found nowhere", {
     class = "samplyr_error_panel_record_malformed"
   )
   expect_match(
-    cli::ansi_strip(conditionMessage(err)), "2 of 4 rows belong to no"
+    cli::ansi_strip(conditionMessage(err)),
+    "2 of 4 rows belong to no"
   )
   # Every row covered, one unit in two pools.
   err <- expect_error(
@@ -329,12 +346,15 @@ test_that("a row found twice does not stand in for a row found nowhere", {
     class = "samplyr_error_panel_record_malformed"
   )
   expect_match(
-    cli::ansi_strip(conditionMessage(err)), "2 of 4 rows belong to several"
+    cli::ansi_strip(conditionMessage(err)),
+    "2 of 4 rows belong to several"
   )
   # A partial lookup reads the shared unit in each pool, as before.
   expect_identical(
     lengths(lapply(
-      record_pool_rows(keys, overlap, complete = FALSE), `[[`, "rows"
+      record_pool_rows(keys, overlap, complete = FALSE),
+      `[[`,
+      "rows"
     )),
     c(2L, 2L)
   )
@@ -464,14 +484,18 @@ test_that("only a scheduled, complete, unmaterialized master carries an occasion
 
   design <- sampling_design() |>
     add_stage("Clusters") |>
-      cluster_by(region) |>
-      draw(n = 2) |>
+    cluster_by(region) |>
+    draw(n = 2) |>
     add_stage("Units") |>
-      draw(n = 5)
+    draw(n = 5)
   # Two regions cannot rotate over four panels, so small_pool is declared.
   expect_warning(
     partial <- execute(
-      design, occasion_frame(), stages = 1, seed = 1, panels = rotation_2_2(),
+      design,
+      occasion_frame(),
+      stages = 1,
+      seed = 1,
+      panels = rotation_2_2(),
       small_pool = "permanent"
     ),
     class = "samplyr_warning_panel_small_pool"
@@ -526,7 +550,8 @@ test_that("the schedule survives the design file and replay reproduces it", {
   expect_equal(receipt$panel_assignment$r_min, 2L)
   expect_equal(
     decode_panel_argument(
-      receipt, prepare_receipt_record(receipt$panel_assignment, "A replay")
+      receipt,
+      prepare_receipt_record(receipt$panel_assignment, "A replay")
     ),
     normalize_panel_input(rotation_2_2())$schedule[
       c("panel", "period", "subround", "active", "visit")
@@ -602,11 +627,13 @@ test_that("an occasion exports by ultimate clusters on its own rows", {
     unstratified = list(sampling_design() |> draw(n = 60), ~1, NULL),
     stratified = list(
       sampling_design() |> stratify_by(region) |> draw(n = 60),
-      ~1, ~region
+      ~1,
+      ~region
     ),
     clustered = list(
       sampling_design() |> cluster_by(score) |> draw(n = 12),
-      ~score, NULL
+      ~score,
+      NULL
     ),
     # Its large units are certainties, the same in every sample, so they
     # add no variance.
@@ -614,7 +641,8 @@ test_that("an occasion exports by ultimate clusters on its own rows", {
       sampling_design() |>
         stratify_by(region) |>
         draw(n = 40, method = "pps_sps", mos = mos),
-      ~1, ~region
+      ~1,
+      ~region
     ),
     two_stage = list(
       sampling_design() |>
@@ -624,7 +652,8 @@ test_that("an occasion exports by ultimate clusters on its own rows", {
         draw(n = 12) |>
         add_stage() |>
         draw(n = 2),
-      ~score, ~region
+      ~score,
+      ~region
     )
   )
 
@@ -717,19 +746,29 @@ test_that("an occasion's replicate weights resample its primary units", {
   every <- execute(master, period = 1)
   expect_equal(
     unname(survey::SE(survey::svytotal(
-      ~value, as_svrepdesign(every, type = "JKn")
+      ~value,
+      as_svrepdesign(every, type = "JKn")
     ))),
     unname(survey::SE(survey::svytotal(
-      ~value, as_svrepdesign(master, type = "JKn")
+      ~value,
+      as_svrepdesign(master, type = "JKn")
     )))
   )
   expect_equal(
-    unname(survey::SE(survey::svytotal(~value, withr::with_seed(
-      3, as_svrepdesign(every, type = "mrbbootstrap", replicates = 20)
-    )))),
-    unname(survey::SE(survey::svytotal(~value, withr::with_seed(
-      3, as_svrepdesign(master, type = "mrbbootstrap", replicates = 20)
-    ))))
+    unname(survey::SE(survey::svytotal(
+      ~value,
+      withr::with_seed(
+        3,
+        as_svrepdesign(every, type = "mrbbootstrap", replicates = 20)
+      )
+    ))),
+    unname(survey::SE(survey::svytotal(
+      ~value,
+      withr::with_seed(
+        3,
+        as_svrepdesign(master, type = "mrbbootstrap", replicates = 20)
+      )
+    )))
   )
 })
 
@@ -746,8 +785,14 @@ test_that("an occasion of one primary unit is refused by name", {
     execute(occasion_frame(), seed = 1, panels = schedule)
   occasion <- execute(master, period = 1)
 
-  expect_error(as_svydesign(occasion), class = "samplyr_error_occasion_one_unit")
-  expect_error(as_svrepdesign(occasion), class = "samplyr_error_occasion_one_unit")
+  expect_error(
+    as_svydesign(occasion),
+    class = "samplyr_error_occasion_one_unit"
+  )
+  expect_error(
+    as_svrepdesign(occasion),
+    class = "samplyr_error_occasion_one_unit"
+  )
 })
 
 test_that("nest reaches the ultimate-cluster export and not the two-phase one", {
@@ -1029,8 +1074,10 @@ test_that("weights shared from an occasion without its master are refused", {
   shared <- shared_weight_sample(source = materialized)
 
   expect_error(as_svydesign(shared), class = "samplyr_error_occasion_no_master")
-  expect_error(as_svrepdesign(shared, type = "bootstrap"),
-               class = "samplyr_error_occasion_no_master")
+  expect_error(
+    as_svrepdesign(shared, type = "bootstrap"),
+    class = "samplyr_error_occasion_no_master"
+  )
 })
 
 test_that("an occasion whose rows are not the master's is caught", {
@@ -1123,26 +1170,38 @@ test_that("a selection drawn whole exports as the single-phase design it is", {
 
 test_that("an occasion of a master with no schedule is refused, so `panel` is never NA", {
   # `stack_periods()` documents `panel` as always present.
-  bare <- sampling_design() |> draw(n = 10) |> execute(occasion_frame(), seed = 3)
-  expect_error(execute(bare, period = 1), class = "samplyr_error_occasion_no_schedule")
+  bare <- sampling_design() |>
+    draw(n = 10) |>
+    execute(occasion_frame(), seed = 3)
+  expect_error(
+    execute(bare, period = 1),
+    class = "samplyr_error_occasion_no_schedule"
+  )
 
   # Only a whole selection would carry NA, and it is refused for spanning
   # selections.
   st <- data.frame(
-    panel = rep(1:2, times = 3), period = rep(1:3, each = 2),
+    panel = rep(1:2, times = 3),
+    period = rep(1:3, each = 2),
     active = c(TRUE, TRUE, TRUE, FALSE, FALSE, TRUE)
   )
-  startup <- sampling_design() |> draw(n = 40) |>
+  startup <- sampling_design() |>
+    draw(n = 40) |>
     execute(data.frame(id = 1:200), seed = 1, panels = st)
-  entrant <- sampling_design() |> draw(n = 12) |>
+  entrant <- sampling_design() |>
+    draw(n = 12) |>
     execute(data.frame(id = 201:260), seed = 2)
   program <- rotation_program(
     selections = list(startup = startup, period_2 = entrant),
     entry_period = c(startup = 1, period_2 = 2),
     schedule = rbind(
       transform(st, selection = "startup"),
-      data.frame(selection = "period_2", panel = 1L, period = 1:3,
-                 active = c(FALSE, TRUE, TRUE))
+      data.frame(
+        selection = "period_2",
+        panel = 1L,
+        period = 1:3,
+        active = c(FALSE, TRUE, TRUE)
+      )
     )
   )
   whole <- execute(program, period = 2)[["period_2"]]
@@ -1154,7 +1213,10 @@ test_that("an occasion of a master with no schedule is refused, so `panel` is ne
 
   # And a real stack never produces one.
   master <- master_2_2()
-  stacked <- stack_periods(execute(master, period = 1), execute(master, period = 2))
+  stacked <- stack_periods(
+    execute(master, period = 1),
+    execute(master, period = 2)
+  )
   expect_false(anyNA(stacked$panel))
 })
 
@@ -1166,9 +1228,14 @@ test_that("an occasion total's variance is positive and ignores the outcome's le
   population <- data.frame(
     uid = sprintf("a%04d", 1:1000),
     stratum = rep(c("N", "C", "S"), times = c(450, 300, 250)),
-    y = round(stats::rnorm(
-      1000, mean = rep(c(80, 120, 160), times = c(450, 300, 250)), sd = 25
-    ), 3)
+    y = round(
+      stats::rnorm(
+        1000,
+        mean = rep(c(80, 120, 160), times = c(450, 300, 250)),
+        sd = 25
+      ),
+      3
+    )
   )
   population$y_shifted <- population$y + 1000
   master <- sampling_design() |>
@@ -1181,7 +1248,8 @@ test_that("an occasion total's variance is positive and ignores the outcome's le
   total_var <- vcov(survey::svytotal(~y, svy))[1, 1]
   expect_gt(total_var, 0)
   expect_equal(
-    vcov(survey::svytotal(~y_shifted, svy))[1, 1], total_var,
+    vcov(survey::svytotal(~y_shifted, svy))[1, 1],
+    total_var,
     tolerance = 1e-8
   )
 

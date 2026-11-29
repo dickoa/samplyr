@@ -2,9 +2,19 @@ test_that("bfa_eas is a household budget and living-standards design frame", {
   expect_identical(
     names(bfa_eas),
     c(
-      "ea_id", "region", "province", "commune", "urban_rural",
-      "population", "households", "area_km2", "pop_density",
-      "longitude", "latitude", "remoteness", "fieldwork_cost"
+      "ea_id",
+      "region",
+      "province",
+      "commune",
+      "urban_rural",
+      "population",
+      "households",
+      "area_km2",
+      "pop_density",
+      "longitude",
+      "latitude",
+      "remoteness",
+      "fieldwork_cost"
     )
   )
   expect_equal(nrow(bfa_eas), 44570L)
@@ -21,9 +31,14 @@ test_that("bfa_eas is a household budget and living-standards design frame", {
   expect_true(all(bfa_eas$pop_density > 0))
   expect_true(all(bfa_eas$fieldwork_cost > 0))
 
-  expect_false(any(c(
-    "accessible", "dist_road_km", "food_insecurity_pct"
-  ) %in% names(bfa_eas)))
+  expect_false(any(
+    c(
+      "accessible",
+      "dist_road_km",
+      "food_insecurity_pct"
+    ) %in%
+      names(bfa_eas)
+  ))
 })
 
 test_that("bfa_eas companion tables match the regional frame", {
@@ -41,8 +56,15 @@ test_that("ken_enterprises is a synthetic establishment survey frame", {
   expect_identical(
     names(ken_enterprises),
     c(
-      "enterprise_id", "county", "region", "sector", "size_class",
-      "employees", "revenue_millions", "year_established", "exporter"
+      "enterprise_id",
+      "county",
+      "region",
+      "sector",
+      "size_class",
+      "employees",
+      "revenue_millions",
+      "year_established",
+      "exporter"
     )
   )
   expect_equal(nrow(ken_enterprises), 17004L)

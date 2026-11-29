@@ -20,12 +20,17 @@ test_that("an SRS total and variance equal the closed form on every route", {
   )
 
   expect_export_invariants(
-    as_svydesign(sample), sample, "y",
-    reference = closed_form, stages = 1
+    as_svydesign(sample),
+    sample,
+    "y",
+    reference = closed_form,
+    stages = 1
   )
   # JK1 with the fpc reproduces the SRSWOR variance exactly.
   expect_export_invariants(
-    as_svrepdesign(sample, type = "JK1"), sample, "y",
+    as_svrepdesign(sample, type = "JK1"),
+    sample,
+    "y",
     reference = closed_form
   )
 })
@@ -38,8 +43,11 @@ test_that("the srvyr route is the survey route", {
   sample <- sampling_design() |> draw(n = 15) |> execute(frame, seed = 3)
 
   expect_export_invariants(
-    srvyr::as_survey_design(sample), sample, "y",
-    reference = as_svydesign(sample), stages = 1
+    srvyr::as_survey_design(sample),
+    sample,
+    "y",
+    reference = as_svydesign(sample),
+    stages = 1
   )
 })
 
@@ -49,7 +57,9 @@ test_that("a stratified second stage matches svydesign() written by hand", {
   skip_if_not_installed("survey")
   # Stratum means 100 apart put a pooled second-stage stratum far off.
   pop <- expand.grid(
-    e = 1:10, h = c("a", "b"), psu = 1:24,
+    e = 1:10,
+    h = c("a", "b"),
+    psu = 1:24,
     stringsAsFactors = FALSE
   )
   pop$id <- seq_len(nrow(pop))
@@ -76,8 +86,11 @@ test_that("a stratified second stage matches svydesign() written by hand", {
   )
 
   expect_export_invariants(
-    as_svydesign(sample), sample, "y",
-    reference = by_hand, stages = 2
+    as_svydesign(sample),
+    sample,
+    "y",
+    reference = by_hand,
+    stages = 2
   )
 })
 
@@ -102,7 +115,9 @@ late_certainty_design <- function(balanced) {
     })
     frame$y <- stats::ave(frame$eid, frame$psu, FUN = function(v) {
       c(500, 300, rep(0, length(v) - 2))
-    }) + 0.5 * frame$x + stats::rnorm(nrow(frame), 0, 6)
+    }) +
+      0.5 * frame$x +
+      stats::rnorm(nrow(frame), 0, 6)
   }
   design <- sampling_design() |>
     add_stage() |>
@@ -121,7 +136,7 @@ test_that("later-stage certainty units form their own stratum", {
     expect_true(any(sample$.certainty_2))
     expect_false(all(sample$.certainty_2))
 
-  # Element ids follow row order because survey pairs corrections in id order.
+    # Element ids follow row order because survey pairs corrections in id order.
     df <- as.data.frame(sample)
     df$eid <- seq_len(nrow(df))
     df$one <- 1
@@ -137,8 +152,11 @@ test_that("later-stage certainty units form their own stratum", {
       data = df
     )
     expect_export_invariants(
-      as_svydesign(sample), sample, "y",
-      reference = by_hand, stages = 2
+      as_svydesign(sample),
+      sample,
+      "y",
+      reference = by_hand,
+      stages = 2
     )
   }
 })
@@ -149,8 +167,11 @@ test_that("later-stage certainty gives a variance in the Monte Carlo band", {
   case <- late_certainty_design(balanced = FALSE)
   # Band fixed before the run. The ratio's standard error is about 0.08.
   mc <- mc_variance_ratio(
-    case$design, case$frame, "y",
-    reps = 300, export = as_svydesign
+    case$design,
+    case$frame,
+    "y",
+    reps = 300,
+    export = as_svydesign
   )
   expect_gt(mc$ratio, 0.75)
   expect_lt(mc$ratio, 1.25)
@@ -210,9 +231,12 @@ certainty_rep_fixture <- function(stages = 2L) {
   frame$y <- 20 + 0.3 * frame$M + stats::rnorm(nrow(frame), 0, 15)
   design <- if (stages == 2L) {
     sampling_design() |>
-      add_stage() |> stratify_by(str) |> cluster_by(psu) |>
+      add_stage() |>
+      stratify_by(str) |>
+      cluster_by(psu) |>
       draw(n = 5, method = "pps_brewer", mos = M, certainty_size = 56) |>
-      add_stage() |> draw(n = 4)
+      add_stage() |>
+      draw(n = 4)
   } else {
     sampling_design() |>
       stratify_by(str) |>
@@ -240,7 +264,8 @@ quiet_rep <- function(expr) {
 
 jkn_se <- function(design) {
   as.numeric(survey::SE(survey::svytotal(
-    ~y, survey::as.svrepdesign(design, type = "JKn")
+    ~y,
+    survey::as.svrepdesign(design, type = "JKn")
   )))
 }
 
@@ -258,7 +283,11 @@ test_that("certainty PSUs' stage-two units are resampled as PSUs", {
   # leaves a factor of 1 in double precision elsewhere.
   df$count <- ifelse(cert, df$.fpc_2, 1e300)
   hand <- survey::svydesign(
-    ids = ~u, strata = ~h, weights = ~.weight, fpc = ~count, data = df,
+    ids = ~u,
+    strata = ~h,
+    weights = ~.weight,
+    fpc = ~count,
+    data = df,
     nest = TRUE
   )
   ours <- quiet_rep(as_svrepdesign(s, type = "JKn"))
@@ -270,7 +299,8 @@ test_that("certainty PSUs' stage-two units are resampled as PSUs", {
 
   for (type in c("bootstrap", "subbootstrap")) {
     se <- as.numeric(survey::SE(survey::svytotal(
-      ~y, quiet_rep(as_svrepdesign(s, type = type, replicates = 50))
+      ~y,
+      quiet_rep(as_svrepdesign(s, type = type, replicates = 50))
     )))
     expect_true(is.finite(se) && se > 0, label = type)
   }
@@ -286,7 +316,10 @@ test_that("a certainty unit with no stage below keeps its weight", {
   expect_true(all(tapply(!cert, df$str, sum) >= 2L))
 
   hand <- survey::svydesign(
-    ids = ~1, strata = ~str, weights = ~.weight, data = df[!cert, ]
+    ids = ~1,
+    strata = ~str,
+    weights = ~.weight,
+    data = df[!cert, ]
   )
   ours <- quiet_rep(as_svrepdesign(s, type = "JKn"))
   expect_equal(
@@ -311,9 +344,13 @@ test_that("certainty PSUs' units are resampled within their stage-two strata", {
   frame <- fx$frame
   frame$g <- ifelse(frame$eid %% 2 == 0, "even", "odd")
   design <- sampling_design() |>
-    add_stage() |> stratify_by(str) |> cluster_by(psu) |>
+    add_stage() |>
+    stratify_by(str) |>
+    cluster_by(psu) |>
     draw(n = 5, method = "pps_brewer", mos = M, certainty_size = 56) |>
-    add_stage() |> stratify_by(g) |> draw(n = 2)
+    add_stage() |>
+    stratify_by(g) |>
+    draw(n = 2)
   s <- execute(design, frame, seed = 11)
   df <- as.data.frame(s)
   cert <- df$.certainty_1
@@ -323,12 +360,17 @@ test_that("certainty PSUs' units are resampled within their stage-two strata", {
   df$h <- ifelse(cert, paste("c", df$psu, df$g), paste("s", df$str))
   df$count <- ifelse(cert, df$.fpc_2, 1e300)
   hand <- survey::svydesign(
-    ids = ~u, strata = ~h, weights = ~.weight, fpc = ~count, data = df,
+    ids = ~u,
+    strata = ~h,
+    weights = ~.weight,
+    fpc = ~count,
+    data = df,
     nest = TRUE
   )
   expect_equal(
     as.numeric(survey::SE(survey::svytotal(
-      ~y, quiet_rep(as_svrepdesign(s, type = "JKn"))
+      ~y,
+      quiet_rep(as_svrepdesign(s, type = "JKn"))
     ))),
     jkn_se(hand),
     tolerance = 1e-8
@@ -363,18 +405,26 @@ test_that("JKn of a PPS first stage is the with-replacement jackknife", {
   skip_if_not_installed("survey")
   fx <- certainty_rep_fixture(2L)
   design <- sampling_design() |>
-    add_stage() |> stratify_by(str) |> cluster_by(psu) |>
+    add_stage() |>
+    stratify_by(str) |>
+    cluster_by(psu) |>
     draw(n = 5, method = "pps_brewer", mos = M) |>
-    add_stage() |> draw(n = 4)
+    add_stage() |>
+    draw(n = 4)
   s <- execute(design, fx$frame, seed = 11)
   df <- as.data.frame(s)
   expect_false(any(df$.certainty_1))
   hand <- survey::svydesign(
-    ids = ~psu, strata = ~str, weights = ~.weight, data = df, nest = TRUE
+    ids = ~psu,
+    strata = ~str,
+    weights = ~.weight,
+    data = df,
+    nest = TRUE
   )
   expect_equal(
     as.numeric(survey::SE(survey::svytotal(
-      ~y, quiet_rep(as_svrepdesign(s, type = "JKn"))
+      ~y,
+      quiet_rep(as_svrepdesign(s, type = "JKn"))
     ))),
     jkn_se(hand),
     tolerance = 1e-8
@@ -394,13 +444,20 @@ test_that("BRR of a PPS first stage is BRR of the with-replacement design", {
   frame <- psu[rep(seq_len(nrow(psu)), each = 6), ]
   frame$y <- stats::rnorm(nrow(frame), frame$M)
   s <- sampling_design() |>
-    add_stage() |> stratify_by(st) |> cluster_by(psu) |>
+    add_stage() |>
+    stratify_by(st) |>
+    cluster_by(psu) |>
     draw(n = 2, method = "pps_brewer", mos = M) |>
-    add_stage() |> draw(n = 3) |>
+    add_stage() |>
+    draw(n = 3) |>
     execute(frame, seed = 2)
   df <- as.data.frame(s)
   hand <- survey::svydesign(
-    ids = ~psu, strata = ~st, weights = ~.weight, data = df, nest = TRUE
+    ids = ~psu,
+    strata = ~st,
+    weights = ~.weight,
+    data = df,
+    nest = TRUE
   )
 
   for (type in c("BRR", "Fay")) {
@@ -418,15 +475,23 @@ test_that("RWYB takes a final-stage singleton as certainty on request", {
   skip_if_not_installed("svrep")
   fx <- certainty_rep_fixture(2L)
   one_each <- sampling_design() |>
-    add_stage() |> stratify_by(str) |> cluster_by(psu) |> draw(n = 4) |>
-    add_stage() |> draw(n = 1)
+    add_stage() |>
+    stratify_by(str) |>
+    cluster_by(psu) |>
+    draw(n = 4) |>
+    add_stage() |>
+    draw(n = 1)
   s <- suppressMessages(execute(one_each, fx$frame, seed = 1))
   expect_error(
     as_svrepdesign(s, type = "rwyb", replicates = 20),
     class = "samplyr_error_rwyb_singleton"
   )
-  rep <- as_svrepdesign(s, type = "rwyb", replicates = 20,
-                        lonely.psu = "certainty")
+  rep <- as_svrepdesign(
+    s,
+    type = "rwyb",
+    replicates = 20,
+    lonely.psu = "certainty"
+  )
   # One unit per PSU at the final stage, so its replicate factor is the PSU's.
   w <- stats::weights(rep, type = "analysis")
   factors <- w / as.data.frame(s)$.weight
@@ -441,13 +506,20 @@ test_that("RWYB takes a final-stage singleton as certainty on request", {
 
   # A singleton above the final stage has a stage below it and is refused.
   top <- sampling_design() |>
-    add_stage() |> stratify_by(str) |> cluster_by(psu) |>
+    add_stage() |>
+    stratify_by(str) |>
+    cluster_by(psu) |>
     draw(n = c(`1` = 1, `2` = 3, `3` = 3)) |>
-    add_stage() |> draw(n = 4)
+    add_stage() |>
+    draw(n = 4)
   s_top <- suppressMessages(execute(top, fx$frame, seed = 1))
   expect_error(
-    as_svrepdesign(s_top, type = "rwyb", replicates = 20,
-                   lonely.psu = "certainty"),
+    as_svrepdesign(
+      s_top,
+      type = "rwyb",
+      replicates = 20,
+      lonely.psu = "certainty"
+    ),
     class = "samplyr_error_rwyb_singleton"
   )
 })
@@ -474,8 +546,11 @@ test_that("an occasion activating every panel exports as its master", {
 
   expect_identical(nrow(occasion), nrow(master))
   expect_export_invariants(
-    as_svydesign(occasion), occasion, "value",
-    reference = as_svydesign(master), stages = 1
+    as_svydesign(occasion),
+    occasion,
+    "value",
+    reference = as_svydesign(master),
+    stages = 1
   )
 })
 
@@ -518,7 +593,8 @@ test_that("an empty primary unit is a zero row where survey would drop it", {
 
   # Every replicate type keeps the unit, as an ordinary row of total zero.
   reference <- execute(
-    selected, rbind(empty_psu_roster(), data.frame(psu = 1, id = 1, y = 0)),
+    selected,
+    rbind(empty_psu_roster(), data.frame(psu = 1, id = 1, y = 0)),
     seed = 2
   )
   for (type in c("bootstrap", "JK1", "subbootstrap", "mrbbootstrap")) {
@@ -539,9 +615,13 @@ test_that("a primary unit emptied further down keeps zero rows", {
   psus <- data.frame(psu = 1:4)
   dwellings <- data.frame(psu = rep(1:4, each = 2), dw = 1:8)
   design <- sampling_design() |>
-    cluster_by(psu) |> draw(n = 3) |>
-    add_stage() |> cluster_by(dw) |> draw(frac = 1) |>
-    add_stage() |> draw(frac = 1, on_empty = "silent")
+    cluster_by(psu) |>
+    draw(n = 3) |>
+    add_stage() |>
+    cluster_by(dw) |>
+    draw(frac = 1) |>
+    add_stage() |>
+    draw(frac = 1, on_empty = "silent")
   # Each dwelling holds one person, at y = 10.
   roster <- function(dw) {
     people <- data.frame(dw = dw, pid = dw, y = 10)
@@ -582,19 +662,27 @@ test_that("a zero row is no draw at a stage drawn with replacement", {
   # PSU 6 has no households. srswr writes no .certainty_2, so its zero row
   # read as a random hit: a lonely unit at stage 2, and RWYB refused it.
   psus <- data.frame(psu = 1:6, mos = 10)
-  hh <- data.frame(psu = rep(1:5, each = 4), hh = 1:20, m2 = 1,
-                   y = as.numeric((1:20 * 7) %% 11))
+  hh <- data.frame(
+    psu = rep(1:5, each = 4),
+    hh = 1:20,
+    m2 = 1,
+    y = as.numeric((1:20 * 7) %% 11)
+  )
   first <- sampling_design() |> add_stage() |> cluster_by(psu) |> draw(n = 4)
   wr <- list(
-    srswr = first |> add_stage() |>
+    srswr = first |>
+      add_stage() |>
       draw(n = 2, method = "srswr", on_empty = "silent"),
-    pps_multinomial = first |> add_stage() |>
+    pps_multinomial = first |>
+      add_stage() |>
       draw(n = 2, method = "pps_multinomial", mos = m2, on_empty = "silent")
   )
   for (method in names(wr)) {
     s <- execute(wr[[method]], psus, hh, seed = 1)
     expect_identical(
-      attr(s, "metadata")$empty_parents[[1]]$rows$psu, 6L, info = method
+      attr(s, "metadata")$empty_parents[[1]]$rows$psu,
+      6L,
+      info = method
     )
     expect_no_warning(svy <- as_svydesign(s))
     zero <- zero_rows(svy)
@@ -606,19 +694,19 @@ test_that("a zero row is no draw at a stage drawn with replacement", {
     hits <- split(s$y, s$psu)
     totals <- c(vapply(hits, function(y) 4 * mean(y), 1), 0)
     within <- vapply(hits, function(y) 4^2 * stats::var(y) / 2, 1)
-    variance <- 6^2 * (1 - 4 / 6) * stats::var(totals) / 4 +
-      6 / 4 * sum(within)
+    variance <- 6^2 * (1 - 4 / 6) * stats::var(totals) / 4 + 6 / 4 * sum(within)
     est <- survey::svytotal(~y, svy, na.rm = TRUE)
     expect_equal(unname(coef(est)), sum(s$y * s$.weight), info = method)
     expect_equal(as.vector(survey::SE(est))^2, variance, info = method)
-    count <- survey::svytotal(~I(!is.na(y)), svy)
+    count <- survey::svytotal(~ I(!is.na(y)), svy)
     expect_equal(unname(coef(count))[2], sum(s$.weight), info = method)
     skip_if_not_installed("svrep")
     rwyb <- as_svrepdesign(s, type = "rwyb", replicates = 20)
     expect_identical(nrow(zero_rows(rwyb)), 1L, info = method)
     v <- variance_estimators(s)
     expect_identical(
-      v$status[v$estimator == "Rao-Wu-Yue-Beaumont bootstrap"], "supported",
+      v$status[v$estimator == "Rao-Wu-Yue-Beaumont bootstrap"],
+      "supported",
       info = method
     )
   }
@@ -668,8 +756,11 @@ test_that("a record that keeps no row is refused, not dropped", {
   )
   expect_identical(cnd$n_units, 1L)
   expect_error(
-    suppressWarnings(as_svrepdesign(sample, type = "bootstrap",
-                                    replicates = 5)),
+    suppressWarnings(as_svrepdesign(
+      sample,
+      type = "bootstrap",
+      replicates = 5
+    )),
     class = "samplyr_error_export_empty_psu"
   )
 })
@@ -678,8 +769,11 @@ test_that("an empty primary unit in phase 1 is a zero row of phase 1", {
   skip_if_not_installed("survey")
   roster <- data.frame(psu = rep(2:4, each = 5), id = 1:15, y = 1:15)
   phase1 <- sampling_design() |>
-    cluster_by(psu) |> draw(n = 3) |>
-    add_stage() |> cluster_by(id) |> draw(frac = 1, on_empty = "silent") |>
+    cluster_by(psu) |>
+    draw(n = 3) |>
+    add_stage() |>
+    cluster_by(id) |>
+    draw(frac = 1, on_empty = "silent") |>
     execute(list(empty_psu_areas(), roster), seed = 1)
   expect_false(1L %in% phase1$psu)
   phase2 <- sampling_design() |>
@@ -706,15 +800,23 @@ test_that("RWYB keeps an empty parent without a frame digest", {
   psus <- data.frame(psu = 1:4)
   dwellings <- data.frame(psu = rep(1:4, each = 2), dw = 1:8)
   design <- sampling_design() |>
-    cluster_by(psu) |> draw(n = 3) |>
-    add_stage() |> cluster_by(dw) |> draw(frac = 1) |>
-    add_stage() |> draw(frac = 1, on_empty = "silent")
+    cluster_by(psu) |>
+    draw(n = 3) |>
+    add_stage() |>
+    cluster_by(dw) |>
+    draw(frac = 1) |>
+    add_stage() |>
+    draw(frac = 1, on_empty = "silent")
   for (from in list(3:8, 2:8)) {
     people <- data.frame(dw = from, pid = from, y = 10)
     people$psu <- dwellings$psu[people$dw]
     se <- function(frame_digest) {
-      sample <- execute(design, list(psus, dwellings, people), seed = 1,
-                        frame_digest = frame_digest)
+      sample <- execute(
+        design,
+        list(psus, dwellings, people),
+        seed = 1,
+        frame_digest = frame_digest
+      )
       set.seed(4)
       rep <- as_svrepdesign(sample, type = "rwyb", replicates = 20)
       unname(survey::SE(survey::svytotal(~y, rep, na.rm = TRUE)))
@@ -727,8 +829,11 @@ test_that("an empty primary unit in phase 2 or in an occasion's master is a zero
   skip_if_not_installed("survey")
   roster <- data.frame(psu = rep(2:4, each = 5), id = 1:15, y = 1:15)
   by_psu <- sampling_design() |>
-    cluster_by(psu) |> draw(n = 3) |>
-    add_stage() |> cluster_by(id) |> draw(frac = 1, on_empty = "silent")
+    cluster_by(psu) |>
+    draw(n = 3) |>
+    add_stage() |>
+    cluster_by(id) |>
+    draw(frac = 1, on_empty = "silent")
 
   whole <- sampling_design() |>
     cluster_by(psu) |>
@@ -738,8 +843,11 @@ test_that("an empty primary unit in phase 2 or in an occasion's master is a zero
   expect_identical(sort(unique(phase2$psu)), 2:3)
   # Phase 1 takes every PSU, and phase 2 three of four: PSU totals 0, 15
   # and 40.
-  total <- survey::svytotal(~y, quiet_across(as_svydesign(phase2)),
-                            na.rm = TRUE)
+  total <- survey::svytotal(
+    ~y,
+    quiet_across(as_svydesign(phase2)),
+    na.rm = TRUE
+  )
   expect_equal(unname(coef(total)), 4 / 3 * 55)
   expect_equal(
     as.vector(survey::SE(total))^2,
@@ -748,11 +856,15 @@ test_that("an empty primary unit in phase 2 or in an occasion's master is a zero
 
   # Panel p is active at period p.
   schedule <- data.frame(
-    panel = rep(1:2, 2), period = rep(1:2, each = 2),
+    panel = rep(1:2, 2),
+    period = rep(1:2, each = 2),
     active = c(TRUE, FALSE, FALSE, TRUE)
   )
   master <- execute(
-    by_psu, list(empty_psu_areas(), roster), seed = 1, panels = schedule
+    by_psu,
+    list(empty_psu_areas(), roster),
+    seed = 1,
+    panels = schedule
   )
   expect_false(1L %in% master$psu)
   gone <- attr(master, "metadata")$empty_parents[[1]]$rows
@@ -776,16 +888,25 @@ test_that("an empty primary unit in phase 2 or in an occasion's master is a zero
     withr::local_options(survey.lonely.psu = policy)
     total <- survey::svytotal(~y, as_svydesign(window), na.rm = TRUE)
     expect_equal(unname(coef(total)), 145, info = policy)
-    expect_equal(as.vector(survey::SE(total))^2, 3 / 2 * sum(e^2), info = policy)
+    expect_equal(
+      as.vector(survey::SE(total))^2,
+      3 / 2 * sum(e^2),
+      info = policy
+    )
   }
   # Each replicate drops one PSU and refits the ratio on the other two.
   rep <- as_svrepdesign(window, type = "JKn")
   total <- survey::svytotal(~y, rep, na.rm = TRUE)
   expect_equal(unname(coef(total)), 145)
   dropped <- vapply(1:3, function(j) sum(m) * sum(u[-j]) / sum(m[-j]), 0)
-  expect_equal(as.vector(survey::SE(total))^2,
-               2 / 3 * sum((dropped - mean(dropped))^2))
-  expect_identical(sum(weights(rep, type = "analysis")[is.na(rep$variables$y), ]), 0)
+  expect_equal(
+    as.vector(survey::SE(total))^2,
+    2 / 3 * sum((dropped - mean(dropped))^2)
+  )
+  expect_identical(
+    sum(weights(rep, type = "analysis")[is.na(rep$variables$y), ]),
+    0
+  )
   zero_filled <- function(svy) update(svy, y = ifelse(is.na(y), 0, y))
   for (method in list(NULL, "full")) {
     svy <- suppressWarnings(as_svydesign(occasion, method = method))
@@ -800,15 +921,25 @@ test_that("an empty primary unit in phase 2 or in an occasion's master is a zero
 })
 
 test_that("an empty primary unit of a cohort is a zero row where an occasion reads it", {
+  skip_if_slow()
   skip_if_not_installed("survey")
   design <- sampling_design() |>
-    add_stage() |> cluster_by(psu) |> draw(n = 6) |>
-    add_stage() |> cluster_by(hh) |> draw(n = 2, on_empty = "silent")
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 6) |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 2, on_empty = "silent")
   rotating <- expand.grid(panel = 1:2, period = 1:4)
   rotating$active <- rotating$panel == (rotating$period - 1) %% 2 + 1
   rotating$visit <- ifelse(rotating$active, 1L, NA_integer_)
-  master <- execute(design, data.frame(psu = 1:6), stages = 1,
-                    panels = rotating, seed = 1)
+  master <- execute(
+    design,
+    data.frame(psu = 1:6),
+    stages = 1,
+    panels = rotating,
+    seed = 1
+  )
   # A unit of panel 1 has no household at its first cohort.
   empty <- master$psu[master$.panel == 1L][1]
   everyone <- expand.grid(hh = 1:8, psu = 1:6)
@@ -831,9 +962,13 @@ test_that("an empty primary unit of a cohort is a zero row where an occasion rea
   period <- tapply(rows$.period, rows$psu, unique)
   by_period <- split(as.vector(u), period[names(u)])
   by_period[["1"]] <- c(by_period[["1"]], 0)
-  variance <- sum(vapply(by_period, function(v) {
-    length(v) / (length(v) - 1) * sum((v - mean(v))^2)
-  }, 0))
+  variance <- sum(vapply(
+    by_period,
+    function(v) {
+      length(v) / (length(v) - 1) * sum((v - mean(v))^2)
+    },
+    0
+  ))
   withr::local_options(survey.replicates.mse = FALSE)
   for (policy in c("adjust", "average")) {
     withr::local_options(survey.lonely.psu = policy)
@@ -842,8 +977,11 @@ test_that("an empty primary unit of a cohort is a zero row where an occasion rea
     expect_equal(as.vector(survey::SE(total))^2, variance, info = policy)
   }
   # With one multiplier, the jackknife of a total is the linearized variance.
-  total <- survey::svytotal(~y, as_svrepdesign(window, type = "JKn"),
-                            na.rm = TRUE)
+  total <- survey::svytotal(
+    ~y,
+    as_svrepdesign(window, type = "JKn"),
+    na.rm = TRUE
+  )
   expect_equal(unname(coef(total)), sum(u))
   expect_equal(as.vector(survey::SE(total))^2, variance)
 
@@ -855,11 +993,24 @@ test_that("an empty primary unit of a cohort is a zero row where an occasion rea
   # An occasion that activates every unit exports as the master's own design,
   # with the unit as a zero row.
   both <- data.frame(
-    period = rep(1:2, each = 2), panel = rep(1:2, 2), active = TRUE, visit = 1L
+    period = rep(1:2, each = 2),
+    panel = rep(1:2, 2),
+    active = TRUE,
+    visit = 1L
   )
-  master <- execute(design, data.frame(psu = 1:6), stages = 1,
-                    panels = both, seed = 1)
-  master <- execute(master, everyone[everyone$psu != 1L, ], period = 1, seed = 2)
+  master <- execute(
+    design,
+    data.frame(psu = 1:6),
+    stages = 1,
+    panels = both,
+    seed = 1
+  )
+  master <- execute(
+    master,
+    everyone[everyone$psu != 1L, ],
+    period = 1,
+    seed = 2
+  )
   occasion <- execute(master, period = 1)
   expect_identical(zero_rows(as_svydesign(occasion))$psu, 1L)
   expect_identical(
@@ -874,15 +1025,24 @@ test_that("an empty unit alone in its design stratum keeps a finite variance", {
   roster <- data.frame(psu = rep(c(1:4, 6), each = 3), id = 1:15, y = 1:15)
   design <- sampling_design() |>
     stratify_by(h) |>
-    cluster_by(psu) |> draw(n = c(a = 4, b = 1)) |>
-    add_stage() |> cluster_by(id) |> draw(frac = 1, on_empty = "silent")
+    cluster_by(psu) |>
+    draw(n = c(a = 4, b = 1)) |>
+    add_stage() |>
+    cluster_by(id) |>
+    draw(frac = 1, on_empty = "silent")
   schedule <- data.frame(
-    panel = rep(1:2, 2), period = rep(1:2, each = 2),
+    panel = rep(1:2, 2),
+    period = rep(1:2, each = 2),
     active = c(TRUE, FALSE, FALSE, TRUE)
   )
   expect_warning(
-    master <- execute(design, list(areas, roster), seed = 1,
-                      panels = schedule, small_pool = "permanent"),
+    master <- execute(
+      design,
+      list(areas, roster),
+      seed = 1,
+      panels = schedule,
+      small_pool = "permanent"
+    ),
     class = "samplyr_warning_panel_small_pool"
   )
   # Stratum b draws PSU 5, which is empty, so it has no other unit to take
@@ -896,8 +1056,11 @@ test_that("an empty unit alone in its design stratum keeps a finite variance", {
     withr::local_options(survey.lonely.psu = case[[1]])
     total <- survey::svytotal(~y, as_svydesign(window), na.rm = TRUE)
     expect_equal(unname(coef(total)), 78, info = case[[1]])
-    expect_equal(as.vector(survey::SE(total))^2, as.numeric(case[[2]]),
-                 info = case[[1]])
+    expect_equal(
+      as.vector(survey::SE(total))^2,
+      as.numeric(case[[2]]),
+      info = case[[1]]
+    )
   }
 })
 
@@ -909,16 +1072,24 @@ test_that("combined replicate weights never meet an empty unit's stand-in", {
   # unit a weight in some replicate.
   data <- data.frame(psu = 1:4, w = c(2, 2, 2, 0), x = c(1, 1, 1, 0.5))
   rep <- survey::svrepdesign(
-    variables = data, repweights = matrix(c(0, 3, 3, 0, 3, 0, 3, 0), 4),
-    weights = data$w, type = "JK1", scale = 1 / 2, combined.weights = TRUE
+    variables = data,
+    repweights = matrix(c(0, 3, 3, 0, 3, 0, 3, 0), 4),
+    weights = data$w,
+    type = "JK1",
+    scale = 1 / 2,
+    combined.weights = TRUE
   )
   ratio <- list(
-    columns = cbind(.ratio_1 = data$x), formula = ~ 0 + .ratio_1,
-    population = c(.ratio_1 = 6.5), variance = data$x,
+    columns = cbind(.ratio_1 = data$x),
+    formula = ~ 0 + .ratio_1,
+    population = c(.ratio_1 = 6.5),
+    variance = data$x,
     stand_in = c(0, 0, 0, 1)
   )
-  expect_error(samplyr:::apply_window_ratio(rep, ratio),
-               class = "samplyr_error_internal")
+  expect_error(
+    samplyr:::apply_window_ratio(rep, ratio),
+    class = "samplyr_error_internal"
+  )
 })
 
 test_that("a replicate exports its own empty units", {
@@ -929,8 +1100,10 @@ test_that("a replicate exports its own empty units", {
     add_stage() |>
     draw(frac = 1, on_empty = "silent")
   reps <- execute(
-    design, list(empty_psu_areas(), empty_psu_roster()),
-    seed = 4, reps = 6
+    design,
+    list(empty_psu_areas(), empty_psu_roster()),
+    seed = 4,
+    reps = 6
   )
   records <- attr(reps, "metadata")$empty_parents
   emptied <- unique(vapply(records, function(r) r$replicate, 1L))
@@ -964,7 +1137,8 @@ test_that("each dual-frame component equals its standalone export", {
     draw(n = 20) |>
     execute(pop[pop$in_b, ], seed = 2)
   stacked <- as_svydesign(stack_frames(
-    a = a, b = b,
+    a = a,
+    b = b,
     membership = c(a = "in_a", b = "in_b"),
     key = id
   ))
@@ -972,7 +1146,9 @@ test_that("each dual-frame component equals its standalone export", {
   components <- list(a, b)
   for (i in seq_along(components)) {
     expect_export_invariants(
-      stacked$designs[[i]], components[[i]], "y",
+      stacked$designs[[i]],
+      components[[i]],
+      "y",
       reference = as_svydesign(components[[i]]),
       stages = 1
     )
@@ -1021,8 +1197,11 @@ test_that("phase-1 later-stage strata reach the two-phase export", {
   )
 
   expect_export_invariants(
-    quiet_across(as_svydesign(phase2)), phase2, "y",
-    reference = by_hand, stages = c(2, 1)
+    quiet_across(as_svydesign(phase2)),
+    phase2,
+    "y",
+    reference = by_hand,
+    stages = c(2, 1)
   )
 })
 
@@ -1052,11 +1231,14 @@ test_that("a with-replacement phase 1 passes its own probabilities", {
     cluster_by(id) |>
     draw(n = 40) |>
     execute(phase1, seed = 9)
-  expect_error(as_svydesign(across),
-    class = "samplyr_error_twophase_wr_subsample")
+  expect_error(
+    as_svydesign(across),
+    class = "samplyr_error_twophase_wr_subsample"
+  )
 })
 
 test_that("a phase 2 drawn across the phase-1 units warns at export", {
+  skip_if_slow()
   skip_if_not_installed("survey")
   # Measured: across the units survey's variance was negative in 26% to 51%
   # of samples. Within each unit, or taking whole units, it was right.
@@ -1068,10 +1250,16 @@ test_that("a phase 2 drawn across the phase-1 units warns at export", {
   by_element <- sampling_design() |> cluster_by(id) |> draw(n = 240)
   across <- sampling_design() |> cluster_by(id) |> draw(n = 40)
   within <- sampling_design() |>
-    stratify_by(psu) |> cluster_by(id) |> draw(n = 3)
+    stratify_by(psu) |>
+    cluster_by(id) |>
+    draw(n = 3)
   whole <- sampling_design() |>
-    add_stage() |> cluster_by(psu) |> draw(n = 6) |>
-    add_stage() |> cluster_by(id) |> draw(n = 10)
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 6) |>
+    add_stage() |>
+    cluster_by(id) |>
+    draw(n = 10)
   export <- function(phase1, phase2) {
     as_svydesign(execute(phase2, execute(phase1, pop, seed = 1), seed = 2))
   }
@@ -1099,6 +1287,7 @@ test_that("a phase 2 drawn across the phase-1 units warns at export", {
 })
 
 test_that("approx and simple warn when phase 2 subsamples inside phase-1 units", {
+  skip_if_slow()
   skip_if_not_installed("survey")
   # survey weights each phase-1 unit by its first row's phase-2 chance, which
   # inside a unit is a row's chance while the unit is in phase 2 for certain.
@@ -1109,23 +1298,35 @@ test_that("approx and simple warn when phase 2 subsamples inside phase-1 units",
   by_element <- sampling_design() |> cluster_by(id) |> draw(n = 240)
   phase2 <- list(
     within = sampling_design() |>
-      stratify_by(psu) |> cluster_by(id) |> draw(n = 3),
+      stratify_by(psu) |>
+      cluster_by(id) |>
+      draw(n = 3),
     across = sampling_design() |> cluster_by(id) |> draw(n = 40),
     every_row = sampling_design() |>
-      stratify_by(psu) |> cluster_by(id) |> draw(n = 20),
+      stratify_by(psu) |>
+      cluster_by(id) |>
+      draw(n = 20),
     whole = sampling_design() |> cluster_by(psu) |> draw(n = 6)
   )
   cases <- list(
-    list(by_psu, "within", TRUE), list(by_psu, "across", TRUE),
-    list(by_psu, "every_row", FALSE), list(by_psu, "whole", FALSE),
+    list(by_psu, "within", TRUE),
+    list(by_psu, "across", TRUE),
+    list(by_psu, "every_row", FALSE),
+    list(by_psu, "whole", FALSE),
     list(by_element, "across", FALSE)
   )
   checked <- character(0)
   for (case in cases) {
     phase1 <- execute(case[[1]], pop, seed = 1)
     sample <- execute(phase2[[case[[2]]]], phase1, seed = 2)
-    label <- paste(if (identical(case[[1]], by_psu)) "clusters" else
-      "elements", case[[2]])
+    label <- paste(
+      if (identical(case[[1]], by_psu)) {
+        "clusters"
+      } else {
+        "elements"
+      },
+      case[[2]]
+    )
     for (method in c("full", "approx", "simple")) {
       raised <- character(0)
       withCallingHandlers(
@@ -1143,10 +1344,16 @@ test_that("approx and simple warn when phase 2 subsamples inside phase-1 units",
     }
     checked <- c(checked, label)
   }
-  expect_setequal(checked, c(
-    "clusters within", "clusters across", "clusters every_row",
-    "clusters whole", "elements across"
-  ))
+  expect_setequal(
+    checked,
+    c(
+      "clusters within",
+      "clusters across",
+      "clusters every_row",
+      "clusters whole",
+      "elements across"
+    )
+  )
 })
 
 phase2_strata_reference <- function(phase1, phase2, strata) {
@@ -1184,7 +1391,9 @@ test_that("phase-2 later-stage strata reach the two-phase export", {
     draw(n = 5) |>
     execute(phase1, seed = 9)
   expect_export_invariants(
-    as_svydesign(one_var), one_var, "y",
+    as_svydesign(one_var),
+    one_var,
+    "y",
     reference = phase2_strata_reference(phase1, one_var, ~ all + h),
     stages = c(1, 2)
   )
@@ -1200,7 +1409,9 @@ test_that("phase-2 later-stage strata reach the two-phase export", {
     draw(n = 3) |>
     execute(phase1, seed = 9)
   expect_export_invariants(
-    as_svydesign(two_vars), two_vars, "y",
+    as_svydesign(two_vars),
+    two_vars,
+    "y",
     reference = phase2_strata_reference(phase1, two_vars, ~ all + hg),
     stages = c(1, 2)
   )
@@ -1233,8 +1444,11 @@ test_that("double sampling for stratification on two variables exports", {
   )
 
   expect_export_invariants(
-    as_svydesign(phase2), phase2, "y",
-    reference = by_hand, stages = c(1, 1)
+    as_svydesign(phase2),
+    phase2,
+    "y",
+    reference = by_hand,
+    stages = c(1, 1)
   )
 })
 
@@ -1245,10 +1459,22 @@ test_that("an occasion of a master with later-stage strata keeps them", {
     panel = rep(1:4, times = 4),
     period = rep(1:4, each = 4),
     active = c(
-      TRUE, TRUE, FALSE, FALSE,
-      FALSE, TRUE, TRUE, FALSE,
-      FALSE, FALSE, TRUE, TRUE,
-      TRUE, FALSE, FALSE, TRUE
+      TRUE,
+      TRUE,
+      FALSE,
+      FALSE,
+      FALSE,
+      TRUE,
+      TRUE,
+      FALSE,
+      FALSE,
+      FALSE,
+      TRUE,
+      TRUE,
+      TRUE,
+      FALSE,
+      FALSE,
+      TRUE
     )
   )
   master <- sampling_design() |>
@@ -1289,8 +1515,11 @@ test_that("an occasion of a master with later-stage strata keeps them", {
   )
 
   expect_export_invariants(
-    as_svydesign(occasion, method = "full"), occasion, "y",
-    reference = by_hand, stages = c(2, 1)
+    as_svydesign(occasion, method = "full"),
+    occasion,
+    "y",
+    reference = by_hand,
+    stages = c(2, 1)
   )
 })
 
@@ -1400,8 +1629,12 @@ export_variables <- function(svy) {
   if (inherits(svy, "twophase2")) svy$phase1$full$variables else svy$variables
 }
 
-expect_collision_free <- function(sample, generated, export,
-                                  sample_cols = names(sample)) {
+expect_collision_free <- function(
+  sample,
+  generated,
+  export,
+  sample_cols = names(sample)
+) {
   clean <- export(sample)
   expect_setequal(
     setdiff(names(export_variables(clean)), sample_cols),
@@ -1425,6 +1658,7 @@ expect_collision_free <- function(sample, generated, export,
 }
 
 test_that("single-phase generated names never overwrite a user column", {
+  skip_if_slow()
   skip_if_not_installed("survey")
   frame <- collision_frame()
   quiet <- function(s) suppressWarnings(as_svydesign(s))
@@ -1441,7 +1675,11 @@ test_that("single-phase generated names never overwrite a user column", {
   expect_collision_free(
     pps_certainty,
     c(
-      ".id_1", ".id_2", ".cert_stratum", ".strata_1", ".fpc_pi_1",
+      ".id_1",
+      ".id_2",
+      ".cert_stratum",
+      ".strata_1",
+      ".fpc_pi_1",
       ".fpc_f_2"
     ),
     quiet
@@ -1457,7 +1695,11 @@ test_that("single-phase generated names never overwrite a user column", {
   expect_collision_free(
     later_certainty,
     c(
-      ".id_1", ".id_2", ".cert_stratum_2", ".strata_all_1", ".fpc_f_1",
+      ".id_1",
+      ".id_2",
+      ".cert_stratum_2",
+      ".strata_all_1",
+      ".fpc_f_1",
       ".fpc_pi_2"
     ),
     quiet
@@ -1509,6 +1751,7 @@ test_that("the replicate route keeps a user column too", {
 })
 
 test_that("two-phase generated names never overwrite a user column", {
+  skip_if_slow()
   skip_if_not_installed("survey")
   frame <- collision_frame()
   phase1 <- sampling_design() |>
@@ -1528,9 +1771,17 @@ test_that("two-phase generated names never overwrite a user column", {
   expect_collision_free(
     phase2,
     c(
-      ".p1_id_1", ".p1_id_2", ".p1_strata_all_1", ".p2_id_1", ".p2_strata_1",
-      ".fpc_phase2_1", ".weight_phase2", ".phase2", ".weight_phase2_cond",
-      ".prob_1", ".prob_2"
+      ".p1_id_1",
+      ".p1_id_2",
+      ".p1_strata_all_1",
+      ".p2_id_1",
+      ".p2_strata_1",
+      ".fpc_phase2_1",
+      ".weight_phase2",
+      ".phase2",
+      ".weight_phase2_cond",
+      ".prob_1",
+      ".prob_2"
     ),
     function(s) quiet_across(as_svydesign(s)),
     sample_cols = union(names(phase1), names(phase2))
@@ -1538,16 +1789,29 @@ test_that("two-phase generated names never overwrite a user column", {
 })
 
 test_that("occasion generated names never overwrite a user column", {
+  skip_if_slow()
   skip_if_not_installed("survey")
   pop <- twophase_strata_population(n_psu = 48)
   schedule <- data.frame(
     panel = rep(1:4, times = 4),
     period = rep(1:4, each = 4),
     active = c(
-      TRUE, TRUE, FALSE, FALSE,
-      FALSE, TRUE, TRUE, FALSE,
-      FALSE, FALSE, TRUE, TRUE,
-      TRUE, FALSE, FALSE, TRUE
+      TRUE,
+      TRUE,
+      FALSE,
+      FALSE,
+      FALSE,
+      TRUE,
+      TRUE,
+      FALSE,
+      FALSE,
+      FALSE,
+      TRUE,
+      TRUE,
+      TRUE,
+      FALSE,
+      FALSE,
+      TRUE
     )
   )
   master <- sampling_design() |>
@@ -1564,10 +1828,16 @@ test_that("occasion generated names never overwrite a user column", {
   expect_collision_free(
     occasion,
     c(
-      ".p1_id_1", ".p1_id_2", ".p1_strata_all_1", ".activation_unit",
+      ".p1_id_1",
+      ".p1_id_2",
+      ".p1_strata_all_1",
+      ".activation_unit",
       ".activation_block",
-      ".activation_block_N", ".active", ".activation_prob",
-      ".activation_weight", ".prob_1"
+      ".activation_block_N",
+      ".active",
+      ".activation_prob",
+      ".activation_weight",
+      ".prob_1"
     ),
     function(s) as_svydesign(s, method = "full"),
     sample_cols = union(names(master), names(occasion))
@@ -1636,27 +1906,41 @@ wr_first_designs <- function() {
     frame = frame,
     designs = list(
       srswr_psus = list(
-        sampling_design() |> add_stage() |> cluster_by(psu) |>
-          draw(n = 8, method = "srswr") |> add_stage() |> draw(n = 2),
+        sampling_design() |>
+          add_stage() |>
+          cluster_by(psu) |>
+          draw(n = 8, method = "srswr") |>
+          add_stage() |>
+          draw(n = 2),
         "JK1"
       ),
       stratified_srswr_psus = list(
-        sampling_design() |> add_stage() |> stratify_by(st) |>
-          cluster_by(psu) |> draw(n = 5, method = "srswr") |>
-          add_stage() |> draw(n = 2),
+        sampling_design() |>
+          add_stage() |>
+          stratify_by(st) |>
+          cluster_by(psu) |>
+          draw(n = 5, method = "srswr") |>
+          add_stage() |>
+          draw(n = 2),
         "JKn"
       ),
       multinomial_psus = list(
-        sampling_design() |> add_stage() |> cluster_by(psu) |>
+        sampling_design() |>
+          add_stage() |>
+          cluster_by(psu) |>
           draw(n = 8, method = "pps_multinomial", mos = x) |>
-          add_stage() |> draw(n = 2),
+          add_stage() |>
+          draw(n = 2),
         "JK1"
       ),
       # A later PPS stage makes "no correction" a zero fraction.
       multinomial_then_pps = list(
-        sampling_design() |> add_stage() |> cluster_by(psu) |>
+        sampling_design() |>
+          add_stage() |>
+          cluster_by(psu) |>
           draw(n = 8, method = "pps_multinomial", mos = x) |>
-          add_stage() |> draw(n = 2, method = "pps_brewer", mos = y),
+          add_stage() |>
+          draw(n = 2, method = "pps_brewer", mos = y),
         "JK1"
       ),
       single_stage_srswr = list(
@@ -1687,6 +1971,7 @@ test_that("the jackknife of a WR first stage equals linearization", {
 })
 
 test_that("the bootstrap of a WR first stage is not zero", {
+  skip_if_slow()
   skip_if_not_installed("survey")
   cases <- wr_first_designs()
   for (nm in names(cases$designs)) {
@@ -1708,6 +1993,7 @@ test_that("the bootstrap of a WR first stage is not zero", {
 })
 
 test_that("mrbbootstrap still receives every stage's correction", {
+  skip_if_slow()
   skip_if_not_installed("survey")
   # mrbbootstrap reads the later stages' corrections too.
   cases <- wr_first_designs()
@@ -1751,8 +2037,11 @@ test_that("pps = 'brewer' is the default multi-stage export", {
     execute(pps_fixture(), seed = 2)
   # The stage count guards against dropping stage 2.
   expect_export_invariants(
-    as_svydesign(sample, pps = "brewer"), sample, "y",
-    reference = as_svydesign(sample), stages = 2
+    as_svydesign(sample, pps = "brewer"),
+    sample,
+    "y",
+    reference = as_svydesign(sample),
+    stages = 2
   )
 })
 
@@ -1765,8 +2054,11 @@ test_that("pps = FALSE on an equal-probability design changes nothing", {
     draw(n = 2) |>
     execute(pps_fixture(), seed = 2)
   expect_export_invariants(
-    as_svydesign(sample, pps = FALSE), sample, "y",
-    reference = as_svydesign(sample), stages = 2
+    as_svydesign(sample, pps = FALSE),
+    sample,
+    "y",
+    reference = as_svydesign(sample),
+    stages = 2
   )
 })
 
@@ -1835,8 +2127,11 @@ test_that("a PPS phase 2 over a census is the single-phase design", {
     expect_identical(sum(as.data.frame(phase2)$.certainty_1), 2L)
     joint <- joint_expectation(phase2, phase1)[[1]]
     reference <- survey::svydesign(
-      ids = ~1, probs = ~ I(1 / .weight), data = as.data.frame(phase2),
-      pps = survey::ppsmat(joint), variance = "YG"
+      ids = ~1,
+      probs = ~ I(1 / .weight),
+      data = as.data.frame(phase2),
+      pps = survey::ppsmat(joint),
+      variance = "YG"
     )
     exported <- as_svydesign(phase2)
 
@@ -1878,12 +2173,18 @@ test_that("a PPS phase 2 keeps survey's phase-1 term", {
   df1$pop <- nrow(frame)
   joint <- joint_expectation(phase2, phase1)[[1]]
   rows <- at[df1$in2]
-  by_hand <- survey::svytotal(~y, survey::twophase(
-    id = list(~id, ~id), probs = list(~prob1, ~prob2),
-    fpc = list(~pop, NULL), subset = ~in2,
-    data = df1, pps = list(NULL, survey::ppsmat(joint[rows, rows])),
-    method = "full"
-  ))
+  by_hand <- survey::svytotal(
+    ~y,
+    survey::twophase(
+      id = list(~id, ~id),
+      probs = list(~prob1, ~prob2),
+      fpc = list(~pop, NULL),
+      subset = ~in2,
+      data = df1,
+      pps = list(NULL, survey::ppsmat(joint[rows, rows])),
+      method = "full"
+    )
+  )
   expect_equal(unname(coef(exported)), unname(coef(by_hand)))
   phases <- attr(vcov(exported), "phases")
   expect_equal(phases$phase1, attr(vcov(by_hand), "phases")$phase1)
@@ -1895,7 +2196,8 @@ test_that("a PPS phase 2 keeps survey's phase-1 term", {
   syg <- sum(pairs * outer(expanded, expanded, "-")^2) / 2
   expect_equal(c(phases$phase2), syg)
   expect_false(isTRUE(all.equal(
-    c(phases$phase2), c(attr(vcov(by_hand), "phases")$phase2)
+    c(phases$phase2),
+    c(attr(vcov(by_hand), "phases")$phase2)
   )))
 })
 
@@ -1950,6 +2252,7 @@ test_that("a PPS phase 2 reads phase 1's probabilities as the other routes do", 
 })
 
 test_that("a phase 2 without an exported joint route is refused", {
+  skip_if_slow()
   skip_if_not_installed("survey")
   frame <- pps_fixture()
   phase1 <- sampling_design() |>

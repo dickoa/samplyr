@@ -6,9 +6,11 @@ test_that("equal remainders go to the larger target whatever the rounding noise"
   N <- c(10, 250, 40)
   frame <- data.frame(h = rep(c("a", "b", "c"), N), id = 1:300)
   s <- execute(
-    sampling_design() |> stratify_by(h, alloc = "proportional") |>
+    sampling_design() |>
+      stratify_by(h, alloc = "proportional") |>
       draw(n = 100),
-    frame, seed = 1
+    frame,
+    seed = 1
   )
   expect_identical(as.vector(table(s$h)), c(3L, 84L, 13L))
 
@@ -23,14 +25,22 @@ test_that("equal remainders go to the larger target whatever the rounding noise"
     whole <- (sizes * n) %/% sum(sizes)
     remainder <- (sizes * n) %% sum(sizes)
     short <- n - sum(whole)
-    if (short == 0 || short >= H) next
+    if (short == 0 || short >= H) {
+      next
+    }
     o <- order(-remainder, -whole, seq_len(H))
-    if (remainder[o[short]] != remainder[o[short + 1]]) next
+    if (remainder[o[short]] != remainder[o[short + 1]]) {
+      next
+    }
     checked <- checked + 1L
     expected <- whole
     expected[o[seq_len(short)]] <- expected[o[seq_len(short)]] + 1L
-    got <- round_preserve_total_bounded(sizes / sum(sizes) * n, n,
-                                        rep(0, H), sizes)
+    got <- round_preserve_total_bounded(
+      sizes / sum(sizes) * n,
+      n,
+      rep(0, H),
+      sizes
+    )
     expect_identical(as.integer(got), as.integer(expected), info = i)
   }
   expect_identical(checked, 49L)

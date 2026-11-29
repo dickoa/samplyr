@@ -173,8 +173,10 @@ test_that("Stratified bernoulli with named vector n", {
     stratum = rep(c("A", "B"), c(200, 800)),
     id = 1:1000,
     u = c(
-      rep(0.05, 20), rep(0.5, 180),
-      rep(0.05, 80), rep(0.5, 720)
+      rep(0.05, 20),
+      rep(0.5, 180),
+      rep(0.05, 80),
+      rep(0.5, 720)
     )
   )
 

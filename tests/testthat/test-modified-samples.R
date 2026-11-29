@@ -103,16 +103,24 @@ test_that("two-phase export refuses a modified phase 1", {
   )
 
   expect_error(as_svydesign(p2), class = "samplyr_error_modified_sample")
-  expect_error(as_svrepdesign(p2, type = "JK1"),
-               class = "samplyr_error_modified_sample")
+  expect_error(
+    as_svrepdesign(p2, type = "JK1"),
+    class = "samplyr_error_modified_sample"
+  )
   # The preflight refuses it the same way, before and after drawing.
-  for (v in list(variance_estimators(p2),
-                 variance_estimators(get_design(p2), p1_screened))) {
-    expect_identical(unique(v$class[v$estimator != "Random groups"]),
-                     "samplyr_error_modified_sample")
+  for (v in list(
+    variance_estimators(p2),
+    variance_estimators(get_design(p2), p1_screened)
+  )) {
+    expect_identical(
+      unique(v$class[v$estimator != "Random groups"]),
+      "samplyr_error_modified_sample"
+    )
   }
-  expect_warning(validate_frame(get_design(p2), p1_screened),
-                 class = "samplyr_warning_modified_sample")
+  expect_warning(
+    validate_frame(get_design(p2), p1_screened),
+    class = "samplyr_warning_modified_sample"
+  )
 
   # A clean phase-1 sample exports without the warning
   p2_clean <- sampling_design() |>
@@ -123,13 +131,15 @@ test_that("two-phase export refuses a modified phase 1", {
 })
 
 test_that("a screened phase 1 has no export, its stratified phase 2 has", {
+  skip_if_slow()
   skip_if_not_installed("survey")
   # Twenty of forty units, half of them eligible. Phase 2 drawn from the
   # screened rows composed into one phase and gave SE 0 for a random
   # eligible count, and through survey::twophase() read the screened rows
   # as a sample of the whole frame, doubling the total.
   frame <- data.frame(
-    id = 1:40, eligible = rep(c(TRUE, FALSE), each = 20),
+    id = 1:40,
+    eligible = rep(c(TRUE, FALSE), each = 20),
     x = (1:40 %% 7) + 1
   )
   frame$y <- ifelse(frame$eligible, 100 + frame$x, NA)
@@ -145,19 +155,35 @@ test_that("a screened phase 1 has no export, its stratified phase 2 has", {
     for (d2 in list(srs, pps)) {
       info <- paste(edit, d2$stages[[1]]$draw_spec$method)
       phase2 <- suppressWarnings(execute(d2, edits[[edit]], seed = 2))
-      expect_error(as_svydesign(phase2),
-                   class = "samplyr_error_modified_sample", info = info)
-      expect_error(as_svrepdesign(phase2, type = "JKn"),
-                   class = "samplyr_error_modified_sample", info = info)
-      expect_error(as_svrepdesign(phase2, type = "gen_boot"),
-                   class = "samplyr_error_modified_sample", info = info)
-      for (v in list(variance_estimators(phase2),
-                     variance_estimators(d2, edits[[edit]]))) {
-        expect_identical(v$status[v$estimator != "Random groups"],
-                         rep("refused", length(estimator_catalog()) - 1L),
-                         info = info)
-        expect_identical(unique(v$class[v$estimator != "Random groups"]),
-                         "samplyr_error_modified_sample", info = info)
+      expect_error(
+        as_svydesign(phase2),
+        class = "samplyr_error_modified_sample",
+        info = info
+      )
+      expect_error(
+        as_svrepdesign(phase2, type = "JKn"),
+        class = "samplyr_error_modified_sample",
+        info = info
+      )
+      expect_error(
+        as_svrepdesign(phase2, type = "gen_boot"),
+        class = "samplyr_error_modified_sample",
+        info = info
+      )
+      for (v in list(
+        variance_estimators(phase2),
+        variance_estimators(d2, edits[[edit]])
+      )) {
+        expect_identical(
+          v$status[v$estimator != "Random groups"],
+          rep("refused", length(estimator_catalog()) - 1L),
+          info = info
+        )
+        expect_identical(
+          unique(v$class[v$estimator != "Random groups"]),
+          "samplyr_error_modified_sample",
+          info = info
+        )
       }
     }
   }
@@ -174,9 +200,11 @@ test_that("a screened phase 1 has no export, its stratified phase 2 has", {
     phase2 <- execute(srs, kept[[edit]], seed = 2)
     expect_no_error(svy <- as_svydesign(phase2))
     if (edit != "order") {
-      expect_equal(survey::SE(survey::svytotal(~y, svy, na.rm = TRUE)),
-                   survey::SE(survey::svytotal(~y, direct, na.rm = TRUE)),
-                   info = edit)
+      expect_equal(
+        survey::SE(survey::svytotal(~y, svy, na.rm = TRUE)),
+        survey::SE(survey::svytotal(~y, direct, na.rm = TRUE)),
+        info = edit
+      )
     }
   }
 
@@ -186,20 +214,26 @@ test_that("a screened phase 1 has no export, its stratified phase 2 has", {
   screen <- sampling_design() |> stratify_by(eligible) |> draw(frac = rates)
   phase2 <- execute(screen, phase1, seed = 2)
   v <- variance_estimators(phase2)
-  expect_identical(v$status[v$estimator == "Taylor linearization"],
-                   "supported")
-  est <- survey::svytotal(~y, subset(as_svydesign(phase2), eligible),
-                          na.rm = TRUE)
-  expect_equal(unname(coef(est)),
-               sum((phase2$y * phase2$.weight)[phase2$eligible]))
+  expect_identical(v$status[v$estimator == "Taylor linearization"], "supported")
+  est <- survey::svytotal(
+    ~y,
+    subset(as_svydesign(phase2), eligible),
+    na.rm = TRUE
+  )
+  expect_equal(
+    unname(coef(est)),
+    sum((phase2$y * phase2$.weight)[phase2$eligible])
+  )
   expect_gt(as.vector(survey::SE(est)), 0)
 
   # Random groups read each replicate's total alone, which a screening
   # applied in every replicate leaves estimable.
-  reps <- execute(sampling_design() |> draw(n = 20), frame, seed = 1,
-                  reps = 4)
-  phase2 <- suppressWarnings(execute(srs, dplyr::filter(reps, eligible),
-                                     seed = 2))
+  reps <- execute(sampling_design() |> draw(n = 20), frame, seed = 1, reps = 4)
+  phase2 <- suppressWarnings(execute(
+    srs,
+    dplyr::filter(reps, eligible),
+    seed = 2
+  ))
   v <- variance_estimators(phase2)
   expect_identical(v$status[v$estimator == "Random groups"], "supported")
   rg <- survey::svytotal(~y, as_svrepdesign(phase2, type = "random_groups"))
@@ -216,7 +250,10 @@ test_that("reordering rows does not invalidate and preserves estimates", {
   est_orig <- survey::svytotal(~y, as_svydesign(fix_strat_prop))
   est_reord <- survey::svytotal(~y, as_svydesign(reordered))
   expect_equal(as.numeric(coef(est_reord)), as.numeric(coef(est_orig)))
-  expect_equal(as.numeric(survey::SE(est_reord)), as.numeric(survey::SE(est_orig)))
+  expect_equal(
+    as.numeric(survey::SE(est_reord)),
+    as.numeric(survey::SE(est_orig))
+  )
 })
 
 test_that("one-to-one joins remain supported", {
@@ -234,8 +271,12 @@ test_that("row-duplicating joins invalidate the sample", {
     id = c(test_frame$id, test_frame$id[1:10]),
     extra = 1L
   )
-  joined <- dplyr::left_join(fix_srs, lookup, by = "id",
-                             relationship = "many-to-many")
+  joined <- dplyr::left_join(
+    fix_srs,
+    lookup,
+    by = "id",
+    relationship = "many-to-many"
+  )
   expect_identical(sample_modifications(joined), "rows")
 })
 
@@ -443,7 +484,10 @@ test_that("integrity verification catches untracked modification routes", {
   plain$.fpc_1 <- NULL
   relaundered <- as_tbl_sample(plain)
   expect_identical(sample_modifications(relaundered), "columns")
-  expect_error(as_svydesign(relaundered), class = "samplyr_error_modified_sample")
+  expect_error(
+    as_svydesign(relaundered),
+    class = "samplyr_error_modified_sample"
+  )
 })
 
 test_that("integrity is authoritative: value-identical overwrites pass", {
@@ -541,7 +585,8 @@ test_that("a factor turned into its labels is the same realization", {
   expect_no_error(check_sample_unmodified(as_text, "as_svydesign"))
 
   relabeled <- dplyr::mutate(
-    s, region = factor(region, labels = paste0("r", seq_along(levels(region))))
+    s,
+    region = factor(region, labels = paste0("r", seq_along(levels(region))))
   )
   err <- tryCatch(
     check_sample_unmodified(relabeled, "as_svydesign"),
@@ -550,7 +595,8 @@ test_that("a factor turned into its labels is the same realization", {
   expect_s3_class(err, "samplyr_error_modified_sample")
   expect_match(
     cli::ansi_strip(conditionMessage(err)),
-    "The values of region no longer match", fixed = TRUE
+    "The values of region no longer match",
+    fixed = TRUE
   )
 })
 
@@ -561,8 +607,10 @@ test_that("the integrity refusal names the column and not a route", {
     draw(n = 2) |>
     execute(bfa_eas, seed = 1)
   message_of <- function(x) {
-    err <- tryCatch(check_sample_unmodified(x, "as_svydesign"),
-                    error = identity)
+    err <- tryCatch(
+      check_sample_unmodified(x, "as_svydesign"),
+      error = identity
+    )
     expect_s3_class(err, "samplyr_error_modified_sample")
     cli::ansi_strip(conditionMessage(err))
   }
@@ -573,7 +621,9 @@ test_that("the integrity refusal names the column and not a route", {
   moved <- s
   moved$ea_id[1] <- moved$ea_id[2]
   expect_match(
-    message_of(moved), "The values of ea_id no longer match", fixed = TRUE
+    message_of(moved),
+    "The values of ea_id no longer match",
+    fixed = TRUE
   )
 })
 
@@ -594,23 +644,37 @@ test_that("an edited weight is pointed to the exported design", {
     expect_false(grepl("subpopulation", text, fixed = TRUE))
   }
   # Other verbs, and edits beyond the weight, keep the general advice.
-  err <- tryCatch(check_sample_unmodified(adjusted, "joint_expectation"),
-                  error = identity)
+  err <- tryCatch(
+    check_sample_unmodified(adjusted, "joint_expectation"),
+    error = identity
+  )
   expect_false(grepl("survey::calibrate", conditionMessage(err), fixed = TRUE))
   both <- dplyr::mutate(adjusted, ea_id = rev(ea_id))
-  err <- tryCatch(check_sample_unmodified(both, "as_svydesign"),
-                  error = identity)
+  err <- tryCatch(
+    check_sample_unmodified(both, "as_svydesign"),
+    error = identity
+  )
   expect_false(grepl("survey::calibrate", conditionMessage(err), fixed = TRUE))
-  expect_match(cli::ansi_strip(conditionMessage(err)), "subpopulation",
-               fixed = TRUE)
+  expect_match(
+    cli::ansi_strip(conditionMessage(err)),
+    "subpopulation",
+    fixed = TRUE
+  )
 })
 
 test_that("a continuation of a modified sample stays modified", {
+  skip_if_slow()
   skip_if_not_installed("survey")
   design <- sampling_design() |>
-    add_stage() |> stratify_by(region) |> cluster_by(ea_id) |> draw(n = 2) |>
-    add_stage() |> cluster_by(hh) |> draw(n = 3) |>
-    add_stage() |> draw(n = 2)
+    add_stage() |>
+    stratify_by(region) |>
+    cluster_by(ea_id) |>
+    draw(n = 2) |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 3) |>
+    add_stage() |>
+    draw(n = 2)
   selected <- execute(design, bfa_eas, stages = 1, seed = 1)
   listing <- function(eas) {
     eas <- as.data.frame(eas)[c("ea_id", "region")]
@@ -627,10 +691,15 @@ test_that("a continuation of a modified sample stays modified", {
   expect_identical(get_stages_executed(households), 1:2)
   err <- tryCatch(as_svydesign(households), error = identity)
   expect_s3_class(err, "samplyr_error_modified_sample")
-  expect_match(cli::ansi_strip(conditionMessage(err)),
-               "It continues a sample whose rows changed", fixed = TRUE)
-  expect_error(as_svrepdesign(households),
-               class = "samplyr_error_modified_sample")
+  expect_match(
+    cli::ansi_strip(conditionMessage(err)),
+    "It continues a sample whose rows changed",
+    fixed = TRUE
+  )
+  expect_error(
+    as_svrepdesign(households),
+    class = "samplyr_error_modified_sample"
+  )
   # The status survives a second continuation.
   expect_warning(
     persons <- execute(households, listing(dropped), seed = 3),
@@ -646,25 +715,39 @@ test_that("a continuation of a modified sample stays modified", {
 test_that("a subround filtered out of a master cannot be continued into an export", {
   skip_if_not_installed("survey")
   design <- sampling_design() |>
-    add_stage() |> stratify_by(region) |> cluster_by(ea_id) |> draw(n = 24) |>
-    add_stage() |> draw(n = 12)
-  selected <- execute(design, bfa_eas, stages = 1, seed = 1,
-                      panels = subrounds(12))
+    add_stage() |>
+    stratify_by(region) |>
+    cluster_by(ea_id) |>
+    draw(n = 24) |>
+    add_stage() |>
+    draw(n = 12)
+  selected <- execute(
+    design,
+    bfa_eas,
+    stages = 1,
+    seed = 1,
+    panels = subrounds(12)
+  )
   month <- dplyr::filter(selected, .panel == 3)
   listing <- as.data.frame(month)[c("ea_id", "region")]
   listing <- listing[rep(seq_len(nrow(listing)), each = 15), ]
-  expect_warning(continued <- execute(month, listing, seed = 2),
-                 class = "samplyr_warning_modified_sample")
-  expect_error(execute(continued, period = 1, subround = 3),
-               class = "samplyr_error_modified_sample")
-  expect_error(as_svydesign(continued),
-               class = "samplyr_error_modified_sample")
+  expect_warning(
+    continued <- execute(month, listing, seed = 2),
+    class = "samplyr_warning_modified_sample"
+  )
+  expect_error(
+    execute(continued, period = 1, subround = 3),
+    class = "samplyr_error_modified_sample"
+  )
+  expect_error(as_svydesign(continued), class = "samplyr_error_modified_sample")
 })
 
 test_that("a written record carries the file fields only", {
   record <- attr(fix_srs, "metadata")$integrity
-  expect_named(record, c("n_rows", "cols", "hash", "col_hashes",
-                         "value_hashes"))
+  expect_named(
+    record,
+    c("n_rows", "cols", "hash", "col_hashes", "value_hashes")
+  )
   expect_named(integrity_for_file(record), c("n_rows", "cols", "hash"))
 })
 
@@ -672,14 +755,36 @@ test_that("a written record carries the file fields only", {
 
 test_that("the generated names are matched exactly, not by prefix", {
   generated <- c(
-    ".weight", ".sample_id", ".stage", ".panel", ".replicate", ".period",
-    ".subround", ".visit", ".weight_1", ".weight_10", ".fpc_2", ".draw_1",
-    ".certainty_3", ".zone_1", ".variance_group_1", ".reserve_2"
+    ".weight",
+    ".sample_id",
+    ".stage",
+    ".panel",
+    ".replicate",
+    ".period",
+    ".subround",
+    ".visit",
+    ".weight_1",
+    ".weight_10",
+    ".fpc_2",
+    ".draw_1",
+    ".certainty_3",
+    ".zone_1",
+    ".variance_group_1",
+    ".reserve_2"
   )
   lookalike <- c(
-    ".weight_adj", ".weight_", ".weights", ".fpc_inf_1", ".fpc_note",
-    ".stage_name", ".panelist", ".replicate_id", ".period2", ".reserve_flag",
-    "weight", "weight_1"
+    ".weight_adj",
+    ".weight_",
+    ".weights",
+    ".fpc_inf_1",
+    ".fpc_note",
+    ".stage_name",
+    ".panelist",
+    ".replicate_id",
+    ".period2",
+    ".reserve_flag",
+    "weight",
+    "weight_1"
   )
   expect_identical(
     is_samplyr_column(c(generated, lookalike)),
@@ -690,7 +795,8 @@ test_that("the generated names are matched exactly, not by prefix", {
 test_that("every column execution adds is generated and protected", {
   frame <- data.frame(id = 1:40, g = rep(1:2, 20), size = 1:40)
   schedule <- data.frame(
-    panel = rep(1:2, times = 2), period = rep(1:2, each = 2),
+    panel = rep(1:2, times = 2),
+    period = rep(1:2, each = 2),
     active = c(TRUE, FALSE, TRUE, TRUE)
   )
   master <- sampling_design() |>
@@ -698,18 +804,31 @@ test_that("every column execution adds is generated and protected", {
     execute(frame, seed = 5, panels = schedule)
   bridge_frame <- certainty_element_frame(certainty_pair_register())
   samples <- list(
-    list(sampling_design() |> draw(n = 6, method = "srswr") |>
-           execute(frame, seed = 1), frame),
-    list(sampling_design() |> draw(n = 6, reserve = 2) |>
-           execute(frame, seed = 2), frame),
-    list(sampling_design() |> stratify_by(g) |>
-           draw(n = 4, method = "pps_brewer", mos = size) |>
-           execute(frame, seed = 3, reps = 2), frame),
+    list(
+      sampling_design() |>
+        draw(n = 6, method = "srswr") |>
+        execute(frame, seed = 1),
+      frame
+    ),
+    list(
+      sampling_design() |> draw(n = 6, reserve = 2) |> execute(frame, seed = 2),
+      frame
+    ),
+    list(
+      sampling_design() |>
+        stratify_by(g) |>
+        draw(n = 4, method = "pps_brewer", mos = size) |>
+        execute(frame, seed = 3, reps = 2),
+      frame
+    ),
     list(master, frame),
     list(execute(master, period = 2), frame),
     list(execute(master, period = 1:2), frame),
-    list(certainty_zone_design(certainty_pair_fixture()) |>
-           execute(bridge_frame, seed = 1), bridge_frame)
+    list(
+      certainty_zone_design(certainty_pair_fixture()) |>
+        execute(bridge_frame, seed = 1),
+      bridge_frame
+    )
   )
   added <- unique(unlist(lapply(samples, function(x) {
     setdiff(names(x[[1]]), names(x[[2]]))
@@ -717,9 +836,25 @@ test_that("every column execution adds is generated and protected", {
   # Each family the package writes is exercised at least once.
   expect_setequal(
     added,
-    c(".weight", ".sample_id", ".stage", ".weight_1", ".fpc_1", ".draw_1",
-      ".reserve_1", ".replicate", ".certainty_1", ".panel", ".period",
-      ".subround", ".visit", ".weight_2", ".fpc_2", ".zone_1", ".variance_group_1")
+    c(
+      ".weight",
+      ".sample_id",
+      ".stage",
+      ".weight_1",
+      ".fpc_1",
+      ".draw_1",
+      ".reserve_1",
+      ".replicate",
+      ".certainty_1",
+      ".panel",
+      ".period",
+      ".subround",
+      ".visit",
+      ".weight_2",
+      ".fpc_2",
+      ".zone_1",
+      ".variance_group_1"
+    )
   )
   for (x in samples) {
     sample <- x[[1]]
@@ -733,7 +868,10 @@ test_that("a frame column named like a generated one stays the user's", {
   skip_if_not_installed("survey")
 
   frame <- data.frame(
-    id = 1:50, .weight_adj = 1, .stage_name = "a", .reserve_flag = FALSE
+    id = 1:50,
+    .weight_adj = 1,
+    .stage_name = "a",
+    .reserve_flag = FALSE
   )
   sample <- sampling_design() |> draw(n = 10) |> execute(frame, seed = 1)
   expect_identical(
@@ -780,23 +918,32 @@ test_that("negative integer64 values are sorted and fingerprinted by value", {
   # NaN payloads that a sort or a hash of doubles cannot tell apart.
   ids <- bit64::as.integer64(c(-5, 3, -100, 7, 0, -2147483648))
   frame <- data.frame(id = 1:6, k = ids, ea = rep(1:3, 2))
-  expect_identical(control_order(frame, list(rlang::quo(k))),
-                   c(6L, 3L, 1L, 5L, 2L, 4L))
+  expect_identical(
+    control_order(frame, list(rlang::quo(k))),
+    c(6L, 3L, 1L, 5L, 2L, 4L)
+  )
 
   # An edited negative cluster id or stratum no longer passes as intact.
   frame <- data.frame(
-    ea = bit64::as.integer64(rep(c(-100, -200, 300, -400, 500, -600), each = 2)),
+    ea = bit64::as.integer64(rep(
+      c(-100, -200, 300, -400, 500, -600),
+      each = 2
+    )),
     st = bit64::as.integer64(rep(c(-1, -2), 6)),
     hh = 1:12
   )
-  sample <- sampling_design() |> cluster_by(ea) |> draw(n = 4) |>
+  sample <- sampling_design() |>
+    cluster_by(ea) |>
+    draw(n = 4) |>
     execute(frame, seed = 1)
   edited <- sample
   edited$ea[edited$ea == edited$ea[1]] <- bit64::as.integer64(-999999)
   integrity <- attr(sample, "metadata")$integrity
   expect_identical(verify_sample_integrity(edited, integrity), "values")
   expect_error(as_svydesign(edited), class = "samplyr_error_modified_sample")
-  stratified <- sampling_design() |> stratify_by(st) |> draw(n = 2) |>
+  stratified <- sampling_design() |>
+    stratify_by(st) |>
+    draw(n = 2) |>
     execute(frame, seed = 1)
   edited <- stratified
   edited$st[1] <- bit64::as.integer64(-7)
@@ -808,5 +955,8 @@ test_that("negative integer64 values are sorted and fingerprinted by value", {
   # A frame whose negative id was edited is another frame.
   changed <- frame
   changed$ea[1] <- bit64::as.integer64(-999999)
-  expect_false(identical(frame_content_hash(frame), frame_content_hash(changed)))
+  expect_false(identical(
+    frame_content_hash(frame),
+    frame_content_hash(changed)
+  ))
 })

@@ -198,7 +198,10 @@ control_order <- function(data, control_quos) {
   }
   do.call(
     order,
-    c(unname(keys), list(na.last = TRUE, decreasing = decreasing, method = "radix"))
+    c(
+      unname(keys),
+      list(na.last = TRUE, decreasing = decreasing, method = "radix")
+    )
   )
 }
 
@@ -218,7 +221,10 @@ sort_keys <- function(x) {
   }
   words <- readBin(
     writeBin(as.double(unclass(x)), raw(), endian = "little"),
-    "integer", n = 2L * length(x), size = 4L, endian = "little"
+    "integer",
+    n = 2L * length(x),
+    size = 4L,
+    endian = "little"
   )
   low <- as.double(words[c(TRUE, FALSE)])
   high <- as.double(words[c(FALSE, TRUE)])

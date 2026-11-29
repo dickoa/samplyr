@@ -147,7 +147,9 @@ test_that("clustered + stratified balanced works", {
   selected_clusters <- length(unique(result$cluster))
   expect_equal(selected_clusters, 10)
   # 5 clusters per stratum
-  counts <- tapply(result$cluster, result$stratum, function(x) length(unique(x)))
+  counts <- tapply(result$cluster, result$stratum, function(x) {
+    length(unique(x))
+  })
   expect_equal(as.integer(counts), c(5L, 5L))
 })
 
@@ -163,10 +165,10 @@ test_that("two-stage balanced works (balanced at both stages)", {
   )
   result <- sampling_design() |>
     add_stage("PSU") |>
-      cluster_by(cluster) |>
-      draw(n = 10, method = "balanced", mos = size, aux = x1) |>
+    cluster_by(cluster) |>
+    draw(n = 10, method = "balanced", mos = size, aux = x1) |>
     add_stage("SSU") |>
-      draw(n = 3, method = "balanced", aux = x2) |>
+    draw(n = 3, method = "balanced", aux = x2) |>
     execute(frame, seed = 42)
   selected_clusters <- length(unique(result$cluster))
   expect_equal(selected_clusters, 10)
@@ -185,10 +187,10 @@ test_that("two-stage mixed: balanced at stage 1, srswor at stage 2", {
   )
   result <- sampling_design() |>
     add_stage("PSU") |>
-      cluster_by(cluster) |>
-      draw(n = 10, method = "balanced", mos = size, aux = x1) |>
+    cluster_by(cluster) |>
+    draw(n = 10, method = "balanced", mos = size, aux = x1) |>
     add_stage("SSU") |>
-      draw(n = 3) |>
+    draw(n = 3) |>
     execute(frame, seed = 42)
   expect_equal(length(unique(result$cluster)), 10)
   expect_equal(nrow(result), 30)
@@ -198,11 +200,11 @@ test_that("three-stage balanced errors", {
   expect_error(
     sampling_design() |>
       add_stage("PSU") |>
-        draw(n = 10, method = "balanced") |>
+      draw(n = 10, method = "balanced") |>
       add_stage("SSU") |>
-        draw(n = 5, method = "balanced") |>
+      draw(n = 5, method = "balanced") |>
       add_stage("TSU") |>
-        draw(n = 2, method = "balanced") |>
+      draw(n = 2, method = "balanced") |>
       execute(data.frame(id = 1:100), seed = 1),
     "at most 2 stages"
   )

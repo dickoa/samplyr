@@ -32,12 +32,20 @@ test_that("a rotating panel plan keeps entrant and in-sample counts distinct", {
 })
 
 test_that("the count the refusal points to is the one the program accepts", {
+  skip_if_slow()
   units <- data.frame(id = sprintf("S%04d", 1:2000))
   program_of <- function(selection, n, schedule) {
-    sample <- execute(sampling_design() |> draw(n = n), units, seed = 31,
-                      panels = schedule)
-    rotation_program(stats::setNames(list(sample), selection),
-                     schedule = schedule, through = 1)
+    sample <- execute(
+      sampling_design() |> draw(n = n),
+      units,
+      seed = 31,
+      panels = schedule
+    )
+    rotation_program(
+      stats::setNames(list(sample), selection),
+      schedule = schedule,
+      through = 1
+    )
   }
   reached <- character(0)
   # A rotation with a gap issues cohorts out of sample at an immediate
@@ -46,19 +54,33 @@ test_that("the count the refusal points to is the one the program accepts", {
   for (start in c("gradual", "immediate")) {
     plan <- svyplan::n_panel(
       svyplan::n_prop(p = 0.5, moe = 0.25),
-      retention = c(0.90, 0.95, 0.95), resp_rate = 0.80,
-      design = "rotating", start = start, rotation = "2-2-2"
+      retention = c(0.90, 0.95, 0.95),
+      resp_rate = 0.80,
+      design = "rotating",
+      start = start,
+      rotation = "2-2-2"
     )
     schedule <- svyplan::design_schedule(
-      plan, horizon = 6, horizon_policy = "continuing",
-      refreshment = "entrant_register", rounding = "ceiling"
+      plan,
+      horizon = 6,
+      horizon_policy = "continuing",
+      refreshment = "entrant_register",
+      rounding = "ceiling"
     )
     issue <- with(schedule$selections, setNames(operational_issue, selection))
-    expect_false(issue[["startup"]] == plan$n_cohorts * ceiling(plan$n_entrants))
-    expect_s3_class(program_of("startup", issue[["startup"]], schedule),
-                    "rotation_program")
+    expect_false(
+      issue[["startup"]] == plan$n_cohorts * ceiling(plan$n_entrants)
+    )
+    expect_s3_class(
+      program_of("startup", issue[["startup"]], schedule),
+      "rotation_program"
+    )
     expect_error(
-      program_of("startup", plan$n_cohorts * ceiling(plan$n_entrants), schedule),
+      program_of(
+        "startup",
+        plan$n_cohorts * ceiling(plan$n_entrants),
+        schedule
+      ),
       class = "samplyr_error_program_plan_count"
     )
     reached <- c(reached, start)
@@ -68,17 +90,25 @@ test_that("the count the refusal points to is the one the program accepts", {
   # A clustered schedule with subrounds counts PSUs, rounded per panel.
   clustered <- svyplan::design_schedule(
     svyplan::n_panel(
-      svyplan::n_prop(p = 0.5, moe = 0.1), retention = c(0.9, 0.9, 0.9),
-      resp_rate = 0.8, design = "rotating", start = "immediate",
+      svyplan::n_prop(p = 0.5, moe = 0.1),
+      retention = c(0.9, 0.9, 0.9),
+      resp_rate = 0.8,
+      design = "rotating",
+      start = "immediate",
       rotation = "2-2-2"
     ),
-    horizon = 8, horizon_policy = "continuing",
-    refreshment = "entrant_register", rounding = "ceiling", take = 10,
+    horizon = 8,
+    horizon_policy = "continuing",
+    refreshment = "entrant_register",
+    rounding = "ceiling",
+    take = 10,
     subrounds = 2
   )
   first <- clustered$selections[1, ]
-  expect_identical(as.integer(first$operational_issue),
-                   as.integer(first$panels * first$panel_issue))
+  expect_identical(
+    as.integer(first$operational_issue),
+    as.integer(first$panels * first$panel_issue)
+  )
   reached <- c(reached, "clustered")
   expect_setequal(reached, c("gradual", "immediate", "clustered"))
 })
@@ -93,8 +123,11 @@ test_that("a fixed panel plan is refused with the count to pass instead", {
     sampling_design() |> draw(n = plan),
     class = "samplyr_error_alloc_invalid_input_type"
   )
-  expect_match(cli::ansi_strip(conditionMessage(err)),
-               "ceiling(plan$n_issued)", fixed = TRUE)
+  expect_match(
+    cli::ansi_strip(conditionMessage(err)),
+    "ceiling(plan$n_issued)",
+    fixed = TRUE
+  )
   expect_no_error(sampling_design() |> draw(n = ceiling(plan$n_issued)))
 
   # An assessment sizes nothing, so it gets no count to pass.
@@ -157,11 +190,18 @@ test_that("panel planning counts hand off to a program of several selections", {
   expect_s3_class(program, "rotation_program")
   expect_s3_class(occasion_2, "rotation_occasion")
   expect_s3_class(occasion_3, "rotation_occasion")
-  expect_identical(names(program$selections), c(
-    "startup", "period_2", "period_3"
-  ))
-  expect_identical(program$entry_period,
-                   c(startup = 1L, period_2 = 2L, period_3 = 3L))
+  expect_identical(
+    names(program$selections),
+    c(
+      "startup",
+      "period_2",
+      "period_3"
+    )
+  )
+  expect_identical(
+    program$entry_period,
+    c(startup = 1L, period_2 = 2L, period_3 = 3L)
+  )
   expect_equal(nrow(intake_2), intake_n)
   expect_equal(nrow(intake_3), intake_n)
   expect_identical(names(occasion_2), c("startup", "period_2"))
@@ -181,8 +221,11 @@ test_that("the planning route has one source for entries and one prefix", {
     start = "immediate"
   )
   schedule <- svyplan::design_schedule(
-    plan, 6, "continuing",
-    refreshment = "entrant_register", rounding = "ceiling"
+    plan,
+    6,
+    "continuing",
+    refreshment = "entrant_register",
+    rounding = "ceiling"
   )
   intake_n <- ceiling(plan$n_entrants)
   startup_n <- plan$n_cohorts * intake_n
@@ -251,7 +294,9 @@ test_that("the planning route has one source for entries and one prefix", {
     )
   expect_error(
     rotation_program(
-      list(startup = wrong_startup), schedule = schedule, through = 1
+      list(startup = wrong_startup),
+      schedule = schedule,
+      through = 1
     ),
     class = "samplyr_error_program_plan_panels"
   )
@@ -272,15 +317,20 @@ test_that("the planning route refuses permanent activation", {
     start = "immediate"
   )
   schedule <- svyplan::design_schedule(
-    plan, 4, "continuing",
-    refreshment = "entrant_register", rounding = "ceiling"
+    plan,
+    4,
+    "continuing",
+    refreshment = "entrant_register",
+    rounding = "ceiling"
   )
   startup_n <- plan$n_cohorts * ceiling(plan$n_entrants)
   design <- sampling_design() |> draw(n = startup_n)
 
   expect_error(
     execute(
-      design, data.frame(id = 1:200), panels = schedule,
+      design,
+      data.frame(id = 1:200),
+      panels = schedule,
       small_pool = "permanent"
     ),
     # One class per defect kind: this is an argument conflict.
@@ -312,7 +362,8 @@ test_that("the planning route refuses permanent activation", {
   }
   expect_error(
     execute(
-      design, data.frame(id = 1:200),
+      design,
+      data.frame(id = 1:200),
       panels = without(schedule, c("schedule", "selection"))
     ),
     "has no .*selection",
@@ -348,15 +399,20 @@ test_that("a gradual plan uses the same interface with one startup panel", {
     start = "gradual"
   )
   schedule <- svyplan::design_schedule(
-    plan, 4, "continuing",
-    refreshment = "entrant_register", rounding = "ceiling"
+    plan,
+    4,
+    "continuing",
+    refreshment = "entrant_register",
+    rounding = "ceiling"
   )
   startup_n <- ceiling(plan$n_entrants)
   startup <- sampling_design() |>
     draw(n = startup_n) |>
     execute(data.frame(id = 1:200), seed = 51, panels = schedule)
   program <- rotation_program(
-    list(startup = startup), schedule = schedule, through = 1
+    list(startup = startup),
+    schedule = schedule,
+    through = 1
   )
 
   expect_null(attr(startup, "metadata")$panel_assignment)
@@ -373,8 +429,11 @@ test_that("a continuing plan freezes startup activity beyond a short horizon", {
     start = "immediate"
   )
   schedule <- svyplan::design_schedule(
-    plan, 2, "continuing",
-    refreshment = "entrant_register", rounding = "ceiling"
+    plan,
+    2,
+    "continuing",
+    refreshment = "entrant_register",
+    rounding = "ceiling"
   )
   startup_n <- plan$n_cohorts * ceiling(plan$n_entrants)
   startup <- sampling_design() |>
@@ -397,8 +456,11 @@ test_that("whole-vintage refreshment does not gain a combined-weight route", {
     start = "immediate"
   )
   schedule <- svyplan::design_schedule(
-    plan, 2, "continuing",
-    refreshment = "whole_vintage", rounding = "ceiling"
+    plan,
+    2,
+    "continuing",
+    refreshment = "whole_vintage",
+    rounding = "ceiling"
   )
   intake_n <- ceiling(plan$n_entrants)
   startup <- sampling_design() |>
@@ -430,8 +492,11 @@ test_that("a plan with a gap in its rotation runs with its planned overlap", {
     rotation = "2-2-2"
   )
   schedule <- svyplan::design_schedule(
-    plan, 8, "continuing",
-    refreshment = "entrant_register", rounding = "ceiling"
+    plan,
+    8,
+    "continuing",
+    refreshment = "entrant_register",
+    rounding = "ceiling"
   )
   intake_n <- schedule$selections$panel_issue[[1L]]
   # a gapped startup holds a panel for every stage of the life, so it draws
@@ -442,8 +507,11 @@ test_that("a plan with a gap in its rotation runs with its planned overlap", {
   selections <- list(
     startup = sampling_design() |>
       draw(n = startup_n) |>
-      execute(data.frame(id = sprintf("S%03d", 1:400)), seed = 31,
-              panels = schedule)
+      execute(
+        data.frame(id = sprintf("S%03d", 1:400)),
+        seed = 31,
+        panels = schedule
+      )
   )
   for (t in 2:8) {
     selections[[paste0("period_", t)]] <- sampling_design() |>
@@ -459,9 +527,13 @@ test_that("a plan with a gap in its rotation runs with its planned overlap", {
   # subrounds the draw occasion is the period
   planned <- tapply(schedule$schedule$active, schedule$schedule$period, sum)
   expect_equal(lengths(ids), as.vector(planned) * intake_n)
-  realized <- vapply(1:5, function(lag) {
-    length(intersect(ids[[1L]], ids[[1L + lag]])) / length(ids[[1L]])
-  }, numeric(1))
+  realized <- vapply(
+    1:5,
+    function(lag) {
+      length(intersect(ids[[1L]], ids[[1L + lag]])) / length(ids[[1L]])
+    },
+    numeric(1)
+  )
   expect_equal(realized, as.double(svyplan::design_overlap("2-2-2")))
 })
 
@@ -475,9 +547,13 @@ test_that("a plan with subrounds registers occasions by subround", {
     rotation = "2-2-2"
   )
   schedule <- svyplan::design_schedule(
-    plan, 4, "continuing",
-    refreshment = "entrant_register", rounding = "ceiling",
-    take = 6, subrounds = 3
+    plan,
+    4,
+    "continuing",
+    refreshment = "entrant_register",
+    rounding = "ceiling",
+    take = 6,
+    subrounds = 3
   )
   issue <- schedule$selections$operational_issue
   expect_identical(schedule$selections$panels, c(18L, 3L, 3L, 3L))
@@ -494,13 +570,15 @@ test_that("a plan with subrounds registers occasions by subround", {
   expect_error(
     rotation_program(
       list(startup = startup, period_2 = period_2),
-      schedule = schedule, through = 1
+      schedule = schedule,
+      through = 1
     ),
     class = "samplyr_error_program_plan_selections"
   )
   program <- rotation_program(
     list(startup = startup, period_2 = period_2),
-    schedule = schedule, through = c(period = 2, subround = 1)
+    schedule = schedule,
+    through = c(period = 2, subround = 1)
   )
   expect_identical(program$entry_period, c(startup = 1L, period_2 = 2L))
   expect_identical(
@@ -528,13 +606,13 @@ test_that("a plan with subrounds registers occasions by subround", {
   expect_error(
     rotation_program(
       list(startup = startup, period_2 = whole),
-      schedule = schedule, through = c(period = 2, subround = 1)
+      schedule = schedule,
+      through = c(period = 2, subround = 1)
     ),
     class = "samplyr_error_program_plan_panels"
   )
   expect_error(
-    rotation_program(list(startup = startup), schedule = schedule,
-                     through = 5),
+    rotation_program(list(startup = startup), schedule = schedule, through = 5),
     "from 1 to 4",
     class = "samplyr_error_program_through"
   )

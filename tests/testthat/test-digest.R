@@ -557,11 +557,27 @@ test_that("stage detail reports the selection chain", {
   s <- set_frame_digest(fix_srs, digest_fixture_constant())
   fs <- frame_summary(s)
   expect_s3_class(fs, "tbl_df")
-  expect_named(fs, c(
-    "stage", "unit_level", "scope", "chance_kind", "probabilities",
-    "storage", "n_pools", "n_capped", "N", "n_target", "n_expected",
-    "n_certainty", "n_moved", "n_tied", "n_realized", "take_rate"
-  ))
+  expect_named(
+    fs,
+    c(
+      "stage",
+      "unit_level",
+      "scope",
+      "chance_kind",
+      "probabilities",
+      "storage",
+      "n_pools",
+      "n_capped",
+      "N",
+      "n_target",
+      "n_expected",
+      "n_certainty",
+      "n_moved",
+      "n_tied",
+      "n_realized",
+      "take_rate"
+    )
+  )
   expect_identical(nrow(fs), 1L)
   expect_identical(fs$n_pools, 4L)
   expect_equal(fs$N, 120)
@@ -590,7 +606,8 @@ test_that("universe scope suppresses eligible-only denominators", {
 
 test_that("conditional scope suppresses denominators on both bases", {
   s <- set_frame_digest(
-    fix_srs, digest_fixture_units(stage2_scope = "conditional")
+    fix_srs,
+    digest_fixture_units(stage2_scope = "conditional")
   )
   eligible <- frame_summary(s, scope = "eligible")
   universe <- frame_summary(s, scope = "universe")
@@ -683,7 +700,8 @@ test_that("pool detail reports the constant chance where one applies", {
 
 test_that("pool-level take rates honor pool scope", {
   s <- set_frame_digest(
-    fix_srs, digest_fixture_units(stage2_scope = "conditional")
+    fix_srs,
+    digest_fixture_units(stage2_scope = "conditional")
   )
   fs <- frame_summary(s, detail = "pool")
   expect_true(all(is.na(fs$take_rate[fs$stage == 2])))
@@ -695,10 +713,20 @@ test_that("pool-level take rates honor pool scope", {
 test_that("unit detail reports the anonymous unit registry", {
   s <- set_frame_digest(fix_srs, digest_fixture_units())
   fs <- frame_summary(s, detail = "unit")
-  expect_named(fs, c(
-    "stage", "pool_id", "unit_id", "unit_order", "chance",
-    "is_certainty", "n_descendants", "is_selected", "n_hits"
-  ))
+  expect_named(
+    fs,
+    c(
+      "stage",
+      "pool_id",
+      "unit_id",
+      "unit_order",
+      "chance",
+      "is_certainty",
+      "n_descendants",
+      "is_selected",
+      "n_hits"
+    )
+  )
   # Only stage 1 retained units. Stage 2 is constant storage.
   expect_identical(unique(fs$stage), 1L)
   expect_identical(nrow(fs), 24L)
@@ -729,7 +757,10 @@ test_that("unit detail errors for a stage without unit storage", {
     frame_summary(s, stages = 1:2, detail = "unit"),
     class = "samplyr_error_digest_no_units"
   )
-  expect_match(cli::ansi_strip(conditionMessage(err)), "^Stages 1 and 2 did not")
+  expect_match(
+    cli::ansi_strip(conditionMessage(err)),
+    "^Stages 1 and 2 did not"
+  )
 })
 
 test_that("a digest's pool refusals count the pools they list", {
@@ -760,10 +791,20 @@ test_that("unit detail is empty when no stage retained units", {
   s <- set_frame_digest(fix_srs, digest_fixture_quantiles())
   fs <- frame_summary(s, detail = "unit")
   expect_identical(nrow(fs), 0L)
-  expect_named(fs, c(
-    "stage", "pool_id", "unit_id", "unit_order", "chance",
-    "is_certainty", "n_descendants", "is_selected", "n_hits"
-  ))
+  expect_named(
+    fs,
+    c(
+      "stage",
+      "pool_id",
+      "unit_id",
+      "unit_order",
+      "chance",
+      "is_certainty",
+      "n_descendants",
+      "is_selected",
+      "n_hits"
+    )
+  )
 })
 
 test_that("every recorded frame must be claimed by a stage", {
@@ -773,7 +814,9 @@ test_that("every recorded frame must be claimed by a stage", {
   expect_no_error(samplyr:::validate_frame_digest(digest))
 
   broken <- digest
-  for (k in seq_along(broken$stages)) broken$stages[[k]]$frame_ref <- 1L
+  for (k in seq_along(broken$stages)) {
+    broken$stages[[k]]$frame_ref <- 1L
+  }
   err <- expect_error(
     samplyr:::validate_frame_digest(broken),
     class = "samplyr_error_digest_frame_ref"

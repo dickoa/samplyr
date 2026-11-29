@@ -16,9 +16,12 @@ pml_population <- function() {
 
 pml_stack <- function(pop = pml_population(), ...) {
   stack_frames(
-    a = sampling_design() |> stratify_by(st) |> draw(n = 15) |>
+    a = sampling_design() |>
+      stratify_by(st) |>
+      draw(n = 15) |>
       execute(pop[pop$in_a, , drop = FALSE], seed = 1, ...),
-    b = sampling_design() |> draw(n = 90) |>
+    b = sampling_design() |>
+      draw(n = 90) |>
       execute(pop[pop$in_b, , drop = FALSE], seed = 2, ...),
     membership = c(a = "in_a", b = "in_b"),
     key = id
@@ -57,15 +60,26 @@ test_that("the weights are those of the estimator's definition and meet the fram
   stack <- pml_stack()
   for (theta in c(0.3, 0.7)) {
     design <- pml_export(stack, theta = theta)
-    hand <- pml_by_hand(stack$a$.weight, stack$a$in_b, stack$b$.weight,
-      stack$b$in_a, 400, 350, theta)
+    hand <- pml_by_hand(
+      stack$a$.weight,
+      stack$a$in_b,
+      stack$b$.weight,
+      stack$b$in_a,
+      400,
+      350,
+      theta
+    )
     variables <- design$variables
     weights <- stats::weights(design, "sampling")
     in_first <- seq_len(nrow(stack$a))
-    expect_equal(weights[in_first][match(stack$a$id, variables$id[in_first])],
-      hand$a)
-    expect_equal(weights[-in_first][match(stack$b$id,
-      variables$id[-in_first])], hand$b)
+    expect_equal(
+      weights[in_first][match(stack$a$id, variables$id[in_first])],
+      hand$a
+    )
+    expect_equal(
+      weights[-in_first][match(stack$b$id, variables$id[-in_first])],
+      hand$b
+    )
     # Both frame sizes are met, and the overlap is counted once.
     expect_equal(sum(weights[variables$in_a]), 400)
     expect_equal(sum(weights[variables$in_b]), 350)
@@ -73,8 +87,10 @@ test_that("the weights are those of the estimator's definition and meet the fram
     replicates <- stats::weights(design, "analysis")
     expect_equal(range(colSums(replicates[variables$in_a, ])), c(400, 400))
     expect_equal(range(colSums(replicates[variables$in_b, ])), c(350, 350))
-    expect_identical(unname(attr(design, "samplyr_frame_stack")$sizes),
-      c(400, 350))
+    expect_identical(
+      unname(attr(design, "samplyr_frame_stack")$sizes),
+      c(400, 350)
+    )
     expect_identical(attr(design, "samplyr_frame_stack")$theta, theta)
   }
 })
@@ -83,15 +99,20 @@ test_that("two censuses give the population total", {
   skip_if_not_installed("survey")
   pop <- pml_population()
   stack <- stack_frames(
-    a = sampling_design() |> draw(n = 400) |>
+    a = sampling_design() |>
+      draw(n = 400) |>
       execute(pop[pop$in_a, , drop = FALSE], seed = 1),
-    b = sampling_design() |> draw(n = 350) |>
+    b = sampling_design() |>
+      draw(n = 350) |>
       execute(pop[pop$in_b, , drop = FALSE], seed = 2),
-    membership = c(a = "in_a", b = "in_b"), key = id
+    membership = c(a = "in_a", b = "in_b"),
+    key = id
   )
   design <- pml_export(stack)
-  expect_equal(as.numeric(stats::coef(survey::svytotal(~y, design))),
-    sum(pop$y))
+  expect_equal(
+    as.numeric(stats::coef(survey::svytotal(~y, design))),
+    sum(pop$y)
+  )
   expect_identical(attr(design, "samplyr_frame_stack")$theta, 0.5)
 })
 
@@ -127,8 +148,15 @@ test_that("every replicate recomputes the weights from its own domain sizes", {
     suppressWarnings(as_svrepdesign(component, mse = TRUE))
   })
   estimate <- function(w_a, w_b) {
-    hand <- pml_by_hand(w_a, components$a$variables$in_b, w_b,
-      components$b$variables$in_a, 400, 350, theta)
+    hand <- pml_by_hand(
+      w_a,
+      components$a$variables$in_b,
+      w_b,
+      components$b$variables$in_a,
+      400,
+      350,
+      theta
+    )
     sum(hand$a * components$a$variables$y) +
       sum(hand$b * components$b$variables$y)
   }
@@ -136,13 +164,18 @@ test_that("every replicate recomputes the weights from its own domain sizes", {
   full <- estimate(base$a, base$b)
   # In a frame's own columns only that frame's weights move.
   deviations <- c(
-    apply(stats::weights(components$a, "analysis"), 2,
-      function(w) estimate(w, base$b)),
-    apply(stats::weights(components$b, "analysis"), 2,
-      function(w) estimate(base$a, w))
-  ) - full
-  scales <- c(components$a$scale * components$a$rscales,
-              components$b$scale * components$b$rscales)
+    apply(stats::weights(components$a, "analysis"), 2, function(w) {
+      estimate(w, base$b)
+    }),
+    apply(stats::weights(components$b, "analysis"), 2, function(w) {
+      estimate(base$a, w)
+    })
+  ) -
+    full
+  scales <- c(
+    components$a$scale * components$a$rscales,
+    components$b$scale * components$b$rscales
+  )
   total <- survey::svytotal(~y, design)
   expect_equal(as.numeric(stats::coef(total)), full)
   expect_equal(as.numeric(stats::vcov(total)), sum(scales * deviations^2))
@@ -153,53 +186,84 @@ test_that("every replicate recomputes the weights from its own domain sizes", {
 test_that("the estimator states what it needs of a stack", {
   skip_if_not_installed("survey")
   pop <- pml_population()
-  expect_error(pml_export(pml_stack(frame_digest = "none")),
-    class = "samplyr_error_survey_multiframe_sizes")
-  expect_error(pml_export(pml_stack(), theta = 1.5),
-    class = "samplyr_error_survey_multiframe_theta")
+  expect_error(
+    pml_export(pml_stack(frame_digest = "none")),
+    class = "samplyr_error_survey_multiframe_sizes"
+  )
+  expect_error(
+    pml_export(pml_stack(), theta = 1.5),
+    class = "samplyr_error_survey_multiframe_theta"
+  )
   pop$cluster <- rep(1:60, each = 10)
   clustered <- stack_frames(
-    a = sampling_design() |> add_stage() |> cluster_by(cluster) |>
-      draw(n = 10) |> add_stage() |> draw(n = 4) |>
+    a = sampling_design() |>
+      add_stage() |>
+      cluster_by(cluster) |>
+      draw(n = 10) |>
+      add_stage() |>
+      draw(n = 4) |>
       execute(pop[pop$in_a, , drop = FALSE], seed = 1),
-    b = sampling_design() |> draw(n = 90) |>
+    b = sampling_design() |>
+      draw(n = 90) |>
       execute(pop[pop$in_b, , drop = FALSE], seed = 2),
-    membership = c(a = "in_a", b = "in_b"), key = id
+    membership = c(a = "in_a", b = "in_b"),
+    key = id
   )
-  expect_error(pml_export(clustered),
-    class = "samplyr_error_survey_multiframe_sizes")
+  expect_error(
+    pml_export(clustered),
+    class = "samplyr_error_survey_multiframe_sizes"
+  )
   # One stage of clusters records its clusters, not their units.
   one_stage_clusters <- stack_frames(
-    a = sampling_design() |> cluster_by(cluster) |> draw(n = 10) |>
+    a = sampling_design() |>
+      cluster_by(cluster) |>
+      draw(n = 10) |>
       execute(pop[pop$in_a, , drop = FALSE], seed = 1),
-    b = sampling_design() |> draw(n = 90) |>
+    b = sampling_design() |>
+      draw(n = 90) |>
       execute(pop[pop$in_b, , drop = FALSE], seed = 2),
-    membership = c(a = "in_a", b = "in_b"), key = id
+    membership = c(a = "in_a", b = "in_b"),
+    key = id
   )
-  expect_error(pml_export(one_stage_clusters),
-    class = "samplyr_error_survey_multiframe_sizes")
+  expect_error(
+    pml_export(one_stage_clusters),
+    class = "samplyr_error_survey_multiframe_sizes"
+  )
   # A sample that never reached the overlap leaves a domain unobserved.
   outside <- pop[pop$in_a & !pop$in_b, , drop = FALSE]
   no_overlap <- stack_frames(
     a = sampling_design() |> draw(n = 30) |> execute(outside, seed = 1),
-    b = sampling_design() |> draw(n = 90) |>
+    b = sampling_design() |>
+      draw(n = 90) |>
       execute(pop[pop$in_b, , drop = FALSE], seed = 2),
-    membership = c(a = "in_a", b = "in_b"), key = id
+    membership = c(a = "in_a", b = "in_b"),
+    key = id
   )
-  expect_error(pml_export(no_overlap),
-    class = "samplyr_error_survey_multiframe_unsupported")
+  expect_error(
+    pml_export(no_overlap),
+    class = "samplyr_error_survey_multiframe_unsupported"
+  )
   pop$in_c <- pop$id > 500
   three <- stack_frames(
-    a = sampling_design() |> draw(n = 60) |>
+    a = sampling_design() |>
+      draw(n = 60) |>
       execute(pop[pop$in_a, , drop = FALSE], seed = 1),
-    b = sampling_design() |> draw(n = 90) |>
+    b = sampling_design() |>
+      draw(n = 90) |>
       execute(pop[pop$in_b, , drop = FALSE], seed = 2),
-    c = sampling_design() |> draw(n = 20) |>
+    c = sampling_design() |>
+      draw(n = 20) |>
       execute(pop[pop$in_c, , drop = FALSE], seed = 3),
-    membership = c(a = "in_a", b = "in_b", c = "in_c"), key = id
+    membership = c(a = "in_a", b = "in_b", c = "in_c"),
+    key = id
   )
-  expect_error(pml_export(three), "3 frames",
-    class = "samplyr_error_survey_multiframe_unsupported")
-  expect_error(as_svydesign(pml_stack(), estimator = "pml"),
-    class = "samplyr_error_survey_argument")
+  expect_error(
+    pml_export(three),
+    "3 frames",
+    class = "samplyr_error_survey_multiframe_unsupported"
+  )
+  expect_error(
+    as_svydesign(pml_stack(), estimator = "pml"),
+    class = "samplyr_error_survey_argument"
+  )
 })

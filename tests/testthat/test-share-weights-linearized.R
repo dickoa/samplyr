@@ -5,11 +5,14 @@
 # attached. The fixture links 15 of the 90 targets to two dwellings each.
 
 linearized_targets <- function() {
-  withr::with_seed(3, data.frame(
-    person_id = 1:90,
-    hh = rep(paste0("h", 1:45), each = 2),
-    y = round(stats::rnorm(90, 100, 20), 3)
-  ))
+  withr::with_seed(
+    3,
+    data.frame(
+      person_id = 1:90,
+      hh = rep(paste0("h", 1:45), each = 2),
+      y = round(stats::rnorm(90, 100, 20), 3)
+    )
+  )
 }
 
 linearized_links <- function() {
@@ -29,8 +32,7 @@ linearized_dwellings <- function() {
   )
 }
 
-linearized_shared <- function(source_sample,
-                              targets = linearized_targets()) {
+linearized_shared <- function(source_sample, targets = linearized_targets()) {
   share_weights(
     source_sample,
     targets = targets,
@@ -56,8 +58,10 @@ linearized_oracle <- function(shared, source_sample, variable = "y") {
   )
 }
 
-expect_matches_oracle <- function(source_sample,
-                                 targets = linearized_targets()) {
+expect_matches_oracle <- function(
+  source_sample,
+  targets = linearized_targets()
+) {
   shared <- linearized_shared(source_sample, targets)
   got <- suppressWarnings(
     survey::svytotal(~y, as_svydesign(shared), na.rm = TRUE)
@@ -158,8 +162,12 @@ test_that("a source unit is one sampling unit, not one per contribution", {
   wrong <- svy
   wrong$variables$.each <- seq_len(nrow(wrong$variables))
   by_row <- survey::svydesign(
-    ids = ~.each, strata = ~region, weights = ~.weight,
-    fpc = ~.fpc_1, data = wrong$variables, nest = TRUE
+    ids = ~.each,
+    strata = ~region,
+    weights = ~.weight,
+    fpc = ~.fpc_1,
+    data = wrong$variables,
+    nest = TRUE
   )
   expect_lt(
     survey::SE(survey::svytotal(~y, by_row)),
@@ -212,8 +220,12 @@ test_that("a source unit linked to no target inside a primary unit keeps a zero 
 
   for (n_ssu in c(2L, 3L)) {
     source_sample <- sampling_design() |>
-      stratify_by(region) |> cluster_by(blk) |> draw(n = 4) |>
-      add_stage() |> cluster_by(dw_id) |> draw(n = n_ssu) |>
+      stratify_by(region) |>
+      cluster_by(blk) |>
+      draw(n = 4) |>
+      add_stage() |>
+      cluster_by(dw_id) |>
+      draw(n = n_ssu) |>
       execute(dwellings, seed = 2)
     shared <- share_weights(
       source_sample,
@@ -226,8 +238,10 @@ test_that("a source unit linked to no target inside a primary unit keeps a zero 
     )
     unlinked <- !source_sample$dw_id %in% links$dw_id
     expect_true(any(unlinked))
-    expect_true(all(source_sample$blk[unlinked] %in%
-                      source_sample$blk[!unlinked]))
+    expect_true(all(
+      source_sample$blk[unlinked] %in%
+        source_sample$blk[!unlinked]
+    ))
 
     cnd <- expect_warning(
       svy <- as_svydesign(shared),
@@ -311,8 +325,10 @@ test_that("a source unit found empty keeps its zero row", {
   dwellings <- linearized_dwellings()
   blocks <- unique(dwellings[c("blk", "region")])
   source_sample <- sampling_design() |>
-    cluster_by(blk) |> draw(n = 6) |>
-    add_stage() |> draw(frac = 1, on_empty = "silent") |>
+    cluster_by(blk) |>
+    draw(n = 6) |>
+    add_stage() |>
+    draw(frac = 1, on_empty = "silent") |>
     execute(list(blocks, dwellings[dwellings$blk != "b1", ]), seed = 1)
   expect_false("b1" %in% source_sample$blk)
   shared <- expect_matches_oracle(source_sample)
@@ -321,8 +337,11 @@ test_that("a source unit found empty keeps its zero row", {
   data <- as_svydesign(shared)$variables
   expect_identical(data$blk[is.na(data$person_id)], "b1")
   operator <- attr(shared, "metadata")$weight_share$operator
-  totals <- rowsum(operator$share * shared$y[operator$target_row],
-                   group = operator$source_row, reorder = FALSE)
+  totals <- rowsum(
+    operator$share * shared$y[operator$target_row],
+    group = operator$source_row,
+    reorder = FALSE
+  )
   source_sample$.derived <- 0
   source_sample$.derived[as.integer(rownames(totals))] <- totals[, 1]
   # survey drops the second stage's correction, and says so.
@@ -357,16 +376,24 @@ test_that("arguments forwarded to survey are checked as on every other path", {
     execute(linearized_dwellings(), seed = 7)
   shared <- linearized_shared(source_sample)
 
-  expect_error(as_svydesign(shared, nesst = TRUE),
-               class = "samplyr_error_unknown_argument")
-  expect_error(as_svydesign(shared, ids = ~1),
-               class = "samplyr_error_derived_argument")
-  expect_error(as_svydesign(shared, 5),
-               class = "samplyr_error_unnamed_argument")
+  expect_error(
+    as_svydesign(shared, nesst = TRUE),
+    class = "samplyr_error_unknown_argument"
+  )
+  expect_error(
+    as_svydesign(shared, ids = ~1),
+    class = "samplyr_error_derived_argument"
+  )
+  expect_error(
+    as_svydesign(shared, 5),
+    class = "samplyr_error_unnamed_argument"
+  )
   expect_s3_class(as_svydesign(shared, check.strata = FALSE), "survey.design2")
   skip_if_not_installed("srvyr")
-  expect_error(srvyr::as_survey_design(shared, nesst = TRUE),
-               class = "samplyr_error_unknown_argument")
+  expect_error(
+    srvyr::as_survey_design(shared, nesst = TRUE),
+    class = "samplyr_error_unknown_argument"
+  )
 })
 
 test_that("a two-phase source is refused without naming the route that refused it", {
@@ -388,7 +415,10 @@ test_that("a two-phase source is refused without naming the route that refused i
     function() as_svydesign(shared),
     function() as_svrepdesign(shared, type = "bootstrap", replicates = 10)
   )) {
-    expect_error(export(), class = "samplyr_error_share_weights_twophase_source")
+    expect_error(
+      export(),
+      class = "samplyr_error_share_weights_twophase_source"
+    )
     expect_error(export(), regexp = "weights were shared from is two-phase")
   }
   expect_no_match(
@@ -482,7 +512,10 @@ test_that("generated source columns never overwrite a user column", {
     shared <- linearized_shared(source_sample)
     clean <- as_svydesign(shared)
     expect_setequal(
-      setdiff(names(clean$variables), union(names(source_sample), names(shared))),
+      setdiff(
+        names(clean$variables),
+        union(names(source_sample), names(shared))
+      ),
       case$generated
     )
     reference <- survey::svytotal(~y, clean)
@@ -534,7 +567,8 @@ test_that("a stack still refuses a shared component on this route", {
     execute(targets[targets$in_list, , drop = FALSE], seed = 9)
 
   frames <- stack_frames(
-    reached = shared, list = listed,
+    reached = shared,
+    list = listed,
     membership = c(reached = "in_reached", list = "in_list"),
     key = person_id
   )
@@ -606,11 +640,17 @@ test_that("a source taken whole one unit per stratum exports with no variance", 
   # exact, as the census of the source is.
   dwellings <- linearized_dwellings()
   dwellings$st <- paste0("s", seq_len(nrow(dwellings)))
-  source <- sampling_design() |> stratify_by(st) |> draw(n = 1) |>
+  source <- sampling_design() |>
+    stratify_by(st) |>
+    draw(n = 1) |>
     execute(dwellings, seed = 1)
   shared <- share_weights(
-    source, targets = linearized_targets(), links = linearized_links(),
-    by = c(dw_id = "dw_id"), to = c(person_id = "person_id"), within = hh,
+    source,
+    targets = linearized_targets(),
+    links = linearized_links(),
+    by = c(dw_id = "dw_id"),
+    to = c(person_id = "person_id"),
+    within = hh,
     multiplicity = complete_links()
   )
   svy <- as_svydesign(shared)
@@ -619,19 +659,104 @@ test_that("a source taken whole one unit per stratum exports with no variance", 
   expect_equal(unname(stats::coef(total)), sum(shared$.weight * shared$y))
 })
 
+test_that("a reordered source shares the same weights in every replicate type", {
+  skip_if_slow()
+  # The generalized types list the source's rows in draw order, and the
+  # share operator reads them in recorded order. Matched by position, a
+  # reversed source gave its targets other units' weights.
+  skip_if_not_installed("survey")
+  source <- sampling_design() |>
+    stratify_by(region) |>
+    draw(n = c(n = 4, s = 12)) |>
+    execute(linearized_dwellings(), seed = 5)
+  expect_false(isTRUE(all.equal(source$.weight[1], source$.weight[16])))
+  reversed <- source[rev(seq_len(nrow(source))), ]
+  fit <- function(src, type) {
+    shared <- suppressWarnings(linearized_shared(src))
+    design <- suppressWarnings(
+      if (identical(type, "linear")) {
+        as_svydesign(shared)
+      } else {
+        args <- switch(
+          type,
+          gen_boot = list(replicates = 50, variance_options = list(seed = 3)),
+          list()
+        )
+        do.call(as_svrepdesign, c(list(shared, type = type), args))
+      }
+    )
+    e <- survey::svytotal(~y, design, na.rm = TRUE)
+    c(unname(coef(e)), as.numeric(survey::SE(e)))
+  }
+  want <- unname(coef(linearized_oracle(
+    suppressWarnings(linearized_shared(source)),
+    source
+  )))
+  checked <- character(0)
+  for (type in c("linear", "JKn", "gen_boot", "fay_gen_rep")) {
+    drawn <- fit(source, type)
+    expect_equal(drawn[1], want, info = type)
+    expect_equal(fit(reversed, type), drawn, info = type)
+    checked <- c(checked, type)
+  }
+  expect_setequal(checked, c("linear", "JKn", "gen_boot", "fay_gen_rep"))
+  # A reordered two-phase source as well.
+  phase1 <- sampling_design() |>
+    stratify_by(region) |>
+    draw(n = c(n = 6, s = 20)) |>
+    execute(linearized_dwellings(), seed = 11)
+  phase2 <- sampling_design() |> draw(n = 14) |> execute(phase1, seed = 12)
+  expect_equal(
+    fit(phase2[rev(seq_len(nrow(phase2))), ], "fay_gen_rep"),
+    fit(phase2, "fay_gen_rep")
+  )
+})
+
+test_that("a source row the generalized export does not list once is refused", {
+  source <- data.frame(.sample_id = c(3L, 1L, 2L))
+  listed <- function(ids) list(variables = data.frame(.sample_id = ids))
+  rows <- samplyr:::share_source_rows
+  expect_identical(rows(source, listed(1:3), 3L, "fay_gen_rep"), c(3L, 1L, 2L))
+  # Zero rows follow the source rows and are not matched.
+  expect_identical(
+    rows(source, listed(c(1:3, NA)), 3L, "gen_boot"),
+    c(3L, 1L, 2L)
+  )
+  for (ids in list(c(1L, 2L, 4L), c(1L, 2L, 3L, 3L), NULL)) {
+    expect_error(
+      rows(source, listed(ids), 3L, "gen_boot"),
+      class = "samplyr_error_weight_share_misaligned"
+    )
+  }
+  # The other types keep the source's order, and so does a source whose
+  # ids do not identify its rows.
+  expect_identical(rows(source, listed(c(1L, 2L, 4L)), 3L, "JKn"), 1:3)
+  expect_identical(
+    rows(data.frame(.sample_id = c(1L, 1L, 2L)), listed(1:3), 3L, "gen_boot"),
+    1:3
+  )
+})
+
 test_that("shared weights from a two-phase source take generalized replicates", {
   # WS9: the target total's replicate variance is the source's for the
   # derived variable (the operator identity), and that is survey's
   # two-phase variance of it, since SRS then SRS has a PSD form.
   skip_if_not_installed("survey")
-  phase1 <- sampling_design() |> cluster_by(dw_id) |> draw(n = 40) |>
+  phase1 <- sampling_design() |>
+    cluster_by(dw_id) |>
+    draw(n = 40) |>
     execute(linearized_dwellings(), seed = 11)
-  phase2 <- sampling_design() |> cluster_by(dw_id) |> draw(n = 18) |>
+  phase2 <- sampling_design() |>
+    cluster_by(dw_id) |>
+    draw(n = 18) |>
     execute(phase1, seed = 12)
   shared <- linearized_shared(phase2)
   operator <- attr(shared, "metadata")$weight_share$operator
-  totals <- rowsum(operator$share * shared$y[operator$target_row],
-    group = operator$source_row, reorder = FALSE)
+  totals <- rowsum(
+    operator$share * shared$y[operator$target_row],
+    group = operator$source_row,
+    reorder = FALSE
+  )
   derived <- rep(0, nrow(phase2))
   derived[as.integer(rownames(totals))] <- totals[, 1]
   phase2$.derived <- derived
@@ -639,9 +764,14 @@ test_that("shared weights from a two-phase source take generalized replicates", 
   got <- survey::svytotal(~y, fay, na.rm = TRUE)
   want <- survey::svytotal(~.derived, as_svydesign(phase2))
   expect_equal(unname(coef(got)), unname(coef(want)))
-  expect_equal(as.numeric(survey::SE(got)), as.numeric(survey::SE(want)),
-    tolerance = 1e-10)
+  expect_equal(
+    as.numeric(survey::SE(got)),
+    as.numeric(survey::SE(want)),
+    tolerance = 1e-10
+  )
   # The other types still refuse a two-phase source.
-  expect_error(as_svrepdesign(shared, type = "bootstrap", replicates = 10),
-    class = "samplyr_error_share_weights_twophase_source")
+  expect_error(
+    as_svrepdesign(shared, type = "bootstrap", replicates = 10),
+    class = "samplyr_error_share_weights_twophase_source"
+  )
 })

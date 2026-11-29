@@ -1,11 +1,14 @@
 AAPOR
 AAPOR's
 ASA
+Annales
 BFA
 Bankier
 Basu's
+Bertail
 Biometrics
 Biometrika
+Breidt
 Burkina
 CMD
 CRC
@@ -16,6 +19,7 @@ Chauvet
 Chromy
 Chromy's
 Codecov
+Combris
 D'Alessandro
 DUC
 Davison
@@ -28,6 +32,7 @@ EA's
 EAs
 EHCVM
 EP
+Elsevier
 Emond
 Enquete
 FPC
@@ -36,11 +41,15 @@ Fieller
 GHS
 Grafstrom
 Grafström
+Hadamard
 Hajek
 Handoffs
 Harmonisee
 Hartley
 Hartley's
+Haziza
+Hidiroglou
+Higham
 Horvitz
 Hurwitz
 Hájek
@@ -85,6 +94,8 @@ PROC
 PSU
 PSU's
 PSUs
+Patak
+Pfeffermann
 Qader
 RWYB
 Rao
@@ -120,6 +131,7 @@ WUP
 Wolter
 WorldPop
 Wretman
+Yu
 Yue
 ZW
 al
@@ -132,8 +144,12 @@ cdot
 cdots
 chromy
 coercions
+combinatorially
 composable
 cond
+d'Economie
+d'un
+d'Économie
 de
 des
 deterministically
@@ -142,13 +158,16 @@ disaggregated
 doi
 dplyr
 emptyset
+eq
 estimand
 et
 executability
 fpc
 frac
+generalise
 geq
 gzip
+généralisé
 handoff
 i's
 icc
@@ -186,6 +205,7 @@ preEA
 preEAs
 propto
 ps
+pswor
 qquad
 rceil
 redeclared
@@ -201,6 +221,7 @@ samplens
 samplyr's
 schemas
 sondage
+sondage's
 srswor
 srswr
 srvyr
@@ -221,6 +242,7 @@ texttt
 tibble
 tibbles
 tidyr
+uncalibrated
 unclustered
 unexecuted
 unfielded

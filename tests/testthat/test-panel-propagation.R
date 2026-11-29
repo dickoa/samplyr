@@ -11,8 +11,11 @@
 # merge six populations into one.
 pp_frame <- function() {
   frame <- expand.grid(
-    person = 1:2, hh = 1:6, psu = sprintf("P%d", 1:6),
-    KEEP.OUT.ATTRS = FALSE, stringsAsFactors = FALSE
+    person = 1:2,
+    hh = 1:6,
+    psu = sprintf("P%d", 1:6),
+    KEEP.OUT.ATTRS = FALSE,
+    stringsAsFactors = FALSE
   )
   frame <- frame[order(frame$psu, frame$hh, frame$person), ]
   frame$hh_stratum <- ifelse(frame$hh <= 3, "small", "large")
@@ -29,9 +32,14 @@ pp_frame <- function() {
 # restatement of the assignment.
 pp_design <- function(persons = 2) {
   sampling_design() |>
-    add_stage() |> cluster_by(psu) |> draw(n = 3) |>
-    add_stage() |> cluster_by(hh) |> draw(n = 4) |>
-    add_stage() |> draw(n = persons)
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 3) |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 4) |>
+    add_stage() |>
+    draw(n = persons)
 }
 
 pp_record <- function(x) attr(x, "metadata")$panel_assignment
@@ -74,7 +82,10 @@ expect_pools_partition <- function(sample, record, key_vars, pool_vars) {
   df <- as.data.frame(sample)
   units <- df[!duplicated(pp_group(df, key_vars)), , drop = FALSE]
 
-  recorded <- unlist(lapply(record$pools, function(p) p$keys), use.names = FALSE)
+  recorded <- unlist(
+    lapply(record$pools, function(p) p$keys),
+    use.names = FALSE
+  )
   expect_identical(sort(recorded), sort(make_group_key(units, key_vars)))
   expect_identical(anyDuplicated(recorded), 0L)
 
@@ -89,8 +100,13 @@ expect_pools_partition <- function(sample, record, key_vars, pool_vars) {
 ## The base case: without replacement, one stage below the first
 
 test_that("a household's panel reaches every person in it", {
-  master <- execute(pp_design(), pp_frame(), seed = 41,
-                    panels = 4, panel_stage = 2)
+  master <- execute(
+    pp_design(),
+    pp_frame(),
+    seed = 41,
+    panels = 4,
+    panel_stage = 2
+  )
   record <- pp_record(master)
 
   expect_identical(record$key_vars, c("psu", "hh"))
@@ -111,13 +127,27 @@ test_that("a retained parent keeps every one of its selected units", {
     panel = rep(1:4, times = 3),
     period = rep(1:3, each = 4),
     active = c(
-      TRUE, TRUE, FALSE, FALSE,
-      FALSE, TRUE, TRUE, FALSE,
-      FALSE, FALSE, TRUE, TRUE
+      TRUE,
+      TRUE,
+      FALSE,
+      FALSE,
+      FALSE,
+      TRUE,
+      TRUE,
+      FALSE,
+      FALSE,
+      FALSE,
+      TRUE,
+      TRUE
     )
   )
-  master <- execute(pp_design(), pp_frame(), seed = 41,
-                    panels = schedule, panel_stage = 2)
+  master <- execute(
+    pp_design(),
+    pp_frame(),
+    seed = 41,
+    panels = schedule,
+    panel_stage = 2
+  )
   occasion <- execute(master, period = 2)
 
   # The PSUs stay and each contributes its two households with active panels.
@@ -139,8 +169,11 @@ pp_wr_ancestor <- function() {
     add_stage() |>
     cluster_by(psu) |>
     draw(n = 3, method = "pps_multinomial", mos = psu_mos) |>
-    add_stage() |> cluster_by(hh) |> draw(n = 4) |>
-    add_stage() |> draw(n = 2)
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 4) |>
+    add_stage() |>
+    draw(n = 2)
   execute(design, pp_frame(), seed = 1, panels = 2, panel_stage = 2)
 }
 
@@ -156,12 +189,18 @@ test_that("repeated hits of one PSU are separate populations", {
   expect_identical(record$pool_vars, c("psu", ".draw_1"))
   expect_identical(record$unit, "cluster")
   expect_propagates(master, c("psu", ".draw_1", "hh"), c("psu", ".draw_1"))
-  expect_pools_partition(master, record, c("psu", ".draw_1", "hh"),
-                         c("psu", ".draw_1"))
+  expect_pools_partition(
+    master,
+    record,
+    c("psu", ".draw_1", "hh"),
+    c("psu", ".draw_1")
+  )
 
   # Three pools of four, not one of twelve, and the pools name the occurrence.
-  expect_identical(vapply(record$pools, function(p) p$size, integer(1)),
-                   rep(4L, 3))
+  expect_identical(
+    vapply(record$pools, function(p) p$size, integer(1)),
+    rep(4L, 3)
+  )
   expect_identical(
     sort(vapply(record$pools, function(p) p$stratum$.draw_1, integer(1))),
     1:3
@@ -176,10 +215,11 @@ test_that("two occurrences of one household may take different panels", {
 
   # Household 2 of P1 appears under all three hits, assigned separately in each.
   expect_identical(labels$.draw_1, rep(1:3, each = 4))
-  expect_identical(labels$hh, c(1L, 2L, 3L, 6L, 2L, 3L, 4L, 6L,
-                                1L, 2L, 5L, 6L))
-  expect_identical(labels$.panel, c(2L, 1L, 1L, 2L, 2L, 1L, 1L, 2L,
-                                    1L, 2L, 1L, 2L))
+  expect_identical(labels$hh, c(1L, 2L, 3L, 6L, 2L, 3L, 4L, 6L, 1L, 2L, 5L, 6L))
+  expect_identical(
+    labels$.panel,
+    c(2L, 1L, 1L, 2L, 2L, 1L, 1L, 2L, 1L, 2L, 1L, 2L)
+  )
   hh2 <- labels[labels$hh == 2L, ]
   expect_identical(hh2$.draw_1, 1:3)
   expect_identical(hh2$.panel, c(1L, 2L, 2L))
@@ -193,11 +233,14 @@ test_that("two occurrences of one household may take different panels", {
 
 pp_wr_assignment <- function() {
   design <- sampling_design() |>
-    add_stage() |> cluster_by(psu) |> draw(n = 2) |>
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 2) |>
     add_stage() |>
     cluster_by(hh) |>
     draw(n = 4, method = "pps_multinomial", mos = hh_mos) |>
-    add_stage() |> draw(n = 2)
+    add_stage() |>
+    draw(n = 2)
   execute(design, pp_frame(), seed = 1, panels = 2, panel_stage = 2)
 }
 
@@ -245,17 +288,25 @@ test_that("an ancestor occurrence and an own occurrence both qualify a key", {
     add_stage() |>
     cluster_by(hh) |>
     draw(n = 4, method = "pps_multinomial", mos = hh_mos) |>
-    add_stage() |> draw(n = 2)
+    add_stage() |>
+    draw(n = 2)
   master <- execute(design, pp_frame(), seed = 1, panels = 2, panel_stage = 2)
   record <- pp_record(master)
 
   expect_identical(record$key_vars, c("psu", ".draw_1", "hh", ".draw_2"))
   expect_identical(record$pool_vars, c("psu", ".draw_1"))
   expect_identical(record$unit, "occurrence")
-  expect_propagates(master, c("psu", ".draw_1", "hh", ".draw_2"),
-                    c("psu", ".draw_1"))
-  expect_pools_partition(master, record, c("psu", ".draw_1", "hh", ".draw_2"),
-                         c("psu", ".draw_1"))
+  expect_propagates(
+    master,
+    c("psu", ".draw_1", "hh", ".draw_2"),
+    c("psu", ".draw_1")
+  )
+  expect_pools_partition(
+    master,
+    record,
+    c("psu", ".draw_1", "hh", ".draw_2"),
+    c("psu", ".draw_1")
+  )
 
   # Dropping `.draw_1` would leave 6 units and dropping `.draw_2` would leave 5.
   expect_identical(
@@ -271,8 +322,12 @@ test_that("an ancestor occurrence and an own occurrence both qualify a key", {
 
 test_that("the ancestor path accumulates rather than keeping the latest", {
   frame <- expand.grid(
-    visit = 1:2, person = 1:3, hh = 1:4, psu = sprintf("P%d", 1:4),
-    KEEP.OUT.ATTRS = FALSE, stringsAsFactors = FALSE
+    visit = 1:2,
+    person = 1:3,
+    hh = 1:4,
+    psu = sprintf("P%d", 1:4),
+    KEEP.OUT.ATTRS = FALSE,
+    stringsAsFactors = FALSE
   )
   frame <- frame[order(frame$psu, frame$hh, frame$person, frame$visit), ]
   frame$psu_mos <- ifelse(frame$psu == "P1", 400, 10)
@@ -285,28 +340,45 @@ test_that("the ancestor path accumulates rather than keeping the latest", {
     add_stage() |>
     cluster_by(hh) |>
     draw(n = 2, method = "pps_multinomial", mos = hh_mos) |>
-    add_stage() |> cluster_by(person) |> draw(n = 2) |>
-    add_stage() |> draw(n = 2)
+    add_stage() |>
+    cluster_by(person) |>
+    draw(n = 2) |>
+    add_stage() |>
+    draw(n = 2)
   master <- execute(design, frame, seed = 1, panels = 2, panel_stage = 3)
   record <- pp_record(master)
 
   # Two WR stages above the assigning one, so the path is two occurrences deep.
-  expect_identical(record$key_vars,
-                   c("psu", ".draw_1", "hh", ".draw_2", "person"))
+  expect_identical(
+    record$key_vars,
+    c("psu", ".draw_1", "hh", ".draw_2", "person")
+  )
   expect_identical(record$pool_vars, c("psu", ".draw_1", "hh", ".draw_2"))
-  expect_propagates(master, c("psu", ".draw_1", "hh", ".draw_2", "person"),
-                    c("psu", ".draw_1", "hh", ".draw_2"))
-  expect_pools_partition(master, record,
-                         c("psu", ".draw_1", "hh", ".draw_2", "person"),
-                         c("psu", ".draw_1", "hh", ".draw_2"))
+  expect_propagates(
+    master,
+    c("psu", ".draw_1", "hh", ".draw_2", "person"),
+    c("psu", ".draw_1", "hh", ".draw_2")
+  )
+  expect_pools_partition(
+    master,
+    record,
+    c("psu", ".draw_1", "hh", ".draw_2", "person"),
+    c("psu", ".draw_1", "hh", ".draw_2")
+  )
 
   # One pool per (PSU hit, household hit) pair, not two pools of four.
   expect_identical(length(record$pools), 4L)
-  expect_identical(vapply(record$pools, function(p) p$size, integer(1)),
-                   rep(2L, 4))
-  pairs <- vapply(record$pools, function(p) {
-    paste(p$stratum$.draw_1, p$stratum$.draw_2)
-  }, character(1))
+  expect_identical(
+    vapply(record$pools, function(p) p$size, integer(1)),
+    rep(2L, 4)
+  )
+  pairs <- vapply(
+    record$pools,
+    function(p) {
+      paste(p$stratum$.draw_1, p$stratum$.draw_2)
+    },
+    character(1)
+  )
   expect_identical(sort(pairs), c("1 1", "1 2", "2 1", "2 2"))
 
   # Person 1 is selected in three of the four occurrences, assigned in each.
@@ -325,16 +397,27 @@ test_that("the ancestor path accumulates rather than keeping the latest", {
 
 test_that("inheritance passes through an intermediate stage", {
   frame <- expand.grid(
-    person = 1:2, hh = 1:3, seg = 1:2, psu = sprintf("P%d", 1:4),
-    KEEP.OUT.ATTRS = FALSE, stringsAsFactors = FALSE
+    person = 1:2,
+    hh = 1:3,
+    seg = 1:2,
+    psu = sprintf("P%d", 1:4),
+    KEEP.OUT.ATTRS = FALSE,
+    stringsAsFactors = FALSE
   )
   frame <- frame[order(frame$psu, frame$seg, frame$hh, frame$person), ]
   rownames(frame) <- NULL
   design <- sampling_design() |>
-    add_stage() |> cluster_by(psu) |> draw(n = 2) |>
-    add_stage() |> cluster_by(seg) |> draw(n = 2) |>
-    add_stage() |> cluster_by(hh) |> draw(n = 2) |>
-    add_stage() |> draw(n = 2)
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 2) |>
+    add_stage() |>
+    cluster_by(seg) |>
+    draw(n = 2) |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 2) |>
+    add_stage() |>
+    draw(n = 2)
   master <- execute(design, frame, seed = 12, panels = 2, panel_stage = 2)
   record <- pp_record(master)
 
@@ -355,8 +438,13 @@ test_that("inheritance passes through an intermediate stage", {
 # own unit and the claim rests on pools inside the complete ancestry.
 
 test_that("a terminal element stage pools inside its complete ancestry", {
-  master <- execute(pp_design(), pp_frame(), seed = 41,
-                    panels = 2, panel_stage = 3)
+  master <- execute(
+    pp_design(),
+    pp_frame(),
+    seed = 41,
+    panels = 2,
+    panel_stage = 3
+  )
   record <- pp_record(master)
 
   expect_identical(record$key_vars, ".sample_id")
@@ -367,8 +455,10 @@ test_that("a terminal element stage pools inside its complete ancestry", {
 
   # Two people per household take different panels, so rotation is within it.
   expect_identical(length(record$pools), 12L)
-  expect_identical(vapply(record$pools, function(p) p$size, integer(1)),
-                   rep(2L, 12))
+  expect_identical(
+    vapply(record$pools, function(p) p$size, integer(1)),
+    rep(2L, 12)
+  )
   expect_identical(pp_panels_by(master, c("psu", "hh")), rep(list(1:2), 12))
 })
 
@@ -379,26 +469,39 @@ test_that("a terminal element stage pools inside its complete ancestry", {
 
 test_that("a stratified stage pools inside each parent, not across parents", {
   design <- sampling_design() |>
-    add_stage() |> cluster_by(psu) |> draw(n = 2) |>
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 2) |>
     add_stage() |>
     stratify_by(hh_stratum) |>
     cluster_by(hh) |>
     draw(n = 2) |>
-    add_stage() |> draw(n = 2)
+    add_stage() |>
+    draw(n = 2)
   master <- execute(design, pp_frame(), seed = 44, panels = 2, panel_stage = 2)
   record <- pp_record(master)
 
   expect_identical(record$key_vars, c("psu", "hh_stratum", "hh"))
   expect_identical(record$pool_vars, c("psu", "hh_stratum"))
-  expect_propagates(master, c("psu", "hh_stratum", "hh"),
-                    c("psu", "hh_stratum"))
-  expect_pools_partition(master, record, c("psu", "hh_stratum", "hh"),
-                         c("psu", "hh_stratum"))
+  expect_propagates(
+    master,
+    c("psu", "hh_stratum", "hh"),
+    c("psu", "hh_stratum")
+  )
+  expect_pools_partition(
+    master,
+    record,
+    c("psu", "hh_stratum", "hh"),
+    c("psu", "hh_stratum")
+  )
 
   # Two PSUs by two household strata: four pools, and each names both.
-  pools <- do.call(rbind, lapply(record$pools, function(p) {
-    data.frame(psu = p$stratum$psu, hh_stratum = p$stratum$hh_stratum)
-  }))
+  pools <- do.call(
+    rbind,
+    lapply(record$pools, function(p) {
+      data.frame(psu = p$stratum$psu, hh_stratum = p$stratum$hh_stratum)
+    })
+  )
   expect_identical(
     sort(paste(pools$psu, pools$hh_stratum)),
     sort(paste(rep(unique(master$psu), each = 2), c("large", "small")))
@@ -416,8 +519,11 @@ test_that("an ancestor selected with certainty leaves its units rotating", {
     add_stage() |>
     cluster_by(psu) |>
     draw(n = 3, method = "pps_systematic", mos = psu_mos) |>
-    add_stage() |> cluster_by(hh) |> draw(n = 4) |>
-    add_stage() |> draw(n = 2)
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 4) |>
+    add_stage() |>
+    draw(n = 2)
   master <- execute(design, pp_frame(), seed = 8, panels = 2, panel_stage = 2)
   record <- pp_record(master)
 
@@ -437,11 +543,14 @@ test_that("an ancestor selected with certainty leaves its units rotating", {
 
 test_that("certainty at the assignment stage is permanent and takes no quota", {
   design <- sampling_design() |>
-    add_stage() |> cluster_by(psu) |> draw(n = 3) |>
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 3) |>
     add_stage() |>
     cluster_by(hh) |>
     draw(n = 4, method = "pps_systematic", mos = hh_mos) |>
-    add_stage() |> draw(n = 2)
+    add_stage() |>
+    draw(n = 2)
   master <- execute(design, pp_frame(), seed = 8, panels = 2, panel_stage = 2)
   record <- pp_record(master)
 
@@ -450,15 +559,20 @@ test_that("certainty at the assignment stage is permanent and takes no quota", {
     vapply(record$pools, function(p) p$class, character(1)),
     rep(c("rotating", "certainty"), 3)
   )
-  expect_identical(vapply(record$pools, function(p) p$size, integer(1)),
-                   rep(c(3L, 1L), 3))
+  expect_identical(
+    vapply(record$pools, function(p) p$size, integer(1)),
+    rep(c(3L, 1L), 3)
+  )
   expect_identical(
     vapply(record$pools, function(p) p$activation, character(1)),
     rep(c("rotating", "permanent"), 3)
   )
   expect_identical(
-    unique(vapply(record$pools[c(2, 4, 6)], function(p) p$permanent_reason,
-                  character(1))),
+    unique(vapply(
+      record$pools[c(2, 4, 6)],
+      function(p) p$permanent_reason,
+      character(1)
+    )),
     "selection_certainty"
   )
   expect_propagates(master, c("psu", "hh"), "psu")
@@ -472,8 +586,11 @@ test_that("certainty at the assignment stage is permanent and takes no quota", {
 test_that("certainty below the assignment stage leaves the unit rotating", {
   # Person 1 carries forty times the measure, so a take of two reaches one.
   frame <- expand.grid(
-    person = 1:3, hh = 1:6, psu = sprintf("P%d", 1:6),
-    KEEP.OUT.ATTRS = FALSE, stringsAsFactors = FALSE
+    person = 1:3,
+    hh = 1:6,
+    psu = sprintf("P%d", 1:6),
+    KEEP.OUT.ATTRS = FALSE,
+    stringsAsFactors = FALSE
   )
   frame <- frame[order(frame$psu, frame$hh, frame$person), ]
   frame$person_mos <- ifelse(frame$person == 1, 400, 10)
@@ -484,12 +601,21 @@ test_that("certainty below the assignment stage leaves the unit rotating", {
     active = c(TRUE, FALSE, FALSE, TRUE)
   )
   design <- sampling_design() |>
-    add_stage() |> cluster_by(psu) |> draw(n = 3) |>
-    add_stage() |> cluster_by(hh) |> draw(n = 4) |>
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 3) |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 4) |>
     add_stage() |>
     draw(n = 2, method = "pps_systematic", mos = person_mos)
-  master <- execute(design, frame, seed = 21, panels = schedule,
-                    panel_stage = 2)
+  master <- execute(
+    design,
+    frame,
+    seed = 21,
+    panels = schedule,
+    panel_stage = 2
+  )
   record <- pp_record(master)
 
   # The stage-3 certainties sit inside households that still rotate.
@@ -515,7 +641,10 @@ test_that("certainty below the assignment stage leaves the unit rotating", {
     df <- as.data.frame(x)
     pp_group(df[df$.certainty_3, , drop = FALSE], c("psu", "hh", "person"))
   }
-  expect_identical(length(intersect(person_of(occasion1), person_of(occasion2))), 0L)
+  expect_identical(
+    length(intersect(person_of(occasion1), person_of(occasion2))),
+    0L
+  )
   expect_identical(
     sort(c(person_of(occasion1), person_of(occasion2))),
     sort(person_of(master))
@@ -525,8 +654,7 @@ test_that("certainty below the assignment stage leaves the unit rotating", {
   # certainties included.
   certain <- as.data.frame(occasion1)[occasion1$.certainty_3, , drop = FALSE]
   master_certain <- as.data.frame(master)[master$.certainty_3, , drop = FALSE]
-  expect_identical(unique(certain$.weight),
-                   unique(master_certain$.weight) * 2)
+  expect_identical(unique(certain$.weight), unique(master_certain$.weight) * 2)
 })
 
 ## A with-replacement stage below the assignment stage
@@ -535,9 +663,14 @@ test_that("certainty below the assignment stage leaves the unit rotating", {
 
 test_that("replicated descendant rows all inherit one label", {
   design <- sampling_design() |>
-    add_stage() |> cluster_by(psu) |> draw(n = 3) |>
-    add_stage() |> cluster_by(hh) |> draw(n = 2) |>
-    add_stage() |> draw(n = 3, method = "srswr")
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 3) |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 2) |>
+    add_stage() |>
+    draw(n = 3, method = "srswr")
   master <- execute(design, pp_frame(), seed = 6, panels = 2, panel_stage = 2)
   record <- pp_record(master)
 
@@ -586,12 +719,15 @@ test_that("a missing stratum value is refused before assignment", {
   frame <- pp_frame()
   frame$hh_stratum[frame$hh_stratum == "small"] <- NA
   design <- sampling_design() |>
-    add_stage() |> cluster_by(psu) |> draw(n = 2) |>
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 2) |>
     add_stage() |>
     stratify_by(hh_stratum) |>
     cluster_by(hh) |>
     draw(n = 2) |>
-    add_stage() |> draw(n = 2)
+    add_stage() |>
+    draw(n = 2)
 
   # Checked on every reachable PSU before any draw, so no seed avoids it.
   for (seed in c(44, 45, 46)) {

@@ -6,8 +6,11 @@
 
 ps_frame <- function() {
   frame <- expand.grid(
-    person = 1:2, hh = 1:6, psu = sprintf("P%d", 1:6),
-    KEEP.OUT.ATTRS = FALSE, stringsAsFactors = FALSE
+    person = 1:2,
+    hh = 1:6,
+    psu = sprintf("P%d", 1:6),
+    KEEP.OUT.ATTRS = FALSE,
+    stringsAsFactors = FALSE
   )
   frame <- frame[order(frame$psu, frame$hh, frame$person), ]
   frame$hh_stratum <- ifelse(frame$hh <= 3, "small", "large")
@@ -18,9 +21,14 @@ ps_frame <- function() {
 
 ps_design <- function(hh_take = 4) {
   sampling_design() |>
-    add_stage() |> cluster_by(psu) |> draw(n = 3) |>
-    add_stage() |> cluster_by(hh) |> draw(n = hh_take) |>
-    add_stage() |> draw(n = 1)
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 3) |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = hh_take) |>
+    add_stage() |>
+    draw(n = 1)
 }
 
 ps_schedule <- function() {
@@ -28,17 +36,29 @@ ps_schedule <- function() {
     panel = rep(1:4, times = 3),
     period = rep(1:3, each = 4),
     active = c(
-      TRUE, TRUE, FALSE, FALSE,
-      FALSE, TRUE, TRUE, FALSE,
-      FALSE, FALSE, TRUE, TRUE
+      TRUE,
+      TRUE,
+      FALSE,
+      FALSE,
+      FALSE,
+      TRUE,
+      TRUE,
+      FALSE,
+      FALSE,
+      FALSE,
+      TRUE,
+      TRUE
     )
   )
 }
 
 ps_master <- function() {
   execute(
-    ps_design(), ps_frame(),
-    seed = 77, panels = ps_schedule(), panel_stage = 2
+    ps_design(),
+    ps_frame(),
+    seed = 77,
+    panels = ps_schedule(),
+    panel_stage = 2
   )
 }
 
@@ -56,7 +76,8 @@ test_that("panel_stage = 2 rotates households inside retained parents", {
 
   # A household is one assignment unit, and its people inherit its panel.
   by_hh <- tapply(
-    master$.panel, paste(master$psu, master$hh),
+    master$.panel,
+    paste(master$psu, master$hh),
     function(x) length(unique(x))
   )
   expect_true(all(by_hh == 1L))
@@ -95,9 +116,15 @@ test_that("the lower-stage record states its stage, unit and pools", {
 
 test_that("a lower-stage stratified stage pools inside each parent", {
   design <- sampling_design() |>
-    add_stage() |> cluster_by(psu) |> draw(n = 2) |>
-    add_stage() |> stratify_by(hh_stratum) |> cluster_by(hh) |> draw(n = 2) |>
-    add_stage() |> draw(n = 1)
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 2) |>
+    add_stage() |>
+    stratify_by(hh_stratum) |>
+    cluster_by(hh) |>
+    draw(n = 2) |>
+    add_stage() |>
+    draw(n = 1)
   record <- ps_record(
     execute(design, ps_frame(), seed = 88, panels = 2, panel_stage = 2)
   )
@@ -123,7 +150,11 @@ test_that("panel_stage = 1 is what omitting it already did", {
   frame <- ps_frame()
 
   explicit <- execute(
-    design, frame, seed = 77, panels = ps_schedule(), panel_stage = 1
+    design,
+    frame,
+    seed = 77,
+    panels = ps_schedule(),
+    panel_stage = 1
   )
   implicit <- execute(design, frame, seed = 77, panels = ps_schedule())
 
@@ -144,8 +175,7 @@ test_that("panel_stage without panels is refused", {
 test_that("panel_stage must be a single stage number", {
   for (bad in list(0, -1, 2.5, c(1, 2), "two", NA_integer_)) {
     expect_error(
-      execute(ps_design(), ps_frame(), seed = 1, panels = 2,
-              panel_stage = bad),
+      execute(ps_design(), ps_frame(), seed = 1, panels = 2, panel_stage = bad),
       class = "samplyr_error_panel_stage_value"
     )
   }
@@ -158,8 +188,14 @@ test_that("panel_stage must name a stage the execution completes", {
   )
   # Inside the design but not in this partial execution.
   expect_error(
-    execute(ps_design(), ps_frame(), stages = 1, seed = 1, panels = 2,
-            panel_stage = 2),
+    execute(
+      ps_design(),
+      ps_frame(),
+      stages = 1,
+      seed = 1,
+      panels = 2,
+      panel_stage = 2
+    ),
     class = "samplyr_error_panel_stage_unexecuted"
   )
 })
@@ -194,15 +230,24 @@ test_that("a within-parent pool too small to rotate is refused", {
   # Two households per PSU and four panels leave some occasions with no
   # household.
   expect_error(
-    execute(ps_design(hh_take = 2), ps_frame(), seed = 77,
-            panels = ps_schedule(), panel_stage = 2),
+    execute(
+      ps_design(hh_take = 2),
+      ps_frame(),
+      seed = 77,
+      panels = ps_schedule(),
+      panel_stage = 2
+    ),
     class = "samplyr_error_panel_small_pool"
   )
   # The opt-in promotes rather than refuses.
   expect_warning(
     promoted <- execute(
-      ps_design(hh_take = 2), ps_frame(), seed = 77,
-      panels = ps_schedule(), panel_stage = 2, small_pool = "permanent"
+      ps_design(hh_take = 2),
+      ps_frame(),
+      seed = 77,
+      panels = ps_schedule(),
+      panel_stage = 2,
+      small_pool = "permanent"
     ),
     class = "samplyr_warning_panel_small_pool"
   )
@@ -220,7 +265,12 @@ test_that("a continuation can assign from a stage it has just executed", {
   frame <- ps_frame()
   stage1 <- execute(design, frame, stages = 1, seed = 3)
   continued <- execute(
-    stage1, frame, stages = 2:3, seed = 4, panels = 2, panel_stage = 2
+    stage1,
+    frame,
+    stages = 2:3,
+    seed = 4,
+    panels = 2,
+    panel_stage = 2
   )
 
   record <- ps_record(continued)
@@ -233,7 +283,12 @@ test_that("a continuation can assign from a stage executed earlier", {
   frame <- ps_frame()
   stage1 <- execute(design, frame, stages = 1, seed = 3)
   continued <- execute(
-    stage1, frame, stages = 2:3, seed = 4, panels = 2, panel_stage = 1
+    stage1,
+    frame,
+    stages = 2:3,
+    seed = 4,
+    panels = 2,
+    panel_stage = 1
   )
 
   record <- ps_record(continued)
@@ -248,7 +303,8 @@ test_that("the assignment stage survives a receipt round trip", {
   path <- withr::local_tempfile(fileext = ".json")
   suppressWarnings(write_design(master, path))
   encoded <- jsonlite::fromJSON(
-    path, simplifyVector = FALSE
+    path,
+    simplifyVector = FALSE
   )$execution$panel_assignment
 
   expect_identical(encoded$version, 8L)
@@ -284,14 +340,20 @@ test_that("replay passes the assignment stage back rather than defaulting", {
   )
 
   as_stage_1 <- execute(
-    ps_design(), ps_frame(), seed = 77, panels = ps_schedule()
+    ps_design(),
+    ps_frame(),
+    seed = 77,
+    panels = ps_schedule()
   )
   expect_false(identical(as_stage_1$.panel, master$.panel))
 })
 
 test_that("a first-stage receipt replays without the argument", {
   master <- execute(
-    ps_design(), ps_frame(), seed = 77, panels = ps_schedule()
+    ps_design(),
+    ps_frame(),
+    seed = 77,
+    panels = ps_schedule()
   )
   path <- withr::local_tempfile(fileext = ".json")
   suppressWarnings(write_design(master, path))
@@ -312,7 +374,8 @@ test_that("version 8 is supported and no other is", {
   for (version in c(1L, 6L, 7L, 9L)) {
     expect_error(
       samplyr:::check_panel_record_supported(
-        list(algorithm = "blocked_random_quota", version = version), "A wave"
+        list(algorithm = "blocked_random_quota", version = version),
+        "A wave"
       ),
       class = "samplyr_error_panel_record_unsupported"
     )
@@ -333,7 +396,11 @@ test_that("panels cannot be redeclared once a master carries an assignment", {
 
   expect_error(
     suppressWarnings(execute(
-      stage1, ps_frame(), stages = 2:3, seed = 4, panels = 2
+      stage1,
+      ps_frame(),
+      stages = 2:3,
+      seed = 4,
+      panels = 2
     )),
     class = "samplyr_error_panels_already_assigned"
   )
@@ -343,8 +410,12 @@ test_that("panels cannot be redeclared once a master carries an assignment", {
   record_only$.panel <- NULL
   expect_error(
     suppressWarnings(execute(
-      record_only, ps_frame(), stages = 2:3, seed = 4,
-      panels = 2, panel_stage = 2
+      record_only,
+      ps_frame(),
+      stages = 2:3,
+      seed = 4,
+      panels = 2,
+      panel_stage = 2
     )),
     class = "samplyr_error_panels_already_assigned"
   )
@@ -355,7 +426,11 @@ test_that("panels cannot be redeclared once a master carries an assignment", {
   expect_null(attr(column_only, "metadata")$panel_assignment)
   expect_error(
     suppressWarnings(execute(
-      column_only, ps_frame(), stages = 2:3, seed = 4, panels = 2
+      column_only,
+      ps_frame(),
+      stages = 2:3,
+      seed = 4,
+      panels = 2
     )),
     class = "samplyr_error_panels_already_assigned"
   )
@@ -367,7 +442,12 @@ test_that("a half-assignment is refused even without new panels", {
   without_column <- stage1
   without_column$.panel <- NULL
   expect_error(
-    suppressWarnings(execute(without_column, ps_frame(), stages = 2:3, seed = 4)),
+    suppressWarnings(execute(
+      without_column,
+      ps_frame(),
+      stages = 2:3,
+      seed = 4
+    )),
     class = "samplyr_error_panel_assignment_incomplete"
   )
 
@@ -375,7 +455,12 @@ test_that("a half-assignment is refused even without new panels", {
   without_record <- execute(ps_design(), ps_frame(), stages = 1, seed = 3)
   without_record$.panel <- rep(1:2, length.out = nrow(without_record))
   expect_error(
-    suppressWarnings(execute(without_record, ps_frame(), stages = 2:3, seed = 4)),
+    suppressWarnings(execute(
+      without_record,
+      ps_frame(),
+      stages = 2:3,
+      seed = 4
+    )),
     class = "samplyr_error_panel_assignment_incomplete"
   )
 })
@@ -402,9 +487,22 @@ test_that("a window of a lower-stage master gives a constant outcome no variance
   frame$y <- 10
   frame$mos <- 10
   schedule <- data.frame(
-    panel = rep(1:4, times = 3), period = rep(1:3, each = 4),
-    active = c(TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE,
-               FALSE, FALSE, TRUE, TRUE)
+    panel = rep(1:4, times = 3),
+    period = rep(1:3, each = 4),
+    active = c(
+      TRUE,
+      TRUE,
+      FALSE,
+      FALSE,
+      FALSE,
+      TRUE,
+      TRUE,
+      FALSE,
+      FALSE,
+      FALSE,
+      TRUE,
+      TRUE
+    )
   )
   for (method in c("srswor", "pps_brewer")) {
     first <- sampling_design() |> add_stage() |> cluster_by(ea)
@@ -414,7 +512,10 @@ test_that("a window of a lower-stage master gives a constant outcome no variance
       draw(first, n = 10, method = method, mos = mos)
     }
     master <- suppressMessages(
-      first |> add_stage() |> cluster_by(hh) |> draw(n = 3) |>
+      first |>
+        add_stage() |>
+        cluster_by(hh) |>
+        draw(n = 3) |>
         execute(frame, seed = 1, panels = schedule, panel_stage = 2)
     )
     for (period in list(1, 1:2)) {

@@ -151,12 +151,18 @@
 #'   [panel_assignment] for partitioning one execution into rotation groups.
 #' @family panels and rotation
 #' @export
-rotation_program <- function(selections, entry_period = NULL,
-                             schedule = NULL, through = NULL) {
+rotation_program <- function(
+  selections,
+  entry_period = NULL,
+  schedule = NULL,
+  through = NULL
+) {
   call <- current_env()
   selections <- check_selection_registry(selections, call = call)
   panels <- vapply(
-    selections, function(x) selection_panel_count(x, call = call), integer(1)
+    selections,
+    function(x) selection_panel_count(x, call = call),
+    integer(1)
   )
   if (is_svyplan_schedule(schedule)) {
     if (!is_null(entry_period)) {
@@ -170,7 +176,11 @@ rotation_program <- function(selections, entry_period = NULL,
       )
     }
     plan <- normalize_plan_program(
-      schedule, selections, panels, through, call = call
+      schedule,
+      selections,
+      panels,
+      through,
+      call = call
     )
     entry_period <- plan$entry_period
     schedule <- plan$schedule
@@ -182,10 +192,16 @@ rotation_program <- function(selections, entry_period = NULL,
         call = call
       )
     }
-    entry_period <- check_entry_periods(entry_period, names(selections),
-                                        call = call)
+    entry_period <- check_entry_periods(
+      entry_period,
+      names(selections),
+      call = call
+    )
     schedule <- normalize_program_schedule(
-      schedule, panels, entry_period, call = call
+      schedule,
+      panels,
+      entry_period,
+      call = call
     )
   }
   check_program_block_sizes(schedule, selections, call = call)
@@ -221,15 +237,20 @@ plan_through_occasion <- function(plan, through, call = caller_env()) {
   sub <- plan$subrounds
   # A named pair is read by its names, in either order.
   given <- names(through)
-  named <- length(through) == 2L && !is_null(given) &&
+  named <- length(through) == 2L &&
+    !is_null(given) &&
     setequal(given, c("period", "subround"))
   if (named) {
     through <- through[c("period", "subround")]
   }
-  ok <- is.numeric(through) && length(through) %in% 1:2 &&
+  ok <- is.numeric(through) &&
+    length(through) %in% 1:2 &&
     (length(through) == 1L || is_null(given) || named) &&
-    !anyNA(through) && is_integerish_numeric(through) && all(through >= 1) &&
-    through[[1L]] <= horizon && (length(through) == 1L || through[[2L]] <= sub)
+    !anyNA(through) &&
+    is_integerish_numeric(through) &&
+    all(through >= 1) &&
+    through[[1L]] <= horizon &&
+    (length(through) == 1L || through[[2L]] <= sub)
   if (!ok) {
     abort_samplyr(
       c(
@@ -250,8 +271,13 @@ plan_through_occasion <- function(plan, through, call = caller_env()) {
 
 #' Translate and reconcile a planning schedule
 #' @noRd
-normalize_plan_program <- function(plan, selections, panels, through,
-                                   call = caller_env()) {
+normalize_plan_program <- function(
+  plan,
+  selections,
+  panels,
+  through,
+  call = caller_env()
+) {
   check_svyplan_schedule(plan, call = call)
   through <- plan_through_occasion(plan, through, call = call)
 
@@ -327,7 +353,10 @@ normalize_plan_program <- function(plan, selections, panels, through,
     c("selection", "panel", "period", "subround", "active")
   ]
   translated <- normalize_program_schedule(
-    translated, panels, entry_period, call = call
+    translated,
+    panels,
+    entry_period,
+    call = call
   )
   list(entry_period = entry_period, schedule = translated)
 }
@@ -353,7 +382,10 @@ selection_issue_count <- function(sample, call = caller_env()) {
   executed <- get_stages_executed(sample)
   design <- get_design(sample)
   context <- panel_assignment_context(
-    design, executed[[1L]], as.data.frame(sample), call = call
+    design,
+    executed[[1L]],
+    as.data.frame(sample),
+    call = call
   )
   keys <- make_group_key(as.data.frame(sample), context$key_vars)
   as.double(length(unique(keys)))
@@ -470,8 +502,11 @@ check_selection_registry <- function(selections, call = caller_env()) {
 }
 
 #' @noRd
-check_entry_periods <- function(entry_period, selection_names,
-                                call = caller_env()) {
+check_entry_periods <- function(
+  entry_period,
+  selection_names,
+  call = caller_env()
+) {
   ok <- is.numeric(entry_period) &&
     !anyNA(entry_period) &&
     is_integerish_numeric(entry_period) &&
@@ -554,7 +589,8 @@ normalize_program_schedule <- function(
   }
 
   check_schedule_duplicates(
-    paste(selection, panel, occasion, sep = "|"), subject,
+    paste(selection, panel, occasion, sep = "|"),
+    subject,
     declares = "each panel of each selection once per period and subround",
     combination = cli::format_inline(
       "{.field selection}-{.field panel}-{.field period}-{.field subround}"
@@ -632,12 +668,15 @@ normalize_program_schedule <- function(
   }
 
   check_schedule_idle_occasions(
-    grid$active, grid$occasion,
+    grid$active,
+    grid$occasion,
     headline = "Every declared occasion must have at least one active
                 component.",
     detail = "Nothing is active at {idle}.",
-    extra = c("i" = "A single selection may be dormant at an occasion, but
-                     the program may not."),
+    extra = c(
+      "i" = "A single selection may be dormant at an occasion, but
+                     the program may not."
+    ),
     describe = function(idle) pair_phrase(occasions$pairs, idle),
     call = call
   )
@@ -673,11 +712,16 @@ normalize_program_schedule <- function(
 #' computable. That is the kind of loss worth refusing where it is declared
 #' rather than discovering at export.
 #' @noRd
-check_program_block_sizes <- function(schedule, selections,
-                                      call = caller_env()) {
+check_program_block_sizes <- function(
+  schedule,
+  selections,
+  call = caller_env()
+) {
   for (nm in names(selections)) {
     record <- selection_assignment(
-      selections[[nm]], "A rotation program", call = call
+      selections[[nm]],
+      "A rotation program",
+      call = call
     )
     if (is_null(record) || is_null(record$r_min)) {
       next
@@ -729,8 +773,13 @@ materialize_program_occasion <- function(
 ) {
   # Program occasions cannot revise frozen selection assignment policies.
   check_occasion_extra_arguments(
-    frames = frames, stages = stages, seed = seed, panels = panels,
-    panel_stage = panel_stage, small_pool = small_pool, reps = reps,
+    frames = frames,
+    stages = stages,
+    seed = seed,
+    panels = panels,
+    panel_stage = panel_stage,
+    small_pool = small_pool,
+    reps = reps,
     frame_digest_given = frame_digest_given,
     selects = "components the program already assigned",
     stored_with = "the program",
@@ -744,7 +793,9 @@ materialize_program_occasion <- function(
 
   live <- list()
   for (nm in names(program$selections)) {
-    active <- at_occasion$panel[at_occasion$selection == nm & at_occasion$active]
+    active <- at_occasion$panel[
+      at_occasion$selection == nm & at_occasion$active
+    ]
     if (length(active) == 0L) {
       next
     }
@@ -767,8 +818,8 @@ materialize_program_occasion <- function(
         subround = at_occasion$subround[1L],
         n_subrounds = max(schedule$subround),
         visits = visit_schedule$visit[match(
-          paste(active, occasion), paste(visit_schedule$panel,
-                                         visit_schedule$occasion)
+          paste(active, occasion),
+          paste(visit_schedule$panel, visit_schedule$occasion)
         )]
       ),
       visit_schedule = visit_schedule
@@ -785,11 +836,17 @@ materialize_program_occasion <- function(
 #' program up to this one.
 #' @noRd
 program_visit_schedule <- function(schedule, selection) {
-  rows <- schedule[schedule$selection == selection,
-                   c("panel", "occasion", "active"), drop = FALSE]
+  rows <- schedule[
+    schedule$selection == selection,
+    c("panel", "occasion", "active"),
+    drop = FALSE
+  ]
   rows <- rows[order(rows$panel, rows$occasion), , drop = FALSE]
-  rows$visit <- stats::ave(as.integer(rows$active %in% TRUE), rows$panel,
-                           FUN = cumsum)
+  rows$visit <- stats::ave(
+    as.integer(rows$active %in% TRUE),
+    rows$panel,
+    FUN = cumsum
+  )
   rows$visit[!rows$active %in% TRUE] <- NA_integer_
   rows
 }

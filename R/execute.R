@@ -732,8 +732,12 @@ execute <- function(
   }
 
   # A listing with an occasion draws that occasion's later stages.
-  if (!is_null(occasion) && length(dots) > 0L && is_tbl_sample(.data) &&
-      length(remaining_stages(.data)) > 0L) {
+  if (
+    !is_null(occasion) &&
+      length(dots) > 0L &&
+      is_tbl_sample(.data) &&
+      length(remaining_stages(.data)) > 0L
+  ) {
     return(draw_occasion(
       .data,
       occasion,
@@ -852,7 +856,8 @@ execute <- function(
   # Resolve frames before consuming RNG state.
   schedule <- stage_frame_schedule(design, frames, stages, executed)
   design <- resolve_cluster_nesting(
-    design, schedule$entries,
+    design,
+    schedule$entries,
     previous_sample = if (is_tbl_sample(.data)) as.data.frame(.data)
   )
   if (is_sampling_design(.data)) {
@@ -864,7 +869,8 @@ execute <- function(
   # Before any RNG, so deserialized designs are covered too.
   validate_certainty_bridge(design, schedule)
   check_reserve_order(
-    design, schedule$stages,
+    design,
+    schedule$stages,
     sample = if (is_tbl_sample(.data)) .data
   )
 
@@ -887,7 +893,8 @@ execute <- function(
 
   # Every reachable unit, so acceptance does not depend on the seed.
   preflight_later_stages(
-    schedule, design,
+    schedule,
+    design,
     sample = if (is_tbl_sample(.data)) .data else NULL
   )
 
@@ -931,22 +938,29 @@ execute <- function(
 
       if (!status$ok) {
         mods <- union(status$mods, status$inherited)
-        cli_warn(c(
-          "The {role} sample was modified after execution ({.field {mods}} changed).",
-          "i" = "Its weights and design metadata are used as-is for the new selection.",
-          if (identical(role, "input")) {
-            c("i" = "The continued sample keeps this status, so
-                     {.fn as_svydesign} and {.fn as_svrepdesign} refuse it.")
-          } else {
-            c("i" = "{.fn as_svydesign} and {.fn as_svrepdesign} refuse the
+        cli_warn(
+          c(
+            "The {role} sample was modified after execution ({.field {mods}} changed).",
+            "i" = "Its weights and design metadata are used as-is for the new selection.",
+            if (identical(role, "input")) {
+              c(
+                "i" = "The continued sample keeps this status, so
+                     {.fn as_svydesign} and {.fn as_svrepdesign} refuse it."
+              )
+            } else {
+              c(
+                "i" = "{.fn as_svydesign} and {.fn as_svrepdesign} refuse the
                      new phase, except random groups of replicates. To
                      subsample some units, draw from the sample as executed
                      with the screening variable as a stratum, then subset
-                     the exported design.")
-          },
-          stage_hint,
-          "i" = "If rows were removed to define a subpopulation, prefer restricting the frame before executing."
-        ), class = "samplyr_warning_modified_sample")
+                     the exported design."
+              )
+            },
+            stage_hint,
+            "i" = "If rows were removed to define a subpopulation, prefer restricting the frame before executing."
+          ),
+          class = "samplyr_warning_modified_sample"
+        )
       }
     }
     # Empty replicates otherwise disappear from the stacked sample.
@@ -988,22 +1002,28 @@ execute <- function(
           logical(1)
         ))
         if (has_prn && !is_null(reps)) {
-          cli_abort(c(
-            "{.arg reps} cannot be used when an executed stage uses permanent random numbers.",
-            "i" = "PRN produces identical samples across replicates.",
-            "i" = "Use a loop with different PRN vectors for coordinated repeated sampling."
-          ), class = "samplyr_error_execute_argument")
+          cli_abort(
+            c(
+              "{.arg reps} cannot be used when an executed stage uses permanent random numbers.",
+              "i" = "PRN produces identical samples across replicates.",
+              "i" = "Use a loop with different PRN vectors for coordinated repeated sampling."
+            ),
+            class = "samplyr_error_execute_argument"
+          )
         }
         if (has_prn) {
-          cli_abort(c(
-            "A replicated sample cannot run a stage that uses permanent
+          cli_abort(
+            c(
+              "A replicated sample cannot run a stage that uses permanent
              random numbers.",
-            "i" = "Each replicate would draw the same units wherever the
+              "i" = "Each replicate would draw the same units wherever the
                    replicates share a pool, so they would not be
                    independent.",
-            "i" = "Run the stage on each replicate with its own PRN vector,
+              "i" = "Run the stage on each replicate with its own PRN vector,
                    or draw the stage without {.arg prn}."
-          ), class = "samplyr_error_replicated_sample_unsupported")
+            ),
+            class = "samplyr_error_replicated_sample_unsupported"
+          )
         }
       }
     }
@@ -1011,10 +1031,13 @@ execute <- function(
     if (is_sampling_design(.data)) {
       if (frame_has_reps) {
         if (!is_null(reps)) {
-          cli_abort(c(
-            "Cannot add new replicates when the frame is already replicated.",
-            "i" = "The frame has {n_replicates(frames[[1]])} replicates."
-          ), class = "samplyr_error_replicated_sample_unsupported")
+          cli_abort(
+            c(
+              "Cannot add new replicates when the frame is already replicated.",
+              "i" = "The frame has {n_replicates(frames[[1]])} replicates."
+            ),
+            class = "samplyr_error_replicated_sample_unsupported"
+          )
         }
         if (!is_null(panels)) {
           cli_abort(
@@ -1052,10 +1075,13 @@ execute <- function(
     } else {
       has_existing_reps <- has_multiple_replicates(.data)
       if (has_existing_reps && !is_null(reps)) {
-        cli_abort(c(
-          "Cannot add new replicates to an already-replicated sample.",
-          "i" = "The input sample already has {n_replicates(.data)} replicates."
-        ), class = "samplyr_error_replicated_sample_unsupported")
+        cli_abort(
+          c(
+            "Cannot add new replicates to an already-replicated sample.",
+            "i" = "The input sample already has {n_replicates(.data)} replicates."
+          ),
+          class = "samplyr_error_replicated_sample_unsupported"
+        )
       }
       if (has_existing_reps) {
         execute_replicated_continuation(
@@ -1113,8 +1139,16 @@ execute <- function(
 #' @noRd
 check_execute_dot_names <- function(dots, call = rlang::caller_env()) {
   reserved <- c(
-    "stages", "seed", "panels", "panel_stage", "small_pool", "reps", "period",
-    "subround", "response_status", "frame_digest"
+    "stages",
+    "seed",
+    "panels",
+    "panel_stage",
+    "small_pool",
+    "reps",
+    "period",
+    "subround",
+    "response_status",
+    "frame_digest"
   )
   nms <- names(dots) %||% rep("", length(dots))
 
@@ -1210,8 +1244,16 @@ check_execute_dots <- function(
   call = rlang::caller_env()
 ) {
   reserved <- c(
-    "stages", "seed", "panels", "panel_stage", "small_pool", "reps", "period",
-    "subround", "response_status", "frame_digest"
+    "stages",
+    "seed",
+    "panels",
+    "panel_stage",
+    "small_pool",
+    "reps",
+    "period",
+    "subround",
+    "response_status",
+    "frame_digest"
   )
   nms <- names(frames) %||% rep("", length(frames))
 
@@ -1359,7 +1401,10 @@ execute_design <- function(
       )
       frame <- linked$frame
       empty_parents <- add_empty_parents(
-        empty_parents, stage_idx, linked$empty_parents, linked$empty_rows
+        empty_parents,
+        stage_idx,
+        linked$empty_parents,
+        linked$empty_rows
       )
     }
 
@@ -1376,7 +1421,10 @@ execute_design <- function(
       trace_mode = frame_digest
     )
     empty_pools <- add_empty_pools(
-      empty_pools, stage_idx, step$empty_pools, current_sample
+      empty_pools,
+      stage_idx,
+      step$empty_pools,
+      current_sample
     )
     current_sample <- step$sample
     if (collect_trace) {
@@ -1401,11 +1449,17 @@ execute_design <- function(
   panel_assignment <- NULL
   if (!is_null(panels) && nrow(current_sample) > 0) {
     check_cohort_stages(
-      panels, design, panels$stage %||% stages[1], stages,
+      panels,
+      design,
+      panels$stage %||% stages[1],
+      stages,
       call = call
     )
     context <- panel_assignment_context(
-      design, panels$stage %||% stages[1], current_sample, call = call
+      design,
+      panels$stage %||% stages[1],
+      current_sample,
+      call = call
     )
     # A unit whose later stages found nothing is still a unit of its panel,
     # as it is when the later stages are drawn after the assignment.
@@ -1422,7 +1476,9 @@ execute_design <- function(
       assigned$sample
     }
     empty_parents <- panel_empty_parents(
-      empty_parents, assigned$sample, context$key_vars
+      empty_parents,
+      assigned$sample,
+      context$key_vars
     )
     panel_assignment <- assigned$record
   }
@@ -1452,10 +1508,13 @@ execute_design <- function(
         validate = !replicate_part
       ),
       error = function(e) {
-        cli_warn(c(
-          "The frame digest could not be recorded for this execution.",
-          "i" = conditionMessage(e)
-        ), class = "samplyr_warning_digest_unavailable")
+        cli_warn(
+          c(
+            "The frame digest could not be recorded for this execution.",
+            "i" = conditionMessage(e)
+          ),
+          class = "samplyr_warning_digest_unavailable"
+        )
         NULL
       }
     )
@@ -1568,7 +1627,10 @@ execute_replicated <- function(
     added <- added[setdiff(seq_along(added), seq_along(inherited_empty))]
     empty_parents <- c(empty_parents, tag_empty_parents(added, r))
     empty_pools <- carry_empty_pools(
-      empty_pools, attr(result, "metadata")$empty_pools, inherited_pools, r
+      empty_pools,
+      attr(result, "metadata")$empty_pools,
+      inherited_pools,
+      r
     )
     df <- as.data.frame(result)
     df$.replicate <- rep.int(r, nrow(df))
@@ -1580,11 +1642,14 @@ execute_replicated <- function(
     digest <- tryCatch(
       merge_replicated_digests(rep_digests),
       error = function(e) {
-        cli_warn(c(
-          "The frame digest could not be recorded for this replicated
+        cli_warn(
+          c(
+            "The frame digest could not be recorded for this replicated
            execution.",
-          "i" = conditionMessage(e)
-        ), class = "samplyr_warning_digest_unavailable")
+            "i" = conditionMessage(e)
+          ),
+          class = "samplyr_warning_digest_unavailable"
+        )
         NULL
       }
     )
@@ -1754,8 +1819,10 @@ execute_continuation <- function(
     # carried columns.
     internal <- setdiff(
       samplyr_internal_cols(frame),
-      c(grep("^\\.draw_\\d+$", names(current_sample), value = TRUE),
-        grep("^\\.phase[0-9]+_(row|draw_[0-9]+)$", names(frame), value = TRUE))
+      c(
+        grep("^\\.draw_\\d+$", names(current_sample), value = TRUE),
+        grep("^\\.phase[0-9]+_(row|draw_[0-9]+)$", names(frame), value = TRUE)
+      )
     )
     if (length(internal) > 0L) {
       frame <- frame[, setdiff(names(frame), internal), drop = FALSE]
@@ -1783,7 +1850,10 @@ execute_continuation <- function(
     )
     frame <- linked$frame
     empty_parents <- add_empty_parents(
-      empty_parents, stage_idx, linked$empty_parents, linked$empty_rows
+      empty_parents,
+      stage_idx,
+      linked$empty_parents,
+      linked$empty_rows
     )
 
     step <- execute_single_stage(
@@ -1799,7 +1869,10 @@ execute_continuation <- function(
       trace_mode = frame_digest
     )
     empty_pools <- add_empty_pools(
-      empty_pools, stage_idx, step$empty_pools, current_sample
+      empty_pools,
+      stage_idx,
+      step$empty_pools,
+      current_sample
     )
     current_sample <- step$sample
     if (collect_trace) {
@@ -1826,16 +1899,24 @@ execute_continuation <- function(
   if (!is_null(panels) && nrow(current_sample) > 0) {
     assignment_stage <- panels$stage %||% c(executed, stages)[1]
     check_cohort_stages(
-      panels, design, assignment_stage, c(executed, stages),
+      panels,
+      design,
+      assignment_stage,
+      c(executed, stages),
       call = call
     )
     context <- panel_assignment_context(
-      design, assignment_stage, current_sample, call = call
+      design,
+      assignment_stage,
+      current_sample,
+      call = call
     )
     # See `execute_design()`: a unit whose later stages found nothing is
     # still a unit of its panel.
     gone <- vanished_assignment_units(
-      c(inherited_empty, empty_parents), current_sample, context
+      c(inherited_empty, empty_parents),
+      current_sample,
+      context
     )
     units <- if (nrow(gone) > 0L) {
       vctrs::vec_rbind(current_sample, gone)
@@ -1849,10 +1930,14 @@ execute_continuation <- function(
       assigned$sample
     }
     inherited_empty <- panel_empty_parents(
-      inherited_empty, assigned$sample, context$key_vars
+      inherited_empty,
+      assigned$sample,
+      context$key_vars
     )
     empty_parents <- panel_empty_parents(
-      empty_parents, assigned$sample, context$key_vars
+      empty_parents,
+      assigned$sample,
+      context$key_vars
     )
     panel_assignment <- assigned$record
   }
@@ -1881,11 +1966,14 @@ execute_continuation <- function(
           sample = if (!isTRUE(parent_meta$cohort_view)) current_sample
         ),
         error = function(e) {
-          cli_warn(c(
-            "The frame digest could not be extended for this
+          cli_warn(
+            c(
+              "The frame digest could not be extended for this
              continuation.",
-            "i" = conditionMessage(e)
-          ), class = "samplyr_warning_digest_unavailable")
+              "i" = conditionMessage(e)
+            ),
+            class = "samplyr_warning_digest_unavailable"
+          )
           NULL
         }
       )
@@ -2172,8 +2260,9 @@ replicate_seed_values <- function(seed, reps) {
 #' shared phase leaves its variance out of random groups.
 #' @noRd
 shares_no_random_phase <- function(prev_phase) {
-  is_null(prev_phase) || (is_tbl_sample(prev_phase$sample) &&
-    phase1_is_fixed_one_unit(prev_phase$sample))
+  is_null(prev_phase) ||
+    (is_tbl_sample(prev_phase$sample) &&
+      phase1_is_fixed_one_unit(prev_phase$sample))
 }
 
 #' Were the source's replicates independent at every stage and phase?
@@ -2255,7 +2344,10 @@ execute_replicated_continuation <- function(
     added <- added[setdiff(seq_along(added), seq_along(inherited_empty))]
     empty_parents <- c(empty_parents, tag_empty_parents(added, r))
     empty_pools <- carry_empty_pools(
-      empty_pools, attr(result, "metadata")$empty_pools, inherited_pools, r
+      empty_pools,
+      attr(result, "metadata")$empty_pools,
+      inherited_pools,
+      r
     )
     df <- as.data.frame(result)
     df$.replicate <- rep.int(r, nrow(df))
@@ -2426,7 +2518,10 @@ execute_replicated_multiphase <- function(
       tag_empty_parents(attr(result, "metadata")$empty_parents, r)
     )
     empty_pools <- carry_empty_pools(
-      empty_pools, attr(result, "metadata")$empty_pools, list(), r
+      empty_pools,
+      attr(result, "metadata")$empty_pools,
+      list(),
+      r
     )
     df <- as.data.frame(result)
     df$.replicate <- rep.int(r, nrow(df))
@@ -2585,16 +2680,26 @@ execute_single_stage_impl <- function(
       parent_labels <- path_labels(split$key_df, split_vars, parent_levels)
       if (!is_null(strata_spec)) {
         strata_spec$label_vars <- setdiff(strata_spec$vars, split_vars)
-        strata_spec$inherited_vars <- intersect(strata_spec$vars,
-                                                inherited_strata)
+        strata_spec$inherited_vars <- intersect(
+          strata_spec$vars,
+          inherited_strata
+        )
       }
       # One check over all parents instead of one per parent.
       check_invariants <- !cluster_invariants_hold(
-        frame, split_vars, cluster_spec$vars, strata_spec$vars, draw_spec
+        frame,
+        split_vars,
+        cluster_spec$vars,
+        strata_spec$vars,
+        draw_spec
       )
 
-      read_parent <- parent_table_reader(draw_spec, strata_spec, frame,
-                                         split_vars)
+      read_parent <- parent_table_reader(
+        draw_spec,
+        strata_spec,
+        frame,
+        split_vars
+      )
       results_list <- lapply(seq_along(indices_list), function(i) {
         data <- frame[indices_list[[i]], , drop = FALSE]
         # The rows of the stage's tables that can name this parent.
@@ -2644,12 +2749,21 @@ execute_single_stage_impl <- function(
     }
 
     stage_totals <- stage_pool_totals(
-      frame, split_vars, strata_spec$vars, cluster_spec$vars, nrow(result)
+      frame,
+      split_vars,
+      strata_spec$vars,
+      cluster_spec$vars,
+      nrow(result)
     )
     if (!is_final_stage) {
-      result <- unit_phase_weight(result, frame, unique(c(
-        intersect(all_prior_cluster_vars, names(frame)), cluster_spec$vars
-      )))
+      result <- unit_phase_weight(
+        result,
+        frame,
+        unique(c(
+          intersect(all_prior_cluster_vars, names(frame)),
+          cluster_spec$vars
+        ))
+      )
     }
     if (is_final_stage) {
       cluster_vars <- cluster_spec$vars
@@ -2702,8 +2816,10 @@ execute_single_stage_impl <- function(
 
     if (!is_null(strata_spec)) {
       strata_spec$label_vars <- setdiff(strata_spec$vars, split_vars)
-      strata_spec$inherited_vars <- intersect(strata_spec$vars,
-                                              inherited_strata)
+      strata_spec$inherited_vars <- intersect(
+        strata_spec$vars,
+        inherited_strata
+      )
     }
     res <- sample_within_clusters(
       frame,
@@ -2727,7 +2843,11 @@ execute_single_stage_impl <- function(
   }
   if (is_null(stage_totals)) {
     stage_totals <- stage_pool_totals(
-      frame, split_vars, strata_spec$vars, character(0), nrow(result)
+      frame,
+      split_vars,
+      strata_spec$vars,
+      character(0),
+      nrow(result)
     )
   }
 
@@ -2786,7 +2906,11 @@ execute_single_stage_impl <- function(
     frame = frame,
     stage_totals = stage_totals,
     empty_pools = stage_empty_pools(
-      frame, result, draw_spec, split_vars, strata_spec$vars,
+      frame,
+      result,
+      draw_spec,
+      split_vars,
+      strata_spec$vars,
       cluster_spec$vars
     )
   )
@@ -2801,10 +2925,19 @@ execute_single_stage_impl <- function(
 #' compares the whole stage. Pools are parent by stratum, units are rows or,
 #' at a clustered stage, distinct clusters within their parent.
 #' @noRd
-stage_pool_totals <- function(frame, split_vars, strata_vars, cluster_vars,
-                              n_selected) {
+stage_pool_totals <- function(
+  frame,
+  split_vars,
+  strata_vars,
+  cluster_vars,
+  n_selected
+) {
   sizes <- memo_call(
-    "pool_sizes", stage_pool_sizes, frame, split_vars, strata_vars,
+    "pool_sizes",
+    stage_pool_sizes,
+    frame,
+    split_vars,
+    strata_vars,
     cluster_vars
   )
   c(sizes, list(n_actual = n_selected))
@@ -2847,8 +2980,13 @@ find_carry_forward_cols <- function(previous_sample) {
 
 #' Compound weights by joining on shared variables
 #' @noRd
-compound_by_join <- function(result, previous_sample, join_vars, carry_cols,
-                             call = caller_env()) {
+compound_by_join <- function(
+  result,
+  previous_sample,
+  join_vars,
+  carry_cols,
+  call = caller_env()
+) {
   carry_cols_to_select <- setdiff(carry_cols, join_vars)
   if ("._prev_phase_weight" %in% carry_cols_to_select) {
     check_phase_weight_per_parent(previous_sample, join_vars, call = call)
@@ -2888,8 +3026,12 @@ compound_by_join <- function(result, previous_sample, join_vars, carry_cols,
 
 #' Compound weights by broadcasting first-row values
 #' @noRd
-compound_broadcast <- function(result, previous_sample, carry_cols,
-                               call = caller_env()) {
+compound_broadcast <- function(
+  result,
+  previous_sample,
+  carry_cols,
+  call = caller_env()
+) {
   if ("._prev_phase_weight" %in% carry_cols) {
     check_phase_weight_per_parent(previous_sample, character(0), call = call)
   }
@@ -2926,8 +3068,13 @@ compound_stage_weights <- function(
   }
 
   if (length(join_vars) > 0) {
-    compound_by_join(result, previous_sample, join_vars, carry_cols,
-                     call = call)
+    compound_by_join(
+      result,
+      previous_sample,
+      join_vars,
+      carry_cols,
+      call = call
+    )
   } else {
     compound_broadcast(result, previous_sample, carry_cols, call = call)
   }
@@ -2940,8 +3087,10 @@ compound_stage_weights <- function(
 #' again. One drawn from a separate listing has only this value to go on.
 #' @noRd
 unit_phase_weight <- function(result, frame, unit_vars) {
-  if (!all(c("._prev_phase_weight", unit_vars) %in% names(result)) ||
-        !"._prev_phase_weight" %in% names(frame)) {
+  if (
+    !all(c("._prev_phase_weight", unit_vars) %in% names(result)) ||
+      !"._prev_phase_weight" %in% names(frame)
+  ) {
     return(result)
   }
   rows <- unique(as.data.frame(frame)[c(unit_vars, "._prev_phase_weight")])
@@ -2961,16 +3110,20 @@ unit_phase_weight <- function(result, frame, unit_vars) {
 #' value only when the previous phase gave every row of the parent the same
 #' weight.
 #' @noRd
-check_phase_weight_per_parent <- function(previous_sample, join_vars,
-                                          call = caller_env()) {
+check_phase_weight_per_parent <- function(
+  previous_sample,
+  join_vars,
+  call = caller_env()
+) {
   keys <- unique(as.data.frame(previous_sample)[
     c(join_vars, "._prev_phase_weight")
   ])
-  single <- !anyNA(keys$._prev_phase_weight) && if (length(join_vars) > 0L) {
-    !anyDuplicated(keys[join_vars])
-  } else {
-    nrow(keys) <= 1L
-  }
+  single <- !anyNA(keys$._prev_phase_weight) &&
+    if (length(join_vars) > 0L) {
+      !anyDuplicated(keys[join_vars])
+    } else {
+      nrow(keys) <= 1L
+    }
   if (single) {
     return(invisible(NULL))
   }
@@ -2995,8 +3148,12 @@ check_phase_weight_per_parent <- function(previous_sample, join_vars,
 }
 
 #' @noRd
-attach_draw_assignments <- function(frame, previous_sample, cluster_vars_prev,
-                                    call = caller_env()) {
+attach_draw_assignments <- function(
+  frame,
+  previous_sample,
+  cluster_vars_prev,
+  call = caller_env()
+) {
   prev_draw_cols <- grep(
     "^\\.draw_\\d+$",
     names(previous_sample),
@@ -3015,7 +3172,11 @@ attach_draw_assignments <- function(frame, previous_sample, cluster_vars_prev,
   given <- intersect(prev_draw_cols, names(frame))
   if (length(given) > 0L) {
     check_listed_draws(
-      frame, draw_assignments, cluster_vars_prev, given, call = call
+      frame,
+      draw_assignments,
+      cluster_vars_prev,
+      given,
+      call = call
     )
   }
 
@@ -3041,8 +3202,13 @@ attach_draw_assignments <- function(frame, previous_sample, cluster_vars_prev,
 #' its own. A unit listed under some of its draws only would leave the
 #' others empty, although the unit is not.
 #' @noRd
-check_listed_draws <- function(frame, draw_assignments, cluster_vars, given,
-                               call = caller_env()) {
+check_listed_draws <- function(
+  frame,
+  draw_assignments,
+  cluster_vars,
+  given,
+  call = caller_env()
+) {
   keys <- c(cluster_vars, given)
   listed <- vctrs::vec_unique(frame[keys])
   drawn <- vctrs::vec_unique(draw_assignments[keys])
@@ -3091,7 +3257,10 @@ prepare_multiphase_frame <- function(frame) {
   }
   check_weight_contract_execute(frame, "execute")
   check_reserve_settled(
-    frame, "execute", action = "draw a new phase from", call = caller_env()
+    frame,
+    "execute",
+    action = "draw a new phase from",
+    call = caller_env()
   )
   frame <- normalize_extracted_replicate(frame)
 
@@ -3154,6 +3323,7 @@ validate_design_complete <- function(design, call = rlang::caller_env()) {
     validate_stored_draw_spec(stage, call = call)
   }
   check_one_reserve_stage(design$stages, call = call)
+  check_balanced_wr_stages(design$stages, call = call)
 
   balanced_stages <- which(vapply(
     design$stages,
@@ -3176,6 +3346,45 @@ validate_design_complete <- function(design, call = rlang::caller_env()) {
   invisible(TRUE)
 }
 
+#' A balanced stage with replacement holds no sampling below it
+#'
+#' Two hits of one unit would draw the stage below independently, and the
+#' variance of that case has no form here yet. A stage below that takes
+#' every unit is the same under every hit.
+#' @noRd
+check_balanced_wr_stages <- function(stages, call = rlang::caller_env()) {
+  for (i in seq_along(stages)) {
+    if (!stages[[i]]$draw_spec$method %in% balanced_wr_methods) {
+      next
+    }
+    below <- stages[seq_along(stages) > i]
+    sampled <- !vapply(
+      below,
+      function(s) {
+        design_takes_every_unit(s$draw_spec)
+      },
+      logical(1)
+    )
+    if (any(sampled)) {
+      abort_samplyr(
+        c(
+          "Stage {i} is drawn with {.val {stages[[i]]$draw_spec$method}} and
+           a stage below it samples.",
+          "x" = "A unit can be hit several times, and the variance of
+                 separate subsamples of one unit has no form here yet.",
+          "i" = "Use the method at the last stage, or above stages that
+                 take every unit with {.code draw(frac = 1)}.
+                 {.val pps_chromy} draws a first stage with replacement
+                 above sampled stages."
+        ),
+        class = "samplyr_error_draw_method_argument",
+        call = call
+      )
+    }
+  }
+  invisible(NULL)
+}
+
 #' @noRd
 validate_stored_draw_spec <- function(stage, call = rlang::caller_env()) {
   draw_spec <- stage$draw_spec
@@ -3194,9 +3403,14 @@ validate_stored_draw_spec <- function(stage, call = rlang::caller_env()) {
       c("variance", "cost", "cv", "importance")
     )
     validate_stratify_args(
-      alloc = alloc, variance = aux$variance, cost = aux$cost,
-      cv = aux$cv, importance = aux$importance, power = strata$power,
-      vars = strata$vars, call = call
+      alloc = alloc,
+      variance = aux$variance,
+      cost = aux$cost,
+      cv = aux$cv,
+      importance = aux$importance,
+      power = strata$power,
+      vars = strata$vars,
+      call = call
     )
   }
   resolved_method <- resolve_draw_method(draw_spec$method, call = call)
@@ -3284,8 +3498,12 @@ validate_frame_vars <- function(frame, stage_spec, call = rlang::caller_env()) {
   }
 
   for (v in c(strata_vars, cluster_vars)) {
-    check_key_precision(frame[[v]], v, call = call,
-                        loc = unique_key_loc(frame, v))
+    check_key_precision(
+      frame[[v]],
+      v,
+      call = call,
+      loc = unique_key_loc(frame, v)
+    )
   }
 
   if (!is_null(mos_var)) {
@@ -3321,11 +3539,14 @@ validate_frame_vars <- function(frame, stage_spec, call = rlang::caller_env()) {
     # Leave all-zero MOS to the PPS selection error.
     if (any(mos_vals == 0) && sum(mos_vals) > 0) {
       n_zero <- sum(mos_vals == 0)
-      cli_warn(c(
-        "MOS variable {.var {mos_var}} contains {n_zero} zero value{?s}.",
-        "i" = "Units with MOS = 0 have zero inclusion probability and will never be selected.",
-        "i" = "Consider removing them from the frame or assigning a positive measure of size."
-      ), class = "samplyr_warning_mos_zero")
+      cli_warn(
+        c(
+          "MOS variable {.var {mos_var}} contains {n_zero} zero value{?s}.",
+          "i" = "Units with MOS = 0 have zero inclusion probability and will never be selected.",
+          "i" = "Consider removing them from the frame or assigning a positive measure of size."
+        ),
+        class = "samplyr_warning_mos_zero"
+      )
     }
   }
 
@@ -3448,8 +3669,7 @@ extract_control_vars <- function(control_quos) {
 #' route to a stage's selection passes here: execution, continuation and
 #' replay.
 #' @noRd
-check_selected_chances <- function(weight, stage, method,
-                                   call = caller_env()) {
+check_selected_chances <- function(weight, stage, method, call = caller_env()) {
   bad <- is.na(weight) | !is.finite(weight) | weight <= 0
   if (!any(bad)) {
     return(invisible(NULL))

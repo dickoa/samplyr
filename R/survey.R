@@ -60,7 +60,9 @@
 #' @return A `survey.design2` object for single-phase and multi-stage samples
 #'   and for materialized occasions, or a `twophase`/`twophase2` object for
 #'   two-phase samples and for occasions exported with `method`. The `survey`
-#'   package is required but not imported, so it must be installed.
+#'   package is required but not imported, so it must be installed. A sample
+#'   with no rows, which a random-size draw can return under `on_empty`, is
+#'   refused (`samplyr_error_survey_empty_sample`).
 #'
 #' @details
 #' Every executed stage contributes one `ids` term, one `fpc` term and, when
@@ -550,8 +552,12 @@ holds_settled_reserve <- function(x) {
 #' @param action What `fn_name` would do with the sample, completing
 #'   "cannot ... a sample".
 #' @noRd
-check_reserve_settled <- function(x, fn_name, action = "export",
-                                  call = caller_env()) {
+check_reserve_settled <- function(
+  x,
+  fn_name,
+  action = "export",
+  call = caller_env()
+) {
   if (identical(action, "export")) {
     check_reserve_occasion(x, fn_name, call = call)
   }
@@ -584,9 +590,12 @@ check_reserve_occasion <- function(x, fn_name, call = caller_env()) {
     return(invisible(NULL))
   }
   design <- get_design(x)
-  stages <- Filter(function(k) {
-    !is_null(design$stages[[k]]$draw_spec$reserve)
-  }, get_stages_executed(x))
+  stages <- Filter(
+    function(k) {
+      !is_null(design$stages[[k]]$draw_spec$reserve)
+    },
+    get_stages_executed(x)
+  )
   if (length(stages) == 0L) {
     return(invisible(NULL))
   }
@@ -645,15 +654,19 @@ check_reserve_export_route <- function(x, fn_name, call = caller_env()) {
 #' @noRd
 reserve_pool_labels <- function(keys, which) {
   labels <- if (ncol(keys) > 0L) {
-    do.call(paste, c(
-      lapply(names(keys), function(v) paste0(v, " = ", keys[[v]][which])),
-      sep = ", "
-    ))
+    do.call(
+      paste,
+      c(
+        lapply(names(keys), function(v) paste0(v, " = ", keys[[v]][which])),
+        sep = ", "
+      )
+    )
   } else {
     rep("the whole frame", sum(which))
   }
-  escape <- function(x) gsub("}", "}}", gsub("{", "{{", x, fixed = TRUE),
-                             fixed = TRUE)
+  escape <- function(x) {
+    gsub("}", "}}", gsub("{", "{{", x, fixed = TRUE), fixed = TRUE)
+  }
   shown <- escape(utils::head(labels, 5L))
   more <- length(labels) - length(shown)
   c(
@@ -671,8 +684,13 @@ reserve_pool_labels <- function(keys, which) {
 #' weights of units the field never reached, so a sample that drew a stage
 #' after settling is refused instead.
 #' @noRd
-check_reserve_respondents <- function(pools, record, stages, fn_name,
-                                      call = caller_env()) {
+check_reserve_respondents <- function(
+  pools,
+  record,
+  stages,
+  fn_name,
+  call = caller_env()
+) {
   empty <- pools$no_respondent
   if (!any(empty)) {
     return(invisible(NULL))
@@ -757,12 +775,12 @@ reserve_unit_rows <- function(df, record, unit_col, unit_vars = character(0)) {
   unknown_only <- resolved == 0L
   positive <- pools$eligible[pool] > 0
   eligible <- none & ifelse(unknown_only, code == 3L & positive, code == 2L)
-  ineligible <- ifelse(unknown_only, none & code == 3L & !positive,
-                       code == 4L)
+  ineligible <- ifelse(unknown_only, none & code == 3L & !positive, code == 4L)
   upper <- pools$upper_weight[pool]
   weight <- ifelse(
     unknown_only,
-    upper * ifelse(positive, pools$eligible[pool], pools$N[pool]) /
+    upper *
+      ifelse(positive, pools$eligible[pool], pools$N[pool]) /
       pools$n_attempted[pool],
     upper * pools$N[pool] / resolved
   )
@@ -778,7 +796,10 @@ reserve_unit_rows <- function(df, record, unit_col, unit_vars = character(0)) {
     out[[unit_col]] <- unit_row[keep]
     if (!is_null(column) && column %in% names(df)) {
       out[[column]] <- reserve_category_value(
-        df[[column]], sum(keep), code_value, word
+        df[[column]],
+        sum(keep),
+        code_value,
+        word
       )
     }
     out
@@ -848,9 +869,14 @@ reserve_category_value <- function(x, n, code, word) {
 #' of its own, as in an occasion, and a reserve at the stage below it is
 #' exported as a first-stage reserve of that stratum.
 #' @noRd
-build_reserve_svydesign <- function(x, nest, dots, fn_name,
-                                    check_lonely = TRUE,
-                                    call = caller_env()) {
+build_reserve_svydesign <- function(
+  x,
+  nest,
+  dots,
+  fn_name,
+  check_lonely = TRUE,
+  call = caller_env()
+) {
   rlang::local_error_call(call)
   design <- get_design(x)
   stages <- get_stages_executed(x)
@@ -861,8 +887,7 @@ build_reserve_svydesign <- function(x, nest, dots, fn_name,
   if (length(stages) > 1L && identical(entry$unit$kind, "element")) {
     abort_survey_midstage_element(stages[1], call = call)
   }
-  check_reserve_respondents(record$pools, record, stages, fn_name,
-                            call = call)
+  check_reserve_respondents(record$pools, record, stages, fn_name, call = call)
   # A free name, since a user column may be called `.reserve_unit`.
   unit_col <- free_column_name(df, ".reserve_unit")
   # An added row keeps its primary unit's zone, read from the unit itself
@@ -890,8 +915,14 @@ build_reserve_svydesign <- function(x, nest, dots, fn_name,
   }
   spec$n_rows <- nrow(df)
   vars <- entry$strata$user %||% character(0)
-  sure <- self_represent(df, entry, vars, design, stages,
-                         flag_only_stage = record$stage)
+  sure <- self_represent(
+    df,
+    entry,
+    vars,
+    design,
+    stages,
+    flag_only_stage = record$stage
+  )
   df <- sure$df
   entry <- sure$entry
   vars <- sure$vars
@@ -1052,12 +1083,20 @@ phase1_pps_methods <- function(prev_phase, kinds = "pps_wor") {
   }
   design1 <- prev_phase$design %||% get_design(prev_phase$sample)
   stages1 <- prev_phase$stages %||% get_stages_executed(prev_phase$sample)
-  pps <- vapply(stages1, function(i) {
-    survey_stage_kind(design1$stages[[i]]$draw_spec) %in% kinds
-  }, logical(1))
-  unique(vapply(stages1[pps], function(i) {
-    design1$stages[[i]]$draw_spec$method
-  }, character(1)))
+  pps <- vapply(
+    stages1,
+    function(i) {
+      survey_stage_kind(design1$stages[[i]]$draw_spec) %in% kinds
+    },
+    logical(1)
+  )
+  unique(vapply(
+    stages1[pps],
+    function(i) {
+      design1$stages[[i]]$draw_spec$method
+    },
+    character(1)
+  ))
 }
 
 ## The systematic variance approximation
@@ -1084,33 +1123,44 @@ phase1_pps_methods <- function(prev_phase, kinds = "pps_wor") {
 #' every unit counts draws there.
 #' @param sample The sample `df` comes from, or `NULL` when there is none.
 #' @noRd
-systematic_approximated_stages <- function(design, stages_executed, df,
-                                           phase = NULL, sample = NULL) {
+systematic_approximated_stages <- function(
+  design,
+  stages_executed,
+  df,
+  phase = NULL,
+  sample = NULL
+) {
   certain <- if (is_tbl_sample(sample)) {
     phase_wr_stages_certain(sample, design, stages_executed)
   } else {
     integer(0)
   }
-  affected <- vapply(stages_executed, function(stage_idx) {
-    if (!is_systematic_draw(design$stages[[stage_idx]]$draw_spec)) {
-      return(FALSE)
-    }
-    # A systematic draw of one PSU is a draw proportional to size.
-    if (draws_one_per_zone(design$stages[[stage_idx]]$draw_spec)) {
-      return(FALSE)
-    }
-    # A census has no variance to approximate. Minimum replacement can take
-    # a unit more than once, so a probability of 1 or more is no census, but
-    # a stage of certainty units only is one.
-    if (!is_multi_hit_method(design$stages[[stage_idx]]$draw_spec) &&
-        spec_stage_census(df, stage_idx)) {
-      return(FALSE)
-    }
-    if (stage_idx %in% certain) {
-      return(FALSE)
-    }
-    !systematic_takes_one_per_pool(design, stage_idx, df)
-  }, logical(1))
+  affected <- vapply(
+    stages_executed,
+    function(stage_idx) {
+      if (!is_systematic_draw(design$stages[[stage_idx]]$draw_spec)) {
+        return(FALSE)
+      }
+      # A systematic draw of one PSU is a draw proportional to size.
+      if (draws_one_per_zone(design$stages[[stage_idx]]$draw_spec)) {
+        return(FALSE)
+      }
+      # A census has no variance to approximate. Minimum replacement can take
+      # a unit more than once, so a probability of 1 or more is no census, but
+      # a stage of certainty units only is one.
+      if (
+        !is_multi_hit_method(design$stages[[stage_idx]]$draw_spec) &&
+          spec_stage_census(df, stage_idx)
+      ) {
+        return(FALSE)
+      }
+      if (stage_idx %in% certain) {
+        return(FALSE)
+      }
+      !systematic_takes_one_per_pool(design, stage_idx, df)
+    },
+    logical(1)
+  )
 
   lapply(stages_executed[affected], function(stage_idx) {
     label <- design$stages[[stage_idx]]$label
@@ -1154,8 +1204,13 @@ systematic_takes_one_per_pool <- function(design, stage_idx, df) {
 check_systematic_variance <- function(
   stages,
   choice,
-  approximation = c("srswor", "generic_replicates", "ultimate_cluster",
-                    "sd1", "sd2"),
+  approximation = c(
+    "srswor",
+    "generic_replicates",
+    "ultimate_cluster",
+    "sd1",
+    "sd2"
+  ),
   fn_name = "as_svydesign",
   call = caller_env()
 ) {
@@ -1166,32 +1221,54 @@ check_systematic_variance <- function(
     rlang::arg_match(approximation),
     "samplyr_error_internal"
   )
-  named <- vapply(stages, function(s) {
-    if (is_null(s$phase)) s$name else paste0(s$name, ", phase ", s$phase)
-  }, character(1))
+  named <- vapply(
+    stages,
+    function(s) {
+      if (is_null(s$phase)) s$name else paste0(s$name, ", phase ", s$phase)
+    },
+    character(1)
+  )
 
-  mr_note <- if (any(vapply(stages, function(s) {
-    identical(s$method, "pps_systematic_mr")
-  }, logical(1)))) {
-    c("i" = "On such a frame the with-replacement variance of
-             {.val pps_systematic_mr} can be exactly zero.")
+  mr_note <- if (
+    any(vapply(
+      stages,
+      function(s) {
+        identical(s$method, "pps_systematic_mr")
+      },
+      logical(1)
+    ))
+  ) {
+    c(
+      "i" = "On such a frame the with-replacement variance of
+             {.val pps_systematic_mr} can be exactly zero."
+    )
   }
-  estimator <- if (approximation %in% c("srswor", "ultimate_cluster",
-                                       "sd1", "sd2")) {
-    per_stage <- vapply(stages, function(s) {
-      what <- if (approximation %in% c("sd1", "sd2")) {
-        paste0("successive differences (", toupper(approximation),
-               ") in the sampler's order")
-      } else if (identical(approximation, "ultimate_cluster") ||
-                    identical(s$method, "pps_systematic_mr")) {
-        "a with-replacement approximation"
-      } else if (isTRUE(s$unequal)) {
-        "Brewer's approximation"
-      } else {
-        "a simple random sampling approximation"
-      }
-      paste(what, "for", s$name)
-    }, character(1))
+  estimator <- if (
+    approximation %in% c("srswor", "ultimate_cluster", "sd1", "sd2")
+  ) {
+    per_stage <- vapply(
+      stages,
+      function(s) {
+        what <- if (approximation %in% c("sd1", "sd2")) {
+          paste0(
+            "successive differences (",
+            toupper(approximation),
+            ") in the sampler's order"
+          )
+        } else if (
+          identical(approximation, "ultimate_cluster") ||
+            identical(s$method, "pps_systematic_mr")
+        ) {
+          "a with-replacement approximation"
+        } else if (isTRUE(s$unequal)) {
+          "Brewer's approximation"
+        } else {
+          "a simple random sampling approximation"
+        }
+        paste(what, "for", s$name)
+      },
+      character(1)
+    )
     c(
       "x" = "{.fn {fn_name}} is using {per_stage}.",
       "i" = "Frame ordering or periodicity can make standard errors far too
@@ -1242,16 +1319,22 @@ check_systematic_variance <- function(
 #' @noRd
 record_systematic_variance <- function(result, stages, choice, approximation) {
   # Each systematic method is approximated differently.
-  per_stage <- vapply(stages, function(s) {
-    if (identical(approximation, "srswor") && isTRUE(s$unequal)) {
-      "brewer"
-    } else if (identical(approximation, "srswor") &&
-               identical(s$method, "pps_systematic_mr")) {
-      "with_replacement"
-    } else {
-      approximation
-    }
-  }, character(1))
+  per_stage <- vapply(
+    stages,
+    function(s) {
+      if (identical(approximation, "srswor") && isTRUE(s$unequal)) {
+        "brewer"
+      } else if (
+        identical(approximation, "srswor") &&
+          identical(s$method, "pps_systematic_mr")
+      ) {
+        "with_replacement"
+      } else {
+        approximation
+      }
+    },
+    character(1)
+  )
   attr(result, "samplyr_systematic_variance") <- list(
     approximation = if (length(stages) > 0) per_stage else NULL,
     stages = vapply(stages, function(s) s$name, character(1)),
@@ -1377,7 +1460,11 @@ check_activation_phase1_supported <- function(
 #' those are row positions, so a substituted master of the same shape would
 #' pass every structural check while supplying different non-active rows.
 #' @noRd
-check_occasion_master_identity <- function(metadata, master, call = caller_env()) {
+check_occasion_master_identity <- function(
+  metadata,
+  master,
+  call = caller_env()
+) {
   recorded <- metadata$occasion$master_digest
   if (
     is_null(recorded) || identical(recorded, occasion_source_digest(master))
@@ -1426,8 +1513,12 @@ activation_phase2_columns <- function(df1, x, metadata, call = caller_env()) {
   block <- rep(NA_character_, nrow(df1))
   block_n <- rep(NA_real_, nrow(df1))
   prob <- rep(NA_real_, nrow(df1))
-  located <- record_pool_rows(keys, record$pools, panel = df1$.panel,
-                              call = call)
+  located <- record_pool_rows(
+    keys,
+    record$pools,
+    panel = df1$.panel,
+    call = call
+  )
 
   for (p in seq_along(record$pools)) {
     pool <- record$pools[[p]]
@@ -1537,8 +1628,12 @@ check_activation_take <- function(df1, cols, call = caller_env()) {
 #' @param certain_wr The with-replacement stages at which the phase took only
 #'   certainty units, from `phase_wr_stages_certain()`.
 #' @noRd
-spec_fpc_states_probabilities <- function(spec, id_stage_indices, scale,
-                                          certain_wr = integer(0)) {
+spec_fpc_states_probabilities <- function(
+  spec,
+  id_stage_indices,
+  scale,
+  certain_wr = integer(0)
+) {
   # A lone element stage contributes one probability term.
   covered <- if (length(id_stage_indices) == 0) {
     spec$stages[1]
@@ -1549,16 +1644,20 @@ spec_fpc_states_probabilities <- function(spec, id_stage_indices, scale,
     return(FALSE)
   }
   on_count <- identical(scale, "count")
-  all(vapply(covered, function(stage_idx) {
-    entry <- spec$stage[[as.character(stage_idx)]]
-    switch(
-      entry$kind,
-      wr = stage_idx %in% certain_wr,
-      unsupported = stage_idx == spec$stages[1] || !on_count,
-      equal_wor = !on_count || !is_null(entry$pop_count),
-      TRUE
-    )
-  }, logical(1)))
+  all(vapply(
+    covered,
+    function(stage_idx) {
+      entry <- spec$stage[[as.character(stage_idx)]]
+      switch(
+        entry$kind,
+        wr = stage_idx %in% certain_wr,
+        unsupported = stage_idx == spec$stages[1] || !on_count,
+        equal_wor = !on_count || !is_null(entry$pop_count),
+        TRUE
+      )
+    },
+    logical(1)
+  ))
 }
 
 #' The stages drawn with replacement at which a phase took only certainty units
@@ -1590,10 +1689,13 @@ phase_wr_stages_certain <- function(x, design, stages) {
     nrow(df) > 0L && !is_null(flag) && all(flag %in% TRUE)
   }
   rows <- as.data.frame(x)
-  wr <- Filter(function(k) {
-    identical(survey_stage_kind(design$stages[[k]]$draw_spec), "wr") &&
-      all_certain(rows, k)
-  }, stages)
+  wr <- Filter(
+    function(k) {
+      identical(survey_stage_kind(design$stages[[k]]$draw_spec), "wr") &&
+        all_certain(rows, k)
+    },
+    stages
+  )
   if (length(wr) == 0L) {
     return(integer(0))
   }
@@ -1723,7 +1825,9 @@ build_activation_twophase <- function(
   n_id_stages <- max(length(id_info$id_vars), 1L)
   # Phase 2 always states its correction, so only the master can fail to.
   fpc_covers_stages <- spec_fpc_states_probabilities(
-    spec1, id_info$stage_indices, fpc1$scale
+    spec1,
+    id_info$stage_indices,
+    fpc1$scale
   )
   check_twophase_stage_probs(
     n_id_stages,
@@ -1786,8 +1890,10 @@ build_activation_twophase <- function(
 stage1_sure_rows <- function(df, design, stages, flag_only_stage = NULL) {
   first <- stages[1]
   flag <- df[[paste0(".certainty_", first)]]
-  if (!is_null(flag_only_stage) &&
-        as.integer(first) %in% as.integer(flag_only_stage)) {
+  if (
+    !is_null(flag_only_stage) &&
+      as.integer(first) %in% as.integer(flag_only_stage)
+  ) {
     return((flag %||% rep(FALSE, nrow(df))) %in% TRUE)
   }
   entry <- list(prob = spec_stage_prob(df, first), certainty = flag)
@@ -1809,8 +1915,13 @@ census_rows <- function(df, design, stages, entry, flag_only_stage = NULL) {
 #'
 #' Clusters taken whole, when a later stage was drawn inside them.
 #' @noRd
-self_representing_rows <- function(df, design, stages, entry,
-                                   flag_only_stage = NULL) {
+self_representing_rows <- function(
+  df,
+  design,
+  stages,
+  entry,
+  flag_only_stage = NULL
+) {
   if (length(stages) < 2L || !identical(entry$unit$kind, "cluster")) {
     return(rep(FALSE, nrow(df)))
   }
@@ -1824,8 +1935,14 @@ self_representing_rows <- function(df, design, stages, entry,
 #' @return list(df, entry, vars, sure), with the stratum column added to
 #'   `vars` and `sure` flagging the self-representing rows.
 #' @noRd
-self_represent <- function(df, entry, vars, design, stages,
-                           flag_only_stage = NULL) {
+self_represent <- function(
+  df,
+  entry,
+  vars,
+  design,
+  stages,
+  flag_only_stage = NULL
+) {
   sure <- self_representing_rows(df, design, stages, entry, flag_only_stage)
   if (!any(sure)) {
     return(list(df = df, entry = entry, vars = vars, sure = sure))
@@ -1897,7 +2014,10 @@ window_variance_cells <- function(df, unit, metadata) {
   pool <- block <- rep(NA_integer_, nrow(df))
   for (p in seq_along(record$pools)) {
     rows <- located[[p]]$rows
-    of_unit <- rep(seq_along(record$pools[[p]]$blocks), record$pools[[p]]$blocks)
+    of_unit <- rep(
+      seq_along(record$pools[[p]]$blocks),
+      record$pools[[p]]$blocks
+    )
     pool[rows] <- p
     block[rows] <- of_unit[located[[p]]$at]
   }
@@ -2034,13 +2154,22 @@ window_ratio_spec <- function(svy, weights, cells = NULL) {
     group[alone] <- NA_character_
   }
   stand_in <- empty_unit_stand_in(
-    aux, stats::weights(svy), unit, known, group, cells %||% group
+    aux,
+    stats::weights(svy),
+    unit,
+    known,
+    group,
+    cells %||% group
   )
   aux <- stand_in$aux
   groups <- unique(stats::na.omit(group))
-  columns <- vapply(groups, function(g) {
-    ifelse(!is.na(group) & group == g, aux, 0)
-  }, numeric(nrow(df)))
+  columns <- vapply(
+    groups,
+    function(g) {
+      ifelse(!is.na(group) & group == g, aux, 0)
+    },
+    numeric(nrow(df))
+  )
   columns <- columns[, colSums(abs(columns)) > 0, drop = FALSE]
   # Every unit in its own stratum or no stratum to adjust: nothing to do.
   if (ncol(columns) == 0L) {
@@ -2049,7 +2178,9 @@ window_ratio_spec <- function(svy, weights, cells = NULL) {
   prefix <- ".ratio"
   repeat {
     names <- paste0(prefix, "_", seq_len(ncol(columns)))
-    if (!any(names %in% names(df))) break
+    if (!any(names %in% names(df))) {
+      break
+    }
     prefix <- paste0(prefix, "_")
   }
   colnames(columns) <- names
@@ -2131,7 +2262,10 @@ apply_window_ratio <- function(design, ratio) {
     )
   }
   missing <- setdiff(colnames(ratio$columns), names(design$variables))
-  design$variables <- cbind(design$variables, ratio$columns[, missing, drop = FALSE])
+  design$variables <- cbind(
+    design$variables,
+    ratio$columns[, missing, drop = FALSE]
+  )
   args <- list(
     design,
     ratio$formula,
@@ -2248,8 +2382,14 @@ build_activation_ultimate_cluster <- function(
     sure <- list(df = df, entry = entry, vars = vars, sure = census)
     # A master that took every unit has no selection variance. An occasion
     # of it draws each quota block's units without replacement.
-    blocks <- census_master_blocks(x, prev_phase, df, design, stages,
-                                   call = call)
+    blocks <- census_master_blocks(
+      x,
+      prev_phase,
+      df,
+      design,
+      stages,
+      call = call
+    )
     if (!is_null(blocks)) {
       block_col <- free_name(names(df), ".quota_block")
       sure$df[[block_col]] <- blocks$block
@@ -2263,8 +2403,14 @@ build_activation_ultimate_cluster <- function(
     }
   } else {
     census <- census_rows(df, design, stages, entry, flag_only_stage = rotated)
-    sure <- self_represent(df, entry, vars, design, stages,
-                           flag_only_stage = rotated)
+    sure <- self_represent(
+      df,
+      entry,
+      vars,
+      design,
+      stages,
+      flag_only_stage = rotated
+    )
   }
   df <- sure$df
   entry <- sure$entry
@@ -2282,7 +2428,9 @@ build_activation_ultimate_cluster <- function(
   if (is_occasion_window(x)) {
     cell_col <- free_name(names(df), ".window_cell")
     df[[cell_col]] <- window_variance_cells(
-      df, entry$unit$id, attr(x, "metadata")
+      df,
+      entry$unit$id,
+      attr(x, "metadata")
     )
     own_cell <- df[[cell_col]]
     own_cell[attr(own_cell, "fallback")] <- NA
@@ -2291,7 +2439,11 @@ build_activation_ultimate_cluster <- function(
     # Units the split leaves alone share one stratum, the collapsed strata
     # whose ratio residuals the calibration below gives.
     pooled <- pool_window_lone(
-      df, vars, design_vars, entry$unit$id, drawn = !census & !sure$sure
+      df,
+      vars,
+      design_vars,
+      entry$unit$id,
+      drawn = !census & !sure$sure
     )
     if (!is_null(pooled)) {
       df[[cell_col]] <- pooled
@@ -2347,8 +2499,13 @@ build_activation_ultimate_cluster <- function(
       split <- sum(spec_singletons(checked, id_info$stage_indices)) -
         sum(spec_singletons(unsplit, id_info$stage_indices))
     }
-    warn_lonely_strata(checked, design, id_info$stage_indices,
-                       window_split = split, call = call)
+    warn_lonely_strata(
+      checked,
+      design,
+      id_info$stage_indices,
+      window_split = split,
+      call = call
+    )
   }
 
   args <- c(
@@ -2375,8 +2532,10 @@ build_activation_ultimate_cluster <- function(
   }
   result <- survey_svydesign(args)
   # A primary unit not rotated has no activation multiplier to adjust for.
-  ratio <- if (is_occasion_window(x) &&
-                 as.integer(stages[1]) %in% as.integer(rotated)) {
+  ratio <- if (
+    is_occasion_window(x) &&
+      as.integer(stages[1]) %in% as.integer(rotated)
+  ) {
     window_ratio_spec(
       result,
       attr(x, "metadata")$occasion$source_weights %||%
@@ -2403,10 +2562,17 @@ build_activation_ultimate_cluster <- function(
 #' @return `NULL`, or a list of the `block` of each row of `df` and the
 #'   block's size `n` in units.
 #' @noRd
-census_master_blocks <- function(x, prev_phase, df, design, stages,
-                                 call = caller_env()) {
-  if (length(stages) != 1L || length(design$stages) != 1L ||
-        is_occasion_window(x)) {
+census_master_blocks <- function(
+  x,
+  prev_phase,
+  df,
+  design,
+  stages,
+  call = caller_env()
+) {
+  if (
+    length(stages) != 1L || length(design$stages) != 1L || is_occasion_window(x)
+  ) {
     return(NULL)
   }
   master <- as.data.frame(prev_phase$sample)
@@ -2417,8 +2583,12 @@ census_master_blocks <- function(x, prev_phase, df, design, stages,
   if (anyNA(at)) {
     return(NULL)
   }
-  activation <- activation_phase2_columns(master, x, attr(x, "metadata"),
-                                          call = call)
+  activation <- activation_phase2_columns(
+    master,
+    x,
+    attr(x, "metadata"),
+    call = call
+  )
   list(
     block = activation$df[[activation$cols$block]][at],
     n = activation$df[[activation$cols$block_n]][at]
@@ -2444,7 +2614,10 @@ build_activation_ultimate_svrep <- function(
   design <- prev_phase$design %||% get_design(prev_phase$sample)
   stages <- prev_phase$stages %||% get_stages_executed(prev_phase$sample)
   systematic_stages <- systematic_approximated_stages(
-    design, stages, as.data.frame(x), sample = prev_phase$sample
+    design,
+    stages,
+    as.data.frame(x),
+    sample = prev_phase$sample
   )
   check_systematic_variance(
     systematic_stages,
@@ -2471,10 +2644,13 @@ build_activation_ultimate_svrep <- function(
   }
   result <- tryCatch(
     apply_window_ratio(
-      if (any(built$spec$stage[[1]]$certainty) &&
-            needs_first_stage_rebuild(built$spec, type)) {
+      if (
+        any(built$spec$stage[[1]]$certainty) &&
+          needs_first_stage_rebuild(built$spec, type)
+      ) {
         warn_certainty_lower_wr(
-          svrep_from_first_stage(svy, built$spec, type, ...), type,
+          svrep_from_first_stage(svy, built$spec, type, ...),
+          type,
           "{.fn as_svydesign} gives the linearization variance."
         )
       } else {
@@ -2494,7 +2670,10 @@ build_activation_ultimate_svrep <- function(
     }
   )
   record_systematic_variance(
-    result, systematic_stages, systematic_variance, "generic_replicates"
+    result,
+    systematic_stages,
+    systematic_variance,
+    "generic_replicates"
   )
 }
 
@@ -2531,8 +2710,8 @@ occasion_export_route <- function(x, phase_info, method = NULL) {
 #'
 #' Phase 2's frame is the phase-1 sample, so samplyr computes that matrix
 #' itself for one PPS stage without replacement. The methods are those
-#' whose joint probabilities are positive for every pair: exact for Sampford
-#' and CPS, the high-entropy approximation for Brewer, SPS and Pareto.
+#' whose joint probabilities are positive for every pair: exact for Sampford,
+#' CPS and Brewer in a small pool, the high-entropy approximation otherwise.
 #' Systematic PPS is left out, since its pairs can have zero joint
 #' probability, which leaves the variance estimator biased whatever the
 #' matrix.
@@ -2542,8 +2721,12 @@ occasion_export_route <- function(x, phase_info, method = NULL) {
 #' @return TRUE when phase 2 takes the joint-matrix route, FALSE when it
 #'   needs no `pps`.
 #' @noRd
-check_twophase_phase2_family <- function(spec2, user_pps, method = NULL,
-                                         call = caller_env()) {
+check_twophase_phase2_family <- function(
+  spec2,
+  user_pps,
+  method = NULL,
+  call = caller_env()
+) {
   if (!is_null(user_pps)) {
     abort_samplyr(
       c(
@@ -2560,9 +2743,13 @@ check_twophase_phase2_family <- function(spec2, user_pps, method = NULL,
     return(FALSE)
   }
   # Unequal ones are refused below, for want of a joint matrix.
-  equal_wr <- vapply(spec2$stage, function(e) {
-    identical(e$kind, "wr") && !isTRUE(e$unequal)
-  }, logical(1))
+  equal_wr <- vapply(
+    spec2$stage,
+    function(e) {
+      identical(e$kind, "wr") && !isTRUE(e$unequal)
+    },
+    logical(1)
+  )
   if (any(equal_wr)) {
     abort_samplyr(
       c(
@@ -2624,7 +2811,11 @@ check_twophase_phase2_family <- function(spec2, user_pps, method = NULL,
 #' Phase-2 methods whose joint probabilities the two-phase export supplies
 #' @noRd
 twophase_joint_methods <- c(
-  "pps_sampford", "pps_cps", "pps_brewer", "pps_sps", "pps_pareto"
+  "pps_sampford",
+  "pps_cps",
+  "pps_brewer",
+  "pps_sps",
+  "pps_pareto"
 )
 
 #' Phase 2's joint inclusion probabilities, over its rows in order
@@ -2635,12 +2826,20 @@ twophase_joint_methods <- c(
 #' each phase-2 unit is one row, and the matrix, in order of first
 #' appearance, is in row order.
 #' @noRd
-twophase_phase2_joint <- function(df, prev_phase, design, stages_executed,
-                                  entry) {
-  compute_stage_jip(
-    df, as.data.frame(prev_phase$sample), design, entry$stage,
+twophase_phase2_joint <- function(
+  df,
+  prev_phase,
+  design,
+  stages_executed,
+  entry
+) {
+  drop_joint_first_moments(compute_stage_jip(
+    df,
+    as.data.frame(prev_phase$sample),
+    design,
+    entry$stage,
     stages_executed
-  )
+  ))
 }
 
 #' Is phase 2 drawn across the units phase 1 selected?
@@ -2695,8 +2894,15 @@ twophase_finer_than_psu <- function(df1, spec1, design2, stages2) {
 #' certain.
 #' @param complete Whether phase 1 is as executed.
 #' @noRd
-twophase_subsamples_wr_units <- function(df1, spec1, design1, stages1,
-                                         design2, stages2, complete = TRUE) {
+twophase_subsamples_wr_units <- function(
+  df1,
+  spec1,
+  design1,
+  stages1,
+  design2,
+  stages2,
+  complete = TRUE
+) {
   last <- stages1[length(stages1)]
   if (!identical(survey_stage_kind(design1$stages[[last]]$draw_spec), "wr")) {
     return(FALSE)
@@ -2712,17 +2918,24 @@ twophase_subsamples_wr_units <- function(df1, spec1, design1, stages1,
     return(FALSE)
   }
   first2 <- export_stage_spec(df1, design2, stages2[1])$stage[[1]]
-  any(units_per_group(first2$unit$id[random],
-                      stage_path_ids(spec1)[random]) > 1L)
+  any(
+    units_per_group(first2$unit$id[random], stage_path_ids(spec1)[random]) > 1L
+  )
 }
 
 #' Refuse `method = "full"` for a phase 2 inside with-replacement units
 #' @noRd
-abort_twophase_wr_subsample <- function(design1, stages1, complete = TRUE,
-                                        call = caller_env()) {
+abort_twophase_wr_subsample <- function(
+  design1,
+  stages1,
+  complete = TRUE,
+  call = caller_env()
+) {
   last <- stages1[length(stages1)]
-  units <- c(design1$stages[[last]]$clusters$vars,
-             paste0(".phase1_draw_", last))
+  units <- c(
+    design1$stages[[last]]$clusters$vars,
+    paste0(".phase1_draw_", last)
+  )
   abort_samplyr(
     c(
       "This two-phase design cannot be exported with
@@ -2756,14 +2969,17 @@ abort_twophase_wr_subsample <- function(design1, stages1, complete = TRUE,
 #' and 43 times with a `pps_multinomial` first stage. A phase 2 that takes
 #' whole primary units, or every row, reads the right chance.
 #' @noRd
-twophase_approx_overstates <- function(df1, spec1, design2, stages2,
-                                       all_rows) {
+twophase_approx_overstates <- function(df1, spec1, design2, stages2, all_rows) {
   !all_rows && twophase_finer_than_psu(df1, spec1, design2, stages2)
 }
 
 #' @noRd
-warn_twophase_approx <- function(method, design1, stages1,
-                                 call = caller_env()) {
+warn_twophase_approx <- function(
+  method,
+  design1,
+  stages1,
+  call = caller_env()
+) {
   units <- design1$stages[[stages1[1]]]$clusters$vars
   cli_warn(
     c(
@@ -2786,8 +3002,7 @@ warn_twophase_approx <- function(method, design1, stages1,
 }
 
 #' @noRd
-warn_twophase_across_units <- function(design1, stages1,
-                                       call = caller_env()) {
+warn_twophase_across_units <- function(design1, stages1, call = caller_env()) {
   units <- design1$stages[[stages1[1]]]$clusters$vars
   if (is_multi_hit_method(design1$stages[[stages1[1]]]$draw_spec)) {
     # Each hit is a unit of its own, named by the hit number phase 2 carries.
@@ -2933,15 +3148,19 @@ composed_subsample <- function(x) {
 #' an empty stage below left with no row, from their execution records.
 #' @noRd
 phase1_is_fixed_one_unit <- function(phase1) {
-  if (!is_tbl_sample(phase1) ||
-      !is_null(attr(phase1, "metadata")$prev_phase)) {
+  if (
+    !is_tbl_sample(phase1) ||
+      !is_null(attr(phase1, "metadata")$prev_phase)
+  ) {
     return(FALSE)
   }
   design1 <- get_design(phase1)
   stages1 <- get_stages_executed(phase1)
-  if (nrow(phase1) == 0L ||
+  if (
+    nrow(phase1) == 0L ||
       !identical(as.integer(stages1), seq_along(design1$stages)) ||
-      !sample_realization_status(phase1)$ok) {
+      !sample_realization_status(phase1)$ok
+  ) {
     return(FALSE)
   }
   df1 <- sample_every_unit_rows(phase1, design1, stages1)
@@ -2962,8 +3181,10 @@ phase1_is_fixed_one_unit <- function(phase1) {
     if (is_random_size_method(draw)) {
       recorded <- identical(stage_pool_evidence(phase1, k), "none_empty") &&
         stage_takes_every_unit(df1, spec1, pos, k)
-      if (!recorded &&
-            !bernoulli_takes_every_unit(design1$stages[[k]], df1, pos, k)) {
+      if (
+        !recorded &&
+          !bernoulli_takes_every_unit(design1$stages[[k]], df1, pos, k)
+      ) {
         return(FALSE)
       }
     } else if (
@@ -3053,11 +3274,13 @@ bernoulli_takes_every_unit <- function(stage, df1, pos, k) {
     return(FALSE)
   }
   if (!is.data.frame(size)) {
-    return(length(strata) == 0L && length(size) == 1L &&
-             all(size >= count))
+    return(length(strata) == 0L && length(size) == 1L && all(size >= count))
   }
-  if (length(strata) == 0L || !all(c(strata, "n") %in% names(size)) ||
-        !all(strata %in% names(df1))) {
+  if (
+    length(strata) == 0L ||
+      !all(c(strata, "n") %in% names(size)) ||
+      !all(strata %in% names(df1))
+  ) {
     return(FALSE)
   }
   keys <- size[strata]
@@ -3104,8 +3327,13 @@ fixed_phase1_subsample <- function(x) {
   }
   metadata <- attr(x, "metadata")
   metadata$prev_phase <- NULL
-  new_tbl_sample(as.data.frame(x), get_design(x), get_stages_executed(x),
-                 seed = attr(x, "seed"), metadata = metadata)
+  new_tbl_sample(
+    as.data.frame(x),
+    get_design(x),
+    get_stages_executed(x),
+    seed = attr(x, "seed"),
+    metadata = metadata
+  )
 }
 
 #' A subsample within phase 1's final-stage pools, as phase 1's sample
@@ -3133,7 +3361,14 @@ compose_within_pool_subsample <- function(x) {
   # A hit number is constant within its pool, which it names.
   stage_cols <- intersect(
     paste0(
-      c(".weight_", ".fpc_", ".certainty_", ".zone_", ".variance_group_", ".draw_"),
+      c(
+        ".weight_",
+        ".fpc_",
+        ".certainty_",
+        ".zone_",
+        ".variance_group_",
+        ".draw_"
+      ),
       rep(stages1, each = 6L)
     ),
     names(df1)
@@ -3175,7 +3410,8 @@ compose_within_pool_subsample <- function(x) {
   new_tbl_sample(
     df2,
     composed_design(
-      design1, design2,
+      design1,
+      design2,
       census = spec_stage_census(as.data.frame(x), stages2),
       census1 = spec_stage_census(as.data.frame(phase1), max(stages1))
     ),
@@ -3196,8 +3432,11 @@ compose_within_pool_subsample <- function(x) {
 #' every stage the record names keeps its draw.
 #' @noRd
 composed_certain_wr <- function(phase1) {
-  phase_wr_stages_certain(phase1, get_design(phase1),
-                          get_stages_executed(phase1))
+  phase_wr_stages_certain(
+    phase1,
+    get_design(phase1),
+    get_stages_executed(phase1)
+  )
 }
 
 #' Give the phase-2 strata terms a value on every phase-1 row.
@@ -3270,7 +3509,7 @@ survey_stage_kind <- function(draw_spec) {
   method <- draw_spec$method
   if (
     method %in%
-      c(wr_methods, pmr_methods) ||
+      multi_hit_methods ||
       identical(draw_spec$method_type, "wr")
   ) {
     return("wr")
@@ -3285,7 +3524,7 @@ survey_stage_kind <- function(draw_spec) {
     }
     return("pps_wor")
   }
-  if (identical(draw_spec$method_type, "balanced")) {
+  if (is_balanced_type(draw_spec$method_type)) {
     # Route custom balanced methods with cube rather than SRS variance.
     return("pps_wor")
   }
@@ -3304,7 +3543,9 @@ survey_stage_kind <- function(draw_spec) {
 #' @noRd
 phase_rows_linked <- function(df2, row_col, n1) {
   rows <- df2[[row_col]]
-  !is_null(rows) && length(rows) > 0L && !anyNA(rows) &&
+  !is_null(rows) &&
+    length(rows) > 0L &&
+    !anyNA(rows) &&
     all(rows >= 1L & rows <= n1)
 }
 
@@ -3313,8 +3554,13 @@ phase_rows_linked <- function(df2, row_col, n1) {
 #' Uses identifiers shared by both phases and requires a unique phase-1 match.
 #' Phase-2 descendants may repeat that bridge.
 #' @noRd
-resolve_phase_bridge <- function(phase1_ids, phase2_ids, df1, df2,
-                                 call = caller_env()) {
+resolve_phase_bridge <- function(
+  phase1_ids,
+  phase2_ids,
+  df1,
+  df2,
+  call = caller_env()
+) {
   candidates <- unique(c(phase1_ids, phase2_ids))
   bridge_vars <- candidates[
     candidates %in% names(df1) & candidates %in% names(df2)
@@ -3387,11 +3633,15 @@ resolve_phase_bridge <- function(phase1_ids, phase2_ids, df1, df2,
   )
 
   reachable <- distinct2[
-    !is.na(vctrs::vec_match(distinct2, matches$key)), , drop = FALSE
+    !is.na(vctrs::vec_match(distinct2, matches$key)),
+    ,
+    drop = FALSE
   ]
   if (nrow(reachable) < nrow(distinct2)) {
     orphans <- distinct2[
-      is.na(vctrs::vec_match(distinct2, matches$key)), , drop = FALSE
+      is.na(vctrs::vec_match(distinct2, matches$key)),
+      ,
+      drop = FALSE
     ]
     abort_samplyr(
       c(
@@ -3510,8 +3760,11 @@ survey_unread_stages <- function(svy, n_rows) {
     return(out)
   }
   popsize <- svy$fpc$popsize
-  if (is_null(popsize) || !isFALSE(svy$fpc$pps) ||
-      !isTRUE(getOption("survey.use_rcpp"))) {
+  if (
+    is_null(popsize) ||
+      !isFALSE(svy$fpc$pps) ||
+      !isTRUE(getOption("survey.use_rcpp"))
+  ) {
     return(NULL)
   }
   zero <- svy$fpc$sampsize / popsize == 0
@@ -3536,9 +3789,14 @@ survey_unread_stages <- function(svy, n_rows) {
 #'   stage survey's variance never reads, which no singleton there can stop.
 #'   `NULL` reads every stage.
 #' @noRd
-warn_lonely_strata <- function(spec, design, id_stage_indices,
-                               window_split = 0L, unread = NULL,
-                               call = caller_env()) {
+warn_lonely_strata <- function(
+  spec,
+  design,
+  id_stage_indices,
+  window_split = 0L,
+  unread = NULL,
+  call = caller_env()
+) {
   if (!identical(getOption("survey.lonely.psu", "fail"), "fail")) {
     return(invisible(NULL))
   }
@@ -3622,17 +3880,23 @@ inform_stage_certainty_drawn <- function(token, n_units, call = caller_env()) {
 #' primary unit. `df` is the rows the export uses, its zero rows included.
 #' @return The vanished units' keys as a data frame, or NULL.
 #' @noRd
-vanished_primary_units <- function(x, design = get_design(x),
-                                   stages = get_stages_executed(x),
-                                   df = as.data.frame(x)) {
+vanished_primary_units <- function(
+  x,
+  design = get_design(x),
+  stages = get_stages_executed(x),
+  df = as.data.frame(x)
+) {
   records <- sample_empty_parents(x)
   vars <- design$stages[[stages[1]]]$clusters$vars
   if (length(records) == 0L || is_null(vars)) {
     return(NULL)
   }
-  keys <- Filter(Negate(is_null), lapply(records, function(r) {
-    if (all(vars %in% names(r$keys))) r$keys[vars]
-  }))
+  keys <- Filter(
+    Negate(is_null),
+    lapply(records, function(r) {
+      if (all(vars %in% names(r$keys))) r$keys[vars]
+    })
+  )
   if (length(keys) == 0L) {
     return(NULL)
   }
@@ -3661,10 +3925,13 @@ sample_empty_parents <- function(x) {
 #' Reached by a route that does not add zero rows, and by a unit whose
 #' record keeps no row to build one from.
 #' @noRd
-check_export_primary_units <- function(x, design = get_design(x),
-                                       stages = get_stages_executed(x),
-                                       df = as.data.frame(x),
-                                       call = caller_env()) {
+check_export_primary_units <- function(
+  x,
+  design = get_design(x),
+  stages = get_stages_executed(x),
+  df = as.data.frame(x),
+  call = caller_env()
+) {
   gone <- vanished_primary_units(x, design, stages, df)
   if (is_null(gone)) {
     return(invisible(NULL))
@@ -3708,10 +3975,14 @@ check_export_primary_units <- function(x, design = get_design(x),
 #' `zero_from` attribute gives that stage for each row, `NA` for a row of
 #' the sample, so a count of a stage's selections can leave them out.
 #' @noRd
-export_rows <- function(x, design = get_design(x),
-                        stages = get_stages_executed(x),
-                        every_level = FALSE, notify = TRUE,
-                        call = caller_env()) {
+export_rows <- function(
+  x,
+  design = get_design(x),
+  stages = get_stages_executed(x),
+  every_level = FALSE,
+  notify = TRUE,
+  call = caller_env()
+) {
   df <- as.data.frame(x)
   zero_from <- rep(NA_integer_, nrow(df))
   records <- if (every_level) {
@@ -3725,9 +3996,12 @@ export_rows <- function(x, design = get_design(x),
   if (length(records) > 0L) {
     zero <- lapply(records, function(r) empty_unit_rows(df, r, stages))
     df <- vctrs::vec_rbind(df, !!!zero)
-    zero_from <- c(zero_from, unlist(lapply(records, function(r) {
-      rep(as.integer(r$stage), nrow(r$rows))
-    })))
+    zero_from <- c(
+      zero_from,
+      unlist(lapply(records, function(r) {
+        rep(as.integer(r$stage), nrow(r$rows))
+      }))
+    )
     if (notify) {
       warn_export_empty_units(records, design, call = call)
     }
@@ -3758,8 +4032,11 @@ mark_placeholder_wr_stages <- function(df, zero_from, design, stages) {
   }
   for (k in stages) {
     col <- paste0(".certainty_", k)
-    if (col %in% names(df) ||
-        !identical(survey_stage_kind(design$stages[[k]]$draw_spec), "wr")) {
+    if (
+      col %in%
+        names(df) ||
+        !identical(survey_stage_kind(design$stages[[k]]$draw_spec), "wr")
+    ) {
       next
     }
     df[[col]] <- !is.na(zero_from) & zero_from <= k
@@ -3788,21 +4065,29 @@ add_draw_emptied_units <- function(x, design, stages, df) {
   records <- attr(x, "metadata")$empty_pools
   if (".replicate" %in% names(x)) {
     reps <- union(unique(x$.replicate), extracted_replicate_id(x))
-    records <- Filter(function(r) {
-      is.na(r$replicate) || r$replicate %in% reps
-    }, records)
+    records <- Filter(
+      function(r) {
+        is.na(r$replicate) || r$replicate %in% reps
+      },
+      records
+    )
   }
-  records <- Filter(function(r) {
-    !is_null(r$rows) && r$stage >= 2L && r$stage <= max(stages)
-  }, records)
+  records <- Filter(
+    function(r) {
+      !is_null(r$rows) && r$stage >= 2L && r$stage <= max(stages)
+    },
+    records
+  )
   order <- order(-vapply(records, function(r) as.integer(r$stage), 1L))
   zero_from <- integer(0)
   for (r in records[order]) {
     k <- r$stage
     parent <- intersect(
-      c(collect_ancestor_strata_vars(design, k),
+      c(
+        collect_ancestor_strata_vars(design, k),
         collect_ancestor_cluster_vars(design, k),
-        paste0(".draw_", seq_len(k - 1L))),
+        paste0(".draw_", seq_len(k - 1L))
+      ),
       intersect(names(r$rows), names(df))
     )
     if (length(parent) == 0L) {
@@ -3812,8 +4097,12 @@ add_draw_emptied_units <- function(x, design, stages, df) {
     if (!any(lost)) {
       next
     }
-    record <- list(stage = k, replicate = r$replicate,
-                   rows = vctrs::vec_slice(r$rows, lost), n = sum(lost))
+    record <- list(
+      stage = k,
+      replicate = r$replicate,
+      rows = vctrs::vec_slice(r$rows, lost),
+      n = sum(lost)
+    )
     df <- vctrs::vec_rbind(df, empty_unit_rows(df, record, stages))
     zero_from <- c(zero_from, rep(as.integer(k), sum(lost)))
   }
@@ -3845,7 +4134,10 @@ export_empty_records <- function(x, design, stages, vanished) {
     lost <- !vctrs::vec_in(r$rows[vars], df[vars])
     keep <- if (vanished) lost else !lost
     r$rows <- vctrs::vec_slice(r$rows, keep)
-    r$n <- nrow(vctrs::vec_unique(r$rows[intersect(names(r$keys), names(r$rows))]))
+    r$n <- nrow(vctrs::vec_unique(r$rows[intersect(
+      names(r$keys),
+      names(r$rows)
+    )]))
     if (nrow(r$rows) > 0L) r
   })
   Filter(Negate(is_null), records)
@@ -3857,8 +4149,13 @@ export_empty_records <- function(x, design, stages, vanished) {
 #' activates it, once for each occasion of a window at which its panel is
 #' active, as a unit with rows would be.
 #' @noRd
-occasion_export_rows <- function(x, master, design, stages,
-                             call = caller_env()) {
+occasion_export_rows <- function(
+  x,
+  master,
+  design,
+  stages,
+  call = caller_env()
+) {
   df <- as.data.frame(x)
   # Refuses a unit of the master whose record keeps no row.
   export_rows(master, design, stages, notify = FALSE, call = call)
@@ -3878,21 +4175,33 @@ occasion_export_rows <- function(x, master, design, stages,
       active <- record$schedule$panel[
         record$schedule$occasion == w & record$schedule$active
       ]
-      on <- activate_panels(zero, record, active, allow_empty = TRUE,
-                            call = call)
+      on <- activate_panels(
+        zero,
+        record,
+        active,
+        allow_empty = TRUE,
+        call = call
+      )
       rows <- vctrs::vec_slice(zero, on$keep)
       if (".period" %in% names(rows)) {
         pairs <- grid_pairs(record$schedule)
-        rows$.period <- vctrs::vec_cast(rep(pairs$period[w], nrow(rows)),
-                                        df$.period)
+        rows$.period <- vctrs::vec_cast(
+          rep(pairs$period[w], nrow(rows)),
+          df$.period
+        )
         rows$.subround <- vctrs::vec_cast(
-          rep(pairs$subround[w], nrow(rows)), df$.subround
+          rep(pairs$subround[w], nrow(rows)),
+          df$.subround
         )
       }
       if (".visit" %in% names(rows)) {
         rows$.visit <- vctrs::vec_cast(
-          occasion_row_visits(record$schedule, rows$.panel, w,
-                              on$permanent[on$keep]),
+          occasion_row_visits(
+            record$schedule,
+            rows$.panel,
+            w,
+            on$permanent[on$keep]
+          ),
           df$.visit
         )
       }
@@ -3939,23 +4248,35 @@ empty_unit_rows <- function(df, record, stages) {
 #' Say that an export added zero rows, unless every stage asked for silence
 #' @noRd
 warn_export_empty_units <- function(records, design, call = caller_env()) {
-  loud <- Filter(function(r) {
-    !identical(design$stages[[r$stage]]$draw_spec$on_empty, "silent")
-  }, records)
+  loud <- Filter(
+    function(r) {
+      !identical(design$stages[[r$stage]]$draw_spec$on_empty, "silent")
+    },
+    records
+  )
   if (length(loud) == 0L) {
     return(invisible(NULL))
   }
   stages <- vapply(loud, function(r) r$stage, integer(1))
   counts <- vapply(loud, function(r) nrow(r$rows), integer(1))
   by_stage <- tapply(counts, stages, sum)
-  bullets <- vapply(names(by_stage), function(k) {
-    k <- as.integer(k)
-    n_k <- by_stage[[as.character(k)]]
-    paste0(
-      n_k, " unit", if (n_k > 1L) "s", " of ", stage_token(design, k - 1L),
-      " with nothing at ", stage_token(design, k)
-    )
-  }, character(1))
+  bullets <- vapply(
+    names(by_stage),
+    function(k) {
+      k <- as.integer(k)
+      n_k <- by_stage[[as.character(k)]]
+      paste0(
+        n_k,
+        " unit",
+        if (n_k > 1L) "s",
+        " of ",
+        stage_token(design, k - 1L),
+        " with nothing at ",
+        stage_token(design, k)
+      )
+    },
+    character(1)
+  )
   n <- sum(counts)
   cli_warn(
     c(
@@ -3986,12 +4307,18 @@ warn_export_empty_units <- function(records, design, call = caller_env()) {
 #' exported as zero rows, which this leaves out. A stage drawn with
 #' `on_empty = "silent"` is not named.
 #' @noRd
-warn_export_empty_parents <- function(x, design, id_stage_indices,
-                                      call = caller_env()) {
-  records <- Filter(function(r) {
-    !identical(design$stages[[r$stage]]$draw_spec$on_empty, "silent")
-  }, export_empty_records(x, design, get_stages_executed(x),
-                          vanished = FALSE))
+warn_export_empty_parents <- function(
+  x,
+  design,
+  id_stage_indices,
+  call = caller_env()
+) {
+  records <- Filter(
+    function(r) {
+      !identical(design$stages[[r$stage]]$draw_spec$on_empty, "silent")
+    },
+    export_empty_records(x, design, get_stages_executed(x), vanished = FALSE)
+  )
   if (length(records) == 0L || length(id_stage_indices) < 2L) {
     return(invisible(NULL))
   }
@@ -4000,7 +4327,8 @@ warn_export_empty_parents <- function(x, design, id_stage_indices,
   for (stage_idx in stages) {
     n_empty <- sum(vapply(
       Filter(function(r) identical(r$stage, stage_idx), records),
-      function(r) r$n, integer(1)
+      function(r) r$n,
+      integer(1)
     ))
     token <- stage_token(design, stage_idx)
     parent <- stage_token(design, stage_idx - 1L)
@@ -4055,8 +4383,10 @@ spec_survey_ids <- function(
     stage_idx <- entry$stage
     if (identical(entry$unit$kind, "draw")) {
       id_var <- entry$unit$source
-      if (vctrs::vec_unique_count(entry$unit$id) >
-            vctrs::vec_unique_count(df[[id_var]])) {
+      if (
+        vctrs::vec_unique_count(entry$unit$id) >
+          vctrs::vec_unique_count(df[[id_var]])
+      ) {
         id_var <- free_name(
           c(names(df), taken),
           paste0(".", prefix, "draw_", stage_idx)
@@ -4065,8 +4395,10 @@ spec_survey_ids <- function(
       }
       id_vars <- c(id_vars, id_var)
       stage_indices <- c(stage_indices, stage_idx)
-    } else if (identical(entry$unit$kind, "cluster") ||
-               (synthesize_unclustered && n_exec > 1L)) {
+    } else if (
+      identical(entry$unit$kind, "cluster") ||
+        (synthesize_unclustered && n_exec > 1L)
+    ) {
       if (entry$midstage_element) {
         abort_survey_midstage_element(stage_idx, call = call)
       }
@@ -4231,9 +4563,13 @@ spec_strata_labels <- function(entry, df) {
 #' @return Named integer, the number of lonely pools per stage.
 #' @noRd
 spec_singletons <- function(spec, stages, unread = NULL) {
-  vapply(spec_pool_units(spec, stages, unread), function(pools) {
-    sum(pools$n_units == 1L & !pools$census & !pools$unread)
-  }, integer(1))
+  vapply(
+    spec_pool_units(spec, stages, unread),
+    function(pools) {
+      sum(pools$n_units == 1L & !pools$census & !pools$unread)
+    },
+    integer(1)
+  )
 }
 
 #' Sampled units in each pool, per represented stage
@@ -4270,13 +4606,14 @@ spec_pool_units <- function(spec, stages, unread = NULL) {
     )
     first <- !duplicated(unit)
     n_units <- tabulate(pool[first], nbins = max(c(0L, pool)))
-    row_census <- entry$census_rows %||% if (identical(entry$kind, "wr")) {
-      # Expected hits of one are no census, a declared certainty unit is.
-      !is.na(entry$certainty %||% rep(FALSE, n)) &
-        (entry$certainty %||% rep(FALSE, n))
-    } else {
-      is_certainty_probability(entry$prob %||% rep(0, n))
-    }
+    row_census <- entry$census_rows %||%
+      if (identical(entry$kind, "wr")) {
+        # Expected hits of one are no census, a declared certainty unit is.
+        !is.na(entry$certainty %||% rep(FALSE, n)) &
+          (entry$certainty %||% rep(FALSE, n))
+      } else {
+        is_certainty_probability(entry$prob %||% rep(0, n))
+      }
     census <- as.vector(tapply(
       row_census,
       factor(pool, levels = seq_along(n_units)),
@@ -4286,8 +4623,11 @@ spec_pool_units <- function(spec, stages, unread = NULL) {
     skipped <- if (is_null(unread)) {
       rep(FALSE, length(n_units))
     } else {
-      as.vector(tapply(unread[, pos], factor(pool, levels = seq_along(n_units)),
-                       all))
+      as.vector(tapply(
+        unread[, pos],
+        factor(pool, levels = seq_along(n_units)),
+        all
+      ))
     }
     out[[as.character(stage_idx)]] <- data.frame(
       n_units = n_units,
@@ -4305,17 +4645,29 @@ spec_pool_units <- function(spec, stages, unread = NULL) {
 #' scale in multi-stage PPS designs, and the legacy probability scale for one
 #' represented PPS stage.
 #' @noRd
-survey_fpc_info <- function(df, design, stages_executed, id_stage_indices,
-                            taken = character(0)) {
+survey_fpc_info <- function(
+  df,
+  design,
+  stages_executed,
+  id_stage_indices,
+  taken = character(0)
+) {
   rlang::local_error_call(caller_env())
-  later_poisson <- stages_executed[-1L][vapply(stages_executed[-1L], function(i) {
-    identical(survey_stage_kind(design$stages[[i]]$draw_spec), "rs_poisson")
-  }, logical(1))]
+  later_poisson <- stages_executed[-1L][vapply(
+    stages_executed[-1L],
+    function(i) {
+      identical(survey_stage_kind(design$stages[[i]]$draw_spec), "rs_poisson")
+    },
+    logical(1)
+  )]
   if (length(later_poisson)) {
-    abort_samplyr(c(
-      "Linearization export cannot represent Poisson sampling at later stages.",
-      "i" = "Use {.code as_svrepdesign(x, type = \"rwyb\")} to retain the random sample-size variance."
-    ), class = "samplyr_error_multistage_poisson_later")
+    abort_samplyr(
+      c(
+        "Linearization export cannot represent Poisson sampling at later stages.",
+        "i" = "Use {.code as_svrepdesign(x, type = \"rwyb\")} to retain the random sample-size variance."
+      ),
+      class = "samplyr_error_multistage_poisson_later"
+    )
   }
   fpc_stage_indices <- if (length(id_stage_indices) == 0) {
     stages_executed[1]
@@ -4351,7 +4703,8 @@ survey_fpc_info <- function(df, design, stages_executed, id_stage_indices,
     if (!is_null(flag) && any(flag %in% TRUE)) flag %in% TRUE
   })
 
-  needs_pi <- has_pps_wor || any(!vapply(wr_certain, is_null, logical(1))) ||
+  needs_pi <- has_pps_wor ||
+    any(!vapply(wr_certain, is_null, logical(1))) ||
     has_rs_poisson_stage1 ||
     any(stage_kind == "unsupported_first")
   scale <- if (needs_pi && length(fpc_stage_indices) > 1L) {
@@ -4377,17 +4730,24 @@ survey_fpc_info <- function(df, design, stages_executed, id_stage_indices,
 
     if (identical(kind, "wr") && !is_null(wr_certain[[i]])) {
       # Sampling fraction one for the take-all stratum, none for the draws.
-      fpc_vars <- c(fpc_vars, add_term(
-        paste0(".fpc_pi_", stage_idx), as.numeric(wr_certain[[i]])
-      ))
+      fpc_vars <- c(
+        fpc_vars,
+        add_term(
+          paste0(".fpc_pi_", stage_idx),
+          as.numeric(wr_certain[[i]])
+        )
+      )
       next
     }
     if (kind %in% c("wr", "unsupported_later")) {
-      fpc_vars <- c(fpc_vars, if (scale == "fraction") {
-        add_term(paste0(".fpc_f0_", stage_idx), 0)
-      } else {
-        add_term(paste0(".fpc_inf_", stage_idx), Inf)
-      })
+      fpc_vars <- c(
+        fpc_vars,
+        if (scale == "fraction") {
+          add_term(paste0(".fpc_f0_", stage_idx), 0)
+        } else {
+          add_term(paste0(".fpc_inf_", stage_idx), Inf)
+        }
+      )
       next
     }
 
@@ -4478,8 +4838,13 @@ survey_demote_rs_poisson_stage1 <- function(df, fpc, first_idx) {
 #' @return list(kind = "default" | "single_stage", pps = the value to forward
 #'   to the resolver, NULL for the default).
 #' @noRd
-survey_user_pps <- function(pps, design, stages_executed, df,
-                            call = caller_env()) {
+survey_user_pps <- function(
+  pps,
+  design,
+  stages_executed,
+  df,
+  call = caller_env()
+) {
   if (is_null(pps)) {
     return(list(kind = "default", pps = NULL))
   }
@@ -4499,59 +4864,73 @@ survey_user_pps <- function(pps, design, stages_executed, df,
   }
   if (identical(pps, "brewer")) {
     if (!has_pps_stage) {
-      refuse("{.code pps = \"brewer\"} applies to PPS stages, and this
-              design has none. Omit {.arg pps}.")
+      refuse(
+        "{.code pps = \"brewer\"} applies to PPS stages, and this
+              design has none. Omit {.arg pps}."
+      )
     }
     return(list(kind = "default", pps = NULL))
   }
   if (isFALSE(pps)) {
     if (has_pps_stage) {
-      refuse("{.code pps = FALSE} would read the PPS stages' inclusion
+      refuse(
+        "{.code pps = FALSE} would read the PPS stages' inclusion
               probabilities as equal-probability sampling fractions. Omit
-              {.arg pps} for Brewer's approximation.")
+              {.arg pps} for Brewer's approximation."
+      )
     }
     return(list(kind = "default", pps = NULL))
   }
   if (!identical(pps, "overton") && !inherits(pps, c("pps_spec", "HR"))) {
-    refuse("{.arg pps} takes {.code \"brewer\"}, {.code \"overton\"},
+    refuse(
+      "{.arg pps} takes {.code \"brewer\"}, {.code \"overton\"},
             {.code FALSE}, or an object from {.fn survey::ppsmat},
-            {.fn survey::HR} or {.fn survey::poisson_sampling}.")
+            {.fn survey::HR} or {.fn survey::poisson_sampling}."
+    )
   }
   # These specifications describe stage 1 alone, from its inclusion
   # probabilities, so a PPS stage further down does not justify them.
   first_kind <- survey_stage_kind(design$stages[[stages_executed[1]]]$draw_spec)
   if (identical(first_kind, "wr")) {
-    refuse("Stage 1 is drawn with replacement or minimum replacement, so its
+    refuse(
+      "Stage 1 is drawn with replacement or minimum replacement, so its
             rows carry expected hits, not the inclusion probabilities
             {.arg pps} needs. Omit {.arg pps} for the with-replacement
-            export.")
+            export."
+    )
   }
   first_mos <- design$stages[[stages_executed[1]]]$draw_spec$mos
   pps_first <- identical(first_kind, "pps_wor") ||
     (identical(first_kind, "rs_poisson") && !is_null(first_mos))
   if (!pps_first) {
-    refuse("{.arg pps} describes an unequal-probability stage 1, and
-            stage 1 of this design is not one. Omit {.arg pps}.")
+    refuse(
+      "{.arg pps} describes an unequal-probability stage 1, and
+            stage 1 of this design is not one. Omit {.arg pps}."
+    )
   }
   # Overton and HR assume a fixed sample size, which a Poisson stage lacks.
   if (identical(first_kind, "rs_poisson") && !inherits(pps, "pps_spec")) {
-    refuse("Stage 1 is drawn by Poisson sampling, whose sample size is
+    refuse(
+      "Stage 1 is drawn by Poisson sampling, whose sample size is
             random. {.code \"overton\"} and {.fn survey::HR} assume a
             fixed size and would leave that part out of the variance.
             Omit {.arg pps} for the exact Poisson variance, or pass
-            {.fn survey::ppsmat} or {.fn survey::poisson_sampling}.")
+            {.fn survey::ppsmat} or {.fn survey::poisson_sampling}."
+    )
   }
   # poisson_sampling() is ppscov() on a diagonal matrix: independent
   # selections, which a fixed-size stage does not have.
   poisson_spec <- inherits(pps, "ppsdcheck") &&
     inherits(pps$dcheck, "ddiMatrix")
   if (identical(first_kind, "pps_wor") && poisson_spec) {
-    refuse("Stage 1 selects a fixed number of units, so its selections are
+    refuse(
+      "Stage 1 selects a fixed number of units, so its selections are
             not independent. {.fn survey::poisson_sampling} treats them as
             independent and would add the variance of a random sample
             size. Omit {.arg pps} for Brewer's approximation, or pass
             {.code \"overton\"}, {.fn survey::HR} or
-            {.fn survey::ppsmat}.")
+            {.fn survey::ppsmat}."
+    )
   }
   if (inherits(pps, "pps_spec")) {
     first <- design$stages[[stages_executed[1]]]
@@ -4593,11 +4972,13 @@ survey_resolve_pps <- function(
   rlang::local_error_call(caller_env())
   if (!is_null(user_pps)) {
     # A user pps object describes stage 1 only.
-    if (inherits(user_pps, "ppsmat") &&
+    if (
+      inherits(user_pps, "ppsmat") &&
         identical(
           design$stages[[stages_executed[1]]]$draw_spec$method,
           "pps_systematic"
-        )) {
+        )
+    ) {
       cli_warn(
         c(
           "A sampled joint matrix cannot establish full pair positivity for systematic PPS.",
@@ -4711,22 +5092,38 @@ survey_resolve_pps <- function(
 #' @noRd
 svydesign_accepted_args <- c(
   # survey::svydesign() and its default method
-  "variables", "nest", "check.strata", "pps", "calibrate.formula",
-  "variance", "na_weights"
+  "variables",
+  "nest",
+  "check.strata",
+  "pps",
+  "calibrate.formula",
+  "variance",
+  "na_weights"
 )
 
 #' @noRd
 twophase_accepted_args <- c(
   # These are the only forwardable `survey::twophase()` arguments.
-  "method", "pps"
+  "method",
+  "pps"
 )
 
 #' @noRd
 svrepdesign_accepted_args <- c(
   # survey::as.svrepdesign() and its default method
-  "type", "fay.rho", "fpc", "fpctype", "compress", "mse",
+  "type",
+  "fay.rho",
+  "fpc",
+  "fpctype",
+  "compress",
+  "mse",
   # Include arguments used by the replicate-weight generators.
-  "match", "small", "large", "hadamard.matrix", "lonely.psu", "replicates",
+  "match",
+  "small",
+  "large",
+  "hadamard.matrix",
+  "lonely.psu",
+  "replicates",
   "multicore"
 )
 
@@ -4745,12 +5142,23 @@ svrepdesign_accepted_args <- c(
 #' both paths and is the documented route to an exact PPS variance.
 #' @noRd
 svydesign_derived_args <- c(
-  "ids", "probs", "strata", "weights", "fpc", "data"
+  "ids",
+  "probs",
+  "strata",
+  "weights",
+  "fpc",
+  "data"
 )
 
 #' @noRd
 twophase_derived_args <- c(
-  "id", "strata", "probs", "weights", "fpc", "subset", "data"
+  "id",
+  "strata",
+  "probs",
+  "weights",
+  "fpc",
+  "subset",
+  "data"
 )
 
 #' @noRd
@@ -4758,17 +5166,21 @@ svrepdesign_derived_args <- "design"
 
 #' @rdname as_svydesign
 #' @export
-as_svydesign.tbl_sample <- function(x, ..., nest = TRUE, method = NULL,
-                                   systematic_variance = c("warn",
-                                                           "approximate",
-                                                           "error"),
-                                   stages = NULL) {
+as_svydesign.tbl_sample <- function(
+  x,
+  ...,
+  nest = TRUE,
+  method = NULL,
+  systematic_variance = c("warn", "approximate", "error"),
+  stages = NULL
+) {
   systematic_variance <- with_error_class(
     rlang::arg_match(systematic_variance),
     "samplyr_error_survey_argument"
   )
   check_single_replicate(x, "as_svydesign")
   check_sample_unmodified(x, "as_svydesign", provisional_ok = TRUE)
+  check_sample_not_empty(x, "as_svydesign")
   check_reserve_settled(x, "as_svydesign")
   rlang::check_installed(
     "survey",
@@ -4804,7 +5216,10 @@ as_svydesign.tbl_sample <- function(x, ..., nest = TRUE, method = NULL,
       )
     }
     systematic_stages <- systematic_approximated_stages(
-      get_design(x), get_stages_executed(x)[1], as.data.frame(x), sample = x
+      get_design(x),
+      get_stages_executed(x)[1],
+      as.data.frame(x),
+      sample = x
     )
     check_systematic_variance(
       systematic_stages,
@@ -4813,9 +5228,14 @@ as_svydesign.tbl_sample <- function(x, ..., nest = TRUE, method = NULL,
     )
     return(record_systematic_variance(
       build_reserve_svydesign(
-        x, nest = nest, dots = list(...), fn_name = "as_svydesign"
+        x,
+        nest = nest,
+        dots = list(...),
+        fn_name = "as_svydesign"
       ),
-      systematic_stages, systematic_variance, "ultimate_cluster"
+      systematic_stages,
+      systematic_variance,
+      "ultimate_cluster"
     ))
   }
 
@@ -4845,9 +5265,11 @@ as_svydesign.tbl_sample <- function(x, ..., nest = TRUE, method = NULL,
       abort_samplyr(
         c(
           "{.arg method} is only valid when converting a two-phase sample.",
-          "i" = if (phase1_is_fixed_one_unit(
-            get_prev_phase(x)$sample
-          )) {
+          "i" = if (
+            phase1_is_fixed_one_unit(
+              get_prev_phase(x)$sample
+            )
+          ) {
             "Phase 1 could select nothing else, so this second phase
              exports as a sample of its units, not through
              {.fn survey::twophase}."
@@ -4883,8 +5305,10 @@ as_svydesign.tbl_sample <- function(x, ..., nest = TRUE, method = NULL,
       class = "samplyr_error_survey_argument"
     )
   }
-  if (identical(occasion_route, "twophase") &&
-      isTRUE(attr(x, "metadata")[["occasion"]]$provisional)) {
+  if (
+    identical(occasion_route, "twophase") &&
+      isTRUE(attr(x, "metadata")[["occasion"]]$provisional)
+  ) {
     abort_samplyr(
       c(
         "{.arg method} asks for the two-phase export, which reads the whole
@@ -4936,8 +5360,10 @@ as_svydesign.tbl_sample <- function(x, ..., nest = TRUE, method = NULL,
     forwarded_to = if (to_twophase) "survey::twophase" else "survey::svydesign"
   )
 
-  if (identical(occasion_route, "ultimate_cluster") &&
-      !is_null(list(...)[["pps"]])) {
+  if (
+    identical(occasion_route, "ultimate_cluster") &&
+      !is_null(list(...)[["pps"]])
+  ) {
     abort_samplyr(
       c(
         "{.arg pps} is not available for an occasion's ultimate-cluster export.",
@@ -4987,27 +5413,37 @@ as_svydesign.tbl_sample <- function(x, ..., nest = TRUE, method = NULL,
 
   # Inspect every contributing phase for systematic approximation.
   systematic_stages <- systematic_approximated_stages(
-    design, stages_executed, df,
-    phase = if (is_twophase) 2L else NULL, sample = x
+    design,
+    stages_executed,
+    df,
+    phase = if (is_twophase) 2L else NULL,
+    sample = x
   )
   # Single-stage pps specifications drop stages below stage 1, and a matrix or
   # HR object also replaces Brewer's approximation at stage 1.
   user_pps <- list(...)[["pps"]]
-  if (!is_twophase && is_null(stages) &&
+  if (
+    !is_twophase &&
+      is_null(stages) &&
       (identical(user_pps, "overton") ||
-         inherits(user_pps, c("pps_spec", "HR")))) {
-    systematic_stages <- Filter(function(s) {
-      identical(s$stage, stages_executed[1]) &&
-        !(inherits(user_pps, c("pps_spec", "HR")) &&
+        inherits(user_pps, c("pps_spec", "HR")))
+  ) {
+    systematic_stages <- Filter(
+      function(s) {
+        identical(s$stage, stages_executed[1]) &&
+          !(inherits(user_pps, c("pps_spec", "HR")) &&
             identical(s$method, "pps_systematic"))
-    }, systematic_stages)
+      },
+      systematic_stages
+    )
   }
   if (identical(occasion_route, "ultimate_cluster")) {
     # Only the master's first stage enters the ultimate-cluster variance.
     systematic_stages <- systematic_approximated_stages(
       prev_phase$design %||% get_design(prev_phase$sample),
       (prev_phase$stages %||% get_stages_executed(prev_phase$sample))[1],
-      df, sample = prev_phase$sample
+      df,
+      sample = prev_phase$sample
     )
   } else if (is_twophase) {
     previous <- prev_phase$sample
@@ -5016,7 +5452,8 @@ as_svydesign.tbl_sample <- function(x, ..., nest = TRUE, method = NULL,
         prev_phase$design %||% get_design(previous),
         prev_phase$stages %||% get_stages_executed(previous),
         as.data.frame(previous),
-        phase = 1L, sample = previous
+        phase = 1L,
+        sample = previous
       ),
       # An occasion's stages are its master's, and activation is not systematic.
       if (!is_activation) systematic_stages
@@ -5024,11 +5461,16 @@ as_svydesign.tbl_sample <- function(x, ..., nest = TRUE, method = NULL,
   }
   if (!is_null(stages) && !is_twophase) {
     systematic_stages <- stage_export_systematic_stages(
-      x, design, stages_executed, stages
+      x,
+      design,
+      stages_executed,
+      stages
     )
   }
-  approximation <- if (identical(occasion_route, "ultimate_cluster") ||
-                         identical(stages, 1L)) {
+  approximation <- if (
+    identical(occasion_route, "ultimate_cluster") ||
+      identical(stages, 1L)
+  ) {
     "ultimate_cluster"
   } else {
     "srswor"
@@ -5042,7 +5484,8 @@ as_svydesign.tbl_sample <- function(x, ..., nest = TRUE, method = NULL,
       approximation = approximation
     )
   }
-  twophase_build <- is_twophase && !is_activation &&
+  twophase_build <- is_twophase &&
+    !is_activation &&
     !identical(occasion_route, "ultimate_cluster")
   if (!twophase_build) {
     check_systematic()
@@ -5050,7 +5493,10 @@ as_svydesign.tbl_sample <- function(x, ..., nest = TRUE, method = NULL,
 
   record_systematic <- function(result) {
     record_systematic_variance(
-      result, systematic_stages, systematic_variance, approximation
+      result,
+      systematic_stages,
+      systematic_variance,
+      approximation
     )
   }
 
@@ -5111,22 +5557,36 @@ build_twophase_svydesign <- function(
   call = caller_env()
 ) {
   prepared <- twophase_svydesign_args(
-    df, design, stages_executed, prev_phase, method, dots, call = call
+    df,
+    design,
+    stages_executed,
+    prev_phase,
+    method,
+    dots,
+    call = call
   )
   result <- survey_twophase(prepared$args, call = call)
   # Checked once survey accepts the phases, so its own refusals come first.
   if (any(prepared$lonely1 > 0L)) {
     if (prepared$use_weights) {
-      warn_twophase_phase1_lonely(prepared$lonely1, prepared$design1,
-                                  call = call)
+      warn_twophase_phase1_lonely(
+        prepared$lonely1,
+        prepared$design1,
+        call = call
+      )
     } else {
-      abort_twophase_phase1_lonely(prepared$lonely1, prepared$design1,
-                                   call = call)
+      abort_twophase_phase1_lonely(
+        prepared$lonely1,
+        prepared$design1,
+        call = call
+      )
     }
   }
   if (prepared$joint_route) {
     lonely2 <- twophase_phase2_lonely(
-      prepared$spec2, prepared$design2, prepared$row2
+      prepared$spec2,
+      prepared$design2,
+      prepared$row2
     )
     result <- twophase_phase2_syg(
       result,
@@ -5164,7 +5624,8 @@ twophase_svydesign_args <- function(
   # A phase-1 unit found empty is a zero row that phase 2 did not reach.
   # Phase 2's design names phase 1's hits by their carried names.
   df1 <- with_phase_draw_columns(
-    export_rows(phase1, design1, stages1, call = call), phase1
+    export_rows(phase1, design1, stages1, call = call),
+    phase1
   )
   df2 <- df
   design2 <- design
@@ -5214,10 +5675,14 @@ twophase_svydesign_args <- function(
   # Refused before the bridge, so a linkage problem is not reported instead.
   is_poisson <- function(e) identical(e$kind, "rs_poisson")
   if (any(vapply(c(spec1$stage, spec2$stage), is_poisson, logical(1)))) {
-    abort_samplyr(c(
-      "Two-phase export does not support Poisson sampling in either phase.",
-      "i" = "The current two-phase bridge cannot represent the random sample-size variance."
-    ), class = "samplyr_error_twophase_poisson", call = call)
+    abort_samplyr(
+      c(
+        "Two-phase export does not support Poisson sampling in either phase.",
+        "i" = "The current two-phase bridge cannot represent the random sample-size variance."
+      ),
+      class = "samplyr_error_twophase_poisson",
+      call = call
+    )
   }
 
   row_col <- phase_row_column(phase1)
@@ -5298,7 +5763,10 @@ twophase_svydesign_args <- function(
   df2 <- fpc2$df
 
   joint_route <- check_twophase_phase2_family(
-    spec2, dots[["pps"]], method, call = call
+    spec2,
+    dots[["pps"]],
+    method,
+    call = call
   )
 
   strata2_extra <- setdiff(strata2$vars, names(df1))
@@ -5415,43 +5883,74 @@ twophase_svydesign_args <- function(
   }
 
   use_weights <- !is_null(method) && method %in% c("approx", "simple")
-  if (!use_weights && twophase_subsamples_wr_units(
-    df1, spec1, design1, stages1, design2, stages_executed,
-    complete = phase1_status$ok
-  )) {
-    abort_twophase_wr_subsample(design1, stages1,
-                                complete = phase1_status$ok, call = call)
+  if (
+    !use_weights &&
+      twophase_subsamples_wr_units(
+        df1,
+        spec1,
+        design1,
+        stages1,
+        design2,
+        stages_executed,
+        complete = phase1_status$ok
+      )
+  ) {
+    abort_twophase_wr_subsample(
+      design1,
+      stages1,
+      complete = phase1_status$ok,
+      call = call
+    )
   }
 
   # One probability term per ID stage unless the FPCs carry it.
   n_id_stages <- max(
-    length(id_info1$id_vars), length(id_vars2)
+    length(id_info1$id_vars),
+    length(id_vars2)
   )
   certain_wr1 <- phase_wr_stages_certain(phase1, design1, stages1)
   fpc_covers_stages <- spec_fpc_states_probabilities(
-    spec1, id_info1$stage_indices, fpc1$scale, certain_wr1
+    spec1,
+    id_info1$stage_indices,
+    fpc1$scale,
+    certain_wr1
   ) &&
     spec_fpc_states_probabilities(
-      spec2, id_info2$stage_indices, fpc2$scale
+      spec2,
+      id_info2$stage_indices,
+      fpc2$scale
     )
 
   # A phase 2 taking every phase-1 row adds no variance, and survey cannot
   # read its all-one probabilities next to a matrix.
-  if (joint_route && all(in_phase2) &&
-      all(is_certainty_probability(1 / df_combined[[cond_col]]))) {
+  if (
+    joint_route &&
+      all(in_phase2) &&
+      all(is_certainty_probability(1 / df_combined[[cond_col]]))
+  ) {
     joint_route <- FALSE
   }
 
   if (joint_route) {
     # survey reads phase 2's probabilities off `probs` next to the matrix.
     phase1_covered <- spec_fpc_states_probabilities(
-      spec1, id_info1$stage_indices, fpc1$scale, certain_wr1
+      spec1,
+      id_info1$stage_indices,
+      fpc1$scale,
+      certain_wr1
     )
     check_twophase_stage_probs(
-      length(id_info1$id_vars), FALSE, phase1_covered, call = call
+      length(id_info1$id_vars),
+      FALSE,
+      phase1_covered,
+      call = call
     )
     joint <- twophase_phase2_joint(
-      df, prev_phase, design2, stages_executed, spec2$stage[[1]]
+      df,
+      prev_phase,
+      design2,
+      stages_executed,
+      spec2$stage[[1]]
     )
     probs_arg <- list(
       if (!phase1_covered) survey_formula_from_vars(prob1_col),
@@ -5462,7 +5961,10 @@ twophase_svydesign_args <- function(
     pps_arg <- list(NULL, survey::ppsmat(joint[row2, row2, drop = FALSE]))
   } else {
     check_twophase_stage_probs(
-      n_id_stages, use_weights, fpc_covers_stages, call = call
+      n_id_stages,
+      use_weights,
+      fpc_covers_stages,
+      call = call
     )
   }
 
@@ -5502,13 +6004,19 @@ twophase_svydesign_args <- function(
   if (twophase_across_units(df1, spec1, design2, stages_executed)) {
     warn_twophase_across_units(design1, stages1, call = call)
   }
-  if (use_weights && twophase_approx_overstates(
-    df1, spec1, design2, stages_executed,
-    all_rows = !anyNA(vctrs::vec_match(
-      df1[seq_len(nrow(phase1)), bridge_vars, drop = FALSE],
-      df2[, bridge_vars, drop = FALSE]
-    ))
-  )) {
+  if (
+    use_weights &&
+      twophase_approx_overstates(
+        df1,
+        spec1,
+        design2,
+        stages_executed,
+        all_rows = !anyNA(vctrs::vec_match(
+          df1[seq_len(nrow(phase1)), bridge_vars, drop = FALSE],
+          df2[, bridge_vars, drop = FALSE]
+        ))
+      )
+  ) {
     warn_twophase_approx(method, design1, stages1, call = call)
   }
   list(
@@ -5568,8 +6076,12 @@ twophase_phase2_lonely <- function(spec2, design2, row2) {
 #' so domains keep the form. An object laid out otherwise is refused rather
 #' than left in the Horvitz-Thompson form.
 #' @noRd
-twophase_phase2_syg <- function(result, n2, lonely = integer(0),
-                                call = caller_env()) {
+twophase_phase2_syg <- function(
+  result,
+  n2,
+  lonely = integer(0),
+  call = caller_env()
+) {
   dcheck <- result$dcheck
   is_square <- function(m) {
     inherits(m, "Matrix") && identical(dim(m), c(n2, n2))
@@ -5674,8 +6186,14 @@ twophase_phase2_syg <- function(result, n2, lonely = integer(0),
 #'   (`NULL` when `certain`), `ids` (`NULL` when unchanged), `strata` and
 #'   `certain`.
 #' @noRd
-census_fpc_restated <- function(ids, strata, fpc, data, rows = NULL,
-                                call = caller_env()) {
+census_fpc_restated <- function(
+  ids,
+  strata,
+  fpc,
+  data,
+  rows = NULL,
+  call = caller_env()
+) {
   if (!inherits(fpc, "formula")) {
     return(NULL)
   }
@@ -5684,8 +6202,11 @@ census_fpc_restated <- function(ids, strata, fpc, data, rows = NULL,
     return(NULL)
   }
   used <- data[rows, , drop = FALSE]
-  values <- as.matrix(stats::model.frame(fpc, data = used,
-                                         na.action = stats::na.pass))
+  values <- as.matrix(stats::model.frame(
+    fpc,
+    data = used,
+    na.action = stats::na.pass
+  ))
   if (!isTRUE(all(values == 1))) {
     return(NULL)
   }
@@ -5695,9 +6216,13 @@ census_fpc_restated <- function(ids, strata, fpc, data, rows = NULL,
     return(NULL)
   }
   probe <- function(ids, strata) {
-    survey::svydesign(ids = ids, strata = strata,
-                      weights = rep(1, length(rows)), data = used,
-                      nest = TRUE)
+    survey::svydesign(
+      ids = ids,
+      strata = strata,
+      weights = rep(1, length(rows)),
+      data = used,
+      nest = TRUE
+    )
   }
   design <- probe(ids, strata)
   counts <- design$fpc$sampsize[, seq_len(ncol(values)), drop = FALSE]
@@ -5712,12 +6237,19 @@ census_fpc_restated <- function(ids, strata, fpc, data, rows = NULL,
     }
     used <- data[rows, , drop = FALSE]
     new_ids <- survey_formula_from_vars(units)
-    counts <- probe(new_ids, NULL)$fpc$sampsize[, seq_len(ncol(values)),
-                                                 drop = FALSE]
+    counts <- probe(new_ids, NULL)$fpc$sampsize[,
+      seq_len(ncol(values)),
+      drop = FALSE
+    ]
   }
   if (all(counts == 1)) {
-    return(list(data = data, fpc = NULL, ids = NULL, strata = strata,
-                certain = TRUE))
+    return(list(
+      data = data,
+      fpc = NULL,
+      ids = NULL,
+      strata = strata,
+      certain = TRUE
+    ))
   }
   terms <- character(0)
   for (k in seq_len(ncol(counts))) {
@@ -5726,8 +6258,13 @@ census_fpc_restated <- function(ids, strata, fpc, data, rows = NULL,
     data[[term]][rows] <- counts[, k]
     terms <- c(terms, term)
   }
-  list(data = data, fpc = survey_formula_from_vars(terms), ids = new_ids,
-       strata = if (!is_null(new_ids)) NULL else strata, certain = FALSE)
+  list(
+    data = data,
+    fpc = survey_formula_from_vars(terms),
+    ids = new_ids,
+    strata = if (!is_null(new_ids)) NULL else strata,
+    certain = FALSE
+  )
 }
 
 #' Number of primary units survey sees, nested in first-stage strata
@@ -5762,10 +6299,15 @@ single_certain_psu <- function(args) {
     return(args)
   }
   data <- args$data
-  first <- stats::model.frame(args$fpc, data = data,
-                              na.action = stats::na.pass)[[1]]
-  if (count_survey_psus(args$ids, args$strata, data) != 1L ||
-      !isTRUE(all(first == 1))) {
+  first <- stats::model.frame(
+    args$fpc,
+    data = data,
+    na.action = stats::na.pass
+  )[[1]]
+  if (
+    count_survey_psus(args$ids, args$strata, data) != 1L ||
+      !isTRUE(all(first == 1))
+  ) {
     return(args)
   }
   if (is_null(args$strata)) {
@@ -5786,8 +6328,13 @@ single_certain_psu <- function(args) {
 #' @noRd
 survey_svydesign <- function(args, call = caller_env()) {
   args <- single_certain_psu(args)
-  restated <- census_fpc_restated(args$ids, args$strata, args$fpc,
-                                  args$data, call = call)
+  restated <- census_fpc_restated(
+    args$ids,
+    args$strata,
+    args$fpc,
+    args$data,
+    call = call
+  )
   if (!is_null(restated)) {
     args$data <- restated$data
     args["fpc"] <- list(restated$fpc)
@@ -5798,8 +6345,10 @@ survey_svydesign <- function(args, call = caller_env()) {
   }
   # survey refuses one primary unit outside a stratum, so the refusal
   # carries a class and its alternative.
-  if (is_null(args$strata) &&
-      count_survey_psus(args$ids, NULL, args$data) == 1L) {
+  if (
+    is_null(args$strata) &&
+      count_survey_psus(args$ids, NULL, args$data) == 1L
+  ) {
     abort_one_primary_unit("The sample", call = call)
   }
   result <- do.call(survey::svydesign, args)
@@ -5819,8 +6368,7 @@ survey_svydesign <- function(args, call = caller_env()) {
 #' survey's two-phase design refuses a phase 1 of one unit even when that
 #' unit is taken with certainty (`certain`).
 #' @noRd
-abort_one_primary_unit <- function(what, certain = FALSE,
-                                   call = caller_env()) {
+abort_one_primary_unit <- function(what, certain = FALSE, call = caller_env()) {
   message <- if (certain) {
     c(
       "{what} holds a single primary unit, taken with certainty.",
@@ -5844,8 +6392,7 @@ abort_one_primary_unit <- function(what, certain = FALSE,
              {.code as_svrepdesign(type = \"random_groups\")}."
     )
   }
-  abort_samplyr(message, class = "samplyr_error_export_one_unit",
-                call = call)
+  abort_samplyr(message, class = "samplyr_error_export_one_unit", call = call)
 }
 
 #' Refuse a phase 2 that survey's two-phase design cannot build
@@ -5878,8 +6425,7 @@ abort_twophase_phase2_one_unit <- function(within_one, call = caller_env()) {
              {.code as_svrepdesign(type = \"random_groups\")}."
     )
   }
-  abort_samplyr(message, class = "samplyr_error_export_one_unit",
-                call = call)
+  abort_samplyr(message, class = "samplyr_error_export_one_unit", call = call)
 }
 
 #' Refuse a full two-phase export with a phase-1 stratum of one unit
@@ -5949,14 +6495,24 @@ warn_twophase_phase1_lonely <- function(lonely, design1, call = caller_env()) {
 #'
 #' Counted on the rows the two-phase export reads, empty units included.
 #' @noRd
-phase1_lonely_strata <- function(phase1, design1, stages1,
-                                 call = caller_env()) {
+phase1_lonely_strata <- function(
+  phase1,
+  design1,
+  stages1,
+  call = caller_env()
+) {
   df1 <- with_phase_draw_columns(
-    export_rows(phase1, design1, stages1, call = call), phase1
+    export_rows(phase1, design1, stages1, call = call),
+    phase1
   )
   spec1 <- export_stage_spec(df1, design1, stages1, phase = 1L)
-  ids <- spec_survey_ids(spec1, df1, synthesize_unclustered = TRUE,
-                         prefix = "p1_", call = call)
+  ids <- spec_survey_ids(
+    spec1,
+    df1,
+    synthesize_unclustered = TRUE,
+    prefix = "p1_",
+    call = call
+  )
   spec_singletons(spec1, ids$stage_indices)
 }
 
@@ -5968,25 +6524,37 @@ survey_twophase <- function(args, call = caller_env()) {
   restated <- survey_twophase_args(args, call = call)
   args <- restated$args
   check_twophase_zero_rows(args, restated$subset, call = call)
-  if (is_null(args$strata[[1]]) &&
-      count_survey_psus(args$id[[1]], NULL, args$data) == 1L) {
+  if (
+    is_null(args$strata[[1]]) &&
+      count_survey_psus(args$id[[1]], NULL, args$data) == 1L
+  ) {
     # A first-stage correction of one is a census of that unit.
     first <- if (inherits(args$fpc[[1]], "formula")) {
-      stats::model.frame(args$fpc[[1]], data = args$data,
-                         na.action = stats::na.pass)[[1]]
+      stats::model.frame(
+        args$fpc[[1]],
+        data = args$data,
+        na.action = stats::na.pass
+      )[[1]]
     }
-    abort_one_primary_unit("Phase 1", certain = isTRUE(all(first == 1)),
-                           call = call)
+    abort_one_primary_unit(
+      "Phase 1",
+      certain = isTRUE(all(first == 1)),
+      call = call
+    )
   }
   # survey builds the phase-2 design, and phase 1's design on phase 2's
   # rows, and refuses either with one primary unit outside a stratum.
   rows2 <- args$data[restated$subset, , drop = FALSE]
-  if (is_null(args$strata[[2]]) &&
-      count_survey_psus(args$id[[2]], NULL, rows2) == 1L) {
+  if (
+    is_null(args$strata[[2]]) &&
+      count_survey_psus(args$id[[2]], NULL, rows2) == 1L
+  ) {
     abort_twophase_phase2_one_unit(within_one = FALSE, call = call)
   }
-  if (is_null(args$strata[[1]]) &&
-      count_survey_psus(args$id[[1]], NULL, rows2) == 1L) {
+  if (
+    is_null(args$strata[[1]]) &&
+      count_survey_psus(args$id[[1]], NULL, rows2) == 1L
+  ) {
     abort_twophase_phase2_one_unit(within_one = TRUE, call = call)
   }
   result <- twophase_phase1_aligned(do.call(survey::twophase, args))
@@ -6003,16 +6571,23 @@ survey_twophase_args <- function(args, call = caller_env()) {
   subset <- stats::model.frame(args$subset, data = args$data)[[1]]
   rows <- list(NULL, which(subset %in% TRUE))
   for (k in 1:2) {
-    restated <- census_fpc_restated(args$id[[k]], args$strata[[k]],
-                                    args$fpc[[k]], args$data,
-                                    rows = rows[[k]], call = call)
+    restated <- census_fpc_restated(
+      args$id[[k]],
+      args$strata[[k]],
+      args$fpc[[k]],
+      args$data,
+      rows = rows[[k]],
+      call = call
+    )
     # A phase of one unit no correction states is left to survey.
     if (is_null(restated) || restated$certain) {
       next
     }
     args$data <- restated$data
     args$fpc[k] <- list(restated$fpc)
-    if (!is_null(restated$ids)) args$id[[k]] <- restated$ids
+    if (!is_null(restated$ids)) {
+      args$id[[k]] <- restated$ids
+    }
     args$strata[k] <- list(restated$strata)
   }
   list(args = args, subset = subset %in% TRUE)
@@ -6060,26 +6635,38 @@ check_twophase_zero_rows <- function(args, subset, call = caller_env()) {
     )
   }
   psu <- first_var(args$id[[1]])
-  if (!is_null(psu) && length(unique(psu[subset])) == 1L &&
-        length(unique(psu[!zero])) == 1L) {
-    refuse("Phase 2 lies in one primary unit, and every other one phase 1
+  if (
+    !is_null(psu) &&
+      length(unique(psu[subset])) == 1L &&
+      length(unique(psu[!zero])) == 1L
+  ) {
+    refuse(
+      "Phase 2 lies in one primary unit, and every other one phase 1
             selected is empty. survey builds phase 1 again on the phase-2
-            rows and stops on a single primary unit.")
+            rows and stops on a single primary unit."
+    )
   }
   prob2 <- first_var(args$probs[[2]])
-  if (!is_null(args$pps[[2]]) && !is_null(prob2) &&
-        all(is_certainty_probability(prob2[subset]))) {
-    refuse("Phase 2 took every unit it could draw, but not the zero row,
+  if (
+    !is_null(args$pps[[2]]) &&
+      !is_null(prob2) &&
+      all(is_certainty_probability(prob2[subset]))
+  ) {
+    refuse(
+      "Phase 2 took every unit it could draw, but not the zero row,
             and survey cannot read that census beside the phase-2 joint
-            probabilities.")
+            probabilities."
+    )
   }
   stratum <- first_var(args$strata[[2]])
   if (!is_null(stratum)) {
     lost <- setdiff(unique(stratum), unique(stratum[subset]))
     if (length(lost) > 0L && all(zero[stratum %in% lost])) {
-      refuse("The zero row's phase-2 stratum holds no unit phase 2 could
+      refuse(
+        "The zero row's phase-2 stratum holds no unit phase 2 could
               draw, and survey stops on a phase-2 stratum with no phase-2
-              row.")
+              row."
+      )
     }
   }
   invisible(NULL)
@@ -6115,7 +6702,10 @@ twophase_phase1_aligned <- function(result) {
   n <- sum(subset)
   with_replacement <- is.null(design1$fpc$popsize)
   phase1 <- Matrix::sparseMatrix(
-    i = integer(), j = integer(), x = numeric(), dims = c(n, n)
+    i = integer(),
+    j = integer(),
+    x = numeric(),
+    dims = c(n, n)
   )
   for (stage in seq_len(NCOL(design1$cluster))) {
     id <- design1$cluster[, stage]
@@ -6130,7 +6720,10 @@ twophase_phase1_aligned <- function(result) {
       prob[is.infinite(design1$fpc$popsize[first, stage])] <- 0
     }
     stage_check <- stratified_dcheck(
-      strata[first], prob, count[first], with_replacement
+      strata[first],
+      prob,
+      count[first],
+      with_replacement
     )
     expand <- Matrix::sparseMatrix(
       i = seq_len(n),
@@ -6195,8 +6788,13 @@ build_singlephase_svydesign <- function(
   df <- export_rows(x, design, stages_executed)
   if (!is_null(stages)) {
     return(build_stages_svydesign(
-      x, df, design, stages_executed, stages,
-      dots = dots, nest = nest,
+      x,
+      df,
+      design,
+      stages_executed,
+      stages,
+      dots = dots,
+      nest = nest,
       relax_pps_for_bootstrap = relax_pps_for_bootstrap,
       check_lonely = check_lonely
     ))
@@ -6205,15 +6803,20 @@ build_singlephase_svydesign <- function(
   # Only a single-stage specification reaches the resolver.
   user_pps <- survey_user_pps(dots[["pps"]], design, stages_executed, df)
   dots[["pps"]] <- user_pps$pps
-  if (identical(user_pps$kind, "single_stage") && length(stages_executed) > 1L) {
-    cli_warn(c(
-      "{.pkg survey} applies this {.arg pps} specification to one stage.",
-      "i" = "Exporting the stage-1 design only, so later-stage sampling
+  if (
+    identical(user_pps$kind, "single_stage") && length(stages_executed) > 1L
+  ) {
+    cli_warn(
+      c(
+        "{.pkg survey} applies this {.arg pps} specification to one stage.",
+        "i" = "Exporting the stage-1 design only, so later-stage sampling
              variance is not represented.",
-      "i" = "Omit {.arg pps}, or use {.code pps = \"brewer\"}, for the
+        "i" = "Omit {.arg pps}, or use {.code pps = \"brewer\"}, for the
              multi-stage design with Brewer's approximation at each PPS
              stage."
-    ), class = "samplyr_warning_pps_single_stage")
+      ),
+      class = "samplyr_warning_pps_single_stage"
+    )
     stages_executed <- stages_executed[1]
   }
 
@@ -6253,12 +6856,14 @@ build_singlephase_svydesign <- function(
   }
 
   dots[["pps"]] <- NULL
-  if (inherits(pps_arg, "ppsmat") &&
+  if (
+    inherits(pps_arg, "ppsmat") &&
       identical(
         survey_stage_kind(design$stages[[stages_executed[1]]]$draw_spec),
         "pps_wor"
       ) &&
-      !"variance" %in% names(dots)) {
+      !"variance" %in% names(dots)
+  ) {
     dots[["variance"]] <- "YG"
   }
 
@@ -6276,8 +6881,12 @@ build_singlephase_svydesign <- function(
   )
   result <- survey_svydesign(args)
   if (check_lonely) {
-    warn_lonely_strata(spec, design, id_info$stage_indices,
-                       unread = survey_unread_stages(result, spec$n_rows))
+    warn_lonely_strata(
+      spec,
+      design,
+      id_info$stage_indices,
+      unread = survey_unread_stages(result, spec$n_rows)
+    )
   }
   result
 }
@@ -6291,15 +6900,31 @@ build_singlephase_svydesign <- function(
 #' are read by `stage_export_units()`.
 #' @param stages The kept stages, from `check_export_stages()`.
 #' @noRd
-build_stages_svydesign <- function(x, df, design, executed, stages, dots,
-                                   nest, relax_pps_for_bootstrap = FALSE,
-                                   check_lonely = TRUE) {
+build_stages_svydesign <- function(
+  x,
+  df,
+  design,
+  executed,
+  stages,
+  dots,
+  nest,
+  relax_pps_for_bootstrap = FALSE,
+  check_lonely = TRUE
+) {
   k <- length(stages)
   last <- stages[[k]]
-  units <- stage_export_units(df, design, executed, stages,
-                              notify = check_lonely)
+  units <- stage_export_units(
+    df,
+    design,
+    executed,
+    stages,
+    notify = check_lonely
+  )
   check_stage_export_support(
-    design, executed, stages, units,
+    design,
+    executed,
+    stages,
+    units,
     relax_pps_for_bootstrap = relax_pps_for_bootstrap
   )
   df <- units$df
@@ -6309,7 +6934,11 @@ build_stages_svydesign <- function(x, df, design, executed, stages, dots,
 
   id_info <- spec_survey_ids(spec, df)
   df <- id_info$df
-  strata <- spec_survey_strata(spec, df, id_stage_indices = id_info$stage_indices)
+  strata <- spec_survey_strata(
+    spec,
+    df,
+    id_stage_indices = id_info$stage_indices
+  )
   df <- strata$df
   fpc <- survey_fpc_info(df, kept, stages, id_info$stage_indices)
   df <- fpc$df
@@ -6323,7 +6952,10 @@ build_stages_svydesign <- function(x, df, design, executed, stages, dots,
     warn_export_empty_parents(x, kept, id_info$stage_indices)
   }
   resolved <- survey_resolve_pps(
-    df = df, design = kept, stages_executed = stages, fpc = fpc,
+    df = df,
+    design = kept,
+    stages_executed = stages,
+    fpc = fpc,
     relax_pps_for_bootstrap = relax_pps_for_bootstrap
   )
   args <- c(
@@ -6348,17 +6980,26 @@ build_stages_svydesign <- function(x, df, design, executed, stages, dots,
     # stage or kept as a draw still varies.
     checked <- spec
     checked$stage[[k]]$census_rows <- census
-    warn_lonely_strata(checked, kept, id_info$stage_indices,
-                       unread = survey_unread_stages(result, spec$n_rows))
+    warn_lonely_strata(
+      checked,
+      kept,
+      id_info$stage_indices,
+      unread = survey_unread_stages(result, spec$n_rows)
+    )
   }
   result
 }
 
 #' Check support for the last kept stage and any stage promoted below certainty
 #' @noRd
-check_stage_export_support <- function(design, executed, stages, units,
-                                       relax_pps_for_bootstrap = FALSE,
-                                       call = caller_env()) {
+check_stage_export_support <- function(
+  design,
+  executed,
+  stages,
+  units,
+  relax_pps_for_bootstrap = FALSE,
+  call = caller_env()
+) {
   rlang::local_error_call(call)
   k <- length(stages)
   last <- stages[[k]]
@@ -6367,23 +7008,32 @@ check_stage_export_support <- function(design, executed, stages, units,
     kind <- survey_stage_kind(design$stages[[stage_idx]]$draw_spec)
     if (identical(kind, "rs_poisson")) {
       if (!identical(stage_idx, executed[1])) {
-        abort_samplyr(c(
-          "Linearization export cannot represent Poisson sampling at later stages.",
-          "i" = "Use {.code as_svrepdesign(x, type = \"rwyb\")} to retain the random sample-size variance."
-        ), class = "samplyr_error_multistage_poisson_later")
+        abort_samplyr(
+          c(
+            "Linearization export cannot represent Poisson sampling at later stages.",
+            "i" = "Use {.code as_svrepdesign(x, type = \"rwyb\")} to retain the random sample-size variance."
+          ),
+          class = "samplyr_error_multistage_poisson_later"
+        )
       }
       if (length(executed) > 1L) {
-        abort_samplyr(c(
-          "{.pkg survey} does not support multi-stage designs with a random-size Poisson method at stage 1.",
-          "i" = "{.pkg survey} rejects multi-stage designs when the {.code pps} argument is set.",
-          "i" = "Use {.code as_svrepdesign(type = \"rwyb\")} for independent Poisson replication.",
-          "i" = "Or convert each stage separately."
-        ), class = "samplyr_error_multistage_poisson_stage1")
+        abort_samplyr(
+          c(
+            "{.pkg survey} does not support multi-stage designs with a random-size Poisson method at stage 1.",
+            "i" = "{.pkg survey} rejects multi-stage designs when the {.code pps} argument is set.",
+            "i" = "Use {.code as_svrepdesign(type = \"rwyb\")} for independent Poisson replication.",
+            "i" = "Or convert each stage separately."
+          ),
+          class = "samplyr_error_multistage_poisson_stage1"
+        )
       }
-      abort_samplyr(c(
-        "{.code stages = 1} reads the stage as drawn with replacement, which drops Poisson sample-size variance.",
-        "i" = "Omit {.arg stages} to export {.fn survey::poisson_sampling} variance."
-      ), class = "samplyr_error_survey_argument")
+      abort_samplyr(
+        c(
+          "{.code stages = 1} reads the stage as drawn with replacement, which drops Poisson sample-size variance.",
+          "i" = "Omit {.arg stages} to export {.fn survey::poisson_sampling} variance."
+        ),
+        class = "samplyr_error_survey_argument"
+      )
     }
   }
 
@@ -6401,11 +7051,14 @@ check_stage_export_support <- function(design, executed, stages, units,
       function(i) design$stages[[i]]$draw_spec$method,
       character(1)
     )
-    abort_samplyr(c(
-      "Cannot export method{?s} {.val {unsupported_methods}} via {.fn as_svydesign}.",
-      "i" = "No linearization variance estimator is available for this method and its declared constraints.",
-      "i" = "Use {.code as_svrepdesign(type = \"subbootstrap\")} for a bootstrap approximation."
-    ), class = "samplyr_error_custom_random_wor_export")
+    abort_samplyr(
+      c(
+        "Cannot export method{?s} {.val {unsupported_methods}} via {.fn as_svydesign}.",
+        "i" = "No linearization variance estimator is available for this method and its declared constraints.",
+        "i" = "Use {.code as_svrepdesign(type = \"subbootstrap\")} for a bootstrap approximation."
+      ),
+      class = "samplyr_error_custom_random_wor_export"
+    )
   }
   invisible(NULL)
 }
@@ -6418,10 +7071,15 @@ stage_export_systematic_stages <- function(x, design, executed, stages) {
   if (length(stages) < length(executed)) {
     units <- stage_export_units(df, design, executed, stages, notify = FALSE)
     if (length(units$promoted_stage) > 0L && any(units$split)) {
-      out <- c(out, systematic_approximated_stages(
-        design, units$promoted_stage, units$df[units$split, , drop = FALSE],
-        sample = x
-      ))
+      out <- c(
+        out,
+        systematic_approximated_stages(
+          design,
+          units$promoted_stage,
+          units$df[units$split, , drop = FALSE],
+          sample = x
+        )
+      )
     }
   }
   out
@@ -6433,33 +7091,55 @@ stage_export_systematic_stages <- function(x, design, executed, stages) {
 #' the lower-stage census check across every stage below the parent with the
 #' crossing of certainty parents by the next stage's strata.
 #' @noRd
-certainty_substage_split <- function(df, parent_label, parent_id, sure,
-                                     lower_entries, default_stratum = "1",
-                                     allow_drawn = FALSE, pool_id = NULL) {
+certainty_substage_split <- function(
+  df,
+  parent_label,
+  parent_id,
+  sure,
+  lower_entries,
+  default_stratum = "1",
+  allow_drawn = FALSE,
+  pool_id = NULL
+) {
   n <- nrow(df)
   census <- drawn <- split <- single_below <- cell_census <- rep(FALSE, n)
   if (!any(sure)) {
     return(list(
-      census = census, drawn = drawn, split = split, apart = census,
-      single_below = single_below, cell_census = cell_census,
-      stratum_label = NULL, cell_id = NULL, unit_id = NULL
+      census = census,
+      drawn = drawn,
+      split = split,
+      apart = census,
+      single_below = single_below,
+      cell_census = cell_census,
+      stratum_label = NULL,
+      cell_id = NULL,
+      unit_id = NULL
     ))
   }
   if (length(lower_entries) == 0L) {
     census <- sure
     return(list(
-      census = census, drawn = drawn, split = split, apart = census,
-      single_below = single_below, cell_census = cell_census,
+      census = census,
+      drawn = drawn,
+      split = split,
+      apart = census,
+      single_below = single_below,
+      cell_census = cell_census,
       stratum_label = paste("certainty", parent_label, sep = "\r"),
-      cell_id = parent_id, unit_id = parent_id
+      cell_id = parent_id,
+      unit_id = parent_id
     ))
   }
 
   whole <- rep(TRUE, n)
   for (e in lower_entries) {
     certain <- (e$certainty %||% rep(FALSE, n)) %in% TRUE
-    whole <- whole & (if (identical(e$kind, "wr")) certain else
-      certain | is_certainty_probability(e$prob %||% rep(0, n)))
+    whole <- whole &
+      (if (identical(e$kind, "wr")) {
+        certain
+      } else {
+        certain | is_certainty_probability(e$prob %||% rep(0, n))
+      })
   }
   all_whole <- sure &
     as.vector(tapply(whole, parent_id, all)[as.character(parent_id)])
@@ -6467,7 +7147,8 @@ certainty_substage_split <- function(df, parent_label, parent_id, sure,
   next_entry <- lower_entries[[1]]
   under <- next_entry$unit$id
   n_under <- tapply(under, parent_id, function(u) length(unique(u[!is.na(u)])))
-  single_below <- sure & !all_whole &
+  single_below <- sure &
+    !all_whole &
     as.vector(n_under[as.character(parent_id)]) < 2L
 
   if (allow_drawn) {
@@ -6477,11 +7158,14 @@ certainty_substage_split <- function(df, parent_label, parent_id, sure,
     if (any(drawn) && !is_null(pool_id)) {
       drawn_pools <- unique(pool_id[drawn])
       keep_rows <- !sure | drawn
-      rescued_pools <- Filter(function(p) {
-        in_p <- pool_id == p
-        length(unique(parent_id[in_p & keep_rows])) < 2L &&
-          any(in_p & all_whole)
-      }, drawn_pools)
+      rescued_pools <- Filter(
+        function(p) {
+          in_p <- pool_id == p
+          length(unique(parent_id[in_p & keep_rows])) < 2L &&
+            any(in_p & all_whole)
+        },
+        drawn_pools
+      )
       if (length(rescued_pools) > 0L) {
         rescue <- pool_id %in% rescued_pools & all_whole
         all_whole[rescue] <- FALSE
@@ -6507,7 +7191,9 @@ certainty_substage_split <- function(df, parent_label, parent_id, sure,
   cell_whole <- rep(FALSE, n)
   if (any(candidate)) {
     by_cell <- tapply(whole[candidate], cell_id[candidate], all)
-    cell_whole[candidate] <- as.vector(by_cell[as.character(cell_id[candidate])])
+    cell_whole[candidate] <- as.vector(by_cell[as.character(cell_id[
+      candidate
+    ])])
   }
   cell_census <- candidate & cell_whole
   census <- all_whole | cell_census
@@ -6558,10 +7244,15 @@ stage_export_units <- function(df, design, executed, stages, notify = TRUE) {
   }
   if (!any(sure)) {
     return(list(
-      df = df, spec = spec, kept = kept,
-      census = rep(FALSE, n), drawn = rep(FALSE, n),
-      split = rep(FALSE, n), apart = rep(FALSE, n),
-      active_below_stage = integer(0), promoted_stage = integer(0)
+      df = df,
+      spec = spec,
+      kept = kept,
+      census = rep(FALSE, n),
+      drawn = rep(FALSE, n),
+      split = rep(FALSE, n),
+      apart = rep(FALSE, n),
+      active_below_stage = integer(0),
+      promoted_stage = integer(0)
     ))
   }
   unit <- stage_path_ids(spec)
@@ -6607,8 +7298,11 @@ stage_export_units <- function(df, design, executed, stages, notify = TRUE) {
     apart_id[apart] <- match(apart_key[apart], unique(apart_key[apart]))
     df[[stratum_col]] <- apart_id
     user <- c(entry$strata$user, stratum_col)
-    entry$strata <- list(user = user, certainty = NULL,
-                         id = group_ids(df, user))
+    entry$strata <- list(
+      user = user,
+      certainty = NULL,
+      id = group_ids(df, user)
+    )
   }
   spec$stage[[k]] <- entry
   if (notify && any(sub$single_below)) {
@@ -6626,7 +7320,11 @@ stage_export_units <- function(df, design, executed, stages, notify = TRUE) {
     drawn = drawn,
     split = split,
     apart = apart,
-    active_below_stage = if (below && any(sure & !census)) next_stage else integer(0),
+    active_below_stage = if (below && any(sure & !census)) {
+      next_stage
+    } else {
+      integer(0)
+    },
     promoted_stage = if (below && any(split)) next_stage else integer(0)
   )
 }
@@ -6636,9 +7334,12 @@ stage_export_units <- function(df, design, executed, stages, notify = TRUE) {
 stage_pool_ids <- function(spec) {
   k <- length(spec$stage)
   prior <- if (k > 1L) {
-    unlist(lapply(spec$stage[seq_len(k - 1L)], function(e) {
-      list(e$strata$id %||% rep(1L, spec$n_rows), e$unit$id)
-    }), recursive = FALSE)
+    unlist(
+      lapply(spec$stage[seq_len(k - 1L)], function(e) {
+        list(e$strata$id %||% rep(1L, spec$n_rows), e$unit$id)
+      }),
+      recursive = FALSE
+    )
   } else {
     list()
   }
@@ -6653,9 +7354,12 @@ stage_pool_ids <- function(spec) {
 #' its strata and units at every kept stage.
 #' @noRd
 stage_path_ids <- function(spec) {
-  path <- unlist(lapply(spec$stage, function(e) {
-    list(e$strata$id %||% rep(1L, spec$n_rows), e$unit$id)
-  }), recursive = FALSE)
+  path <- unlist(
+    lapply(spec$stage, function(e) {
+      list(e$strata$id %||% rep(1L, spec$n_rows), e$unit$id)
+    }),
+    recursive = FALSE
+  )
   names(path) <- paste0("v", seq_along(path))
   as.integer(vctrs::vec_group_id(vctrs::new_data_frame(path)))
 }
@@ -6690,9 +7394,15 @@ check_export_stages <- function(stages, x, call = caller_env()) {
     return(NULL)
   }
   executed <- get_stages_executed(x)
-  ok <- is.numeric(stages) && length(stages) > 0L && !anyNA(stages) &&
-    is_integerish_numeric(stages) && length(stages) <= length(executed) &&
-    identical(as.integer(round(stages)), as.integer(executed[seq_along(stages)]))
+  ok <- is.numeric(stages) &&
+    length(stages) > 0L &&
+    !anyNA(stages) &&
+    is_integerish_numeric(stages) &&
+    length(stages) <= length(executed) &&
+    identical(
+      as.integer(round(stages)),
+      as.integer(executed[seq_along(stages)])
+    )
   if (!ok) {
     abort_samplyr(
       c(
@@ -6711,8 +7421,10 @@ check_export_stages <- function(stages, x, call = caller_env()) {
 #' Refuse `stages` beyond 1 where the export is by ultimate clusters already
 #' @noRd
 check_stages_ultimate_only <- function(stages, what, call = caller_env()) {
-  if (is_null(stages) ||
-        (is.numeric(stages) && length(stages) == 1L && isTRUE(stages == 1))) {
+  if (
+    is_null(stages) ||
+      (is.numeric(stages) && length(stages) == 1L && isTRUE(stages == 1))
+  ) {
     return(invisible(NULL))
   }
   abort_samplyr(
@@ -6755,12 +7467,14 @@ check_no_export_stages <- function(stages, what, call = caller_env()) {
 survey_export_call <- function(fn, args) {
   args <- args[!vapply(args, is_null, logical(1))]
   is_formula_list <- function(a) {
-    is.list(a) && !is.data.frame(a) &&
+    is.list(a) &&
+      !is.data.frame(a) &&
       all(vapply(a, function(e) is_null(e) || inherits(e, "formula"), NA))
   }
   for (nm in names(args)) {
     a <- args[[nm]]
-    readable <- inherits(a, "formula") || is_formula_list(a) ||
+    readable <- inherits(a, "formula") ||
+      is_formula_list(a) ||
       (is.atomic(a) && length(a) <= 1L)
     if (!readable) {
       args[[nm]] <- as.name(nm)
@@ -6937,16 +7651,19 @@ as_svydesign.frame_stack <- function(
     resolve_multiframe_theta(theta)
   }
 
-  designs <- stats::setNames(lapply(names(x), function(nm) {
-    do.call(
-      as_svydesign,
-      c(
-        list(x[[nm]]),
-        list(...),
-        list(nest = nest, systematic_variance = systematic_variance)
+  designs <- stats::setNames(
+    lapply(names(x), function(nm) {
+      do.call(
+        as_svydesign,
+        c(
+          list(x[[nm]]),
+          list(...),
+          list(nest = nest, systematic_variance = systematic_variance)
+        )
       )
-    )
-  }), names(x))
+    }),
+    names(x)
+  )
 
   check_multiframe_component_stages(designs, names(x))
   check_multiframe_component_replacement(designs, names(x))
@@ -6962,7 +7679,10 @@ as_svydesign.frame_stack <- function(
     estimator = estimator,
     theta = theta
   )
-  attr(result, "samplyr_overlap_probability_quality") <- attr(x, "overlaps")$probability_quality
+  attr(result, "samplyr_overlap_probability_quality") <- attr(
+    x,
+    "overlaps"
+  )$probability_quality
   result
 }
 
@@ -6976,15 +7696,22 @@ as_svydesign.frame_stack <- function(
 #' then has its variance understated, by about 7% for eight draws of thirty.
 #' The replicate export keeps each frame's own variance.
 #' @noRd
-check_multiframe_component_replacement <- function(designs, frames,
-                                                   call = caller_env()) {
-  drawn_wr <- vapply(designs, function(d) {
-    if (inherits(d, "pps")) {
-      return(FALSE)
-    }
-    popsize <- d$fpc$popsize
-    is_null(popsize) || any(is.infinite(popsize[, 1]))
-  }, logical(1))
+check_multiframe_component_replacement <- function(
+  designs,
+  frames,
+  call = caller_env()
+) {
+  drawn_wr <- vapply(
+    designs,
+    function(d) {
+      if (inherits(d, "pps")) {
+        return(FALSE)
+      }
+      popsize <- d$fpc$popsize
+      is_null(popsize) || any(is.infinite(popsize[, 1]))
+    },
+    logical(1)
+  )
   if (!any(drawn_wr)) {
     return(invisible(NULL))
   }
@@ -7016,20 +7743,32 @@ check_multiframe_component_replacement <- function(designs, frames,
 #' frame given a `pps` object of its own, such as Poisson sampling, keeps
 #' its terms, and a frame taken whole has none to misread.
 #' @noRd
-check_multiframe_component_unequal <- function(x, designs, frames,
-                                               call = caller_env()) {
-  unequal <- vapply(seq_along(designs), function(q) {
-    if (inherits(designs[[q]], "pps")) {
-      return(FALSE)
-    }
-    design <- get_design(x[[q]])
-    df <- as.data.frame(x[[q]])
-    any(vapply(get_stages_executed(x[[q]]), function(k) {
-      prob <- spec_stage_prob(df, k)
-      stage_unequal_wor(design$stages[[k]]$draw_spec) &&
-        !(length(prob) > 0L && all(is_certainty_probability(prob)))
-    }, logical(1)))
-  }, logical(1))
+check_multiframe_component_unequal <- function(
+  x,
+  designs,
+  frames,
+  call = caller_env()
+) {
+  unequal <- vapply(
+    seq_along(designs),
+    function(q) {
+      if (inherits(designs[[q]], "pps")) {
+        return(FALSE)
+      }
+      design <- get_design(x[[q]])
+      df <- as.data.frame(x[[q]])
+      any(vapply(
+        get_stages_executed(x[[q]]),
+        function(k) {
+          prob <- spec_stage_prob(df, k)
+          stage_unequal_wor(design$stages[[k]]$draw_spec) &&
+            !(length(prob) > 0L && all(is_certainty_probability(prob)))
+        },
+        logical(1)
+      ))
+    },
+    logical(1)
+  )
   if (!any(unequal)) {
     return(invisible(NULL))
   }
@@ -7057,8 +7796,11 @@ check_multiframe_component_unequal <- function(x, designs, frames,
 #' probability per stage, and a multi-stage export carries one for the whole
 #' design.
 #' @noRd
-check_multiframe_component_stages <- function(designs, frames,
-                                              call = caller_env()) {
+check_multiframe_component_stages <- function(
+  designs,
+  frames,
+  call = caller_env()
+) {
   for (q in seq_along(designs)) {
     d <- designs[[q]]
     if (inherits(d, "pps") || NCOL(d$cluster) <= NCOL(d$allprob)) {
@@ -7136,8 +7878,11 @@ check_multiframe_dots <- function(dots, call = caller_env()) {
 #' export, not to the design layer, so `stack_frames()` stays K-general and
 #' the refusal is stated here.
 #' @noRd
-survey_validate_multiframe_support <- function(x, fn_name,
-                                               call = caller_env()) {
+survey_validate_multiframe_support <- function(
+  x,
+  fn_name,
+  call = caller_env()
+) {
   if (length(x) != 2L) {
     abort_samplyr(
       c(
@@ -7152,9 +7897,13 @@ survey_validate_multiframe_support <- function(x, fn_name,
     )
   }
 
-  shared <- names(x)[vapply(x, function(component) {
-    identical(sample_weight_contract(component), "shared")
-  }, logical(1))]
+  shared <- names(x)[vapply(
+    x,
+    function(component) {
+      identical(sample_weight_contract(component), "shared")
+    },
+    logical(1)
+  )]
   if (length(shared) > 0) {
     abort_samplyr(
       c(
@@ -7174,9 +7923,13 @@ survey_validate_multiframe_support <- function(x, fn_name,
     )
   }
 
-  twophase <- names(x)[vapply(x, function(component) {
-    survey_phase_info(component)$is_twophase
-  }, logical(1))]
+  twophase <- names(x)[vapply(
+    x,
+    function(component) {
+      survey_phase_info(component)$is_twophase
+    },
+    logical(1)
+  )]
   if (length(twophase) > 0) {
     abort_samplyr(
       c(
@@ -7207,8 +7960,12 @@ resolve_multiframe_theta <- function(theta, call = caller_env()) {
 #' @noRd
 validate_multiframe_theta <- function(theta, call = caller_env()) {
   if (
-    !is.numeric(theta) || length(theta) != 1L ||
-      is.na(theta) || !is.finite(theta) || theta < 0 || theta > 1
+    !is.numeric(theta) ||
+      length(theta) != 1L ||
+      is.na(theta) ||
+      !is.finite(theta) ||
+      theta < 0 ||
+      theta > 1
   ) {
     abort_samplyr(
       c(
@@ -7232,8 +7989,13 @@ validate_multiframe_theta <- function(theta, call = caller_env()) {
 #' discarded by survey under it, and neither a realized weight-share weight
 #' nor a weight adjusted at a reserve settlement is an inclusion probability.
 #' @noRd
-check_multiframe_estimator <- function(x, estimator, theta, fn_name,
-                                       call = caller_env()) {
+check_multiframe_estimator <- function(
+  x,
+  estimator,
+  theta,
+  fn_name,
+  call = caller_env()
+) {
   if (identical(estimator, "constant")) {
     return(invisible(NULL))
   }
@@ -7241,9 +8003,13 @@ check_multiframe_estimator <- function(x, estimator, theta, fn_name,
     return(check_multiframe_pml(x, theta, call = call))
   }
 
-  shared <- names(x)[vapply(x, function(component) {
-    identical(sample_weight_contract(component), "shared")
-  }, logical(1))]
+  shared <- names(x)[vapply(
+    x,
+    function(component) {
+      identical(sample_weight_contract(component), "shared")
+    },
+    logical(1)
+  )]
   if (length(shared) > 0) {
     abort_samplyr(
       c(
@@ -7264,9 +8030,13 @@ check_multiframe_estimator <- function(x, estimator, theta, fn_name,
     )
   }
 
-  settled <- names(x)[vapply(x, function(component) {
-    !is_null(attr(component, "metadata")$reserve_settlement)
-  }, logical(1))]
+  settled <- names(x)[vapply(
+    x,
+    function(component) {
+      !is_null(attr(component, "metadata")$reserve_settlement)
+    },
+    logical(1)
+  )]
   if (length(settled) > 0) {
     abort_samplyr(
       c(
@@ -7328,13 +8098,16 @@ check_multiframe_estimator <- function(x, estimator, theta, fn_name,
 #'   the components' own rows.
 #' @noRd
 frame_stack_rows_of <- function(x, designs = NULL) {
-  stats::setNames(lapply(names(x), function(nm) {
-    ids <- designs[[nm]]$variables$.sample_id
-    if (is_null(ids)) {
-      return(seq_len(nrow(x[[nm]])))
-    }
-    match(ids, x[[nm]]$.sample_id)
-  }), names(x))
+  stats::setNames(
+    lapply(names(x), function(nm) {
+      ids <- designs[[nm]]$variables$.sample_id
+      if (is_null(ids)) {
+        return(seq_len(nrow(x[[nm]])))
+      }
+      match(ids, x[[nm]]$.sample_id)
+    }),
+    names(x)
+  )
 }
 
 #' The declared overlaps as weights, one matrix per exported component
@@ -7346,11 +8119,17 @@ frame_stack_rows_of <- function(x, designs = NULL) {
 #' @noRd
 multiframe_overlap_weights <- function(x, designs = NULL) {
   rows_of <- frame_stack_rows_of(x, designs)
-  stats::setNames(lapply(names(x), function(nm) {
-    probabilities <- frame_component_overlaps(x, nm)[rows_of[[nm]], ,
-                                                     drop = FALSE]
-    ifelse(probabilities > 0, 1 / probabilities, 0)
-  }), names(x))
+  stats::setNames(
+    lapply(names(x), function(nm) {
+      probabilities <- frame_component_overlaps(x, nm)[
+        rows_of[[nm]],
+        ,
+        drop = FALSE
+      ]
+      ifelse(probabilities > 0, 1 / probabilities, 0)
+    }),
+    names(x)
+  )
 }
 
 #' One membership matrix per exported component, in the order the frames are
@@ -7366,27 +8145,32 @@ multiframe_overlap_weights <- function(x, designs = NULL) {
 multiframe_overlaps <- function(x, designs = NULL) {
   membership <- attr(x, "membership")
   rows_of <- frame_stack_rows_of(x, designs)
-  stats::setNames(lapply(names(x), function(nm) {
-    member <- frame_component_membership(x[[nm]], membership)[
-      rows_of[[nm]], , drop = FALSE
-    ]
-    added <- is.na(rows_of[[nm]])
-    member[added, ] <- FALSE
-    member[added, nm] <- TRUE
-    units <- if (!is_null(designs)) {
-      reserve_added_membership(x, nm, designs[[nm]])
-    }
-    if (!is_null(units)) {
-      held <- !is.na(units[, 1L])
-      member[held, ] <- units[held, ]
-    }
-    matrix(
-      as.numeric(member),
-      nrow = nrow(member),
-      ncol = length(membership),
-      dimnames = list(NULL, names(membership))
-    )
-  }), names(x))
+  stats::setNames(
+    lapply(names(x), function(nm) {
+      member <- frame_component_membership(x[[nm]], membership)[
+        rows_of[[nm]],
+        ,
+        drop = FALSE
+      ]
+      added <- is.na(rows_of[[nm]])
+      member[added, ] <- FALSE
+      member[added, nm] <- TRUE
+      units <- if (!is_null(designs)) {
+        reserve_added_membership(x, nm, designs[[nm]])
+      }
+      if (!is_null(units)) {
+        held <- !is.na(units[, 1L])
+        member[held, ] <- units[held, ]
+      }
+      matrix(
+        as.numeric(member),
+        nrow = nrow(member),
+        ncol = length(membership),
+        dimnames = list(NULL, names(membership))
+      )
+    }),
+    names(x)
+  )
 }
 
 #' Convert a tbl_sample to a replicate-weight survey design
@@ -7462,7 +8246,10 @@ multiframe_overlaps <- function(x, designs = NULL) {
 #'   `mse` (default `FALSE`) is accepted. For `type = "gen_boot"`, only
 #'   `replicates` (default 500), `mse` (default `TRUE`), `compress`
 #'   (default `TRUE`) and `variance_options` are accepted, and for
-#'   `type = "fay_gen_rep"` the same without `replicates`.
+#'   `type = "fay_gen_rep"` the same without `replicates`. A sample with
+#'   nothing random, such as a census, has every column at the full-sample
+#'   weights: as many as `replicates` asks for, and two for a type that
+#'   takes no such number.
 #'   `variance_options` is a named list taken by those two types only
 #'   (`samplyr_error_variance_options` for an entry a type does not take):
 #'   - `psd`: `"refuse"` refuses a variance form that is not positive
@@ -7471,7 +8258,19 @@ multiframe_overlaps <- function(x, designs = NULL) {
 #'     form in the Frobenius norm (Higham 1988), and warns
 #'     (`samplyr_warning_psd_projected`). Projection changes the estimator
 #'     and can only raise a variance. The default is `"refuse"` for one
-#'     phase and `"project"` for two, whose exact form is often indefinite.
+#'     phase and `"project"` for two, where the form of `twophase = "ht"`
+#'     is often indefinite.
+#'   - `twophase`: the form of a two-phase sample or an occasion whose
+#'     second phase has a fixed size. `"syg"` (default) writes each
+#'     first-phase term on pairs of units and divides each pair of the
+#'     second-phase sample by its joint probability (Hidiroglou, Rao and
+#'     Haziza 2009). `"ht"` is the form of \enc{Särndal}{Sarndal}, Swensson and
+#'     Wretman (1992, sec. 9.3), the one [survey::twophase()] computes.
+#'     Both are unbiased. The first is positive semidefinite whenever its
+#'     pair weights are nonnegative, and the second often is not. A term
+#'     takes pairs when its kernel compares units, which the Poisson
+#'     kernel does not, and when the second phase samples the term's own
+#'     units. The others keep the form of `"ht"`.
 #'   - `exact_vcov`: `FALSE` (default) or `TRUE`, `"gen_boot"` only. `TRUE`
 #'     draws factors whose replicate covariance equals the estimator
 #'     exactly. It needs more replicates than the estimator's rank.
@@ -7511,27 +8310,62 @@ multiframe_overlaps <- function(x, designs = NULL) {
 #'     landing phase and understates, the more so as the outcome follows
 #'     the balancing variables (Breidt and Chauvet 2011). It needs more
 #'     units than balancing constraints
-#'     (`samplyr_error_variance_balanced_rank`).
+#'     (`samplyr_error_variance_balanced_rank`). `"landing"` adds the
+#'     variance the landing phase gives the part of the outcome the
+#'     balancing variables fit,
+#'     \eqn{\hat b^\top V \hat b}{b' V b}, with \eqn{\hat b}{b} the
+#'     coefficient of the residuals above and \eqn{V}{V} the covariance of
+#'     the Horvitz-Thompson totals of the balancing variables over
+#'     `landing_draws` redraws of the design on `frame`. The flight phase
+#'     keeps those totals fixed, so their covariance is the landing's
+#'     (Breidt and Chauvet 2011 give the two phases as a martingale). The
+#'     combination is samplyr's own and has no published study. It can
+#'     still understate in a small sample, where the residual part is
+#'     itself low, and for an outcome far from linear in the balancing
+#'     variables. It applies to a `cube` at the first stage of a
+#'     single-phase sample
+#'     (`samplyr_error_variance_method_unsupported` elsewhere). For a
+#'     `cube_wr` stage, `"approximate"` reads the hits beyond the whole
+#'     part of each unit's expected hits as drawn with replacement,
+#'     `"deville_tille"` reads their residuals on the balancing variables,
+#'     and `"landing"` is refused.
+#'   - `frame`: the frame the sample was drawn from, a data frame.
+#'     `balanced = "landing"` draws the design on it again. A `cube` stage
+#'     drawn on clusters was balanced on each cluster's sum of the
+#'     balancing variables over the frame, which the sample's rows do not
+#'     hold, so `"deville_tille"` and `"landing"` need it there too. A
+#'     stage that reads the frame compares it with the frame digest of
+#'     the execution, and refuses one whose design columns, row count or
+#'     row order differ (`samplyr_error_variance_frame_mismatch`). A
+#'     sample executed with `frame_digest = "none"` has nothing to compare
+#'     with and warns (`samplyr_warning_variance_frame_unverified`). A
+#'     frame that no stage reads is ignored.
+#'   - `landing_draws`: the number of redraws for `"landing"`, default
+#'     500. The redraws take the `seed`, or a fixed one, so the same call
+#'     gives the same weights.
 #'   - `neighbors`: the number of nearest sampled neighbors in the local
 #'     mean form of `lpm2` and `scps` stages, default 3. Units tied with
 #'     the last neighbor are included, and a stratum with fewer units uses
 #'     those it has.
-#'   - `pps_brewer`: the form of a `pps_brewer` stratum with two draws left
-#'     after its certainty units, whose joint probabilities are exact
-#'     (Brewer 1975). `"auto"` (default) uses Sen-Yates-Grundy there when
-#'     the sample was executed with `frame_digest = "full"`, and Brewer's
-#'     approximation otherwise. `"approximate"` keeps Brewer's
-#'     approximation, as linearization does. `"syg"` requires
-#'     Sen-Yates-Grundy and refuses a sample whose record does not give
-#'     the joint probabilities
-#'     (`samplyr_error_variance_joint_unavailable`). Strata of other takes
-#'     keep Brewer's approximation under every value.
+#'   - `pps_brewer`: the form of a `pps_brewer` stratum whose joint
+#'     probabilities are exact, which holds with two draws left after its
+#'     certainty units (Brewer 1975) and in a stratum small enough to
+#'     enumerate ([joint_expectation()] gives the sizes). `"auto"`
+#'     (default) uses Sen-Yates-Grundy there when the sample was executed
+#'     with `frame_digest = "full"`, and Brewer's approximation otherwise.
+#'     `"approximate"` keeps Brewer's approximation, as linearization
+#'     does. `"syg"` requires Sen-Yates-Grundy and refuses a sample whose
+#'     record does not give the joint probabilities
+#'     (`samplyr_error_variance_joint_unavailable`). A larger stratum
+#'     keeps Brewer's approximation under every value.
 #'   - `seed`: one whole number, for `"gen_boot"`. The replicate factors
 #'     are drawn from it and the session's random stream is left as it
 #'     was, so the same call gives the same columns. With the same seed,
 #'     `replicates` and options, the factors of a two-phase sample continue
 #'     those of its first phase exported on its own, where its form allows
-#'     (see Details).
+#'     (see Details). The factors follow the units, not the order of the
+#'     rows. The generalized types list a sample's rows by `.sample_id`, so
+#'     a reordered sample has the same export.
 #'   - `minimum_replacement`: the form of `pps_chromy` and
 #'     `pps_systematic_mr` stages, and of methods registered with
 #'     `variance_family = "pmr"`. A unit is hit the whole part of its
@@ -7546,7 +8380,13 @@ multiframe_overlaps <- function(x, designs = NULL) {
 #'     `pps_chromy`, and pairs with a small joint probability carry large
 #'     weights, so it varies more from sample to sample. It needs the
 #'     sample executed with `frame_digest = "full"`, and it is refused for
-#'     `pps_systematic_mr`, whose walk never selects some pairs together.
+#'     `pps_systematic_mr`, whose walk never selects some pairs together,
+#'     and for a registered method, which declares nothing on the joint
+#'     probabilities of its extra hits.
+#'     It is also refused when a stratum holds a single extra hit
+#'     (`samplyr_error_variance_singleton`), a sample of one unit for which
+#'     no exact form exists. The other two values read every hit of such a
+#'     stratum as a draw with replacement.
 #' @param stages `NULL`, the default, or `1`, which replicates the
 #'   ultimate-cluster design of `as_svydesign(x, stages = 1)`: the stage-1
 #'   units are resampled within their strata, the correction is left out by
@@ -7566,10 +8406,16 @@ multiframe_overlaps <- function(x, designs = NULL) {
 #'   stages are recorded in the `"samplyr_systematic_variance"` attribute of
 #'   the result.
 #'
-#' @return A `svyrep.design` object from the survey package. `"rwyb"`,
+#' @return A `svyrep.design` object from the survey package. A sample with
+#'   no rows, which a random-size draw can return under `on_empty`, is
+#'   refused (`samplyr_error_survey_empty_sample`). `"rwyb"`,
 #'   `"gen_boot"`, `"fay_gen_rep"` and `"random_groups"` record their method
 #'   in its `"samplyr_replication"` attribute, with the estimator's `rank`,
 #'   `tau` and whether the replicates are `exact` for the generalized types.
+#'   For a sample with a minimum-replacement stage, the attribute also holds
+#'   `minimum_replacement`, the form taken, and `single_extra_hit_strata`,
+#'   the number of strata read with replacement because a single unit
+#'   holds their extra hit.
 #'   The treatment of systematic stages is recorded in
 #'   `"samplyr_systematic_variance"`.
 #'
@@ -7724,6 +8570,7 @@ multiframe_overlaps <- function(x, designs = NULL) {
 #' | `systematic`, `pps_systematic` with `systematic = "sd1"` | \eqn{n/(2(n-1)) \sum_{k=2}^{n} c_k (z_k - z_{k-1})^2}{n/(2(n - 1)) sum_{k=2..n} c_k (z_k - z_{k-1})^2}, in the sampler's order |
 #' | the same with `systematic = "sd2"` | \eqn{\tfrac12 \sum_{k=1}^{n} c_k (z_k - z_{k-1})^2}{(1/2) sum_{k=1..n} c_k (z_k - z_{k-1})^2}, with \eqn{z_0 = z_n}{z_0 = z_n} |
 #' | `cube` with `balanced = "deville_tille"` | \eqn{\sum_k c_k (z_k - a_k^\top \hat b)^2}{sum_k c_k (z_k - a_k' b)^2}, the residuals of \eqn{z}{z} on \eqn{a_k = x_k / \pi_k}{a_k = x_k / pi_k} |
+#' | `cube` with `balanced = "landing"` | The same plus \eqn{\hat b^\top V \hat b}{b' V b}, \eqn{V}{V} the covariance of the balancing totals over redraws on the frame |
 #' | `lpm2`, `scps` | Local mean, \eqn{\sum_k \tfrac{n_k}{n_k - 1} (z_k - \bar z_{(k)})^2}{sum_k n_k/(n_k - 1) (z_k - mean of z over N_k)^2} |
 #' | `pps_chromy`, `pps_systematic_mr` | \eqn{m/(m-1) \sum_k (\bar z_k - \bar z)^2}{m/(m - 1) sum_k (zbar_k - mean(zbar))^2}, over the \eqn{m}{m} units holding an extra hit |
 #' | the same with `minimum_replacement = "brewer"` | \eqn{m/(m-1) \sum_k (1 - f_k)(\bar z_k - \bar z)^2}{m/(m - 1) sum_k (1 - f_k)(zbar_k - mean(zbar))^2} |
@@ -7759,17 +8606,39 @@ multiframe_overlaps <- function(x, designs = NULL) {
 #' expected hits,
 #' \eqn{\pi_{kl} = E(n_k n_l) - a_k a_l - a_k f_l - a_l f_k}{pi_kl = E(n_k n_l) - a_k a_l - a_k f_l - a_l f_k}.
 #' A stratum where a single unit holds an extra hit has no other to compare
-#' it with, so every hit of that stratum is read as a draw, under every
-#' form.
+#' it with. The number of extra hits of a stratum is the sum of its
+#' fractional parts \eqn{f_k}{f_k}, so the frame decides which strata these
+#' are. Under `"approximate"` and `"brewer"` every hit of such a stratum is
+#' read as a draw with replacement, which counts the hits of the whole
+#' parts as random, and the replication record counts those strata. The exact
+#' form is refused there.
+#'
+#' A `cube_wr` stage also gives unit \eqn{k}{k} the whole part of its
+#' expected hits, and any number of hits beyond it. Its term is over those
+#' extra hits, each a draw of its own with the value
+#' \eqn{z_k = y_k / \mu_k}{z_k = y_k / mu_k}. With \eqn{m}{m} extra hits in
+#' a stratum, the default form is
+#' \eqn{m/(m-1) \sum (z_i - \bar z)^2}{m/(m - 1) sum (z_i - mean(z))^2},
+#' the reading with replacement, which ignores the balancing. With
+#' `balanced = "deville_tille"` it is
+#' \eqn{m/(m-q) \sum e_i^2}{m/(m - q) sum e_i^2}, with \eqn{e_i}{e_i} the
+#' residuals of the \eqn{z_i}{z_i} on a constant and the balancing
+#' variables over \eqn{\mu_k}{mu_k}, of rank \eqn{q}{q}
+#' (`samplyr_error_variance_balanced_rank` when \eqn{m \le q}{m <= q}).
+#' Both read the extra hits as independent draws, which they are not, and
+#' the direction of that error is not established. A stratum with one
+#' extra hit reads every hit as a draw, and is counted in the replication
+#' record, and `balanced = "landing"` is refused for the method.
 #'
 #' The Sen-Yates-Grundy terms use the exact joint inclusion
 #' probabilities \eqn{\pi_{kl}}{pi_kl} of the stage, so the sample must be executed with
 #' `frame_digest = "full"` (`samplyr_error_variance_joint_unavailable`
-#' otherwise). A stratum of a `pps_brewer` stage with two draws left
-#' after its certainty units has exact joint probabilities too (Brewer
-#' 1975), and takes Sen-Yates-Grundy when the sample was executed with
-#' `frame_digest = "full"`. Without that record, and in strata of other
-#' takes, the stage keeps Brewer's approximation. The `pps_brewer` entry
+#' otherwise). A stratum of a `pps_brewer` stage has exact joint
+#' probabilities too with two draws left after its certainty units
+#' (Brewer 1975), or when it is small enough to enumerate, and then takes
+#' Sen-Yates-Grundy when the sample was executed with
+#' `frame_digest = "full"`. Without that record, and in a larger stratum,
+#' the stage keeps Brewer's approximation. The `pps_brewer` entry
 #' of `variance_options` fixes the form either way. Brewer's approximation is the estimator of the linearized
 #' export's default treatment, and `systematic` and `pps_systematic` stages
 #' carry the `systematic_variance` policy as in the other types. A method
@@ -7825,19 +8694,35 @@ multiframe_overlaps <- function(x, designs = NULL) {
 #' Poisson or Bernoulli second phase it is positive semidefinite whenever
 #' the first phase's form has a diagonal of at most one, which holds for
 #' its HT forms. Otherwise it can be indefinite on some samples, as with a
-#' stratified first phase and a second phase stratified across its strata,
-#' and it is then projected unless `psd = "refuse"`. A second-phase unit
-#' can hold whole units of a first-phase stage, whose term is then scaled
-#' by the unit's \eqn{q_k}{q_k}, since two of its rows are selected
-#' together.
+#' stratified first phase and a second phase stratified across its strata.
+#'
+#' A second phase of fixed size therefore takes another unbiased form by
+#' default (`twophase = "syg"`). A first-phase term that compares its
+#' units is a sum over pairs,
+#' \eqn{\sum_{k<l} \omega_{kl} (z_k - z_l)^2}{sum_{k<l} w_kl (z_k - z_l)^2},
+#' and its estimator from the second-phase sample divides each pair by
+#' \eqn{q_{kl}}{q_kl} (Hidiroglou, Rao and Haziza 2009). It has the
+#' off-diagonal entries of the form above and the diagonal
+#' \eqn{q_k^2 \sum_{l \ne k} \omega_{kl} / q_{kl}}{q_k^2 sum_{l != k} w_kl / q_kl}
+#' in place of \eqn{q_k \Sigma_{1,kk}}{q_k S1_kk}, and it is positive
+#' semidefinite whenever the pair weights are nonnegative. The two forms
+#' are the same estimator for SRSWOR at both phases. A term takes pairs
+#' when its kernel vanishes on constants and the second phase samples the
+#' term's own units, one to one. A stage-1 term over clusters, under a
+#' second phase of elements inside them, keeps the first form, and the
+#' sum is then projected when it is indefinite, unless `psd = "refuse"`.
+#' `attr(design, "samplyr_replication")$twophase` is `"syg"`, `"ht"` or
+#' `"mixed"` accordingly. A second-phase unit can hold whole units of a
+#' first-phase stage, whose term is then scaled by the unit's
+#' \eqn{q_k}{q_k}, since two of its rows are selected together.
 #'
 #' A materialized occasion takes this form with its master as the first
 #' phase. Given the quotas of its panel assignment, an occasion activates a
 #' simple random sample of the assignment units of each block, so the
 #' second phase is SRSWOR stratified by block, and a block taken whole adds
-#' nothing. The estimator is the one `as_svydesign(method = "full")` gives
-#' where that export exists, and it follows the master's own form for the
-#' methods that export refuses.
+#' nothing. With `twophase = "ht"` the estimator is the one
+#' `as_svydesign(method = "full")` gives where that export exists, and it
+#' follows the master's own form for the methods that export refuses.
 #'
 #' A second phase of several stages, a second-phase unit that cuts across
 #' the units of a first-phase stage, three or more phases, a window of
@@ -7849,22 +8734,44 @@ multiframe_overlaps <- function(x, designs = NULL) {
 #'
 #' With a `seed`, the `"gen_boot"` factors of a two-phase sample are built
 #' on those of its first phase. A second-phase row takes the factor of its
-#' first-phase row, centered within its second-phase stratum when the
-#' stratum has a fixed size, plus an independent part for the second
-#' phase. The centering reflects that a stratum of fixed size estimates its
-#' first-phase count without error. The variance of a second-phase total is
-#' unchanged, and the first phase exported with the same seed,
-#' `replicates` and options has matched columns, so a calibration of the
-#' second phase on first-phase estimates can be recomputed in every
-#' replicate, for instance by `svrep::calibrate_to_sample()` with
-#' `control_col_matches = seq_len(replicates)`. Replicating the first phase
-#' alone and restricting it to the second-phase rows understates the
-#' variance of such an estimator as the first-phase fraction grows (Kim and
-#' Yu 2011). The construction exists for an SRSWOR, Bernoulli or Poisson
-#' second phase whose two-phase form is positive semidefinite without
-#' projection, and with `exact_vcov` it needs more replicates than the two
-#' phases' ranks together. `attr(design, "samplyr_replication")$phase1_aligned`
-#' says whether it was used.
+#' first-phase row plus an independent part for the second phase. In a
+#' second-phase stratum of fixed size, the mean of those first-phase
+#' factors over the stratum's second-phase units is replaced by their mean
+#' over all its first-phase units. Such a stratum estimates its count as
+#' the first phase does, and the replicates then do too. The variance of a
+#' second-phase total is unchanged unless a part is projected, as below,
+#' and the first phase exported with the
+#' same seed, `replicates` and options has matched columns, so a
+#' calibration of the second phase on first-phase estimates can be
+#' recomputed in every replicate, for instance by
+#' `svrep::calibrate_to_sample()` with
+#' `control_col_matches = seq_len(replicates)`. The two exports can take
+#' different `tau`, so their columns match in their deviations times the
+#' square root of each design's `scale`, which `svrep` accounts for.
+#' Replicating the first phase alone and restricting it to the
+#' second-phase rows understates the variance of such an estimator as the
+#' first-phase fraction grows (Kim and Yu 2011).
+#'
+#' The construction exists for a Bernoulli or Poisson second phase and for
+#' an SRSWOR second phase. The independent part has the covariance of the
+#' two-phase form less the mapped first-phase form. That difference is
+#' positive semidefinite for a second phase stratified as the first or not
+#' at all, whose strata have fixed first-phase counts. It can be indefinite
+#' when the second-phase strata cut across the strata of the first phase,
+#' and for a first phase by Poisson sampling or with unequal
+#' probabilities. It then follows `psd`. By default it is projected to the
+#' nearest positive semidefinite matrix, with a warning
+#' (`samplyr_warning_psd_projected`): the columns stay matched, and the
+#' variance of a second-phase total is at or above the form's, where the
+#' unseeded export gives the form's. With `psd = "refuse"` the export has
+#' no such construction and keeps the form's variance. The form must also
+#' stay within `max_pool`, and with `exact_vcov` the construction needs
+#' more replicates than the two phases' ranks together.
+#'
+#' `attr(design, "samplyr_replication")$phase1_aligned` says whether the
+#' construction was used, and `phase1_projected` whether its independent
+#' part was projected. When `phase1_aligned` is `FALSE` the columns are not
+#' matched with the first phase's.
 #'
 #' ## Variance by selection method
 #'
@@ -7942,6 +8849,10 @@ multiframe_overlaps <- function(x, designs = NULL) {
 #' representative samples. *Scandinavian Journal of Statistics*, 41(2),
 #' 277-290.
 #'
+#' Hidiroglou, M. A., Rao, J. N. K. and Haziza, D. (2009). Variance
+#' estimation in two-phase sampling. *Australian & New Zealand Journal of
+#' Statistics*, 51(2), 127-141. \doi{10.1111/j.1467-842X.2008.00532.x}
+#'
 #' Higham, N. J. (1988). Computing a nearest symmetric positive
 #' semidefinite matrix. *Linear Algebra and its Applications*, 103,
 #' 103-118.
@@ -8006,6 +8917,7 @@ as_svrepdesign.tbl_sample <- function(
     check_single_replicate(x, "as_svrepdesign")
   }
   check_sample_unmodified(x, "as_svrepdesign", provisional_ok = TRUE)
+  check_sample_not_empty(x, "as_svrepdesign")
   check_reserve_settled(x, "as_svrepdesign")
   rlang::check_installed(
     "survey",
@@ -8029,8 +8941,13 @@ as_svrepdesign.tbl_sample <- function(
   )
 
   if (type %in% genrep_types) {
-    return(build_genrep_svrepdesign(x, type, systematic_variance,
-      stages = stages, ...))
+    return(build_genrep_svrepdesign(
+      x,
+      type,
+      systematic_variance,
+      stages = stages,
+      ...
+    ))
   }
 
   if (identical(type, "random_groups")) {
@@ -8057,7 +8974,10 @@ as_svrepdesign.tbl_sample <- function(
       )
     }
     systematic_stages <- systematic_approximated_stages(
-      get_design(x), get_stages_executed(x)[1], as.data.frame(x), sample = x
+      get_design(x),
+      get_stages_executed(x)[1],
+      as.data.frame(x),
+      sample = x
     )
     check_systematic_variance(
       systematic_stages,
@@ -8066,7 +8986,10 @@ as_svrepdesign.tbl_sample <- function(
       fn_name = "as_svrepdesign"
     )
     svy <- build_reserve_svydesign(
-      x, nest = TRUE, dots = list(), fn_name = "as_svrepdesign",
+      x,
+      nest = TRUE,
+      dots = list(),
+      fn_name = "as_svrepdesign",
       check_lonely = FALSE
     )
     call <- current_env()
@@ -8086,7 +9009,10 @@ as_svrepdesign.tbl_sample <- function(
     )
     attr(result, "samplyr_reserve_units") <- attr(svy, "samplyr_reserve_units")
     return(record_systematic_variance(
-      result, systematic_stages, systematic_variance, "generic_replicates"
+      result,
+      systematic_stages,
+      systematic_variance,
+      "generic_replicates"
     ))
   }
 
@@ -8121,8 +9047,10 @@ as_svrepdesign.tbl_sample <- function(
       class = "samplyr_error_occasion_replicate_type"
     )
   }
-  if (identical(occasion_route, "ultimate_cluster") &&
-        type == "mrbbootstrap") {
+  if (
+    identical(occasion_route, "ultimate_cluster") &&
+      type == "mrbbootstrap"
+  ) {
     abort_samplyr(
       c(
         "{.fn as_svrepdesign} cannot build {.val mrbbootstrap} replicates
@@ -8162,10 +9090,13 @@ as_svrepdesign.tbl_sample <- function(
     get_stages_executed(x)
   )
   if (any(vapply(spec$stage, function(e) e$kind, "") == "rs_poisson")) {
-    abort_samplyr(c(
-      "Generic replicate methods do not represent Poisson sample-size variance.",
-      "i" = "Use {.code as_svrepdesign(x, type = \"rwyb\")} for independent Poisson sampling."
-    ), class = "samplyr_error_poisson_replicates")
+    abort_samplyr(
+      c(
+        "Generic replicate methods do not represent Poisson sample-size variance.",
+        "i" = "Use {.code as_svrepdesign(x, type = \"rwyb\")} for independent Poisson sampling."
+      ),
+      class = "samplyr_error_poisson_replicates"
+    )
   }
   spec <- flag_probability_one(spec)
   first <- spec$stage[[1]]
@@ -8175,7 +9106,10 @@ as_svrepdesign.tbl_sample <- function(
   # stops here. The approximation advice waits until the conversion has
   # succeeded, so a refused export carries none.
   systematic_stages <- systematic_approximated_stages(
-    design, get_stages_executed(x), as.data.frame(x), sample = x
+    design,
+    get_stages_executed(x),
+    as.data.frame(x),
+    sample = x
   )
   check_systematic <- function() {
     check_systematic_variance(
@@ -8197,45 +9131,62 @@ as_svrepdesign.tbl_sample <- function(
   fpc_dropped <- identical(first$kind, "equal_wor") &&
     !(length(first$certainty) > 0L && all(first$certainty %in% TRUE)) &&
     !taken_whole &&
-    (type %in% c("BRR", "Fay", "subbootstrap") ||
-       needs_first_stage_rebuild(spec, type))
+    (type %in%
+      c("BRR", "Fay", "subbootstrap") ||
+      needs_first_stage_rebuild(spec, type))
   # The types that use every stage's probabilities keep a first stage's
   # correction, but minimum replacement has none to keep.
   # A first stage whose units are all certain holds none to resample.
   all_certain <- (length(first$certainty) > 0L &&
-                    all(first$certainty %in% TRUE)) || taken_whole
+    all(first$certainty %in% TRUE)) ||
+    taken_whole
   read_as_wr <- (stage_replicated_as_wr(
-    design$stages[[first$stage]]$draw_spec, first$kind
-  ) && !all_certain &&
-    (!identical(type, "mrbbootstrap") || first$method %in% pmr_methods)) ||
+    design$stages[[first$stage]]$draw_spec,
+    first$kind
+  ) &&
+    !all_certain &&
+    (!identical(type, "mrbbootstrap") ||
+      first$method %in% dependent_hit_methods)) ||
     fpc_dropped
-  warn_wr_first_stage <- if (read_as_wr) function() {
-    # Every export reads minimum replacement as with replacement, and RWYB
-    # refuses it, so only independent samples reflect its selection.
-    why <- if (first$method %in% pmr_methods) {
-      c(
-        "i" = "Every export reads minimum replacement this way,
+  warn_wr_first_stage <- if (read_as_wr) {
+    function() {
+      # Every export reads minimum replacement as with replacement, and RWYB
+      # refuses it, so only independent samples reflect its selection.
+      why <- if (first$method %in% balanced_wr_methods) {
+        c(
+          "i" = "Every export but {.val gen_boot} and {.val fay_gen_rep} reads
+               its hits this way, {.fn as_svydesign} included. The hits a
+               unit takes for the whole part of its expected hits do not
+               vary, so the variance is too large when units exceed one
+               expected hit. {.val rwyb} refuses it.",
+          "i" = "Independent samples from {.code execute(reps = )} with
+               {.code type = \"random_groups\"} repeat the selection itself."
+        )
+      } else if (first$method %in% pmr_methods) {
+        c(
+          "i" = "Every export reads minimum replacement this way,
                {.fn as_svydesign} included, so the variance ignores the
                dependence between hits. {.val rwyb} refuses it.",
-        "i" = "Independent samples from {.code execute(reps = )} with
+          "i" = "Independent samples from {.code execute(reps = )} with
                {.code type = \"random_groups\"} repeat the selection itself."
-      )
-    } else {
-      c(
-        "i" = "The variance leaves out the first stage's finite population
+        )
+      } else {
+        c(
+          "i" = "The variance leaves out the first stage's finite population
                correction, so it errs toward too large when first-stage
                sampling fractions are large.",
-        "i" = every_stage_hint(design, spec)
+          "i" = every_stage_hint(design, spec)
+        )
+      }
+      cli_warn(
+        c(
+          "{.fn as_svrepdesign} with {.val {type}} treats the first stage,
+         drawn with {.val {first$method}}, as drawn with replacement.",
+          why
+        ),
+        class = "samplyr_warning_replicate_wr_first_stage"
       )
     }
-    cli_warn(
-      c(
-        "{.fn as_svrepdesign} with {.val {type}} treats the first stage,
-         drawn with {.val {first$method}}, as drawn with replacement.",
-        why
-      ),
-      class = "samplyr_warning_replicate_wr_first_stage"
-    )
   }
 
   svydesign_obj <- build_singlephase_svydesign(
@@ -8253,18 +9204,20 @@ as_svrepdesign.tbl_sample <- function(
   warn_fpc_scales <- if (
     first_stage_fpc_scales_later_stages(svydesign_obj, spec, type)
   ) {
-    function() cli_warn(
-      c(
-        "{.fn as_svrepdesign} with {.val {type}} applies the first stage's
+    function() {
+      cli_warn(
+        c(
+          "{.fn as_svrepdesign} with {.val {type}} applies the first stage's
          finite population correction to the whole variance, including the
          part that later stages add.",
-        "i" = "That part shrinks with the first-stage sampling fraction, so
+          "i" = "That part shrinks with the first-stage sampling fraction, so
                the variance errs toward too small when the fraction is
                large.",
-        "i" = every_stage_hint(design, spec)
-      ),
-      class = "samplyr_warning_replicate_first_stage_fpc"
-    )
+          "i" = every_stage_hint(design, spec)
+        ),
+        class = "samplyr_warning_replicate_first_stage_fpc"
+      )
+    }
   }
 
   if (identical(type, "JK1") && needs_first_stage_rebuild(spec, type)) {
@@ -8283,9 +9236,13 @@ as_svrepdesign.tbl_sample <- function(
   }
   # survey's own conversion stops there. A PPS first stage is converted by
   # samplyr, which gives the census its zero variance.
-  if (type %in% c("auto", "JKn") && taken_whole &&
+  if (
+    type %in%
+      c("auto", "JKn") &&
+      taken_whole &&
       length(spec$stage[[1]]$strata$user) > 0L &&
-      !needs_first_stage_rebuild(spec, type)) {
+      !needs_first_stage_rebuild(spec, type)
+  ) {
     abort_samplyr(
       c(
         "{.fn as_svrepdesign} cannot give {.code type = \"{type}\"}
@@ -8301,16 +9258,21 @@ as_svrepdesign.tbl_sample <- function(
   }
   # survey's jackknife divides by the number of first-stage units less one,
   # so an unstratified census of one unit takes its zero variance here.
-  one_unit_census <- type %in% c("auto", "JK1") && taken_whole &&
+  one_unit_census <- type %in%
+    c("auto", "JK1") &&
+    taken_whole &&
     length(spec$stage[[1]]$strata$user) == 0L &&
     vctrs::vec_unique_count(spec$stage[[1]]$unit$id) == 1L
   call <- current_env()
   result <- tryCatch(
     withCallingHandlers(
       if (one_unit_census) {
-        zero_variance_svrep(svydesign_obj$variables,
-                            1 / svydesign_obj$prob, "JK1",
-                            replicate_mse(list(...)))
+        zero_variance_svrep(
+          svydesign_obj$variables,
+          1 / svydesign_obj$prob,
+          "JK1",
+          replicate_mse(list(...))
+        )
       } else if (needs_first_stage_rebuild(spec, type)) {
         svrep_from_first_stage(svydesign_obj, spec, type, ...)
       } else {
@@ -8319,10 +9281,13 @@ as_svrepdesign.tbl_sample <- function(
       # The classed warning above already says the correction is dropped,
       # and a census takes its full weight back afterwards.
       warning = function(w) {
-        if ((fpc_dropped || taken_whole) && identical(
-          conditionMessage(w),
-          "Finite population correction dropped in conversion"
-        )) {
+        if (
+          (fpc_dropped || taken_whole) &&
+            identical(
+              conditionMessage(w),
+              "Finite population correction dropped in conversion"
+            )
+        ) {
           invokeRestart("muffleWarning")
         }
       }
@@ -8342,16 +9307,24 @@ as_svrepdesign.tbl_sample <- function(
   if (!identical(systematic_variance, "error")) {
     check_systematic()
   }
-  if (!is_null(warn_wr_first_stage)) warn_wr_first_stage()
-  if (!is_null(warn_fpc_scales)) warn_fpc_scales()
+  if (!is_null(warn_wr_first_stage)) {
+    warn_wr_first_stage()
+  }
+  if (!is_null(warn_fpc_scales)) {
+    warn_fpc_scales()
+  }
   result <- warn_certainty_lower_wr(
-    result, type, every_stage_hint(design, spec)
+    result,
+    type,
+    every_stage_hint(design, spec)
   )
 
   result <- hold_self_representing(result, whole_rows)
   record_systematic_variance(
     compress_replicate_weights(pad_zero_width_replicates(result)),
-    systematic_stages, systematic_variance, "generic_replicates"
+    systematic_stages,
+    systematic_variance,
+    "generic_replicates"
   )
 }
 
@@ -8363,8 +9336,11 @@ as_svrepdesign.tbl_sample <- function(
 #' @noRd
 single_stage_whole_rows <- function(spec) {
   first <- spec$stage[[1]]
-  if (length(spec$stages) > 1L || identical(first$kind, "wr") ||
-        is_null(first$prob)) {
+  if (
+    length(spec$stages) > 1L ||
+      identical(first$kind, "wr") ||
+      is_null(first$prob)
+  ) {
     return(logical(0))
   }
   is_certainty_probability(first$prob)
@@ -8393,8 +9369,13 @@ hold_self_representing <- function(design, sure) {
   # A census, whose replicate scale survey can leave infinite for a
   # stratum of one unit.
   if (all(sure)) {
-    return(zero_variance_svrep(design$variables, design$pweights,
-                               design$type, design$mse))
+    return(zero_variance_svrep(
+      design$variables,
+      design$pweights,
+      design$type,
+      design$mse,
+      replicates = ncol(design$repweights)
+    ))
   }
   analysis <- as.matrix(stats::weights(design, type = "analysis"))
   analysis[sure, ] <- design$pweights[sure]
@@ -8415,8 +9396,12 @@ pad_zero_width_replicates <- function(design) {
   if (ncol(design$repweights) > 0L) {
     return(design)
   }
-  zero_variance_svrep(design$variables, stats::weights(design, "sampling"),
-                      design$type, design$mse)
+  zero_variance_svrep(
+    design$variables,
+    stats::weights(design, "sampling"),
+    design$type,
+    design$mse
+  )
 }
 
 #' The `mse` survey's conversion would use
@@ -8425,21 +9410,64 @@ replicate_mse <- function(dots) {
   dots$mse %||% getOption("survey.replicates.mse", FALSE)
 }
 
+#' Refuse the export of a sample that selected nothing
+#'
+#' A random-size draw accepted under `on_empty = "warn"` or `"silent"` can
+#' return no row. Its estimate is zero, and one empty realization holds
+#' nothing to estimate a variance from, so no survey design describes it.
+#' Shared weights with no target row are exported from their source, which
+#' has rows, and a sample whose selected units were all found empty below
+#' is exported with a zero row for each.
+#' @noRd
+check_sample_not_empty <- function(x, fn_name, call = caller_env()) {
+  if (
+    nrow(x) > 0L ||
+      identical(sample_weight_contract(x), "shared") ||
+      length(sample_empty_parents(x)) > 0L
+  ) {
+    return(invisible(NULL))
+  }
+  abort_samplyr(
+    c(
+      "{.fn {fn_name}} cannot export a sample with no rows.",
+      "x" = "The selection is empty, a valid realization of a random-size
+             design. Its estimate of every total is zero, and it holds
+             nothing to estimate a variance from.",
+      "i" = "Check {.code nrow()} before analyzing one realization. Over
+             repeated executions, count an empty one as an estimate of
+             zero."
+    ),
+    class = "samplyr_error_survey_empty_sample",
+    call = call
+  )
+}
+
 #' A replicate design of zero variance, labeled with its type
 #'
 #' Built as type `"other"`, which takes the scale and replicate scales given
 #' here, since survey ignores them for BRR and warns. Only the label then
-#' names the type.
+#' names the type. Every column is at the full-sample weights. There are
+#' `replicates` of them, so a design asked for a number of replicates has
+#' that many and its columns can be matched with another export's, and two
+#' when no number was asked for, since survey's compressor drops the matrix
+#' shape of a single column.
 #' @noRd
-zero_variance_svrep <- function(variables, weights, type, mse) {
+zero_variance_svrep <- function(
+  variables,
+  weights,
+  type,
+  mse,
+  replicates = NULL
+) {
+  replicates <- max(2L, as.integer(replicates %||% 2L))
   design <- survey::svrepdesign(
     variables = variables,
-    repweights = cbind(weights, weights, deparse.level = 0),
+    repweights = matrix(weights, length(weights), replicates),
     weights = weights,
     combined.weights = TRUE,
     type = "other",
     scale = 1,
-    rscales = c(1, 1),
+    rscales = rep(1, replicates),
     mse = isTRUE(mse)
   )
   design$type <- type
@@ -8459,8 +9487,11 @@ zero_variance_svrep <- function(variables, weights, type, mse) {
 #' @noRd
 compress_replicate_weights <- function(design) {
   weights <- design$repweights
-  if (!is.matrix(weights) || inherits(weights, "repweights_compressed") ||
-      nrow(unique(weights)) < 2L) {
+  if (
+    !is.matrix(weights) ||
+      inherits(weights, "repweights_compressed") ||
+      nrow(unique(weights)) < 2L
+  ) {
     return(design)
   }
   survey::compressWeights(design)
@@ -8474,12 +9505,16 @@ compress_replicate_weights <- function(design) {
 #' applies to. A later stage that takes every unit adds none.
 #' @noRd
 first_stage_fpc_scales_later_stages <- function(svydesign_obj, spec, type) {
-  if (!type %in% c("auto", "JK1", "JKn", "bootstrap") ||
-      needs_first_stage_rebuild(spec, type) || length(spec$stage) < 2L) {
+  if (
+    !type %in% c("auto", "JK1", "JKn", "bootstrap") ||
+      needs_first_stage_rebuild(spec, type) ||
+      length(spec$stage) < 2L
+  ) {
     return(FALSE)
   }
   popsize <- svydesign_obj$fpc$popsize
-  !is_null(popsize) && any(is.finite(popsize[, 1])) &&
+  !is_null(popsize) &&
+    any(is.finite(popsize[, 1])) &&
     !all(vapply(spec$stage[-1], `[[`, logical(1), "census"))
 }
 
@@ -8493,8 +9528,14 @@ first_stage_fpc_scales_later_stages <- function(svydesign_obj, spec, type) {
 #' jackknife and bootstrap misread the infinite correction the other units
 #' would take.
 #' @noRd
-build_stage1_svrepdesign <- function(x, stages, type, systematic_variance,
-                                     ..., call = caller_env()) {
+build_stage1_svrepdesign <- function(
+  x,
+  stages,
+  type,
+  systematic_variance,
+  ...,
+  call = caller_env()
+) {
   if (length(stages) > 1L || type %in% c("rwyb", "mrbbootstrap")) {
     abort_samplyr(
       c(
@@ -8512,19 +9553,35 @@ build_stage1_svrepdesign <- function(x, stages, type, systematic_variance,
   executed <- get_stages_executed(x)
   preview_units <- stage_export_units(
     export_rows(x, design, executed, notify = FALSE),
-    design, executed, stages, notify = FALSE
+    design,
+    executed,
+    stages,
+    notify = FALSE
   )
   checked_stages <- unique(c(stages, preview_units$active_below_stage))
-  if (any(vapply(checked_stages, function(i) {
-    identical(survey_stage_kind(design$stages[[i]]$draw_spec), "rs_poisson")
-  }, logical(1)))) {
-    abort_samplyr(c(
-      "Generic replicate methods do not represent Poisson sample-size variance.",
-      "i" = "Use {.code as_svrepdesign(x, type = \"rwyb\")} for independent Poisson sampling."
-    ), class = "samplyr_error_poisson_replicates", call = call)
+  if (
+    any(vapply(
+      checked_stages,
+      function(i) {
+        identical(survey_stage_kind(design$stages[[i]]$draw_spec), "rs_poisson")
+      },
+      logical(1)
+    ))
+  ) {
+    abort_samplyr(
+      c(
+        "Generic replicate methods do not represent Poisson sample-size variance.",
+        "i" = "Use {.code as_svrepdesign(x, type = \"rwyb\")} for independent Poisson sampling."
+      ),
+      class = "samplyr_error_poisson_replicates",
+      call = call
+    )
   }
   systematic_stages <- stage_export_systematic_stages(
-    x, design, executed, stages
+    x,
+    design,
+    executed,
+    stages
   )
   check_systematic_variance(
     systematic_stages,
@@ -8534,12 +9591,18 @@ build_stage1_svrepdesign <- function(x, stages, type, systematic_variance,
   )
   pps_safe_types <- c("subbootstrap", "mrbbootstrap")
   svy <- build_singlephase_svydesign(
-    x, dots = list(), nest = TRUE,
+    x,
+    dots = list(),
+    nest = TRUE,
     relax_pps_for_bootstrap = type %in% pps_safe_types,
-    check_lonely = FALSE, stages = stages
+    check_lonely = FALSE,
+    stages = stages
   )
   units <- stage_export_units(
-    export_rows(x, design, executed, notify = FALSE), design, executed, stages
+    export_rows(x, design, executed, notify = FALSE),
+    design,
+    executed,
+    stages
   )
   spec <- units$spec
   if (identical(type, "JK1") && any(units$apart)) {
@@ -8560,10 +9623,16 @@ build_stage1_svrepdesign <- function(x, stages, type, systematic_variance,
       spec$stage[[1]]$certainty <- units$census
       # The advice is for the export of every stage.
       warn_certainty_lower_wr(
-        svrep_from_first_stage(svy, spec, type, ...), type,
-        every_stage_hint(design, flag_probability_one(export_stage_spec(
-          export_rows(x, design, executed, notify = FALSE), design, executed
-        )))
+        svrep_from_first_stage(svy, spec, type, ...),
+        type,
+        every_stage_hint(
+          design,
+          flag_probability_one(export_stage_spec(
+            export_rows(x, design, executed, notify = FALSE),
+            design,
+            executed
+          ))
+        )
       )
     } else {
       survey::as.svrepdesign(design = svy, type = type, ...)
@@ -8581,7 +9650,10 @@ build_stage1_svrepdesign <- function(x, stages, type, systematic_variance,
     }
   )
   record_systematic_variance(
-    result, systematic_stages, systematic_variance, "generic_replicates"
+    result,
+    systematic_stages,
+    systematic_variance,
+    "generic_replicates"
   )
 }
 
@@ -8597,8 +9669,11 @@ build_stage1_svrepdesign <- function(x, stages, type, systematic_variance,
 #' @noRd
 flag_probability_one <- function(spec) {
   first <- spec$stage[[1]]
-  if (length(spec$stages) < 2L || identical(first$kind, "wr") ||
-        is_null(first$prob)) {
+  if (
+    length(spec$stages) < 2L ||
+      identical(first$kind, "wr") ||
+      is_null(first$prob)
+  ) {
     return(spec)
   }
   sure <- is_certainty_probability(first$prob)
@@ -8616,7 +9691,9 @@ flag_probability_one <- function(spec) {
 #' with-replacement variance and none.
 #' @noRd
 stage_unequal_wor <- function(draw_spec, kind = survey_stage_kind(draw_spec)) {
-  kind %in% c("pps_wor", "unsupported") && !is_null(draw_spec$mos) &&
+  kind %in%
+    c("pps_wor", "unsupported") &&
+    !is_null(draw_spec$mos) &&
     !draws_one_per_zone(draw_spec)
 }
 
@@ -8632,9 +9709,13 @@ every_stage_hint <- function(design, spec = NULL) {
   } else if (!is_null(spec)) {
     !is_null(mrbbootstrap_refusal(spec, design))
   } else {
-    any(vapply(design$stages, function(stage) {
-      stage_unequal_wor(stage$draw_spec)
-    }, logical(1)))
+    any(vapply(
+      design$stages,
+      function(stage) {
+        stage_unequal_wor(stage$draw_spec)
+      },
+      logical(1)
+    ))
   }
   if (refused) {
     "{.val rwyb} uses every stage's probabilities, and {.fn as_svydesign}
@@ -8655,8 +9736,7 @@ every_stage_hint <- function(design, spec = NULL) {
 #' taken with probability 1 alone in its stratum loses the variance drawn
 #' inside it.
 #' @noRd
-check_mrbbootstrap_supported <- function(spec, design,
-                                         call = caller_env()) {
+check_mrbbootstrap_supported <- function(spec, design, call = caller_env()) {
   rlang::local_error_call(call)
   refusal <- mrbbootstrap_refusal(spec, design)
   if (is_null(refusal)) {
@@ -8706,10 +9786,13 @@ check_mrbbootstrap_supported <- function(spec, design,
 #' @noRd
 mrbbootstrap_refusal <- function(spec, design) {
   # A stage taken whole has the fraction 1 everywhere.
-  unequal <- Filter(function(e) {
-    stage_unequal_wor(design$stages[[e$stage]]$draw_spec, e$kind) &&
-      !(length(e$prob) > 0L && all(is_certainty_probability(e$prob)))
-  }, spec$stage)
+  unequal <- Filter(
+    function(e) {
+      stage_unequal_wor(design$stages[[e$stage]]$draw_spec, e$kind) &&
+        !(length(e$prob) > 0L && all(is_certainty_probability(e$prob)))
+    },
+    spec$stage
+  )
   if (length(unequal) > 0L) {
     return(list(reason = "unequal", entry = unequal[[1]]))
   }
@@ -8747,7 +9830,13 @@ mrbbootstrap_refusal <- function(spec, design) {
 needs_first_stage_rebuild <- function(spec, type) {
   # "auto" is survey's choice between JK1 and JKn.
   first_stage_types <- c(
-    "auto", "JK1", "JKn", "bootstrap", "subbootstrap", "BRR", "Fay"
+    "auto",
+    "JK1",
+    "JKn",
+    "bootstrap",
+    "subbootstrap",
+    "BRR",
+    "Fay"
   )
   if (!type %in% first_stage_types) {
     return(FALSE)
@@ -8777,8 +9866,11 @@ svrep_from_first_stage <- function(svydesign_obj, spec, type, ...) {
   weight <- 1 / svydesign_obj$prob
   n <- spec$n_rows
   first <- spec$stage[[1]]
-  cert <- if (is_null(first$certainty)) rep(FALSE, n) else
+  cert <- if (is_null(first$certainty)) {
+    rep(FALSE, n)
+  } else {
     first$certainty %in% TRUE
+  }
 
   # Strata carry the linearized term's labels, because BRR orders strata by
   # sorting them. Certainty strata use survey's nested labels for the same
@@ -8806,14 +9898,22 @@ svrep_from_first_stage <- function(svydesign_obj, spec, type, ...) {
   }
   drawn <- !sub$census
   if (!any(drawn)) {
-    return(zero_variance_svrep(df, weight, switch(type, auto = "JKn", type),
-                               replicate_mse(list(...))))
+    return(zero_variance_svrep(
+      df,
+      weight,
+      switch(type, auto = "JKn", type),
+      replicate_mse(list(...)),
+      replicates = list(...)$replicates
+    ))
   }
   lower <- certainty_lower_correction(sub, lower_entries, n)
   corrected <- any(lower$factor != 1)
   uncorrected <- if (any(lower$uncorrected)) {
-    list(stage = lower_entries[[1]]$stage, method = lower_entries[[1]]$method,
-         below = lower$below)
+    list(
+      stage = lower_entries[[1]]$stage,
+      method = lower_entries[[1]]$method,
+      below = lower$below
+    )
   }
 
   taken <- names(df)
@@ -8904,8 +10004,12 @@ certainty_lower_correction <- function(sub, lower_entries, n) {
   whole_below <- rep(TRUE, n)
   for (e in lower_entries[-1]) {
     certain <- (e$certainty %||% rep(FALSE, n)) %in% TRUE
-    whole_below <- whole_below & (if (identical(e$kind, "wr")) certain else
-      certain | is_certainty_probability(e$prob %||% rep(0, n)))
+    whole_below <- whole_below &
+      (if (identical(e$kind, "wr")) {
+        certain
+      } else {
+        certain | is_certainty_probability(e$prob %||% rep(0, n))
+      })
   }
   whole_below <- as.vector(tapply(whole_below, cell, all)[cell])
   if (!is_null(wr_census)) {
@@ -8917,7 +10021,9 @@ certainty_lower_correction <- function(sub, lower_entries, n) {
   one_fraction <- as.vector(tapply(prob, cell, function(p) {
     all(is.finite(p)) && max(p) - min(p) <= 1e-12 * max(1, abs(p))
   })[cell])
-  exact <- split & whole_below & one_fraction &
+  exact <- split &
+    whole_below &
+    one_fraction &
     identical(next_entry$kind, "equal_wor")
   out$factor[exact] <- sqrt(pmax(0, 1 - prob[exact]))
   out$uncorrected <- split & !exact
@@ -8974,8 +10080,13 @@ warn_certainty_lower_wr <- function(design, type, hint) {
 #'
 #' @return A `svyrep.design` over the target rows.
 #' @noRd
-svrep_from_shared_weights <- function(x, type, systematic_variance, dots,
-                                      call = caller_env()) {
+svrep_from_shared_weights <- function(
+  x,
+  type,
+  systematic_variance,
+  dots,
+  call = caller_env()
+) {
   record <- prepare_weight_share_record(
     attr(x, "metadata")$weight_share,
     "A replicate export",
@@ -9019,7 +10130,13 @@ svrep_from_shared_weights <- function(x, type, systematic_variance, dots,
   )
 
   # The zero rows of empty units follow the source rows and reach no target.
-  source_rows <- seq_len(record$operator$n_source)
+  source_rows <- share_source_rows(
+    record$source_sample,
+    source_rep,
+    record$operator$n_source,
+    type,
+    call = call
+  )
   analysis <- as.matrix(
     stats::weights(source_rep, type = "analysis")
   )[source_rows, , drop = FALSE]
@@ -9029,7 +10146,9 @@ svrep_from_shared_weights <- function(x, type, systematic_variance, dots,
   # sample's own, which a frame stack pairs with its rows.
   current <- order(pos)
   shared_analysis <- apply_share_operator(record$operator, analysis)[
-    current, , drop = FALSE
+    current,
+    ,
+    drop = FALSE
   ]
   shared_base <- apply_share_operator(record$operator, sampling)[current]
 
@@ -9065,6 +10184,55 @@ svrep_from_shared_weights <- function(x, type, systematic_variance, dots,
     where = " from this frame",
     call = call
   )
+}
+
+#' The rows of a source's replicate export, in the source's own order
+#'
+#' The share operator reads the source rows in the order they were
+#' recorded. The generalized types list a sample's rows in draw order, by
+#' `.sample_id`, so there each source row is found by its id, and a row
+#' that cannot be found is refused rather than read by position. The other
+#' types, and a source whose ids do not identify its rows, keep the
+#' source's own order.
+#' @noRd
+share_source_rows <- function(
+  source,
+  source_rep,
+  n_source,
+  type,
+  call = caller_env()
+) {
+  rows <- seq_len(n_source)
+  id <- source[[".sample_id"]]
+  if (
+    !type %in% genrep_types ||
+      is_null(id) ||
+      anyNA(id) ||
+      anyDuplicated(id) > 0L
+  ) {
+    return(rows)
+  }
+  exported <- source_rep$variables[[".sample_id"]]
+  at <- if (!is_null(exported)) match(id, exported)
+  if (
+    is_null(at) ||
+      anyNA(at) ||
+      length(at) != n_source ||
+      anyDuplicated(exported[exported %in% id]) > 0L
+  ) {
+    abort_samplyr(
+      c(
+        "The replicate export cannot match its source rows to the recorded
+         weight sharing.",
+        "x" = "The {.val {type}} replicates list the source's rows by
+               {.field .sample_id}, and some source rows were not found
+               there once each."
+      ),
+      class = "samplyr_error_weight_share_misaligned",
+      call = call
+    )
+  }
+  at
 }
 
 ## Overlapping frames, replicate route
@@ -9358,9 +10526,13 @@ check_multiframe_rep_dots <- function(dots, call = caller_env()) {
 #' @noRd
 check_multiframe_rep_support <- function(x, fn_name, call = caller_env()) {
   # Identify a two-phase component before its own export refuses it.
-  twophase <- names(x)[vapply(x, function(component) {
-    survey_phase_info(component)$is_twophase
-  }, logical(1))]
+  twophase <- names(x)[vapply(
+    x,
+    function(component) {
+      survey_phase_info(component)$is_twophase
+    },
+    logical(1)
+  )]
   if (length(twophase) > 0) {
     abort_samplyr(
       c(
@@ -9382,23 +10554,31 @@ check_multiframe_rep_support <- function(x, fn_name, call = caller_env()) {
 #' number of frames reaching a unit straight off the membership matrix, so it
 #' needs no argument and is defined whatever the number of frames is.
 #' @noRd
-multiframe_compositing_factors <- function(x, theta,
-                                           estimator = "constant",
-                                           call = caller_env()) {
+multiframe_compositing_factors <- function(
+  x,
+  theta,
+  estimator = "constant",
+  call = caller_env()
+) {
   membership <- attr(x, "membership")
 
   if (identical(estimator, "expected")) {
     # Replicate the fixed factor left after removing the design weight.
-    return(stats::setNames(lapply(names(x), function(nm) {
-      probabilities <- frame_component_overlaps(x, nm)
-      1 / rowSums(probabilities) / x[[nm]][[".weight"]]
-    }), names(x)))
+    return(stats::setNames(
+      lapply(names(x), function(nm) {
+        probabilities <- frame_component_overlaps(x, nm)
+        1 / rowSums(probabilities) / x[[nm]][[".weight"]]
+      }),
+      names(x)
+    ))
   }
 
   if (is_null(theta)) {
     return(lapply(x, function(component) {
       compositing_factors_of(
-        frame_component_membership(component, membership), 1L, NULL
+        frame_component_membership(component, membership),
+        1L,
+        NULL
       )
     }))
   }
@@ -9423,7 +10603,9 @@ multiframe_compositing_factors <- function(x, theta,
 
   out <- lapply(seq_along(x), function(q) {
     compositing_factors_of(
-      frame_component_membership(x[[q]], membership), q, theta
+      frame_component_membership(x[[q]], membership),
+      q,
+      theta
     )
   })
   names(out) <- names(x)
@@ -9496,8 +10678,12 @@ reserve_added_membership <- function(x, nm, component, call = caller_env()) {
       call = call
     )
   }
-  out <- matrix(NA, length(index), length(membership),
-                dimnames = list(NULL, names(membership)))
+  out <- matrix(
+    NA,
+    length(index),
+    length(membership),
+    dimnames = list(NULL, names(membership))
+  )
   out[held, ] <- m
   out
 }
@@ -9509,10 +10695,14 @@ reserve_added_membership <- function(x, nm, component, call = caller_env()) {
 #' of each frame alone and units of both, in both samples.
 #' @noRd
 check_multiframe_pml <- function(x, theta, call = caller_env()) {
-  refuse <- function(why, class = "samplyr_error_survey_multiframe_unsupported") {
+  refuse <- function(
+    why,
+    class = "samplyr_error_survey_multiframe_unsupported"
+  ) {
     abort_samplyr(
       c("{.code estimator = \"pml\"} cannot take this stack.", "x" = why),
-      class = class, call = call
+      class = class,
+      call = call
     )
   }
   if (length(x) != 2L) {
@@ -9523,21 +10713,36 @@ check_multiframe_pml <- function(x, theta, call = caller_env()) {
   }
   for (nm in names(x)) {
     component <- x[[nm]]
-    if (identical(sample_weight_contract(component), "shared") ||
-        !is_null(attr(component, "metadata")$reserve_settlement)) {
-      refuse(paste0("Frame ", nm, " carries shared or settled weights, which
-        are not the inverse chances the estimator adjusts."),
-        "samplyr_error_survey_weight_contract")
+    if (
+      identical(sample_weight_contract(component), "shared") ||
+        !is_null(attr(component, "metadata")$reserve_settlement)
+    ) {
+      refuse(
+        paste0(
+          "Frame ",
+          nm,
+          " carries shared or settled weights, which
+        are not the inverse chances the estimator adjusts."
+        ),
+        "samplyr_error_survey_weight_contract"
+      )
     }
   }
   spec <- multiframe_pml_spec(x, theta, call = call)
   for (q in seq_along(x)) {
     overlap <- spec$overlap[[q]]
     if (!any(overlap) || all(overlap)) {
-      refuse(paste0("Frame ", names(x)[[q]], "'s sample holds ",
-        if (any(overlap)) "no unit outside the other frame"
-        else "no unit of the other frame",
-        ", and the estimator needs both kinds in each sample."))
+      refuse(paste0(
+        "Frame ",
+        names(x)[[q]],
+        "'s sample holds ",
+        if (any(overlap)) {
+          "no unit outside the other frame"
+        } else {
+          "no unit of the other frame"
+        },
+        ", and the estimator needs both kinds in each sample."
+      ))
     }
   }
   invisible(NULL)
@@ -9551,9 +10756,13 @@ multiframe_pml_spec <- function(x, theta, call = caller_env()) {
     overlap = lapply(x, function(component) {
       rowSums(frame_component_membership(component, membership)) > 1
     }),
-    sizes = vapply(names(x), function(nm) {
-      multiframe_frame_size(x[[nm]], nm, call = call)
-    }, numeric(1)),
+    sizes = vapply(
+      names(x),
+      function(nm) {
+        multiframe_frame_size(x[[nm]], nm, call = call)
+      },
+      numeric(1)
+    ),
     theta = theta
   )
 }
@@ -9570,8 +10779,10 @@ multiframe_frame_size <- function(component, nm, call = caller_env()) {
   stage <- if (!is_null(digest) && length(stages) == 1L) {
     Filter(function(s) identical(s$stage_id, stages), digest$stages)
   }
-  pools <- if (length(stage) == 1L &&
-               identical(stage[[1]]$unit_level, "element")) {
+  pools <- if (
+    length(stage) == 1L &&
+      identical(stage[[1]]$unit_level, "element")
+  ) {
     stage[[1]]$pools
   }
   if (is_null(pools) || is_null(pools$N) || anyNA(pools$N)) {
@@ -9607,15 +10818,23 @@ multiframe_frame_size <- function(component, nm, call = caller_env()) {
 #' @param sizes The two frame sizes.
 #' @noRd
 multiframe_pml_weights <- function(w, frame, overlap, sizes, theta) {
-  rows <- list(a = frame == 1L & !overlap, ab_a = frame == 1L & overlap,
-               b = frame == 2L & !overlap, ab_b = frame == 2L & overlap)
+  rows <- list(
+    a = frame == 1L & !overlap,
+    ab_a = frame == 1L & overlap,
+    b = frame == 2L & !overlap,
+    ab_b = frame == 2L & overlap
+  )
   n <- lapply(rows, function(r) colSums(w[r, , drop = FALSE]))
   quad <- theta / sizes[[2]] + (1 - theta) / sizes[[1]]
   linear <- 1 + theta * n$ab_a / sizes[[2]] + (1 - theta) * n$ab_b / sizes[[1]]
   mixed <- theta * n$ab_a + (1 - theta) * n$ab_b
   x <- (linear - sqrt(pmax(linear^2 - 4 * quad * mixed, 0))) / (2 * quad)
-  factor <- list(a = (sizes[[1]] - x) / n$a, ab_a = x * theta / mixed,
-                 b = (sizes[[2]] - x) / n$b, ab_b = x * (1 - theta) / mixed)
+  factor <- list(
+    a = (sizes[[1]] - x) / n$a,
+    ab_a = x * theta / mixed,
+    b = (sizes[[2]] - x) / n$b,
+    ab_b = x * (1 - theta) / mixed
+  )
   for (part in names(rows)) {
     r <- which(rows[[part]])
     w[r, ] <- w[r, , drop = FALSE] * rep(factor[[part]], each = length(r))
@@ -9630,17 +10849,34 @@ multiframe_pml_weights <- function(w, frame, overlap, sizes, theta) {
 #' frame's own replicate columns. Two frames that estimate their overlap
 #' without variance share it equally.
 #' @noRd
-multiframe_pml_theta <- function(repweights, weights, frame, overlap, sizes,
-                                 rscales, column_frame) {
-  variance <- vapply(1:2, function(q) {
-    rows <- frame == q & overlap
-    cols <- column_frame == q
-    sum(rscales[cols] *
-      (colSums(repweights[rows, cols, drop = FALSE]) - sum(weights[rows]))^2)
-  }, numeric(1))
-  alone <- vapply(1:2, function(q) {
-    sum(weights[frame == q & !overlap])
-  }, numeric(1))
+multiframe_pml_theta <- function(
+  repweights,
+  weights,
+  frame,
+  overlap,
+  sizes,
+  rscales,
+  column_frame
+) {
+  variance <- vapply(
+    1:2,
+    function(q) {
+      rows <- frame == q & overlap
+      cols <- column_frame == q
+      sum(
+        rscales[cols] *
+          (colSums(repweights[rows, cols, drop = FALSE]) - sum(weights[rows]))^2
+      )
+    },
+    numeric(1)
+  )
+  alone <- vapply(
+    1:2,
+    function(q) {
+      sum(weights[frame == q & !overlap])
+    },
+    numeric(1)
+  )
   a_part <- alone[[1]] * sizes[[2]] * variance[[2]]
   b_part <- alone[[2]] * sizes[[1]] * variance[[1]]
   if (a_part + b_part <= 0) 0.5 else a_part / (a_part + b_part)
@@ -9660,20 +10896,28 @@ multiframe_pml_theta <- function(repweights, weights, frame, overlap, sizes,
 #' opposite, so keeping only one of them is undetectable under one method and
 #' wrong under the other.
 #' @noRd
-combine_frame_replicates <- function(x, components, factors,
-                                     added = NULL, pml = NULL) {
+combine_frame_replicates <- function(
+  x,
+  components,
+  factors,
+  added = NULL,
+  pml = NULL
+) {
   frames <- names(x)
   rows_of <- frame_stack_rows_of(x, components)
   sizes <- vapply(rows_of, length, integer(1))
-  factors <- stats::setNames(lapply(frames, function(nm) {
-    f <- factors[[nm]][rows_of[[nm]]]
-    new <- is.na(rows_of[[nm]])
-    # A row for a settled reserve's dropped unit takes that unit's factor,
-    # and any other added row its own frame's.
-    own <- added[[nm]][new] %||% rep(NA_real_, sum(new))
-    f[new] <- ifelse(is.na(own), 1, own)
-    f
-  }), frames)
+  factors <- stats::setNames(
+    lapply(frames, function(nm) {
+      f <- factors[[nm]][rows_of[[nm]]]
+      new <- is.na(rows_of[[nm]])
+      # A row for a settled reserve's dropped unit takes that unit's factor,
+      # and any other added row its own frame's.
+      own <- added[[nm]][new] %||% rep(NA_real_, sum(new))
+      f[new] <- ifelse(is.na(own), 1, own)
+      f
+    }),
+    frames
+  )
   analysis <- lapply(frames, function(nm) {
     stats::weights(components[[nm]], type = "analysis") * factors[[nm]]
   })
@@ -9700,20 +10944,44 @@ combine_frame_replicates <- function(x, components, factors,
     }
   }
 
-  rscales <- unlist(lapply(frames, function(nm) {
-    components[[nm]]$scale * components[[nm]]$rscales
-  }), use.names = FALSE)
+  rscales <- unlist(
+    lapply(frames, function(nm) {
+      components[[nm]]$scale * components[[nm]]$rscales
+    }),
+    use.names = FALSE
+  )
   if (!is_null(pml)) {
-    overlap <- unlist(lapply(frames, function(nm) {
-      pml$overlap[[nm]][rows_of[[nm]]]
-    }), use.names = FALSE)
+    overlap <- unlist(
+      lapply(frames, function(nm) {
+        pml$overlap[[nm]][rows_of[[nm]]]
+      }),
+      use.names = FALSE
+    )
     frame <- rep(seq_along(frames), sizes)
-    theta <- pml$theta %||% multiframe_pml_theta(repweights, weights_vec,
-      frame, overlap, pml$sizes, rscales, rep(seq_along(frames), widths))
-    repweights <- multiframe_pml_weights(repweights, frame, overlap,
-      pml$sizes, theta)
-    weights_vec <- drop(multiframe_pml_weights(matrix(weights_vec, ncol = 1L),
-      frame, overlap, pml$sizes, theta))
+    theta <- pml$theta %||%
+      multiframe_pml_theta(
+        repweights,
+        weights_vec,
+        frame,
+        overlap,
+        pml$sizes,
+        rscales,
+        rep(seq_along(frames), widths)
+      )
+    repweights <- multiframe_pml_weights(
+      repweights,
+      frame,
+      overlap,
+      pml$sizes,
+      theta
+    )
+    weights_vec <- drop(multiframe_pml_weights(
+      matrix(weights_vec, ncol = 1L),
+      frame,
+      overlap,
+      pml$sizes,
+      theta
+    ))
   }
   variables <- frame_stack_export_variables(x, components, rows_of)
   variables[[".weight"]] <- weights_vec
@@ -9747,7 +11015,10 @@ combine_frame_replicates <- function(x, components, factors,
     attr(result, "samplyr_frame_stack")$theta <- theta
     attr(result, "samplyr_frame_stack")$sizes <- pml$sizes
   }
-  attr(result, "samplyr_overlap_probability_quality") <- attr(x, "overlaps")$probability_quality
+  attr(result, "samplyr_overlap_probability_quality") <- attr(
+    x,
+    "overlaps"
+  )$probability_quality
   result
 }
 
@@ -9760,9 +11031,13 @@ combine_frame_replicates <- function(x, components, factors,
 #' @noRd
 frame_stack_export_variables <- function(x, components, rows_of) {
   whole <- as.data.frame(x)
-  identity <- vapply(names(x), function(nm) {
-    identical(rows_of[[nm]], seq_len(nrow(x[[nm]])))
-  }, logical(1))
+  identity <- vapply(
+    names(x),
+    function(nm) {
+      identical(rows_of[[nm]], seq_len(nrow(x[[nm]])))
+    },
+    logical(1)
+  )
   if (all(identity)) {
     return(whole)
   }
@@ -9778,14 +11053,20 @@ frame_stack_export_variables <- function(x, components, rows_of) {
     }
     exported <- components[[nm]]$variables[zero, , drop = FALSE]
     for (col in intersect(names(exported), names(block))) {
-      value <- tryCatch(vctrs::vec_cast(exported[[col]], block[[col]]),
-                        error = function(e) NULL)
+      value <- tryCatch(
+        vctrs::vec_cast(exported[[col]], block[[col]]),
+        error = function(e) NULL
+      )
       if (!is_null(value)) {
         block[[col]] <- vctrs::vec_assign(block[[col]], zero, value)
       }
     }
-    own <- matrix(FALSE, sum(zero), length(membership),
-                  dimnames = list(NULL, names(membership)))
+    own <- matrix(
+      FALSE,
+      sum(zero),
+      length(membership),
+      dimnames = list(NULL, names(membership))
+    )
     own[, nm] <- TRUE
     # A row for a settled reserve's dropped unit carries that unit's key,
     # membership and declared overlaps, and no other column of it.
@@ -9794,17 +11075,23 @@ frame_stack_export_variables <- function(x, components, rows_of) {
     if (any(held)) {
       units <- attr(x[[nm]], "metadata")$reserve_settlement$units$rows
       cols <- intersect(
-        c(attr(x, "key"), unname(membership),
-          unlist(attr(x, "overlaps")$cols, use.names = FALSE)),
+        c(
+          attr(x, "key"),
+          unname(membership),
+          unlist(attr(x, "overlaps")$cols, use.names = FALSE)
+        ),
         intersect(names(units), names(block))
       )
       at <- which(zero)[held]
       for (col in cols) {
-        block[[col]][at] <- vctrs::vec_cast(units[[col]][index[held]],
-                                            block[[col]])
+        block[[col]][at] <- vctrs::vec_cast(
+          units[[col]][index[held]],
+          block[[col]]
+        )
       }
       own[held, ] <- frame_component_membership(
-        units[index[held], , drop = FALSE], membership
+        units[index[held], , drop = FALSE],
+        membership
       )
     }
     for (f in names(membership)) {
@@ -9974,9 +11261,14 @@ warn_share_unlinked <- function(n_zero, call = caller_env()) {
 #' total sums the same terms, and a mean's denominator is the estimated size
 #' of the target population either way.
 #' @noRd
-svydesign_from_shared_weights <- function(x, nest, method,
-                                          systematic_variance, dots,
-                                          call = caller_env()) {
+svydesign_from_shared_weights <- function(
+  x,
+  nest,
+  method,
+  systematic_variance,
+  dots,
+  call = caller_env()
+) {
   if (!is_null(method)) {
     cli_abort(
       "{.arg method} is only valid when converting a two-phase sample.",
@@ -10023,7 +11315,10 @@ svydesign_from_shared_weights <- function(x, nest, method,
 
   # Generated source columns avoid the target columns carried alongside.
   parts <- share_contribution_frame(
-    source_sample, systematic_variance, taken = carried, call = call
+    source_sample,
+    systematic_variance,
+    taken = carried,
+    call = call
   )
   operator <- record$operator
   represented_source <- unique(operator$source_row)
@@ -10060,17 +11355,20 @@ svydesign_from_shared_weights <- function(x, nest, method,
   rownames(expanded) <- NULL
 
   # As every one-phase export, so a census of the source is restated.
-  result <- survey_svydesign(c(
-    list(
-      ids = parts$ids,
-      strata = parts$strata,
-      weights = stats::as.formula("~.weight"),
-      fpc = parts$fpc,
-      data = expanded,
-      nest = nest
+  result <- survey_svydesign(
+    c(
+      list(
+        ids = parts$ids,
+        strata = parts$strata,
+        weights = stats::as.formula("~.weight"),
+        fpc = parts$fpc,
+        data = expanded,
+        nest = nest
+      ),
+      dots
     ),
-    dots
-  ), call = call)
+    call = call
+  )
 
   attr(result, "samplyr_systematic_variance") <- parts$systematic
   attr(result, "samplyr_weight_share") <- list(
@@ -10100,17 +11398,25 @@ svydesign_from_shared_weights <- function(x, nest, method,
 #' left at `~1`. Every column added takes a name free in the source sample
 #' and in `taken`, the target columns the expansion carries.
 #' @noRd
-share_contribution_frame <- function(source_sample, systematic_variance,
-                                     taken = character(0),
-                                     call = caller_env()) {
+share_contribution_frame <- function(
+  source_sample,
+  systematic_variance,
+  taken = character(0),
+  call = caller_env()
+) {
   design <- get_design(source_sample)
   stages <- get_stages_executed(source_sample)
   df <- export_rows(source_sample, design, stages, call = call)
 
-  systematic_stages <- systematic_approximated_stages(design, stages, df,
-                                                      sample = source_sample)
+  systematic_stages <- systematic_approximated_stages(
+    design,
+    stages,
+    df,
+    sample = source_sample
+  )
   check_systematic_variance(
-    systematic_stages, systematic_variance,
+    systematic_stages,
+    systematic_variance,
     approximation = "srswor"
   )
 
@@ -10119,11 +11425,18 @@ share_contribution_frame <- function(source_sample, systematic_variance,
   df <- id_info$df
   ids <- survey_ids_formula(id_info$id_vars)
   strata <- spec_survey_strata(
-    spec, df, id_info$stage_indices, taken = taken
+    spec,
+    df,
+    id_info$stage_indices,
+    taken = taken
   )
   df <- strata$df
   fpc <- survey_fpc_info(
-    df, design, stages, id_info$stage_indices, taken = taken
+    df,
+    design,
+    stages,
+    id_info$stage_indices,
+    taken = taken
   )
   df <- fpc$df
 
@@ -10153,8 +11466,11 @@ share_contribution_frame <- function(source_sample, systematic_variance,
   }
 
   resolved <- survey_resolve_pps(
-    df = df, design = design, stages_executed = stages,
-    fpc = fpc, user_pps = NULL
+    df = df,
+    design = design,
+    stages_executed = stages,
+    fpc = fpc,
+    user_pps = NULL
   )
   df <- resolved$df
   fpc <- resolved$fpc
@@ -10172,7 +11488,9 @@ share_contribution_frame <- function(source_sample, systematic_variance,
     strata = strata$formula,
     fpc = fpc$formula,
     design_vars = unique(c(
-      all.vars(ids), all.vars(strata$formula), all.vars(fpc$formula)
+      all.vars(ids),
+      all.vars(strata$formula),
+      all.vars(fpc$formula)
     )),
     systematic = list(
       approximation = if (length(systematic_stages) > 0) "srswor",

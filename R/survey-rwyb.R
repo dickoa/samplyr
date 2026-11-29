@@ -13,27 +13,47 @@
 #' certainties. It also lets us refuse noncertainty singletons rather than
 #' silently treating them as certainties.
 #' @noRd
-build_rwyb_svrepdesign <- function(x, systematic_variance,
-                                  replicates = 500, mse = TRUE,
-                                  compress = TRUE, lonely.psu = "fail") {
+build_rwyb_svrepdesign <- function(
+  x,
+  systematic_variance,
+  replicates = 500,
+  mse = TRUE,
+  compress = TRUE,
+  lonely.psu = "fail"
+) {
   rlang::local_error_call(caller_env())
-  rlang::check_installed("svrep", version = "0.9.1",
-    reason = "to generate Rao-Wu-Yue-Beaumont replicate weights.")
-  if (!is.numeric(replicates) || length(replicates) != 1L ||
-      !is.finite(replicates) || replicates < 2 || replicates != floor(replicates)) {
-    abort_samplyr("{.arg replicates} must be an integer of at least 2.",
-      class = "samplyr_error_rwyb_input")
+  rlang::check_installed(
+    "svrep",
+    version = "0.9.1",
+    reason = "to generate Rao-Wu-Yue-Beaumont replicate weights."
+  )
+  if (
+    !is.numeric(replicates) ||
+      length(replicates) != 1L ||
+      !is.finite(replicates) ||
+      replicates < 2 ||
+      replicates != floor(replicates)
+  ) {
+    abort_samplyr(
+      "{.arg replicates} must be an integer of at least 2.",
+      class = "samplyr_error_rwyb_input"
+    )
   }
   for (arg in c("mse", "compress")) {
     val <- get(arg)
     if (!is.logical(val) || length(val) != 1L || is.na(val)) {
-      abort_samplyr("{.arg {arg}} must be TRUE or FALSE.",
-      class = "samplyr_error_rwyb_input")
+      abort_samplyr(
+        "{.arg {arg}} must be TRUE or FALSE.",
+        class = "samplyr_error_rwyb_input"
+      )
     }
   }
   # Only at the final stage, where no lower stage adds variance.
-  if (!is.character(lonely.psu) || length(lonely.psu) != 1L ||
-      !lonely.psu %in% c("fail", "certainty")) {
+  if (
+    !is.character(lonely.psu) ||
+      length(lonely.psu) != 1L ||
+      !lonely.psu %in% c("fail", "certainty")
+  ) {
     abort_samplyr(
       c(
         "{.arg lonely.psu} must be {.val fail} or {.val certainty} for RWYB.",
@@ -45,22 +65,32 @@ build_rwyb_svrepdesign <- function(x, systematic_variance,
   }
   df <- as.data.frame(x)
   if (nrow(df) == 0L) {
-    abort_samplyr("An empty sample cannot be exported as a replicate design.",
-      class = "samplyr_error_rwyb_input")
+    abort_samplyr(
+      "An empty sample cannot be exported as a replicate design.",
+      class = "samplyr_error_rwyb_input"
+    )
   }
   design <- get_design(x)
   stages <- get_stages_executed(x)
   call <- current_env()
   # One draw per zone has the with-replacement variance within each
   # variance group.
-  methods <- vapply(stages, function(i) {
-    draw <- design$stages[[i]]$draw_spec
-    method <- rwyb_stage_method(draw, call = call)
-    if (draws_one_per_zone(draw)) "PPSWR" else method
-  }, character(1))
+  methods <- vapply(
+    stages,
+    function(i) {
+      draw <- design$stages[[i]]$draw_spec
+      method <- rwyb_stage_method(draw, call = call)
+      if (draws_one_per_zone(draw)) "PPSWR" else method
+    },
+    character(1)
+  )
   systematic <- systematic_approximated_stages(design, stages, df)
-  check_systematic_variance(systematic, systematic_variance,
-    approximation = "generic_replicates", fn_name = "as_svrepdesign")
+  check_systematic_variance(
+    systematic,
+    systematic_variance,
+    approximation = "generic_replicates",
+    fn_name = "as_svrepdesign"
+  )
 
   # RWYB resamples every stage, so every unit with nothing below it is a
   # zero row.
@@ -80,28 +110,46 @@ build_rwyb_svrepdesign <- function(x, systematic_variance,
   # A unit a later Poisson stage emptied is a zero row only if execution
   # recorded the empty pools.
   if (empty_pools_unrecorded(x, any(methods[-1L] == "Poisson"))) {
-    abort_samplyr(c(
-      "This sample does not record the pools its later Poisson stages left
+    abort_samplyr(
+      c(
+        "This sample does not record the pools its later Poisson stages left
        empty.",
-      "i" = "A selected unit whose pools all drew nothing has no row, and
+        "i" = "A selected unit whose pools all drew nothing has no row, and
              without that record it cannot be told from a unit never
              selected. Export the sample {.fn execute} returned."
-    ), class = "samplyr_error_rwyb_missing_parents")
+      ),
+      class = "samplyr_error_rwyb_missing_parents"
+    )
   }
   for (pos in seq_along(stages)) {
     i <- stages[pos]
     entry <- spec$stage[[pos]]
     # User strata only: certainty units are left out through `active`.
-    strata <- if (length(entry$strata$user)) group_ids(df, entry$strata$user) else rep(1L, nrow(df))
-    pool <- group_ids(data.frame(parent = parent, stratum = strata), c("parent", "stratum"))
-    unit <- group_ids(data.frame(pool = pool, unit = entry$unit$id), c("pool", "unit"))
+    strata <- if (length(entry$strata$user)) {
+      group_ids(df, entry$strata$user)
+    } else {
+      rep(1L, nrow(df))
+    }
+    pool <- group_ids(
+      data.frame(parent = parent, stratum = strata),
+      c("parent", "stratum")
+    )
+    unit <- group_ids(
+      data.frame(pool = pool, unit = entry$unit$id),
+      c("pool", "unit")
+    )
 
-    if (pos < length(stages) &&
-        selected_units_missing(digest, i, unit, zero_from)) {
-      abort_samplyr(c(
-        "Some selected stage-{i} units have no rows in the final sample.",
-        "i" = "RWYB export currently requires every selected parent to be represented. The missing parents cannot be discarded from variance estimation."
-      ), class = "samplyr_error_rwyb_missing_parents")
+    if (
+      pos < length(stages) &&
+        selected_units_missing(digest, i, unit, zero_from)
+    ) {
+      abort_samplyr(
+        c(
+          "Some selected stage-{i} units have no rows in the final sample.",
+          "i" = "RWYB export currently requires every selected parent to be represented. The missing parents cannot be discarded from variance estimation."
+        ),
+        class = "samplyr_error_rwyb_missing_parents"
+      )
     }
     prob <- entry$prob
     method <- methods[pos]
@@ -113,16 +161,24 @@ build_rwyb_svrepdesign <- function(x, systematic_variance,
       certain <- df[[paste0(".certainty_", i)]]
       prob[] <- if (is_null(certain)) 0 else as.numeric(certain %in% TRUE)
     }
-    if (length(prob) != nrow(df) || any(!is.finite(prob)) ||
-        any(prob < 0 | prob > 1) || (!wr && any(prob == 0))) {
-      abort_samplyr("Invalid recorded stage-{i} probabilities for RWYB export.",
-      class = "samplyr_error_rwyb_input")
+    if (
+      length(prob) != nrow(df) ||
+        any(!is.finite(prob)) ||
+        any(prob < 0 | prob > 1) ||
+        (!wr && any(prob == 0))
+    ) {
+      abort_samplyr(
+        "Invalid recorded stage-{i} probabilities for RWYB export.",
+        class = "samplyr_error_rwyb_input"
+      )
     }
     first <- !duplicated(unit)
     unit_prob <- prob[first][match(unit, unit[first])]
     if (any(prob != unit_prob)) {
-      abort_samplyr("Stage-{i} probabilities vary within a sampling unit.",
-      class = "samplyr_error_rwyb_input")
+      abort_samplyr(
+        "Stage-{i} probabilities vary within a sampling unit.",
+        class = "samplyr_error_rwyb_input"
+      )
     }
     active <- !is_certainty_probability(prob) & prior_prob > 0
     conditional <- matrix(1, nrow(df), replicates)
@@ -130,20 +186,26 @@ build_rwyb_svrepdesign <- function(x, systematic_variance,
       # Count sampling units, not their rows of surviving descendants.
       final <- pos == length(stages)
       allow_singletons <- final && identical(lonely.psu, "certainty")
-      if (method != "Poisson" && !allow_singletons &&
-          any(tabulate(pool[active & !duplicated(unit)]) == 1L)) {
-        abort_samplyr(c(
-          "RWYB cannot estimate variance for a noncertainty singleton stratum at stage {i}.",
-          "i" = "At least two sampled noncertainty units per stratum are needed for this sampling method.",
-          "i" = if (final) {
-            "Pass {.code lonely.psu = \"certainty\"} to treat each such unit
+      if (
+        method != "Poisson" &&
+          !allow_singletons &&
+          any(tabulate(pool[active & !duplicated(unit)]) == 1L)
+      ) {
+        abort_samplyr(
+          c(
+            "RWYB cannot estimate variance for a noncertainty singleton stratum at stage {i}.",
+            "i" = "At least two sampled noncertainty units per stratum are needed for this sampling method.",
+            "i" = if (final) {
+              "Pass {.code lonely.psu = \"certainty\"} to treat each such unit
              as taken with certainty at this final stage, which gives it no
              variance of its own."
-          } else {
-            "Collapse the strata before sampling. Only a final-stage
+            } else {
+              "Collapse the strata before sampling. Only a final-stage
              singleton can be treated as taken with certainty."
-          }
-        ), class = "samplyr_error_rwyb_singleton")
+            }
+          ),
+          class = "samplyr_error_rwyb_singleton"
+        )
       }
       conditional[active, ] <- svrep::make_rwyb_bootstrap_weights(
         num_replicates = replicates,
@@ -163,28 +225,51 @@ build_rwyb_svrepdesign <- function(x, systematic_variance,
   }
   # Warn once every stage is known to export.
   if (any(methods == "PPSWOR")) {
-    cli_warn(c(
-      "RWYB uses an approximation for unequal-probability sampling without replacement.",
-      "i" = "It does not reproduce the sampler's exact joint inclusion probabilities."
-    ), class = "samplyr_warning_rwyb_pps_approximation")
+    cli_warn(
+      c(
+        "RWYB uses an approximation for unequal-probability sampling without replacement.",
+        "i" = "It does not reproduce the sampler's exact joint inclusion probabilities."
+      ),
+      class = "samplyr_warning_rwyb_pps_approximation"
+    )
   }
   degrees <- replicate_degrees(factors, df$.weight)
   distinct <- attr(degrees, "distinct_rows")
   result <- survey::svrepdesign(
-    variables = df, weights = df$.weight, repweights = factors,
-    combined.weights = FALSE, type = "bootstrap", mse = mse,
+    variables = df,
+    weights = df$.weight,
+    repweights = factors,
+    combined.weights = FALSE,
+    type = "bootstrap",
+    mse = mse,
     degf = if (degrees > 1L) as.integer(degrees) else NULL,
     scale = if (mse) 1 / replicates else 1 / (replicates - 1),
     rscales = rep(1, replicates)
   )
   # survey 4.5's compressor drops the matrix dimension for one distinct row.
-  if (compress && distinct > 1L) result <- survey::compressWeights(result)
+  if (compress && distinct > 1L) {
+    result <- survey::compressWeights(result)
+  }
   attr(result, "samplyr_replication") <- list(
-    method = "rwyb", backend = "svrep", stages = stages,
-    methods = methods, pps_approximation = any(methods == "PPSWOR")
+    method = "rwyb",
+    backend = "svrep",
+    stages = stages,
+    methods = methods,
+    pps_approximation = any(methods == "PPSWOR")
   )
-  result$call <- call("as_svrepdesign", x = quote(x), type = "rwyb", replicates = replicates, mse = mse)
-  record_systematic_variance(result, systematic, systematic_variance, "generic_replicates")
+  result$call <- call(
+    "as_svrepdesign",
+    x = quote(x),
+    type = "rwyb",
+    replicates = replicates,
+    mse = mse
+  )
+  record_systematic_variance(
+    result,
+    systematic,
+    systematic_variance,
+    "generic_replicates"
+  )
 }
 
 #' Degrees of freedom of replicate factors, from their distinct rows
@@ -199,8 +284,10 @@ replicate_degrees <- function(factors, weights) {
   informative <- factors[weights > 0, , drop = FALSE]
   distinct <- informative[!duplicated(informative), , drop = FALSE]
   rank_matrix <- if (nrow(distinct) < ncol(distinct)) t(distinct) else distinct
-  structure(qr(rank_matrix, tol = 1e-5)$rank - 1L,
-    distinct_rows = nrow(distinct))
+  structure(
+    qr(rank_matrix, tol = 1e-5)$rank - 1L,
+    distinct_rows = nrow(distinct)
+  )
 }
 
 #' A later random-size stage whose empty pools execution did not record
@@ -218,8 +305,10 @@ empty_pools_unrecorded <- function(x, later_random_size) {
 #' zero row is a selected unit down to its record's stage.
 #' @noRd
 selected_units_missing <- function(digest, stage, unit, zero_from) {
-  stage_digest <- Filter(function(s) identical(s$stage_id, stage),
-    digest$stages)
+  stage_digest <- Filter(
+    function(s) identical(s$stage_id, stage),
+    digest$stages
+  )
   selected <- is.na(zero_from) | zero_from > stage
   length(stage_digest) > 0L &&
     length(unique(unit[selected])) != sum(stage_digest[[1]]$pools$n_realized)
@@ -231,34 +320,54 @@ rwyb_stage_method <- function(draw, call = caller_env()) {
   rlang::local_error_call(call)
   kind <- survey_stage_kind(draw)
   declared <- draw$method_variance
-  supported <- is_null(draw$bounds) && (
-    draw$method %in% c("srswor", "srswr", "systematic", "bernoulli",
-      "pps_poisson", "pps_brewer", "pps_cps", "pps_sampford",
-      "pps_systematic", "pps_multinomial") ||
-    # As for the built-ins: no balanced, spatial or minimum-replacement class.
-    (!is_null(declared) &&
-       declared %in% c("srs", "pps_brewer", "poisson", "wr", "systematic"))
-  )
+  supported <- is_null(draw$bounds) &&
+    (draw$method %in%
+      c(
+        "srswor",
+        "srswr",
+        "systematic",
+        "bernoulli",
+        "pps_poisson",
+        "pps_brewer",
+        "pps_cps",
+        "pps_sampford",
+        "pps_systematic",
+        "pps_multinomial"
+      ) ||
+      # As for the built-ins: no balanced, spatial or minimum-replacement class.
+      (!is_null(declared) &&
+        declared %in% c("srs", "pps_brewer", "poisson", "wr", "systematic")))
   if (!supported) {
     custom <- !is_null(draw$method_type)
-    abort_samplyr(c(
-      if (is_null(draw$bounds)) {
-        "RWYB export does not support method {.val {draw$method}}."
-      } else {
-        "RWYB export does not support method {.val {draw$method}} with
+    abort_samplyr(
+      c(
+        if (is_null(draw$bounds)) {
+          "RWYB export does not support method {.val {draw$method}}."
+        } else {
+          "RWYB export does not support method {.val {draw$method}} with
          bounds."
-      },
-      "i" = if (custom) {
-        "A random sample size alone does not establish independent Poisson
+        },
+        "i" = if (custom) {
+          "A random sample size alone does not establish independent Poisson
          sampling. Custom methods must declare a supported variance family."
-      } else {
-        "It resamples srswor, srswr, systematic, bernoulli, pps_poisson,
+        } else {
+          "It resamples srswor, srswr, systematic, bernoulli, pps_poisson,
          pps_brewer, pps_cps, pps_sampford, pps_systematic and
          pps_multinomial stages, without bounds."
-      }
-    ), class = "samplyr_error_rwyb_method")
+        }
+      ),
+      class = "samplyr_error_rwyb_method"
+    )
   }
-  switch(kind, equal_wor = "SRSWOR", pps_wor = "PPSWOR", rs_poisson = "Poisson",
+  switch(
+    kind,
+    equal_wor = "SRSWOR",
+    pps_wor = "PPSWOR",
+    rs_poisson = "Poisson",
     wr = if (is_null(draw$mos)) "SRSWR" else "PPSWR",
-    abort_samplyr("This variance family is unsupported by RWYB.", class = "samplyr_error_rwyb_method"))
+    abort_samplyr(
+      "This variance family is unsupported by RWYB.",
+      class = "samplyr_error_rwyb_method"
+    )
+  )
 }

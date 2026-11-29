@@ -79,7 +79,9 @@ with shared weights takes none (\code{samplyr_error_survey_argument}).}
 A \code{survey.design2} object for single-phase and multi-stage samples
 and for materialized occasions, or a \code{twophase}/\code{twophase2} object for
 two-phase samples and for occasions exported with \code{method}. The \code{survey}
-package is required but not imported, so it must be installed.
+package is required but not imported, so it must be installed. A sample
+with no rows, which a random-size draw can return under \code{on_empty}, is
+refused (\code{samplyr_error_survey_empty_sample}).
 }
 \description{
 Creates a \code{\link[survey:svydesign]{survey::svydesign()}} object from a \code{tbl_sample}, using

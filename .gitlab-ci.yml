@@ -5,6 +5,9 @@ stages:
 
 variables:
   R_LIBS_USER: "$CI_PROJECT_DIR/ci/lib"
+  # rcmdcheck and covr leave NOT_CRAN unset, which skips the slow tests as
+  # on CRAN. Every job runs them.
+  NOT_CRAN: "true"
 
 # Cache R packages between jobs
 cache:

@@ -26,12 +26,16 @@ oracle_systematic_mr <- function(size, n) {
   breaks <- sort(unique(c(0, 1, cumulative %% 1)))
   width <- diff(breaks)
   mid <- utils::head(breaks, -1) + width / 2
-  counts <- vapply(mid, function(u) {
-    tabulate(
-      findInterval(u + seq_len(n) - 1, cumulative, rightmost.closed = TRUE),
-      length(size)
-    )
-  }, integer(length(size)))
+  counts <- vapply(
+    mid,
+    function(u) {
+      tabulate(
+        findInterval(u + seq_len(n) - 1, cumulative, rightmost.closed = TRUE),
+        length(size)
+      )
+    },
+    integer(length(size))
+  )
   list(e = e, joint = (counts * rep(width, each = length(size))) %*% t(counts))
 }
 
@@ -76,6 +80,7 @@ test_that("the systematic oracle reproduces moments known in closed form", {
 ## One stage, several strata
 
 test_that("joint expected hits across strata are products of first moments", {
+  skip_if_slow()
   # Unequal sizes, strata interleaved in the frame, and two hits possible
   # for the large units.
   frame <- data.frame(
@@ -92,9 +97,13 @@ test_that("joint expected hits across strata are products of first moments", {
       s <- execute(design, frame, seed = seed, frame_digest = "full")
       ids <- unique(s$id)
       stratum <- frame$stratum[ids]
-      position <- vapply(seq_along(ids), function(r) {
-        which(frame$id[frame$stratum == stratum[[r]]] == ids[[r]])
-      }, integer(1))
+      position <- vapply(
+        seq_along(ids),
+        function(r) {
+          which(frame$id[frame$stratum == stratum[[r]]] == ids[[r]])
+        },
+        integer(1)
+      )
       oracles <- lapply(stats::setNames(nm = names(takes)), function(h) {
         oracle_for(method, frame$size[frame$stratum == h], takes[[h]])
       })
@@ -110,7 +119,8 @@ test_that("joint expected hits across strata are products of first moments", {
         expect_true(all(joint^2 <= outer(diag(joint), diag(joint)) + 1e-9))
         if (!identical(method, "pps_chromy")) {
           expect_equal(
-            joint, oracle_assemble(stratum, position, oracles),
+            joint,
+            oracle_assemble(stratum, position, oracles),
             tolerance = 1e-12
           )
         }
@@ -122,6 +132,7 @@ test_that("joint expected hits across strata are products of first moments", {
 ## A later stage under repeated parents
 
 test_that("a later stage's joint expected hits multiply across parent hits", {
+  skip_if_slow()
   # Stage 1 can hit a PSU more than once, and each hit draws its own
   # households, stratified within the PSU. The matrix nests the strata
   # inside the hits of each PSU.
@@ -142,7 +153,10 @@ test_that("a later stage's joint expected hits multiply across parent hits", {
   repeated_parent <- FALSE
   for (seed in 1:8) {
     s <- execute(
-      design, list(psus, households), seed = seed, frame_digest = "full"
+      design,
+      list(psus, households),
+      seed = seed,
+      frame_digest = "full"
     )
     repeated_parent <- repeated_parent ||
       any(duplicated(unique(s[c("psu", ".draw_1")])$psu))
@@ -159,7 +173,8 @@ test_that("a later stage's joint expected hits multiply across parent hits", {
     }
     expected <- oracle_assemble(blocks, position, oracles)
     expect_equal(
-      joint_expectation(s, list(psus, households))$stage_2, expected,
+      joint_expectation(s, list(psus, households))$stage_2,
+      expected,
       tolerance = 1e-12
     )
     expect_equal(joint_expectation(s)$stage_2, expected, tolerance = 1e-12)
@@ -223,11 +238,22 @@ draw_for_properties <- function(design, method, n, mos) {
 }
 
 test_that("joint matrices keep their properties across strata and stages", {
+  skip_if_slow()
   frame <- joint_property_frame()
   stage_1_methods <- c(
-    "srswor", "systematic", "bernoulli", "pps_brewer", "pps_cps",
-    "pps_sampford", "pps_systematic", "pps_poisson", "pps_sps",
-    "pps_pareto", "srswr", "pps_multinomial", "pps_systematic_mr"
+    "srswor",
+    "systematic",
+    "bernoulli",
+    "pps_brewer",
+    "pps_cps",
+    "pps_sampford",
+    "pps_systematic",
+    "pps_poisson",
+    "pps_sps",
+    "pps_pareto",
+    "srswr",
+    "pps_multinomial",
+    "pps_systematic_mr"
   )
   stage_2_methods <- c("pps_brewer", "pps_multinomial", "pps_systematic_mr")
   multi_hit <- function(method) method %in% c("srswr", pps_wr_methods)
@@ -252,13 +278,17 @@ test_that("joint matrices keep their properties across strata and stages", {
       )) {
         if (!is.null(joint$stage_1)) {
           check_joint_properties(
-            joint$stage_1, df$.weight_1[!duplicated(df$psu)], multi_hit(m1)
+            joint$stage_1,
+            df$.weight_1[!duplicated(df$psu)],
+            multi_hit(m1)
           )
           checked <- c(checked, paste("stage 1", m1))
         }
         key <- intersect(c("psu", ".draw_1", "hh"), names(df))
         check_joint_properties(
-          joint$stage_2, df$.weight_2[!duplicated(df[key])], multi_hit(m2)
+          joint$stage_2,
+          df$.weight_2[!duplicated(df[key])],
+          multi_hit(m2)
         )
         checked <- c(checked, paste("stage 2", m1, m2))
       }
@@ -277,6 +307,7 @@ test_that("joint matrices keep their properties across strata and stages", {
 })
 
 test_that("a second phase drawn within phase 1's units has phase 1's joint", {
+  skip_if_slow()
   skip_if_not_installed("survey")
   # One element per phase-1 PSU exports as phase 1's two-stage design, so
   # the preflight gives its joint-probability recipe. joint_expectation()
@@ -290,9 +321,13 @@ test_that("a second phase drawn within phase 1's units has phase 1's joint", {
     for (i in 1:5000) {
       p <- apply(sets, 2, function(s) prod(odds[s]))
       p <- p / sum(p)
-      chance <- vapply(seq_along(target), function(u) {
-        sum(p[colSums(sets == u) > 0])
-      }, numeric(1))
+      chance <- vapply(
+        seq_along(target),
+        function(u) {
+          sum(p[colSums(sets == u) > 0])
+        },
+        numeric(1)
+      )
       odds <- odds * target / chance
     }
     expect_lt(max(abs(chance - target)), 1e-10)
@@ -309,11 +344,16 @@ test_that("a second phase drawn within phase 1's units has phase 1's joint", {
   }
   within <- sampling_design() |> stratify_by(psu) |> draw(n = 1)
   design <- sampling_design() |>
-    add_stage() |> cluster_by(psu) |>
+    add_stage() |>
+    cluster_by(psu) |>
     draw(n = 3, method = "pps_cps", mos = mos) |>
-    add_stage() |> draw(n = 4, on_empty = "silent")
-  frame <- data.frame(psu = rep(1:6, each = 5), mos = rep(10 * (1:6), each = 5),
-                      y = (1:30) %% 7)
+    add_stage() |>
+    draw(n = 4, on_empty = "silent")
+  frame <- data.frame(
+    psu = rep(1:6, each = 5),
+    mos = rep(10 * (1:6), each = 5),
+    y = (1:30) %% 7
+  )
   checked <- character(0)
   for (seed in c(1, 7)) {
     phase1 <- execute(design, frame, seed = seed, frame_digest = "full")
@@ -327,13 +367,18 @@ test_that("a second phase drawn within phase 1's units has phase 1's joint", {
     expect_equal(unname(joint$stage_1), exact[psus, psus], tolerance = 1e-8)
     expect_null(joint$stage_2)
     # Phase 1's frame gives the same matrix as its digest.
-    expect_equal(joint_expectation(phase2, frame = frame)$stage_1,
-                 joint$stage_1)
+    expect_equal(
+      joint_expectation(phase2, frame = frame)$stage_1,
+      joint$stage_1
+    )
     expect_null(joint_expectation(phase2, stages = 2)$stage_1)
     # The recipe now runs, with the stage-1 approximation still warned.
     expect_warning(
-      svy <- as_svydesign(phase2, pps = survey::ppsmat(joint$stage_1),
-                          variance = "YG"),
+      svy <- as_svydesign(
+        phase2,
+        pps = survey::ppsmat(joint$stage_1),
+        variance = "YG"
+      ),
       class = "samplyr_warning_pps_single_stage"
     )
     expect_false(is.na(survey::SE(survey::svytotal(~y, svy))))
@@ -346,7 +391,8 @@ test_that("a second phase drawn within phase 1's units has phase 1's joint", {
   # is not drawn within phase 1's units keeps its own matrices.
   two <- suppressMessages(execute(
     sampling_design() |> stratify_by(psu) |> draw(n = 2),
-    execute(design, frame, seed = 1, frame_digest = "full"), seed = 2
+    execute(design, frame, seed = 1, frame_digest = "full"),
+    seed = 2
   ))
   v <- variance_estimators(two)
   expect_identical(
@@ -355,13 +401,15 @@ test_that("a second phase drawn within phase 1's units has phase 1's joint", {
   )
   across <- suppressMessages(execute(
     sampling_design() |> draw(n = 5),
-    execute(design, frame, seed = 1, frame_digest = "full"), seed = 2
+    execute(design, frame, seed = 1, frame_digest = "full"),
+    seed = 2
   ))
   expect_null(samplyr:::composed_within_pool(across))
   expect_identical(names(joint_expectation(across)), "stage_1")
 })
 
 test_that("joint matrices follow the exported rows when a PSU is empty", {
+  skip_if_slow()
   skip_if_not_installed("survey")
   # A selected PSU with nothing below it is exported as a zero row after
   # the sample's rows. Both routes read the sample's rows alone, so the
@@ -377,8 +425,11 @@ test_that("joint matrices follow the exported rows when a PSU is empty", {
   for (i in 1:5000) {
     p <- apply(sets, 2, function(s) prod(odds[s]))
     p <- p / sum(p)
-    chance <- vapply(1:6, function(u) sum(p[colSums(sets == u) > 0]),
-                     numeric(1))
+    chance <- vapply(
+      1:6,
+      function(u) sum(p[colSums(sets == u) > 0]),
+      numeric(1)
+    )
     odds <- odds * target / chance
   }
   expect_lt(max(abs(chance - target)), 1e-10)
@@ -389,7 +440,8 @@ test_that("joint matrices follow the exported rows when a PSU is empty", {
 
   psu_frame <- data.frame(psu = 1:6, mos = 10 * (1:6))
   first <- sampling_design() |>
-    add_stage() |> cluster_by(psu) |>
+    add_stage() |>
+    cluster_by(psu) |>
     draw(n = 3, method = "pps_cps", mos = mos)
   one_each <- first |>
     add_stage() |>
@@ -402,60 +454,91 @@ test_that("joint matrices follow the exported rows when a PSU is empty", {
     units$size <- rep(1:5, length.out = nrow(units))
     units$y <- seq_len(nrow(units)) %% 7
     frames <- list(psu_frame, units)
-    plain <- suppressWarnings(execute(one_each, psu_frame, units, seed = 1,
-                                      frame_digest = "full"))
-    phase1 <- suppressWarnings(execute(four_each, psu_frame, units,
-                                       seed = 1, frame_digest = "full"))
+    plain <- suppressWarnings(execute(
+      one_each,
+      psu_frame,
+      units,
+      seed = 1,
+      frame_digest = "full"
+    ))
+    phase1 <- suppressWarnings(execute(
+      four_each,
+      psu_frame,
+      units,
+      seed = 1,
+      frame_digest = "full"
+    ))
     composed <- suppressWarnings(suppressMessages(
       execute(within, phase1, seed = 2)
     ))
     samples <- list(plain = plain, composed = composed)
-    for (kind in names(samples)) for (reversed in c(FALSE, TRUE)) {
-      s <- samples[[kind]]
-      if (reversed) {
-        s <- dplyr::arrange(s, dplyr::desc(psu))
+    for (kind in names(samples)) {
+      for (reversed in c(FALSE, TRUE)) {
+        s <- samples[[kind]]
+        if (reversed) {
+          s <- dplyr::arrange(s, dplyr::desc(psu))
+        }
+        psus <- suppressWarnings(as_svydesign(s))$variables$psu
+        expect_setequal(psus, 4:6)
+        if (empty > 0L) {
+          expect_identical(psus[[3]], empty)
+        }
+        digest <- joint_expectation(s)
+        expect_equal(
+          unname(digest$stage_1),
+          exact[psus, psus],
+          tolerance = 1e-8
+        )
+        expect_equal(
+          joint_expectation(s, frame = frames)$stage_1,
+          digest$stage_1
+        )
+        expect_equal(joint_expectation(s, stages = 1)$stage_1, digest$stage_1)
+        svy <- suppressWarnings(as_svydesign(
+          s,
+          pps = survey::ppsmat(digest$stage_1),
+          variance = "YG"
+        ))
+        expect_identical(nrow(svy$variables), 3L)
+        expect_false(is.na(survey::SE(survey::svytotal(~y, svy, na.rm = TRUE))))
+        if (kind == "plain") {
+          # Stage 2 holds the sampled units, never the zero row's placeholder.
+          # One unit of size s is drawn from each PSU's sizes 1 to 5.
+          chance <- as.data.frame(s)$size / 15
+          exact2 <- outer(chance, chance)
+          diag(exact2) <- chance
+          expect_equal(unname(digest$stage_2), exact2, tolerance = 1e-12)
+          expect_equal(
+            joint_expectation(s, frame = frames)$stage_2,
+            digest$stage_2
+          )
+        }
+        checked <- c(checked, paste(kind, empty, reversed, is.unsorted(psus)))
       }
-      psus <- suppressWarnings(as_svydesign(s))$variables$psu
-      expect_setequal(psus, 4:6)
-      if (empty > 0L) {
-        expect_identical(psus[[3]], empty)
-      }
-      digest <- joint_expectation(s)
-      expect_equal(unname(digest$stage_1), exact[psus, psus],
-                   tolerance = 1e-8)
-      expect_equal(joint_expectation(s, frame = frames)$stage_1,
-                   digest$stage_1)
-      expect_equal(joint_expectation(s, stages = 1)$stage_1, digest$stage_1)
-      svy <- suppressWarnings(as_svydesign(
-        s, pps = survey::ppsmat(digest$stage_1), variance = "YG"
-      ))
-      expect_identical(nrow(svy$variables), 3L)
-      expect_false(is.na(survey::SE(survey::svytotal(~y, svy, na.rm = TRUE))))
-      if (kind == "plain") {
-        # Stage 2 holds the sampled units, never the zero row's placeholder.
-        # One unit of size s is drawn from each PSU's sizes 1 to 5.
-        chance <- as.data.frame(s)$size / 15
-        exact2 <- outer(chance, chance)
-        diag(exact2) <- chance
-        expect_equal(unname(digest$stage_2), exact2, tolerance = 1e-12)
-        expect_equal(joint_expectation(s, frame = frames)$stage_2,
-                     digest$stage_2)
-      }
-      checked <- c(checked, paste(kind, empty, reversed,
-                                  is.unsorted(psus)))
     }
   }
   # Every case ran, and five of them export out of PSU order.
-  expect_setequal(checked, c(
-    "plain 0 FALSE FALSE", "plain 0 TRUE TRUE",
-    "plain 4 FALSE TRUE", "plain 4 TRUE TRUE",
-    "plain 5 FALSE TRUE", "plain 5 TRUE TRUE",
-    "plain 6 FALSE FALSE", "plain 6 TRUE TRUE",
-    "composed 0 FALSE FALSE", "composed 0 TRUE TRUE",
-    "composed 4 FALSE TRUE", "composed 4 TRUE TRUE",
-    "composed 5 FALSE TRUE", "composed 5 TRUE TRUE",
-    "composed 6 FALSE FALSE", "composed 6 TRUE TRUE"
-  ))
+  expect_setequal(
+    checked,
+    c(
+      "plain 0 FALSE FALSE",
+      "plain 0 TRUE TRUE",
+      "plain 4 FALSE TRUE",
+      "plain 4 TRUE TRUE",
+      "plain 5 FALSE TRUE",
+      "plain 5 TRUE TRUE",
+      "plain 6 FALSE FALSE",
+      "plain 6 TRUE TRUE",
+      "composed 0 FALSE FALSE",
+      "composed 0 TRUE TRUE",
+      "composed 4 FALSE TRUE",
+      "composed 4 TRUE TRUE",
+      "composed 5 FALSE TRUE",
+      "composed 5 TRUE TRUE",
+      "composed 6 FALSE FALSE",
+      "composed 6 TRUE TRUE"
+    )
+  )
 })
 
 test_that("joint_expectation() refuses an empty PSU it cannot place", {
@@ -464,14 +547,20 @@ test_that("joint_expectation() refuses an empty PSU it cannot place", {
   psu_frame <- data.frame(psu = 1:6, mos = 10 * (1:6))
   units <- data.frame(psu = rep(c(4L, 6L), each = 5), y = 1:10)
   sample <- sampling_design() |>
-    add_stage() |> cluster_by(psu) |>
+    add_stage() |>
+    cluster_by(psu) |>
     draw(n = 3, method = "pps_cps", mos = mos) |>
-    add_stage() |> draw(n = 1, on_empty = "silent") |>
+    add_stage() |>
+    draw(n = 1, on_empty = "silent") |>
     execute(psu_frame, units, seed = 1, frame_digest = "full")
   expect_setequal(sample$psu, c(4L, 6L))
   attr(sample, "metadata")$empty_parents[[1]]$rows <- NULL
-  expect_error(joint_expectation(sample),
-               class = "samplyr_error_export_empty_psu")
-  expect_error(joint_expectation(sample, frame = list(psu_frame, units)),
-               class = "samplyr_error_export_empty_psu")
+  expect_error(
+    joint_expectation(sample),
+    class = "samplyr_error_export_empty_psu"
+  )
+  expect_error(
+    joint_expectation(sample, frame = list(psu_frame, units)),
+    class = "samplyr_error_export_empty_psu"
+  )
 })

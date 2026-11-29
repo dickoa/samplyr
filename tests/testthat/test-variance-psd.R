@@ -9,8 +9,10 @@ with_eigenvalues <- function(values) {
 
 test_that("an indefinite form is refused by class", {
   m <- with_eigenvalues(c(2, 1, -0.5))
-  expect_error(variance_psd_check(m, "stage 1, pool 2"),
-    class = "samplyr_error_variance_indefinite")
+  expect_error(
+    variance_psd_check(m, "stage 1, pool 2"),
+    class = "samplyr_error_variance_indefinite"
+  )
 })
 
 test_that("projection warns by class and records its effect", {

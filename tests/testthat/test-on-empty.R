@@ -6,12 +6,16 @@ test_that("Bernoulli HT totals are unbiased under on_empty = 'silent'", {
 
   # N = 2, p = 0.1, y = c(1, 1): the true total is 2.
   frame <- data.frame(id = 1:2, y = c(1, 1))
-  estimates <- vapply(seq_len(4000), function(seed) {
-    s <- sampling_design() |>
-      draw(frac = 0.1, method = "bernoulli", on_empty = "silent") |>
-      execute(frame, seed = seed)
-    sum(s$.weight * s$y)
-  }, numeric(1))
+  estimates <- vapply(
+    seq_len(4000),
+    function(seed) {
+      s <- sampling_design() |>
+        draw(frac = 0.1, method = "bernoulli", on_empty = "silent") |>
+        execute(frame, seed = seed)
+      sum(s$.weight * s$y)
+    },
+    numeric(1)
+  )
 
   # MC se ~ 4.02 / sqrt(4000) ~ 0.064; the old bias was +1.62.
   expect_equal(mean(estimates), 2, tolerance = 0.15)
@@ -23,15 +27,23 @@ test_that("PPS Poisson HT totals are unbiased under on_empty = 'warn'", {
   skip_on_cran()
 
   frame <- data.frame(id = 1:3, size = c(1, 2, 3), y = c(1, 1, 1))
-  estimates <- vapply(seq_len(4000), function(seed) {
-    s <- suppressWarnings(
-      sampling_design() |>
-        draw(frac = 0.15, method = "pps_poisson", mos = size,
-             on_empty = "warn") |>
-        execute(frame, seed = seed)
-    )
-    sum(s$.weight * s$y)
-  }, numeric(1))
+  estimates <- vapply(
+    seq_len(4000),
+    function(seed) {
+      s <- suppressWarnings(
+        sampling_design() |>
+          draw(
+            frac = 0.15,
+            method = "pps_poisson",
+            mos = size,
+            on_empty = "warn"
+          ) |>
+          execute(frame, seed = seed)
+      )
+      sum(s$.weight * s$y)
+    },
+    numeric(1)
+  )
 
   expect_equal(mean(estimates), 3, tolerance = 0.25)
 })
@@ -81,6 +93,117 @@ test_that("an empty stratum leaves other strata untouched", {
   expect_true(found, info = "Expected an empty small stratum within 100 seeds")
 })
 
+test_that("no export describes a sample that selected nothing", {
+  skip_if_slow()
+  skip_if_not_installed("survey")
+  skip_if_not_installed("svrep")
+  skip_if_not_installed("srvyr")
+  frame <- data.frame(id = 1:40, y = 1:40 + 0, ea = rep(1:10, each = 4))
+  nothing <- sampling_design() |>
+    draw(frac = 0.001, method = "bernoulli", on_empty = "silent")
+  samples <- list(
+    one_phase = execute(nothing, frame, seed = 1),
+    second_phase = execute(
+      nothing,
+      execute(sampling_design() |> draw(n = 20), frame, seed = 1),
+      seed = 2
+    ),
+    two_stage = sampling_design() |>
+      add_stage() |>
+      cluster_by(ea) |>
+      draw(frac = 0.001, method = "bernoulli", on_empty = "silent") |>
+      add_stage() |>
+      draw(n = 2) |>
+      execute(frame, seed = 1)
+  )
+  types <- c(
+    "auto",
+    "JK1",
+    "JKn",
+    "BRR",
+    "Fay",
+    "bootstrap",
+    "subbootstrap",
+    "mrbbootstrap",
+    "rwyb",
+    "gen_boot",
+    "fay_gen_rep"
+  )
+  checked <- character(0)
+  refused <- function(expr, label) {
+    expect_error(
+      expr,
+      class = "samplyr_error_survey_empty_sample",
+      label = label
+    )
+    checked <<- c(checked, label)
+  }
+  for (name in names(samples)) {
+    s <- samples[[name]]
+    expect_identical(nrow(s), 0L, label = name)
+    refused(as_svydesign(s), paste(name, "as_svydesign"))
+    refused(srvyr::as_survey_design(s), paste(name, "as_survey_design"))
+    refused(
+      srvyr::as_survey_rep(s, type = "gen_boot"),
+      paste(name, "as_survey_rep")
+    )
+    for (type in types) {
+      refused(as_svrepdesign(s, type = type), paste(name, type))
+    }
+  }
+  expect_setequal(
+    checked,
+    as.vector(outer(
+      names(samples),
+      c("as_svydesign", "as_survey_design", "as_survey_rep", types),
+      paste
+    ))
+  )
+  # Replicates that are all empty leave random groups nothing either.
+  stack <- execute(nothing, frame, seed = 1, reps = 3)
+  expect_identical(nrow(stack), 0L)
+  expect_error(
+    as_svrepdesign(stack, type = "random_groups"),
+    class = "samplyr_error_survey_empty_sample"
+  )
+  expect_snapshot(as_svydesign(samples$one_phase), error = TRUE)
+})
+
+## Oracle, rung 1: Bernoulli sampling at rate p has the unbiased variance
+## estimator sum((1 - p) / p^2 * y^2) over the sample, to which an empty
+## stratum adds nothing.
+test_that("a sample with one empty stratum keeps the other strata's variance", {
+  skip_if_not_installed("survey")
+  frame <- data.frame(id = 1:40, y = 1:40 + 0, g = rep(c("a", "b"), 20))
+  s <- sampling_design() |>
+    stratify_by(g) |>
+    draw(
+      frac = c(a = 0.3, b = 0.0001),
+      method = "bernoulli",
+      on_empty = "silent"
+    ) |>
+    execute(frame, seed = 3)
+  expect_setequal(unique(s$g), "a")
+  expect_gt(nrow(s), 1L)
+  hand <- sum((1 - 0.3) / 0.3^2 * s$y^2)
+  for (type in c("gen_boot", "fay_gen_rep")) {
+    rep <- as_svrepdesign(
+      s,
+      type = type,
+      variance_options = if (type == "gen_boot") {
+        list(exact_vcov = TRUE)
+      } else {
+        list()
+      }
+    )
+    expect_equal(
+      as.numeric(stats::vcov(survey::svytotal(~y, rep))),
+      hand,
+      info = type
+    )
+  }
+})
+
 test_that("an empty first stage ends a multi-stage execution", {
   frame <- data.frame(psu = rep(1:5, each = 4), id = 1:20)
   result <- sampling_design() |>
@@ -103,8 +226,13 @@ test_that("certainty units survive an empty probabilistic part", {
   for (seed in 1:200) {
     s <- suppressWarnings(
       sampling_design() |>
-        draw(frac = 0.03, method = "pps_poisson", mos = size,
-             certainty_prop = 0.3, on_empty = "silent") |>
+        draw(
+          frac = 0.03,
+          method = "pps_poisson",
+          mos = size,
+          certainty_prop = 0.3,
+          on_empty = "silent"
+        ) |>
         execute(frame, seed = seed)
     )
     if (nrow(s) == 1) {
@@ -114,7 +242,10 @@ test_that("certainty units survive an empty probabilistic part", {
       break
     }
   }
-  expect_true(found, info = "Expected a certainty-only realization within 200 seeds")
+  expect_true(
+    found,
+    info = "Expected a certainty-only realization within 200 seeds"
+  )
 })
 
 test_that("replicated executions record empty replicates", {
@@ -139,7 +270,10 @@ test_that("a stack is replicated even when its rows show one replicate or none",
   none <- sampling_design() |>
     draw(frac = 0.01, method = "bernoulli", on_empty = "silent") |>
     execute(frame, seed = 1, reps = 3)
-  expect_identical(attr(none, "metadata")$replicate_rows, c(`1` = 0L, `2` = 0L, `3` = 0L))
+  expect_identical(
+    attr(none, "metadata")$replicate_rows,
+    c(`1` = 0L, `2` = 0L, `3` = 0L)
+  )
   expect_true(has_multiple_replicates(none))
 
   one <- NULL
@@ -150,17 +284,24 @@ test_that("a stack is replicated even when its rows show one replicate or none",
       break
     }
   }
-  expect_false(is.null(one), info = "Expected one visible replicate within 200 seeds")
+  expect_false(
+    is.null(one),
+    info = "Expected one visible replicate within 200 seeds"
+  )
   expect_true(has_multiple_replicates(one))
   expect_true(any(cli::ansi_strip(format(one)) == "# Replicates:   3"))
   expect_null(summary(one)$weights)
   expect_null(summary(one)$design_effect)
   printed <- cli::ansi_strip(capture.output(print(summary(one))))
   expect_false(any(grepl("Kish DEFF", printed, fixed = TRUE)))
-  expect_error(design_effect(one),
-               class = "samplyr_error_replicated_sample_unsupported")
-  expect_error(as_svydesign(one),
-               class = "samplyr_error_replicated_sample_unsupported")
+  expect_error(
+    design_effect(one),
+    class = "samplyr_error_replicated_sample_unsupported"
+  )
+  expect_error(
+    as_svydesign(one),
+    class = "samplyr_error_replicated_sample_unsupported"
+  )
   expect_error(as_svydesign(one), "3 replicates")
 })
 
@@ -170,10 +311,14 @@ test_that("advice on a stack names a replicate that has rows", {
     draw(frac = 0.01, method = "bernoulli", on_empty = "silent")
   none <- execute(design, frame, seed = 1, reps = 3)
   one <- execute(design, frame, seed = 3, reps = 3)
-  expect_identical(attr(none, "metadata")$replicate_rows,
-                   c(`1` = 0L, `2` = 0L, `3` = 0L))
-  expect_identical(attr(one, "metadata")$replicate_rows,
-                   c(`1` = 0L, `2` = 0L, `3` = 1L))
+  expect_identical(
+    attr(none, "metadata")$replicate_rows,
+    c(`1` = 0L, `2` = 0L, `3` = 0L)
+  )
+  expect_identical(
+    attr(one, "metadata")$replicate_rows,
+    c(`1` = 0L, `2` = 0L, `3` = 1L)
+  )
 
   expect_no_warning(printed <- capture.output(print(summary(none))))
   expect_false(any(grepl("filter(", printed, fixed = TRUE)))
@@ -182,8 +327,11 @@ test_that("advice on a stack names a replicate that has rows", {
 
   err <- tryCatch(design_effect(one), error = identity)
   expect_s3_class(err, "samplyr_error_replicated_sample_unsupported")
-  expect_match(cli::ansi_strip(conditionMessage(err)),
-               "filter(.replicate == 3)", fixed = TRUE)
+  expect_match(
+    cli::ansi_strip(conditionMessage(err)),
+    "filter(.replicate == 3)",
+    fixed = TRUE
+  )
   err <- tryCatch(design_effect(none), error = identity)
   expect_s3_class(err, "samplyr_error_replicated_sample_unsupported")
   expect_match(conditionMessage(err), "Every replicate is empty")
@@ -205,15 +353,21 @@ test_that("a filter on .replicate extracts the one replicate with rows", {
   stack <- sampling_design() |>
     draw(frac = 0.05, method = "bernoulli", on_empty = "silent") |>
     execute(frame, seed = 3, reps = 3)
-  expect_identical(attr(stack, "metadata")$replicate_rows,
-                   c(`1` = 0L, `2` = 0L, `3` = 2L))
+  expect_identical(
+    attr(stack, "metadata")$replicate_rows,
+    c(`1` = 0L, `2` = 0L, `3` = 2L)
+  )
   # The stack itself stays three replicates.
-  expect_error(design_effect(stack),
-               class = "samplyr_error_replicated_sample_unsupported")
+  expect_error(
+    design_effect(stack),
+    class = "samplyr_error_replicated_sample_unsupported"
+  )
 
-  for (one in list(dplyr::filter(stack, .replicate == 3),
-                   dplyr::filter(stack, .data$.replicate > 1),
-                   dplyr::filter(stack, .replicate == 3, .by = id))) {
+  for (one in list(
+    dplyr::filter(stack, .replicate == 3),
+    dplyr::filter(stack, .data$.replicate > 1),
+    dplyr::filter(stack, .replicate == 3, .by = id)
+  )) {
     expect_identical(nrow(one), 2L)
     expect_false(has_multiple_replicates(one))
     expect_type(design_effect(one), "double")
@@ -238,9 +392,11 @@ test_that("a filter on .replicate extracts the one replicate with rows", {
   )
   for (nm in names(kept)) {
     expect_true(has_multiple_replicates(kept[[nm]]), info = nm)
-    expect_error(as_svydesign(kept[[nm]]),
-                 class = "samplyr_error_replicated_sample_unsupported",
-                 info = nm)
+    expect_error(
+      as_svydesign(kept[[nm]]),
+      class = "samplyr_error_replicated_sample_unsupported",
+      info = nm
+    )
   }
 
   # Part of that replicate, or an empty stack, is not one replicate.
@@ -255,10 +411,10 @@ test_that("a filter on .replicate extracts the one replicate with rows", {
 test_that("custom random-size WOR methods honor on_empty", {
   on.exit(sondage::unregister_method("always_empty"), add = TRUE)
   sondage::register_method(
-    "always_empty", "wor",
+    "always_empty",
+    "wor",
     sample_fn = function(pik, ...) integer(0),
-    fixed_size = FALSE
-  ,
+    fixed_size = FALSE,
     probabilities = "exact"
   )
   frame <- data.frame(id = 1:5, size = rep(1, 5))
@@ -272,16 +428,20 @@ test_that("custom random-size WOR methods honor on_empty", {
   )
 
   empty <- sampling_design() |>
-    draw(n = 2, method = "pps_always_empty", mos = size,
-         on_empty = "silent") |>
+    draw(n = 2, method = "pps_always_empty", mos = size, on_empty = "silent") |>
     execute(frame, seed = 1)
   expect_identical(nrow(empty), 0L)
 
   # Certainty path: the certainty unit survives an empty prob part
   cert_frame <- data.frame(id = 1:5, size = c(1, 1, 1, 1, 500))
   cert_only <- sampling_design() |>
-    draw(n = 2, method = "pps_always_empty", mos = size,
-         certainty_size = 100, on_empty = "silent") |>
+    draw(
+      n = 2,
+      method = "pps_always_empty",
+      mos = size,
+      certainty_size = 100,
+      on_empty = "silent"
+    ) |>
     execute(cert_frame, seed = 1)
   expect_identical(nrow(cert_only), 1L)
   expect_true(cert_only$.certainty_1)
@@ -290,7 +450,8 @@ test_that("custom random-size WOR methods honor on_empty", {
 test_that("custom random-size balanced methods honor on_empty", {
   on.exit(sondage::unregister_method("always_empty"), add = TRUE)
   sondage::register_method(
-    "always_empty", "balanced",
+    "always_empty",
+    "balanced",
     sample_fn = function(pik, aux = NULL, ...) integer(0),
     fixed_size = FALSE,
     probabilities = "exact"
@@ -402,18 +563,27 @@ record_keys <- function(r, vars) {
 }
 
 test_that("a random-size draw that selected nothing in a pool is recorded", {
-  frame <- data.frame(st = c("a", rep("b", 4)), id = 1:5,
-                      mos = c(100, 1, 1, 1, 1))
+  frame <- data.frame(
+    st = c("a", rep("b", 4)),
+    id = 1:5,
+    mos = c(100, 1, 1, 1, 1)
+  )
   fr <- data.frame(st = c("a", "b"), frac = c(1, 0.1))
-  bernoulli <- sampling_design() |> stratify_by(st) |>
+  bernoulli <- sampling_design() |>
+    stratify_by(st) |>
     draw(frac = fr, method = "bernoulli", on_empty = "silent")
-  seed <- Find(function(s) {
-    all(execute(bernoulli, frame, seed = s)$st == "a")
-  }, 1:50)
+  seed <- Find(
+    function(s) {
+      all(execute(bernoulli, frame, seed = s)$st == "a")
+    },
+    1:50
+  )
   expect_false(is.null(seed))
   records <- lapply(c("summary", "full", "none"), function(digest) {
-    attr(execute(bernoulli, frame, seed = seed, frame_digest = digest),
-         "metadata")$empty_pools
+    attr(
+      execute(bernoulli, frame, seed = seed, frame_digest = digest),
+      "metadata"
+    )$empty_pools
   })
   # The record does not depend on the digest.
   expect_identical(records[[2]], records[[1]])
@@ -426,21 +596,27 @@ test_that("a random-size draw that selected nothing in a pool is recorded", {
   expect_null(r[[1]]$rows)
 
   # A fixed-size stage takes a unit in every pool, so it records none.
-  srs <- execute(sampling_design() |> stratify_by(st) |> draw(n = 1),
-                 frame, seed = 1)
+  srs <- execute(
+    sampling_design() |> stratify_by(st) |> draw(n = 1),
+    frame,
+    seed = 1
+  )
   expect_identical(attr(srs, "metadata")$empty_pools, list())
   # Poisson proportional to size and a custom random-size method.
   on.exit(sondage::unregister_method("rs_custom"), add = TRUE)
   sondage::register_method(
-    "rs_custom", "wor",
+    "rs_custom",
+    "wor",
     sample_fn = function(pik, n = NULL, prn = NULL, ...) {
       which(stats::runif(length(pik)) < pik)
     },
-    fixed_size = FALSE, probabilities = "exact"
+    fixed_size = FALSE,
+    probabilities = "exact"
   )
   sizes <- data.frame(st = c("a", "b"), n = c(1, 0.1))
   for (method in c("pps_poisson", "pps_rs_custom")) {
-    design <- sampling_design() |> stratify_by(st) |>
+    design <- sampling_design() |>
+      stratify_by(st) |>
       draw(n = sizes, method = method, mos = mos, on_empty = "silent")
     s <- execute(design, frame, seed = 1)
     expect_identical(
@@ -452,17 +628,27 @@ test_that("a random-size draw that selected nothing in a pool is recorded", {
 })
 
 test_that("an empty pool below stage 1 keeps its parent's rows", {
+  skip_if_slow()
   psu <- data.frame(psu = 1:4)
-  hh <- data.frame(psu = rep(1:4, each = 4), st = rep(c("a", "b"), 8),
-                   id = 1:16, y = 1)
-  design <- sampling_design() |> cluster_by(psu) |> draw(n = 3) |>
-    add_stage() |> stratify_by(st) |>
+  hh <- data.frame(
+    psu = rep(1:4, each = 4),
+    st = rep(c("a", "b"), 8),
+    id = 1:16,
+    y = 1
+  )
+  design <- sampling_design() |>
+    cluster_by(psu) |>
+    draw(n = 3) |>
+    add_stage() |>
+    stratify_by(st) |>
     draw(frac = 0.3, method = "bernoulli", on_empty = "silent")
   reached <- FALSE
   for (seed in 1:20) {
     s <- execute(design, psu, hh, seed = seed)
     r <- attr(s, "metadata")$empty_pools
-    if (nrow(s) == 0L) next
+    if (nrow(s) == 0L) {
+      next
+    }
     # The selected clusters, those emptied whole included, from stage 1.
     first <- execute(design, psu, seed = seed, stages = 1)
     want <- missed_pools(hh[hh$psu %in% first$psu, ], s, c("psu", "st"))
@@ -473,16 +659,22 @@ test_that("an empty pool below stage 1 keeps its parent's rows", {
     reached <- TRUE
     expect_length(r, 1L)
     expect_identical(r[[1]]$stage, 2L)
-    expect_identical(record_keys(r[[1]], c("psu", "st")), want,
-                     info = paste(seed))
+    expect_identical(
+      record_keys(r[[1]], c("psu", "st")),
+      want,
+      info = paste(seed)
+    )
     expect_identical(r[[1]]$N, rep(2L, nrow(want)), info = paste(seed))
     expect_setequal(r[[1]]$rows$psu, unique(want$psu))
   }
   expect_true(reached)
 
   # Below a stage drawn with replacement, a pool is one hit of its parent.
-  wr <- sampling_design() |> cluster_by(psu) |> draw(n = 4, method = "srswr") |>
-    add_stage() |> draw(frac = 0.2, method = "bernoulli", on_empty = "silent")
+  wr <- sampling_design() |>
+    cluster_by(psu) |>
+    draw(n = 4, method = "srswr") |>
+    add_stage() |>
+    draw(frac = 0.2, method = "bernoulli", on_empty = "silent")
   reached <- FALSE
   for (seed in 1:30) {
     first <- execute(wr, psu, seed = seed, stages = 1)
@@ -491,10 +683,15 @@ test_that("an empty pool below stage 1 keeps its parent's rows", {
     hits <- unique(as.data.frame(first)[c("psu", ".draw_1")])
     taken <- unique(as.data.frame(s)[c("psu", ".draw_1")])
     want <- missed_pools(hits, taken, c("psu", ".draw_1"))
-    if (nrow(want) == 0L || nrow(s) == 0L) next
+    if (nrow(want) == 0L || nrow(s) == 0L) {
+      next
+    }
     reached <- TRUE
-    expect_identical(record_keys(r[[1]], c("psu", ".draw_1")), want,
-                     info = paste(seed))
+    expect_identical(
+      record_keys(r[[1]], c("psu", ".draw_1")),
+      want,
+      info = paste(seed)
+    )
     expect_identical(nrow(r[[1]]$rows), nrow(want), info = paste(seed))
   }
   expect_true(reached)
@@ -502,7 +699,8 @@ test_that("an empty pool below stage 1 keeps its parent's rows", {
 
 test_that("the empty-pool record follows the sample wherever it goes", {
   frame <- data.frame(st = rep(c("a", "b"), each = 4), id = 1:8)
-  design <- sampling_design() |> stratify_by(st) |>
+  design <- sampling_design() |>
+    stratify_by(st) |>
     draw(frac = 0.15, method = "bernoulli", on_empty = "silent")
   # Replicates: each record names its replicate, and an extracted
   # replicate keeps its own.
@@ -523,29 +721,37 @@ test_that("the empty-pool record follows the sample wherever it goes", {
   # A replicate that drew nothing has no row to name it, so it is passed.
   for (k in 1:4) {
     one <- samplyr:::normalize_extracted_replicate(
-      dplyr::filter(s, .data$.replicate == k), r = k
+      dplyr::filter(s, .data$.replicate == k),
+      r = k
     )
     mine <- Filter(function(e) identical(e$replicate, k), r)
-    expect_identical(attr(one, "metadata")$empty_pools, mine,
-                     info = paste(k))
+    expect_identical(attr(one, "metadata")$empty_pools, mine, info = paste(k))
   }
 
   # Continuation keeps stage 1's record and adds stage 2's.
   psu <- data.frame(psu = 1:3, st = c("a", "a", "b"))
   hh <- data.frame(psu = rep(1:3, each = 3), id = 1:9)
-  two <- sampling_design() |> stratify_by(st) |> cluster_by(psu) |>
+  two <- sampling_design() |>
+    stratify_by(st) |>
+    cluster_by(psu) |>
     draw(frac = 0.4, method = "bernoulli", on_empty = "silent") |>
-    add_stage() |> draw(frac = 0.3, method = "bernoulli", on_empty = "silent")
-  seed <- Find(function(k) {
-    first <- execute(two, psu, seed = k, stages = 1)
-    nrow(first) > 0L && length(attr(first, "metadata")$empty_pools) > 0L
-  }, 1:60)
+    add_stage() |>
+    draw(frac = 0.3, method = "bernoulli", on_empty = "silent")
+  seed <- Find(
+    function(k) {
+      first <- execute(two, psu, seed = k, stages = 1)
+      nrow(first) > 0L && length(attr(first, "metadata")$empty_pools) > 0L
+    },
+    1:60
+  )
   expect_false(is.null(seed))
   first <- execute(two, psu, seed = seed, stages = 1)
   later <- execute(first, hh, seed = 1)
   stages <- vapply(attr(later, "metadata")$empty_pools, `[[`, 1L, "stage")
-  expect_identical(attr(later, "metadata")$empty_pools[stages == 1L],
-                   attr(first, "metadata")$empty_pools)
+  expect_identical(
+    attr(later, "metadata")$empty_pools[stages == 1L],
+    attr(first, "metadata")$empty_pools
+  )
   # A sample without the record leaves it unknown.
   unknown <- first
   attr(unknown, "metadata")$empty_pools <- NULL
@@ -555,8 +761,10 @@ test_that("the empty-pool record follows the sample wherever it goes", {
   path <- tempfile(fileext = ".rds")
   on.exit(unlink(path), add = TRUE)
   saveRDS(later, path)
-  expect_identical(attr(readRDS(path), "metadata")$empty_pools,
-                   attr(later, "metadata")$empty_pools)
+  expect_identical(
+    attr(readRDS(path), "metadata")$empty_pools,
+    attr(later, "metadata")$empty_pools
+  )
   replayed <- replay_design(s, frame)
   expect_identical(attr(replayed, "metadata")$empty_pools, r)
 })

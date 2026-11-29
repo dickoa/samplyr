@@ -174,8 +174,12 @@ stack_periods <- function(...) {
 stack_periods_provenance <- function(occasion, call = caller_env()) {
   metadata <- attr(occasion, "metadata")
   check_single_replicate(occasion, "stack_periods", call = call)
-  check_sample_unmodified(occasion, "stack_periods", provisional_ok = TRUE,
-                          call = call)
+  check_sample_unmodified(
+    occasion,
+    "stack_periods",
+    provisional_ok = TRUE,
+    call = call
+  )
   # Shared samples cannot also be occasions.
 
   # Refuse occasion stacks spanning selections without cross-vintage identity.
@@ -199,8 +203,10 @@ stack_periods_provenance <- function(occasion, call = caller_env()) {
     if (!identical(metadata$prev_phase$transition, "panel_activation")) {
       "an activation link"
     },
-    if (length(metadata$occasion$occasion) < 1L ||
-          !is_integerish_numeric(metadata$occasion$occasion)) {
+    if (
+      length(metadata$occasion$occasion) < 1L ||
+        !is_integerish_numeric(metadata$occasion$occasion)
+    ) {
       "the occasions it holds"
     },
     if (is_null(metadata$occasion$master_digest)) "a master fingerprint",
@@ -289,9 +295,15 @@ check_stack_periods_inputs <- function(occasions, call = caller_env()) {
     )
   }
 
-  bad <- which(!vapply(occasions, function(w) {
-    is_tbl_sample(w) && !is_null(attr(w, "metadata")$occasion)
-  }, logical(1)))
+  bad <- which(
+    !vapply(
+      occasions,
+      function(w) {
+        is_tbl_sample(w) && !is_null(attr(w, "metadata")$occasion)
+      },
+      logical(1)
+    )
+  )
   if (length(bad) > 0) {
     abort_samplyr(
       c(
@@ -312,11 +324,18 @@ check_stack_periods_inputs <- function(occasions, call = caller_env()) {
 check_stack_periods_agreement <- function(records, call = caller_env()) {
   # `toString()` safely describes malformed non-scalar legacy fields.
   disagree <- function(field) {
-    values <- unique(vapply(records, function(r) {
-      value <- r[[field]]
-      if (is_null(value) || length(value) == 0L) NA_character_ else
-        toString(as.character(value))
-    }, character(1)))
+    values <- unique(vapply(
+      records,
+      function(r) {
+        value <- r[[field]]
+        if (is_null(value) || length(value) == 0L) {
+          NA_character_
+        } else {
+          toString(as.character(value))
+        }
+      },
+      character(1)
+    ))
     length(values) > 1L
   }
   provisional <- vapply(records, function(r) isTRUE(r$provisional), logical(1))
@@ -387,13 +406,17 @@ check_stack_periods_agreement <- function(records, call = caller_env()) {
       call = call
     )
   }
-  labels <- vapply(records, function(r) {
-    if (identical(levels, "period")) {
-      paste("period", unique(r$period))
-    } else {
-      paste0("period ", r$period, " subround ", r$subround)
-    }
-  }, character(1))
+  labels <- vapply(
+    records,
+    function(r) {
+      if (identical(levels, "period")) {
+        paste("period", unique(r$period))
+      } else {
+        paste0("period ", r$period, " subround ", r$subround)
+      }
+    },
+    character(1)
+  )
   if (anyDuplicated(labels) > 0) {
     repeated <- unique(labels[duplicated(labels)])
     abort_samplyr(
@@ -419,9 +442,13 @@ disagree_realization <- function(records) {
     return(TRUE)
   }
   draws <- unlist(lapply(records, function(r) r$realization$draws))
-  any(vapply(split(unname(draws), names(draws)), function(d) {
-    length(unique(d)) > 1L
-  }, logical(1)))
+  any(vapply(
+    split(unname(draws), names(draws)),
+    function(d) {
+      length(unique(d)) > 1L
+    },
+    logical(1)
+  ))
 }
 
 #' Do provisional elements read draws of separate copies of a master?
@@ -434,9 +461,13 @@ diverged_draws <- function(records) {
   read <- unique(unname(unlist(lapply(records, function(r) {
     r$realization$draws
   }))))
-  !any(vapply(records, function(r) {
-    all(read %in% r$realization$history)
-  }, logical(1)))
+  !any(vapply(
+    records,
+    function(r) {
+      all(read %in% r$realization$history)
+    },
+    logical(1)
+  ))
 }
 
 #' The level a materialized sample enters a stack at
@@ -471,7 +502,12 @@ stack_level <- function(occasion) {
 
 #' @noRd
 stack_periods_columns <- c(
-  "period", "subround", "master_id", "panel", "visit", "design_weight"
+  "period",
+  "subround",
+  "master_id",
+  "panel",
+  "visit",
+  "design_weight"
 )
 
 #' One element's rows, with the generated columns in front
@@ -498,8 +534,11 @@ stack_periods_rows <- function(occasion, record, call = caller_env()) {
   }
 
   observed <- function(column, value) {
-    if (column %in% names(data)) as.integer(data[[column]]) else
+    if (column %in% names(data)) {
+      as.integer(data[[column]])
+    } else {
       rep(as.integer(value), nrow(data))
+    }
   }
   generated <- tibble::tibble(
     period = observed(".period", record$period),

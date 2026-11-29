@@ -128,9 +128,12 @@ test_that("share_weights() refuses a materialized occasion", {
   share <- function(x) {
     share_weights(
       x,
-      targets = targets, links = links,
-      by = c(ea_id = "ea_id"), to = c(person_id = "person_id"),
-      within = hh_id, multiplicity = complete_links()
+      targets = targets,
+      links = links,
+      by = c(ea_id = "ea_id"),
+      to = c(person_id = "person_id"),
+      within = hh_id,
+      multiplicity = complete_links()
     )
   }
 
@@ -230,16 +233,20 @@ test_that("dplyr verbs carry the transformation record through", {
   shared <- shared_weight_sample()
 
   expect_identical(
-    sample_weight_contract(dplyr::arrange(shared, person_id)), "shared"
+    sample_weight_contract(dplyr::arrange(shared, person_id)),
+    "shared"
   )
   expect_identical(
-    sample_weight_contract(dplyr::mutate(shared, extra = 1)), "shared"
+    sample_weight_contract(dplyr::mutate(shared, extra = 1)),
+    "shared"
   )
   expect_identical(
-    sample_weight_contract(dplyr::filter(shared, .weight > 0)), "shared"
+    sample_weight_contract(dplyr::filter(shared, .weight > 0)),
+    "shared"
   )
   expect_identical(
-    sample_weight_contract(dplyr::group_by(shared, hh_id)), "shared"
+    sample_weight_contract(dplyr::group_by(shared, hh_id)),
+    "shared"
   )
   expect_identical(
     sample_weight_contract(dplyr::ungroup(dplyr::group_by(shared, hh_id))),
@@ -292,7 +299,10 @@ test_that("an ordinary sample passes every gate the shared one is refused by", {
   expect_identical(sample_weight_contract(ordinary), "design")
   expect_no_error(as_svydesign(ordinary))
   # survey warns about the tiny sampling fraction.
-  expect_no_error(suppressWarnings(as_svrepdesign(ordinary, type = "bootstrap")))
+  expect_no_error(suppressWarnings(as_svrepdesign(
+    ordinary,
+    type = "bootstrap"
+  )))
   expect_no_error(joint_expectation(ordinary, bfa_eas))
   expect_no_error(design_effect(ordinary))
   expect_no_error(effective_n(ordinary))

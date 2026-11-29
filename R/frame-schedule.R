@@ -30,10 +30,13 @@ frame_token <- function(frame_index, frame_label = NULL) {
 #' @param what A plural noun phrase naming `allowed`, used verbatim.
 #' @return The distinct stage numbers, sorted, as integers.
 #' @noRd
-normalize_stage_selector <- function(stages, allowed,
-                                     what = "available stages",
-                                     arg = "stages",
-                                     call = caller_env()) {
+normalize_stage_selector <- function(
+  stages,
+  allowed,
+  what = "available stages",
+  arg = "stages",
+  call = caller_env()
+) {
   refuse <- function(...) {
     abort_samplyr(
       c(...),
@@ -88,8 +91,12 @@ normalize_stage_selector <- function(stages, allowed,
 
 #' Resolve the stages a call executes
 #' @noRd
-resolve_execute_stages <- function(design, stages, executed = NULL,
-                                   call = caller_env()) {
+resolve_execute_stages <- function(
+  design,
+  stages,
+  executed = NULL,
+  call = caller_env()
+) {
   n_stages <- length(design$stages)
   continuation <- !is_null(executed)
 
@@ -109,7 +116,10 @@ resolve_execute_stages <- function(design, stages, executed = NULL,
   }
 
   stages <- normalize_stage_selector(
-    stages, seq_len(n_stages), what = "stages of this design", call = call
+    stages,
+    seq_len(n_stages),
+    what = "stages of this design",
+    call = call
   )
 
   if (continuation) {
@@ -124,18 +134,22 @@ resolve_execute_stages <- function(design, stages, executed = NULL,
     next_expected <- max(executed) + 1L
     if (stages[1] != next_expected) {
       executed_str <- paste(executed, collapse = ", ")
-      cli_abort(c(
-        "{.arg stages} must continue from stage {next_expected}.",
-        "i" = "Stage(s) {executed_str} already executed; next stage must be {next_expected}."
-      ), call = call,
+      cli_abort(
+        c(
+          "{.arg stages} must continue from stage {next_expected}.",
+          "i" = "Stage(s) {executed_str} already executed; next stage must be {next_expected}."
+        ),
+        call = call,
         class = "samplyr_error_stage_selector"
       )
     }
   } else if (stages[1] != 1L) {
-    cli_abort(c(
-      "{.arg stages} must start at stage 1 when executing from a design.",
-      "i" = "To continue from a previous sample, pass the {.cls tbl_sample} instead of the design."
-    ), call = call,
+    cli_abort(
+      c(
+        "{.arg stages} must start at stage 1 when executing from a design.",
+        "i" = "To continue from a previous sample, pass the {.cls tbl_sample} instead of the design."
+      ),
+      call = call,
       class = "samplyr_error_stage_selector"
     )
   }
@@ -157,8 +171,12 @@ resolve_execute_stages <- function(design, stages, executed = NULL,
 #' a shared hierarchy. Guessing drew from the wrong register, so the caller
 #' says which.
 #' @noRd
-check_continuation_ambiguity <- function(design, remaining, n_frames,
-                                         call = caller_env()) {
+check_continuation_ambiguity <- function(
+  design,
+  remaining,
+  n_frames,
+  call = caller_env()
+) {
   if (length(remaining) < 2L || n_frames != 1L) {
     return(invisible(NULL))
   }
@@ -184,8 +202,12 @@ check_continuation_ambiguity <- function(design, remaining, n_frames,
 #'
 #' Without `cluster_by()` the child frame silently widens to the whole stratum.
 #' @noRd
-check_stage_parent_identity <- function(design, stages, executed = NULL,
-                                        call = caller_env()) {
+check_stage_parent_identity <- function(
+  design,
+  stages,
+  executed = NULL,
+  call = caller_env()
+) {
   parents <- stages[-length(stages)]
 
   # Continuation keeps the prior stage's frame requirement.
@@ -254,16 +276,26 @@ check_phase_frame_position <- function(frames, labels, call = caller_env()) {
 #' @param executed Stages already executed, or `NULL` for a design start.
 #' @return One entry per executed stage.
 #' @noRd
-build_frame_schedule <- function(design, frames, stages, executed = NULL,
-                                 call = caller_env()) {
+build_frame_schedule <- function(
+  design,
+  frames,
+  stages,
+  executed = NULL,
+  call = caller_env()
+) {
   n_frames <- length(frames)
   n_stages <- length(stages)
   labels <- names(frames) %||% rep("", n_frames)
 
   if (n_frames != 1L && n_frames != n_stages) {
-    stage_names <- paste(vapply(
-      stages, function(i) stage_token(design, i), character(1)
-    ), collapse = ", ")
+    stage_names <- paste(
+      vapply(
+        stages,
+        function(i) stage_token(design, i),
+        character(1)
+      ),
+      collapse = ", "
+    )
     abort_samplyr(
       c(
         "This call executes {n_stages} stage{?s} but received
@@ -300,8 +332,12 @@ build_frame_schedule <- function(design, frames, stages, executed = NULL,
   }
 
   structure(
-    list(stages = stages, entries = entries, frame_mode = mode,
-         n_supplied = n_frames),
+    list(
+      stages = stages,
+      entries = entries,
+      frame_mode = mode,
+      n_supplied = n_frames
+    ),
     class = "samplyr_frame_schedule"
   )
 }
@@ -337,13 +373,17 @@ stage_required_vars <- function(stage_spec) {
 #' @noRd
 role_bullets <- function(vars) {
   roles <- names(vars) %||% rep("", length(vars))
-  vapply(seq_along(vars), function(i) {
-    if (nzchar(roles[[i]])) {
-      cli::format_inline("{.field {vars[[i]]}} is the {roles[[i]]} variable.")
-    } else {
-      cli::format_inline("{.field {vars[[i]]}} is required.")
-    }
-  }, character(1))
+  vapply(
+    seq_along(vars),
+    function(i) {
+      if (nzchar(roles[[i]])) {
+        cli::format_inline("{.field {vars[[i]]}} is the {roles[[i]]} variable.")
+      } else {
+        cli::format_inline("{.field {vars[[i]]}} is required.")
+      }
+    },
+    character(1)
+  )
 }
 
 #' Check every frame for the columns its stage needs, before sampling
@@ -363,8 +403,11 @@ check_scheduled_frame_vars <- function(design, entries, call = caller_env()) {
     # the row positions and hit numbers the new phase carries.
     available <- setdiff(names(frame), samplyr_internal_cols(frame))
     if (is_tbl_sample(frame)) {
-      available <- c(available, phase_row_column(frame),
-                     phase_draw_columns(frame))
+      available <- c(
+        available,
+        phase_row_column(frame),
+        phase_draw_columns(frame)
+      )
     }
 
     ancestry <- collect_ancestor_cluster_vars(design, stage_idx)
@@ -401,10 +444,16 @@ check_scheduled_frame_vars <- function(design, entries, call = caller_env()) {
           "i" = "{stage_token(design, stage_idx)} selects on
                  {.field {unname(required)}}.",
           # `mos = v` names a column v. A name held in v needs the pronoun.
-          if (any(names(missing) %in% c("MOS", "PRN", "auxiliary", "bound",
-                                        "spread"))) {
-            c("i" = "A column name held in a variable is written
-                     {.code .data[[v]]}, as in {.code mos = .data[[v]]}.")
+          if (
+            any(
+              names(missing) %in%
+                c("MOS", "PRN", "auxiliary", "bound", "spread")
+            )
+          ) {
+            c(
+              "i" = "A column name held in a variable is written
+                     {.code .data[[v]]}, as in {.code mos = .data[[v]]}."
+            )
           }
         ),
         class = "samplyr_error_frame_missing_vars",
@@ -420,22 +469,34 @@ check_scheduled_frame_vars <- function(design, entries, call = caller_env()) {
 #'
 #' The single entry point. It is static and runs before any random draw.
 #' @noRd
-stage_frame_schedule <- function(design, frames, stages, executed = NULL,
-                                 call = caller_env()) {
+stage_frame_schedule <- function(
+  design,
+  frames,
+  stages,
+  executed = NULL,
+  call = caller_env()
+) {
   stages_supplied <- !is_null(stages)
   stages <- resolve_execute_stages(design, stages, executed, call = call)
 
   if (is_null(executed)) {
     check_phase_frame_position(
-      frames, names(frames) %||% rep("", length(frames)), call = call
+      frames,
+      names(frames) %||% rep("", length(frames)),
+      call = call
     )
   } else if (!stages_supplied) {
     check_continuation_ambiguity(design, stages, length(frames), call = call)
   }
   check_stage_parent_identity(design, stages, executed, call = call)
 
-  schedule <- build_frame_schedule(design, frames, stages, executed,
-                                   call = call)
+  schedule <- build_frame_schedule(
+    design,
+    frames,
+    stages,
+    executed,
+    call = call
+  )
   check_scheduled_frame_vars(design, schedule$entries, call = call)
   schedule
 }
@@ -458,7 +519,9 @@ schedule_record <- function(schedule) {
     labels = if (all(is.na(labels))) NULL else labels,
     stages = as.integer(schedule$stages),
     stage_frame_index = vapply(
-      schedule$entries, function(e) as.integer(e$frame_index), integer(1)
+      schedule$entries,
+      function(e) as.integer(e$frame_index),
+      integer(1)
     )
   )
 }
@@ -470,7 +533,8 @@ get_frame_schedule <- function(x) {
     return(NULL)
   }
   frame_record_or_default(
-    attr(x, "metadata")$frame_schedule, get_stages_executed(x)
+    attr(x, "metadata")$frame_schedule,
+    get_stages_executed(x)
   )
 }
 

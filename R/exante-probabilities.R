@@ -1,4 +1,3 @@
-
 ## Selection probabilities and explicitly accepted approximate targets
 
 # Resolve cross-frame chances with execution's allocation machinery.
@@ -101,7 +100,13 @@
 #'
 #' @family multiple frames
 #' @export
-exante_probabilities <- function(design, frame, ..., key, allow_approximate = FALSE) {
+exante_probabilities <- function(
+  design,
+  frame,
+  ...,
+  key,
+  allow_approximate = FALSE
+) {
   check_keyword_args(enquos(...), c("key", "allow_approximate"))
   key_col <- parse_frame_key(
     rlang::enquo(key),
@@ -115,15 +120,22 @@ exante_probabilities <- function(design, frame, ..., key, allow_approximate = FA
   )
   taken <- intersect(key_col, c("probability", "probability_quality"))
   if (length(taken) > 0L) {
-    abort_samplyr("{.arg key} must not be named probability or probability_quality.",
-      class = "samplyr_error_exante_key")
+    abort_samplyr(
+      "{.arg key} must not be named probability or probability_quality.",
+      class = "samplyr_error_exante_key"
+    )
   }
-  resolved <- resolve_exante_probabilities(design, frame, key_col,
-    allow_approximate = allow_approximate)
+  resolved <- resolve_exante_probabilities(
+    design,
+    frame,
+    key_col,
+    allow_approximate = allow_approximate
+  )
   result <- resolved$keys
   result$probability <- resolved$probability
   result$probability_quality <- rep(
-    resolved$probability_quality, nrow(resolved$keys)
+    resolved$probability_quality,
+    nrow(resolved$keys)
   )
   result
 }
@@ -133,15 +145,21 @@ exante_probabilities <- function(design, frame, ..., key, allow_approximate = FA
 #' Returns the key values and the probabilities separately, so the callers
 #' that join on the key do not have to take the column name apart again.
 #' @noRd
-resolve_exante_probabilities <- function(design, frame, key_col,
-                                         frame_label = NULL,
-                                         allow_approximate = FALSE,
-                                         call = caller_env()) {
+resolve_exante_probabilities <- function(
+  design,
+  frame,
+  key_col,
+  frame_label = NULL,
+  allow_approximate = FALSE,
+  call = caller_env()
+) {
   rlang::local_error_call(call)
   check_exante_design_complete(design, call = call)
   quality <- exante_probability_quality(design, allow_approximate, call = call)
   walked <- resolve_exante_register(
-    design, frame, key_col,
+    design,
+    frame,
+    key_col,
     frame_label = frame_label,
     check_stage = check_exante_stage_resolvable,
     call = call
@@ -153,7 +171,11 @@ resolve_exante_probabilities <- function(design, frame, key_col,
     probability <- probability * exante_stage_chances(resolved, n_rows)
   }
 
-  list(keys = walked$keys, probability = probability, probability_quality = quality)
+  list(
+    keys = walked$keys,
+    probability = probability,
+    probability_quality = quality
+  )
 }
 
 #' Every stage's pools on one register, resolved without drawing
@@ -164,10 +186,14 @@ resolve_exante_probabilities <- function(design, frame, key_col,
 #' for each stage. `check_stage` runs on each stage as soon as it is
 #' resolved, before the next one is attempted.
 #' @noRd
-resolve_exante_register <- function(design, frame, key_col,
-                                    frame_label = NULL,
-                                    check_stage = NULL,
-                                    call = caller_env()) {
+resolve_exante_register <- function(
+  design,
+  frame,
+  key_col,
+  frame_label = NULL,
+  check_stage = NULL,
+  call = caller_env()
+) {
   rlang::local_error_call(call)
   supplied <- normalize_frame_input(frame, call = call)
   if (supplied$n_supplied > 1L) {
@@ -195,7 +221,11 @@ resolve_exante_register <- function(design, frame, key_col,
   keys <- check_exante_key(register, key_col, frame_label, call = call)
 
   schedule <- stage_frame_schedule(
-    design, supplied$frames, stages = NULL, executed = NULL, call = call
+    design,
+    supplied$frames,
+    stages = NULL,
+    executed = NULL,
+    call = call
   )
   design <- resolve_cluster_nesting(design, schedule$entries)
   validate_certainty_bridge(design, schedule, call = call)
@@ -208,7 +238,10 @@ resolve_exante_register <- function(design, frame, key_col,
   # A design that refuses to execute on this frame has no probabilities.
   check_schedule_strata_known(schedule, stage_frames, design, call = call)
   refuse_capped_stages(
-    design, seq_along(frames_by_stage), frames_by_stage, call = call
+    design,
+    seq_along(frames_by_stage),
+    frames_by_stage,
+    call = call
   )
 
   stages <- vector("list", length(design$stages))
@@ -263,30 +296,56 @@ resolve_exante_register <- function(design, frame, key_col,
 
 #' Compound probabilities inherit the weakest stage's probability contract
 #' @noRd
-exante_probability_quality <- function(design, allow_approximate, call = caller_env()) {
+exante_probability_quality <- function(
+  design,
+  allow_approximate,
+  call = caller_env()
+) {
   check_exante_approximate_arg(allow_approximate, call = call)
-  quality <- vapply(design$stages, function(s) {
-    s$draw_spec$method_probabilities %||%
-      builtin_method_probabilities(s$draw_spec$method) %||% "unknown"
-  }, character(1))
+  quality <- vapply(
+    design$stages,
+    function(s) {
+      s$draw_spec$method_probabilities %||%
+        builtin_method_probabilities(s$draw_spec$method) %||%
+        "unknown"
+    },
+    character(1)
+  )
   if (any(!quality %in% c("exact", "approximate"))) {
-    abort_samplyr("The design declares unknown inclusion probabilities.",
-      class = "samplyr_error_exante_unsupported", call = call)
+    abort_samplyr(
+      "The design declares unknown inclusion probabilities.",
+      class = "samplyr_error_exante_unsupported",
+      call = call
+    )
   }
   if (any(quality == "approximate") && !allow_approximate) {
-    abort_samplyr(c(
-      "The design supplies approximate probability targets, not exact inclusion probabilities.",
-      "i" = "Set {.code allow_approximate = TRUE} to accept these targets explicitly. Estimates using them need not be design-unbiased."
-    ), class = "samplyr_error_exante_approximate", call = call)
+    abort_samplyr(
+      c(
+        "The design supplies approximate probability targets, not exact inclusion probabilities.",
+        "i" = "Set {.code allow_approximate = TRUE} to accept these targets explicitly. Estimates using them need not be design-unbiased."
+      ),
+      class = "samplyr_error_exante_approximate",
+      call = call
+    )
   }
   if (any(quality == "approximate")) "approximate" else "exact"
 }
 
 #' @noRd
-check_exante_approximate_arg <- function(allow_approximate, call = caller_env()) {
-  if (!is.logical(allow_approximate) || length(allow_approximate) != 1L || is.na(allow_approximate)) {
-    abort_samplyr("{.arg allow_approximate} must be TRUE or FALSE.",
-      class = "samplyr_error_exante_unsupported", call = call)
+check_exante_approximate_arg <- function(
+  allow_approximate,
+  call = caller_env()
+) {
+  if (
+    !is.logical(allow_approximate) ||
+      length(allow_approximate) != 1L ||
+      is.na(allow_approximate)
+  ) {
+    abort_samplyr(
+      "{.arg allow_approximate} must be TRUE or FALSE.",
+      class = "samplyr_error_exante_unsupported",
+      call = call
+    )
   }
 }
 
@@ -316,8 +375,12 @@ check_exante_design_complete <- function(design, call = caller_env()) {
 }
 
 #' @noRd
-check_exante_key <- function(register, key_col, frame_label = NULL,
-                             call = caller_env()) {
+check_exante_key <- function(
+  register,
+  key_col,
+  frame_label = NULL,
+  call = caller_env()
+) {
   if (is_null(key_col)) {
     return(NULL)
   }
@@ -364,8 +427,11 @@ check_exante_key <- function(register, key_col, frame_label = NULL,
 
 #' The two design properties that leave a stage with no probability to resolve
 #' @noRd
-check_exante_stage_resolvable <- function(resolved, stage_idx,
-                                          call = caller_env()) {
+check_exante_stage_resolvable <- function(
+  resolved,
+  stage_idx,
+  call = caller_env()
+) {
   if (resolved$wr) {
     abort_samplyr(
       c(
@@ -482,8 +548,10 @@ exante_overlaps <- function(frames, ..., by, allow_approximate = FALSE) {
     )
   }
   if (
-    !is.list(frames) || length(frames) == 0L ||
-      is_null(names(frames)) || !all(nzchar(names(frames))) ||
+    !is.list(frames) ||
+      length(frames) == 0L ||
+      is_null(names(frames)) ||
+      !all(nzchar(names(frames))) ||
       !all(vapply(frames, is.data.frame, logical(1)))
   ) {
     abort_samplyr(
@@ -496,9 +564,13 @@ exante_overlaps <- function(frames, ..., by, allow_approximate = FALSE) {
     )
   }
   if (
-    !is.character(by) || length(by) == 0L ||
-      is_null(names(by)) || !all(nzchar(names(by))) || anyNA(by) ||
-      !all(nzchar(by)) || anyDuplicated(names(by)) > 0L
+    !is.character(by) ||
+      length(by) == 0L ||
+      is_null(names(by)) ||
+      !all(nzchar(names(by))) ||
+      anyNA(by) ||
+      !all(nzchar(by)) ||
+      anyDuplicated(names(by)) > 0L
   ) {
     abort_samplyr(
       c(
@@ -514,8 +586,12 @@ exante_overlaps <- function(frames, ..., by, allow_approximate = FALSE) {
   }
 
   structure(
-    list(scale = "probabilities", frames = frames, by = by,
-      allow_approximate = allow_approximate),
+    list(
+      scale = "probabilities",
+      frames = frames,
+      by = by,
+      allow_approximate = allow_approximate
+    ),
     class = "samplyr_exante_overlap_spec"
   )
 }
@@ -533,8 +609,12 @@ is_exante_overlap_spec <- function(x) {
 #' the quantity the expected estimator wants and the one a sample of A cannot
 #' contain.
 #' @noRd
-resolve_exante_overlaps <- function(samples, spec, membership,
-                                    call = caller_env()) {
+resolve_exante_overlaps <- function(
+  samples,
+  spec,
+  membership,
+  call = caller_env()
+) {
   frames <- names(samples)
   extra <- setdiff(names(spec$frames), frames)
   absent <- setdiff(frames, names(spec$frames))
@@ -552,9 +632,15 @@ resolve_exante_overlaps <- function(samples, spec, membership,
 
   key_col <- names(spec$by)
   register_col <- unname(spec$by)
-  missing_key <- frames[!vapply(samples, function(component) {
-    all(key_col %in% names(component))
-  }, logical(1))]
+  missing_key <- frames[
+    !vapply(
+      samples,
+      function(component) {
+        all(key_col %in% names(component))
+      },
+      logical(1)
+    )
+  ]
   if (length(missing_key) > 0) {
     abort_samplyr(
       c(
@@ -583,7 +669,8 @@ resolve_exante_overlaps <- function(samples, spec, membership,
     member <- frame_component_membership(component, membership)
     values <- lapply(frames, function(q) {
       unit_keys <- stats::setNames(
-        as.data.frame(component)[key_col], register_col
+        as.data.frame(component)[key_col],
+        register_col
       )
       position <- vctrs::vec_match(unit_keys, resolved[[q]]$keys)
       unresolved <- member[, q] & is.na(position)
@@ -623,8 +710,12 @@ resolve_exante_overlaps <- function(samples, spec, membership,
 #' @noRd
 new_resolved_overlaps <- function(matrices, probability_quality = NULL) {
   structure(
-    list(scale = "probabilities", cols = NULL, resolved = matrices,
-      probability_quality = probability_quality),
+    list(
+      scale = "probabilities",
+      cols = NULL,
+      resolved = matrices,
+      probability_quality = probability_quality
+    ),
     class = "samplyr_resolved_overlaps"
   )
 }
@@ -635,8 +726,12 @@ is_resolved_overlaps <- function(x) {
 }
 
 #' @noRd
-check_exante_diagonal <- function(component, resolved, frame,
-                                  call = caller_env()) {
+check_exante_diagonal <- function(
+  component,
+  resolved,
+  frame,
+  call = caller_env()
+) {
   realized <- 1 / component[[".weight"]]
   gap <- own_frame_disagreement(resolved, realized)
   if (!is_null(gap)) {

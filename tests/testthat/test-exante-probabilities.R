@@ -10,15 +10,21 @@ exante_register <- function(n = 60) {
     size = rep(c(2, 5, 3, 8, 4, 6), length.out = n),
     st = rep(c("x", "y"), length.out = n),
     ea = rep(paste0("e", seq_len(n / 5)), each = 5),
-    eapop = rep(c(10, 20, 30, 40, 15, 25, 35, 45, 12, 22, 32, 42),
-                length.out = n / 5) |> rep(each = 5)
+    eapop = rep(
+      c(10, 20, 30, 40, 15, 25, 35, 45, 12, 22, 32, 42),
+      length.out = n / 5
+    ) |>
+      rep(each = 5)
   )
 }
 
 # Every selected unit's resolved probability against the weight execution gave
 # it, plus the promise that the resolver returns the whole register.
-expect_matches_execution <- function(design, register = exante_register(),
-                                     seed = 1) {
+expect_matches_execution <- function(
+  design,
+  register = exante_register(),
+  seed = 1
+) {
   resolved <- exante_probabilities(design, register, key = uid)
   sample <- execute(design, register, seed = seed)
 
@@ -45,8 +51,11 @@ test_that("equal-probability designs resolve exactly", {
 
 test_that("a key of several columns names each unit by all of them", {
   # EA numbers restart in each region, so a unit is a region and an EA.
-  frame <- data.frame(region = rep(c("N", "S"), each = 6), ea = rep(1:6, 2),
-                      size = rep(c(3, 5, 8), 4))
+  frame <- data.frame(
+    region = rep(c("N", "S"), each = 6),
+    ea = rep(1:6, 2),
+    size = rep(c(3, 5, 8), 4)
+  )
   design <- sampling_design() |>
     stratify_by(region) |>
     draw(n = 2, method = "pps_brewer", mos = size)
@@ -59,14 +68,24 @@ test_that("a key of several columns names each unit by all of them", {
     exante_probabilities(design, frame, key = unit)$probability
   )
 
-  expect_error(exante_probabilities(design, frame, key = ea),
-               "repeats 6 values", class = "samplyr_error_exante_key")
-  expect_error(exante_probabilities(design, frame, key = c(region, region)),
-               class = "samplyr_error_exante_key")
-  expect_error(exante_probabilities(design, frame, key = c(region, zone)),
-               "zone", class = "samplyr_error_exante_key")
-  expect_error(exante_probabilities(design, frame, key = c(region, ea + 1)),
-               class = "samplyr_error_exante_key")
+  expect_error(
+    exante_probabilities(design, frame, key = ea),
+    "repeats 6 values",
+    class = "samplyr_error_exante_key"
+  )
+  expect_error(
+    exante_probabilities(design, frame, key = c(region, region)),
+    class = "samplyr_error_exante_key"
+  )
+  expect_error(
+    exante_probabilities(design, frame, key = c(region, zone)),
+    "zone",
+    class = "samplyr_error_exante_key"
+  )
+  expect_error(
+    exante_probabilities(design, frame, key = c(region, ea + 1)),
+    class = "samplyr_error_exante_key"
+  )
 })
 
 test_that("stratified designs resolve through their allocation", {
@@ -92,7 +111,8 @@ test_that("unequal-probability designs resolve exactly", {
   register <- exante_register()
 
   expect_identical(
-    frame_summary(design, register)$storage, "quantiles"
+    frame_summary(design, register)$storage,
+    "quantiles"
   )
   expect_identical(nrow(frame_summary(design, register, detail = "unit")), 0L)
 
@@ -129,9 +149,13 @@ test_that("a multistage design resolves as the product of its stages", {
 
   # Stage 2 takes 2 of the 5 rows of any cluster, so each row gets pi * 0.4.
   by_cluster <- split(resolved$probability, register$ea)
-  expect_true(all(vapply(by_cluster, function(p) {
-    length(unique(p)) == 1L
-  }, logical(1))))
+  expect_true(all(vapply(
+    by_cluster,
+    function(p) {
+      length(unique(p)) == 1L
+    },
+    logical(1)
+  )))
 
   first_stage <- sampling_design() |>
     cluster_by(ea) |>
@@ -180,8 +204,12 @@ test_that("no random numbers are drawn", {
 
 test_that("a with-replacement stage has no probability to resolve", {
   register <- exante_register()
-  for (method in c("srswr", "pps_multinomial", "pps_chromy",
-                   "pps_systematic_mr")) {
+  for (method in c(
+    "srswr",
+    "pps_multinomial",
+    "pps_chromy",
+    "pps_systematic_mr"
+  )) {
     # srswr ignores `mos` with a warning.
     design <- suppressWarnings(
       sampling_design() |> draw(n = 10, method = method, mos = size)
@@ -194,7 +222,8 @@ test_that("a with-replacement stage has no probability to resolve", {
   expect_error(
     exante_probabilities(
       sampling_design() |> draw(n = 10, method = "srswr"),
-      register, key = uid
+      register,
+      key = uid
     ),
     regexp = "expected number of hits"
   )
@@ -204,7 +233,8 @@ test_that("an incomplete design is refused", {
   expect_error(
     exante_probabilities(
       sampling_design() |> stratify_by(st),
-      exante_register(), key = uid
+      exante_register(),
+      key = uid
     ),
     class = "samplyr_error_exante_unsupported"
   )
@@ -307,19 +337,24 @@ test_that("resolving a stack gives what stating the same numbers gives", {
 
   pi_a <- exante_probabilities(
     sampling_design() |> draw(n = 10, method = "pps_brewer", mos = size),
-    register_a, key = person_id
+    register_a,
+    key = person_id
   )
   pi_b <- exante_probabilities(
-    sampling_design() |> draw(n = 20), register_b, key = person_id
+    sampling_design() |> draw(n = 20),
+    register_b,
+    key = person_id
   )
   stated <- population
   stated$pi_a <- ifelse(
     stated$in_a,
-    pi_a$probability[match(stated$person_id, pi_a$person_id)], 0
+    pi_a$probability[match(stated$person_id, pi_a$person_id)],
+    0
   )
   stated$pi_b <- ifelse(
     stated$in_b,
-    pi_b$probability[match(stated$person_id, pi_b$person_id)], 0
+    pi_b$probability[match(stated$person_id, pi_b$person_id)],
+    0
   )
 
   by_column <- stack_frames(
@@ -332,7 +367,9 @@ test_that("resolving a stack gives what stating the same numbers gives", {
     membership = c(a = "in_a", b = "in_b"),
     key = person_id,
     overlaps = declared_overlaps(
-      a = "pi_a", b = "pi_b", scale = "probabilities"
+      a = "pi_a",
+      b = "pi_b",
+      scale = "probabilities"
     )
   )
 
@@ -342,9 +379,15 @@ test_that("resolving a stack gives what stating the same numbers gives", {
   )
   # Frame a is drawn with pps_brewer, which the linearized stack refuses.
   replicated <- function(frames) {
-    coef(survey::svytotal(~y, suppressWarnings(as_svrepdesign(
-      frames, estimator = "expected", type = "subbootstrap", replicates = 10
-    ))))
+    coef(survey::svytotal(
+      ~y,
+      suppressWarnings(as_svrepdesign(
+        frames,
+        estimator = "expected",
+        type = "subbootstrap",
+        replicates = 10
+      ))
+    ))
   }
   expect_equal(replicated(exante_stack(population)), replicated(by_column))
 })
@@ -368,14 +411,18 @@ test_that("the resolved chances are stored, and read by both routes", {
 
   # A PPS frame moves the whole stack onto a type its own design supports,
   # and the linearized stack refuses it.
-  expect_error(as_svydesign(frames, estimator = "expected"),
-               class = "samplyr_error_survey_multiframe_unsupported")
+  expect_error(
+    as_svydesign(frames, estimator = "expected"),
+    class = "samplyr_error_survey_multiframe_unsupported"
+  )
   shares <- frame_component_overlaps(frames, "a")
   expect_equal(
     unname(coef(survey::svytotal(
       ~y,
       suppressWarnings(as_svrepdesign(
-        frames, estimator = "expected", type = "subbootstrap",
+        frames,
+        estimator = "expected",
+        type = "subbootstrap",
         replicates = 40
       ))
     ))),
@@ -450,8 +497,11 @@ test_that("a member missing from another frame's register is refused", {
     regexp = "not in its register"
   )
   msg <- gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err)))
-  expect_match(msg, "units of \"a\" belong to \"b\" and are not in",
-               fixed = TRUE)
+  expect_match(
+    msg,
+    "units of \"a\" belong to \"b\" and are not in",
+    fixed = TRUE
+  )
 })
 
 test_that("the marker checks its own arguments", {
@@ -489,27 +539,32 @@ test_that("the registers must match the frames, and carry the key", {
   )
   stack <- function(overlaps) {
     stack_frames(
-      a = components$a, b = components$b,
-      membership = c(a = "in_a", b = "in_b"), key = person_id,
+      a = components$a,
+      b = components$b,
+      membership = c(a = "in_a", b = "in_b"),
+      key = person_id,
       overlaps = overlaps
     )
   }
 
   expect_error(
     stack(exante_overlaps(
-      list(a = register_a), by = c(person_id = "person_id")
+      list(a = register_a),
+      by = c(person_id = "person_id")
     )),
     class = "samplyr_error_stack_frames_overlaps"
   )
   expect_error(
     stack(exante_overlaps(
-      list(a = register_a, c = register_b), by = c(person_id = "person_id")
+      list(a = register_a, c = register_b),
+      by = c(person_id = "person_id")
     )),
     class = "samplyr_error_stack_frames_overlaps"
   )
   expect_error(
     stack(exante_overlaps(
-      list(a = register_a, b = register_b), by = c(missing_id = "person_id")
+      list(a = register_a, b = register_b),
+      by = c(missing_id = "person_id")
     )),
     class = "samplyr_error_stack_frames_overlaps"
   )
@@ -530,7 +585,9 @@ test_that("a compound key joins the registers on every column", {
     execute(register_a, seed = 1)
   b <- sampling_design() |> draw(n = 20) |> execute(register_b, seed = 2)
   compound <- stack_frames(
-    a = a, b = b, membership = c(a = "in_a", b = "in_b"),
+    a = a,
+    b = b,
+    membership = c(a = "in_a", b = "in_b"),
     key = c(block, person),
     overlaps = exante_overlaps(
       frames = list(a = register_a, b = register_b),
@@ -542,8 +599,10 @@ test_that("a compound key joins the registers on every column", {
     attr(exante_stack(), "overlaps")$resolved
   )
   expect_error(
-    exante_overlaps(frames = list(a = register_a, b = register_b),
-                    by = c(block = "block", person = NA)),
+    exante_overlaps(
+      frames = list(a = register_a, b = register_b),
+      by = c(block = "block", person = NA)
+    ),
     class = "samplyr_error_stack_frames_overlaps"
   )
 })
@@ -586,14 +645,26 @@ test_that("ex-ante resolution refuses the frame values execution refuses", {
   )
   for (nm in names(designs)) {
     d <- designs[[nm]]
-    expect_error(execute(d, frame, seed = 1),
-                 class = "samplyr_error_frame_invalid", info = nm)
-    expect_error(exante_probabilities(d, frame, key = id),
-                 class = "samplyr_error_frame_invalid", info = nm)
-    expect_error(exante_digest(d, frame),
-                 class = "samplyr_error_frame_invalid", info = nm)
-    expect_error(frame_summary(d, frame),
-                 class = "samplyr_error_frame_invalid", info = nm)
+    expect_error(
+      execute(d, frame, seed = 1),
+      class = "samplyr_error_frame_invalid",
+      info = nm
+    )
+    expect_error(
+      exante_probabilities(d, frame, key = id),
+      class = "samplyr_error_frame_invalid",
+      info = nm
+    )
+    expect_error(
+      exante_digest(d, frame),
+      class = "samplyr_error_frame_invalid",
+      info = nm
+    )
+    expect_error(
+      frame_summary(d, frame),
+      class = "samplyr_error_frame_invalid",
+      info = nm
+    )
   }
 })
 
@@ -604,9 +675,15 @@ test_that("a later stage's missing values are refused over the whole register", 
     h = c(rep("a", 9), "b", NA, "b")
   )
   design <- sampling_design() |>
-    add_stage() |> cluster_by(psu) |> draw(n = 2) |>
-    add_stage() |> stratify_by(h) |> draw(n = 1)
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 2) |>
+    add_stage() |>
+    stratify_by(h) |>
+    draw(n = 1)
   # Every unit needs a chance, including those under PSUs a draw may skip.
-  expect_error(exante_probabilities(design, frame, key = id),
-               class = "samplyr_error_frame_invalid")
+  expect_error(
+    exante_probabilities(design, frame, key = id),
+    class = "samplyr_error_frame_invalid"
+  )
 })

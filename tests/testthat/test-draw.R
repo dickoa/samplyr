@@ -116,7 +116,8 @@ test_that("draw() with pps_poisson requires n or frac", {
   )
 
   expect_error(
-    sampling_design() |> draw(n = 100, frac = 0.1, method = "pps_poisson", mos = size),
+    sampling_design() |>
+      draw(n = 100, frac = 0.1, method = "pps_poisson", mos = size),
     "not both"
   )
 
@@ -409,10 +410,24 @@ test_that("draw records the probabilities tier for built-in methods", {
   }
 
   methods <- c(
-    "srswor", "srswr", "systematic", "bernoulli",
-    "pps_brewer", "pps_systematic", "pps_cps", "pps_sampford",
-    "pps_poisson", "pps_sps", "pps_pareto", "pps_multinomial",
-    "pps_chromy", "pps_systematic_mr", "cube", "lpm2", "scps", "balanced"
+    "srswor",
+    "srswr",
+    "systematic",
+    "bernoulli",
+    "pps_brewer",
+    "pps_systematic",
+    "pps_cps",
+    "pps_sampford",
+    "pps_poisson",
+    "pps_sps",
+    "pps_pareto",
+    "pps_multinomial",
+    "pps_chromy",
+    "pps_systematic_mr",
+    "cube",
+    "lpm2",
+    "scps",
+    "balanced"
   )
   expected <- setNames(rep("exact", length(methods)), methods)
   expected[c("pps_sps", "pps_pareto")] <- "approximate"

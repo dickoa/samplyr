@@ -1,6 +1,6 @@
 #' Selection methods
 #'
-#' The seventeen selection methods samplyr ships, what each one requires, and
+#' The eighteen selection methods samplyr ships, what each one requires, and
 #' how registered methods extend the set. [draw()] chooses among them with
 #' its `method` argument.
 #'
@@ -24,6 +24,7 @@
 #' | `pps_chromy`        | Minimum     | Fixed  | Required | -               |
 #' | `pps_systematic_mr` | Minimum     | Fixed  | Required | -               |
 #' | `cube`              | Without     | Fixed  | Optional | `aux`           |
+#' | `cube_wr`           | With        | Fixed  | Optional | `aux`           |
 #' | `lpm2`              | Without     | Fixed  | Optional | `spread`        |
 #' | `scps`              | Without     | Fixed  | Optional | `spread`, `prn` |
 #'
@@ -45,7 +46,8 @@
 #'   sorted variables.
 #' - `pps_brewer` is Brewer's general method for any `n`, with exact
 #'   first-order probabilities, and joint probabilities that are exact for
-#'   two draws per stratum and approximate beyond. `PPS_BREWER` in SAS
+#'   two draws per stratum or in a stratum small enough to enumerate, and
+#'   approximate beyond. `PPS_BREWER` in SAS
 #'   and SPSS selects two units per stratum.
 #' - `pps_cps` has the highest entropy and exact joint probabilities.
 #' - `pps_sampford` has exact Sampford joint probabilities. It is the
@@ -62,6 +64,14 @@
 #'   large unit once, whereas `pps_systematic_mr` hits it once per sampling
 #'   interval its size spans.
 #' - `cube` is the cube method of Deville and \enc{Tillé}{Tille} (2004).
+#' - `cube_wr` is the cube method with replacement of Rubin and Chauvet
+#'   (2026), for a sample balanced on `aux` whose units can be hit several
+#'   times. A unit takes the whole part of its expected hits for sure, and
+#'   the hits beyond it are balanced. It can take more than one hit beyond
+#'   the whole part, so the draw is not of minimum replacement. Strata are
+#'   drawn apart. The stages below it must take every unit
+#'   (`draw(frac = 1)`), and `spread`, `prn`, count bounds and certainty
+#'   rules are not taken.
 #' - `lpm2` and `scps` spread the sample in space.
 #'
 #' `Minimum` in the Replacement column is probability minimum replacement.
@@ -80,8 +90,9 @@
 #' `pps_cps` and `pps_sampford` select any number of units, ignore the frame
 #' order and give every pair of units a positive joint probability, so the
 #' variance can be estimated from the design. The joint probabilities are
-#' exact for CPS and Sampford, and for Brewer with two draws per stratum,
-#' and approximate for Brewer beyond.
+#' exact for CPS and Sampford, and for Brewer with two draws per stratum or
+#' in a stratum small enough to enumerate, and approximate for Brewer
+#' beyond.
 #'
 #' `pps_systematic`, `pps_systematic_mr` and `pps_chromy` depend on the
 #' frame order. Sorted with `control`, they spread the sample over the
@@ -181,7 +192,8 @@
 #'
 #' A method registered with [sondage::register_method()] is named
 #' `"pps_<name>"` for `type = "wor"` or `type = "wr"`, and
-#' `"balanced_<name>"` for `type = "balanced"`, where `mos` is optional.
+#' `"balanced_<name>"` for `type = "balanced_wor"`, where `mos` is
+#' optional. sondage still reads `type = "balanced"` as that type.
 #' `supports_aux = TRUE` permits ordinary balancing variables in `aux`, and
 #' `supports_spread = TRUE` requires coordinates in `spread`. To draw such
 #' a function without coordinates, register it again under another name,
@@ -258,6 +270,10 @@
 #'
 #' Chauvet, G. (2009). Stratified balanced sampling.
 #' *Survey Methodology*, 35(1), 115-119.
+#'
+#' `cube_wr`:
+#' Rubin, J. and Chauvet, G. (2026). With-replacement balanced sampling.
+#' *Scandinavian Journal of Statistics*. \doi{10.1111/sjos.70091}
 #'
 #' `lpm2`:
 #' \enc{Grafström}{Grafstrom}, A., \enc{Lundström}{Lundstrom}, N.L.P. and
@@ -391,7 +407,7 @@ NULL
 #'   field protocol, the list's weights, the settlement and how to size the
 #'   reserve.
 #' @param method Selection method, `"srswor"` by default.
-#'   [selection_methods] lists the seventeen built-ins with what each one
+#'   [selection_methods] lists the eighteen built-ins with what each one
 #'   requires and the paper behind each.
 #'
 #'   `"cube"` balances the sample on `aux` so that Horvitz-Thompson
@@ -399,7 +415,8 @@ NULL
 #'   with equal or unequal (`mos`) inclusion probabilities, and uses the
 #'   stratified cube algorithm (Chauvet 2009) when stratified. At most two
 #'   stages may use a balanced-family method. `"balanced"` is a compatibility
-#'   alias for `"cube"`.
+#'   alias for `"cube"`. `"cube_wr"` is the cube with replacement, where
+#'   `mos` gives expected hits that can exceed one.
 #'
 #'   A method registered with [sondage::register_method()] is named
 #'   `"pps_<name>"` or `"balanced_<name>"`. "Registered methods" in
@@ -611,6 +628,15 @@ NULL
 #' other units, repeatedly until no chance exceeds 1. Such units are
 #' selected with certainty, marked in `.certainty_k`, and counted in `n`.
 #' [execute()] reports them with `samplyr_message_certainty_selected`.
+#' Rounding can leave a chance that is whole in exact arithmetic slightly
+#' off, as for a unit whose share is exactly `1 / n`, so a chance within
+#' about 1e-10 of a whole number of at least one is taken as that number,
+#' for inclusion probabilities and expected hits alike. The other chances
+#' of its pool are scaled so that the pool keeps its take. Where they
+#' cannot keep it, a balanced draw is refused
+#' (`samplyr_error_chance_rounding`) and the other methods take the chances
+#' as computed. Poisson sampling, whose size is random, takes them as
+#' computed in every case.
 #' `certainty_size` and `certainty_prop` state a rule in the design instead,
 #' which also lets the threshold sit below 1. A unit drawn with chance 0.98
 #' is in practice a certainty unit with an unstable weight.
@@ -1399,7 +1425,7 @@ resolve_draw_method <- function(method, call = rlang::caller_env()) {
 
   custom_spec <- custom_method_spec(method)
   prefix <- custom_method_prefix(method)
-  expected_prefix <- if (identical(custom_spec$type, "balanced")) {
+  expected_prefix <- if (is_balanced_type(custom_spec$type)) {
     "balanced"
   } else {
     "pps"
@@ -1620,9 +1646,9 @@ validate_draw_df <- function(
     }
     # Classify custom methods by their declared type.
     is_wor <- if (!is_null(custom_spec)) {
-      custom_spec$type %in% c("wor", "balanced")
+      custom_spec$type %in% c("wor", "balanced_wor")
     } else {
-      !is_null(method) && !(method %in% c(wr_methods, pmr_methods))
+      !is_null(method) && !(method %in% multi_hit_methods)
     }
     if (is_wor && any(values > 1)) {
       abort_samplyr(
@@ -1815,8 +1841,14 @@ validate_draw_configuration <- function(
       )
     }
   }
-  check_on_capped_applies(on_capped, method, n, custom_spec,
-                          plan_take = provides_take, call = call)
+  check_on_capped_applies(
+    on_capped,
+    method,
+    n,
+    custom_spec,
+    plan_take = provides_take,
+    call = call
+  )
   validate_reserve(
     reserve,
     method,
@@ -2012,11 +2044,11 @@ validate_draw_args <- function(
   }
 
   is_balanced <- method %in%
-    balanced_methods ||
-    (!is_null(custom_spec) && custom_spec$type == "balanced")
+    c(balanced_methods, balanced_wr_methods) ||
+    (!is_null(custom_spec) && is_balanced_type(custom_spec$type))
   is_pps <- method %in%
     pps_methods ||
-    (!is_null(custom_spec) && custom_spec$type != "balanced")
+    (!is_null(custom_spec) && !is_balanced_type(custom_spec$type))
 
   if (is_pps && is_null(mos)) {
     cli_abort(
@@ -2039,7 +2071,7 @@ validate_draw_args <- function(
       c(
         "{.arg aux} is only supported for balanced sampling
          ({.val cube} or a custom method registered with
-         {.code type = \"balanced\"}).",
+         {.code type = \"balanced_wor\"}).",
         "x" = "Current method: {.val {method}}"
       ),
       call = call,
@@ -2060,7 +2092,7 @@ validate_draw_args <- function(
   if (
     !is_null(aux) &&
       !is_null(custom_spec) &&
-      identical(custom_spec$type, "balanced") &&
+      is_balanced_type(custom_spec$type) &&
       !isTRUE(custom_spec$supports_aux)
   ) {
     cli_abort(
@@ -2084,7 +2116,7 @@ validate_draw_args <- function(
   supports_spread <- method %in%
     spatial_balanced_methods ||
     (!is_null(custom_spec) &&
-      identical(custom_spec$type, "balanced") &&
+      is_balanced_type(custom_spec$type) &&
       isTRUE(custom_spec$supports_spread))
   if (!is_null(spread) && !supports_spread) {
     cli_abort(
@@ -2278,9 +2310,9 @@ validate_draw_args <- function(
     }
     # Prefer custom type over built-in name classification.
     is_wor <- if (!is_null(custom_spec)) {
-      custom_spec$type %in% c("wor", "balanced")
+      custom_spec$type %in% c("wor", "balanced_wor")
     } else {
-      !(method %in% c(wr_methods, pmr_methods))
+      !(method %in% multi_hit_methods)
     }
     if (is_wor && any(frac > 1)) {
       abort_samplyr(
@@ -2310,8 +2342,9 @@ validate_bounds <- function(
         class = "samplyr_error_draw_argument"
       )
     }
-    if (min_n < 1 || !is_integerish_numeric(min_n) ||
-          min_n > .Machine$integer.max) {
+    if (
+      min_n < 1 || !is_integerish_numeric(min_n) || min_n > .Machine$integer.max
+    ) {
       cli_abort(
         "{.arg min_n} must be a positive integer",
         call = call,
@@ -2334,8 +2367,9 @@ validate_bounds <- function(
         class = "samplyr_error_draw_argument"
       )
     }
-    if (max_n < 1 || !is_integerish_numeric(max_n) ||
-          max_n > .Machine$integer.max) {
+    if (
+      max_n < 1 || !is_integerish_numeric(max_n) || max_n > .Machine$integer.max
+    ) {
       cli_abort(
         "{.arg max_n} must be a positive integer",
         call = call,

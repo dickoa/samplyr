@@ -48,10 +48,7 @@ vec_cast_index <- function(x, arg, call = caller_env()) {
 
 #' @noRd
 vec_cast_count <- function(x, arg, call = caller_env()) {
-  if (
-    !is.numeric(x) || length(x) != 1L || is.na(x) ||
-      x != trunc(x) || x < 0
-  ) {
+  if (!is.numeric(x) || length(x) != 1L || is.na(x) || x != trunc(x) || x < 0) {
     abort_samplyr(
       c("{.arg {arg}} must be a single non-negative whole number."),
       class = "samplyr_error_share_operator_malformed",
@@ -224,7 +221,10 @@ weight_share_within_modes <- c("cluster", "singleton", "extended")
 
 #' @noRd
 weight_share_denominator_modes <- c(
-  "supplied", "complete_links", "weighted_links", "complete_weighted_links"
+  "supplied",
+  "complete_links",
+  "weighted_links",
+  "complete_weighted_links"
 )
 
 #' @noRd
@@ -285,8 +285,10 @@ new_weight_share_record <- function(
     call = call_info
   )
   check_weight_share_record_fields(
-    record, "This transformation",
-    attached = FALSE, call = call
+    record,
+    "This transformation",
+    attached = FALSE,
+    call = call
   )
   record
 }
@@ -363,7 +365,10 @@ check_weight_share_record_supported <- function(
   }
 
   algorithm <- record$algorithm
-  if (!is_scalar_string(algorithm) || !identical(algorithm, weight_share_record_algorithm)) {
+  if (
+    !is_scalar_string(algorithm) ||
+      !identical(algorithm, weight_share_record_algorithm)
+  ) {
     abort_samplyr(
       c(
         "{what} is computed under the {.val {weight_share_record_algorithm}}
@@ -378,8 +383,10 @@ check_weight_share_record_supported <- function(
   }
 
   version <- record$version
-  ok_version <- is.numeric(version) && length(version) == 1L &&
-    !is.na(version) && version %in% supported_weight_share_record_versions
+  ok_version <- is.numeric(version) &&
+    length(version) == 1L &&
+    !is.na(version) &&
+    version %in% supported_weight_share_record_versions
   if (!ok_version) {
     abort_samplyr(
       c(
@@ -400,10 +407,22 @@ check_weight_share_record_supported <- function(
 
 #' @noRd
 weight_share_record_fields <- c(
-  "algorithm", "version", "operator", "source_sample", "source_integrity",
-  "source_key_cols", "target_key_cols", "source_row_keys", "target_row_keys",
-  "target_cluster", "within_mode", "denominator", "coverage",
-  "generated_cols", "result_integrity", "call"
+  "algorithm",
+  "version",
+  "operator",
+  "source_sample",
+  "source_integrity",
+  "source_key_cols",
+  "target_key_cols",
+  "source_row_keys",
+  "target_row_keys",
+  "target_cluster",
+  "within_mode",
+  "denominator",
+  "coverage",
+  "generated_cols",
+  "result_integrity",
+  "call"
 )
 
 #' The fields that cannot be filled until the result exists
@@ -468,27 +487,45 @@ check_weight_share_record_fields <- function(
   }
 
   check_record_enum(
-    record$within_mode, "within_mode", weight_share_within_modes,
-    what, call = call
+    record$within_mode,
+    "within_mode",
+    weight_share_within_modes,
+    what,
+    call = call
   )
   check_record_enum(
-    record$denominator$mode, "denominator$mode", weight_share_denominator_modes,
-    what, call = call
+    record$denominator$mode,
+    "denominator$mode",
+    weight_share_denominator_modes,
+    what,
+    call = call
   )
   check_record_enum(
-    record$denominator$scale, "denominator$scale",
-    weight_share_denominator_scales, what, call = call
+    record$denominator$scale,
+    "denominator$scale",
+    weight_share_denominator_scales,
+    what,
+    call = call
   )
   check_record_enum(
-    record$coverage$target_scope, "coverage$target_scope",
-    weight_share_target_scopes, what, call = call
+    record$coverage$target_scope,
+    "coverage$target_scope",
+    weight_share_target_scopes,
+    what,
+    call = call
   )
 
   invisible(NULL)
 }
 
 #' @noRd
-check_record_enum <- function(value, field, allowed, what, call = caller_env()) {
+check_record_enum <- function(
+  value,
+  field,
+  allowed,
+  what,
+  call = caller_env()
+) {
   if (is_scalar_string(value) && value %in% allowed) {
     return(invisible(NULL))
   }
@@ -572,7 +609,9 @@ attach_weight_share_record <- function(result, record, call = caller_env()) {
   }
 
   integrity <- weight_share_integrity_record(
-    result, record$target_key_cols, record$generated_cols
+    result,
+    record$target_key_cols,
+    record$generated_cols
   )
   record$result_integrity <- integrity
   record$target_row_keys <- row_keys
@@ -650,7 +689,12 @@ verify_weight_share_alignment <- function(x, record) {
     return("source")
   }
   # Distinguish row permutation from value changes.
-  if (!identical(share_row_keys(x, record$target_key_cols), record$target_row_keys)) {
+  if (
+    !identical(
+      share_row_keys(x, record$target_key_cols),
+      record$target_row_keys
+    )
+  ) {
     return("reordered")
   }
   "ok"
@@ -781,7 +825,8 @@ check_weight_contract <- function(
 #' @noRd
 check_weight_contract_joint <- function(x, fn_name, call = caller_env()) {
   check_weight_contract(
-    x, fn_name,
+    x,
+    fn_name,
     class = "samplyr_error_joint_weight_contract",
     advice = c(
       "i" = "Joint probabilities are a property of the selection, so ask the
@@ -797,7 +842,8 @@ check_weight_contract_joint <- function(x, fn_name, call = caller_env()) {
 #' @noRd
 check_weight_contract_varcomp <- function(x, fn_name, call = caller_env()) {
   check_weight_contract(
-    x, fn_name,
+    x,
+    fn_name,
     class = "samplyr_error_varcomp_weight_contract",
     advice = c(
       "i" = "The decomposition attributes variance to the design's stages, and
@@ -815,7 +861,8 @@ check_weight_contract_varcomp <- function(x, fn_name, call = caller_env()) {
 #' @noRd
 check_weight_contract_execute <- function(x, fn_name, call = caller_env()) {
   check_weight_contract(
-    x, fn_name,
+    x,
+    fn_name,
     class = "samplyr_error_execute_weight_contract",
     advice = c(
       "i" = "Selecting from these rows would treat a shared estimation weight
@@ -831,7 +878,8 @@ check_weight_contract_execute <- function(x, fn_name, call = caller_env()) {
 #' @noRd
 check_weight_contract_panel <- function(x, fn_name, call = caller_env()) {
   check_weight_contract(
-    x, fn_name,
+    x,
+    fn_name,
     class = "samplyr_error_panel_weight_contract",
     advice = c(
       "i" = "Panels and occasions are properties of the units that were selected,
@@ -853,7 +901,8 @@ check_weight_contract_panel <- function(x, fn_name, call = caller_env()) {
 #' @noRd
 check_weight_contract_serialize <- function(x, fn_name, call = caller_env()) {
   check_weight_contract(
-    x, fn_name,
+    x,
+    fn_name,
     class = "samplyr_error_serialize_weight_contract",
     advice = c(
       "i" = "The receipt reproduces the source selection only. Serialize the
@@ -928,9 +977,13 @@ check_generated_cols <- function(
 union_share_coverage <- function(records) {
   coverages <- lapply(records, function(record) record$coverage)
   orphans <- lapply(coverages, function(coverage) coverage$orphan_clusters)
-  digests <- vapply(coverages, function(coverage) {
-    coverage$cluster_digest %||% NA_character_
-  }, character(1))
+  digests <- vapply(
+    coverages,
+    function(coverage) {
+      coverage$cluster_digest %||% NA_character_
+    },
+    character(1)
+  )
 
   if (any(vapply(orphans, is_null, logical(1))) || anyNA(digests)) {
     return(list(status = "unknown", clusters = NULL))
@@ -945,7 +998,12 @@ union_share_coverage <- function(records) {
 #'
 #' `where` names the locus of the finding and is a required formal.
 #' @noRd
-report_share_coverage <- function(result, coverage, where, call = caller_env()) {
+report_share_coverage <- function(
+  result,
+  coverage,
+  where,
+  call = caller_env()
+) {
   # Force this early to report the missing argument clearly.
   force(where)
   attr(result, "samplyr_weight_share_coverage") <- coverage

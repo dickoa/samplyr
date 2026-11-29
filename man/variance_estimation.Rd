@@ -46,8 +46,8 @@ Poisson variance of a single stage, or RWYB for the supported clustered
 and multi-stage designs.}
 \item{\code{pps_brewer}, \code{pps_cps}, \code{pps_sampford}}{Exact inclusion
 probabilities. Pair probabilities are exact for CPS and Sampford,
-and for Brewer with two draws per selection pool, and approximate
-for Brewer otherwise. The variance uses Brewer's approximation by
+and for Brewer with two draws per selection pool or in a pool small
+enough to enumerate, and approximate for Brewer otherwise. The variance uses Brewer's approximation by
 default, an explicit joint matrix, or PPS-compatible replicates,
 including an approximate RWYB.}
 \item{\code{pps_sps}, \code{pps_pareto}}{Approximate targets, and pair
@@ -66,6 +66,11 @@ replicates, with no built-in RWYB mapping.}
 method contract, and pair probabilities from the high-entropy
 approximation. The variance uses approximate linearization or generic
 replicates, with no built-in RWYB mapping.}
+\item{\code{cube_wr}}{Exact expected hit counts under the method contract,
+and no joint expected hits. Linearization and the generic replicates
+read every hit as drawn with replacement. The generalized types
+read the hits beyond the whole part of each unit's expected hits,
+with no built-in RWYB mapping.}
 \item{Bounded \code{cube}, \code{lpm2}, \code{scps}}{Exact inclusion probabilities under
 the method contract. Pair probabilities are refused, and so is
 linearization. The variance uses the generalized replicates, the
@@ -99,11 +104,12 @@ design and population. \code{\link[=as_svydesign]{as_svydesign()}} documents eac
 
 A matrix from \code{\link[=joint_expectation]{joint_expectation()}} is exact for CPS, Sampford, systematic
 PPS and Poisson selection, and for Brewer's method with two draws per
-selection pool. Brewer with more draws, SPS, Pareto and
-unconstrained cube use the high-entropy approximation (Hajek 1964; Brewer
-and Donadio 2003). The exact joint probabilities of Brewer's method
-then follow a recursion whose cost grows combinatorially with the sample
-size (Brewer 1975, sec. 3).
+selection pool or in a pool small enough to enumerate
+(\code{\link[=joint_expectation]{joint_expectation()}} gives the sizes). The exact joint probabilities
+of Brewer's method have a cost that grows combinatorially with the
+sample size (Brewer 1975, sec. 3), so Brewer in a larger pool, SPS,
+Pareto and unconstrained cube use the high-entropy approximation (Hajek
+1964; Brewer and Donadio 2003).
 
 \code{survey} applies a matrix to one stage and reads it by row, so the sample
 needs one row per stage-1 unit. On a fixed-size stage drawn with unequal
@@ -133,8 +139,9 @@ ordering, balancing, spatial spreading or hard constraints.
 
 \code{"gen_boot"} and \code{"fay_gen_rep"} build their replicates from the sample's
 own variance estimator, one term per stage: Sen-Yates-Grundy with exact
-joint probabilities for CPS and Sampford, Brewer's approximation for the
-other fixed-size PPS methods, and the SRS, with-replacement and Poisson
+joint probabilities for CPS and Sampford and for Brewer in a stratum
+small enough to enumerate, Brewer's approximation for the other
+fixed-size PPS methods, and the SRS, with-replacement and Poisson
 estimators for the rest. A multi-stage CPS or Sampford sample keeps its
 exact first-stage term this way, which the joint-probability route,
 reading stage 1 only, cannot. \code{\link[=as_svrepdesign]{as_svrepdesign()}} gives the estimator and
@@ -368,7 +375,21 @@ constraints or the spatial algorithm. For \code{lpm2} and \code{scps}, the two
 generalized types use the local mean form on the \code{spread} columns, and
 for a bounded \code{cube} the forms of a \code{cube} stage, with the bound
 categories among the balancing variables under
-\code{balanced = "deville_tille"}.
+\code{balanced = "deville_tille"}. \code{balanced = "landing"} adds the variance
+of the landing phase on the part of the outcome the balancing variables
+fit, from redraws of the design on the frame.
+
+\code{cube_wr} books the whole part of each unit's expected hits, and only
+the hits beyond it vary. Linearization and the generic replicates read
+every hit as drawn with replacement, which counts the booked hits as
+random and so overstates when units exceed one expected hit. The two
+generalized types read the hits beyond the whole parts only: as drawn
+with replacement by default, which ignores the balancing and overstates
+as the outcome follows the balancing variables, and on their residuals
+on the balancing variables with \code{balanced = "deville_tille"}. Both
+treat those hits as independent draws, which they are not, and the
+direction of that error is not established. \code{\link[=joint_expectation]{joint_expectation()}}
+refuses the method, which has no known joint expected hits.
 
 A method registered with \code{sondage::register_method()} can declare a
 \code{variance_family}: \code{"srs"} receives the equal-probability treatment,
@@ -412,12 +433,18 @@ included (\code{\link[=as_svrepdesign]{as_svrepdesign()}}).
 Phase 2 is drawn from the phase-1 sample, so its joint inclusion
 probabilities are computed there. A single-stage phase 2 drawn with
 \code{pps_sampford}, \code{pps_cps}, \code{pps_brewer}, \code{pps_sps} or \code{pps_pareto} exports
-with them under \code{method = "full"}, exact for Sampford and CPS and the
-high-entropy approximation for the other three. The Horvitz-Thompson form
+with them under \code{method = "full"}, exact for Sampford, CPS and Brewer in
+a small pool, and the high-entropy approximation otherwise. The
+Horvitz-Thompson form
 of that variance is unbiased but can be negative, and is unstable when
 the outcome follows the size measure, so the export uses the
 Sen-Yates-Grundy form for the phase-2 term, which is non-negative when
 \eqn{\pi_i \pi_j \ge \pi_{ij}}{pi_i pi_j >= pi_ij} for every pair.
+The high-entropy approximation can break that condition for a pair of
+units with large chances. The phase-1 term keeps survey's
+Horvitz-Thompson form, so the variance can still be negative in some
+samples. The generalized replicate types of \code{\link[=as_svrepdesign]{as_svrepdesign()}} estimate
+the same variance and are never negative.
 Systematic PPS stays refused, since its pair probabilities can
 be zero, which biases the variance estimator under any matrix, and the
 sampled matrix cannot show whether they are. So are a multi-stage phase 2

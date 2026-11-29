@@ -42,8 +42,8 @@
 #'     and multi-stage designs.}
 #'   \item{`pps_brewer`, `pps_cps`, `pps_sampford`}{Exact inclusion
 #'     probabilities. Pair probabilities are exact for CPS and Sampford,
-#'     and for Brewer with two draws per selection pool, and approximate
-#'     for Brewer otherwise. The variance uses Brewer's approximation by
+#'     and for Brewer with two draws per selection pool or in a pool small
+#'     enough to enumerate, and approximate for Brewer otherwise. The variance uses Brewer's approximation by
 #'     default, an explicit joint matrix, or PPS-compatible replicates,
 #'     including an approximate RWYB.}
 #'   \item{`pps_sps`, `pps_pareto`}{Approximate targets, and pair
@@ -62,6 +62,11 @@
 #'     method contract, and pair probabilities from the high-entropy
 #'     approximation. The variance uses approximate linearization or generic
 #'     replicates, with no built-in RWYB mapping.}
+#'   \item{`cube_wr`}{Exact expected hit counts under the method contract,
+#'     and no joint expected hits. Linearization and the generic replicates
+#'     read every hit as drawn with replacement. The generalized types
+#'     read the hits beyond the whole part of each unit's expected hits,
+#'     with no built-in RWYB mapping.}
 #'   \item{Bounded `cube`, `lpm2`, `scps`}{Exact inclusion probabilities under
 #'     the method contract. Pair probabilities are refused, and so is
 #'     linearization. The variance uses the generalized replicates, the
@@ -93,11 +98,12 @@
 #'
 #' A matrix from [joint_expectation()] is exact for CPS, Sampford, systematic
 #' PPS and Poisson selection, and for Brewer's method with two draws per
-#' selection pool. Brewer with more draws, SPS, Pareto and
-#' unconstrained cube use the high-entropy approximation (Hajek 1964; Brewer
-#' and Donadio 2003). The exact joint probabilities of Brewer's method
-#' then follow a recursion whose cost grows combinatorially with the sample
-#' size (Brewer 1975, sec. 3).
+#' selection pool or in a pool small enough to enumerate
+#' ([joint_expectation()] gives the sizes). The exact joint probabilities
+#' of Brewer's method have a cost that grows combinatorially with the
+#' sample size (Brewer 1975, sec. 3), so Brewer in a larger pool, SPS,
+#' Pareto and unconstrained cube use the high-entropy approximation (Hajek
+#' 1964; Brewer and Donadio 2003).
 #'
 #' `survey` applies a matrix to one stage and reads it by row, so the sample
 #' needs one row per stage-1 unit. On a fixed-size stage drawn with unequal
@@ -126,8 +132,9 @@
 #'
 #' `"gen_boot"` and `"fay_gen_rep"` build their replicates from the sample's
 #' own variance estimator, one term per stage: Sen-Yates-Grundy with exact
-#' joint probabilities for CPS and Sampford, Brewer's approximation for the
-#' other fixed-size PPS methods, and the SRS, with-replacement and Poisson
+#' joint probabilities for CPS and Sampford and for Brewer in a stratum
+#' small enough to enumerate, Brewer's approximation for the other
+#' fixed-size PPS methods, and the SRS, with-replacement and Poisson
 #' estimators for the rest. A multi-stage CPS or Sampford sample keeps its
 #' exact first-stage term this way, which the joint-probability route,
 #' reading stage 1 only, cannot. [as_svrepdesign()] gives the estimator and
@@ -357,7 +364,21 @@
 #' generalized types use the local mean form on the `spread` columns, and
 #' for a bounded `cube` the forms of a `cube` stage, with the bound
 #' categories among the balancing variables under
-#' `balanced = "deville_tille"`.
+#' `balanced = "deville_tille"`. `balanced = "landing"` adds the variance
+#' of the landing phase on the part of the outcome the balancing variables
+#' fit, from redraws of the design on the frame.
+#'
+#' `cube_wr` books the whole part of each unit's expected hits, and only
+#' the hits beyond it vary. Linearization and the generic replicates read
+#' every hit as drawn with replacement, which counts the booked hits as
+#' random and so overstates when units exceed one expected hit. The two
+#' generalized types read the hits beyond the whole parts only: as drawn
+#' with replacement by default, which ignores the balancing and overstates
+#' as the outcome follows the balancing variables, and on their residuals
+#' on the balancing variables with `balanced = "deville_tille"`. Both
+#' treat those hits as independent draws, which they are not, and the
+#' direction of that error is not established. [joint_expectation()]
+#' refuses the method, which has no known joint expected hits.
 #'
 #' A method registered with `sondage::register_method()` can declare a
 #' `variance_family`: `"srs"` receives the equal-probability treatment,
@@ -400,12 +421,18 @@
 #' Phase 2 is drawn from the phase-1 sample, so its joint inclusion
 #' probabilities are computed there. A single-stage phase 2 drawn with
 #' `pps_sampford`, `pps_cps`, `pps_brewer`, `pps_sps` or `pps_pareto` exports
-#' with them under `method = "full"`, exact for Sampford and CPS and the
-#' high-entropy approximation for the other three. The Horvitz-Thompson form
+#' with them under `method = "full"`, exact for Sampford, CPS and Brewer in
+#' a small pool, and the high-entropy approximation otherwise. The
+#' Horvitz-Thompson form
 #' of that variance is unbiased but can be negative, and is unstable when
 #' the outcome follows the size measure, so the export uses the
 #' Sen-Yates-Grundy form for the phase-2 term, which is non-negative when
 #' \eqn{\pi_i \pi_j \ge \pi_{ij}}{pi_i pi_j >= pi_ij} for every pair.
+#' The high-entropy approximation can break that condition for a pair of
+#' units with large chances. The phase-1 term keeps survey's
+#' Horvitz-Thompson form, so the variance can still be negative in some
+#' samples. The generalized replicate types of [as_svrepdesign()] estimate
+#' the same variance and are never negative.
 #' Systematic PPS stays refused, since its pair probabilities can
 #' be zero, which biases the variance estimator under any matrix, and the
 #' sampled matrix cannot show whether they are. So are a multi-stage phase 2

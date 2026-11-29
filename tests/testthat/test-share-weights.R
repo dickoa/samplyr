@@ -50,8 +50,10 @@ gwsm_share <- function(sample, within_mode, ...) {
   links <- gwsm_links()
   args <- list(
     sample,
-    targets = targets, links = links,
-    by = c(unit = "unit"), to = c(tid = "tid"),
+    targets = targets,
+    links = links,
+    by = c(unit = "unit"),
+    to = c(tid = "tid"),
     multiplicity = quote(complete_links()),
     ...
   )
@@ -68,13 +70,18 @@ gwsm_share <- function(sample, within_mode, ...) {
 ## Expectations, by exact enumeration
 
 test_that("the clustered estimator is exactly unbiased for reachable clusters", {
+  skip_if_slow()
   samples <- gwsm_all_samples()
   expect_length(samples, 6L)
 
-  totals <- vapply(samples, function(s) {
-    r <- gwsm_share(s, "cluster")
-    sum(r$.weight * r$y)
-  }, numeric(1))
+  totals <- vapply(
+    samples,
+    function(s) {
+      r <- gwsm_share(s, "cluster")
+      sum(r$.weight * r$y)
+    },
+    numeric(1)
+  )
 
   # The mean over the six equally likely samples is exactly the reachable total.
   reachable <- sum(gwsm_targets()$y[gwsm_targets()$hh != "H3"])
@@ -83,11 +90,16 @@ test_that("the clustered estimator is exactly unbiased for reachable clusters", 
 })
 
 test_that("the downward bias from an unreachable cluster is exactly its total", {
+  skip_if_slow()
   samples <- gwsm_all_samples()
-  totals <- vapply(samples, function(s) {
-    r <- gwsm_share(s, "cluster")
-    sum(r$.weight * r$y)
-  }, numeric(1))
+  totals <- vapply(
+    samples,
+    function(s) {
+      r <- gwsm_share(s, "cluster")
+      sum(r$.weight * r$y)
+    },
+    numeric(1)
+  )
 
   # Pin the size of the failure, not just its presence.
   population <- sum(gwsm_targets()$y)
@@ -95,16 +107,25 @@ test_that("the downward bias from an unreachable cluster is exactly its total", 
 })
 
 test_that("cluster elimination is unbiased too, and is not the clustered method", {
+  skip_if_slow()
   samples <- gwsm_all_samples()
 
-  extended <- vapply(samples, function(s) {
-    r <- gwsm_share(s, "extended")
-    sum(r$.weight * r$y)
-  }, numeric(1))
-  clustered <- vapply(samples, function(s) {
-    r <- gwsm_share(s, "cluster")
-    sum(r$.weight * r$y)
-  }, numeric(1))
+  extended <- vapply(
+    samples,
+    function(s) {
+      r <- gwsm_share(s, "extended")
+      sum(r$.weight * r$y)
+    },
+    numeric(1)
+  )
+  clustered <- vapply(
+    samples,
+    function(s) {
+      r <- gwsm_share(s, "cluster")
+      sum(r$.weight * r$y)
+    },
+    numeric(1)
+  )
 
   # Both unbiased over the same reachable population...
   expect_equal(mean(extended), 1111)
@@ -114,17 +135,23 @@ test_that("cluster elimination is unbiased too, and is not the clustered method"
 })
 
 test_that("singleton clusters lose the units that have no link of their own", {
+  skip_if_slow()
   samples <- gwsm_all_samples()
-  totals <- vapply(samples, function(s) {
-    r <- gwsm_share(s, "singleton")
-    sum(r$.weight * r$y)
-  }, numeric(1))
+  totals <- vapply(
+    samples,
+    function(s) {
+      r <- gwsm_share(s, "singleton")
+      sum(r$.weight * r$y)
+    },
+    numeric(1)
+  )
 
   # Every unit its own cluster leaves t5 uncovered, so the bias is H3 plus t5.
   expect_equal(mean(totals), 1111 - 100)
 })
 
 test_that("the three within modes give three distinct weights", {
+  skip_if_slow()
   s <- gwsm_all_samples()[["ac"]]
 
   w <- lapply(c("cluster", "singleton", "extended"), function(m) {
@@ -140,13 +167,15 @@ test_that("the three within modes give three distinct weights", {
   # t1 and t2 share a cluster, so only the singleton form separates them.
   expect_equal(unname(w[[1]][["t1"]]), unname(w[[1]][["t2"]]))
   expect_false(isTRUE(all.equal(
-    unname(w[[2]][["t1"]]), unname(w[[2]][["t2"]])
+    unname(w[[2]][["t1"]]),
+    unname(w[[2]][["t2"]])
   )))
 })
 
 ## Constraint 2.1: the two findings that point in opposite directions
 
 test_that("a unit with no link of its own carries its cluster's weight", {
+  skip_if_slow()
   s <- gwsm_all_samples()[["ac"]]
   r <- gwsm_share(s, "cluster")
 
@@ -160,6 +189,7 @@ test_that("a unit with no link of its own carries its cluster's weight", {
 })
 
 test_that("an unreached cluster contributes no rows rather than zero-weight rows", {
+  skip_if_slow()
   s <- gwsm_all_samples()[["ac"]]
   r <- gwsm_share(s, "cluster")
 
@@ -169,6 +199,7 @@ test_that("an unreached cluster contributes no rows rather than zero-weight rows
 })
 
 test_that("the link columns report the unit and the cluster separately", {
+  skip_if_slow()
   s <- gwsm_all_samples()[["ab"]]
   r <- gwsm_share(s, "cluster")
   h1 <- r[r$hh == "H1", ]
@@ -184,15 +215,20 @@ test_that("the link columns report the unit and the cluster separately", {
 ## The denominator is a choice, and both choices are honored
 
 test_that("a supplied multiplicity that differs from the links is used as given", {
+  skip_if_slow()
   s <- gwsm_all_samples()[["ab"]]
   targets <- gwsm_targets()
   # t1 has four links in the population, not the two recorded.
   targets$L <- c(4, 1, 0, 2, 0)
 
   supplied <- share_weights(
-    s, targets = targets, links = gwsm_links(),
-    by = c(unit = "unit"), to = c(tid = "tid"),
-    within = hh, multiplicity = L
+    s,
+    targets = targets,
+    links = gwsm_links(),
+    by = c(unit = "unit"),
+    to = c(tid = "tid"),
+    within = hh,
+    multiplicity = L
   )
   counted <- gwsm_share(s, "cluster")
 
@@ -204,19 +240,27 @@ test_that("a supplied multiplicity that differs from the links is used as given"
     counted$.weight[counted$tid == "t1"]
   )))
   # Cluster denominator 5, not 3: `a` carries two links into H1 and `b` one.
-  expect_equal(supplied$.weight[supplied$tid == "t1"], 2 * (2 / 5) + 2 * (1 / 5))
+  expect_equal(
+    supplied$.weight[supplied$tid == "t1"],
+    2 * (2 / 5) + 2 * (1 / 5)
+  )
   expect_equal(counted$.weight[counted$tid == "t1"], 2 * (2 / 3) + 2 * (1 / 3))
 })
 
 test_that("a supplied multiplicity must be a finite whole count", {
+  skip_if_slow()
   s <- gwsm_all_samples()[["ab"]]
   share <- function(L) {
     targets <- gwsm_targets()
     targets$L <- L
     share_weights(
-      s, targets = targets, links = gwsm_links(),
-      by = c(unit = "unit"), to = c(tid = "tid"),
-      within = hh, multiplicity = L
+      s,
+      targets = targets,
+      links = gwsm_links(),
+      by = c(unit = "unit"),
+      to = c(tid = "tid"),
+      within = hh,
+      multiplicity = L
     )
   }
 
@@ -242,9 +286,13 @@ test_that("a supplied multiplicity must be a finite whole count", {
   targets_low$L <- c(1, 1, 0, 2, 0)
   expect_error(
     share_weights(
-      census, targets = targets_low, links = gwsm_links(),
-      by = c(unit = "unit"), to = c(tid = "tid"),
-      within = hh, multiplicity = L
+      census,
+      targets = targets_low,
+      links = gwsm_links(),
+      by = c(unit = "unit"),
+      to = c(tid = "tid"),
+      within = hh,
+      multiplicity = L
     ),
     class = "samplyr_error_share_weights_multiplicity"
   )
@@ -254,33 +302,46 @@ test_that("a supplied multiplicity must be a finite whole count", {
   targets_ext$L <- c(1, 1, 1, 2, 0)
   expect_error(
     share_weights(
-      census, targets = targets_ext, links = gwsm_links(),
-      by = c(unit = "unit"), to = c(tid = "tid"),
-      within = extend_links(hh), multiplicity = L
+      census,
+      targets = targets_ext,
+      links = gwsm_links(),
+      by = c(unit = "unit"),
+      to = c(tid = "tid"),
+      within = extend_links(hh),
+      multiplicity = L
     ),
     class = "samplyr_error_share_weights_multiplicity"
   )
 })
 
 test_that("multiplicity has no default and says why", {
+  skip_if_slow()
   s <- gwsm_all_samples()[["ab"]]
 
   expect_error(
     share_weights(
-      s, gwsm_targets(), gwsm_links(),
-      by = c(unit = "unit"), to = c(tid = "tid"), within = hh
+      s,
+      gwsm_targets(),
+      gwsm_links(),
+      by = c(unit = "unit"),
+      to = c(tid = "tid"),
+      within = hh
     ),
     class = "samplyr_error_share_weights_multiplicity"
   )
 })
 
 test_that("within has no default and is never inferred", {
+  skip_if_slow()
   s <- gwsm_all_samples()[["ab"]]
 
   expect_error(
     share_weights(
-      s, gwsm_targets(), gwsm_links(),
-      by = c(unit = "unit"), to = c(tid = "tid"),
+      s,
+      gwsm_targets(),
+      gwsm_links(),
+      by = c(unit = "unit"),
+      to = c(tid = "tid"),
       multiplicity = complete_links()
     ),
     class = "samplyr_error_share_weights_within"
@@ -293,6 +354,7 @@ test_that("the markers refuse to be called on their own", {
 })
 
 test_that("extend_links refuses a supplied multiplicity that varies in a cluster", {
+  skip_if_slow()
   s <- gwsm_all_samples()[["ab"]]
   targets <- gwsm_targets()
   targets$L <- c(2, 1, 0, 2, 0)
@@ -300,9 +362,13 @@ test_that("extend_links refuses a supplied multiplicity that varies in a cluster
   # After extension a cluster shares its links, so a varying L is un-extended.
   expect_error(
     share_weights(
-      s, targets, gwsm_links(),
-      by = c(unit = "unit"), to = c(tid = "tid"),
-      within = extend_links(hh), multiplicity = L
+      s,
+      targets,
+      gwsm_links(),
+      by = c(unit = "unit"),
+      to = c(tid = "tid"),
+      within = extend_links(hh),
+      multiplicity = L
     ),
     class = "samplyr_error_share_weights_multiplicity"
   )
@@ -311,6 +377,7 @@ test_that("extend_links refuses a supplied multiplicity that varies in a cluster
 ## The operator and the record
 
 test_that("the operator reproduces the weights it was recorded with", {
+  skip_if_slow()
   s <- gwsm_all_samples()[["ab"]]
   r <- gwsm_share(s, "cluster")
   record <- attr(r, "metadata")$weight_share
@@ -324,6 +391,7 @@ test_that("the operator reproduces the weights it was recorded with", {
 })
 
 test_that("the record describes the transformation that was run", {
+  skip_if_slow()
   s <- gwsm_all_samples()[["ab"]]
   r <- gwsm_share(s, "cluster")
   record <- attr(r, "metadata")$weight_share
@@ -340,6 +408,7 @@ test_that("the record describes the transformation that was run", {
 })
 
 test_that("the result keeps the source design and reports the shared contract", {
+  skip_if_slow()
   s <- gwsm_all_samples()[["ab"]]
   r <- gwsm_share(s, "cluster")
 
@@ -349,17 +418,23 @@ test_that("the result keeps the source design and reports the shared contract", 
   expect_identical(get_design(r), get_design(s))
   expect_silent(check_sample_unmodified(r, "test"))
   expect_identical(
-    verify_weight_share_alignment(r, attr(r, "metadata")$weight_share), "ok"
+    verify_weight_share_alignment(r, attr(r, "metadata")$weight_share),
+    "ok"
   )
 })
 
 test_that("coverage is recorded, and the unasked question is distinguishable", {
+  skip_if_slow()
   s <- gwsm_all_samples()[["ab"]]
 
   reached <- gwsm_share(s, "cluster")$.weight
-  cov_reached <- attr(gwsm_share(s, "cluster"), "metadata")$weight_share$coverage
+  cov_reached <- attr(
+    gwsm_share(s, "cluster"),
+    "metadata"
+  )$weight_share$coverage
   cov_pop <- attr(
-    gwsm_share(s, "cluster", target_scope = "population"), "metadata"
+    gwsm_share(s, "cluster", target_scope = "population"),
+    "metadata"
   )$weight_share$coverage
 
   expect_identical(cov_reached$target_scope, "reached")
@@ -373,138 +448,221 @@ test_that("coverage is recorded, and the unasked question is distinguishable", {
 ## Validation
 
 test_that("duplicate link rows are refused rather than double counted", {
+  skip_if_slow()
   s <- gwsm_all_samples()[["ab"]]
   links <- rbind(gwsm_links(), gwsm_links()[1, ])
 
   expect_error(
     share_weights(
-      s, gwsm_targets(), links,
-      by = c(unit = "unit"), to = c(tid = "tid"),
-      within = hh, multiplicity = complete_links()
+      s,
+      gwsm_targets(),
+      links,
+      by = c(unit = "unit"),
+      to = c(tid = "tid"),
+      within = hh,
+      multiplicity = complete_links()
     ),
     class = "samplyr_error_share_weights_links"
   )
 })
 
 test_that("a link from a selected unit to an unknown target is refused", {
+  skip_if_slow()
   s <- gwsm_all_samples()[["ab"]]
   targets <- gwsm_targets()[gwsm_targets()$tid != "t2", ]
 
   # Dropping t2 leaves a's link pointing nowhere, which would understate H1.
   expect_error(
     share_weights(
-      s, targets, gwsm_links(),
-      by = c(unit = "unit"), to = c(tid = "tid"),
-      within = hh, multiplicity = complete_links()
+      s,
+      targets,
+      gwsm_links(),
+      by = c(unit = "unit"),
+      to = c(tid = "tid"),
+      within = hh,
+      multiplicity = complete_links()
     ),
     class = "samplyr_error_share_weights_coverage"
   )
 })
 
 test_that("keys must exist, match in type, and be complete", {
+  skip_if_slow()
   s <- gwsm_all_samples()[["ab"]]
   targets <- gwsm_targets()
   links <- gwsm_links()
 
   expect_error(
-    share_weights(s, targets, links, by = c(nope = "unit"),
-                  to = c(tid = "tid"), within = hh,
-                  multiplicity = complete_links()),
+    share_weights(
+      s,
+      targets,
+      links,
+      by = c(nope = "unit"),
+      to = c(tid = "tid"),
+      within = hh,
+      multiplicity = complete_links()
+    ),
     class = "samplyr_error_share_weights_keys"
   )
   expect_error(
-    share_weights(s, targets, links, by = c(unit = "nope"),
-                  to = c(tid = "tid"), within = hh,
-                  multiplicity = complete_links()),
+    share_weights(
+      s,
+      targets,
+      links,
+      by = c(unit = "nope"),
+      to = c(tid = "tid"),
+      within = hh,
+      multiplicity = complete_links()
+    ),
     class = "samplyr_error_share_weights_keys"
   )
   expect_error(
-    share_weights(s, targets, links, by = "unit",
-                  to = c(tid = "tid"), within = hh,
-                  multiplicity = complete_links()),
+    share_weights(
+      s,
+      targets,
+      links,
+      by = "unit",
+      to = c(tid = "tid"),
+      within = hh,
+      multiplicity = complete_links()
+    ),
     class = "samplyr_error_share_weights_keys"
   )
 
   numeric_links <- links
   numeric_links$unit <- seq_len(nrow(links))
   expect_error(
-    share_weights(s, targets, numeric_links, by = c(unit = "unit"),
-                  to = c(tid = "tid"), within = hh,
-                  multiplicity = complete_links()),
+    share_weights(
+      s,
+      targets,
+      numeric_links,
+      by = c(unit = "unit"),
+      to = c(tid = "tid"),
+      within = hh,
+      multiplicity = complete_links()
+    ),
     class = "samplyr_error_share_weights_keys"
   )
 
   na_targets <- targets
   na_targets$tid[1] <- NA
   expect_error(
-    share_weights(s, na_targets, links, by = c(unit = "unit"),
-                  to = c(tid = "tid"), within = hh,
-                  multiplicity = complete_links()),
+    share_weights(
+      s,
+      na_targets,
+      links,
+      by = c(unit = "unit"),
+      to = c(tid = "tid"),
+      within = hh,
+      multiplicity = complete_links()
+    ),
     class = "samplyr_error_share_weights_keys"
   )
 })
 
 test_that("a target key naming two rows is refused", {
+  skip_if_slow()
   s <- gwsm_all_samples()[["ab"]]
   targets <- gwsm_targets()
   targets$tid[2] <- "t1"
 
   expect_error(
-    share_weights(s, targets, gwsm_links(), by = c(unit = "unit"),
-                  to = c(tid = "tid"), within = hh,
-                  multiplicity = complete_links()),
+    share_weights(
+      s,
+      targets,
+      gwsm_links(),
+      by = c(unit = "unit"),
+      to = c(tid = "tid"),
+      within = hh,
+      multiplicity = complete_links()
+    ),
     class = "samplyr_error_share_weights_keys"
   )
 })
 
 test_that("a generated column the register already uses is refused", {
+  skip_if_slow()
   s <- gwsm_all_samples()[["ab"]]
   targets <- gwsm_targets()
   targets$.unit_links <- 1
 
   expect_error(
-    share_weights(s, targets, gwsm_links(), by = c(unit = "unit"),
-                  to = c(tid = "tid"), within = hh,
-                  multiplicity = complete_links()),
+    share_weights(
+      s,
+      targets,
+      gwsm_links(),
+      by = c(unit = "unit"),
+      to = c(tid = "tid"),
+      within = hh,
+      multiplicity = complete_links()
+    ),
     class = "samplyr_error_generated_column_collision"
   )
 })
 
 test_that("share_weights refuses a sample whose weights are already shared", {
+  skip_if_slow()
   s <- gwsm_all_samples()[["ab"]]
   r <- gwsm_share(s, "cluster")
 
   expect_error(
-    share_weights(r, gwsm_targets(), gwsm_links(), by = c(unit = "unit"),
-                  to = c(tid = "tid"), within = hh,
-                  multiplicity = complete_links()),
+    share_weights(
+      r,
+      gwsm_targets(),
+      gwsm_links(),
+      by = c(unit = "unit"),
+      to = c(tid = "tid"),
+      within = hh,
+      multiplicity = complete_links()
+    ),
     class = "samplyr_error_share_weights_weight_contract"
   )
 })
 
 test_that("share_weights refuses a modified sample and a non-sample", {
+  skip_if_slow()
   s <- gwsm_all_samples()[["ab"]]
 
   expect_error(
-    share_weights(gwsm_source_frame(), gwsm_targets(), gwsm_links(),
-                  by = c(unit = "unit"), to = c(tid = "tid"), within = hh,
-                  multiplicity = complete_links()),
+    share_weights(
+      gwsm_source_frame(),
+      gwsm_targets(),
+      gwsm_links(),
+      by = c(unit = "unit"),
+      to = c(tid = "tid"),
+      within = hh,
+      multiplicity = complete_links()
+    ),
     class = "samplyr_error_share_weights_input"
   )
   expect_error(
-    share_weights(s[1, ], gwsm_targets(), gwsm_links(),
-                  by = c(unit = "unit"), to = c(tid = "tid"), within = hh,
-                  multiplicity = complete_links()),
+    share_weights(
+      s[1, ],
+      gwsm_targets(),
+      gwsm_links(),
+      by = c(unit = "unit"),
+      to = c(tid = "tid"),
+      within = hh,
+      multiplicity = complete_links()
+    ),
     class = "samplyr_error_modified_sample"
   )
 })
 
 test_that("dots must be empty and later arguments are matched by name", {
+  skip_if_slow()
   s <- gwsm_all_samples()[["ab"]]
 
   expect_error(
-    share_weights(s, gwsm_targets(), gwsm_links(), c(unit = "unit"),
-                  c(tid = "tid"), hh, complete_links()),
+    share_weights(
+      s,
+      gwsm_targets(),
+      gwsm_links(),
+      c(unit = "unit"),
+      c(tid = "tid"),
+      hh,
+      complete_links()
+    ),
     class = "samplyr_error_unnamed_argument"
   )
 })
@@ -512,6 +670,7 @@ test_that("dots must be empty and later arguments are matched by name", {
 ## What the object says about itself
 
 test_that("print and summary say the weights are shared and the design is not", {
+  skip_if_slow()
   s <- gwsm_all_samples()[["ab"]]
   r <- gwsm_share(s, "cluster", target_scope = "population")
 
@@ -527,6 +686,7 @@ test_that("print and summary say the weights are shared and the design is not", 
 })
 
 test_that("a reached-scope summary states that coverage is not established", {
+  skip_if_slow()
   s <- gwsm_all_samples()[["ab"]]
   r <- gwsm_share(s, "cluster")
 
@@ -562,8 +722,12 @@ test_that("a shared summary describes its stages from the source sample", {
   for (digest in c("summary", "none")) {
     s <- execute(design, frame, seed = 2, frame_digest = digest)
     r <- share_weights(
-      s, targets, links,
-      by = c(unit = "unit"), to = c(tid = "tid"), within = tid,
+      s,
+      targets,
+      links,
+      by = c(unit = "unit"),
+      to = c(tid = "tid"),
+      within = tid,
       multiplicity = complete_links()
     )
 
@@ -579,6 +743,7 @@ test_that("a shared summary describes its stages from the source sample", {
 ## The gates apply to what this verb produces
 
 test_that("a real shared sample meets the weight gates", {
+  skip_if_slow()
   skip_if_not_installed("survey")
   s <- gwsm_all_samples()[["ab"]]
   r <- gwsm_share(s, "cluster")
@@ -601,26 +766,42 @@ test_that("a marker may be namespace qualified", {
   frame <- data.frame(unit = c("a", "b", "c", "d"), stringsAsFactors = FALSE)
   sample <- sampling_design() |> draw(n = 2) |> execute(frame, seed = 1)
   targets <- data.frame(
-    tid = c("t1", "t2"), hh = c("H1", "H1"), y = c(1, 10), imp = c(1, 1)
+    tid = c("t1", "t2"),
+    hh = c("H1", "H1"),
+    y = c(1, 10),
+    imp = c(1, 1)
   )
   links <- data.frame(unit = c("a", "b"), tid = c("t1", "t2"), imp = c(1, 1))
   share <- function(multiplicity, within = quote(hh)) {
-    do.call(share_weights, list(
-      sample, targets = targets, links = links,
-      by = c(unit = "unit"), to = c(tid = "tid"),
-      within = within, multiplicity = multiplicity
-    ))
+    do.call(
+      share_weights,
+      list(
+        sample,
+        targets = targets,
+        links = links,
+        by = c(unit = "unit"),
+        to = c(tid = "tid"),
+        within = within,
+        multiplicity = multiplicity
+      )
+    )
   }
 
   # A marker is never evaluated, so the qualified spelling must be matched.
   plain <- share(quote(complete_links()))
-  expect_identical(share(quote(samplyr::complete_links()))$.weight, plain$.weight)
+  expect_identical(
+    share(quote(samplyr::complete_links()))$.weight,
+    plain$.weight
+  )
   expect_identical(
     share(quote(complete_links()), quote(samplyr::extend_links(hh)))$.weight,
     share(quote(complete_links()), quote(extend_links(hh)))$.weight
   )
   expect_identical(
-    share(quote(samplyr::weighted_links(imp, total = samplyr::complete_links())))$.weight,
+    share(quote(samplyr::weighted_links(
+      imp,
+      total = samplyr::complete_links()
+    )))$.weight,
     share(quote(weighted_links(imp, total = complete_links())))$.weight
   )
 
@@ -635,7 +816,10 @@ test_that("share_weights accepts .data[[col]] in within and multiplicity", {
   frame <- data.frame(unit = c("a", "b", "c", "d"), stringsAsFactors = FALSE)
   sample <- sampling_design() |> draw(n = 2) |> execute(frame, seed = 1)
   targets <- data.frame(
-    tid = c("t1", "t2"), hh = c("H1", "H1"), mult = c(2, 2), tot = c(2, 2),
+    tid = c("t1", "t2"),
+    hh = c("H1", "H1"),
+    mult = c(2, 2),
+    tot = c(2, 2),
     stringsAsFactors = FALSE
   )
   links <- data.frame(
@@ -651,37 +835,60 @@ test_that("share_weights accepts .data[[col]] in within and multiplicity", {
   t_col <- "tot"
 
   bare_within <- share_weights(
-    sample, targets = targets, links = links,
-    by = c(unit = "unit"), to = c(tid = "tid"),
-    within = hh, multiplicity = mult
+    sample,
+    targets = targets,
+    links = links,
+    by = c(unit = "unit"),
+    to = c(tid = "tid"),
+    within = hh,
+    multiplicity = mult
   )
   pronoun_within <- share_weights(
-    sample, targets = targets, links = links,
-    by = c(unit = "unit"), to = c(tid = "tid"),
-    within = .data[[w_col]], multiplicity = .data[[m_col]]
+    sample,
+    targets = targets,
+    links = links,
+    by = c(unit = "unit"),
+    to = c(tid = "tid"),
+    within = .data[[w_col]],
+    multiplicity = .data[[m_col]]
   )
   expect_identical(pronoun_within$.weight, bare_within$.weight)
 
   bare_ext <- share_weights(
-    sample, targets = targets, links = links,
-    by = c(unit = "unit"), to = c(tid = "tid"),
-    within = extend_links(hh), multiplicity = complete_links()
+    sample,
+    targets = targets,
+    links = links,
+    by = c(unit = "unit"),
+    to = c(tid = "tid"),
+    within = extend_links(hh),
+    multiplicity = complete_links()
   )
   pronoun_ext <- share_weights(
-    sample, targets = targets, links = links,
-    by = c(unit = "unit"), to = c(tid = "tid"),
-    within = extend_links(.data[[w_col]]), multiplicity = complete_links()
+    sample,
+    targets = targets,
+    links = links,
+    by = c(unit = "unit"),
+    to = c(tid = "tid"),
+    within = extend_links(.data[[w_col]]),
+    multiplicity = complete_links()
   )
   expect_identical(pronoun_ext$.weight, bare_ext$.weight)
 
   bare_wlinks <- share_weights(
-    sample, targets = targets, links = links,
-    by = c(unit = "unit"), to = c(tid = "tid"),
-    within = hh, multiplicity = weighted_links(imp, total = tot)
+    sample,
+    targets = targets,
+    links = links,
+    by = c(unit = "unit"),
+    to = c(tid = "tid"),
+    within = hh,
+    multiplicity = weighted_links(imp, total = tot)
   )
   pronoun_wlinks <- share_weights(
-    sample, targets = targets, links = links,
-    by = c(unit = "unit"), to = c(tid = "tid"),
+    sample,
+    targets = targets,
+    links = links,
+    by = c(unit = "unit"),
+    to = c(tid = "tid"),
     within = .data[[w_col]],
     multiplicity = weighted_links(.data[[b_col]], total = .data[[t_col]])
   )
@@ -704,52 +911,94 @@ test_that("by must identify the sample's rows", {
   # Twenty EAs of five households, one target of y = 10 per EA: the true
   # total is 200.
   frame <- data.frame(ea = rep(1:20, each = 5), hh = 1:100)
-  households <- sampling_design() |> cluster_by(ea) |> draw(n = 10) |>
+  households <- sampling_design() |>
+    cluster_by(ea) |>
+    draw(n = 10) |>
     execute(frame, seed = 1)
   targets <- data.frame(t = 1:20, y = 10, L = 1)
   ea_links <- data.frame(ea = 1:20, t = 1:20)
   # Each household would add its EA's weight once per row (a total of 1000).
   expect_error(
-    share_weights(households, targets = targets, links = ea_links,
-                  by = c(ea = "ea"), to = c(t = "t"), within = NULL,
-                  multiplicity = complete_links()),
+    share_weights(
+      households,
+      targets = targets,
+      links = ea_links,
+      by = c(ea = "ea"),
+      to = c(t = "t"),
+      within = NULL,
+      multiplicity = complete_links()
+    ),
     class = "samplyr_error_share_weights_keys"
   )
   expect_error(
-    share_weights(households, targets = targets, links = ea_links,
-                  by = c(ea = "ea"), to = c(t = "t"), within = NULL,
-                  multiplicity = L),
+    share_weights(
+      households,
+      targets = targets,
+      links = ea_links,
+      by = c(ea = "ea"),
+      to = c(t = "t"),
+      within = NULL,
+      multiplicity = L
+    ),
     class = "samplyr_error_share_weights_keys"
   )
   # The GWSM by hand: links at the households' level, or EAs as the units,
   # or one row per hit of a draw with replacement, all estimate 200.
   hh_links <- data.frame(hh = 1:100, t = rep(1:20, each = 5))
-  shared <- share_weights(households, targets = targets, links = hh_links,
-                          by = c(hh = "hh"), to = c(t = "t"), within = NULL,
-                          multiplicity = complete_links())
+  shared <- share_weights(
+    households,
+    targets = targets,
+    links = hh_links,
+    by = c(hh = "hh"),
+    to = c(t = "t"),
+    within = NULL,
+    multiplicity = complete_links()
+  )
   expect_equal(sum(shared$.weight * shared$y), 200)
-  eas <- sampling_design() |> draw(n = 10) |>
+  eas <- sampling_design() |>
+    draw(n = 10) |>
     execute(data.frame(ea = 1:20), seed = 1)
-  shared <- share_weights(eas, targets = targets, links = ea_links,
-                          by = c(ea = "ea"), to = c(t = "t"), within = NULL,
-                          multiplicity = complete_links())
+  shared <- share_weights(
+    eas,
+    targets = targets,
+    links = ea_links,
+    by = c(ea = "ea"),
+    to = c(t = "t"),
+    within = NULL,
+    multiplicity = complete_links()
+  )
   expect_equal(sum(shared$.weight * shared$y), 200)
-  hits <- sampling_design() |> draw(n = 15, method = "srswr") |>
+  hits <- sampling_design() |>
+    draw(n = 15, method = "srswr") |>
     execute(data.frame(ea = 1:20), seed = 3)
   expect_gt(anyDuplicated(hits$ea), 0)
   expect_no_error(
-    share_weights(hits, targets = targets, links = ea_links,
-                  by = c(ea = "ea"), to = c(t = "t"), within = NULL,
-                  multiplicity = complete_links())
+    share_weights(
+      hits,
+      targets = targets,
+      links = ea_links,
+      by = c(ea = "ea"),
+      to = c(t = "t"),
+      within = NULL,
+      multiplicity = complete_links()
+    )
   )
   # A later phase carries the hits it reached under their phase-1 draw.
   phase2 <- sampling_design() |> draw(n = 12) |> execute(hits, seed = 4)
   expect_gt(anyDuplicated(phase2$ea), 0)
-  shared <- share_weights(phase2, targets = targets, links = ea_links,
-                          by = c(ea = "ea"), to = c(t = "t"), within = NULL,
-                          multiplicity = complete_links())
+  shared <- share_weights(
+    phase2,
+    targets = targets,
+    links = ea_links,
+    by = c(ea = "ea"),
+    to = c(t = "t"),
+    within = NULL,
+    multiplicity = complete_links()
+  )
   # One link per EA: a target takes the summed weight of its EA's rows.
   by_hand <- tapply(phase2$.weight, phase2$ea, sum)
-  expect_equal(shared$.weight[match(names(by_hand), shared$t)],
-               as.vector(by_hand))
+  expect_equal(
+    shared$.weight[match(names(by_hand), shared$t)],
+    as.vector(by_hand)
+  )
 })

@@ -40,7 +40,9 @@ mf_students <- function() {
 # row order, unlike merge().
 mf_hierarchy <- function() {
   as.data.frame(dplyr::left_join(
-    mf_students(), mf_schools(), by = "school_id"
+    mf_students(),
+    mf_schools(),
+    by = "school_id"
   ))
 }
 

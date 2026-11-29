@@ -14,8 +14,12 @@
 #'   the smallest eigenvalue, the relative Frobenius change and the number
 #'   of directions lost.
 #' @noRd
-variance_psd_check <- function(m, where, psd = c("refuse", "project"),
-                               call = rlang::caller_env()) {
+variance_psd_check <- function(
+  m,
+  where,
+  psd = c("refuse", "project"),
+  call = rlang::caller_env()
+) {
   psd <- with_error_class(rlang::arg_match(psd), "samplyr_error_internal")
   m <- (m + t(m)) / 2
   eig <- eigen(m, symmetric = TRUE)
@@ -41,8 +45,11 @@ variance_psd_check <- function(m, where, psd = c("refuse", "project"),
     }
     projected <- pmax(values, 0)
     change <- sqrt(sum((values - projected)^2)) / sqrt(sum(values^2))
-    projection <- list(lambda_min = lambda_min, frobenius = change,
-      directions_lost = sum(negative))
+    projection <- list(
+      lambda_min = lambda_min,
+      frobenius = change,
+      directions_lost = sum(negative)
+    )
     cli_warn(
       c(
         "The variance form of {where} was projected to the nearest positive

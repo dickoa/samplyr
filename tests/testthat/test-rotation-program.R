@@ -164,10 +164,10 @@ test_that("selections must be complete, unmodified, named samples", {
 
   design <- sampling_design() |>
     add_stage("Clusters") |>
-      cluster_by(g) |>
-      draw(n = 2) |>
+    cluster_by(g) |>
+    draw(n = 2) |>
     add_stage("Units") |>
-      draw(n = 3)
+    draw(n = 3)
   partial <- execute(
     design,
     data.frame(g = rep(1:10, each = 5), id = 1:50),
@@ -253,7 +253,8 @@ test_that("a selection may not be active before it enters", {
   expect_error(
     rotation_program(
       selections = list(
-        startup = program_startup(), intake_2 = program_intake()
+        startup = program_startup(),
+        intake_2 = program_intake()
       ),
       entry_period = c(startup = 1, intake_2 = 3),
       schedule = program_schedule()
@@ -269,7 +270,8 @@ test_that("a registered selection that is never active is a mistake", {
   expect_error(
     rotation_program(
       selections = list(
-        startup = program_startup(), intake_2 = program_intake()
+        startup = program_startup(),
+        intake_2 = program_intake()
       ),
       entry_period = c(startup = 1, intake_2 = 2),
       schedule = schedule
@@ -428,8 +430,10 @@ test_that("programs and occasions print", {
 
   expect_output(print(program), "Rotation Program")
   expect_output(print(program), "startup")
-  expect_output(print(execute(program, period = 2)),
-                "Rotation Occasion: period 2")
+  expect_output(
+    print(execute(program, period = 2)),
+    "Rotation Occasion: period 2"
+  )
   expect_error(print(program, nope = 1), class = "rlib_error_dots_nonempty")
 })
 
@@ -459,19 +463,24 @@ test_that("a whole selection is counted in the units the plan means", {
       population,
       seed = 5,
       panels = data.frame(
-        panel = rep(1:2, times = 2), period = rep(1:2, each = 2),
+        panel = rep(1:2, times = 2),
+        period = rep(1:2, each = 2),
         active = c(TRUE, FALSE, FALSE, TRUE)
       )
     )
   expect_identical(
-    attr(panelled, "metadata")$panel_assignment$unit, "cluster"
+    attr(panelled, "metadata")$panel_assignment$unit,
+    "cluster"
   )
   expect_identical(
-    selection_issue_count(panelled), selection_issue_count(whole)
+    selection_issue_count(panelled),
+    selection_issue_count(whole)
   )
 
   # Unclustered, a row is a unit.
-  flat <- sampling_design() |> draw(n = 12) |> execute(data.frame(id = 1:200), seed = 2)
+  flat <- sampling_design() |>
+    draw(n = 12) |>
+    execute(data.frame(id = 1:200), seed = 2)
   expect_identical(selection_issue_count(flat), 12)
 })
 
@@ -500,14 +509,20 @@ test_that("a selection drawn whole leaves the occasion when its panel is idle", 
   # needed.
   frame <- data.frame(id = sprintf("U%03d", 1:120))
   master_sched <- data.frame(
-    panel = rep(1:2, 3), period = rep(1:3, each = 2), active = rep(TRUE, 6)
+    panel = rep(1:2, 3),
+    period = rep(1:3, each = 2),
+    active = rep(TRUE, 6)
   )
   partitioned <- execute(
-    sampling_design() |> draw(n = 40), frame, seed = 21, panels = master_sched
+    sampling_design() |> draw(n = 40),
+    frame,
+    seed = 21,
+    panels = master_sched
   )
   solo <- execute(
     sampling_design() |> draw(n = 20),
-    data.frame(id = sprintf("B%03d", 1:60)), seed = 22
+    data.frame(id = sprintf("B%03d", 1:60)),
+    seed = 22
   )
   expect_null(attr(solo, "metadata")$panel_assignment)
 
@@ -524,7 +539,9 @@ test_that("a selection drawn whole leaves the occasion when its panel is idle", 
   )
 
   rows <- function(occasion, selection) {
-    if (!selection %in% names(occasion)) return(0L)
+    if (!selection %in% names(occasion)) {
+      return(0L)
+    }
     nrow(as.data.frame(occasion[[selection]]))
   }
 
@@ -538,25 +555,38 @@ test_that("a selection drawn whole leaves the occasion when its panel is idle", 
 
   # Activating a whole selection is not a subsample, so weights are unscaled.
   live <- as.data.frame(execute(program, period = 1)[["solo"]])
-  expect_equal(live$.weight, as.data.frame(solo)$.weight[match(live$id, solo$id)])
+  expect_equal(
+    live$.weight,
+    as.data.frame(solo)$.weight[match(live$id, solo$id)]
+  )
 })
 
 test_that("a part of an occasion drawn with a count of panels prints and replays from its receipt", {
   frame <- data.frame(id = 1:200, value = (1:200) %% 7)
-  startup <- sampling_design() |> draw(n = 40) |>
+  startup <- sampling_design() |>
+    draw(n = 40) |>
     execute(frame, seed = 1, panels = 2)
-  entrants <- sampling_design() |> draw(n = 12) |>
+  entrants <- sampling_design() |>
+    draw(n = 12) |>
     execute(data.frame(id = 201:260, value = 1), seed = 2)
   schedule <- rbind(
-    data.frame(selection = "startup", panel = rep(1:2, times = 3),
-               period = rep(1:3, each = 2),
-               active = c(TRUE, TRUE, TRUE, FALSE, FALSE, TRUE)),
-    data.frame(selection = "entrants", panel = 1, period = 1:3,
-               active = c(FALSE, TRUE, TRUE))
+    data.frame(
+      selection = "startup",
+      panel = rep(1:2, times = 3),
+      period = rep(1:3, each = 2),
+      active = c(TRUE, TRUE, TRUE, FALSE, FALSE, TRUE)
+    ),
+    data.frame(
+      selection = "entrants",
+      panel = 1,
+      period = 1:3,
+      active = c(FALSE, TRUE, TRUE)
+    )
   )
   program <- rotation_program(
     selections = list(startup = startup, entrants = entrants),
-    entry_period = c(startup = 1, entrants = 2), schedule = schedule
+    entry_period = c(startup = 1, entrants = 2),
+    schedule = schedule
   )
   part <- execute(program, period = 2)[["startup"]]
   expect_null(attr(part, "metadata")$panel_assignment$schedule)
@@ -575,51 +605,70 @@ test_that("a named through is read by its names", {
   expect_identical(plan_through_occasion(plan, c(period = 2, subround = 3)), 6L)
   expect_identical(plan_through_occasion(plan, c(subround = 3, period = 2)), 6L)
   expect_identical(plan_through_occasion(plan, c(2, 3)), 6L)
-  expect_error(plan_through_occasion(plan, c(per = 2, sub = 3)),
-               class = "samplyr_error_program_through")
+  expect_error(
+    plan_through_occasion(plan, c(per = 2, sub = 3)),
+    class = "samplyr_error_program_through"
+  )
 })
 
 test_that("an occasion of a program with subrounds names its subround", {
-  sample <- sampling_design() |> draw(n = 20) |>
+  sample <- sampling_design() |>
+    draw(n = 20) |>
     execute(data.frame(id = 1:100), seed = 1, panels = 2)
   schedule <- data.frame(
-    selection = "s", panel = rep(1:2, 4), period = rep(1:2, each = 4),
+    selection = "s",
+    panel = rep(1:2, 4),
+    period = rep(1:2, each = 4),
     subround = rep(rep(1:2, each = 2), 2),
     active = rep(c(TRUE, FALSE, FALSE, TRUE), 2)
   )
-  program <- rotation_program(selections = list(s = sample),
-                              entry_period = c(s = 1), schedule = schedule)
-  expect_output(print(execute(program, period = 1, subround = 1)),
-                "period 1, subround 1", fixed = TRUE)
-  expect_error(print(execute(program, period = 1, subround = 1), extra = 1),
-               class = "rlib_error_dots_nonempty")
+  program <- rotation_program(
+    selections = list(s = sample),
+    entry_period = c(s = 1),
+    schedule = schedule
+  )
+  expect_output(
+    print(execute(program, period = 1, subround = 1)),
+    "period 1, subround 1",
+    fixed = TRUE
+  )
+  expect_error(
+    print(execute(program, period = 1, subround = 1), extra = 1),
+    class = "rlib_error_dots_nonempty"
+  )
 })
 
 test_that("a program occasion numbers each visit by the program's schedule", {
   frame <- data.frame(id = 1:40)
   # Panel 1 is active at periods 1 and 2, panel 2 at periods 1 and 3.
   program_schedule <- data.frame(
-    panel = rep(1:2, times = 3), period = rep(1:3, each = 2),
+    panel = rep(1:2, times = 3),
+    period = rep(1:3, each = 2),
     active = c(TRUE, TRUE, TRUE, FALSE, FALSE, TRUE)
   )
   by_hand <- list(c(`1` = 1L, `2` = 1L), c(`1` = 2L), c(`2` = 2L))
-  counted <- sampling_design() |> draw(n = 20) |>
+  counted <- sampling_design() |>
+    draw(n = 20) |>
     execute(frame, seed = 2, panels = 2)
   # A selection drawn with a schedule of its own, which the program overrides.
   own <- data.frame(
-    panel = rep(1:2, times = 3), period = rep(1:3, each = 2),
+    panel = rep(1:2, times = 3),
+    period = rep(1:3, each = 2),
     active = c(FALSE, TRUE, TRUE, TRUE, TRUE, TRUE)
   )
-  scheduled <- sampling_design() |> draw(n = 20) |>
+  scheduled <- sampling_design() |>
+    draw(n = 20) |>
     execute(frame, seed = 2, panels = own)
   for (selection in list(counted, scheduled)) {
-    program <- rotation_program(list(a = selection), c(a = 1),
-                                program_schedule)
+    program <- rotation_program(list(a = selection), c(a = 1), program_schedule)
     for (p in 1:3) {
       part <- as.data.frame(execute(program, period = p)$a)
       visits <- c(tapply(part$.visit, part$.panel, unique))
-      expect_identical(visits[names(by_hand[[p]])], by_hand[[p]],
-                       info = paste("period", p))
+      expect_identical(
+        visits[names(by_hand[[p]])],
+        by_hand[[p]],
+        info = paste("period", p)
+      )
     }
   }
 })

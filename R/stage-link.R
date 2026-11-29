@@ -12,9 +12,16 @@ format_key_preview <- function(keys) {
 
 #' Require the full declared ancestry on both sides of a transition
 #' @noRd
-check_parent_vars_present <- function(frame, previous_sample, parent_vars,
-                                      design, stage_idx, frame_index,
-                                      frame_label, call = caller_env()) {
+check_parent_vars_present <- function(
+  frame,
+  previous_sample,
+  parent_vars,
+  design,
+  stage_idx,
+  frame_index,
+  frame_label,
+  call = caller_env()
+) {
   missing_frame <- setdiff(parent_vars, names(frame))
   if (length(missing_frame) > 0) {
     abort_samplyr(
@@ -51,9 +58,16 @@ check_parent_vars_present <- function(frame, previous_sample, parent_vars,
 
 #' Refuse ancestry that cannot be joined without a lossy conversion
 #' @noRd
-check_parent_key_types <- function(frame, previous_sample, parent_vars,
-                                   design, stage_idx, frame_index,
-                                   frame_label, call = caller_env()) {
+check_parent_key_types <- function(
+  frame,
+  previous_sample,
+  parent_vars,
+  design,
+  stage_idx,
+  frame_index,
+  frame_label,
+  call = caller_env()
+) {
   for (var in parent_vars) {
     compatible <- tryCatch(
       {
@@ -106,9 +120,11 @@ check_register_key_types <- function(design, schedule, call = caller_env()) {
           break
         }
       }
-      if (is_null(donor) ||
-            identical(donor$frame_index, child$frame_index) ||
-            !var %in% names(child$frame)) {
+      if (
+        is_null(donor) ||
+          identical(donor$frame_index, child$frame_index) ||
+          !var %in% names(child$frame)
+      ) {
         next
       }
       compatible <- tryCatch(
@@ -151,9 +167,15 @@ check_register_key_types <- function(design, schedule, call = caller_env()) {
 #' This is the primitive behind the strict `validate_frame()` preflight, where
 #' the user has asked for the frames to be checked rather than sampled.
 #' @noRd
-check_parent_key_na <- function(frame, parent_vars, design, stage_idx,
-                                frame_index, frame_label,
-                                call = caller_env()) {
+check_parent_key_na <- function(
+  frame,
+  parent_vars,
+  design,
+  stage_idx,
+  frame_index,
+  frame_label,
+  call = caller_env()
+) {
   for (var in parent_vars) {
     n_missing <- sum(is.na(frame[[var]]))
     if (n_missing == 0) {
@@ -234,9 +256,16 @@ distinct_parent_units <- function(frame, parent_vars) {
 
 #' Require every selected parent to have an eligible population
 #' @noRd
-check_realized_parent_coverage <- function(frame, previous_sample, parent_vars,
-                                           design, stage_idx, frame_index,
-                                           frame_label, call = caller_env()) {
+check_realized_parent_coverage <- function(
+  frame,
+  previous_sample,
+  parent_vars,
+  design,
+  stage_idx,
+  frame_index,
+  frame_label,
+  call = caller_env()
+) {
   # Collapse WR multiplicity before checking population coverage.
   selected <- unique(previous_sample[, parent_vars, drop = FALSE])
   # The frame is the same in every replicate. Its units are not.
@@ -258,7 +287,9 @@ check_realized_parent_coverage <- function(frame, previous_sample, parent_vars,
     signal_selection_event(
       "empty_parent",
       pool_keys = unique(path_labels(
-        missing, parent_vars, ancestor_cluster_levels(design, stage_idx)
+        missing,
+        parent_vars,
+        ancestor_cluster_levels(design, stage_idx)
       )),
       n_empty = nrow(missing),
       n_pools = nrow(selected),
@@ -380,11 +411,20 @@ values_agree <- function(x, y) {
 #' @param parent_row For each row of `frame`, the first row of
 #'   `previous_sample` with its parent key, when the caller has matched them.
 #' @noRd
-carry_vars_by_parent <- function(frame, previous_sample, carry_vars, design,
-                                 stage_idx, parent_vars, frame_index = 1L,
-                                 frame_label = NULL, keep_present = FALSE,
-                                 same_rows = FALSE, parent_row = NULL,
-                                 call = caller_env()) {
+carry_vars_by_parent <- function(
+  frame,
+  previous_sample,
+  carry_vars,
+  design,
+  stage_idx,
+  parent_vars,
+  frame_index = 1L,
+  frame_label = NULL,
+  keep_present = FALSE,
+  same_rows = FALSE,
+  parent_row = NULL,
+  call = caller_env()
+) {
   carry_vars <- setdiff(carry_vars, parent_vars)
   carry_vars <- intersect(carry_vars, names(previous_sample))
   if (keep_present) {
@@ -459,7 +499,8 @@ carry_vars_by_parent <- function(frame, previous_sample, carry_vars, design,
   # Keys take their common type, as a join would give them.
   for (var in parent_vars) {
     frame[[var]] <- vctrs::vec_cast(
-      frame[[var]], vctrs::vec_ptype2(frame[[var]], lookup[[var]])
+      frame[[var]],
+      vctrs::vec_ptype2(frame[[var]], lookup[[var]])
     )
   }
   for (var in to_join) {
@@ -500,9 +541,13 @@ phase_link_vars_of <- function(prev_phase) {
 #' later transition looks at the sample, and would be silently resolved to
 #' whichever descendant row came first.
 #' @noRd
-check_phase_key_invariance <- function(schedule, design, phase_link_vars,
-                                       prev_phase = NULL,
-                                       call = caller_env()) {
+check_phase_key_invariance <- function(
+  schedule,
+  design,
+  phase_link_vars,
+  prev_phase = NULL,
+  call = caller_env()
+) {
   if (length(phase_link_vars) == 0) {
     return(invisible(NULL))
   }
@@ -534,7 +579,8 @@ check_phase_key_invariance <- function(schedule, design, phase_link_vars,
     }
     # Qualify local cluster IDs by full ancestry.
     unit_vars <- unique(c(
-      collect_ancestor_cluster_vars(design, entry$stage), spec$clusters$vars
+      collect_ancestor_cluster_vars(design, entry$stage),
+      spec$clusters$vars
     ))
     if (!all(unit_vars %in% names(frame))) {
       next
@@ -553,8 +599,14 @@ check_phase_key_invariance <- function(schedule, design, phase_link_vars,
       if (stage_reads_phase1(frame, prev_phase)) {
         # The rows carry their own keys and positions, so a unit holding
         # several phase-1 units links. It must lie within one primary unit.
-        check_phase2_unit_within_psu(frame, unit_vars, prev_phase, design,
-                                     entry$stage, call = call)
+        check_phase2_unit_within_psu(
+          frame,
+          unit_vars,
+          prev_phase,
+          design,
+          entry$stage,
+          call = call
+        )
         break
       }
       abort_samplyr(
@@ -592,9 +644,12 @@ stage_reads_phase1 <- function(frame, prev_phase) {
     return(TRUE)
   }
   # Rows and values, not the execution record, which a replay rebuilds.
-  is_tbl_sample(frame) && nrow(frame) == nrow(sample) &&
-    identical(lapply(as.data.frame(frame), identity),
-              lapply(as.data.frame(sample), identity))
+  is_tbl_sample(frame) &&
+    nrow(frame) == nrow(sample) &&
+    identical(
+      lapply(as.data.frame(frame), identity),
+      lapply(as.data.frame(sample), identity)
+    )
 }
 
 #' Refuse a phase-2 unit that spans primary units of the previous phase
@@ -603,9 +658,14 @@ stage_reads_phase1 <- function(frame, prev_phase) {
 #' holds rows of one of them. Under a stage that can repeat a unit, each hit
 #' is a primary unit of its own.
 #' @noRd
-check_phase2_unit_within_psu <- function(frame, unit_vars, prev_phase,
-                                         design, stage_idx,
-                                         call = caller_env()) {
+check_phase2_unit_within_psu <- function(
+  frame,
+  unit_vars,
+  prev_phase,
+  design,
+  stage_idx,
+  call = caller_env()
+) {
   design1 <- prev_phase$design
   first1 <- (prev_phase$stages %||% seq_along(design1$stages))[1]
   own_hit <- paste0(".draw_", first1)
@@ -618,8 +678,10 @@ check_phase2_unit_within_psu <- function(frame, unit_vars, prev_phase,
     return(invisible(NULL))
   }
   n_units <- nrow(unique(frame[, unit_vars, drop = FALSE]))
-  n_combos <- nrow(unique(frame[, unique(c(unit_vars, psu_vars)),
-                                drop = FALSE]))
+  n_combos <- nrow(unique(frame[,
+    unique(c(unit_vars, psu_vars)),
+    drop = FALSE
+  ]))
   if (n_combos == n_units) {
     return(invisible(NULL))
   }
@@ -647,11 +709,17 @@ check_phase2_unit_within_psu <- function(frame, unit_vars, prev_phase,
 #' @return The frame restricted to selected parents, plus the resolved
 #'   ancestry.
 #' @noRd
-link_stage_frame <- function(frame, previous_sample, design, stage_idx,
-                             frame_index = 1L, frame_label = NULL,
-                             phase_link_vars = character(0),
-                             check_coverage = TRUE,
-                             call = caller_env()) {
+link_stage_frame <- function(
+  frame,
+  previous_sample,
+  design,
+  stage_idx,
+  frame_index = 1L,
+  frame_label = NULL,
+  phase_link_vars = character(0),
+  check_coverage = TRUE,
+  call = caller_env()
+) {
   parent_vars <- collect_ancestor_cluster_vars(design, stage_idx)
   # Rows of the previous phase's sample carry their own phase keys, with the
   # row positions that link the phases, so nothing is carried by parent.
@@ -674,17 +742,35 @@ link_stage_frame <- function(frame, previous_sample, design, stage_idx,
   }
 
   check_parent_vars_present(
-    frame, previous_sample, parent_vars, design, stage_idx,
-    frame_index, frame_label, call = call
+    frame,
+    previous_sample,
+    parent_vars,
+    design,
+    stage_idx,
+    frame_index,
+    frame_label,
+    call = call
   )
   check_parent_key_types(
-    frame, previous_sample, parent_vars, design, stage_idx,
-    frame_index, frame_label, call = call
+    frame,
+    previous_sample,
+    parent_vars,
+    design,
+    stage_idx,
+    frame_index,
+    frame_label,
+    call = call
   )
   empty_parents <- if (check_coverage) {
     check_realized_parent_coverage(
-      frame, previous_sample, parent_vars, design, stage_idx,
-      frame_index, frame_label, call = call
+      frame,
+      previous_sample,
+      parent_vars,
+      design,
+      stage_idx,
+      frame_index,
+      frame_label,
+      call = call
     )
   }
 
@@ -705,24 +791,47 @@ link_stage_frame <- function(frame, previous_sample, design, stage_idx,
 
   # Design variables of completed stages of this design.
   linked <- carry_vars_by_parent(
-    linked, previous_sample,
+    linked,
+    previous_sample,
     prior_design_carry_vars(design, stage_idx),
-    design, stage_idx, parent_vars, frame_index, frame_label,
-    same_rows = same_rows, parent_row = parent_row, call = call
+    design,
+    stage_idx,
+    parent_vars,
+    frame_index,
+    frame_label,
+    same_rows = same_rows,
+    parent_row = parent_row,
+    call = call
   )
 
   linked <- carry_vars_by_parent(
-    linked, previous_sample, prior_stage_mos_vars(design, stage_idx),
-    design, stage_idx, parent_vars, frame_index, frame_label,
-    keep_present = TRUE, same_rows = same_rows, parent_row = parent_row,
+    linked,
+    previous_sample,
+    prior_stage_mos_vars(design, stage_idx),
+    design,
+    stage_idx,
+    parent_vars,
+    frame_index,
+    frame_label,
+    keep_present = TRUE,
+    same_rows = same_rows,
+    parent_row = parent_row,
     call = call
   )
 
   # Preserve prior-phase identifiers across normalized registers.
   linked <- carry_vars_by_parent(
-    linked, previous_sample, phase_link_vars,
-    design, stage_idx, parent_vars, frame_index, frame_label,
-    same_rows = same_rows, parent_row = parent_row, call = call
+    linked,
+    previous_sample,
+    phase_link_vars,
+    design,
+    stage_idx,
+    parent_vars,
+    frame_index,
+    frame_label,
+    same_rows = same_rows,
+    parent_row = parent_row,
+    call = call
   )
 
   # The selected rows of the empty parents, which an export stands in for.
@@ -749,10 +858,15 @@ link_stage_frame <- function(frame, previous_sample, design, stage_idx,
 #' goes through the slice.
 #' @noRd
 slice_keeps_frame <- function(frame) {
-  all(vapply(frame, function(col) {
-    is.atomic(col) && !is.array(col) &&
-      (!is.object(col) || inherits(col, c("factor", "Date", "POSIXct")))
-  }, logical(1)))
+  all(vapply(
+    frame,
+    function(col) {
+      is.atomic(col) &&
+        !is.array(col) &&
+        (!is.object(col) || inherits(col, c("factor", "Date", "POSIXct")))
+    },
+    logical(1)
+  ))
 }
 
 #' A frame with the row names `vctrs::vec_slice()` would give it
@@ -775,18 +889,26 @@ sliced_row_names <- function(frame) {
 #' ran with empty parents. `rows` holds their rows in the sample of the
 #' stage above, one per draw, which an export turns into zero rows.
 #' @noRd
-add_empty_parents <- function(records, stage, keys, rows = NULL,
-                              replicate = NA_integer_) {
+add_empty_parents <- function(
+  records,
+  stage,
+  keys,
+  rows = NULL,
+  replicate = NA_integer_
+) {
   if (is_null(keys) || nrow(keys) == 0L) {
     return(records)
   }
-  c(records, list(list(
-    stage = as.integer(stage),
-    replicate = as.integer(replicate),
-    n = nrow(keys),
-    keys = as.data.frame(keys),
-    rows = rows
-  )))
+  c(
+    records,
+    list(list(
+      stage = as.integer(stage),
+      replicate = as.integer(replicate),
+      n = nrow(keys),
+      keys = as.data.frame(keys),
+      rows = rows
+    ))
+  )
 }
 
 #' The pools of a random-size stage in which the draw selected nothing
@@ -801,8 +923,14 @@ add_empty_parents <- function(records, stage, keys, rows = NULL,
 #' @return `NULL` when the stage is of fixed size or no pool is empty, else
 #'   a list of `keys` (one row per empty pool), `N` and `parent_vars`.
 #' @noRd
-stage_empty_pools <- function(frame, result, draw_spec, split_vars,
-                              strata_vars, cluster_vars) {
+stage_empty_pools <- function(
+  frame,
+  result,
+  draw_spec,
+  split_vars,
+  strata_vars,
+  cluster_vars
+) {
   if (!is_random_size_method(draw_spec) || nrow(frame) == 0L) {
     return(NULL)
   }
@@ -859,14 +987,17 @@ add_empty_pools <- function(records, stage, found, previous_sample) {
       vctrs::vec_in(previous_sample[parent], found$keys[parent])
     ))
   }
-  c(records, list(list(
-    stage = as.integer(stage),
-    replicate = NA_integer_,
-    n = nrow(found$keys),
-    keys = found$keys,
-    N = found$N,
-    rows = rows
-  )))
+  c(
+    records,
+    list(list(
+      stage = as.integer(stage),
+      replicate = NA_integer_,
+      n = nrow(found$keys),
+      keys = found$keys,
+      N = found$N,
+      rows = rows
+    ))
+  )
 }
 
 #' Add a replicate's new empty pools to the carried record
@@ -874,13 +1005,14 @@ add_empty_pools <- function(records, stage, found, previous_sample) {
 #' A record that is unknown on either side, `NULL`, stays unknown.
 #' @param inherited The records the replicate's run started from.
 #' @noRd
-carry_empty_pools <- function(records, result_records, inherited,
-                              replicate) {
+carry_empty_pools <- function(records, result_records, inherited, replicate) {
   if (is_null(records) || is_null(result_records)) {
     return(NULL)
   }
-  added <- result_records[setdiff(seq_along(result_records),
-                                  seq_along(inherited))]
+  added <- result_records[setdiff(
+    seq_along(result_records),
+    seq_along(inherited)
+  )]
   c(records, tag_empty_parents(added, replicate))
 }
 
@@ -909,8 +1041,11 @@ tag_empty_parents <- function(records, replicate) {
 #'   candidate. `NULL` means the traversal declined to judge, leaving the
 #'   message to the transition's own error.
 #' @noRd
-scan_incomplete_registers <- function(schedule, design,
-                                      previous_sample = NULL) {
+scan_incomplete_registers <- function(
+  schedule,
+  design,
+  previous_sample = NULL
+) {
   if (!identical(schedule$frame_mode, "separate_frames")) {
     return(list())
   }
@@ -921,9 +1056,11 @@ scan_incomplete_registers <- function(schedule, design,
   reachable <- entries[[1]]$frame
   if (!is_null(previous_sample)) {
     seed_vars <- collect_ancestor_cluster_vars(design, entries[[1]]$stage)
-    if (length(seed_vars) > 0 &&
-          all(seed_vars %in% names(reachable)) &&
-          all(seed_vars %in% names(previous_sample))) {
+    if (
+      length(seed_vars) > 0 &&
+        all(seed_vars %in% names(reachable)) &&
+        all(seed_vars %in% names(previous_sample))
+    ) {
       reachable <- tryCatch(
         dplyr::semi_join(
           reachable,
@@ -941,9 +1078,11 @@ scan_incomplete_registers <- function(schedule, design,
     child <- entries[[i]]$frame
 
     # Let transition errors report missing columns.
-    if (length(parent_vars) == 0 ||
-          !all(parent_vars %in% names(child)) ||
-          !all(parent_vars %in% names(reachable))) {
+    if (
+      length(parent_vars) == 0 ||
+        !all(parent_vars %in% names(child)) ||
+        !all(parent_vars %in% names(reachable))
+    ) {
       return(NULL)
     }
 
@@ -953,7 +1092,8 @@ scan_incomplete_registers <- function(schedule, design,
     child <- slice_complete_keys(child, parent_vars)
     # A stage that accepts empty parents has no gap to report.
     accepts_empty <- !identical(
-      design$stages[[stage_idx]]$draw_spec$on_empty %||% "error", "error"
+      design$stages[[stage_idx]]$draw_spec$on_empty %||% "error",
+      "error"
     )
     if (accepts_empty) {
       reachable <- tryCatch(
@@ -991,15 +1131,28 @@ scan_incomplete_registers <- function(schedule, design,
 #' One bullet per uncovered register, safe to hand to cli
 #' @noRd
 format_register_gaps <- function(design, gaps) {
-  detail <- vapply(gaps, function(gap) {
-    paste0(
-      frame_token(gap$frame_index, gap$frame_label),
-      " has no rows for ", gap$n,
-      if (gap$n == 1L) " candidate unit of " else " candidate units of ",
-      stage_token(design, gap$stage), ": ",
-      paste(c(utils::head(gap$preview, 5L), if (gap$n > 5L) paste("and", gap$n - 5L, "more")), collapse = ", "), "."
-    )
-  }, character(1))
+  detail <- vapply(
+    gaps,
+    function(gap) {
+      paste0(
+        frame_token(gap$frame_index, gap$frame_label),
+        " has no rows for ",
+        gap$n,
+        if (gap$n == 1L) " candidate unit of " else " candidate units of ",
+        stage_token(design, gap$stage),
+        ": ",
+        paste(
+          c(
+            utils::head(gap$preview, 5L),
+            if (gap$n > 5L) paste("and", gap$n - 5L, "more")
+          ),
+          collapse = ", "
+        ),
+        "."
+      )
+    },
+    character(1)
+  )
   # Escape key values before cli interpolation.
   detail <- gsub("}", "}}", gsub("{", "{{", detail, fixed = TRUE), fixed = TRUE)
   names(detail) <- rep("*", length(detail))
@@ -1011,8 +1164,12 @@ format_register_gaps <- function(design, gaps) {
 #' The report is diagnostic: whether a given realization is accepted is decided
 #' by `link_stage_frame()`, identically in both execution forms.
 #' @noRd
-warn_incomplete_registers <- function(schedule, design, previous_sample = NULL,
-                                     call = caller_env()) {
+warn_incomplete_registers <- function(
+  schedule,
+  design,
+  previous_sample = NULL,
+  call = caller_env()
+) {
   gaps <- scan_incomplete_registers(schedule, design, previous_sample)
   if (is_null(gaps) || length(gaps) == 0) {
     return(invisible(NULL))
@@ -1038,9 +1195,12 @@ warn_incomplete_registers <- function(schedule, design, previous_sample = NULL,
 #' judges the registers themselves, so a gap is a defect even when the seed
 #' that would be used never realizes it.
 #' @noRd
-abort_incomplete_registers <- function(schedule, design,
-                                      previous_sample = NULL,
-                                      call = caller_env()) {
+abort_incomplete_registers <- function(
+  schedule,
+  design,
+  previous_sample = NULL,
+  call = caller_env()
+) {
   gaps <- scan_incomplete_registers(schedule, design, previous_sample)
   if (is_null(gaps) || length(gaps) == 0) {
     return(invisible(NULL))

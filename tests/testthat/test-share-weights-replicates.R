@@ -1,6 +1,5 @@
 ## Replicate weights for a shared-weight sample
 
-
 # Weight sharing is linear, so the recorded operator applies to replicate
 # weights as to the base weights. It cannot act on replicates built from the
 # target rows, because those rows were never sampled.
@@ -171,7 +170,8 @@ test_that("a reordered target sample exports through key realignment", {
   # Compared per unit, since a sorted comparison misses misattached weights.
   by_pid <- function(d) {
     stats::setNames(
-      stats::weights(d, type = "sampling"), as.character(d$variables$pid)
+      stats::weights(d, type = "sampling"),
+      as.character(d$variables$pid)
     )
   }
   straight_w <- by_pid(straight)
@@ -218,7 +218,8 @@ test_that("the tampering advice does not point a shared sample at a refusal", {
   tampered$.weight[1] <- tampered$.weight[1] * 2
 
   msg <- conditionMessage(tryCatch(
-    as_svrepdesign(tampered, type = "JKn"), condition = function(e) e
+    as_svrepdesign(tampered, type = "JKn"),
+    condition = function(e) e
   ))
   # A shared sample refuses a second phase, so advice must not suggest one.
   expect_match(msg, "share_weights")
@@ -253,9 +254,13 @@ test_that("sharing makes no replicate method more exact", {
   targets <- data.frame(pid = 1:40, hh = 1:40, y = 1)
   links <- data.frame(unit = 1:40, pid = 1:40)
   shared <- share_weights(
-    source, targets, links,
-    by = c(unit = "unit"), to = c(pid = "pid"),
-    within = hh, multiplicity = complete_links()
+    source,
+    targets,
+    links,
+    by = c(unit = "unit"),
+    to = c(pid = "pid"),
+    within = hh,
+    multiplicity = complete_links()
   )
 
   # No replicate type reproduces a systematic stage, shared or not.
@@ -269,7 +274,9 @@ test_that("sharing makes no replicate method more exact", {
   )
   # The acknowledgement is recorded on the exported object.
   quiet <- as_svrepdesign(
-    shared, type = "JKn", systematic_variance = "approximate"
+    shared,
+    type = "JKn",
+    systematic_variance = "approximate"
   )
   expect_false(is.null(attr(quiet, "samplyr_systematic_variance")))
 })
@@ -294,20 +301,38 @@ test_that("an ordinary sample's replicate export is unchanged", {
 
   expect_identical(sample_weight_contract(source), "design")
   expect_no_error(as_svrepdesign(source, type = "JKn"))
-  expect_null(attr(as_svrepdesign(source, type = "JKn"), "samplyr_weight_share"))
+  expect_null(attr(
+    as_svrepdesign(source, type = "JKn"),
+    "samplyr_weight_share"
+  ))
 })
 
 test_that("RWYB Poisson factors propagate through the recorded sharing operator", {
   skip_if_not_installed("svrep", "0.9.1")
-  source <- sampling_design() |> draw(frac = .5, method = "bernoulli") |>
+  source <- sampling_design() |>
+    draw(frac = .5, method = "bernoulli") |>
     execute(data.frame(unit = 1:40), seed = 42)
   shared <- gwsm_rep_shared(source)
   record <- attr(shared, "metadata")$weight_share
-  source_rep <- withr::with_seed(42, as_svrepdesign(source, type = "rwyb", replicates = 200))
-  result <- withr::with_seed(42, as_svrepdesign(shared, type = "rwyb", replicates = 200))
-  expect_equal(unname(stats::weights(result, type = "analysis")),
-    unname(apply_share_operator(record$operator, stats::weights(source_rep, type = "analysis"))))
-  expect_equal(unname(stats::weights(result, type = "sampling")), shared$.weight)
+  source_rep <- withr::with_seed(
+    42,
+    as_svrepdesign(source, type = "rwyb", replicates = 200)
+  )
+  result <- withr::with_seed(
+    42,
+    as_svrepdesign(shared, type = "rwyb", replicates = 200)
+  )
+  expect_equal(
+    unname(stats::weights(result, type = "analysis")),
+    unname(apply_share_operator(
+      record$operator,
+      stats::weights(source_rep, type = "analysis")
+    ))
+  )
+  expect_equal(
+    unname(stats::weights(result, type = "sampling")),
+    shared$.weight
+  )
 })
 
 test_that("a shared census exports with zero variance under every type", {
@@ -317,10 +342,15 @@ test_that("a shared census exports with zero variance under every type", {
   # TRUE/FALSE needed".
   frame <- data.frame(id = 1:8, g = rep(c("a", "b"), 4), y = 1:8)
   source <- execute(sampling_design() |> draw(frac = 1), frame, seed = 1)
-  shared <- share_weights(source, targets = frame,
-                          links = data.frame(id = frame$id),
-                          by = c(id = "id"), to = c(id = "id"),
-                          within = NULL, multiplicity = complete_links())
+  shared <- share_weights(
+    source,
+    targets = frame,
+    links = data.frame(id = frame$id),
+    by = c(id = "id"),
+    to = c(id = "id"),
+    within = NULL,
+    multiplicity = complete_links()
+  )
   checked <- character(0)
   for (type in c("auto", "JK1", "bootstrap", "rwyb")) {
     design <- if (type %in% c("bootstrap", "rwyb")) {
@@ -332,11 +362,12 @@ test_that("a shared census exports with zero variance under every type", {
     expect_lt(as.numeric(stats::vcov(survey::svytotal(~y, design))), 1e-20)
     # Every weight is 1, so survey 4.5's calibrate() needs compress = FALSE.
     calibrated <- survey::calibrate(
-      design, ~g, population = c(`(Intercept)` = 8, gb = 4),
+      design,
+      ~g,
+      population = c(`(Intercept)` = 8, gb = 4),
       compress = FALSE
     )
-    expect_lt(as.numeric(stats::vcov(survey::svytotal(~y, calibrated))),
-              1e-20)
+    expect_lt(as.numeric(stats::vcov(survey::svytotal(~y, calibrated))), 1e-20)
     checked <- c(checked, type)
   }
   expect_setequal(checked, c("auto", "JK1", "bootstrap", "rwyb"))
@@ -344,17 +375,23 @@ test_that("a shared census exports with zero variance under every type", {
 
 test_that("a shared sample with no rows is refused by the replicate route", {
   skip_if_not_installed("survey")
-  source <- sampling_design() |> draw(n = 10) |>
+  source <- sampling_design() |>
+    draw(n = 10) |>
     execute(data.frame(s = 1:20), seed = 1)
   # The links reach no selected source unit.
   shared <- share_weights(
-    source, targets = data.frame(t = 1:3),
+    source,
+    targets = data.frame(t = 1:3),
     links = data.frame(s = 30:32, t = 1:3),
-    by = c(s = "s"), to = c(t = "t"), within = NULL,
+    by = c(s = "s"),
+    to = c(t = "t"),
+    within = NULL,
     multiplicity = complete_links()
   )
   expect_identical(nrow(shared), 0L)
-  expect_error(as_svrepdesign(shared, type = "bootstrap", replicates = 10),
-               class = "samplyr_error_svrep_conversion_failed")
+  expect_error(
+    as_svrepdesign(shared, type = "bootstrap", replicates = 10),
+    class = "samplyr_error_svrep_conversion_failed"
+  )
   expect_s3_class(suppressWarnings(as_svydesign(shared)), "survey.design2")
 })

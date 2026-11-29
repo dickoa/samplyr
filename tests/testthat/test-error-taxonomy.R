@@ -163,8 +163,13 @@ test_that("execution allocation/coverage errors use standardized classes", {
 # `read_design()` restores a design without re-running either, so the allocator
 # is the only gate on that route. Every class below is asserted on both routes.
 
-corrupt_design_file <- function(design, pattern, replacement, fixed = TRUE,
-                                frame = NULL) {
+corrupt_design_file <- function(
+  design,
+  pattern,
+  replacement,
+  fixed = TRUE,
+  frame = NULL
+) {
   path <- tempfile(fileext = ".json")
   # Without its frame, a written sample warns that replay cannot be verified.
   write_design(design, path, frame = frame)
@@ -226,18 +231,27 @@ test_that("a malformed `n` is catchable at draw() and after read_design()", {
   design <- strata() |> draw(n = n_df(c(11, 12, 13)))
 
   expect_error(
-    execute(read_design(corrupt_design_file(design, '"n": 11', '"n": null')),
-            frame, seed = 1),
+    execute(
+      read_design(corrupt_design_file(design, '"n": 11', '"n": null')),
+      frame,
+      seed = 1
+    ),
     class = "samplyr_error_alloc_n_non_finite"
   )
   expect_error(
-    execute(read_design(corrupt_design_file(design, '"n": 11', '"n": -3')),
-            frame, seed = 1),
+    execute(
+      read_design(corrupt_design_file(design, '"n": 11', '"n": -3')),
+      frame,
+      seed = 1
+    ),
     class = "samplyr_error_alloc_n_bounds"
   )
   expect_error(
-    execute(read_design(corrupt_design_file(design, '"n": 11', '"n": 10.5')),
-            frame, seed = 1),
+    execute(
+      read_design(corrupt_design_file(design, '"n": 11', '"n": 10.5')),
+      frame,
+      seed = 1
+    ),
     class = "samplyr_error_alloc_n_integer"
   )
 })
@@ -256,9 +270,15 @@ test_that("a stratum table with broken keys is catchable on both routes", {
   design <- strata() |>
     draw(n = data.frame(region = c("A", "B", "C"), n = c(11, 12, 13)))
   expect_error(
-    execute(read_design(corrupt_design_file(
-      design, '"region": "B"', '"region": null'
-    )), frame, seed = 1),
+    execute(
+      read_design(corrupt_design_file(
+        design,
+        '"region": "B"',
+        '"region": null'
+      )),
+      frame,
+      seed = 1
+    ),
     class = "samplyr_error_alloc_missing_key_values"
   )
 
@@ -272,6 +292,7 @@ test_that("a stratum table with broken keys is catchable on both routes", {
 })
 
 test_that("a size of the wrong type or shape is catchable on both routes", {
+  skip_if_slow()
   frame <- taxonomy_frame()
   strata <- function() sampling_design() |> stratify_by(region)
 
@@ -300,8 +321,11 @@ test_that("a size of the wrong type or shape is catchable on both routes", {
   scalar_n <- sampling_design() |> draw(n = 17)
   for (value in c('"n": "ten"', '"n": true', '"n": [1, 2]')) {
     expect_error(
-      execute(read_design(corrupt_design_file(scalar_n, '"n": 17', value)),
-              frame, seed = 1),
+      execute(
+        read_design(corrupt_design_file(scalar_n, '"n": 17', value)),
+        frame,
+        seed = 1
+      ),
       class = "samplyr_error_alloc_invalid_input_type"
     )
   }
@@ -309,8 +333,11 @@ test_that("a size of the wrong type or shape is catchable on both routes", {
   scalar_frac <- sampling_design() |> draw(frac = 0.17)
   for (value in c('"frac": "half"', '"frac": true', '"frac": [0.1, 0.2]')) {
     expect_error(
-      execute(read_design(corrupt_design_file(scalar_frac, '"frac": 0.17', value)),
-              frame, seed = 1),
+      execute(
+        read_design(corrupt_design_file(scalar_frac, '"frac": 0.17', value)),
+        frame,
+        seed = 1
+      ),
       class = "samplyr_error_alloc_invalid_input_type"
     )
   }
@@ -319,9 +346,12 @@ test_that("a size of the wrong type or shape is catchable on both routes", {
   expect_error(
     execute(
       read_design(corrupt_design_file(
-        scalar_n, '"n": 17', '"n": {"A": 5, "B": 5}'
+        scalar_n,
+        '"n": 17',
+        '"n": {"A": 5, "B": 5}'
       )),
-      frame, seed = 1
+      frame,
+      seed = 1
     ),
     class = "samplyr_error_alloc_invalid_input_type"
   )
@@ -329,19 +359,36 @@ test_that("a size of the wrong type or shape is catchable on both routes", {
   # The unstratified scalar path applies the stratum table's rules.
   for (value in c('"n": -4', '"n": 2.5')) {
     expect_error(
-      execute(read_design(corrupt_design_file(scalar_n, '"n": 17', value)),
-              frame, seed = 1),
+      execute(
+        read_design(corrupt_design_file(scalar_n, '"n": 17', value)),
+        frame,
+        seed = 1
+      ),
       class = "samplyr_error"
     )
   }
   expect_error(
-    execute(read_design(corrupt_design_file(scalar_frac, '"frac": 0.17', '"frac": -0.2')),
-            frame, seed = 1),
+    execute(
+      read_design(corrupt_design_file(
+        scalar_frac,
+        '"frac": 0.17',
+        '"frac": -0.2'
+      )),
+      frame,
+      seed = 1
+    ),
     class = "samplyr_error_alloc_frac_bounds"
   )
   expect_error(
-    execute(read_design(corrupt_design_file(scalar_frac, '"frac": 0.17', '"frac": 2')),
-            frame, seed = 1),
+    execute(
+      read_design(corrupt_design_file(
+        scalar_frac,
+        '"frac": 0.17',
+        '"frac": 2'
+      )),
+      frame,
+      seed = 1
+    ),
     class = "samplyr_error_alloc_frac_wor_bounds"
   )
 
@@ -350,9 +397,12 @@ test_that("a size of the wrong type or shape is catchable on both routes", {
   expect_no_error(
     execute(
       read_design(corrupt_design_file(
-        stratified, '"n": 17', '"n": {"A": 5, "B": 5, "C": 5}'
+        stratified,
+        '"n": 17',
+        '"n": {"A": 5, "B": 5, "C": 5}'
       )),
-      frame, seed = 1
+      frame,
+      seed = 1
     )
   )
 })
@@ -381,24 +431,33 @@ test_that("a stage must state exactly one of `n` and `frac`, on both routes", {
   # The allocator reads `n` and ignores `frac`, so both are checked before it.
   scalar_n <- sampling_design() |> draw(n = 17)
   expect_error(
-    execute(read_design(corrupt_design_file(scalar_n, '"n": 17', '"n": null')),
-            frame, seed = 1),
+    execute(
+      read_design(corrupt_design_file(scalar_n, '"n": 17', '"n": null')),
+      frame,
+      seed = 1
+    ),
     class = "samplyr_error_alloc_size_absent"
   )
   expect_error(
     execute(
       read_design(corrupt_design_file(
-        scalar_n, '"n": 17', '"n": 17, "frac": 0.5'
+        scalar_n,
+        '"n": 17',
+        '"n": 17, "frac": 0.5'
       )),
-      frame, seed = 1
+      frame,
+      seed = 1
     ),
     class = "samplyr_error_alloc_size_conflict"
   )
 
   stratified <- sampling_design() |> stratify_by(region) |> draw(n = 17)
   expect_error(
-    execute(read_design(corrupt_design_file(stratified, '"n": 17', '"n": null')),
-            frame, seed = 1),
+    execute(
+      read_design(corrupt_design_file(stratified, '"n": 17', '"n": null')),
+      frame,
+      seed = 1
+    ),
     class = "samplyr_error_alloc_size_absent"
   )
 })
@@ -424,15 +483,21 @@ test_that("a design file that cannot be read is refused by class", {
   )
   for (case in malformed) {
     expect_error(
-      read_design(corrupt_design_file(case[[1]], case[[2]], case[[3]],
-                                      fixed = case[[4]])),
+      read_design(corrupt_design_file(
+        case[[1]],
+        case[[2]],
+        case[[3]],
+        fixed = case[[4]]
+      )),
       class = "samplyr_error_design_file_malformed"
     )
   }
 
   expect_error(
     read_design(corrupt_design_file(
-      plain, '"format_version": 5', '"format_version": 99'
+      plain,
+      '"format_version": 5',
+      '"format_version": 99'
     )),
     class = "samplyr_error_design_file_unsupported"
   )
@@ -479,18 +544,27 @@ test_that("a malformed `frac` is catchable at draw() and after read_design()", {
   design <- strata() |> draw(frac = frac_df(c(0.11, 0.12, 0.13)))
 
   expect_error(
-    execute(read_design(corrupt_design_file(design, '"frac": 0.11', '"frac": null')),
-            frame, seed = 1),
+    execute(
+      read_design(corrupt_design_file(design, '"frac": 0.11', '"frac": null')),
+      frame,
+      seed = 1
+    ),
     class = "samplyr_error_alloc_frac_non_finite"
   )
   expect_error(
-    execute(read_design(corrupt_design_file(design, '"frac": 0.11', '"frac": -0.2')),
-            frame, seed = 1),
+    execute(
+      read_design(corrupt_design_file(design, '"frac": 0.11', '"frac": -0.2')),
+      frame,
+      seed = 1
+    ),
     class = "samplyr_error_alloc_frac_bounds"
   )
   expect_error(
-    execute(read_design(corrupt_design_file(design, '"frac": 0.11', '"frac": 2')),
-            frame, seed = 1),
+    execute(
+      read_design(corrupt_design_file(design, '"frac": 0.11', '"frac": 2')),
+      frame,
+      seed = 1
+    ),
     class = "samplyr_error_alloc_frac_wor_bounds"
   )
 })
@@ -512,18 +586,27 @@ test_that("a malformed `power` is catchable at stratify_by() and after read_desi
   expect_error(power_design(2), class = "samplyr_error_alloc_power_bounds")
   expect_error(power_design(-1), class = "samplyr_error_alloc_power_bounds")
   expect_error(power_design("x"), class = "samplyr_error_alloc_power_bounds")
-  expect_error(power_design(NA_real_), class = "samplyr_error_alloc_power_bounds")
+  expect_error(
+    power_design(NA_real_),
+    class = "samplyr_error_alloc_power_bounds"
+  )
 
   design <- power_design(0.37) |> draw(n = 30)
 
   expect_error(
-    execute(read_design(corrupt_design_file(design, '"power": 0.37', '"power": 2')),
-            frame, seed = 1),
+    execute(
+      read_design(corrupt_design_file(design, '"power": 0.37', '"power": 2')),
+      frame,
+      seed = 1
+    ),
     class = "samplyr_error_alloc_power_bounds"
   )
   expect_error(
-    execute(read_design(corrupt_design_file(design, '"power": 0.37', '"power": -1')),
-            frame, seed = 1),
+    execute(
+      read_design(corrupt_design_file(design, '"power": 0.37', '"power": -1')),
+      frame,
+      seed = 1
+    ),
     class = "samplyr_error_alloc_power_bounds"
   )
 })
@@ -571,12 +654,19 @@ test_that("an allocation input the allocation does not read is refused", {
 test_that("a non-positive proportional size restored from a file is refused", {
   # A design file skips stratify_by(), which refuses the value when typed.
   design <- sampling_design() |>
-    stratify_by(region, alloc = "proportional",
-                importance = c(A = 10, B = 30, C = 60)) |>
+    stratify_by(
+      region,
+      alloc = "proportional",
+      importance = c(A = 10, B = 30, C = 60)
+    ) |>
     draw(n = 12)
   expect_error(
     execute(
-      read_design(corrupt_design_file(design, '"importance": 10', '"importance": 0')),
+      read_design(corrupt_design_file(
+        design,
+        '"importance": 10',
+        '"importance": 0'
+      )),
       taxonomy_frame(),
       seed = 1
     ),
@@ -592,7 +682,9 @@ test_that("an unused allocation input restored from a file is refused", {
   expect_error(
     execute(
       read_design(corrupt_design_file(
-        design, '"alloc": "neyman"', '"alloc": "proportional"'
+        design,
+        '"alloc": "neyman"',
+        '"alloc": "proportional"'
       )),
       frame,
       seed = 1
@@ -630,9 +722,13 @@ test_that("an auxiliary input of the wrong type is catchable on both routes", {
   expect_error(
     execute(
       read_design(corrupt_design_file(
-        design, '"variance": \\[[^]]*\\]', '"variance": 7', fixed = FALSE
+        design,
+        '"variance": \\[[^]]*\\]',
+        '"variance": 7',
+        fixed = FALSE
       )),
-      frame, seed = 1
+      frame,
+      seed = 1
     ),
     class = "samplyr_error_aux_invalid_input_type"
   )
@@ -646,16 +742,29 @@ test_that("a design file whose tables lost a column is refused by class", {
     draw(n = data.frame(region = c("A", "B", "C"), n = c(11, 12, 13)))
 
   expect_error(
-    execute(read_design(corrupt_design_file(
-      n_design, '"n": \\[[^]]*\\]', '"n": [{"zone": "A", "n": 11}]', fixed = FALSE
-    )), frame, seed = 1),
+    execute(
+      read_design(corrupt_design_file(
+        n_design,
+        '"n": \\[[^]]*\\]',
+        '"n": [{"zone": "A", "n": 11}]',
+        fixed = FALSE
+      )),
+      frame,
+      seed = 1
+    ),
     class = "samplyr_error_alloc_missing_columns"
   )
   expect_error(
-    execute(read_design(corrupt_design_file(
-      n_design, '"n": \\[[^]]*\\]', '"n": [{"region": "A", "count": 11}]',
-      fixed = FALSE
-    )), frame, seed = 1),
+    execute(
+      read_design(corrupt_design_file(
+        n_design,
+        '"n": \\[[^]]*\\]',
+        '"n": [{"region": "A", "count": 11}]',
+        fixed = FALSE
+      )),
+      frame,
+      seed = 1
+    ),
     class = "samplyr_error_alloc_missing_value_column"
   )
 
@@ -664,17 +773,29 @@ test_that("a design file whose tables lost a column is refused by class", {
     draw(n = 30)
 
   expect_error(
-    execute(read_design(corrupt_design_file(
-      aux_design, '"variance": \\[[^]]*\\]',
-      '"variance": [{"zone": "A", "var": 1}]', fixed = FALSE
-    )), frame, seed = 1),
+    execute(
+      read_design(corrupt_design_file(
+        aux_design,
+        '"variance": \\[[^]]*\\]',
+        '"variance": [{"zone": "A", "var": 1}]',
+        fixed = FALSE
+      )),
+      frame,
+      seed = 1
+    ),
     class = "samplyr_error_aux_missing_columns"
   )
   expect_error(
-    execute(read_design(corrupt_design_file(
-      aux_design, '"variance": \\[[^]]*\\]',
-      '"variance": [{"region": "A", "sigma2": 1}]', fixed = FALSE
-    )), frame, seed = 1),
+    execute(
+      read_design(corrupt_design_file(
+        aux_design,
+        '"variance": \\[[^]]*\\]',
+        '"variance": [{"region": "A", "sigma2": 1}]',
+        fixed = FALSE
+      )),
+      frame,
+      seed = 1
+    ),
     class = "samplyr_error_aux_missing_value_column"
   )
 })
@@ -688,20 +809,34 @@ test_that("duplicate and out-of-range stratum rows survive a design file round t
     draw(n = data.frame(region = c("A", "B", "C"), n = c(11, 12, 13)))
 
   expect_error(
-    execute(read_design(corrupt_design_file(
-      n_design, '"n": [', '"n": [{"region": "A", "n": 3},'
-    )), frame, seed = 1),
+    execute(
+      read_design(corrupt_design_file(
+        n_design,
+        '"n": [',
+        '"n": [{"region": "A", "n": 3},'
+      )),
+      frame,
+      seed = 1
+    ),
     class = "samplyr_error_alloc_duplicate_keys"
   )
 
   frac_design <- sampling_design() |>
     stratify_by(region) |>
-    draw(frac = data.frame(region = c("A", "B", "C"), frac = c(0.11, 0.12, 0.13)))
+    draw(
+      frac = data.frame(region = c("A", "B", "C"), frac = c(0.11, 0.12, 0.13))
+    )
 
   expect_error(
-    execute(read_design(corrupt_design_file(
-      frac_design, '"frac": 0.12', '"frac": 1.1'
-    )), frame, seed = 1),
+    execute(
+      read_design(corrupt_design_file(
+        frac_design,
+        '"frac": 0.12',
+        '"frac": 1.1'
+      )),
+      frame,
+      seed = 1
+    ),
     class = "samplyr_error_alloc_frac_wor_bounds"
   )
 })
@@ -735,12 +870,18 @@ test_that("a receipt with an unusable RNG record is refused by class", {
     execute(frame, seed = 7)
 
   # Absent, empty, and two kinds: every shape that fails the length-1 test.
-  for (kind in c('"kind": null', '"kind": []',
-                 '"kind": ["Mersenne-Twister", "Knuth-TAOCP"]')) {
+  for (kind in c(
+    '"kind": null',
+    '"kind": []',
+    '"kind": ["Mersenne-Twister", "Knuth-TAOCP"]'
+  )) {
     expect_error(
       replay_design(
         read_design(corrupt_design_file(
-          sample, '"kind": "Mersenne-Twister"', kind, frame = frame
+          sample,
+          '"kind": "Mersenne-Twister"',
+          kind,
+          frame = frame
         )),
         frame
       ),
@@ -916,9 +1057,15 @@ test_that("a misspelled reserved argument to execute() is named, not misdiagnose
   expect_error(execute(design, frame, seedd = 1), "Did you mean.*seed")
 
   # The singular forms are the natural guess given add_stage().
-  expect_error(execute(design, frame, seed = 1, stage = 1), "Did you mean.*stages")
+  expect_error(
+    execute(design, frame, seed = 1, stage = 1),
+    "Did you mean.*stages"
+  )
   expect_error(execute(design, frame, seed = 1, rep = 3), "Did you mean.*reps")
-  expect_error(execute(design, frame, seed = 1, panel = 2), "Did you mean.*panels")
+  expect_error(
+    execute(design, frame, seed = 1, panel = 2),
+    "Did you mean.*panels"
+  )
 
   # A near miss holding a data frame would otherwise pass as an extra frame.
   expect_error(
@@ -948,8 +1095,11 @@ test_that("execute() still accepts labeled frames and exact arguments", {
   )
 
   multistage <- sampling_design() |>
-    add_stage("a") |> cluster_by(ea) |> draw(n = 3) |>
-    add_stage("b") |> draw(n = 2)
+    add_stage("a") |>
+    cluster_by(ea) |>
+    draw(n = 3) |>
+    add_stage("b") |>
+    draw(n = 2)
   expect_s3_class(
     execute(multistage, ea_frame = frame, hh_frame = hh, seed = 1),
     "tbl_sample"
@@ -988,9 +1138,16 @@ test_that("a misspelled reserved argument to stratify_by() is named", {
 samplyr_condition_classes <- function() {
   ns <- asNamespace("samplyr")
   objects <- mget(ls(ns, all.names = TRUE), envir = ns, ifnotfound = list(NULL))
-  text <- unlist(lapply(objects, function(object) {
-    if (is.function(object)) deparse(object) else if (is.character(object)) object
-  }), use.names = FALSE)
+  text <- unlist(
+    lapply(objects, function(object) {
+      if (is.function(object)) {
+        deparse(object)
+      } else if (is.character(object)) {
+        object
+      }
+    }),
+    use.names = FALSE
+  )
   drop_paste_fragments(unique(unlist(
     regmatches(text, gregexpr(samplyr_class_pattern, text))
   )))
@@ -1019,6 +1176,7 @@ test_that("an exported verb called directly names itself", {
 })
 
 test_that("every condition class the package can raise is asserted by a test", {
+  skip_if_slow()
   raised <- samplyr_condition_classes()
   expect_gt(length(raised), 200L)
 
@@ -1029,11 +1187,14 @@ test_that("every condition class the package can raise is asserted by a test", {
   )))
 
   # Unreachable guards, spelled as suffixes so this list asserts nothing.
-  untested <- paste0("samplyr_error_", c(
-    "digest_no_stage",
-    "alloc_ambiguous_matches",
-    "aux_ambiguous_matches"
-  ))
+  untested <- paste0(
+    "samplyr_error_",
+    c(
+      "digest_no_stage",
+      "alloc_ambiguous_matches",
+      "aux_ambiguous_matches"
+    )
+  )
 
   expect_identical(setdiff(raised, c(asserted, untested)), character(0))
 
@@ -1048,8 +1209,14 @@ test_that("every condition class the package can raise is asserted by a test", {
 # is not counted, since it appends "samplyr_error" itself.
 
 samplyr_bare_refusals <- function(ns = asNamespace("samplyr")) {
-  signalers <- c("cli_abort", "cli_warn", "cli_inform", "abort", "warn",
-                 "inform")
+  signalers <- c(
+    "cli_abort",
+    "cli_warn",
+    "cli_inform",
+    "abort",
+    "warn",
+    "inform"
+  )
   found <- character(0)
   callee <- function(fn) {
     if (is.name(fn)) {
@@ -1091,13 +1258,16 @@ samplyr_bare_refusals <- function(ns = asNamespace("samplyr")) {
   }
   for (nm in ls(ns, all.names = TRUE)) {
     object <- get(nm, envir = ns)
-    if (!is.function(object)) next
+    if (!is.function(object)) {
+      next
+    }
     tryCatch(bare_in(body(object), nm), error = function(...) NULL)
   }
   found
 }
 
 test_that("every condition the package signals carries a class", {
+  skip_if_slow()
   expect_identical(samplyr_bare_refusals(), character(0))
 })
 
@@ -1115,8 +1285,13 @@ test_that("the class scan sees qualified, base and message calls", {
   }
   expect_identical(
     samplyr_bare_refusals(probe),
-    c("f: cli_inform()", "f: stop()", "f: inform()", "f: match.arg()",
-      "f: arg_match()")
+    c(
+      "f: cli_inform()",
+      "f: stop()",
+      "f: inform()",
+      "f: match.arg()",
+      "f: arg_match()"
+    )
   )
 })
 
@@ -1127,17 +1302,24 @@ test_that("an unknown selection method is refused with a class", {
     class = "samplyr_error_unknown_method"
   )
 
-  on.exit(try(sondage::unregister_method("vanishing"), silent = TRUE), add = TRUE)
+  on.exit(
+    try(sondage::unregister_method("vanishing"), silent = TRUE),
+    add = TRUE
+  )
   sondage::register_method(
-    "vanishing", "wor",
+    "vanishing",
+    "wor",
     sample_fn = function(pik, n = NULL, ...) {
       utils::head(order(pik, decreasing = TRUE), n)
     },
-    fixed_size = TRUE, variance_family = "pps_brewer", probabilities = "exact"
+    fixed_size = TRUE,
+    variance_family = "pps_brewer",
+    probabilities = "exact"
   )
   frame <- data.frame(id = seq_len(50), size = seq_len(50))
   path <- withr::local_tempfile(fileext = ".json")
-  design <- sampling_design() |> draw(n = 10, method = "pps_vanishing", mos = size)
+  design <- sampling_design() |>
+    draw(n = 10, method = "pps_vanishing", mos = size)
   write_design(execute(design, frame, seed = 1), path, frame = frame)
 
   sondage::unregister_method("vanishing")
@@ -1150,8 +1332,14 @@ test_that("an unknown selection method is refused with a class", {
 ## Design verbs, draw arguments and selection
 
 test_that("the design verbs class their refusals", {
-  expect_error(stratify_by(list(), region), class = "samplyr_error_design_expected")
-  expect_error(cluster_by(list(), region), class = "samplyr_error_design_expected")
+  expect_error(
+    stratify_by(list(), region),
+    class = "samplyr_error_design_expected"
+  )
+  expect_error(
+    cluster_by(list(), region),
+    class = "samplyr_error_design_expected"
+  )
   expect_error(draw(list(), n = 2), class = "samplyr_error_design_expected")
   expect_error(add_stage(list()), class = "samplyr_error_design_expected")
 
@@ -1201,7 +1389,9 @@ test_that("an allocation name is checked in stratify_by() and in a file", {
     stratify_by(region, alloc = "proportional") |>
     draw(n = 6)
   path <- corrupt_design_file(
-    design, '"alloc": "proportional"', '"alloc": "zzz"'
+    design,
+    '"alloc": "proportional"',
+    '"alloc": "zzz"'
   )
   expect_error(
     execute(read_design(path), taxonomy_frame(), seed = 1),
@@ -1211,26 +1401,36 @@ test_that("an allocation name is checked in stratify_by() and in a file", {
 
 test_that("draw() arguments are classed by what is wrong with them", {
   base <- sampling_design()
-  expect_error(base |> draw(n = 2, on_empty = "zzz"),
-               class = "samplyr_error_draw_argument")
-  expect_error(base |> draw(n = 2, round = 1),
-               class = "samplyr_error_draw_argument")
+  expect_error(
+    base |> draw(n = 2, on_empty = "zzz"),
+    class = "samplyr_error_draw_argument"
+  )
+  expect_error(
+    base |> draw(n = 2, round = 1),
+    class = "samplyr_error_draw_argument"
+  )
   expect_error(
     base |> stratify_by(region, alloc = "equal") |> draw(n = 4, min_n = 1:2),
     class = "samplyr_error_draw_argument"
   )
 
-  expect_error(base |> draw(n = 2, method = "pps_brewer"),
-               class = "samplyr_error_draw_method_argument")
-  expect_error(base |> draw(n = 2, method = "srswor", prn = u),
-               class = "samplyr_error_draw_method_argument")
+  expect_error(
+    base |> draw(n = 2, method = "pps_brewer"),
+    class = "samplyr_error_draw_method_argument"
+  )
+  expect_error(
+    base |> draw(n = 2, method = "srswor", prn = u),
+    class = "samplyr_error_draw_method_argument"
+  )
   expect_error(
     base |>
       draw(n = 2, method = "cube", mos = x, certainty_size = 5),
     class = "samplyr_error_draw_method_argument"
   )
-  expect_warning(base |> draw(n = 2, mos = x),
-                 class = "samplyr_warning_draw_argument_ignored")
+  expect_warning(
+    base |> draw(n = 2, mos = x),
+    class = "samplyr_warning_draw_argument_ignored"
+  )
 
   # A design file reaches the same refusals at execute().
   design <- base |> draw(n = 2, on_empty = "warn")
@@ -1240,11 +1440,15 @@ test_that("draw() arguments are classed by what is wrong with them", {
     class = "samplyr_error_draw_argument"
   )
 
-  expect_error(base |> draw(n = 2, on_capped = "zzz"),
-               class = "samplyr_error_draw_argument")
+  expect_error(
+    base |> draw(n = 2, on_capped = "zzz"),
+    class = "samplyr_error_draw_argument"
+  )
   design <- base |> draw(n = 2, on_capped = "error")
   path <- corrupt_design_file(
-    design, '"on_capped": "error"', '"on_capped": "zzz"'
+    design,
+    '"on_capped": "error"',
+    '"on_capped": "zzz"'
   )
   expect_error(
     execute(read_design(path), taxonomy_frame(), seed = 1),
@@ -1253,7 +1457,9 @@ test_that("draw() arguments are classed by what is wrong with them", {
   # A file can pair the strict policy with a method it does not apply to.
   random <- base |> draw(n = 2, method = "bernoulli", on_empty = "silent")
   path <- corrupt_design_file(
-    random, '"on_empty": "silent"', '"on_empty": "silent", "on_capped": "error"'
+    random,
+    '"on_empty": "silent"',
+    '"on_empty": "silent", "on_capped": "error"'
   )
   expect_error(
     execute(read_design(path), taxonomy_frame(), seed = 1),
@@ -1267,20 +1473,28 @@ test_that("selection refusals carry a class", {
     sampling_design() |>
       draw(frac = 0.0001, method = "bernoulli", on_empty = on_empty)
   }
-  expect_error(execute(bernoulli("error"), frame, seed = 1),
-               class = "samplyr_error_empty_selection")
-  expect_warning(execute(bernoulli("warn"), frame, seed = 1),
-                 class = "samplyr_warning_empty_selection")
+  expect_error(
+    execute(bernoulli("error"), frame, seed = 1),
+    class = "samplyr_error_empty_selection"
+  )
+  expect_warning(
+    execute(bernoulli("warn"), frame, seed = 1),
+    class = "samplyr_warning_empty_selection"
+  )
 
   expect_warning(
-    execute(sampling_design() |> draw(n = 2, method = "pps_brewer", mos = x),
-            frame, seed = 1),
+    execute(
+      sampling_design() |> draw(n = 2, method = "pps_brewer", mos = x),
+      frame,
+      seed = 1
+    ),
     class = "samplyr_warning_mos_zero"
   )
   expect_error(
     suppressWarnings(execute(
       sampling_design() |> draw(n = 2, method = "pps_brewer", mos = z),
-      frame, seed = 1
+      frame,
+      seed = 1
     )),
     class = "samplyr_error_mos_zero_sum"
   )
@@ -1288,7 +1502,8 @@ test_that("selection refusals carry a class", {
     execute(
       sampling_design() |>
         draw(n = 2, method = "pps_brewer", mos = s, certainty_size = 50),
-      data.frame(s = rep(100, 4)), seed = 1
+      data.frame(s = rep(100, 4)),
+      seed = 1
     ),
     class = "samplyr_error_certainty_overflow"
   )
@@ -1301,42 +1516,68 @@ test_that("argument refusals carry the class of the function they reach", {
   design <- sampling_design() |> draw(n = 5)
   sample <- execute(design, frame, seed = 1)
 
-  expect_error(sampling_design(title = 1),
-               class = "samplyr_error_design_argument")
-  expect_error(sampling_design() |> add_stage(label = 1),
-               class = "samplyr_error_design_argument")
+  expect_error(
+    sampling_design(title = 1),
+    class = "samplyr_error_design_argument"
+  )
+  expect_error(
+    sampling_design() |> add_stage(label = 1),
+    class = "samplyr_error_design_argument"
+  )
   # Missing and empty strings are refused like other bad values.
   for (bad in list(NA_character_, "")) {
-    expect_error(sampling_design(title = bad),
-                 class = "samplyr_error_design_argument")
-    expect_error(sampling_design() |> add_stage(label = bad),
-                 class = "samplyr_error_design_argument")
+    expect_error(
+      sampling_design(title = bad),
+      class = "samplyr_error_design_argument"
+    )
+    expect_error(
+      sampling_design() |> add_stage(label = bad),
+      class = "samplyr_error_design_argument"
+    )
   }
-  expect_error(sampling_design() |> draw(n = 1, method = NA_character_),
-               class = "samplyr_error_draw_argument")
+  expect_error(
+    sampling_design() |> draw(n = 1, method = NA_character_),
+    class = "samplyr_error_draw_argument"
+  )
   expect_error(get_design(frame), class = "samplyr_error_sample_expected")
-  expect_error(frame_summary(sample, scope = "zzz"),
-               class = "samplyr_error_summary_argument")
-  expect_error(execute(design, frame, reps = 1),
-               class = "samplyr_error_execute_argument")
-  expect_error(execute(design, frame, frame_digest = "zzz"),
-               class = "samplyr_error_execute_argument")
-  expect_error(validate_frame(design, frame, fingerprint = "zzz"),
-               class = "samplyr_error_validate_argument")
-  expect_error(joint_expectation(sample, nsim = 0),
-               class = "samplyr_error_joint_argument")
-  expect_error(write_design(design, 1),
-               class = "samplyr_error_serialize_argument")
-  expect_error(read_design("https://example.org/design.json"),
-               class = "samplyr_error_serialize_argument")
+  expect_error(
+    frame_summary(sample, scope = "zzz"),
+    class = "samplyr_error_summary_argument"
+  )
+  expect_error(
+    execute(design, frame, reps = 1),
+    class = "samplyr_error_execute_argument"
+  )
+  expect_error(
+    execute(design, frame, frame_digest = "zzz"),
+    class = "samplyr_error_execute_argument"
+  )
+  expect_error(
+    validate_frame(design, frame, fingerprint = "zzz"),
+    class = "samplyr_error_validate_argument"
+  )
+  expect_error(
+    joint_expectation(sample, nsim = 0),
+    class = "samplyr_error_joint_argument"
+  )
+  expect_error(
+    write_design(design, 1),
+    class = "samplyr_error_serialize_argument"
+  )
+  expect_error(
+    read_design("https://example.org/design.json"),
+    class = "samplyr_error_serialize_argument"
+  )
 })
 
 test_that("joint expectations refuse what they cannot compute", {
   cube <- sampling_design() |>
     draw(n = 4, method = "cube", aux = bound(x)) |>
     execute(data.frame(x = rep(1, 20)), seed = 1)
-  expect_error(joint_expectation(cube),
-               class = "samplyr_error_joint_method_unsupported")
+  expect_error(
+    joint_expectation(cube),
+    class = "samplyr_error_joint_method_unsupported"
+  )
 
   twins <- data.frame(m = rep(1:5, 2))
   sample <- sampling_design() |>
@@ -1355,36 +1596,51 @@ test_that("writing and replaying warn with a class", {
   other <- frame
   other$id[1] <- 99L
 
-  expect_warning(write_design(sample, tempfile()),
-                 class = "samplyr_warning_no_fingerprint")
+  expect_warning(
+    write_design(sample, tempfile()),
+    class = "samplyr_warning_no_fingerprint"
+  )
   unseeded <- execute(design, frame)
-  expect_warning(write_design(unseeded, tempfile(), frame = frame),
-                 class = "samplyr_warning_receipt_no_seed")
+  expect_warning(
+    write_design(unseeded, tempfile(), frame = frame),
+    class = "samplyr_warning_receipt_no_seed"
+  )
   expect_warning(
     write_design(dplyr::filter(sample, id > 3), tempfile(), frame = frame),
     class = "samplyr_warning_modified_sample"
   )
   expect_warning(
-    execute(sampling_design() |> draw(n = 2), dplyr::filter(sample, id > 3),
-            seed = 2),
+    execute(
+      sampling_design() |> draw(n = 2),
+      dplyr::filter(sample, id > 3),
+      seed = 2
+    ),
     class = "samplyr_warning_modified_sample"
   )
 
   path <- tempfile(fileext = ".json")
   write_design(sample, path, frame = frame)
   restored <- read_design(path)
-  expect_warning(replay_design(restored, other, fingerprint = "warn"),
-                 class = "samplyr_warning_replay_frame_mismatch")
-  expect_message(replay_design(restored, other, fingerprint = "inform"),
-                 class = "samplyr_message_replay_frame_mismatch")
   expect_warning(
-    replay_design(restored, frame[1:20, , drop = FALSE],
-                  fingerprint = "ignore"),
+    replay_design(restored, other, fingerprint = "warn"),
+    class = "samplyr_warning_replay_frame_mismatch"
+  )
+  expect_message(
+    replay_design(restored, other, fingerprint = "inform"),
+    class = "samplyr_message_replay_frame_mismatch"
+  )
+  expect_warning(
+    replay_design(
+      restored,
+      frame[1:20, , drop = FALSE],
+      fingerprint = "ignore"
+    ),
     class = "samplyr_warning_replay_rows"
   )
   expect_warning(
     check_replay_environment(list(
-      language = list(version = "0.0.0"), packages = list(samplyr = "0.0.1")
+      language = list(version = "0.0.0"),
+      packages = list(samplyr = "0.0.1")
     )),
     class = "samplyr_warning_replay_environment"
   )
@@ -1395,18 +1651,25 @@ test_that("writing and replaying warn with a class", {
     validate_frame(read_design(design_path), other, fingerprint = "warn"),
     class = "samplyr_warning_frame_fingerprint"
   )
-  expect_message(validate_frame(read_design(design_path), other),
-                 class = "samplyr_message_frame_fingerprint")
+  expect_message(
+    validate_frame(read_design(design_path), other),
+    class = "samplyr_message_frame_fingerprint"
+  )
 })
 
 test_that("digest diagnostics carry a class", {
   frame <- data.frame(id = 1:40, psu = rep(1:10, each = 4))
   two_stage <- sampling_design() |>
-    add_stage() |> cluster_by(psu) |> draw(n = 4) |>
-    add_stage() |> draw(n = 2)
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 4) |>
+    add_stage() |>
+    draw(n = 2)
   replicated <- execute(two_stage, frame, seed = 1, reps = 2)
-  expect_message(frame_summary(replicated),
-                 class = "samplyr_message_digest_partial")
+  expect_message(
+    frame_summary(replicated),
+    class = "samplyr_message_digest_partial"
+  )
 
   local_mocked_bindings(build_frame_digest = function(...) stop("unbuilt"))
   expect_warning(
@@ -1420,10 +1683,14 @@ test_that("a single-stage pps object on a multistage sample warns", {
   frame <- data.frame(id = 1:40, psu = rep(1:10, each = 4))
   frame$m <- frame$psu
   sample <- sampling_design() |>
-    add_stage() |> cluster_by(psu) |>
+    add_stage() |>
+    cluster_by(psu) |>
     draw(n = 4, method = "pps_brewer", mos = m) |>
-    add_stage() |> draw(n = 2) |>
+    add_stage() |>
+    draw(n = 2) |>
     execute(frame, seed = 1)
-  expect_warning(as_svydesign(sample, pps = "overton"),
-                 class = "samplyr_warning_pps_single_stage")
+  expect_warning(
+    as_svydesign(sample, pps = "overton"),
+    class = "samplyr_warning_pps_single_stage"
+  )
 })

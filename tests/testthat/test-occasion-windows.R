@@ -21,10 +21,22 @@ overlap_schedule <- function() {
     panel = rep(1:4, times = 4),
     period = rep(1:4, each = 4),
     active = c(
-      TRUE, TRUE, FALSE, FALSE,
-      FALSE, TRUE, TRUE, FALSE,
-      FALSE, FALSE, TRUE, TRUE,
-      TRUE, FALSE, FALSE, TRUE
+      TRUE,
+      TRUE,
+      FALSE,
+      FALSE,
+      FALSE,
+      TRUE,
+      TRUE,
+      FALSE,
+      FALSE,
+      FALSE,
+      TRUE,
+      TRUE,
+      TRUE,
+      FALSE,
+      FALSE,
+      TRUE
     )
   )
 }
@@ -70,8 +82,11 @@ test_that("a one-visit window reads each occasion at its own chance", {
   for (t in 1:2) {
     chance <- block_chance(master, active[[t]])
     rows <- window$.period == t
-    expect_equal(window$.weight[rows],
-                 master$.weight[at[rows]] / chance[at[rows]] / 2, info = t)
+    expect_equal(
+      window$.weight[rows],
+      master$.weight[at[rows]] / chance[at[rows]] / 2,
+      info = t
+    )
   }
   # Each occasion's weights add up to half of each stratum's size.
   expect_equal(
@@ -269,7 +284,9 @@ test_that("a window's merged strata take ratio residuals", {
   expect_lt(as.vector(survey::SE(survey::svytotal(~y, svy))), 1e-8)
 
   plain <- survey::svydesign(
-    ids = ~.sample_id, strata = ~ interaction(h, .panel), weights = ~.weight,
+    ids = ~.sample_id,
+    strata = ~ interaction(h, .panel),
+    weights = ~.weight,
     data = as.data.frame(window)
   )
   expect_gt(as.vector(survey::SE(survey::svytotal(~y, plain))), 1e-3)
@@ -314,14 +331,19 @@ test_that("a primary unit taken with certainty represents itself", {
   frame$mos <- ifelse(frame$psu == 1L, 1000, 10)
   frame$y <- (frame$hh * 3 + frame$psu) %% 7
   schedule <- data.frame(
-    period = c(1, 1, 2, 2), panel = c(1, 2, 1, 2),
+    period = c(1, 1, 2, 2),
+    panel = c(1, 2, 1, 2),
     active = c(TRUE, FALSE, FALSE, TRUE)
   )
   master <- suppressMessages(
     sampling_design() |>
-      add_stage() |> stratify_by(h) |> cluster_by(psu) |>
+      add_stage() |>
+      stratify_by(h) |>
+      cluster_by(psu) |>
       draw(n = 5, method = "pps_brewer", mos = mos) |>
-      add_stage() |> cluster_by(hh) |> draw(n = 2) |>
+      add_stage() |>
+      cluster_by(hh) |>
+      draw(n = 2) |>
       execute(frame, seed = 1, panels = schedule)
   )
   expect_identical(unique(master$psu[master$.certainty_1]), 1L)
@@ -335,10 +357,17 @@ test_that("a primary unit taken with certainty represents itself", {
     } else {
       transform(as.data.frame(window), occasions = "1")
     }
-    df$unit <- ifelse(df$.certainty_1, paste0("hh", df$hh), paste0("ea", df$psu))
+    df$unit <- ifelse(
+      df$.certainty_1,
+      paste0("hh", df$hh),
+      paste0("ea", df$psu)
+    )
     df$stratum <- interaction(df$h, df$occasions, df$.certainty_1)
     reference <- survey::svydesign(
-      ids = ~unit, strata = ~stratum, weights = ~.weight, data = df
+      ids = ~unit,
+      strata = ~stratum,
+      weights = ~.weight,
+      data = df
     )
     expect_no_warning(svy <- as_svydesign(window))
     expect_identical(survey::degf(svy), survey::degf(reference))
@@ -347,7 +376,6 @@ test_that("a primary unit taken with certainty represents itself", {
       unname(survey::SE(survey::svytotal(~y, reference)))
     )
   }
-
 })
 
 test_that("a unit taken with certainty and nothing below adds no variance", {
@@ -360,11 +388,13 @@ test_that("a unit taken with certainty and nothing below adds no variance", {
   elements <- data.frame(id = 1:30, mos = c(1000, rep(10, 29)))
   elements$y <- (elements$id * 7) %% 11
   schedule <- data.frame(
-    period = c(1, 1, 2, 2), panel = c(1, 2, 1, 2),
+    period = c(1, 1, 2, 2),
+    panel = c(1, 2, 1, 2),
     active = c(TRUE, FALSE, FALSE, TRUE)
   )
   masters <- suppressMessages(list(
-    psu = sampling_design() |> cluster_by(psu) |>
+    psu = sampling_design() |>
+      cluster_by(psu) |>
       draw(n = 5, method = "pps_brewer", mos = mos) |>
       execute(eas, seed = 1, panels = schedule),
     .sample_id = sampling_design() |>
@@ -392,11 +422,17 @@ test_that("a unit taken with certainty and nothing below adds no variance", {
       se <- as.vector(survey::SE(survey::svytotal(~y, reference)))
       info <- paste(unit, length(occasions))
       expect_no_warning(svy <- as_svydesign(window))
-      expect_equal(as.vector(survey::SE(survey::svytotal(~y, svy))), se,
-                   info = info)
+      expect_equal(
+        as.vector(survey::SE(survey::svytotal(~y, svy))),
+        se,
+        info = info
+      )
       jkn <- as_svrepdesign(window, type = "JKn")
-      expect_equal(as.vector(survey::SE(survey::svytotal(~y, jkn))), se,
-                   info = info)
+      expect_equal(
+        as.vector(survey::SE(survey::svytotal(~y, jkn))),
+        se,
+        info = info
+      )
       boot <- as_svrepdesign(window, type = "subbootstrap", replicates = 20)
       sure <- boot$variables$.certainty_1
       expect_equal(
@@ -448,10 +484,14 @@ test_that("a window is refused where it has no meaning yet", {
 
 test_that("a window prints the occasions it pools", {
   master <- window_master(n = 15)
-  expect_output(print(execute(master, period = 1:3)),
-                "Occasions:\\s+periods 1 to 3")
-  expect_output(print(execute(master, period = c(1, 3))),
-                "Occasions:\\s+periods 1 and 3")
+  expect_output(
+    print(execute(master, period = 1:3)),
+    "Occasions:\\s+periods 1 to 3"
+  )
+  expect_output(
+    print(execute(master, period = c(1, 3))),
+    "Occasions:\\s+periods 1 and 3"
+  )
 })
 
 test_that("summary() of an occasion describes the occasion, with or without a digest", {
@@ -463,8 +503,12 @@ test_that("summary() of an occasion describes the occasion, with or without a di
     sampling_design() |>
       stratify_by(h) |>
       draw(n = 20) |>
-      execute(window_frame(), seed = 2, panels = overlap_schedule(),
-              frame_digest = frame_digest)
+      execute(
+        window_frame(),
+        seed = 2,
+        panels = overlap_schedule(),
+        frame_digest = frame_digest
+      )
   }
   full <- draw_master("full")
   none <- draw_master("none")
@@ -478,15 +522,23 @@ test_that("summary() of an occasion describes the occasion, with or without a di
       length(unique(id))
     }))
     expect_length(n_h, 1L)
-    expect_identical(lines[[2]], sprintf(
-      "* 3 strata: N_h 200, n_h %d, f_h %.4f", n_h, n_h / 200
-    ))
-    expect_identical(lines[[1]], sprintf(
-      "i %s: %s. It holds %d of the master's 60 units.",
-      if (length(occasions) > 1L) "Occasions" else "Occasion",
-      if (length(occasions) > 1L) "periods 1 and 2" else "period 2",
-      length(unique(occasion$.sample_id))
-    ))
+    expect_identical(
+      lines[[2]],
+      sprintf(
+        "* 3 strata: N_h 200, n_h %d, f_h %.4f",
+        n_h,
+        n_h / 200
+      )
+    )
+    expect_identical(
+      lines[[1]],
+      sprintf(
+        "i %s: %s. It holds %d of the master's 60 units.",
+        if (length(occasions) > 1L) "Occasions" else "Occasion",
+        if (length(occasions) > 1L) "periods 1 and 2" else "period 2",
+        length(unique(occasion$.sample_id))
+      )
+    )
   }
 })
 
@@ -499,7 +551,8 @@ test_that("a primary unit taken by an SRS census represents itself", {
   frame$mos <- 10
   frame$y <- frame$ea * 10
   schedule <- data.frame(
-    period = c(1, 1, 2, 2), panel = c(1, 2, 1, 2),
+    period = c(1, 1, 2, 2),
+    panel = c(1, 2, 1, 2),
     active = c(TRUE, FALSE, FALSE, TRUE)
   )
   for (method in c("srswor", "pps_brewer")) {
@@ -511,7 +564,9 @@ test_that("a primary unit taken by an SRS census represents itself", {
     }
     master <- suppressMessages(
       first |>
-        add_stage() |> cluster_by(hh) |> draw(n = 4) |>
+        add_stage() |>
+        cluster_by(hh) |>
+        draw(n = 4) |>
         execute(frame, seed = 1, panels = schedule, panel_stage = 2)
     )
     for (occasions in list(1, 1:2)) {
@@ -531,19 +586,26 @@ test_that("a census rotated by panels at stage 1 is no census of an occasion", {
   frame <- expand.grid(hh = 1:4, ea = 1:8)
   frame$y <- frame$ea * 10
   schedule <- data.frame(
-    period = c(1, 1, 2, 2), panel = c(1, 2, 1, 2),
+    period = c(1, 1, 2, 2),
+    panel = c(1, 2, 1, 2),
     active = c(TRUE, FALSE, FALSE, TRUE)
   )
   master <- suppressMessages(
     sampling_design() |>
-      add_stage() |> cluster_by(ea) |> draw(n = 8) |>
-      add_stage() |> cluster_by(hh) |> draw(n = 2) |>
+      add_stage() |>
+      cluster_by(ea) |>
+      draw(n = 8) |>
+      add_stage() |>
+      cluster_by(hh) |>
+      draw(n = 2) |>
       execute(frame, seed = 1, panels = schedule, panel_stage = 1)
   )
   occasion <- suppressMessages(execute(master, period = 1))
   expect_identical(length(unique(occasion$ea)), 4L)
   reference <- survey::svydesign(
-    ids = ~ea, weights = ~.weight, data = as.data.frame(occasion)
+    ids = ~ea,
+    weights = ~.weight,
+    data = as.data.frame(occasion)
   )
   expect_equal(
     survey::SE(survey::svytotal(~y, as_svydesign(occasion))),
@@ -554,14 +616,24 @@ test_that("a census rotated by panels at stage 1 is no census of an occasion", {
 test_that("a provisional window keeps one zero row per occasion of an empty unit", {
   skip_if_not_installed("survey")
   schedule <- data.frame(
-    panel = rep(1:3, times = 3), period = rep(1:3, each = 3),
+    panel = rep(1:3, times = 3),
+    period = rep(1:3, each = 3),
     active = c(TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE)
   )
   design <- sampling_design() |>
-    add_stage() |> cluster_by(ea) |> draw(n = 9) |>
-    add_stage() |> cluster_by(hh) |> draw(n = 2, on_empty = "silent")
-  master <- execute(design, data.frame(ea = 1:20), stages = 1, seed = 1,
-                    panels = schedule)
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 9) |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 2, on_empty = "silent")
+  master <- execute(
+    design,
+    data.frame(ea = 1:20),
+    stages = 1,
+    seed = 1,
+    panels = schedule
+  )
   # One EA of panel 1, active at periods 1 and 2, lists nobody.
   empty <- master$ea[master$.panel == 1][1]
   listing <- data.frame(ea = rep(setdiff(master$ea, empty), each = 5))

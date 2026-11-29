@@ -41,8 +41,10 @@ test_that("execute() draws 7 of 100 at frac = 0.07, per PSU as well", {
 })
 
 test_that("round = 'nearest' takes halves up, as documented", {
-  expect_identical(round_sample_size(c(0.5, 1.5, 2.5, 3.5), "nearest"),
-                   c(1L, 2L, 3L, 4L))
+  expect_identical(
+    round_sample_size(c(0.5, 1.5, 2.5, 3.5), "nearest"),
+    c(1L, 2L, 3L, 4L)
+  )
   frame <- data.frame(id = 1:50)
   s <- sampling_design() |>
     draw(frac = 0.05, round = "nearest") |>
@@ -128,9 +130,14 @@ test_that("tied strata inside each PSU agree between joint paths", {
 # The oracle writes each label's UTF-8 bytes as hex. Hex pairs compare as
 # the bytes do, so this is byte order with no sort of text involved.
 utf8_hex_order <- function(x) {
-  hex <- vapply(x, function(s) {
-    paste(sprintf("%02x", as.integer(charToRaw(enc2utf8(s)))), collapse = "")
-  }, character(1), USE.NAMES = FALSE)
+  hex <- vapply(
+    x,
+    function(s) {
+      paste(sprintf("%02x", as.integer(charToRaw(enc2utf8(s)))), collapse = "")
+    },
+    character(1),
+    USE.NAMES = FALSE
+  )
   order(hex, method = "radix")
 }
 
@@ -206,9 +213,13 @@ test_that("a controlled sample is the same under a C and a UTF-8 locale", {
       draw(n = 20, method = "pps_systematic", mos = size, control = lab)
   )
   run <- function() {
-    ids <- vapply(designs, function(d) {
-      rlang::hash(sort(execute(d, frame, seed = 4)$id))
-    }, character(1))
+    ids <- vapply(
+      designs,
+      function(d) {
+        rlang::hash(sort(execute(d, frame, seed = 4)$id))
+      },
+      character(1)
+    )
     panelled <- sampling_design() |>
       draw(n = 40, control = lab) |>
       execute(frame, seed = 4, panels = 4)

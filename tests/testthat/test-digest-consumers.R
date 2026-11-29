@@ -2,10 +2,12 @@
 
 two_stage_fixture <- function(seed = 8) {
   sampling_design() |>
-    add_stage("Clusters") |> stratify_by(stratum) |>
+    add_stage("Clusters") |>
+    stratify_by(stratum) |>
     cluster_by(cluster) |>
     draw(n = 2, method = "pps_brewer", mos = mos) |>
-    add_stage("Units") |> draw(n = 3) |>
+    add_stage("Units") |>
+    draw(n = 3) |>
     execute(test_frame, seed = seed)
 }
 
@@ -79,8 +81,7 @@ test_that("summary reports balance and bound diagnostics", {
 
 test_that("summary reports certainty selections from the registry", {
   s <- sampling_design() |>
-    draw(n = 12, method = "pps_brewer", mos = mos,
-         certainty_size = 180) |>
+    draw(n = 12, method = "pps_brewer", mos = mos, certainty_size = 180) |>
     execute(test_frame, seed = 4, frame_digest = "full")
   out <- paste(capture.output(summary(s)), collapse = "\n")
   expect_match(out, "5 certainty selections", fixed = TRUE)
@@ -104,14 +105,21 @@ test_that("pools under different parents keep distinct lines", {
     stringsAsFactors = FALSE
   )
   s <- sampling_design() |>
-    add_stage() |> cluster_by(district) |> draw(n = 2) |>
-    add_stage() |> stratify_by(district) |> cluster_by(ea) |>
+    add_stage() |>
+    cluster_by(district) |>
+    draw(n = 2) |>
+    add_stage() |>
+    stratify_by(district) |>
+    cluster_by(ea) |>
     draw(n = 1) |>
     execute(frame, seed = 2)
   out <- capture.output(summary(s))
   # A merged display would show N 6, n 2, f 0.6667.
-  expect_true(any(grepl("2 pools: N_h 3, n_h 1, f_h 0.3333", out,
-                        fixed = TRUE)))
+  expect_true(any(grepl(
+    "2 pools: N_h 3, n_h 1, f_h 0.3333",
+    out,
+    fixed = TRUE
+  )))
   expect_false(any(grepl("0.6667", out, fixed = TRUE)))
   fs <- frame_summary(s, stages = 2, detail = "pool")
   expect_identical(nrow(fs), 2L)
@@ -235,9 +243,12 @@ test_that("frame_summary unit detail spans the stacked replicates", {
 
 test_that("replicated multi-stage digests report the shared stage prefix", {
   r <- sampling_design() |>
-    add_stage("Clusters") |> stratify_by(stratum) |> cluster_by(cluster) |>
+    add_stage("Clusters") |>
+    stratify_by(stratum) |>
+    cluster_by(cluster) |>
     draw(n = 2, method = "pps_brewer", mos = mos) |>
-    add_stage("Units") |> draw(n = 3) |>
+    add_stage("Units") |>
+    draw(n = 3) |>
     execute(test_frame, seed = 8, reps = 3)
 
   # Later stages are replicate-specific, and frame_summary says so.
@@ -247,7 +258,8 @@ test_that("replicated multi-stage digests report the shared stage prefix", {
   )
   expect_identical(fs$stage, 1L)
   expect_identical(
-    samplyr::get_frame_digest(r)$status, "partial"
+    samplyr::get_frame_digest(r)$status,
+    "partial"
   )
 
   expect_error(
@@ -257,9 +269,12 @@ test_that("replicated multi-stage digests report the shared stage prefix", {
 
   # One replicate records the full depth, silently.
   s1 <- sampling_design() |>
-    add_stage("Clusters") |> stratify_by(stratum) |> cluster_by(cluster) |>
+    add_stage("Clusters") |>
+    stratify_by(stratum) |>
+    cluster_by(cluster) |>
     draw(n = 2, method = "pps_brewer", mos = mos) |>
-    add_stage("Units") |> draw(n = 3) |>
+    add_stage("Units") |>
+    draw(n = 3) |>
     execute(test_frame, seed = 8)
   expect_no_message(fs1 <- frame_summary(s1))
   expect_identical(fs1$stage, 1:2)

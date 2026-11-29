@@ -28,10 +28,15 @@ pair_fpc <- function(pik, circle = FALSE) {
 
 test_that("positions follow the sort variable within each pool", {
   set.seed(4)
-  frame <- data.frame(id = 1:60, h = rep(c("a", "b"), each = 30),
-                      d = sample(60), y = 1:60)
+  frame <- data.frame(
+    id = 1:60,
+    h = rep(c("a", "b"), each = 30),
+    d = sample(60),
+    y = 1:60
+  )
   frame <- frame[sample(60), ]
-  s <- sampling_design() |> stratify_by(h) |>
+  s <- sampling_design() |>
+    stratify_by(h) |>
     draw(n = 5, method = "systematic", control = d) |>
     execute(frame, seed = 3)
   input <- build_variance_input(s)
@@ -51,31 +56,41 @@ test_that("positions of a clustered stage follow its sort variable", {
   frame <- merge(eas, data.frame(ea = rep(1:24, each = 3), hh = 1:72))
   frame <- frame[sample(nrow(frame)), ]
   frame$y <- frame$hh %% 7
-  s <- sampling_design() |> add_stage() |> cluster_by(ea) |>
+  s <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
     draw(n = 6, method = "pps_systematic", mos = size, control = d) |>
-    add_stage() |> draw(n = 2) |>
+    add_stage() |>
+    draw(n = 2) |>
     execute(frame, seed = 2)
   input <- build_variance_input(s)
   stage <- input$stages[[1]]
   expect_identical(stage$order$status, "ok")
   first <- !duplicated(stage$unit)
   by_position <- order(stage$order$position[stage$unit[first]])
-  expect_identical(input$rows$d[first][by_position],
-    sort(input$rows$d[first]))
+  expect_identical(input$rows$d[first][by_position], sort(input$rows$d[first]))
 })
 
 continued_frames <- function() {
   set.seed(9)
   eas <- data.frame(ea = 1:30, region = rep(c("N", "S"), each = 15))
-  listing <- data.frame(ea = rep(1:30, each = 20), hh = 1:600,
-                        d = sample(600), y = round(stats::rnorm(600, 50, 10)))
+  listing <- data.frame(
+    ea = rep(1:30, each = 20),
+    hh = 1:600,
+    d = sample(600),
+    y = round(stats::rnorm(600, 50, 10))
+  )
   list(eas = eas, listing = listing[sample(600), ])
 }
 
 continued_design <- function() {
   sampling_design() |>
-    add_stage() |> stratify_by(region) |> cluster_by(ea) |> draw(n = 6) |>
-    add_stage() |> draw(n = 5, method = "systematic", control = d)
+    add_stage() |>
+    stratify_by(region) |>
+    cluster_by(ea) |>
+    draw(n = 6) |>
+    add_stage() |>
+    draw(n = 5, method = "systematic", control = d)
 }
 
 # Within every primary unit, the positions of the second stage must follow
@@ -88,8 +103,11 @@ expect_positions_follow_sort <- function(s) {
   for (ea in unique(rows$ea)) {
     in_pool <- which(rows$ea == ea)
     by_position <- in_pool[order(stage$order$position[stage$unit[in_pool]])]
-    expect_identical(rows$d[by_position], sort(rows$d[in_pool]),
-      info = paste("ea", ea))
+    expect_identical(
+      rows$d[by_position],
+      sort(rows$d[in_pool]),
+      info = paste("ea", ea)
+    )
   }
 }
 
@@ -102,9 +120,12 @@ test_that("a sample continued from a listing records the order of its systematic
   selected_rows <- get_frame_digest(s)$stages[[2]]$selected
   expect_setequal(selected_rows$sample_row, s$.sample_id)
   for (type in c("sd1", "sd2")) {
-    d <- as_svrepdesign(s, type = "fay_gen_rep",
+    d <- as_svrepdesign(
+      s,
+      type = "fay_gen_rep",
       systematic_variance = "approximate",
-      variance_options = list(systematic = type))
+      variance_options = list(systematic = type)
+    )
     expect_gt(sd_total_vcov(d), 0)
   }
   # The same sample in one call has the same form.
@@ -117,11 +138,17 @@ test_that("a sample continued from a listing records the order of its systematic
 test_that("a master drawn one occasion at a time locates the rows of its systematic stage", {
   frames <- continued_frames()
   schedule <- data.frame(
-    panel = rep(1:3, times = 3), period = rep(1:3, each = 3),
+    panel = rep(1:3, times = 3),
+    period = rep(1:3, each = 3),
     active = c(TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE)
   )
-  master <- suppressMessages(execute(continued_design(), frames$eas,
-    stages = 1, seed = 3, panels = schedule))
+  master <- suppressMessages(execute(
+    continued_design(),
+    frames$eas,
+    stages = 1,
+    seed = 3,
+    panels = schedule
+  ))
   master <- execute(master, frames$listing, period = 1, seed = 5)
   master <- execute(master, frames$listing, period = 2, seed = 6)
   # One occasion's draw numbers its own rows, which the completed master
@@ -141,27 +168,82 @@ test_that("a master drawn one occasion at a time locates the rows of its systema
 
 test_that("a sample without a digest has no order", {
   frame <- data.frame(id = 1:30, y = 1:30)
-  s <- sampling_design() |> draw(n = 6, method = "systematic") |>
+  s <- sampling_design() |>
+    draw(n = 6, method = "systematic") |>
     execute(frame, seed = 1, frame_digest = "none")
-  expect_identical(build_variance_input(s)$stages[[1]]$order$status,
-    "no_digest")
+  expect_identical(
+    build_variance_input(s)$stages[[1]]$order$status,
+    "no_digest"
+  )
   expect_error(
-    as_svrepdesign(s, type = "fay_gen_rep", systematic_variance = "approximate",
-      variance_options = list(systematic = "sd1")),
+    as_svrepdesign(
+      s,
+      type = "fay_gen_rep",
+      systematic_variance = "approximate",
+      variance_options = list(systematic = "sd1")
+    ),
     class = "samplyr_error_variance_sort_unavailable"
   )
+  expect_error(
+    as_svrepdesign(
+      s,
+      type = "fay_gen_rep",
+      systematic_variance = "approximate",
+      variance_options = list(systematic = "sd1")
+    ),
+    regexp = "frame_digest"
+  )
+  # A replicated execution keeps no trace of its selections, with a
+  # digest or without one, so no digest setting gives the order.
+  frames <- continued_frames()
+  whole <- frames$listing
+  whole$region <- frames$eas$region[whole$ea]
+  refusal <- function(frame_digest, status) {
+    reps <- execute(
+      continued_design(),
+      whole,
+      seed = 3,
+      reps = 2,
+      frame_digest = frame_digest
+    )
+    one <- reps[reps$.replicate == 1, ]
+    expect_identical(build_variance_input(one)$stages[[2]]$order$status, status)
+    tryCatch(
+      as_svrepdesign(
+        one,
+        type = "fay_gen_rep",
+        systematic_variance = "approximate",
+        variance_options = list(systematic = "sd1")
+      ),
+      samplyr_error_variance_sort_unavailable = function(e) {
+        conditionMessage(e)
+      }
+    )
+  }
+  expect_match(refusal("none", "no_digest"), "carries no frame digest")
+  traced <- refusal("summary", "untraced")
+  expect_match(traced, "keeps no trace of this stage")
+  expect_no_match(traced, "carries no frame digest")
   # Today's approximation does not need the order.
-  expect_no_error(as_svrepdesign(s, type = "fay_gen_rep",
-    systematic_variance = "approximate"))
+  expect_no_error(as_svrepdesign(
+    s,
+    type = "fay_gen_rep",
+    systematic_variance = "approximate"
+  ))
 })
 
 ## The forms through the export
 
 test_that("SD1 and SD2 run in the sampler's order, not the rows' order", {
   set.seed(6)
-  frame <- data.frame(id = 1:40, d = sample(40), y = round(stats::rnorm(40, 50, 10)))
+  frame <- data.frame(
+    id = 1:40,
+    d = sample(40),
+    y = round(stats::rnorm(40, 50, 10))
+  )
   frame <- frame[sample(40), ]
-  s <- sampling_design() |> draw(n = 8, method = "systematic", control = d) |>
+  s <- sampling_design() |>
+    draw(n = 8, method = "systematic", control = d) |>
     execute(frame, seed = 4)
   ordered <- s[order(s$d), ]
   z <- ordered$y * 40 / 8
@@ -169,17 +251,19 @@ test_that("SD1 and SD2 run in the sampler's order, not the rows' order", {
   shuffled <- s[c(3, 1, 8, 2, 7, 4, 6, 5), ]
   expect_false(identical(shuffled$d, ordered$d))
   for (type in c("sd1", "sd2")) {
-    d <- as_svrepdesign(shuffled, type = "fay_gen_rep",
+    d <- as_svrepdesign(
+      shuffled,
+      type = "fay_gen_rep",
       systematic_variance = "approximate",
-      variance_options = list(systematic = type))
+      variance_options = list(systematic = type)
+    )
     want <- if (type == "sd1") {
       sd1_by_hand(z, 1 - 8 / 40)
     } else {
       sd2_by_hand(z, 1 - 8 / 40)
     }
     expect_equal(sd_total_vcov(d), want, info = type)
-    expect_identical(attr(d, "samplyr_systematic_variance")$approximation,
-      type)
+    expect_identical(attr(d, "samplyr_systematic_variance")$approximation, type)
   }
 })
 
@@ -193,9 +277,12 @@ test_that("a PPS systematic stage takes the factor of each pair", {
   ordered <- s[order(s$d), ]
   pik <- 1 / ordered$.weight
   z <- ordered$y / pik
-  d <- as_svrepdesign(s, type = "fay_gen_rep",
+  d <- as_svrepdesign(
+    s,
+    type = "fay_gen_rep",
     systematic_variance = "approximate",
-    variance_options = list(systematic = "sd2"))
+    variance_options = list(systematic = "sd2")
+  )
   expect_equal(sd_total_vcov(d), sd2_by_hand(z, pair_fpc(pik, circle = TRUE)))
 })
 
@@ -207,37 +294,54 @@ test_that("a systematic first stage takes SD1 on its units' totals", {
   eas <- data.frame(ea = 1:20, d = sample(20), size = rep(c(4, 2, 3, 5, 1), 4))
   frame <- merge(eas, data.frame(ea = rep(1:20, each = 4), hh = 1:80))
   frame$y <- (frame$hh * 7) %% 11
-  s <- sampling_design() |> add_stage() |> cluster_by(ea) |>
+  s <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
     draw(n = 5, method = "pps_systematic", mos = size, control = d) |>
-    add_stage() |> draw(n = 2) |>
+    add_stage() |>
+    draw(n = 2) |>
     execute(frame, seed = 1)
-  d <- as_svrepdesign(s, type = "fay_gen_rep",
+  d <- as_svrepdesign(
+    s,
+    type = "fay_gen_rep",
     systematic_variance = "approximate",
-    variance_options = list(systematic = "sd1"))
+    variance_options = list(systematic = "sd1")
+  )
   psu <- unique(s[order(s$d), c("ea", "d", ".weight_1")])
   pik <- 1 / psu$.weight_1
   t_hat <- vapply(psu$ea, function(e) 4 * mean(s$y[s$ea == e]), 0)
   between <- sd1_by_hand(t_hat / pik, pair_fpc(pik))
-  within <- sum(vapply(seq_along(psu$ea), function(j) {
-    y <- s$y[s$ea == psu$ea[j]]
-    4^2 * (1 - 2 / 4) * stats::var(y) / 2 / pik[j]
-  }, 0))
+  within <- sum(vapply(
+    seq_along(psu$ea),
+    function(j) {
+      y <- s$y[s$ea == psu$ea[j]]
+      4^2 * (1 - 2 / 4) * stats::var(y) / 2 / pik[j]
+    },
+    0
+  ))
   expect_equal(sd_total_vcov(d), between + within)
 })
 
 test_that("the warning names the form, and the option is checked", {
   frame <- data.frame(id = 1:30, y = (1:30) %% 7)
-  s <- sampling_design() |> draw(n = 6, method = "systematic") |>
+  s <- sampling_design() |>
+    draw(n = 6, method = "systematic") |>
     execute(frame, seed = 2)
   expect_warning(
-    as_svrepdesign(s, type = "fay_gen_rep",
-      variance_options = list(systematic = "sd1")),
+    as_svrepdesign(
+      s,
+      type = "fay_gen_rep",
+      variance_options = list(systematic = "sd1")
+    ),
     "successive differences \\(SD1\\)",
     class = "samplyr_warning_systematic_variance"
   )
   expect_error(
-    as_svrepdesign(s, type = "fay_gen_rep",
-      variance_options = list(systematic = "sd3")),
+    as_svrepdesign(
+      s,
+      type = "fay_gen_rep",
+      variance_options = list(systematic = "sd3")
+    ),
     class = "samplyr_error_variance_options"
   )
 })

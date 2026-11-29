@@ -33,18 +33,31 @@
 #' @param minimum_replacement The form a minimum-replacement stage takes,
 #'   which decides the factor it passes to the stages below.
 #' @param pps_brewer Whether a Brewer stage's joint probabilities are read
-#'   for its pools of two draws: where the record gives them (`"auto"`),
-#'   never (`"approximate"`), or as a requirement (`"syg"`).
+#'   for its pools where they are exact: where the record gives them
+#'   (`"auto"`), never (`"approximate"`), or as a requirement (`"syg"`).
+#' @param frame The frame of a balanced stage drawn on clusters, whose
+#'   balancing values are the clusters' sums over the frame, or NULL.
+#' @param landing NULL, or a list with `draws` and `seed`: the covariance
+#'   of the balancing totals of a cube at the first stage is then taken
+#'   over that many redraws of the design on `frame`.
 #' @return A `samplyr_variance_input` with `rows`, `weight`, `zero_from` and
 #'   `stages`.
 #' @noRd
-build_variance_input <- function(x, minimum_replacement = "approximate",
-                                 pps_brewer = "auto",
-                                 call = rlang::caller_env()) {
+build_variance_input <- function(
+  x,
+  minimum_replacement = "approximate",
+  pps_brewer = "auto",
+  frame = NULL,
+  landing = NULL,
+  call = rlang::caller_env()
+) {
   if (!is_null(attr(x, "metadata")$prev_phase)) {
-    abort_variance_form("The variance input does not describe two phases yet.",
-      call = call)
+    abort_variance_form(
+      "The variance input does not describe two phases yet.",
+      call = call
+    )
   }
+  x <- sample_in_draw_order(x)
   design <- get_design(x)
   stages <- get_stages_executed(x)
   df <- export_rows(x, design, stages, every_level = TRUE, call = call)
@@ -81,12 +94,18 @@ build_variance_input <- function(x, minimum_replacement = "approximate",
     } else {
       rep(1L, nrow(df))
     }
-    pool <- group_ids(data.frame(parent = parent, stratum = strata),
-      c("parent", "stratum"))
-    unit <- group_ids(data.frame(pool = pool, unit = entry$unit$id),
-      c("pool", "unit"))
-    if (pos < length(stages) &&
-        selected_units_missing(digest, i, unit, zero_from)) {
+    pool <- group_ids(
+      data.frame(parent = parent, stratum = strata),
+      c("parent", "stratum")
+    )
+    unit <- group_ids(
+      data.frame(pool = pool, unit = entry$unit$id),
+      c("pool", "unit")
+    )
+    if (
+      pos < length(stages) &&
+        selected_units_missing(digest, i, unit, zero_from)
+    ) {
       abort_samplyr(
         c(
           "Some selected stage-{i} units have no rows in the sample.",
@@ -107,17 +126,62 @@ build_variance_input <- function(x, minimum_replacement = "approximate",
     }
     check_variance_input_prob(prob, unit, wr, i, call)
     draw_spec <- design$stages[[i]]$draw_spec
-    pmr <- if (wr && is_pmr_draw(draw_spec)) {
-      variance_stage_hits(x, df, design, i, pool, unit, prob, call)
+    # A balanced draw with replacement books the whole parts too, and its
+    # extra hits can exceed one per unit.
+    bwr <- wr && is_balanced_wr_draw(draw_spec)
+    pmr <- if (wr && (is_pmr_draw(draw_spec) || bwr)) {
+      variance_stage_hits(
+        x,
+        df,
+        design,
+        i,
+        pool,
+        unit,
+        prob,
+        call,
+        balanced_wr = bwr
+      )
+    }
+    # The pools whose single extra hit leaves the exact form nothing to
+    # compare, each a sample of one for it.
+    lone <- if (is_null(pmr)) {
+      integer(0)
+    } else {
+      unique(pool[pmr$every_hit & !certain & multiplier > 0])
+    }
+    if (
+      length(lone) > 0L &&
+        identical(minimum_replacement, "syg") &&
+        !bwr &&
+        identical(entry$method, "pps_chromy")
+    ) {
+      abort_samplyr(
+        c(
+          "Stage {i} has {length(lone)} strat{?um/a} where a single unit
+           holds an extra hit.",
+          "x" = "The extra hits of such a stratum are a sample of one unit,
+                 which has no variance estimator, so
+                 {.code minimum_replacement = \"syg\"} has no exact form
+                 there.",
+          "i" = "{.code minimum_replacement = \"approximate\"} reads every
+                 hit of the stage as a draw with replacement. Strata
+                 collapsed before sampling hold more extra hits each."
+        ),
+        class = "samplyr_error_variance_singleton",
+        call = call
+      )
     }
     # A minimum-replacement term is over the sampled units, each holding its
     # hits, and only a unit with the extra hit enters it.
     term_unit <- if (is_null(pmr)) unit else pmr$unit
-    active <- !certain & multiplier > 0 &
+    active <- !certain &
+      multiplier > 0 &
       (if (is_null(pmr)) TRUE else pmr$extra)
-    exact_pmr <- !is_null(pmr) && any(active & !pmr$every_hit) &&
+    exact_pmr <- !is_null(pmr) &&
+      !bwr &&
+      any(active & !pmr$every_hit) &&
       identical(minimum_replacement, "syg") &&
-      !identical(entry$method, "pps_systematic_mr")
+      identical(entry$method, "pps_chromy")
     entries[[pos]] <- list(
       stage = i,
       method = entry$method,
@@ -134,26 +198,60 @@ build_variance_input <- function(x, minimum_replacement = "approximate",
       multiplier = multiplier,
       active = active,
       pmr = pmr,
+      balanced_wr = bwr,
+      single_extra_pools = length(lone),
       block = if (variance_one_draw_over_strata(draw_spec, entry)) {
         parent
       } else {
         pool
       },
-      aux = variance_stage_columns(df, draw_spec$aux),
+      aux = variance_stage_aux(df, design, stages, pos, frame),
       bounds = variance_stage_bounds(df, draw_spec$bounds),
+      stratum_key = variance_frame_key(df, entry$strata$user),
+      landing = if (!is_null(landing) && identical(entry$method, "cube")) {
+        variance_landing_covariance(
+          x,
+          df,
+          design,
+          stages,
+          pos,
+          frame,
+          landing,
+          call
+        )
+      },
       spread = variance_stage_columns(df, draw_spec$spread),
       joint = if (entry$method %in% variance_joint_methods) {
         variance_stage_joint(x, df, design, stages, pos, unit, prob, call)
-      } else if (identical(entry$method, "pps_brewer") &&
-                 !identical(pps_brewer, "approximate") &&
-                 any(tabulate(pool[active & !duplicated(unit)]) == 2L)) {
-        variance_brewer_joint(x, df, design, stages, pos, unit, prob, call,
-          required = identical(pps_brewer, "syg"))
+      } else if (
+        identical(entry$method, "pps_brewer") &&
+          !identical(pps_brewer, "approximate") &&
+          any(tabulate(pool[active & !duplicated(unit)]) >= 2L)
+      ) {
+        variance_brewer_joint(
+          x,
+          df,
+          design,
+          stages,
+          pos,
+          unit,
+          prob,
+          call,
+          required = identical(pps_brewer, "syg")
+        )
       } else if (exact_pmr) {
         # The diagonal holds E(K^2) = a^2 + (2 a + 1) f.
-        variance_stage_joint(x, df, design, stages, pos, term_unit,
-          pmr$whole^2 + (2 * pmr$whole + 1) * pmr$frac, call,
-          element = pmr$element)
+        variance_stage_joint(
+          x,
+          df,
+          design,
+          stages,
+          pos,
+          term_unit,
+          pmr$whole^2 + (2 * pmr$whole + 1) * pmr$frac,
+          call,
+          element = pmr$element
+        )
       },
       systematic_draw = is_systematic_draw(draw_spec),
       order = if (is_systematic_draw(draw_spec)) {
@@ -162,28 +260,81 @@ build_variance_input <- function(x, minimum_replacement = "approximate",
     )
     # A unit taken with certainty passes its multiplier down unchanged, and
     # one drawn with replacement passes zero.
-    multiplier <- multiplier * if (!is_null(pmr)) {
-      ifelse(certain, 1, ifelse(pmr$every_hit, 0,
-        variance_pmr_multiplier(pmr$hits, pmr$whole, pmr$frac,
-          minimum_replacement)))
-    } else if (wr) {
-      as.numeric(certain)
-    } else {
-      prob
-    }
+    multiplier <- multiplier *
+      if (bwr) {
+        # Nothing below such a stage is sampled, so nothing is passed down.
+        as.numeric(certain)
+      } else if (!is_null(pmr)) {
+        ifelse(
+          certain,
+          1,
+          ifelse(
+            pmr$every_hit,
+            0,
+            variance_pmr_multiplier(
+              pmr$hits,
+              pmr$whole,
+              pmr$frac,
+              minimum_replacement
+            )
+          )
+        )
+      } else if (wr) {
+        as.numeric(certain)
+      } else {
+        prob
+      }
     parent <- unit
   }
   structure(
-    list(rows = df, weight = df$.weight, zero_from = zero_from,
-         stages = entries),
+    list(
+      rows = df,
+      weight = df$.weight,
+      zero_from = zero_from,
+      stages = entries
+    ),
     class = "samplyr_variance_input"
   )
+}
+
+#' The order of a sample's rows by `.sample_id`, the order of its draw
+#'
+#' A variance form assigns its draws to units in the order it meets them,
+#' so two exports share their columns only if they meet the units in the
+#' same order. `.sample_id` numbers the rows as [execute()] returned them
+#' and survives a reordering, which does not change the sample.
+#' @return A permutation of the rows, the identity when `.sample_id` is
+#'   absent or does not identify the rows.
+#' @noRd
+sample_draw_order <- function(x) {
+  id <- x[[".sample_id"]]
+  if (is_null(id) || anyNA(id) || anyDuplicated(id) > 0L) {
+    return(seq_len(nrow(x)))
+  }
+  order(id)
+}
+
+#' A sample with its rows in the order of its draw
+#' @noRd
+sample_in_draw_order <- function(x) {
+  at <- sample_draw_order(x)
+  if (!is.unsorted(at)) {
+    return(x)
+  }
+  x[at, ]
+}
+
+#' Whether a stage is balanced with replacement
+#' @noRd
+is_balanced_wr_draw <- function(draw_spec) {
+  draw_spec$method %in% balanced_wr_methods
 }
 
 #' Whether a stage's hits are the whole part of the expected hits or one more
 #' @noRd
 is_pmr_draw <- function(draw_spec) {
-  draw_spec$method %in% pmr_methods ||
+  draw_spec$method %in%
+    pmr_methods ||
     identical(draw_spec$method_variance, "pmr")
 }
 
@@ -202,16 +353,27 @@ is_pmr_draw <- function(draw_spec) {
 #'   `element`, a function giving the element identity of a data frame's
 #'   rows, or NULL for a clustered stage.
 #' @noRd
-variance_stage_hits <- function(x, df, design, i, pool, draw, prob, call) {
-  tol <- 1e-9
-  whole <- floor(prob + tol)
-  frac <- pmax(prob - whole, 0)
-  frac[frac < tol] <- 0
+variance_stage_hits <- function(
+  x,
+  df,
+  design,
+  i,
+  pool,
+  draw,
+  prob,
+  call,
+  balanced_wr = FALSE
+) {
+  parts <- whole_hit_parts(prob)
+  whole <- parts$whole
+  frac <- parts$frac
   cluster_vars <- design$stages[[i]]$clusters$vars
   element <- NULL
   unit <- if (!is_null(cluster_vars)) {
-    group_ids(data.frame(pool = pool, df[cluster_vars]),
-      c("pool", cluster_vars))
+    group_ids(
+      data.frame(pool = pool, df[cluster_vars]),
+      c("pool", cluster_vars)
+    )
   } else if (all(whole == 0)) {
     draw
   } else {
@@ -230,11 +392,18 @@ variance_stage_hits <- function(x, df, design, i, pool, draw, prob, call) {
         call = call
       )
     }
-    group_ids(data.frame(pool = pool, position = position),
-      c("pool", "position"))
+    group_ids(
+      data.frame(pool = pool, position = position),
+      c("pool", "position")
+    )
   }
   hits <- as.integer(table(unit[!duplicated(draw)])[as.character(unit)])
-  if (any(hits < whole | hits > whole + (frac > 0))) {
+  beyond <- if (balanced_wr) {
+    frac == 0 & hits > whole
+  } else {
+    hits > whole + (frac > 0)
+  }
+  if (any(hits < whole | beyond)) {
     abort_samplyr(
       c(
         "Stage {i}'s hits are not the whole part of each unit's expected
@@ -245,6 +414,9 @@ variance_stage_hits <- function(x, df, design, i, pool, draw, prob, call) {
       class = "samplyr_error_variance_method_unsupported",
       call = call
     )
+  }
+  if (balanced_wr) {
+    return(variance_balanced_wr_hits(pool, unit, draw, whole, frac, element))
   }
   extra <- hits > whole
   # One extra hit in a pool leaves nothing to compare it with, so every hit
@@ -259,8 +431,47 @@ variance_stage_hits <- function(x, df, design, i, pool, draw, prob, call) {
     hits[every_hit] <- 1L
     extra[every_hit] <- TRUE
   }
-  list(unit = unit, hits = hits, whole = whole, frac = frac, extra = extra,
-       every_hit = every_hit, element = element)
+  list(
+    unit = unit,
+    hits = hits,
+    whole = whole,
+    frac = frac,
+    extra = extra,
+    every_hit = every_hit,
+    element = element
+  )
+}
+
+#' The extra hits of a balanced stage with replacement, hit by hit
+#'
+#' A unit takes the whole part of its expected hits for sure, and any
+#' number of hits beyond it. Each hit beyond the whole part is a unit of
+#' its own for the stage's term, and the others take no part in it. Which
+#' of a unit's hits count as the extra ones does not matter where nothing
+#' is sampled below the stage, since they hold the same rows. A pool with
+#' one extra hit has nothing to compare it with, and every hit of it is
+#' read as a draw (`every_hit`).
+#' @return As `variance_stage_hits()`.
+#' @noRd
+variance_balanced_wr_hits <- function(pool, unit, draw, whole, frac, element) {
+  first <- !duplicated(draw)
+  rank <- stats::ave(seq_len(sum(first)), unit[first], FUN = seq_along)
+  extra <- (rank > whole[first])[match(draw, draw[first])]
+  extra_hits <- tapply(draw[extra], pool[extra], function(d) length(unique(d)))
+  every_hit <- pool %in% as.integer(names(extra_hits)[extra_hits == 1L])
+  own <- extra | every_hit
+  list(
+    unit = group_ids(
+      data.frame(own = own, id = ifelse(own, draw, unit)),
+      c("own", "id")
+    ),
+    hits = rep(1L, length(draw)),
+    whole = whole,
+    frac = frac,
+    extra = own,
+    every_hit = every_hit,
+    element = element
+  )
 }
 
 #' The frame position of an element stage's rows, from the digest
@@ -291,7 +502,7 @@ variance_hit_element <- function(x, i) {
 variance_one_draw_over_strata <- function(draw_spec, entry) {
   length(entry$strata$user) > 0L &&
     (identical(draw_spec$method, "cube") ||
-       isTRUE(draw_spec$method_supports_strata))
+      isTRUE(draw_spec$method_supports_strata))
 }
 
 #' The named columns of the rows as a matrix, or the names that are missing
@@ -305,8 +516,190 @@ variance_stage_columns <- function(df, vars) {
     all(vapply(df[vars], is.numeric, logical(1)))
   list(
     values = if (usable) as.matrix(df[vars]),
-    missing = if (usable) character(0) else if (length(missing)) missing else vars
+    missing = if (usable) {
+      character(0)
+    } else if (length(missing)) {
+      missing
+    } else {
+      vars
+    }
   )
+}
+
+#' A key of the rows over some columns, the same on a sample and its frame
+#' @noRd
+variance_frame_key <- function(data, vars) {
+  if (length(vars) == 0L) {
+    return(rep("", nrow(data)))
+  }
+  do.call(paste, c(lapply(data[vars], as.character), sep = "\r"))
+}
+
+#' The columns that identify a stage's units, on the rows and on a frame
+#'
+#' The strata and the clusters of the stage and of the stages above it.
+#' @noRd
+variance_unit_vars <- function(design, stages, pos) {
+  unique(unlist(lapply(stages[seq_len(pos)], function(j) {
+    c(design$stages[[j]]$strata$vars, design$stages[[j]]$clusters$vars)
+  })))
+}
+
+#' The balancing values of a stage's units
+#'
+#' An element stage reads them on the rows. A stage drawn on clusters was
+#' balanced on each cluster's sum over the frame, which the sample's rows
+#' do not hold, so it reads them on the frame, and has none without it.
+#' @return As `variance_stage_columns()`.
+#' @noRd
+variance_stage_aux <- function(df, design, stages, pos, frame) {
+  stage <- design$stages[[stages[pos]]]
+  vars <- stage$draw_spec$aux
+  if (is_null(vars) || is_null(stage$clusters)) {
+    return(variance_stage_columns(df, vars))
+  }
+  key_vars <- variance_unit_vars(design, stages, pos)
+  if (
+    is_null(frame) ||
+      !all(c(key_vars, vars) %in% names(frame)) ||
+      !all(key_vars %in% names(df)) ||
+      !all(vapply(frame[vars], is.numeric, logical(1)))
+  ) {
+    return(list(values = NULL, missing = vars, clustered = TRUE))
+  }
+  sums <- rowsum(
+    as.matrix(frame[vars]),
+    variance_frame_key(frame, key_vars),
+    reorder = FALSE
+  )
+  values <- sums[
+    match(variance_frame_key(df, key_vars), rownames(sums)),
+    ,
+    drop = FALSE
+  ]
+  rownames(values) <- NULL
+  if (anyNA(values)) {
+    return(list(values = NULL, missing = vars, clustered = TRUE))
+  }
+  list(values = values, missing = character(0))
+}
+
+#' The columns of a balanced block: a size column per stratum, the
+#' balancing variables over the probabilities, and the bound categories
+#' @noRd
+variance_balanced_columns <- function(stratum_key, prob, aux, bounds) {
+  levels_seen <- unique(stratum_key)
+  size <- outer(stratum_key, levels_seen, "==") + 0
+  colnames(size) <- paste0("size:", levels_seen)
+  if (!is_null(aux)) {
+    aux <- aux / prob
+    colnames(aux) <- paste0("aux:", colnames(aux))
+  }
+  cbind(size, aux, bounds)
+}
+
+#' The covariance of the balancing totals of a cube at the first stage
+#'
+#' The design is drawn again on the frame, and each redraw gives the HT
+#' totals of the columns of `variance_balanced_columns()` over its units
+#' not taken with certainty. The flight phase keeps those totals fixed, so
+#' their covariance is what the landing phase adds.
+#' @return A covariance matrix named by column.
+#' @noRd
+variance_landing_covariance <- function(
+  x,
+  df,
+  design,
+  stages,
+  pos,
+  frame,
+  landing,
+  call
+) {
+  refuse <- function(why) {
+    abort_samplyr(
+      c(
+        "{.code balanced = \"landing\"} cannot be used for this sample.",
+        "x" = why,
+        "i" = "{.code balanced = \"deville_tille\"} needs no redraw."
+      ),
+      class = "samplyr_error_variance_method_unsupported",
+      call = call
+    )
+  }
+  if (pos != 1L || stages[1L] != 1L) {
+    refuse(
+      "Its cube stage is not the first stage of the design, and only
+      the first stage is drawn again from a frame."
+    )
+  }
+  stage <- design$stages[[1L]]
+  vars <- stage$draw_spec$aux
+  bound_vars <- stage$draw_spec$bounds
+  key_vars <- variance_unit_vars(design, stages, 1L)
+  redraws <- tryCatch(
+    suppressWarnings(suppressMessages(
+      if (length(design$stages) > 1L) {
+        execute(
+          design,
+          frame,
+          stages = 1L,
+          seed = landing$seed,
+          reps = landing$draws,
+          frame_digest = "none"
+        )
+      } else {
+        execute(
+          design,
+          frame,
+          seed = landing$seed,
+          reps = landing$draws,
+          frame_digest = "none"
+        )
+      }
+    )),
+    error = function(e) {
+      refuse(paste0(
+        "The design could not be drawn again on the frame: ",
+        conditionMessage(e)
+      ))
+    }
+  )
+  d <- as.data.frame(redraws)
+  if (!is_null(stage$clusters)) {
+    # One row per cluster of each redraw. An element stage has one per unit.
+    first <- !duplicated(data.frame(
+      d$.replicate,
+      variance_frame_key(d, key_vars)
+    ))
+    d <- d[first, , drop = FALSE]
+  }
+  weight <- d[[".weight_1"]] %||% d[[".weight"]]
+  prob <- 1 / weight
+  keep <- !is_certainty_probability(prob)
+  d <- d[keep, , drop = FALSE]
+  prob <- prob[keep]
+  aux <- if (!is_null(vars)) {
+    held <- variance_stage_aux(d, design, stages, 1L, frame)
+    if (is_null(held$values)) {
+      refuse(
+        "The frame does not hold the balancing variables of its
+        units."
+      )
+    }
+    held$values
+  }
+  bounds <- if (!is_null(bound_vars)) {
+    variance_stage_bounds(d, bound_vars)$values
+  }
+  columns <- variance_balanced_columns(
+    variance_frame_key(d, stage$strata$vars),
+    prob,
+    aux,
+    bounds
+  )
+  totals <- rowsum(columns, d$.replicate)
+  stats::cov(totals)
 }
 
 #' The indicators of every category of a stage's bound variables
@@ -339,8 +732,12 @@ variance_stage_bounds <- function(df, vars) {
 #' @noRd
 variance_stage_values <- function(stage, what, rows, call) {
   held <- stage[[what]]
-  role <- switch(what, aux = "balancing variables",
-    bounds = "bound variables", "coordinates")
+  role <- switch(
+    what,
+    aux = "balancing variables",
+    bounds = "bound variables",
+    "coordinates"
+  )
   if (is_null(held)) {
     abort_variance_form("Stage {stage$stage} records no {role}.", call = call)
   }
@@ -350,6 +747,20 @@ variance_stage_values <- function(stage, what, rows, call) {
       held$missing
     } else {
       colnames(held$values)
+    }
+    if (isTRUE(held$clustered)) {
+      abort_samplyr(
+        c(
+          "Stage {stage$stage} was balanced on its clusters' sums of
+           {.field {columns}} over the frame, which the sample's rows do
+           not hold.",
+          "i" = "Give the frame the stage was drawn from as
+                 {.field frame} in {.arg variance_options}, with the
+                 clusters' columns and these variables."
+        ),
+        class = "samplyr_error_variance_columns_missing",
+        call = call
+      )
     }
     abort_samplyr(
       c(
@@ -367,7 +778,9 @@ variance_stage_values <- function(stage, what, rows, call) {
 
 #' @noRd
 check_variance_input_prob <- function(prob, unit, wr, stage, call) {
-  bad <- is_null(prob) || any(!is.finite(prob)) || any(prob <= 0) ||
+  bad <- is_null(prob) ||
+    any(!is.finite(prob)) ||
+    any(prob <= 0) ||
     (!wr && any(prob > 1 + 100 * .Machine$double.eps))
   first <- !duplicated(unit)
   if (bad || any(prob != prob[first][match(unit, unit[first])])) {
@@ -386,11 +799,15 @@ check_variance_input_prob <- function(prob, unit, wr, stage, call) {
 #' pool scaled by the pool's multiplier. Each pool's kernel follows the
 #' stage's method (`variance_stage_kernel()`).
 #' @noRd
-build_variance_form <- function(input, psd = "refuse",
-                                systematic = "approximate",
-                                balanced = "approximate", neighbors = 3L,
-                                minimum_replacement = "approximate",
-                                call = rlang::caller_env()) {
+build_variance_form <- function(
+  input,
+  psd = "refuse",
+  systematic = "approximate",
+  balanced = "approximate",
+  neighbors = 3L,
+  minimum_replacement = "approximate",
+  call = rlang::caller_env()
+) {
   terms <- list()
   for (s in input$stages) {
     act <- s$active
@@ -401,8 +818,29 @@ build_variance_form <- function(input, psd = "refuse",
     unit <- match(s$unit, ids)
     unit[!act] <- NA_integer_
     first <- match(ids, s$unit)
-    family <- variance_stage_family(s, call, balanced = balanced,
-      minimum_replacement = minimum_replacement)
+    family <- variance_stage_family(
+      s,
+      call,
+      balanced = balanced,
+      minimum_replacement = minimum_replacement
+    )
+    if (
+      identical(balanced, "landing") &&
+        identical(family, "deville_tille") &&
+        is_null(s$landing)
+    ) {
+      abort_samplyr(
+        c(
+          "{.code balanced = \"landing\"} cannot be used for stage
+           {s$stage}, drawn with {.val {s$method}}.",
+          "x" = "The landing variance is taken from redraws of a
+                 {.val cube} at the first stage of a single-phase sample.",
+          "i" = "{.code balanced = \"deville_tille\"} needs no redraw."
+        ),
+        class = "samplyr_error_variance_method_unsupported",
+        call = call
+      )
+    }
     # A balanced draw made once over the strata of a parent is one block.
     unit_pool <- if (identical(family, "deville_tille")) {
       s$block[first]
@@ -421,18 +859,34 @@ build_variance_form <- function(input, psd = "refuse",
     blocks <- lapply(seq_along(members), function(b) {
       m <- members[[b]]
       where <- paste0("stage ", s$stage, ", pool ", b)
-      block <- variance_stage_kernel(s, s$unit[first[m]], s$prob[first[m]],
-        where, psd, call, sd_form = sd_form, family = family,
-        rows = first[m], neighbors = neighbors)
+      block <- variance_stage_kernel(
+        s,
+        s$unit[first[m]],
+        s$prob[first[m]],
+        where,
+        psd,
+        call,
+        sd_form = sd_form,
+        family = family,
+        rows = first[m],
+        neighbors = neighbors
+      )
       multiplier <- unique(s$multiplier[first[m]])
       if (length(multiplier) != 1L) {
-        abort_variance_form("A pool's units differ in their multiplier.",
-          call = call)
+        abort_variance_form(
+          "A pool's units differ in their multiplier.",
+          call = call
+        )
       }
       variance_block_scale(block, multiplier)
     })
-    terms[[length(terms) + 1L]] <- variance_term(unit, blocks, members,
-      n_units = length(ids), call = call)
+    terms[[length(terms) + 1L]] <- variance_term(
+      unit,
+      blocks,
+      members,
+      n_units = length(ids),
+      call = call
+    )
   }
   variance_form(terms, nrow(input$rows), call = call)
 }
@@ -448,12 +902,23 @@ variance_joint_methods <- c("pps_cps", "pps_sampford")
 #' rows than the variance input's. Units are matched by the values that
 #' identify them, and the matrix diagonal must equal each unit's recorded
 #' probability.
-#' @return A list with the matrix and `index`, the matrix row of each of the
-#'   input's units at this stage.
+#' @return A list with the matrix, `index`, the matrix row of each of the
+#'   input's units at this stage, and for a Brewer stage `exact`, whether
+#'   each unit's row is exact.
 #' @noRd
-variance_stage_joint <- function(x, df, design, stages, pos, unit, prob,
-                                 call, element = NULL) {
+variance_stage_joint <- function(
+  x,
+  df,
+  design,
+  stages,
+  pos,
+  unit,
+  prob,
+  call,
+  element = NULL
+) {
   i <- stages[pos]
+  local_joint_exact_flags()
   matrix <- tryCatch(
     joint_expectation(x, stages = i)[[i]],
     samplyr_error_digest_summarized = function(e) {
@@ -474,7 +939,8 @@ variance_stage_joint <- function(x, df, design, stages, pos, unit, prob,
     }
   )
   rows <- stage_unit_rows(
-    export_rows(x, design, stages, notify = FALSE, call = call), i
+    export_rows(x, design, stages, notify = FALSE, call = call),
+    i
   )
   own_key <- variance_unit_key(df, design, stages, pos, element)
   joint_key <- unique(variance_unit_key(rows, design, stages, pos, element))
@@ -483,31 +949,57 @@ variance_stage_joint <- function(x, df, design, stages, pos, unit, prob,
   index[unit[first]] <- match(own_key[first], joint_key)
   # Placeholders below their record's stage have no unit in the matrix.
   real <- unit[first][!is.na(index[unit[first]])]
-  if (is_null(matrix) || nrow(matrix) != length(joint_key) ||
-      !isTRUE(all.equal(diag(matrix)[index[real]],
-        prob[first][match(real, unit[first])], tolerance = 1e-10))) {
+  # The guard is against units matched to the wrong rows, a gap of the order
+  # of the probabilities. An exact joint matrix can hold on its diagonal the
+  # probabilities its method realizes, within 1e-9 of the recorded ones.
+  if (
+    is_null(matrix) ||
+      nrow(matrix) != length(joint_key) ||
+      !isTRUE(all.equal(
+        diag(matrix)[index[real]],
+        prob[first][match(real, unit[first])],
+        tolerance = 1e-8
+      ))
+  ) {
     abort_variance_form(
       "The joint probabilities of stage {i} do not match its units.",
       call = call
     )
   }
-  list(matrix = matrix, index = index)
+  flags <- attr(matrix, "exact")
+  exact <- if (!is_null(flags)) {
+    out <- rep(FALSE, max(unit))
+    out[real] <- flags[index[real]]
+    out
+  }
+  attr(matrix, "exact") <- NULL
+  list(matrix = matrix, index = index, exact = exact)
 }
 
 #' The joint probabilities of a Brewer stage, where the record gives them
 #'
 #' Brewer's method has exact joint probabilities for two draws in a pool,
-#' which Sen-Yates-Grundy can use. They need every unit's chance, so a
-#' sample whose record does not give them, as when its digest summarized
-#' them or the stage draws a certainty plan's zones, keeps Brewer's
-#' approximation, and NULL is returned. Any refusal of the joint
+#' and sondage enumerates them on a pool small enough
+#' (`brewer_joint_is_exact()`). Sen-Yates-Grundy uses them there, and a
+#' larger pool keeps Brewer's approximation, so the warning about its
+#' approximate matrix is not raised here. They need every unit's chance,
+#' so a sample whose record does not give them, as when its digest
+#' summarized them or the stage draws a certainty plan's zones, keeps
+#' Brewer's approximation, and NULL is returned. Any refusal of the joint
 #' probabilities falls back that way, since the approximation needs none,
-#' unless they are `required`, and the refusal is then raised. Pools of
-#' more draws keep the approximation, so the warning about their
-#' approximate matrix is not raised here.
+#' unless they are `required`, and the refusal is then raised.
 #' @noRd
-variance_brewer_joint <- function(x, df, design, stages, pos, unit, prob,
-                                  call, required = FALSE) {
+variance_brewer_joint <- function(
+  x,
+  df,
+  design,
+  stages,
+  pos,
+  unit,
+  prob,
+  call,
+  required = FALSE
+) {
   fetch <- function() {
     withCallingHandlers(
       variance_stage_joint(x, df, design, stages, pos, unit, prob, call),
@@ -530,7 +1022,8 @@ variance_brewer_joint <- function(x, df, design, stages, pos, unit, prob,
 #' with the digest's own function. Units placed nowhere, placed twice, or
 #' sharing a position within a pool leave the order unknown.
 #' @return A list with `position`, per unit id (NA where unknown), and
-#'   `status`: "ok", "no_digest" or "unmatched".
+#'   `status`: "ok", "no_digest", "untraced" (a digest that keeps no
+#'   trace of the stage's selection) or "unmatched".
 #' @noRd
 variance_stage_order <- function(x, df, design, stages, pos, unit, pool) {
   i <- stages[pos]
@@ -541,7 +1034,7 @@ variance_stage_order <- function(x, df, design, stages, pos, unit, pool) {
   stage <- Filter(function(s) identical(s$stage_id, i), digest$stages)
   selected <- if (length(stage)) stage[[1]]$selected
   if (is_null(selected) || nrow(selected) == 0L) {
-    return(list(position = NULL, status = "no_digest"))
+    return(list(position = NULL, status = "untraced"))
   }
   cluster_vars <- design$stages[[i]]$clusters$vars
   row_position <- if (is_null(cluster_vars)) {
@@ -569,7 +1062,8 @@ variance_stage_order <- function(x, df, design, stages, pos, unit, pool) {
   placed <- !is.na(position[unit[first]])
   clash <- anyDuplicated(
     paste(pool[first], position[unit[first]])[placed]
-  ) > 0L
+  ) >
+    0L
   if (!all(agrees) || clash) {
     return(list(position = NULL, status = "unmatched"))
   }
@@ -601,17 +1095,27 @@ variance_unit_key <- function(df, design, stages, pos, element = NULL) {
 #' SRSWR and multinomial PPS, Poisson for the random-size methods.
 #' @param units The stage's units of this pool.
 #' @noRd
-variance_stage_kernel <- function(stage, units, prob, where, psd, call,
-                                  sd_form = NULL,
-                                  family = variance_stage_family(stage, call),
-                                  rows = NULL, neighbors = 3L) {
+variance_stage_kernel <- function(
+  stage,
+  units,
+  prob,
+  where,
+  psd,
+  call,
+  sd_form = NULL,
+  family = variance_stage_family(stage, call),
+  rows = NULL,
+  neighbors = 3L
+) {
   n <- length(prob)
   if (identical(family, "poisson")) {
     return(variance_kernel_poisson(prob))
   }
   # A block over several strata needs two units in each of them.
   strata <- if (identical(family, "deville_tille")) stage$pool[rows]
-  if (n < 2L || (!is_null(strata) && any(tabulate(match(strata, strata)) == 1L))) {
+  if (
+    n < 2L || (!is_null(strata) && any(tabulate(match(strata, strata)) == 1L))
+  ) {
     abort_samplyr(
       c(
         "Stage {stage$stage} has a stratum with one sampled unit that was not
@@ -629,23 +1133,52 @@ variance_stage_kernel <- function(stage, units, prob, where, psd, call,
   if (!is_null(stage$pmr) && stage$pmr$every_hit[rows[1L]]) {
     return(variance_kernel_wr(n))
   }
-  # Two draws of Brewer's method have exact joint probabilities, and a
-  # stage of the Brewer family holds a joint matrix only for that method.
-  if (identical(family, "brewer") && n == 2L && !is_null(stage$joint)) {
+  # A Brewer pool whose joint probabilities are exact takes them. A stage of
+  # the Brewer family holds a joint matrix only for that method.
+  if (
+    identical(family, "brewer") &&
+      !is_null(stage$joint$exact) &&
+      all(stage$joint$exact[units] %in% TRUE)
+  ) {
     family <- "syg"
   }
-  switch(family,
+  switch(
+    family,
     srs = variance_kernel_srswor(n, prob[1L]),
     wr = variance_kernel_wr(n),
+    bwr_wr = variance_kernel_wr(n),
+    bwr_resid = {
+      aux <- if (!is_null(stage$aux)) {
+        variance_stage_values(stage, "aux", rows, call)
+      }
+      # One size column, then the balancing variables over the expected
+      # hits, one row per extra hit.
+      variance_kernel_wr_residual(
+        variance_balanced_columns(stage$stratum_key[rows], prob, aux, NULL),
+        where,
+        call = call
+      )
+    },
     brewer = variance_kernel_brewer(prob),
     pmr_wr = variance_kernel_pmr_wr(stage$pmr$hits[rows]),
-    pmr_brewer = variance_kernel_pmr_brewer(stage$pmr$frac[rows],
-      stage$pmr$hits[rows], where, psd = psd, call = call),
+    pmr_brewer = variance_kernel_pmr_brewer(
+      stage$pmr$frac[rows],
+      stage$pmr$hits[rows],
+      where,
+      psd = psd,
+      call = call
+    ),
     pmr_syg = {
       idx <- stage$joint$index[units]
-      variance_kernel_pmr_syg(stage$pmr$frac[rows], stage$pmr$whole[rows],
-        stage$pmr$hits[rows], stage$joint$matrix[idx, idx, drop = FALSE],
-        where, psd = psd, call = call)
+      variance_kernel_pmr_syg(
+        stage$pmr$frac[rows],
+        stage$pmr$whole[rows],
+        stage$pmr$hits[rows],
+        stage$joint$matrix[idx, idx, drop = FALSE],
+        where,
+        psd = psd,
+        call = call
+      )
     },
     deville_tille = {
       aux <- if (!is_null(stage$aux)) {
@@ -658,20 +1191,47 @@ variance_stage_kernel <- function(stage, units, prob, where, psd, call,
       }
       # One size column per stratum of the block, then the balancing
       # variables over the probabilities.
-      size <- outer(strata, unique(strata), "==") + 0
-      variance_kernel_deville_tille(prob, cbind(size, aux / prob, bounds),
-        where, call = call)
+      columns <- variance_balanced_columns(
+        stage$stratum_key[rows],
+        prob,
+        aux,
+        bounds
+      )
+      landing <- if (!is_null(stage$landing)) {
+        # A column the redraws never met has no variance among them.
+        v <- matrix(0, ncol(columns), ncol(columns))
+        at <- match(colnames(columns), colnames(stage$landing))
+        v[!is.na(at), !is.na(at)] <- stage$landing[
+          at[!is.na(at)],
+          at[!is.na(at)]
+        ]
+        v
+      }
+      variance_kernel_deville_tille(
+        prob,
+        columns,
+        where,
+        landing = landing,
+        call = call
+      )
     },
     local_mean = {
       spread <- variance_stage_values(stage, "spread", rows, call)
-      found <- sondage::spread_neighbors(spread, seq_len(n),
-        k = min(neighbors, n - 1L))
+      found <- sondage::spread_neighbors(
+        spread,
+        seq_len(n),
+        k = min(neighbors, n - 1L)
+      )
       variance_kernel_local_mean(found$unit, found$neighbor, n, call = call)
     },
     syg = {
       idx <- stage$joint$index[units]
-      variance_kernel_syg(prob, stage$joint$matrix[idx, idx, drop = FALSE],
-        where, psd = psd)
+      variance_kernel_syg(
+        prob,
+        stage$joint$matrix[idx, idx, drop = FALSE],
+        where,
+        psd = psd
+      )
     }
   )
 }
@@ -702,13 +1262,24 @@ variance_systematic_form <- function(stage, systematic, call) {
       c(
         "Stage {stage$stage}'s successive differences need the order the
          sampler used, which this sample does not record.",
-        "x" = if (identical(stage$order$status, "no_digest")) {
-          "The sample carries no frame digest."
-        } else {
+        "x" = switch(
+          stage$order$status,
+          no_digest = "The sample carries no frame digest.",
+          untraced = "The frame digest keeps no trace of this stage's
+                      selection.",
           "The frame digest's positions do not match the sample's units."
-        },
-        "i" = "Execute with the default {.code frame_digest = \"summary\"},
-               or use {.code systematic = \"approximate\"}."
+        ),
+        "i" = switch(
+          stage$order$status,
+          no_digest = "Execute with the default
+                       {.code frame_digest = \"summary\"}. A replicated
+                       execution records none by default, and a second
+                       phase drawn within the first phase's pools is read
+                       as one phase with no digest of its own.",
+          untraced = "A replicated execution keeps no trace of its
+                      selections, whatever its {.arg frame_digest}."
+        ),
+        "i" = "{.code systematic = \"approximate\"} needs no order."
       ),
       class = "samplyr_error_variance_sort_unavailable",
       call = call
@@ -719,20 +1290,44 @@ variance_systematic_form <- function(stage, systematic, call) {
 
 #' The variance family of a stage, or a refusal for what has no kernel yet
 #' @noRd
-variance_stage_family <- function(stage, call, balanced = "approximate",
-                                  minimum_replacement = "approximate") {
+variance_stage_family <- function(
+  stage,
+  call,
+  balanced = "approximate",
+  minimum_replacement = "approximate"
+) {
   method <- stage$method
   declared <- stage$variance_family
-  # A systematic walk never selects some pairs together, so its joint
-  # expectations give no unbiased form.
+  # The extra hits of a balanced stage with replacement: read as draws
+  # with replacement, or their residuals on the balancing variables.
+  if (isTRUE(stage$balanced_wr)) {
+    if (identical(balanced, "landing")) {
+      abort_samplyr(
+        c(
+          "{.code balanced = \"landing\"} cannot be used for stage
+           {stage$stage}, drawn with {.val {method}}.",
+          "x" = "The landing variance is taken from redraws of a
+                 {.val cube} at the first stage of a single-phase sample.",
+          "i" = "{.code balanced = \"deville_tille\"} needs no redraw."
+        ),
+        class = "samplyr_error_variance_method_unsupported",
+        call = call
+      )
+    }
+    return(if (identical(balanced, "deville_tille")) "bwr_resid" else "bwr_wr")
+  }
+  # The exact form needs every pair of extra hits to occur together with
+  # a positive probability. Chromy's extra hits do. A systematic walk never
+  # selects some pairs together, and a registered method declares nothing
+  # on its extra hits.
   pmr_family <- if (identical(minimum_replacement, "approximate")) {
     "pmr_wr"
   } else if (identical(minimum_replacement, "brewer")) {
     "pmr_brewer"
-  } else if (!identical(method, "pps_systematic_mr")) {
+  } else if (identical(method, "pps_chromy")) {
     "pmr_syg"
   }
-  balanced_family <- if (identical(balanced, "deville_tille")) {
+  balanced_family <- if (balanced %in% c("deville_tille", "landing")) {
     "deville_tille"
   } else {
     "brewer"
@@ -740,10 +1335,18 @@ variance_stage_family <- function(stage, call, balanced = "approximate",
   # A stage both balanced and spread has no form of its own here.
   spatial_family <- if (!isTRUE(stage$balanced_and_spread)) "local_mean"
   family <- if (!is_null(declared)) {
-    switch(declared, srs = "srs", pps_brewer = "brewer", poisson = "poisson",
-      wr = "wr", balanced = balanced_family,
-      systematic = "brewer", spatial = spatial_family, pmr = pmr_family,
-      NULL)
+    switch(
+      declared,
+      srs = "srs",
+      pps_brewer = "brewer",
+      poisson = "poisson",
+      wr = "wr",
+      balanced = balanced_family,
+      systematic = "brewer",
+      spatial = spatial_family,
+      pmr = pmr_family,
+      NULL
+    )
   } else if (method %in% pmr_methods) {
     pmr_family
   } else if (method %in% spatial_balanced_methods) {
@@ -758,15 +1361,21 @@ variance_stage_family <- function(stage, call, balanced = "approximate",
     "syg"
   } else if (identical(method, "cube")) {
     balanced_family
-  } else if (method %in% c("pps_brewer", "pps_sps", "pps_pareto",
-                            "pps_systematic")) {
+  } else if (
+    method %in% c("pps_brewer", "pps_sps", "pps_pareto", "pps_systematic")
+  ) {
     "brewer"
   }
   if (is_null(family)) {
-    reason <- if (identical(declared, "pmr") || method %in% pmr_methods) {
+    reason <- if (identical(method, "pps_systematic_mr")) {
       "A systematic walk never selects some pairs of units together, so the
        exact form of {.code minimum_replacement = \"syg\"} does not exist
        for it."
+    } else if (identical(declared, "pmr") || method %in% pmr_methods) {
+      "The exact form of {.code minimum_replacement = \"syg\"} needs every
+       pair of units to hold an extra hit together with a positive
+       probability. A registered method declares nothing on its extra hits,
+       so the form is built for {.val pps_chromy} only."
     } else if (identical(declared, "spatial")) {
       "A sample both balanced and spread has no variance form here yet."
     } else if (!is_null(declared)) {
@@ -775,13 +1384,19 @@ variance_stage_family <- function(stage, call, balanced = "approximate",
     } else {
       "It has no variance form here yet."
     }
+    hint <- if (identical(declared, "pmr") || method %in% pmr_methods) {
+      "{.code minimum_replacement = \"approximate\"} and
+       {.code \"brewer\"} need no joint probabilities."
+    } else {
+      "{.code type = \"subbootstrap\"} gives a generic bootstrap for this
+       stage."
+    }
     abort_samplyr(
       c(
         "Generalized replicates cannot represent stage {stage$stage}, drawn
          with {.val {method}}.",
         "x" = reason,
-        "i" = "{.code type = \"subbootstrap\"} gives a generic bootstrap
-               for this stage."
+        "i" = hint
       ),
       class = "samplyr_error_variance_method_unsupported",
       call = call

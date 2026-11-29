@@ -339,7 +339,10 @@ test_that("bounds converge with many strata within the iteration cap", {
   sizes <- rep(c(500, 10), length.out = n_strata)
   frame <- data.frame(
     id = seq_len(sum(sizes)),
-    stratum = rep(paste0("S", sprintf("%03d", seq_len(n_strata))), times = sizes)
+    stratum = rep(
+      paste0("S", sprintf("%03d", seq_len(n_strata))),
+      times = sizes
+    )
   )
 
   # Small strata (N = 10) get proportional targets below min_n = 3.
@@ -375,8 +378,13 @@ test_that("bounds work with highly skewed population and tight bounds", {
 test_that("bounds saturate correctly (all strata at min or max)", {
   frame <- data.frame(
     id = 1:1100,
-    stratum = c(rep("A", 500), rep("B", 300), rep("C", 200),
-                rep("D", 50), rep("E", 50))
+    stratum = c(
+      rep("A", 500),
+      rep("B", 300),
+      rep("C", 200),
+      rep("D", 50),
+      rep("E", 50)
+    )
   )
 
   # Proportional A=22.7, B=13.6, C=9.1, D=2.3, E=2.3 under min 8, max 12.
@@ -529,7 +537,8 @@ test_that("every allocation method preserves its total and respects N_h", {
     },
     optimal = function(d) {
       stratify_by(
-        d, h,
+        d,
+        h,
         variance = aux[c("h", "var")],
         cost = aux[c("h", "cost")],
         alloc = "optimal"
@@ -537,7 +546,8 @@ test_that("every allocation method preserves its total and respects N_h", {
     },
     power = function(d) {
       stratify_by(
-        d, h,
+        d,
+        h,
         cv = aux[c("h", "cv")],
         importance = aux[c("h", "importance")],
         alloc = "power"
@@ -600,8 +610,12 @@ test_that("a request above the population becomes a census", {
 test_that("with-replacement allocation is not bounded by distinct units", {
   frame <- alloc_frame(c(10, 90))
 
-  for (method in c("srswr", "pps_multinomial", "pps_chromy",
-                   "pps_systematic_mr")) {
+  for (method in c(
+    "srswr",
+    "pps_multinomial",
+    "pps_chromy",
+    "pps_systematic_mr"
+  )) {
     mk <- function(...) {
       design <- if (method == "srswr") {
         sampling_design() |>
@@ -644,6 +658,7 @@ test_that("zero-factor strata level up from their own minimums", {
 })
 
 test_that("bounded allocation holds its invariants under random inputs", {
+  skip_if_slow()
   withr::with_seed(415, {
     for (i in seq_len(200)) {
       H <- sample(2:8, 1)
@@ -687,6 +702,7 @@ test_that("a binding lower bound pushes a free stratum below its share", {
 })
 
 test_that("interior strata share one scale", {
+  skip_if_slow()
   # Integerization moves an interior stratum by less than 1 / factor_h.
   withr::with_seed(416, {
     checked <- 0L
@@ -695,7 +711,10 @@ test_that("interior strata share one scale", {
       factors <- runif(H, 0.5, 10)
       N_h <- sample(3:200, H, replace = TRUE)
       lower <- pmin(sample(0:15, H, replace = TRUE), N_h)
-      upper <- pmax(pmin(N_h, sample(c(5, 20, 60, 200), H, replace = TRUE)), lower)
+      upper <- pmax(
+        pmin(N_h, sample(c(5, 20, 60, 200), H, replace = TRUE)),
+        lower
+      )
       total <- sum(lower) + floor(runif(1) * (sum(upper) - sum(lower) + 1))
 
       out <- samplyr:::allocate_bounded(factors, total, lower, upper)
@@ -745,7 +764,10 @@ test_that("several factors far below the others keep their ratios", {
   # as 1:3:6.
   expect_identical(
     samplyr:::allocate_bounded(
-      c(1, 1e-320, 3e-320, 6e-320), 40, rep(0, 4), c(10, 100, 100, 100)
+      c(1, 1e-320, 3e-320, 6e-320),
+      40,
+      rep(0, 4),
+      c(10, 100, 100, 100)
     ),
     c(10L, 3L, 9L, 18L)
   )
@@ -765,8 +787,7 @@ test_that("several factors far below the others keep their ratios", {
   # largest double keep their sum finite.
   for (scale in c(1e-320, 1, 1e300)) {
     expect_identical(
-      samplyr:::allocate_bounded(c(1, 2, 4) * scale, 25, rep(0, 3),
-                                 rep(10, 3)),
+      samplyr:::allocate_bounded(c(1, 2, 4) * scale, 25, rep(0, 3), rep(10, 3)),
       c(5L, 10L, 10L),
       info = scale
     )
@@ -779,8 +800,11 @@ test_that("several factors far below the others keep their ratios", {
   # The same through `importance` and through Neyman's variances.
   frame <- alloc_frame(c(10, 100, 100, 100))
   sizes <- sampling_design() |>
-    stratify_by(h, alloc = "proportional",
-                importance = c(A = 1, B = 1e-320, C = 3e-320, D = 6e-320)) |>
+    stratify_by(
+      h,
+      alloc = "proportional",
+      importance = c(A = 1, B = 1e-320, C = 3e-320, D = 6e-320)
+    ) |>
     draw(n = 40) |>
     alloc_exec(frame, seed = 1)
   expect_equal(as.vector(table(sizes$h)), c(10L, 3L, 9L, 18L))
@@ -943,39 +967,65 @@ test_that("the capping message names the strata and the units moved", {
 # county, and neighborhoods numbered within each town.
 spss_poll_frame <- function() {
   towns <- data.frame(
-    county = rep(c("Central", "Eastern", "Northern", "Southern", "Western"),
-                 c(13, 13, 15, 6, 6))
+    county = rep(
+      c("Central", "Eastern", "Northern", "Southern", "Western"),
+      c(13, 13, 15, 6, 6)
+    )
   )
   towns$town <- stats::ave(seq_len(nrow(towns)), towns$county, FUN = seq_along)
   towns$n_nbr <- (seq_len(nrow(towns)) %% 4L) + 2L
   frame <- towns[rep(seq_len(nrow(towns)), towns$n_nbr), c("county", "town")]
-  frame$nbrhood <- stats::ave(seq_len(nrow(frame)),
-                              frame$county, frame$town, FUN = seq_along)
+  frame$nbrhood <- stats::ave(
+    seq_len(nrow(frame)),
+    frame$county,
+    frame$town,
+    FUN = seq_along
+  )
   sizes <- 20L + (seq_len(nrow(frame)) * 7L) %% 31L
   frame <- frame[rep(seq_len(nrow(frame)), sizes), ]
-  frame$voteid <- stats::ave(seq_len(nrow(frame)),
-                             frame$county, frame$town, frame$nbrhood,
-                             FUN = seq_along)
-  frame$town_size <- stats::ave(frame$voteid, frame$county, frame$town,
-                                FUN = length)
+  frame$voteid <- stats::ave(
+    seq_len(nrow(frame)),
+    frame$county,
+    frame$town,
+    frame$nbrhood,
+    FUN = seq_along
+  )
+  frame$town_size <- stats::ave(
+    frame$voteid,
+    frame$county,
+    frame$town,
+    FUN = length
+  )
   rownames(frame) <- NULL
   frame
 }
 
 test_that("frac with min_n and max_n reproduces the SPSS rate rule", {
+  skip_if_slow()
   frame <- spss_poll_frame()
   design <- sampling_design() |>
     add_stage("Town") |>
     stratify_by(county) |>
     cluster_by(county, town) |>
-    draw(frac = 0.3, min_n = 3, max_n = 5, round = "nearest",
-         method = "pps_sampford", mos = town_size) |>
+    draw(
+      frac = 0.3,
+      min_n = 3,
+      max_n = 5,
+      round = "nearest",
+      method = "pps_sampford",
+      mos = town_size
+    ) |>
     add_stage("Voters") |>
     stratify_by(nbrhood) |>
     draw(frac = 0.2, round = "nearest")
 
   s1 <- execute(design, frame, seed = 1, stages = 1)
-  towns <- unique(as.data.frame(s1)[c("county", "town", "town_size", ".weight")])
+  towns <- unique(as.data.frame(s1)[c(
+    "county",
+    "town",
+    "town_size",
+    ".weight"
+  )])
   expect_identical(
     c(table(towns$county)),
     c(Central = 4L, Eastern = 4L, Northern = 5L, Southern = 3L, Western = 3L)
@@ -1007,18 +1057,28 @@ test_that("frac with min_n and max_n reproduces the SPSS rate rule", {
 test_that("frac bounds apply per stratum without moving units", {
   frame <- data.frame(st = rep(c("a", "b", "c"), c(4, 20, 60)), id = 1:84)
   take <- function(...) {
-    s <- execute(sampling_design() |> stratify_by(st) |> draw(...), frame,
-                 seed = 1)
+    s <- execute(
+      sampling_design() |> stratify_by(st) |> draw(...),
+      frame,
+      seed = 1
+    )
     c(table(s$st))
   }
-  expect_identical(take(frac = 0.1, min_n = 5, max_n = 8),
-                   c(a = 4L, b = 5L, c = 6L))
-  expect_identical(take(frac = 0.5, max_n = 10), c(a = 2L, b = 10L, c = 10L))
-  expect_identical(take(frac = c(a = 0.5, b = 0.1, c = 0.5), max_n = 10),
-                   c(a = 2L, b = 2L, c = 10L))
   expect_identical(
-    take(frac = data.frame(st = c("a", "b", "c"), frac = c(0.5, 0.1, 0.5)),
-         min_n = 3, max_n = 10),
+    take(frac = 0.1, min_n = 5, max_n = 8),
+    c(a = 4L, b = 5L, c = 6L)
+  )
+  expect_identical(take(frac = 0.5, max_n = 10), c(a = 2L, b = 10L, c = 10L))
+  expect_identical(
+    take(frac = c(a = 0.5, b = 0.1, c = 0.5), max_n = 10),
+    c(a = 2L, b = 2L, c = 10L)
+  )
+  expect_identical(
+    take(
+      frac = data.frame(st = c("a", "b", "c"), frac = c(0.5, 0.1, 0.5)),
+      min_n = 3,
+      max_n = 10
+    ),
     c(a = 3L, b = 3L, c = 10L)
   )
   # Without replacement a stratum below min_n is a census, silently.
@@ -1028,8 +1088,10 @@ test_that("frac bounds apply per stratum without moving units", {
   expect_silent(s <- execute(design, frame, seed = 1))
   expect_identical(unique(s$.weight[s$st == "a"]), 1)
   # With replacement min_n is not capped by the stratum.
-  expect_identical(take(frac = 0.1, min_n = 6, method = "srswr"),
-                   c(a = 6L, b = 6L, c = 6L))
+  expect_identical(
+    take(frac = 0.1, min_n = 6, method = "srswr"),
+    c(a = 6L, b = 6L, c = 6L)
+  )
 })
 
 test_that("frac bounds apply to unstratified and later-stage pools", {
@@ -1062,8 +1124,10 @@ test_that("frac bounds on a random-size method bound the expected size", {
   expect_equal(c(tapply(1 / s$.weight, s$st, unique))[names(rates)], rates)
   pools <- frame_summary(design, frame, detail = "pool")
   expect_equal(stats::setNames(pools$chance, pools$st)[names(rates)], rates)
-  expect_equal(stats::setNames(pools$n_target, pools$st)[names(rates)],
-               c(a = 3, b = 3, c = 4))
+  expect_equal(
+    stats::setNames(pools$n_target, pools$st)[names(rates)],
+    c(a = 3, b = 3, c = 4)
+  )
 })
 
 test_that("printed designs show min_n and max_n", {
@@ -1101,24 +1165,35 @@ test_that("per-stratum n is refused alongside alloc, as a table or a vector", {
       draw(n = c(a = 5, b = 1)),
     class = "samplyr_error_alloc_named_n_with_alloc"
   )
-  expect_match(cli::ansi_strip(conditionMessage(cnd)),
-               "`n` is a named vector of stratum sizes", fixed = TRUE)
+  expect_match(
+    cli::ansi_strip(conditionMessage(cnd)),
+    "`n` is a named vector of stratum sizes",
+    fixed = TRUE
+  )
 
   # A design file that combines them is refused at execute().
   design <- sampling_design() |> stratify_by(st) |> draw(n = table_n)
   design$stages[[1]]$strata$alloc <- "proportional"
-  expect_error(execute(design, frame, seed = 1),
-               class = "samplyr_error_alloc_named_n_with_alloc")
+  expect_error(
+    execute(design, frame, seed = 1),
+    class = "samplyr_error_alloc_named_n_with_alloc"
+  )
 
   # Without alloc the table is drawn as given.
-  s <- execute(sampling_design() |> stratify_by(st) |> draw(n = table_n),
-               frame, seed = 1)
+  s <- execute(
+    sampling_design() |> stratify_by(st) |> draw(n = table_n),
+    frame,
+    seed = 1
+  )
   expect_identical(c(table(s$st)), c(a = 5L, b = 1L))
 })
 
 test_that("a single named value is a stratum size, not a total", {
-  frame <- data.frame(id = 1:30, st = rep(c("a", "b"), c(10, 20)),
-                      g = rep(1:2, 15))
+  frame <- data.frame(
+    id = 1:30,
+    st = rep(c("a", "b"), c(10, 20)),
+    g = rep(1:2, 15)
+  )
   # The name was dropped and 6 split as 2 and 4.
   cnd <- expect_error(
     sampling_design() |>
@@ -1126,29 +1201,43 @@ test_that("a single named value is a stratum size, not a total", {
       draw(n = c(a = 6)),
     class = "samplyr_error_alloc_named_n_with_alloc"
   )
-  expect_match(cli::ansi_strip(conditionMessage(cnd)),
-               "`n` is a named vector of stratum sizes", fixed = TRUE)
+  expect_match(
+    cli::ansi_strip(conditionMessage(cnd)),
+    "`n` is a named vector of stratum sizes",
+    fixed = TRUE
+  )
   # Unstratified, 6 was drawn from the whole frame.
-  expect_error(sampling_design() |> draw(n = c(a = 6)),
-               "Named `n` requires stratification",
-               class = "samplyr_error_alloc_invalid_input_type")
-  expect_error(sampling_design() |> draw(frac = c(a = 0.2)),
-               "Named `frac` requires stratification",
-               class = "samplyr_error_alloc_invalid_input_type")
-  expect_error(sampling_design() |> stratify_by(st, g) |> draw(n = c(a = 6)),
-               class = "samplyr_error_alloc_invalid_input_type")
-  expect_error(sampling_design() |> stratify_by(st, g) |>
-                 draw(frac = c(a = 0.2)),
-               class = "samplyr_error_alloc_invalid_input_type")
+  expect_error(
+    sampling_design() |> draw(n = c(a = 6)),
+    "Named `n` requires stratification",
+    class = "samplyr_error_alloc_invalid_input_type"
+  )
+  expect_error(
+    sampling_design() |> draw(frac = c(a = 0.2)),
+    "Named `frac` requires stratification",
+    class = "samplyr_error_alloc_invalid_input_type"
+  )
+  expect_error(
+    sampling_design() |> stratify_by(st, g) |> draw(n = c(a = 6)),
+    class = "samplyr_error_alloc_invalid_input_type"
+  )
+  expect_error(
+    sampling_design() |> stratify_by(st, g) |> draw(frac = c(a = 0.2)),
+    class = "samplyr_error_alloc_invalid_input_type"
+  )
 
   # A name that matches the one stratum is a valid take.
   one <- frame[frame$st == "a", ]
-  s <- execute(sampling_design() |> stratify_by(st) |> draw(n = c(a = 6)),
-               one, seed = 1)
+  s <- execute(
+    sampling_design() |> stratify_by(st) |> draw(n = c(a = 6)),
+    one,
+    seed = 1
+  )
   expect_identical(nrow(s), 6L)
 })
 
 test_that("a multi-hit minimum above the total is refused by every consumer", {
+  skip_if_slow()
   frames <- list(
     one = data.frame(id = 1:10, st = "a", mos = 1:10),
     two = data.frame(id = 1:20, st = rep(c("a", "b"), each = 10), mos = 1:20)
@@ -1160,13 +1249,18 @@ test_that("a multi-hit minimum above the total is refused by every consumer", {
     for (shape in names(frames)) {
       frame <- frames[[shape]]
       mos <- if (method == "srswr") NULL else quote(mos)
-      design <- do.call(draw, c(
-        list(
-          sampling_design() |> stratify_by(st, alloc = "equal"),
-          n = 2, min_n = 3, method = method
-        ),
-        if (!is_null(mos)) list(mos = mos)
-      ))
+      design <- do.call(
+        draw,
+        c(
+          list(
+            sampling_design() |> stratify_by(st, alloc = "equal"),
+            n = 2,
+            min_n = 3,
+            method = method
+          ),
+          if (!is_null(mos)) list(mos = mos)
+        )
+      )
       path <- withr::local_tempfile(fileext = ".json")
       write_design(design, path)
 
@@ -1182,7 +1276,9 @@ test_that("a multi-hit minimum above the total is refused by every consumer", {
           class = "samplyr_error_alloc_min_infeasible"
         )
         expect_match(
-          conditionMessage(err), needs[[shape]], fixed = TRUE,
+          conditionMessage(err),
+          needs[[shape]],
+          fixed = TRUE,
           info = paste(method, shape, consumer)
         )
       }
@@ -1227,8 +1323,11 @@ test_that("sondage's relaxed-bounds warning becomes samplyr's refusal by class",
   err <- withCallingHandlers(
     tryCatch(
       sampling_design() |>
-        draw(n = 13, method = "cube",
-             aux = c(bound(g1), bound(g2), bound(g3))) |>
+        draw(
+          n = 13,
+          method = "cube",
+          aux = c(bound(g1), bound(g2), bound(g3))
+        ) |>
         execute(frame, seed = 1),
       samplyr_error_relaxed_bounds = function(e) e
     ),

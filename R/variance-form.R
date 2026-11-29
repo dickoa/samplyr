@@ -19,35 +19,51 @@
 #' @noRd
 NULL
 
-abort_variance_form <- function(message, call = rlang::caller_env(),
-                                envir = parent.frame()) {
-  abort_samplyr(message, class = "samplyr_error_internal", call = call,
-    envir = envir)
+abort_variance_form <- function(
+  message,
+  call = rlang::caller_env(),
+  envir = parent.frame()
+) {
+  abort_samplyr(
+    message,
+    class = "samplyr_error_internal",
+    call = call,
+    envir = envir
+  )
 }
 
 #' A tier 1 block, diag(a)
 #' @noRd
 variance_block_diagonal <- function(a, call = rlang::caller_env()) {
   check_variance_block_scale(a, call)
-  structure(list(tier = 1L, kind = "diagonal", a = a),
-    class = "samplyr_variance_block")
+  structure(
+    list(tier = 1L, kind = "diagonal", a = a),
+    class = "samplyr_variance_block"
+  )
 }
 
 #' A tier 2 block, A^(1/2) (I - v v^T) A^(1/2)
 #' @noRd
 variance_block_centered <- function(a, v, call = rlang::caller_env()) {
   check_variance_block_scale(a, call)
-  if (length(v) != length(a) || any(!is.finite(v)) ||
-      abs(sum(v^2) - 1) > 1e-10) {
-    abort_variance_form("A centered block needs a unit vector of its size.",
-      call = call)
+  if (
+    length(v) != length(a) || any(!is.finite(v)) || abs(sum(v^2) - 1) > 1e-10
+  ) {
+    abort_variance_form(
+      "A centered block needs a unit vector of its size.",
+      call = call
+    )
   }
   if (length(a) < 2L) {
-    abort_variance_form("A centered block needs at least two units.",
-      call = call)
+    abort_variance_form(
+      "A centered block needs at least two units.",
+      call = call
+    )
   }
-  structure(list(tier = 2L, kind = "projector", a = a, v = v),
-    class = "samplyr_variance_block")
+  structure(
+    list(tier = 2L, kind = "projector", a = a, v = v),
+    class = "samplyr_variance_block"
+  )
 }
 
 #' A tier 2 block, P A P with P = I - 1 1^T / n
@@ -55,11 +71,15 @@ variance_block_centered <- function(a, v, call = rlang::caller_env()) {
 variance_block_centered_diagonal <- function(a, call = rlang::caller_env()) {
   check_variance_block_scale(a, call)
   if (length(a) < 2L) {
-    abort_variance_form("A centered block needs at least two units.",
-      call = call)
+    abort_variance_form(
+      "A centered block needs at least two units.",
+      call = call
+    )
   }
-  structure(list(tier = 2L, kind = "centered_diagonal", a = a),
-    class = "samplyr_variance_block")
+  structure(
+    list(tier = 2L, kind = "centered_diagonal", a = a),
+    class = "samplyr_variance_block"
+  )
 }
 
 #' A tier 3 block of squared differences over pairs of its units
@@ -71,14 +91,28 @@ variance_block_centered_diagonal <- function(a, call = rlang::caller_env()) {
 #' @noRd
 variance_block_difference <- function(pairs, c, n, call = rlang::caller_env()) {
   pairs <- matrix(as.integer(pairs), ncol = 2L)
-  if (length(c) != nrow(pairs) || any(!is.finite(c)) || any(c < 0) ||
-      any(pairs < 1L | pairs > n) || any(pairs[, 1] == pairs[, 2])) {
-    abort_variance_form("A difference block needs valid pairs and weights.",
-      call = call)
+  if (
+    length(c) != nrow(pairs) ||
+      any(!is.finite(c)) ||
+      any(c < 0) ||
+      any(pairs < 1L | pairs > n) ||
+      any(pairs[, 1] == pairs[, 2])
+  ) {
+    abort_variance_form(
+      "A difference block needs valid pairs and weights.",
+      call = call
+    )
   }
-  structure(list(tier = 3L, kind = "difference", pairs = pairs, c = c,
-                 n = as.integer(n)),
-    class = "samplyr_variance_block")
+  structure(
+    list(
+      tier = 3L,
+      kind = "difference",
+      pairs = pairs,
+      c = c,
+      n = as.integer(n)
+    ),
+    class = "samplyr_variance_block"
+  )
 }
 
 #' A tier 3 block of squared linear combinations of its units
@@ -91,16 +125,33 @@ variance_block_difference <- function(pairs, c, n, call = rlang::caller_env()) {
 variance_block_rows <- function(i, j, x, c, n, call = rlang::caller_env()) {
   i <- as.integer(i)
   j <- as.integer(j)
-  if (length(i) != length(j) || length(i) != length(x) ||
-      any(!is.finite(x)) || any(!is.finite(c)) || any(c < 0) ||
-      any(i < 1L | i > length(c)) || any(j < 1L | j > n) ||
-      anyDuplicated(cbind(i, j)) > 0L) {
-    abort_variance_form("A rows block needs valid triplets and weights.",
-      call = call)
+  if (
+    length(i) != length(j) ||
+      length(i) != length(x) ||
+      any(!is.finite(x)) ||
+      any(!is.finite(c)) ||
+      any(c < 0) ||
+      any(i < 1L | i > length(c)) ||
+      any(j < 1L | j > n) ||
+      anyDuplicated(cbind(i, j)) > 0L
+  ) {
+    abort_variance_form(
+      "A rows block needs valid triplets and weights.",
+      call = call
+    )
   }
-  structure(list(tier = 3L, kind = "rows", i = i, j = j, x = x, c = c,
-                 n = as.integer(n)),
-    class = "samplyr_variance_block")
+  structure(
+    list(
+      tier = 3L,
+      kind = "rows",
+      i = i,
+      j = j,
+      x = x,
+      c = c,
+      n = as.integer(n)
+    ),
+    class = "samplyr_variance_block"
+  )
 }
 
 #' The rows of a rows block applied to Z, one row of the result per row
@@ -121,16 +172,28 @@ variance_rows_apply <- function(block, z) {
 #' diagonal that is not positive, or a projection request, falls back to a
 #' dense block, refused above `max_dense` units.
 #' @noRd
-variance_block_lowrank <- function(d, u, w, where, psd = "refuse",
-                                   max_dense = 2000,
-                                   call = rlang::caller_env()) {
+variance_block_lowrank <- function(
+  d,
+  u,
+  w,
+  where,
+  psd = "refuse",
+  max_dense = 2000,
+  call = rlang::caller_env()
+) {
   u <- as.matrix(u)
   w <- as.matrix(w)
   m <- length(d)
-  if (any(!is.finite(d)) || nrow(u) != m || ncol(u) != nrow(w) ||
-      nrow(w) != ncol(w)) {
-    abort_variance_form("A low-rank block needs a diagonal and matching U, W.",
-      call = call)
+  if (
+    any(!is.finite(d)) ||
+      nrow(u) != m ||
+      ncol(u) != nrow(w) ||
+      nrow(w) != ncol(w)
+  ) {
+    abort_variance_form(
+      "A low-rank block needs a diagonal and matching U, W.",
+      call = call
+    )
   }
   w <- (w + t(w)) / 2
   dense <- function() {
@@ -146,8 +209,12 @@ variance_block_lowrank <- function(d, u, w, where, psd = "refuse",
         call = call
       )
     }
-    variance_block_dense_matrix(diag(d, m) + u %*% w %*% t(u), where,
-      psd = psd, call = call)
+    variance_block_dense_matrix(
+      diag(d, m) + u %*% w %*% t(u),
+      where,
+      psd = psd,
+      call = call
+    )
   }
   # Unchecked, for evaluating an estimator whose form may be indefinite.
   if (m == 0L || identical(psd, "none")) {
@@ -197,8 +264,17 @@ variance_block_lowrank <- function(d, u, w, where, psd = "refuse",
     matrix(0, 0, 0)
   }
   structure(
-    list(tier = 3L, kind = "lowrank", d = d, u = u, w = w, root_d = root_d,
-         q = q, root_minus_identity = root_minus_identity, fscale = 1),
+    list(
+      tier = 3L,
+      kind = "lowrank",
+      d = d,
+      u = u,
+      w = w,
+      root_d = root_d,
+      q = q,
+      root_minus_identity = root_minus_identity,
+      fscale = 1
+    ),
     class = "samplyr_variance_block"
   )
 }
@@ -208,13 +284,19 @@ variance_block_lowrank <- function(d, u, w, where, psd = "refuse",
 #' The factor keeps the eigenvectors of the eigenvalues above the clipping
 #' tolerance, scaled by their square roots, so its column count is the rank.
 #' @noRd
-variance_block_dense_matrix <- function(m, where, psd = "refuse",
-                                        call = rlang::caller_env()) {
+variance_block_dense_matrix <- function(
+  m,
+  where,
+  psd = "refuse",
+  call = rlang::caller_env()
+) {
   # Unchecked, for evaluating an estimator whose form may be indefinite. It
   # has a quadratic form and no factor.
   if (identical(psd, "none")) {
-    return(structure(list(tier = 4L, kind = "raw", matrix = m),
-      class = "samplyr_variance_block"))
+    return(structure(
+      list(tier = 4L, kind = "raw", matrix = m),
+      class = "samplyr_variance_block"
+    ))
   }
   checked <- variance_psd_check(m, where, psd = psd, call = call)
   tol <- 100 * .Machine$double.eps * max(1, checked$values[1L])
@@ -222,16 +304,22 @@ variance_block_dense_matrix <- function(m, where, psd = "refuse",
   factor <- checked$vectors[, keep, drop = FALSE] *
     rep(sqrt(checked$values[keep]), each = nrow(m))
   structure(
-    list(tier = 4L, kind = "dense", factor = factor,
-         projection = checked$projection),
+    list(
+      tier = 4L,
+      kind = "dense",
+      factor = factor,
+      projection = checked$projection
+    ),
     class = "samplyr_variance_block"
   )
 }
 
 check_variance_block_scale <- function(a, call) {
   if (!is.numeric(a) || length(a) == 0L || any(!is.finite(a)) || any(a < 0)) {
-    abort_variance_form("A block scale must be finite and nonnegative.",
-      call = call)
+    abort_variance_form(
+      "A block scale must be finite and nonnegative.",
+      call = call
+    )
   }
 }
 
@@ -328,13 +416,24 @@ variance_kernel_pmr_wr <- function(hits) {
 #' centering, the block D P A P D with D = 1 / hits is a diagonal plus a
 #' part of rank 2.
 #' @noRd
-variance_kernel_pmr_brewer <- function(frac, hits, where, psd = "refuse",
-                                       call = rlang::caller_env()) {
+variance_kernel_pmr_brewer <- function(
+  frac,
+  hits,
+  where,
+  psd = "refuse",
+  call = rlang::caller_env()
+) {
   m <- length(frac)
   a <- m / (m - 1) * (1 - frac)
   w <- matrix(c(0, -1 / m, -1 / m, sum(a) / m^2), 2L)
-  variance_block_lowrank(a / hits^2, cbind(a / hits, 1 / hits), w, where,
-    psd = psd, call = call)
+  variance_block_lowrank(
+    a / hits^2,
+    cbind(a / hits, 1 / hits),
+    w,
+    where,
+    psd = psd,
+    call = call
+  )
 }
 
 #' Sen-Yates-Grundy on the extra hits of a minimum-replacement pool
@@ -346,9 +445,15 @@ variance_kernel_pmr_brewer <- function(frac, hits, where, psd = "refuse",
 #' a_i (Chauvet 2021 for Chromy's method). A pair never selected together
 #' leaves no unbiased form.
 #' @noRd
-variance_kernel_pmr_syg <- function(frac, whole, hits, joint, where,
-                                    psd = "refuse",
-                                    call = rlang::caller_env()) {
+variance_kernel_pmr_syg <- function(
+  frac,
+  whole,
+  hits,
+  joint,
+  where,
+  psd = "refuse",
+  call = rlang::caller_env()
+) {
   pikl <- joint - tcrossprod(whole) - outer(whole, frac) - outer(frac, whole)
   diag(pikl) <- frac
   if (any(pikl <= 1e-12)) {
@@ -387,6 +492,51 @@ variance_pmr_multiplier <- function(hits, whole, frac, form) {
   }
   held <- if (identical(form, "brewer")) 1 - frac else 1
   ifelse(hits > whole, 1 - held / hits^2, 1)
+}
+
+#' Draws with replacement read on their residuals
+#'
+#' m / (m - q) times the sum of squared residuals of the draws' values on
+#' the columns `a`, of rank q: the reading with replacement of the part of
+#' the outcome the balancing variables do not fit.
+#' @param a One row per draw.
+#' @noRd
+variance_kernel_wr_residual <- function(a, where, call = rlang::caller_env()) {
+  a <- as.matrix(a)
+  m <- nrow(a)
+  if (any(!is.finite(a))) {
+    abort_variance_form(
+      "A balanced block needs one row of balancing values
+                         per draw.",
+      call = call
+    )
+  }
+  decomposition <- qr(a, tol = 1e-10)
+  q <- decomposition$rank
+  if (m - q < 1L) {
+    abort_samplyr(
+      c(
+        "The balanced sample of {where} has {m} hit{?s} beyond the whole
+         parts for {q} independent balancing constraint{?s}.",
+        "i" = "Its variance is estimated from the residuals of the
+               balancing variables, which need more hits than
+               constraints."
+      ),
+      class = "samplyr_error_variance_balanced_rank",
+      call = call
+    )
+  }
+  scale <- m / (m - q)
+  basis <- qr.Q(decomposition)[, seq_len(q), drop = FALSE]
+  block <- variance_block_lowrank(
+    rep(scale, m),
+    sqrt(scale) * basis,
+    -diag(q),
+    where,
+    call = call
+  )
+  block$constraints <- q
+  block
 }
 
 #' Successive differences in the sampler's order (Wolter 2007; Ash 2014)
@@ -435,14 +585,20 @@ variance_kernel_sd_pik <- function(pik, type) {
 #' @param unit,neighbor Positions of each unit and of one of its neighbors,
 #'   one pair per row, every unit having at least one neighbor.
 #' @noRd
-variance_kernel_local_mean <- function(unit, neighbor, n,
-                                       call = rlang::caller_env()) {
+variance_kernel_local_mean <- function(
+  unit,
+  neighbor,
+  n,
+  call = rlang::caller_env()
+) {
   unit <- as.integer(unit)
   neighbor <- as.integer(neighbor)
   size <- 1L + tabulate(unit, n)
   if (n < 2L || any(size < 2L) || any(unit == neighbor)) {
-    abort_variance_form("A local mean block needs a neighbor for every unit.",
-      call = call)
+    abort_variance_form(
+      "A local mean block needs a neighbor for every unit.",
+      call = call
+    )
   }
   self <- seq_len(n)
   variance_block_rows(
@@ -461,15 +617,28 @@ variance_kernel_local_mean <- function(unit, neighbor, n,
 #'   S = D^(1/2) (I - Q Q') D^(1/2),  D = diag(c),  D^(1/2) A = Q R.
 #' @param a The balancing variables over the probabilities, one row per
 #'   unit, with the columns that fix the sample size.
+#' @param landing The covariance of the HT totals of the columns of `a`
+#'   over the design, or NULL. With it the block adds b' V b, the variance
+#'   the landing phase gives the fitted part, b the coefficient of z on a:
+#'   with D^(1/2) A = Q R on the q independent columns,
+#'   S = D^(1/2) (I - Q (I - R^-T V R^-1) Q') D^(1/2).
 #' @return The block, with `constraints`, the rank q.
 #' @noRd
-variance_kernel_deville_tille <- function(pik, a, where,
-                                          call = rlang::caller_env()) {
+variance_kernel_deville_tille <- function(
+  pik,
+  a,
+  where,
+  landing = NULL,
+  call = rlang::caller_env()
+) {
   a <- as.matrix(a)
   n <- length(pik)
   if (nrow(a) != n || any(!is.finite(a))) {
-    abort_variance_form("A balanced block needs one row of balancing values
-                         per unit.", call = call)
+    abort_variance_form(
+      "A balanced block needs one row of balancing values
+                         per unit.",
+      call = call
+    )
   }
   base <- 1 - pik
   decomposition <- qr(sqrt(base) * a, tol = 1e-10)
@@ -489,8 +658,25 @@ variance_kernel_deville_tille <- function(pik, a, where,
   }
   c_k <- base * n / (n - q)
   basis <- qr.Q(decomposition)[, seq_len(q), drop = FALSE]
-  block <- variance_block_lowrank(c_k, sqrt(c_k) * basis, -diag(q), where,
-    call = call)
+  inner <- -diag(q)
+  if (!is_null(landing)) {
+    kept <- decomposition$pivot[seq_len(q)]
+    # sqrt(c) A = Q R_c on the kept columns, R_c the factor above rescaled.
+    r_c <- sqrt(n / (n - q)) *
+      qr.R(decomposition)[seq_len(q), seq_len(q), drop = FALSE]
+    half <- backsolve(r_c, diag(q))
+    inner <- inner +
+      crossprod(half, landing[kept, kept, drop = FALSE]) %*%
+        half
+    inner <- (inner + t(inner)) / 2
+  }
+  block <- variance_block_lowrank(
+    c_k,
+    sqrt(c_k) * basis,
+    inner,
+    where,
+    call = call
+  )
   block$constraints <- q
   block
 }
@@ -499,7 +685,8 @@ variance_kernel_deville_tille <- function(pik, a, where,
 
 #' @noRd
 variance_block_size <- function(block) {
-  switch(block$kind,
+  switch(
+    block$kind,
     dense = nrow(block$factor),
     raw = nrow(block$matrix),
     difference = block$n,
@@ -532,7 +719,8 @@ variance_block_scale <- function(block, c) {
 #' @noRd
 variance_block_quad <- function(block, z) {
   z <- as.matrix(z)
-  switch(block$kind,
+  switch(
+    block$kind,
     diagonal = crossprod(z * sqrt(block$a)),
     projector = {
       za <- z * sqrt(block$a)
@@ -583,7 +771,8 @@ variance_block_rank <- function(block) {
   }
   m <- sum(block$a > 0)
   full <- m == length(block$a)
-  switch(block$kind,
+  switch(
+    block$kind,
     diagonal = m,
     projector = if (m > 0L && variance_block_projector(block)) m - 1L else m,
     centered_diagonal = if (full) m - 1L else m
@@ -654,7 +843,8 @@ variance_block_factor <- function(block, e) {
     return(out)
   }
   root <- sqrt(block$a[support])
-  switch(block$kind,
+  switch(
+    block$kind,
     diagonal = {
       out[support, ] <- root * e
     },
@@ -711,7 +901,8 @@ variance_block_dense <- function(block) {
     return(crossprod(variance_rows_matrix(block) * sqrt(block$c)))
   }
   n <- length(block$a)
-  switch(block$kind,
+  switch(
+    block$kind,
     diagonal = diag(block$a, n),
     projector = {
       root <- sqrt(block$a)
@@ -733,25 +924,40 @@ variance_block_dense <- function(block) {
 #' `members` lists the unit positions of each block. A unit may have no row,
 #' as a selected unit with no surviving row still counts in its pool.
 #' @noRd
-variance_term <- function(unit, blocks, members, n_units = NULL,
-                          call = rlang::caller_env()) {
+variance_term <- function(
+  unit,
+  blocks,
+  members,
+  n_units = NULL,
+  call = rlang::caller_env()
+) {
   unit <- as.integer(unit)
   n_units <- n_units %||% max(c(0L, unit), na.rm = TRUE)
   covered <- sort(unlist(members))
-  if (!identical(covered, seq_len(n_units)) ||
+  if (
+    !identical(covered, seq_len(n_units)) ||
       any(unit[!is.na(unit)] > n_units) ||
       length(blocks) != length(members) ||
-      !all(vapply(seq_along(blocks), function(b) {
-        variance_block_size(blocks[[b]]) == length(members[[b]])
-      }, logical(1)))) {
+      !all(vapply(
+        seq_along(blocks),
+        function(b) {
+          variance_block_size(blocks[[b]]) == length(members[[b]])
+        },
+        logical(1)
+      ))
+  ) {
     abort_variance_form(
       "A variance term's blocks must partition its units.",
       call = call
     )
   }
   structure(
-    list(unit = unit, blocks = blocks,
-         members = lapply(members, as.integer), n_units = n_units),
+    list(
+      unit = unit,
+      blocks = blocks,
+      members = lapply(members, as.integer),
+      n_units = n_units
+    ),
     class = "samplyr_variance_term"
   )
 }
@@ -759,11 +965,15 @@ variance_term <- function(unit, blocks, members, n_units = NULL,
 #' @noRd
 variance_form <- function(terms, n_rows, call = rlang::caller_env()) {
   if (!all(vapply(terms, function(t) length(t$unit) == n_rows, logical(1)))) {
-    abort_variance_form("Every variance term must cover the analysis rows.",
-      call = call)
+    abort_variance_form(
+      "Every variance term must cover the analysis rows.",
+      call = call
+    )
   }
-  structure(list(terms = terms, n_rows = n_rows),
-    class = "samplyr_variance_form")
+  structure(
+    list(terms = terms, n_rows = n_rows),
+    class = "samplyr_variance_form"
+  )
 }
 
 #' Totals of the columns of U over a term's units
@@ -787,9 +997,11 @@ variance_form_quad <- function(form, u) {
   for (term in form$terms) {
     totals <- variance_term_totals(term, u)
     for (b in seq_along(term$blocks)) {
-      out <- out + variance_block_quad(
-        term$blocks[[b]], totals[term$members[[b]], , drop = FALSE]
-      )
+      out <- out +
+        variance_block_quad(
+          term$blocks[[b]],
+          totals[term$members[[b]], , drop = FALSE]
+        )
     }
   }
   out
@@ -830,8 +1042,10 @@ variance_form_perturb <- function(form, e, replicates = NULL) {
   out <- NULL
   for (term in form$terms) {
     inside <- which(!is.na(term$unit))
-    rows_of_unit <- split(inside, factor(term$unit[inside],
-      levels = seq_len(term$n_units)))
+    rows_of_unit <- split(
+      inside,
+      factor(term$unit[inside], levels = seq_len(term$n_units))
+    )
     for (b in seq_along(term$blocks)) {
       block <- term$blocks[[b]]
       members <- term$members[[b]]

@@ -202,7 +202,12 @@ check_svyplan_schedule <- function(x, arg = "schedule", call = caller_env()) {
     columns <- if (is.data.frame(x[[table]])) names(x[[table]])
     missing <- setdiff(reads[[table]], columns)
     if (length(missing) > 0L) {
-      abort_svyplan_schedule_field(arg, paste0("$", table), missing, call = call)
+      abort_svyplan_schedule_field(
+        arg,
+        paste0("$", table),
+        missing,
+        call = call
+      )
     }
   }
   missing <- setdiff(
@@ -1253,8 +1258,12 @@ normalize_certainty_register <- function(plan, refuse) {
 #' the row order, must be identical.
 #' @noRd
 same_certainty_register <- function(a, b) {
-  if (!is.data.frame(a) || !is.data.frame(b) ||
-        !identical(names(a), names(b)) || nrow(a) != nrow(b)) {
+  if (
+    !is.data.frame(a) ||
+      !is.data.frame(b) ||
+      !identical(names(a), names(b)) ||
+      nrow(a) != nrow(b)
+  ) {
     return(FALSE)
   }
   id_value <- function(x) {
@@ -1274,10 +1283,16 @@ same_certainty_register <- function(a, b) {
     # NaN, so the comparison is of the bits.
     # Missing positions are compared one by one, so an id the conversion
     # cannot hold never meets a missing id of the other register.
-    if (!identical(as.vector(is.na(pair$x)), as.vector(is.na(ids_a))) ||
-          !identical(as.vector(is.na(pair$table)), as.vector(is.na(ids_b))) ||
-          !identical(unclass(pair$x), unclass(pair$table), num.eq = FALSE,
-                     single.NA = FALSE)) {
+    if (
+      !identical(as.vector(is.na(pair$x)), as.vector(is.na(ids_a))) ||
+        !identical(as.vector(is.na(pair$table)), as.vector(is.na(ids_b))) ||
+        !identical(
+          unclass(pair$x),
+          unclass(pair$table),
+          num.eq = FALSE,
+          single.NA = FALSE
+        )
+    ) {
       return(FALSE)
     }
   } else if (!identical(id_value(ids_a), id_value(ids_b))) {
@@ -1475,8 +1490,12 @@ check_certainty_plan_disagreement <- function(
 #' in its own type, never narrowed to a double, which would merge
 #' neighboring ids above 2^53.
 #' @noRd
-register_id_positions <- function(ids, register_ids, id_var,
-                                  call = caller_env()) {
+register_id_positions <- function(
+  ids,
+  register_ids,
+  id_var,
+  call = caller_env()
+) {
   if (is.numeric(ids) != is.numeric(register_ids)) {
     abort_samplyr(
       c(
@@ -1493,8 +1512,10 @@ register_id_positions <- function(ids, register_ids, id_var,
   }
   at <- if (!is.numeric(ids)) {
     match(as.character(ids), as.character(register_ids))
-  } else if (!inherits(ids, "integer64") &&
-               !inherits(register_ids, "integer64")) {
+  } else if (
+    !inherits(ids, "integer64") &&
+      !inherits(register_ids, "integer64")
+  ) {
     match(as.numeric(ids), as.numeric(register_ids))
   } else {
     pair <- wide_integer_ids(ids, register_ids)
@@ -1599,8 +1620,12 @@ resolve_parent_draw_spec <- function(draw_spec, data, call = caller_env()) {
     return(draw_spec)
   }
   ids <- vctrs::vec_unique(data[[plan$id_var]])
-  at <- register_id_positions(ids, plan$register$psu_id, plan$id_var,
-                              call = call)
+  at <- register_id_positions(
+    ids,
+    plan$register$psu_id,
+    plan$id_var,
+    call = call
+  )
   if (length(ids) != 1L || anyNA(at)) {
     abort_samplyr(
       "The take pool must identify exactly one PSU in the certainty plan's register.",
@@ -1790,10 +1815,17 @@ reconcile_certainty_take <- function(spec, frame, stage, call = NULL) {
   }
   if (spec$strata_var %in% names(frame)) {
     seen <- first_register_rows(frame, spec$id_var, spec$strata_var)
-    at <- register_id_positions(seen$psu_id, register$psu_id, spec$id_var,
-                                call = call)
-    moved <- !labels_name_strata(register$stratum[at], frame[[spec$strata_var]],
-                                 keys = seen$stratum)
+    at <- register_id_positions(
+      seen$psu_id,
+      register$psu_id,
+      spec$id_var,
+      call = call
+    )
+    moved <- !labels_name_strata(
+      register$stratum[at],
+      frame[[spec$strata_var]],
+      keys = seen$stratum
+    )
     if (any(moved)) {
       refuse(
         "x" = "PSU {.val {shown_values(seen$psu_id[moved])}} {cli::qty(sum(moved))}{?is/are} in a different stratum than the register states."
@@ -1855,8 +1887,12 @@ reconcile_certainty_register <- function(
   }
 
   register <- spec$register
-  at <- register_id_positions(seen$psu_id, register$psu_id, spec$id_var,
-                              call = call)
+  at <- register_id_positions(
+    seen$psu_id,
+    register$psu_id,
+    spec$id_var,
+    call = call
+  )
   missing_psu <- register$psu_id[!seq_len(nrow(register)) %in% at]
   if (length(missing_psu) > 0) {
     refuse(
@@ -1870,8 +1906,11 @@ reconcile_certainty_register <- function(
     )
   }
 
-  moved <- !labels_name_strata(register$stratum[at], frame[[spec$strata_var]],
-                               keys = seen$stratum)
+  moved <- !labels_name_strata(
+    register$stratum[at],
+    frame[[spec$strata_var]],
+    keys = seen$stratum
+  )
   if (any(moved)) {
     refuse(
       "x" = "PSU {.val {shown_values(seen$psu_id[moved])}} {cli::qty(sum(moved))}{?is/are} in a different stratum than the register states."
@@ -1948,19 +1987,22 @@ reconcile_certainty_register <- function(
 #' @return A `svyplan_varcomp` object. Pass it as `icc` to
 #'   [svyplan::n_cluster()]. Use [as.data.frame()] to export either the
 #'   one-row unstratified components or the per-stratum component table.
+#'   Its `$diagnostics` table says whether the sample identifies each
+#'   between component, and svyplan warns when it does not. See the
+#'   Details of [svyplan::varcomp()].
 #'
 #' @examples
-#' # Two-stage sample: 8 of 24 clusters by PPS, 3 persons per cluster
+#' # Two-stage sample: 12 of 24 clusters by PPS, 4 persons per cluster
 #' set.seed(7)
 #' frame <- data.frame(
 #'   cl = rep(sprintf("c%02d", 1:24), each = 5),
 #'   size = rep(rep(c(80, 120, 160, 200), 6), each = 5),
-#'   y = rnorm(120) + rep(rnorm(24, sd = 0.4), each = 5)
+#'   y = rnorm(120) + rep(rnorm(24, sd = 0.5), each = 5)
 #' )
 #' sam <- sampling_design() |>
 #'   add_stage() |> cluster_by(cl) |>
-#'   draw(n = 8, method = "pps_brewer", mos = size) |>
-#'   add_stage() |> draw(n = 3) |>
+#'   draw(n = 12, method = "pps_brewer", mos = size) |>
+#'   add_stage() |> draw(n = 4) |>
 #'   execute(frame, seed = 11)
 #'
 #' vc <- varcomp(sam, ~y)
@@ -2088,8 +2130,12 @@ check_varcomp_dots <- function(dots, call = rlang::caller_env()) {
 #' @rdname varcomp.tbl_sample
 #' @family diagnostics
 #' @export
-varcomp.tbl_sample <- function(x, ..., strata = NULL,
-                               estimator = c("expansion", "ratio")) {
+varcomp.tbl_sample <- function(
+  x,
+  ...,
+  strata = NULL,
+  estimator = c("expansion", "ratio")
+) {
   check_single_replicate(x, "varcomp")
   check_sample_unmodified(x, "varcomp")
   check_reserve_settled(x, "varcomp", action = "decompose the variance of")
@@ -2251,8 +2297,10 @@ varcomp.tbl_sample <- function(x, ..., strata = NULL,
     Reduce(`*`, lapply(stages, function(k) x[[paste0(".weight_", k)]]))
   }
   w_within <- if (length(clustered) == 2L) {
-    cbind(weight_of(later[later <= clustered[2]]),
-          weight_of(later[later > clustered[2]]))
+    cbind(
+      weight_of(later[later <= clustered[2]]),
+      weight_of(later[later > clustered[2]])
+    )
   } else {
     weight_of(later)
   }

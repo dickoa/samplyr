@@ -40,8 +40,11 @@ period_master <- function(n, schedule = rotating_months(), seed = 1) {
     execute(period_frame(), seed = seed, panels = schedule)
 }
 
-monthly_plan <- function(subrounds = 3, retain_psus = FALSE,
-                         policy = "continuing") {
+monthly_plan <- function(
+  subrounds = 3,
+  retain_psus = FALSE,
+  policy = "continuing"
+) {
   svyplan::design_schedule(
     svyplan::n_panel(
       svyplan::n_prop(p = 0.5, moe = 0.02, deff = 1.8),
@@ -180,8 +183,11 @@ test_that("periods may hold different numbers of subrounds", {
   rows <- as.data.frame(both)
   expect_equal(
     tapply(rows$.weight, list(rows$h, rows$.period), sum),
-    matrix(200 * c(13, 13, 13, 14, 14, 14) / 27, 3,
-           dimnames = list(c("a", "b", "c"), c("1", "2")))
+    matrix(
+      200 * c(13, 13, 13, 14, 14, 14) / 27,
+      3,
+      dimnames = list(c("a", "b", "c"), c("1", "2"))
+    )
   )
 })
 
@@ -214,13 +220,17 @@ test_that("labels cover the groups before the subrounds", {
   reporting <- samplyr:::normalize_panel_input(rotating_months())$reporting
 
   set.seed(11)
-  covered <- vapply(seq_len(300), function(i) {
-    panel <- samplyr:::assign_blocked_panels(4L, 12L, 12L, reporting)$panel
-    c(
-      groups = length(unique(reporting$group[panel])),
-      months = length(unique(reporting$subround[panel]))
-    )
-  }, integer(2))
+  covered <- vapply(
+    seq_len(300),
+    function(i) {
+      panel <- samplyr:::assign_blocked_panels(4L, 12L, 12L, reporting)$panel
+      c(
+        groups = length(unique(reporting$group[panel])),
+        months = length(unique(reporting$subround[panel]))
+      )
+    },
+    integer(2)
+  )
 
   expect_identical(unique(covered["groups", ]), 4L)
   expect_identical(unique(covered["months", ]), 3L)
@@ -230,7 +240,9 @@ test_that("the group-first order is a permutation of the panels", {
   set.seed(5)
   perm <- sample.int(12)
   out <- samplyr:::spread_panel_order(
-    perm, rep(1:4, each = 3), rep(1:3, times = 4)
+    perm,
+    rep(1:4, each = 3),
+    rep(1:3, times = 4)
   )
 
   expect_identical(sort(out), 1:12)
@@ -259,9 +271,13 @@ test_that("a month without a unit of a pool is refused for its window", {
   df <- as.data.frame(master)
   month <- (df$.panel - 1) %% 3 + 1
 
-  refused <- vapply(1:3, function(t) {
-    !all(c("a", "b", "c") %in% df$h[month == t])
-  }, logical(1))
+  refused <- vapply(
+    1:3,
+    function(t) {
+      !all(c("a", "b", "c") %in% df$h[month == t])
+    },
+    logical(1)
+  )
   expect_gte(sum(refused), 2L)
   for (t in which(refused)) {
     err <- expect_error(
@@ -286,8 +302,10 @@ test_that("a window without a unit of a pool is refused as a window", {
   )
   expect_match(
     cli::ansi_strip(conditionMessage(rolling)),
-    paste("This window, period 1 subrounds 2 and 3, cannot be materialized:",
-          "it holds no unit of pool"),
+    paste(
+      "This window, period 1 subrounds 2 and 3, cannot be materialized:",
+      "it holds no unit of pool"
+    ),
     fixed = TRUE
   )
   expect_match(conditionMessage(rolling), "declare reporting periods")
@@ -299,9 +317,11 @@ test_that("a window without a unit of a pool is refused as a window", {
   )
   expect_match(
     cli::ansi_strip(conditionMessage(partial)),
-    paste("This window, period 1 subrounds 2 and 3, and period 2, cannot be",
-          "materialized: its part in period 1 subrounds 2 and 3 holds no",
-          "unit of pool"),
+    paste(
+      "This window, period 1 subrounds 2 and 3, and period 2, cannot be",
+      "materialized: its part in period 1 subrounds 2 and 3 holds no",
+      "unit of pool"
+    ),
     fixed = TRUE
   )
   expect_match(conditionMessage(partial), "whole periods")
@@ -313,9 +333,13 @@ test_that("a window of whole periods needs a unit in each period only", {
   in_window <- function(quarters) {
     # The quarters each group of `rotating_months()` is in.
     groups <- list(c(1, 2), c(2, 3), c(3, 4), c(1, 4))
-    vapply(ceiling(df$.panel / 3), function(g) {
-      sum(groups[[g]] %in% quarters)
-    }, numeric(1))
+    vapply(
+      ceiling(df$.panel / 3),
+      function(g) {
+        sum(groups[[g]] %in% quarters)
+      },
+      numeric(1)
+    )
   }
 
   for (quarters in list(1:2, 2:3, 1:4)) {
@@ -347,9 +371,11 @@ test_that("a pool that misses a month has its quarter read together", {
 
   at <- match(window$.sample_id, master$.sample_id)
   month_panels <- lapply(1:3, function(s) {
-    record$schedule$panel[record$schedule$active &
-                            record$schedule$period == 1 &
-                            record$schedule$subround == s]
+    record$schedule$panel[
+      record$schedule$active &
+        record$schedule$period == 1 &
+        record$schedule$subround == s
+    ]
   })
   quarter_panels <- sort(unlist(month_panels))
   full <- tapply(window$.subround, window$h, function(s) length(unique(s)))
@@ -359,14 +385,22 @@ test_that("a pool that misses a month has its quarter read together", {
   for (h in names(full)) {
     rows <- which(window$h == h)
     chance <- if (full[[h]] == 3L) {
-      vapply(rows, function(r) {
-        block_chance(master, month_panels[[window$.subround[r]]])[at[r]]
-      }, numeric(1)) * 3
+      vapply(
+        rows,
+        function(r) {
+          block_chance(master, month_panels[[window$.subround[r]]])[at[r]]
+        },
+        numeric(1)
+      ) *
+        3
     } else {
       block_chance(master, quarter_panels)[at[rows]]
     }
-    expect_equal(window$.weight[rows], master$.weight[at[rows]] / chance,
-                 info = h)
+    expect_equal(
+      window$.weight[rows],
+      master$.weight[at[rows]] / chance,
+      info = h
+    )
   }
 })
 
@@ -423,16 +457,25 @@ miss_chance <- function(schedule, p, m) {
     if (length(v) <= 1L) {
       return(list(v))
     }
-    do.call(c, lapply(seq_along(v), function(i) {
-      lapply(orders(v[-i]), function(rest) c(v[i], rest))
-    }))
+    do.call(
+      c,
+      lapply(seq_along(v), function(i) {
+        lapply(orders(v[-i]), function(rest) c(v[i], rest))
+      })
+    )
   }
-  missed <- vapply(orders(seq_len(spec$k)), function(perm) {
-    labels <- samplyr:::spread_panel_order(
-      perm, spec$reporting$group, spec$reporting$subround
-    )[seq_len(m)]
-    !subrounds %in% on$subround[on$panel %in% labels]
-  }, logical(length(subrounds)))
+  missed <- vapply(
+    orders(seq_len(spec$k)),
+    function(perm) {
+      labels <- samplyr:::spread_panel_order(
+        perm,
+        spec$reporting$group,
+        spec$reporting$subround
+      )[seq_len(m)]
+      !subrounds %in% on$subround[on$panel %in% labels]
+    },
+    logical(length(subrounds))
+  )
   rowMeans(missed)
 }
 
@@ -449,8 +492,10 @@ test_that("a period whose subrounds the labels treat apart is refused", {
       execute(master, period = 1),
       class = "samplyr_error_panel_small_pool"
     )
-    expect_match(conditionMessage(err),
-                 "rotation groups do not hold their panels alike")
+    expect_match(
+      conditionMessage(err),
+      "rotation groups do not hold their panels alike"
+    )
   }
 })
 
@@ -466,14 +511,18 @@ test_that("panels that swap subrounds keep their period collapsible", {
 test_that("each part of a window enters by its share of the occasions", {
   window <- as.data.frame(execute(
     period_master(n = 6, seed = 1),
-    period = c(1, 1, 2, 2, 2), subround = c(2, 3, 1:3)
+    period = c(1, 1, 2, 2, 2),
+    subround = c(2, 3, 1:3)
   ))
   part <- ifelse(window$.period == 1, "q1", "q2")
 
   expect_equal(
     tapply(window$.weight, list(window$h, part), sum),
-    matrix(200 * c(2, 2, 2, 3, 3, 3) / 5, 3,
-           dimnames = list(c("a", "b", "c"), c("q1", "q2")))
+    matrix(
+      200 * c(2, 2, 2, 3, 3, 3) / 5,
+      3,
+      dimnames = list(c("a", "b", "c"), c("q1", "q2"))
+    )
   )
 })
 
@@ -489,8 +538,10 @@ test_that("a panel that returns inside a period is read occasion by occasion", {
   )
   expect_match(
     cli::ansi_strip(conditionMessage(err)),
-    paste("This window, periods 1 and 2, cannot be materialized: period 1",
-          "subround 2 holds no unit of pool"),
+    paste(
+      "This window, periods 1 and 2, cannot be materialized: period 1",
+      "subround 2 holds no unit of pool"
+    ),
     fixed = TRUE
   )
   expect_match(conditionMessage(err), "several occasions of one period")
@@ -559,8 +610,10 @@ test_that("period and subround are read as pairs", {
     "period.subround 1.1, 2.1, 3.1, 4.1"
   )
   expect_match(
-    paste(capture.output(print(execute(master, period = 1:2))),
-          collapse = "\n"),
+    paste(
+      capture.output(print(execute(master, period = 1:2))),
+      collapse = "\n"
+    ),
     "periods 1 and 2"
   )
 })
@@ -681,8 +734,10 @@ test_that("a stack is refused across levels and for other windows", {
   master <- period_master(n = 12, seed = 1)
 
   expect_error(
-    stack_periods(execute(master, period = 1),
-                  execute(master, period = 2, subround = 1)),
+    stack_periods(
+      execute(master, period = 1),
+      execute(master, period = 2, subround = 1)
+    ),
     "at one level",
     class = "samplyr_error_stack_periods_input"
   )
@@ -709,8 +764,7 @@ test_that("a stack is refused across levels and for other windows", {
   twice$active <- twice$subround - 1 != (twice$panel - 1) %% 3
   repeated <- suppressMessages(period_master(n = 12, schedule = twice))
   expect_error(
-    stack_periods(execute(repeated, period = 1),
-                  execute(repeated, period = 2)),
+    stack_periods(execute(repeated, period = 1), execute(repeated, period = 2)),
     "neither a whole period",
     class = "samplyr_error_stack_periods_input"
   )
@@ -727,12 +781,13 @@ test_that("a master with periods replays from its design file", {
   expect_identical(receipt$version, 8L)
   written <- data.frame(
     period = vapply(receipt$schedule, function(row) row$period, integer(1)),
-    subround = vapply(receipt$schedule, function(row) row$subround,
-                      integer(1))
+    subround = vapply(receipt$schedule, function(row) row$subround, integer(1))
   )
   expected <- rotating_months()
-  expected <- expected[order(expected$period, expected$subround,
-                             expected$panel), c("period", "subround")]
+  expected <- expected[
+    order(expected$period, expected$subround, expected$panel),
+    c("period", "subround")
+  ]
   rownames(expected) <- NULL
   expect_identical(written, expected)
 

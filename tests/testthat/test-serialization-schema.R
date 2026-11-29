@@ -1,5 +1,11 @@
 schema_json <- function(x) {
-  jsonlite::toJSON(x, auto_unbox = TRUE, null = "null", na = "null", digits = NA)
+  jsonlite::toJSON(
+    x,
+    auto_unbox = TRUE,
+    null = "null",
+    na = "null",
+    digits = NA
+  )
 }
 
 schema_document <- function(method = "srswor") {
@@ -18,20 +24,31 @@ schema_wrappers <- function() {
   list(
     design = source,
     stack = list(
-      format = "samplyr/frame-stack", format_version = 1L, key = "id",
+      format = "samplyr/frame-stack",
+      format_version = 1L,
+      key = "id",
       components = list(
         c(list(name = "a", membership = "in_a"), source),
         c(list(name = "b", membership = "in_b"), source)
       )
     ),
     shared = list(
-      format = "samplyr/shared-sample", format_version = 1L, source = source,
+      format = "samplyr/shared-sample",
+      format_version = 1L,
+      source = source,
       transformation = list(
-        algorithm = "generalized_weight_share", version = 1L,
-        by = list(hh = "hh"), to = list(person = "person"),
+        algorithm = "generalized_weight_share",
+        version = 1L,
+        by = list(hh = "hh"),
+        to = list(person = "person"),
         within = list(mode = "cluster", col = "hh"),
-        multiplicity = list(mode = "complete_links", scale = NULL, col = NULL,
-                            total_col = NULL), target_scope = "population"
+        multiplicity = list(
+          mode = "complete_links",
+          scale = NULL,
+          col = NULL,
+          total_col = NULL
+        ),
+        target_scope = "population"
       )
     )
   )
@@ -401,14 +418,20 @@ frozen_v5_document <- function() {
 }
 
 test_that("the frozen version 5 document remains executable", {
-  s <- execute(read_design(frozen_v5_document()), certainty_element_frame(),
-               seed = 12)
+  s <- execute(
+    read_design(frozen_v5_document()),
+    certainty_element_frame(),
+    seed = 12
+  )
   # The document carries its own classification, which a plan refitted
   # by a later svyplan need not repeat.
-  stored <- read_design(frozen_v5_document())$stages[[1]]$draw_spec$
-    certainty_plan$register
-  expect_setequal(unique(s$psu_id[s$.certainty_1]),
-                  stored$psu_id[stored$certainty])
+  stored <- read_design(frozen_v5_document())$stages[[
+    1
+  ]]$draw_spec$certainty_plan$register
+  expect_setequal(
+    unique(s$psu_id[s$.certainty_1]),
+    stored$psu_id[stored$certainty]
+  )
   # The document predates on_capped, so it keeps the take-all policy.
   restored <- read_design(frozen_v5_document())
   expect_true(all(vapply(
@@ -422,26 +445,55 @@ test_that("unreleased design format versions are refused", {
   for (version in c(1L, 2L, 3L)) {
     p <- schema_document()
     p$format_version <- version
-    expect_error(read_design(schema_json(p)),
-                 class = "samplyr_error_design_file_unsupported")
+    expect_error(
+      read_design(schema_json(p)),
+      class = "samplyr_error_design_file_unsupported"
+    )
   }
 })
 
 test_that("structural failures are reported before native construction", {
   intact <- schema_document()
-  local_mocked_bindings(new_sampling_design = function(...) stop("constructor reached"))
+  local_mocked_bindings(new_sampling_design = function(...) {
+    stop("constructor reached")
+  })
   cases <- list(
-    function(p) { p$design$stages[[1]]$draw$minn_n <- 1; p },
-    function(p) { p$design$stages[[1]]$draw$n <- "two"; p },
-    function(p) { p$design$stages[[1]]$draw$method <- NULL; p },
-    function(p) { p$design$stages[[1]]$draw$method$replacement <- "with_replacement"; p },
-    function(p) { p$execution <- list(seed = "12"); p },
-    function(p) { p$frame <- list(fingerprint = list(row_count = "ten")); p },
-    function(p) { p$tools$samplyr$execution <- list(environment = list(rng = list(kinnd = "x"))); p }
+    function(p) {
+      p$design$stages[[1]]$draw$minn_n <- 1
+      p
+    },
+    function(p) {
+      p$design$stages[[1]]$draw$n <- "two"
+      p
+    },
+    function(p) {
+      p$design$stages[[1]]$draw$method <- NULL
+      p
+    },
+    function(p) {
+      p$design$stages[[1]]$draw$method$replacement <- "with_replacement"
+      p
+    },
+    function(p) {
+      p$execution <- list(seed = "12")
+      p
+    },
+    function(p) {
+      p$frame <- list(fingerprint = list(row_count = "ten"))
+      p
+    },
+    function(p) {
+      p$tools$samplyr$execution <- list(
+        environment = list(rng = list(kinnd = "x"))
+      )
+      p
+    }
   )
   for (change in cases) {
-    expect_error(read_design(schema_json(change(intact))),
-                 class = "samplyr_error_design_file_malformed")
+    expect_error(
+      read_design(schema_json(change(intact))),
+      class = "samplyr_error_design_file_malformed"
+    )
   }
   p <- cases[[1]](intact)
   expect_error(read_design(schema_json(p)), "minn_n")
@@ -450,8 +502,11 @@ test_that("structural failures are reported before native construction", {
 test_that("unknown core fields are refused in every document format", {
   for (p in schema_wrappers()) {
     p$typo <- TRUE
-    expect_error(read_design(schema_json(p)), "typo",
-                 class = "samplyr_error_design_file_malformed")
+    expect_error(
+      read_design(schema_json(p)),
+      "typo",
+      class = "samplyr_error_design_file_malformed"
+    )
   }
   p <- schema_wrappers()$stack
   p$components[[2]]$design$stages[[1]]$draww <- list(n = 3)
@@ -464,20 +519,32 @@ test_that("unknown core fields are refused in every document format", {
 test_that("required extensions are refused at every execution boundary", {
   for (p in schema_wrappers()) {
     p$required_extensions <- list("example.org/adaptive-selection/1")
-    expect_error(read_design(schema_json(p)), "required_extensions",
-                 class = "samplyr_error_design_file_unsupported")
+    expect_error(
+      read_design(schema_json(p)),
+      "required_extensions",
+      class = "samplyr_error_design_file_unsupported"
+    )
   }
   p <- schema_wrappers()$stack
   p$components[[2]]$required_extensions <- list("example.org/selection/1")
-  expect_error(read_design(schema_json(p)), "components\\[1\\].required_extensions")
+  expect_error(
+    read_design(schema_json(p)),
+    "components\\[1\\].required_extensions"
+  )
   p <- schema_wrappers()$shared
   p$source$required_extensions <- list("example.org/selection/1")
   expect_error(read_design(schema_json(p)), "source.required_extensions")
 })
 
 test_that("namespaced annotations survive all three document round trips", {
-  annotations <- list(example = list(note = "reviewed", empty = setNames(list(), character()),
-                                     values = list(1, 2), flag = TRUE))
+  annotations <- list(
+    example = list(
+      note = "reviewed",
+      empty = setNames(list(), character()),
+      values = list(1, 2),
+      flag = TRUE
+    )
+  )
   for (p in schema_wrappers()) {
     p$annotations <- annotations
     p$tools$other_sampler <- list(version = "1.0", label = "external")
@@ -491,27 +558,48 @@ test_that("namespaced annotations survive all three document round trips", {
   p <- schema_wrappers()$shared
   p$annotations <- list(wrapper = list(note = "outer"))
   p$source$annotations <- list(source = list(note = "inner"))
-  result <- jsonlite::fromJSON(design_json(read_design(schema_json(p))), simplifyVector = FALSE)
+  result <- jsonlite::fromJSON(
+    design_json(read_design(schema_json(p))),
+    simplifyVector = FALSE
+  )
   expect_equal(result$annotations, p$annotations)
   expect_equal(result$source$annotations, p$source$annotations)
 })
 
 test_that("vocabulary 2 exposes first-order meaning without native metadata", {
+  skip_if_slow()
   for (method in builtin_methods) {
     p <- schema_document(method)
     descriptor <- p$design$stages[[1]]$draw$method
     expect_equal(p$schema$method_vocabulary$version, 2)
-    expect_identical(descriptor$probability_quality,
-                     if (method %in% c("pps_sps", "pps_pareto")) "approximate" else "exact")
-    expect_identical(descriptor$probability_quantity,
-                     if (method %in% c("srswr", "pps_multinomial", "pps_chromy",
-                                       "pps_systematic_mr"))
-                       "expected_hits" else "inclusion_probability")
+    expect_identical(
+      descriptor$probability_quality,
+      if (method %in% c("pps_sps", "pps_pareto")) "approximate" else "exact"
+    )
+    expect_identical(
+      descriptor$probability_quantity,
+      if (
+        method %in%
+          c(
+            "srswr",
+            "pps_multinomial",
+            "pps_chromy",
+            "pps_systematic_mr",
+            "cube_wr"
+          )
+      ) {
+        "expected_hits"
+      } else {
+        "inclusion_probability"
+      }
+    )
     p$tools <- NULL
     restored <- read_design(schema_json(p))
     expect_identical(restored$stages[[1]]$draw_spec$method, method)
-    expect_identical(restored$stages[[1]]$draw_spec$method_probabilities,
-                     descriptor$probability_quality)
+    expect_identical(
+      restored$stages[[1]]$draw_spec$method_probabilities,
+      descriptor$probability_quality
+    )
   }
 })
 
@@ -521,22 +609,30 @@ test_that("contradictory or missing probability facets cannot be downgraded", {
   expect_error(read_design(schema_json(p)), "probability_quality")
   p <- schema_document("pps_sps")
   p$tools$samplyr$design$stages[[1]]$method$probabilities <- "exact"
-  cnd <- expect_error(read_design(schema_json(p)), "probability quality disagree")
+  cnd <- expect_error(
+    read_design(schema_json(p)),
+    "probability quality disagree"
+  )
   expect_identical(condition_header(cnd), "read_design")
   p <- schema_document("pps_sps")
   p$design$stages[[1]]$draw$method$probability_quantity <- NULL
   expect_error(read_design(schema_json(p)), "probability_quantity")
   p <- schema_document("pps_sps")
   p$schema$method_vocabulary$version <- 1L
-  expect_error(read_design(schema_json(p)),
-               class = "samplyr_error_design_file_unsupported")
+  expect_error(
+    read_design(schema_json(p)),
+    class = "samplyr_error_design_file_unsupported"
+  )
 })
 
 test_that("duplicate JSON keys cannot create parser-dependent designs", {
   json <- as.character(design_json(sampling_design() |> draw(n = 2)))
   json <- sub('"n":2', '"n":2,"n":4', json, fixed = TRUE)
-  expect_error(read_design(json), "Duplicate JSON key",
-               class = "samplyr_error_design_file_malformed")
+  expect_error(
+    read_design(json),
+    "Duplicate JSON key",
+    class = "samplyr_error_design_file_malformed"
+  )
   expect_error(read_design("[]"), class = "samplyr_error_design_file_malformed")
 })
 
@@ -554,21 +650,33 @@ test_that("only document frame digest contents bypass the duplicate-key walk", {
 
   # The exemption is about document roles, not names or dotted paths.
   fake <- list(execution = list(frame_digest = duplicate))
-  for (metadata in list(fake, source, list("execution.frame_digest" = duplicate))) {
+  for (metadata in list(
+    fake,
+    source,
+    list("execution.frame_digest" = duplicate)
+  )) {
     p <- schema_document()
     p$annotations <- list("example.org" = metadata)
-    expect_error(check_json_duplicate_keys(p),
-      class = "samplyr_error_design_file_malformed")
+    expect_error(
+      check_json_duplicate_keys(p),
+      class = "samplyr_error_design_file_malformed"
+    )
   }
   source$execution <- list(frame_digest = list(), frame_digest = list())
-  expect_error(check_json_duplicate_keys(source),
-    class = "samplyr_error_design_file_malformed")
+  expect_error(
+    check_json_duplicate_keys(source),
+    class = "samplyr_error_design_file_malformed"
+  )
   source$execution <- list(frame_digest = list(), seed = 1, seed = 2)
-  expect_error(check_json_duplicate_keys(source),
-    class = "samplyr_error_design_file_malformed")
+  expect_error(
+    check_json_duplicate_keys(source),
+    class = "samplyr_error_design_file_malformed"
+  )
   shared$source$components[[2]]$design$stages[[1]]$draw$n <- duplicate
-  expect_error(check_json_duplicate_keys(shared),
-    class = "samplyr_error_design_file_malformed")
+  expect_error(
+    check_json_duplicate_keys(shared),
+    class = "samplyr_error_design_file_malformed"
+  )
 })
 
 test_that("native contract validation does not need samplyr constructors", {

@@ -18,8 +18,20 @@ occasions_rosters <- function() {
   )
   occasion2 <- data.frame(
     person = c(1, 3, 4, 11, 5, 6, 8, 10, 2, 9, 12, 13),
-    hh = c("H1", "H2", "H2", "H2", "H3", "H4", "H4", "H5", "K1", "K1",
-           "M1", "M1"),
+    hh = c(
+      "H1",
+      "H2",
+      "H2",
+      "H2",
+      "H3",
+      "H4",
+      "H4",
+      "H5",
+      "K1",
+      "K1",
+      "M1",
+      "M1"
+    ),
     y = c(4, 2, 9, 7, 15, 2, 6, 11, 6, 12, 20, 30)
   )
   occasion1$in_w1 <- 1L
@@ -55,8 +67,11 @@ occasions_follow <- function(sample, occasions) {
     ]
     list(
       targets = data.frame(
-        key = paste(t, reached$person), occasion = t,
-        hh_t = paste(t, reached$hh), y = reached$y, in_w1 = reached$in_w1
+        key = paste(t, reached$person),
+        occasion = t,
+        hh_t = paste(t, reached$hh),
+        y = reached$y,
+        in_w1 = reached$in_w1
       ),
       links = data.frame(hh = alive$hh, key = paste(t, alive$person))
     )
@@ -65,8 +80,10 @@ occasions_follow <- function(sample, occasions) {
     sample,
     targets = do.call(rbind, lapply(parts, `[[`, "targets")),
     links = do.call(rbind, lapply(parts, `[[`, "links")),
-    by = c(hh = "hh"), to = c(key = "key"),
-    within = hh_t, multiplicity = in_w1
+    by = c(hh = "hh"),
+    to = c(key = "key"),
+    within = hh_t,
+    multiplicity = in_w1
   )
 }
 
@@ -110,35 +127,52 @@ test_that("the stacked change is exactly unbiased for the reachable change", {
   reachable <- rosters[[2]][rosters[[2]]$hh != "M1", ]
   truth <- sum(reachable$y) - sum(rosters[[1]]$y)
 
-  estimates <- vapply(occasions_all_samples(), function(smp) {
-    out <- occasions_change(smp)
-    sum(out$.weight * out$change)
-  }, numeric(1))
+  estimates <- vapply(
+    occasions_all_samples(),
+    function(smp) {
+      out <- occasions_change(smp)
+      sum(out$.weight * out$change)
+    },
+    numeric(1)
+  )
 
   expect_identical(truth, 13)
   expect_equal(mean(estimates), truth)
 })
 
 test_that("both variance routes are exactly unbiased for the change", {
+  skip_if_slow()
   skip_if_not_installed("survey")
   samples <- occasions_all_samples()
 
-  fits <- vapply(samples, function(smp) {
-    out <- occasions_change(smp)
-    lin <- survey::svytotal(~change, as_svydesign(out))
-    jk <- survey::svytotal(~change, as_svrepdesign(out, type = "JK1"))
-    c(
-      estimate = coef(lin)[[1]],
-      linearized = survey::SE(lin)[[1]]^2,
-      jackknife = survey::SE(jk)[[1]]^2
-    )
-  }, numeric(3))
-  totals <- vapply(samples, function(smp) {
-    vapply(1:2, function(t) {
-      out <- occasions_follow(smp, t)
-      sum(out$.weight * out$y)
-    }, numeric(1))
-  }, numeric(2))
+  fits <- vapply(
+    samples,
+    function(smp) {
+      out <- occasions_change(smp)
+      lin <- survey::svytotal(~change, as_svydesign(out))
+      jk <- survey::svytotal(~change, as_svrepdesign(out, type = "JK1"))
+      c(
+        estimate = coef(lin)[[1]],
+        linearized = survey::SE(lin)[[1]]^2,
+        jackknife = survey::SE(jk)[[1]]^2
+      )
+    },
+    numeric(3)
+  )
+  totals <- vapply(
+    samples,
+    function(smp) {
+      vapply(
+        1:2,
+        function(t) {
+          out <- occasions_follow(smp, t)
+          sum(out$.weight * out$y)
+        },
+        numeric(1)
+      )
+    },
+    numeric(2)
+  )
 
   design_var <- function(x) mean((x - mean(x))^2)
   true_var <- design_var(fits["estimate", ])

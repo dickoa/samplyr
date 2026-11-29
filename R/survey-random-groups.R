@@ -8,8 +8,11 @@
 #' own rows their `.weight` and every other row zero, so it reproduces that
 #' replicate's estimate, zero for a replicate with no rows.
 #' @noRd
-build_random_groups_svrepdesign <- function(x, mse = FALSE,
-                                            call = caller_env()) {
+build_random_groups_svrepdesign <- function(
+  x,
+  mse = FALSE,
+  call = caller_env()
+) {
   if (!is.logical(mse) || length(mse) != 1L || is.na(mse)) {
     abort_samplyr(
       "{.arg mse} must be TRUE or FALSE.",

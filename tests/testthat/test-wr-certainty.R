@@ -10,7 +10,11 @@ wr_cert_methods <- c("pps_multinomial", "pps_chromy", "pps_systematic_mr")
 # Unit 1 is certain under `certainty_size = 60`. The other four hits fall on
 # sizes summing to 100, so their expected hits are 1.6, 1.2, 0.6, 0.4, 0.2.
 wr_cert_frame <- function() {
-  data.frame(psu = 1:6, mos = c(100, 40, 30, 15, 10, 5), y = c(9, 4, 6, 2, 3, 1))
+  data.frame(
+    psu = 1:6,
+    mos = c(100, 40, 30, 15, 10, 5),
+    y = c(9, 4, 6, 2, 3, 1)
+  )
 }
 
 # Under `certainty_prop = 0.4`, units 1, 2 and 3 qualify in turn (100 / 240,
@@ -39,7 +43,8 @@ systematic_mr_moments <- function(sizes, n) {
     start <- (cuts[k] + cuts[k + 1L]) / 2
     share <- (cuts[k + 1L] - cuts[k]) / step
     hits <- tabulate(
-      findInterval(start + (0:(n - 1)) * step, cum), length(sizes)
+      findInterval(start + (0:(n - 1)) * step, cum),
+      length(sizes)
     )
     e <- e + share * hits
     j <- j + share * outer(hits, hits)
@@ -59,10 +64,13 @@ with_certainty_moments <- function(n_cert, rest) {
 ## Selection
 
 test_that("certainty units are taken once, count in n, and weigh 1", {
+  skip_if_slow()
   frame <- wr_cert_frame()
   # Unit 1 holds 100 / 200, unit 2 then 40 / 100.
-  rules <- list(size = list(certainty_size = 60),
-                prop = list(certainty_prop = 0.45))
+  rules <- list(
+    size = list(certainty_size = 60),
+    prop = list(certainty_prop = 0.45)
+  )
   checked <- character(0)
   for (method in wr_cert_methods) {
     for (rule in names(rules)) {
@@ -81,7 +89,8 @@ test_that("certainty units are taken once, count in n, and weigh 1", {
     }
   }
   expect_setequal(
-    checked, paste(rep(wr_cert_methods, each = 2), c("size", "prop"))
+    checked,
+    paste(rep(wr_cert_methods, each = 2), c("size", "prop"))
   )
 })
 
@@ -95,8 +104,10 @@ test_that("a remaining unit expecting whole hits is not certain", {
     # Four remaining hits fall on three units, before and after the draw.
     expect_identical(nrow(s), 5L)
     expect_equal(frame_summary(design, frame)$n_expected, 5)
-    expect_equal(1 / s$.weight[s$psu != 1L],
-                 c(2, 1, 1)[s$psu[s$psu != 1L] - 1L])
+    expect_equal(
+      1 / s$.weight[s$psu != 1L],
+      c(2, 1, 1)[s$psu[s$psu != 1L] - 1L]
+    )
     expect_identical(s$psu[s$.certainty_1], 1L)
     expect_false(any(s$.certainty_1[s$psu != 1L]))
     if (method != "pps_multinomial") {
@@ -110,8 +121,11 @@ test_that("a remaining unit expecting whole hits is not certain", {
 
 test_that("certainty_prop is applied again to the remaining shares", {
   for (method in wr_cert_methods) {
-    s <- execute(wr_cert_design(method, certainty_prop = 0.4),
-                 cascade_frame(), seed = 1)
+    s <- execute(
+      wr_cert_design(method, certainty_prop = 0.4),
+      cascade_frame(),
+      seed = 1
+    )
     expect_setequal(s$psu[s$.certainty_1], 1:3)
     rest <- s[!s$.certainty_1, ]
     expect_equal(rest$.weight, 45 / (2 * rest$mos))
@@ -124,18 +138,24 @@ test_that("certainty rules refuse what they refuse without replacement", {
   every <- data.frame(psu = 1:2, mos = c(70, 90))
   draw_with <- function(method, n, f) {
     execute(
-      sampling_design() |> cluster_by(psu) |>
+      sampling_design() |>
+        cluster_by(psu) |>
         draw(n = n, method = method, mos = mos, certainty_size = 60),
-      f, seed = 1
+      f,
+      seed = 1
     )
   }
   for (method in wr_cert_methods) {
     # Two certainty units take the whole target, leaving nothing to draw.
-    expect_error(draw_with(method, 2, frame),
-                 class = "samplyr_error_certainty_zero_probability")
+    expect_error(
+      draw_with(method, 2, frame),
+      class = "samplyr_error_certainty_zero_probability"
+    )
     # Every unit is certain, and there are more of them than the target.
-    expect_error(draw_with(method, 1, every),
-                 class = "samplyr_error_certainty_overflow")
+    expect_error(
+      draw_with(method, 1, every),
+      class = "samplyr_error_certainty_overflow"
+    )
   }
 })
 
@@ -146,10 +166,17 @@ test_that("a threshold per stratum applies in each stratum", {
   )
   thresholds <- data.frame(st = c("a", "b"), certainty_size = c(60, 200))
   s <- execute(
-    sampling_design() |> stratify_by(st) |> cluster_by(psu) |>
-      draw(n = 5, method = "pps_systematic_mr", mos = mos,
-           certainty_size = thresholds),
-    frame, seed = 1
+    sampling_design() |>
+      stratify_by(st) |>
+      cluster_by(psu) |>
+      draw(
+        n = 5,
+        method = "pps_systematic_mr",
+        mos = mos,
+        certainty_size = thresholds
+      ),
+    frame,
+    seed = 1
   )
   expect_identical(s$psu[s$.certainty_1], 1L)
   # Without a certainty unit, stratum b's largest unit expects 2.5 hits.
@@ -161,10 +188,17 @@ test_that("a registered with-replacement method takes certainty units too", {
     sample.int(length(hits), size = n, replace = TRUE, prob = hits)
   }
   on.exit(sondage::unregister_method("cert_wr"), add = TRUE)
-  sondage::register_method("cert_wr", "wr", sample_fn = toy_wr,
-                           probabilities = "exact")
-  s <- execute(wr_cert_design("pps_cert_wr", certainty_size = 60),
-               wr_cert_frame(), seed = 2)
+  sondage::register_method(
+    "cert_wr",
+    "wr",
+    sample_fn = toy_wr,
+    probabilities = "exact"
+  )
+  s <- execute(
+    wr_cert_design("pps_cert_wr", certainty_size = 60),
+    wr_cert_frame(),
+    seed = 2
+  )
   expect_identical(nrow(s), 5L)
   expect_identical(s$psu[s$.certainty_1], 1L)
   rest <- s[!s$.certainty_1, ]
@@ -196,11 +230,13 @@ test_that("the summary digest counts certainty units from the sample's flags", {
   # Pools of 150 keep their chances in quantile bins, without the units
   # that name the certainty ones. Each stratum has one unit of size 400.
   frame <- data.frame(
-    id = 1:300, st = rep(c("a", "b"), each = 150),
+    id = 1:300,
+    st = rep(c("a", "b"), each = 150),
     m = rep(c(400, rep(2, 149)), 2)
   )
   for (method in wr_cert_methods) {
-    design <- sampling_design() |> stratify_by(st) |>
+    design <- sampling_design() |>
+      stratify_by(st) |>
       draw(n = 4, method = method, mos = m, certainty_size = 100)
     before <- frame_summary(design, frame)$n_certainty
     expect_identical(before, 2, info = method)
@@ -209,13 +245,17 @@ test_that("the summary digest counts certainty units from the sample's flags", {
       if (digest == "summary") {
         expect_null(get_frame_digest(s)$stages[[1]]$units)
       }
-      expect_identical(frame_summary(s)$n_certainty, before,
-                       info = paste(method, digest))
+      expect_identical(
+        frame_summary(s)$n_certainty,
+        before,
+        info = paste(method, digest)
+      )
     }
     reps <- execute(design, frame, seed = 1, reps = 2)
     expect_identical(frame_summary(reps)$n_certainty, before, info = method)
     # Without a rule a stage drawn with replacement names none.
-    bare <- sampling_design() |> stratify_by(st) |>
+    bare <- sampling_design() |>
+      stratify_by(st) |>
       draw(n = 4, method = method, mos = m) |>
       execute(frame, seed = 1)
     expect_true(all(is.na(frame_summary(bare)$n_certainty)), info = method)
@@ -244,11 +284,17 @@ test_that("the systematic oracle reproduces cases known in closed form", {
 test_that("joint expected hits match the definition for minimum replacement", {
   frame <- wr_cert_frame()
   cases <- list(
-    size = list(rule = list(certainty_size = 60), n_cert = 1L,
-                rest = systematic_mr_moments(frame$mos[-1], 4)),
-    prop = list(rule = list(certainty_prop = 0.4), n_cert = 3L,
-                frame = cascade_frame(),
-                rest = systematic_mr_moments(cascade_frame()$mos[-(1:3)], 2))
+    size = list(
+      rule = list(certainty_size = 60),
+      n_cert = 1L,
+      rest = systematic_mr_moments(frame$mos[-1], 4)
+    ),
+    prop = list(
+      rule = list(certainty_prop = 0.4),
+      n_cert = 3L,
+      frame = cascade_frame(),
+      rest = systematic_mr_moments(cascade_frame()$mos[-(1:3)], 2)
+    )
   )
   checked <- character(0)
   for (label in names(cases)) {
@@ -266,14 +312,19 @@ test_that("joint expected hits match the definition for minimum replacement", {
         } else {
           joint_expectation(s)[[1]]
         }
-        expect_equal(unname(j), want$j[ids, ids], tolerance = 1e-12,
-                     info = paste(label, seed, route))
+        expect_equal(
+          unname(j),
+          want$j[ids, ids],
+          tolerance = 1e-12,
+          info = paste(label, seed, route)
+        )
         checked <- c(checked, paste(label, route))
       }
     }
   }
   expect_setequal(
-    checked, paste(rep(c("size", "prop"), each = 2), c("frame", "digest"))
+    checked,
+    paste(rep(c("size", "prop"), each = 2), c("frame", "digest"))
   )
 })
 
@@ -288,10 +339,18 @@ test_that("joint expected hits match the multinomial closed form", {
   for (seed in 1:6) {
     s <- execute(design, frame, seed = seed)
     ids <- unique(s$psu)
-    expect_equal(unname(joint_expectation(s, frame)[[1]]), want$j[ids, ids],
-                 tolerance = 1e-12, info = seed)
-    expect_equal(unname(joint_expectation(s)[[1]]), want$j[ids, ids],
-                 tolerance = 1e-12, info = seed)
+    expect_equal(
+      unname(joint_expectation(s, frame)[[1]]),
+      want$j[ids, ids],
+      tolerance = 1e-12,
+      info = seed
+    )
+    expect_equal(
+      unname(joint_expectation(s)[[1]]),
+      want$j[ids, ids],
+      tolerance = 1e-12,
+      info = seed
+    )
   }
 })
 
@@ -303,7 +362,9 @@ test_that("joint matrices with certainty units are valid second moments", {
   )
   checked <- character(0)
   for (method in wr_cert_methods) {
-    design <- sampling_design() |> stratify_by(st) |> cluster_by(psu) |>
+    design <- sampling_design() |>
+      stratify_by(st) |>
+      cluster_by(psu) |>
       draw(n = 5, method = method, mos = mos, certainty_size = 60)
     s <- execute(design, frame, seed = 3)
     j <- joint_expectation(s, frame)[[1]]
@@ -316,8 +377,7 @@ test_that("joint matrices with certainty units are valid second moments", {
     expect_true(all(diag(j) >= e^2 - 1e-12))
     expect_equal(e[certain], c(1, 1))
     expect_equal(unname(j[certain, certain]), matrix(1, 2, 2))
-    expect_equal(unname(j[certain, !certain]),
-                 outer(rep(1, 2), e[!certain]))
+    expect_equal(unname(j[certain, !certain]), outer(rep(1, 2), e[!certain]))
     across <- outer(stratum, stratum, "!=")
     expect_equal(unname(j[across]), outer(e, e)[across])
     checked <- c(checked, method)
@@ -330,19 +390,25 @@ test_that("joint matrices with certainty units are valid second moments", {
 test_that("the export takes certainty units whole and draws the rest with replacement", {
   skip_if_not_installed("survey")
   frame <- wr_cert_frame()
-  design <- sampling_design() |> cluster_by(psu) |>
+  design <- sampling_design() |>
+    cluster_by(psu) |>
     draw(n = 5, method = "pps_multinomial", mos = mos, certainty_size = 60)
   checked <- 0L
   for (seed in 1:8) {
     s <- execute(design, frame, seed = seed)
     rest <- s[!s$.certainty_1, ]
-    if (length(unique(rest$psu)) < 2L) next
+    if (length(unique(rest$psu)) < 2L) {
+      next
+    }
     total <- survey::svytotal(~y, as_svydesign(s))
     # Hansen-Hurwitz on the four remaining hits, by hand: z = y / p.
     z <- rest$y / (rest$mos / 100)
     expect_equal(as.numeric(coef(total)), 9 + mean(z), tolerance = 1e-12)
-    expect_equal(as.numeric(survey::SE(total))^2,
-                 stats::var(z) / length(z), tolerance = 1e-10)
+    expect_equal(
+      as.numeric(survey::SE(total))^2,
+      stats::var(z) / length(z),
+      tolerance = 1e-10
+    )
     checked <- checked + 1L
   }
   expect_gt(checked, 3L)
@@ -355,9 +421,15 @@ test_that("a design file keeps the certainty rule", {
   write_design(design, path)
   again <- read_design(path)
   expect_identical(
-    as.data.frame(execute(again, frame, seed = 4))[c("psu", ".weight",
-                                                     ".certainty_1")],
-    as.data.frame(execute(design, frame, seed = 4))[c("psu", ".weight",
-                                                      ".certainty_1")]
+    as.data.frame(execute(again, frame, seed = 4))[c(
+      "psu",
+      ".weight",
+      ".certainty_1"
+    )],
+    as.data.frame(execute(design, frame, seed = 4))[c(
+      "psu",
+      ".weight",
+      ".certainty_1"
+    )]
   )
 })

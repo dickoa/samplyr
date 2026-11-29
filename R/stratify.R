@@ -252,7 +252,8 @@ stratify_by <- function(
   }
 
   check_grouping_dots(
-    vars_quo, "stratify_by",
+    vars_quo,
+    "stratify_by",
     c("alloc", "variance", "cost", "cv", "importance", "power"),
     "Stratification variables are passed as bare column names."
   )
@@ -276,14 +277,17 @@ stratify_by <- function(
         break
       }
     }
-    cli_abort(c(
-      "{.fn stratify_by} variables must be bare column names.",
-      "x" = "Tidy-select helpers and expressions are not supported.",
-      if (!is_null(meant)) {
-        c("i" = cli::format_inline("Did you mean {.arg {meant}}?"))
-      },
-      "i" = "Example: {.code stratify_by(region, strata)}"
-    ), class = "samplyr_error_grouping_variables")
+    cli_abort(
+      c(
+        "{.fn stratify_by} variables must be bare column names.",
+        "x" = "Tidy-select helpers and expressions are not supported.",
+        if (!is_null(meant)) {
+          c("i" = cli::format_inline("Did you mean {.arg {meant}}?"))
+        },
+        "i" = "Example: {.code stratify_by(region, strata)}"
+      ),
+      class = "samplyr_error_grouping_variables"
+    )
   }
 
   vars <- unname(vapply(vars_quo, as_label, character(1)))
@@ -293,8 +297,11 @@ stratify_by <- function(
   check_alloc_inputs_used(
     alloc,
     list(
-      variance = variance, cost = cost, cv = cv,
-      importance = importance, power = power
+      variance = variance,
+      cost = cost,
+      cv = cv,
+      importance = importance,
+      power = power
     )
   )
 
@@ -375,8 +382,13 @@ stratify_by <- function(
 #' argument is the useful diagnosis. Names that resemble no reserved argument
 #' are left alone: they are ignored labels, as in `stratify_by(reg = region)`.
 #' @noRd
-check_grouping_dots <- function(vars_quo, fn, reserved, hint,
-                                call = rlang::caller_env()) {
+check_grouping_dots <- function(
+  vars_quo,
+  fn,
+  reserved,
+  hint,
+  call = rlang::caller_env()
+) {
   nms <- names(vars_quo) %||% rep("", length(vars_quo))
 
   for (i in seq_along(vars_quo)) {
@@ -494,7 +506,8 @@ validate_stratify_args <- function(
   call = rlang::caller_env()
 ) {
   if (!is_null(alloc)) {
-    switch(alloc,
+    switch(
+      alloc,
       neyman = {
         if (is_null(variance)) {
           cli_abort(
@@ -535,7 +548,9 @@ validate_stratify_args <- function(
             class = "samplyr_error_aux_required"
           )
         }
-        if (!is.numeric(power) || length(power) != 1 || !is_finite_numeric(power)) {
+        if (
+          !is.numeric(power) || length(power) != 1 || !is_finite_numeric(power)
+        ) {
           abort_samplyr(
             "{.arg power} must be a single finite number in [0, 1]",
             class = "samplyr_error_alloc_power_bounds",
@@ -633,7 +648,8 @@ validate_aux_df <- function(
     )
   }
 
-  switch(arg_name,
+  switch(
+    arg_name,
     variance = {
       if (any(values < 0)) {
         abort_samplyr(

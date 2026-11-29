@@ -54,7 +54,8 @@ export_stage_spec <- function(df, design, stages, phase = NULL) {
         NA_character_
       },
       unit = spec_unit_within_strata(
-        spec_stage_unit(df, stage_spec, stage_idx), strata$id
+        spec_stage_unit(df, stage_spec, stage_idx),
+        strata$id
       ),
       midstage_element = is_null(stage_spec$clusters) &&
         !spec_has_draw_ids(df, stage_spec, stage_idx) &&
@@ -80,7 +81,8 @@ export_stage_spec <- function(df, design, stages, phase = NULL) {
 #' classify a stage the same way.
 #' @noRd
 stage_is_unequal <- function(draw_spec, kind = survey_stage_kind(draw_spec)) {
-  kind %in% c("pps_wor", "unsupported") ||
+  kind %in%
+    c("pps_wor", "unsupported") ||
     (kind %in% c("wr", "rs_poisson") && !is_null(draw_spec$mos))
 }
 
@@ -94,10 +96,12 @@ stage_is_unequal <- function(draw_spec, kind = survey_stage_kind(draw_spec)) {
 #' variance as its SRS counterpart. A stage drawing one PSU per zone has the
 #' with-replacement variance within its groups, so it loses nothing.
 #' @noRd
-stage_replicated_as_wr <- function(draw_spec,
-                                   kind = survey_stage_kind(draw_spec)) {
+stage_replicated_as_wr <- function(
+  draw_spec,
+  kind = survey_stage_kind(draw_spec)
+) {
   (identical(kind, "pps_wor") && !draws_one_per_zone(draw_spec)) ||
-    draw_spec$method %in% pmr_methods
+    draw_spec$method %in% dependent_hit_methods
 }
 
 #' @noRd
@@ -150,7 +154,8 @@ spec_stage_strata <- function(df, stage_spec, stage_idx, kind) {
   # Certainty units are a take-all stratum at every stage, also inside a
   # stage drawn with replacement, which takes them once.
   certainty <- if (
-    kind %in% c("pps_wor", "wr") &&
+    kind %in%
+      c("pps_wor", "wr") &&
       cert_col %in% names(df) &&
       any(df[[cert_col]])
   ) {

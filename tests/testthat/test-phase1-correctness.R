@@ -98,9 +98,19 @@ test_that("survey export supports non-syntactic design column names", {
 test_that("execute rejects generated column name collisions before sampling", {
   design <- sampling_design() |> draw(n = 2)
   reserved <- c(
-    ".weight", ".fpc", ".pik", ".sample_id", ".stage", ".panel",
-    ".replicate", ".draw", ".certainty", ".weight_1", ".fpc_1",
-    ".draw_1", ".certainty_1"
+    ".weight",
+    ".fpc",
+    ".pik",
+    ".sample_id",
+    ".stage",
+    ".panel",
+    ".replicate",
+    ".draw",
+    ".certainty",
+    ".weight_1",
+    ".fpc_1",
+    ".draw_1",
+    ".certainty_1"
   )
 
   for (name in reserved) {

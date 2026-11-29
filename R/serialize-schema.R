@@ -4,35 +4,58 @@
 #' @noRd
 check_document_versions <- function(payload, path = "$", call = caller_env()) {
   if (!is.list(payload) || is_null(names(payload))) {
-    abort_samplyr("Design file must contain a JSON object at {path}.",
-                  class = "samplyr_error_design_file_malformed", call = call)
+    abort_samplyr(
+      "Design file must contain a JSON object at {path}.",
+      class = "samplyr_error_design_file_malformed",
+      call = call
+    )
   }
   format <- payload$format
   formats <- c("samplyr/design", "samplyr/frame-stack", "samplyr/shared-sample")
   if (!is_scalar_string(format) || !format %in% formats) {
-    abort_samplyr("This is not a samplyr design file at {path}: unknown format.",
-                  class = "samplyr_error_design_file_malformed", call = call)
+    abort_samplyr(
+      "This is not a samplyr design file at {path}: unknown format.",
+      class = "samplyr_error_design_file_malformed",
+      call = call
+    )
   }
-  expected <- switch(format, "samplyr/design" = design_format_version,
-                    "samplyr/frame-stack" = frame_stack_format_version,
-                    "samplyr/shared-sample" = shared_sample_format_version)
+  expected <- switch(
+    format,
+    "samplyr/design" = design_format_version,
+    "samplyr/frame-stack" = frame_stack_format_version,
+    "samplyr/shared-sample" = shared_sample_format_version
+  )
   version <- payload$format_version
-  if (!is.numeric(version) || length(version) != 1 || is.na(version) ||
-      version != expected) {
-    abort_samplyr("The format version at {path}.format_version is not supported.",
-                  class = "samplyr_error_design_file_unsupported", call = call)
+  if (
+    !is.numeric(version) ||
+      length(version) != 1 ||
+      is.na(version) ||
+      version != expected
+  ) {
+    abort_samplyr(
+      "The format version at {path}.format_version is not supported.",
+      class = "samplyr_error_design_file_unsupported",
+      call = call
+    )
   }
   if (length(payload$required_extensions) > 0) {
-    abort_samplyr(c(
-      "Unsupported required extensions at {path}.required_extensions.",
-      "i" = "This reader implements no executable extensions. Metadata in
+    abort_samplyr(
+      c(
+        "Unsupported required extensions at {path}.required_extensions.",
+        "i" = "This reader implements no executable extensions. Metadata in
              tools or annotations cannot change the sampling design."
-    ), class = "samplyr_error_design_file_unsupported", call = call)
+      ),
+      class = "samplyr_error_design_file_unsupported",
+      call = call
+    )
   }
   if (identical(format, "samplyr/design")) {
     if (!is.list(payload$design) || !is.list(payload$design$stages)) {
-      abort_samplyr("Design file has no {path}.design.stages entry.",
-                    class = "samplyr_error_design_file_malformed", call = call)
+      abort_samplyr(
+        "Design file has no {path}.design.stages entry.",
+        class = "samplyr_error_design_file_malformed",
+        call = call
+      )
     }
     execution <- payload$execution
     if (is.list(execution)) {
@@ -43,8 +66,11 @@ check_document_versions <- function(payload, path = "$", call = caller_env()) {
       )
       for (cl in calls) {
         if (is.list(cl) && !is_null(cl$panel_assignment)) {
-          prepare_receipt_record(cl$panel_assignment, "A design file",
-                                 call = call)
+          prepare_receipt_record(
+            cl$panel_assignment,
+            "A design file",
+            call = call
+          )
         }
       }
     }
@@ -52,58 +78,96 @@ check_document_versions <- function(payload, path = "$", call = caller_env()) {
     vocabulary <- if (is.list(schema)) schema$method_vocabulary else NULL
     if (is.list(vocabulary)) {
       v <- vocabulary$version
-      if (!identical(vocabulary$id, method_vocabulary_id) ||
-          !is.numeric(v) || length(v) != 1 || is.na(v) ||
-          v != method_vocabulary_version) {
-        abort_samplyr("Unsupported sampling method vocabulary at {path}.schema.method_vocabulary.",
-                      class = "samplyr_error_design_file_unsupported", call = call)
+      if (
+        !identical(vocabulary$id, method_vocabulary_id) ||
+          !is.numeric(v) ||
+          length(v) != 1 ||
+          is.na(v) ||
+          v != method_vocabulary_version
+      ) {
+        abort_samplyr(
+          "Unsupported sampling method vocabulary at {path}.schema.method_vocabulary.",
+          class = "samplyr_error_design_file_unsupported",
+          call = call
+        )
       }
     }
-  } else if (identical(format, "samplyr/frame-stack") && is.list(payload$components)) {
+  } else if (
+    identical(format, "samplyr/frame-stack") && is.list(payload$components)
+  ) {
     for (i in seq_along(payload$components)) {
-      check_document_versions(payload$components[[i]],
-                              paste0(path, ".components[", i - 1L, "]"), call)
+      check_document_versions(
+        payload$components[[i]],
+        paste0(path, ".components[", i - 1L, "]"),
+        call
+      )
     }
-  } else if (identical(format, "samplyr/shared-sample") && is.list(payload$source)) {
+  } else if (
+    identical(format, "samplyr/shared-sample") && is.list(payload$source)
+  ) {
     check_document_versions(payload$source, paste0(path, ".source"), call)
     transformation <- payload$transformation
-    if (is.list(transformation) &&
+    if (
+      is.list(transformation) &&
         (!identical(transformation$algorithm, weight_share_record_algorithm) ||
-         !identical(as.character(transformation$version), "1"))) {
-      abort_samplyr("Unsupported transformation algorithm or version at {path}.transformation.",
-                    class = "samplyr_error_weight_share_record_unsupported", call = call)
+          !identical(as.character(transformation$version), "1"))
+    ) {
+      abort_samplyr(
+        "Unsupported transformation algorithm or version at {path}.transformation.",
+        class = "samplyr_error_weight_share_record_unsupported",
+        call = call
+      )
     }
   }
   invisible(NULL)
 }
 
 #' @noRd
-check_json_duplicate_keys <- function(x, path = "$", call = caller_env(),
-                                      context = "document") {
-  if (!is.list(x)) return(invisible(NULL))
+check_json_duplicate_keys <- function(
+  x,
+  path = "$",
+  call = caller_env(),
+  context = "document"
+) {
+  if (!is.list(x)) {
+    return(invisible(NULL))
+  }
   nms <- names(x)
   if (!is_null(nms) && anyDuplicated(nms)) {
     key <- nms[anyDuplicated(nms)]
-    abort_samplyr("Duplicate JSON key at {path}: {.val {key}}.",
-                  class = "samplyr_error_design_file_malformed", call = call)
+    abort_samplyr(
+      "Duplicate JSON key at {path}: {.val {key}}.",
+      class = "samplyr_error_design_file_malformed",
+      call = call
+    )
   }
   for (i in seq_along(x)) {
     key <- if (is_null(nms)) "" else nms[i]
     # Receipt digests have their own validator.
-    if (context == "execution" && key == "frame_digest") next
+    if (context == "execution" && key == "frame_digest") {
+      next
+    }
     child_context <- "other"
     if (context == "document") {
       if (identical(x$format, "samplyr/design") && key == "execution") {
         child_context <- "execution"
-      } else if (identical(x$format, "samplyr/frame-stack") && key == "components") {
+      } else if (
+        identical(x$format, "samplyr/frame-stack") && key == "components"
+      ) {
         child_context <- "components"
-      } else if (identical(x$format, "samplyr/shared-sample") && key == "source") {
+      } else if (
+        identical(x$format, "samplyr/shared-sample") && key == "source"
+      ) {
         child_context <- "document"
       }
     } else if (context == "components" && is_null(nms)) {
       child_context <- "document"
     }
-    child <- if (is_null(nms)) paste0(path, "[", i - 1L, "]") else paste0(path, ".", nms[i])
+    child <- if (is_null(nms)) {
+      paste0(path, "[", i - 1L, "]")
+    } else {
+      paste0(path, ".", nms[i])
+    }
     check_json_duplicate_keys(x[[i]], child, call, context = child_context)
   }
   invisible(NULL)
@@ -116,8 +180,11 @@ validate_design_document <- function(payload, call = caller_env()) {
   errors <- serialization_contract_errors(payload)
   if (length(errors)) {
     field <- vapply(errors, `[[`, character(1), "path")
-    details <- vapply(errors, function(e) paste0("$", e$path, ": ", e$message),
-                      character(1))
+    details <- vapply(
+      errors,
+      function(e) paste0("$", e$path, ": ", e$message),
+      character(1)
+    )
     details <- utils::head(unique(details), 5L)
     classes <- "samplyr_error_design_file_malformed"
     if (any(grepl("/draw/(n|frac)(/|$)", field))) {
@@ -126,10 +193,14 @@ validate_design_document <- function(payload, call = caller_env()) {
     if (any(grepl("/execution/environment/rng(/|$)", field))) {
       classes <- c(classes, "samplyr_error_replay_rng")
     }
-    abort_samplyr(c(
-      "Design file contains invalid or contradictory properties.",
-      "x" = paste(details, collapse = "\n")
-    ), class = classes, call = call)
+    abort_samplyr(
+      c(
+        "Design file contains invalid or contradictory properties.",
+        "x" = paste(details, collapse = "\n")
+      ),
+      class = classes,
+      call = call
+    )
   }
   invisible(payload)
 }
@@ -137,14 +208,21 @@ validate_design_document <- function(payload, call = caller_env()) {
 # A restored wrapper has no frame/link data to embed. Re-encode its declarative
 # arguments and its current source designs, preserving namespaced annotations.
 #' @noRd
-restored_document_payload <- function(x, frame, frame_label, fn_name,
-                                      call = caller_env()) {
+restored_document_payload <- function(
+  x,
+  frame,
+  frame_label,
+  fn_name,
+  call = caller_env()
+) {
   payload <- attr(x, "wrapper_document")
   if (is_shared_sample_design(x)) {
     spec <- attr(x, "transformation")
     payload$transformation <- encode_weight_share_call(list(
-      algorithm = weight_share_record_algorithm, version = 1L,
-      call = spec, source_integrity = spec$source_integrity,
+      algorithm = weight_share_record_algorithm,
+      version = 1L,
+      call = spec,
+      source_integrity = spec$source_integrity,
       result_integrity = spec$result_integrity
     ))
     source <- structure(x, class = setdiff(class(x), "shared_sample_design"))
@@ -152,13 +230,20 @@ restored_document_payload <- function(x, frame, frame_label, fn_name,
     attr(source, "transformation") <- NULL
     payload$source <- design_payload(source, frame, frame_label, fn_name, call)
   } else {
-    frames <- frame_stack_component_frames(frame, names(x), fn_name, call = call)
+    frames <- frame_stack_component_frames(
+      frame,
+      names(x),
+      fn_name,
+      call = call
+    )
     payload$key <- attr(x, "key")
     payload$overlaps <- encode_overlap_spec(attr(x, "overlaps"))
     membership <- attr(x, "membership")
     payload$components <- lapply(names(x), function(name) {
-      c(list(name = name, membership = unname(membership[[name]])),
-        design_payload(x[[name]], frames[[name]], name, fn_name, call))
+      c(
+        list(name = name, membership = unname(membership[[name]])),
+        design_payload(x[[name]], frames[[name]], name, fn_name, call)
+      )
     })
   }
   payload

@@ -40,7 +40,10 @@ joint_designs <- function(method, control, structure) {
       draw(n = 1, method = method, mos = size, control = !!ctl),
     certainty = sampling_design() |>
       draw(
-        n = 6, method = method, mos = size, control = !!ctl,
+        n = 6,
+        method = method,
+        mos = size,
+        control = !!ctl,
         certainty_size = 9
       )
   )
@@ -54,12 +57,17 @@ joint_gap <- function(design, frame) {
   from_digest <- joint_expectation(sample)
   stages <- which(!vapply(from_frame, is.null, logical(1)))
   expect_gt(length(stages), 0L)
-  max(vapply(stages, function(k) {
-    max(abs(from_frame[[k]] - from_digest[[k]]))
-  }, numeric(1)))
+  max(vapply(
+    stages,
+    function(k) {
+      max(abs(from_frame[[k]] - from_digest[[k]]))
+    },
+    numeric(1)
+  ))
 }
 
 test_that("the frame path equals the digest path under every control", {
+  skip_if_slow()
   frame <- joint_frame_fixture()
   controls <- list(
     none = NULL,
@@ -72,7 +80,9 @@ test_that("the frame path equals the digest path under every control", {
   for (method in c("pps_systematic", "pps_chromy", "pps_systematic_mr")) {
     for (ctl in names(controls)) {
       for (structure in structures) {
-        if (structure == "certainty" && method != "pps_systematic") next
+        if (structure == "certainty" && method != "pps_systematic") {
+          next
+        }
         ctl_use <- controls[[ctl]]
         if (structure == "cluster" && ctl != "none") {
           ctl_use <- quote(ckey)
@@ -132,7 +142,9 @@ test_that("a random-size certainty remainder has the executed chances", {
     strat_named_frac = sampling_design() |>
       stratify_by(st) |>
       draw(
-        frac = c(a = 0.1, b = 0.15), method = "pps_poisson", mos = x,
+        frac = c(a = 0.1, b = 0.15),
+        method = "pps_poisson",
+        mos = x,
         certainty_size = 50
       ),
     natural = sampling_design() |>
@@ -149,23 +161,36 @@ test_that("a pool whose certainty units were taken is never empty", {
   frame <- data.frame(id = 1:3, x = c(100, 0.01, 0.01))
   design <- sampling_design() |>
     draw(
-      frac = 0.4, method = "pps_poisson", mos = x, certainty_size = 50
+      frac = 0.4,
+      method = "pps_poisson",
+      mos = x,
+      certainty_size = 50
     )
-  sizes <- vapply(1:20, function(seed) {
-    nrow(execute(design, frame, seed = seed))
-  }, integer(1))
+  sizes <- vapply(
+    1:20,
+    function(seed) {
+      nrow(execute(design, frame, seed = seed))
+    },
+    integer(1)
+  )
   expect_true(all(sizes >= 1L))
   # The certainty unit is in every sample, at weight one.
-  expect_true(all(vapply(1:20, function(seed) {
-    s <- execute(design, frame, seed = seed)
-    1L %in% s$id && s$.weight[s$id == 1L] == 1
-  }, logical(1))))
+  expect_true(all(vapply(
+    1:20,
+    function(seed) {
+      s <- execute(design, frame, seed = seed)
+      1L %in% s$id && s$.weight[s$id == 1L] == 1
+    },
+    logical(1)
+  )))
 
   # Without a certainty unit an empty realization is still reported.
   no_certainty <- sampling_design() |>
     draw(frac = 0.01, method = "pps_poisson", mos = x)
   expect_error(
-    for (seed in 1:50) execute(no_certainty, frame, seed = seed),
+    for (seed in 1:50) {
+      execute(no_certainty, frame, seed = seed)
+    },
     "zero selections"
   )
 })
@@ -173,15 +198,22 @@ test_that("a pool whose certainty units were taken is never empty", {
 test_that("an empty realization keeps one NULL entry per stage", {
   frame <- data.frame(id = 1:5, mos = 1:5)
   empty <- sampling_design() |>
-    draw(frac = 0.001, method = "pps_poisson", mos = mos, on_empty = "silent") |>
+    draw(
+      frac = 0.001,
+      method = "pps_poisson",
+      mos = mos,
+      on_empty = "silent"
+    ) |>
     execute(frame, seed = 1, frame_digest = "full")
   expect_identical(nrow(empty), 0L)
   expect_identical(joint_expectation(empty, frame), list(stage_1 = NULL))
   expect_identical(joint_expectation(empty), list(stage_1 = NULL))
 
   frame2 <- data.frame(
-    psu = rep(1:10, each = 5), id = 1:50,
-    size = rep(1:10, each = 5), m = 1:50
+    psu = rep(1:10, each = 5),
+    id = 1:50,
+    size = rep(1:10, each = 5),
+    m = 1:50
   )
   empty2 <- sampling_design() |>
     add_stage() |>
@@ -238,10 +270,14 @@ test_that("a user column whose name starts with a dot can be the key", {
   diag(target) <- 4 * p * (1 - p) + (4 * p)^2
   expect_equal(unname(joint_expectation(s, frame)[[1]]), target)
   for (method in c("pps_brewer", "pps_systematic_mr")) {
-    s <- sampling_design() |> draw(n = 4, method = method, mos = .size) |>
+    s <- sampling_design() |>
+      draw(n = 4, method = method, mos = .size) |>
       execute(frame, seed = 1, frame_digest = "full")
-    expect_equal(joint_expectation(s, frame), joint_expectation(s),
-      info = method)
+    expect_equal(
+      joint_expectation(s, frame),
+      joint_expectation(s),
+      info = method
+    )
   }
 
   # Without the dotted id, the other column has repeated values.
@@ -255,8 +291,10 @@ test_that("a user column whose name starts with a dot can be the key", {
   edited <- s
   edited$.id <- edited$.id + 100L
   expect_identical(samplyr:::sample_changed_columns(edited), ".id")
-  expect_error(joint_expectation(edited, frame),
-    class = "samplyr_error_joint_frame_key")
+  expect_error(
+    joint_expectation(edited, frame),
+    class = "samplyr_error_joint_frame_key"
+  )
 })
 
 test_that("dropping unused levels of a factor id keeps the matrix", {
@@ -291,12 +329,16 @@ test_that("a sampled unit no frame row matches is refused, not dropped", {
   # does not cover, so the sample's rows no longer match it.
   changed <- frame
   changed$y <- -changed$y
-  expect_error(joint_expectation(sample, changed),
-               class = "samplyr_error_joint_frame_key")
+  expect_error(
+    joint_expectation(sample, changed),
+    class = "samplyr_error_joint_frame_key"
+  )
   changed$y[] <- frame$y
   changed$y[sample$id[1]] <- 0
-  expect_error(joint_expectation(sample, changed),
-               "1 sampled unit matches no row")
+  expect_error(
+    joint_expectation(sample, changed),
+    "1 sampled unit matches no row"
+  )
 })
 
 ## The frame must be the one the sample was drawn from
@@ -406,15 +448,33 @@ test_that("both routes order units by first appearance when pools interleave", {
   # Two strata inside each PSU, and rows shuffled, so the sampled blocks of
   # one (PSU, stratum) pool are not contiguous in the sample.
   frame <- expand.grid(
-    hh = 1:3, blk = 1:6, psu = 1:3, st = c("a", "b"),
+    hh = 1:3,
+    blk = 1:6,
+    psu = 1:3,
+    st = c("a", "b"),
     stringsAsFactors = FALSE
   )
   frame$m1 <- frame$psu + 2 + (frame$st == "b")
   frame$m2 <- (frame$blk * 3 + frame$psu) %% 5 + 1
   frame$s2 <- ifelse(frame$blk <= 3, "x", "y")
-  frame <- frame[c(37L, 5L, 90L, 61L, 12L, 100L, 1L, 74L, 49L, 28L,
-                   setdiff(seq_len(nrow(frame)),
-                           c(37L, 5L, 90L, 61L, 12L, 100L, 1L, 74L, 49L, 28L))), ]
+  frame <- frame[
+    c(
+      37L,
+      5L,
+      90L,
+      61L,
+      12L,
+      100L,
+      1L,
+      74L,
+      49L,
+      28L,
+      setdiff(
+        seq_len(nrow(frame)),
+        c(37L, 5L, 90L, 61L, 12L, 100L, 1L, 74L, 49L, 28L)
+      )
+    ),
+  ]
   frame <- frame[order(frame$blk %% 2, decreasing = TRUE), ]
   design <- sampling_design() |>
     add_stage() |>
@@ -523,19 +583,27 @@ test_that("key columns named like internal counters are matched as keys", {
 })
 
 test_that("only a stage given a matrix makes the row order matter", {
+  skip_if_slow()
   # Phase 2 draws one unit systematically inside each PSU phase 1 drew by
   # CPS. joint_expectation() computes stage 1 only, yet a reordered frame
   # was refused for the systematic stage 2 it never reads.
-  frame <- data.frame(psu = rep(1:6, each = 5),
-                      mos = rep(10 * (1:6), each = 5), y = (1:30) %% 7)
+  frame <- data.frame(
+    psu = rep(1:6, each = 5),
+    mos = rep(10 * (1:6), each = 5),
+    y = (1:30) %% 7
+  )
   composed <- function(method1, frame, within = "systematic") {
-    first <- sampling_design() |> add_stage() |> cluster_by(psu) |>
+    first <- sampling_design() |>
+      add_stage() |>
+      cluster_by(psu) |>
       draw(n = 3, method = method1, mos = mos) |>
-      add_stage() |> draw(n = 4)
+      add_stage() |>
+      draw(n = 4)
     phase1 <- execute(first, frame, seed = 1)
     suppressMessages(execute(
       sampling_design() |> stratify_by(psu) |> draw(n = 1, method = within),
-      phase1, seed = 2
+      phase1,
+      seed = 2
     ))
   }
   reversed <- frame[rev(seq_len(nrow(frame))), ]
@@ -544,17 +612,23 @@ test_that("only a stage given a matrix makes the row order matter", {
   got <- joint_expectation(s, frame = reversed)
   expect_equal(got$stage_1, reference$stage_1)
   expect_null(got$stage_2)
-  expect_equal(joint_expectation(s, frame = reversed, stages = 1)$stage_1,
-               reference$stage_1)
+  expect_equal(
+    joint_expectation(s, frame = reversed, stages = 1)$stage_1,
+    reference$stage_1
+  )
 
   # The other checks are unchanged: a changed chance and a missing row.
   changed <- reversed
   changed$mos[changed$psu == 2] <- 25
-  err <- expect_error(joint_expectation(s, frame = changed),
-                      class = "samplyr_error_joint_frame_mismatch")
+  err <- expect_error(
+    joint_expectation(s, frame = changed),
+    class = "samplyr_error_joint_frame_mismatch"
+  )
   expect_match(conditionMessage(err), "differ")
-  expect_error(joint_expectation(s, frame = reversed[-1, ]),
-               class = "samplyr_error_joint_frame_mismatch")
+  expect_error(
+    joint_expectation(s, frame = reversed[-1, ]),
+    class = "samplyr_error_joint_frame_mismatch"
+  )
 
   # A stage given a matrix by an order-dependent method still refuses a
   # reordered frame: systematic PPS, and a registered method.
@@ -566,12 +640,15 @@ test_that("only a stage given a matrix makes the row order matter", {
   expect_match(conditionMessage(err), "order-dependent")
   on.exit(sondage::unregister_method("frame_order_wor"), add = TRUE)
   sondage::register_method(
-    "frame_order_wor", "wor",
+    "frame_order_wor",
+    "wor",
     sample_fn = function(pik, n = NULL, prn = NULL, ...) {
       order(pik, decreasing = TRUE)[seq_len(n)]
     },
     joint_fn = function(pik, sample_idx = NULL, ...) {
-      if (!is.null(sample_idx)) pik <- pik[sample_idx]
+      if (!is.null(sample_idx)) {
+        pik <- pik[sample_idx]
+      }
       joint <- outer(pik, pik)
       diag(joint) <- pik
       joint
@@ -579,7 +656,9 @@ test_that("only a stage given a matrix makes the row order matter", {
     probabilities = "exact"
   )
   s <- composed("pps_frame_order_wor", frame)
-  err <- expect_error(joint_expectation(s, frame = reversed),
-                      class = "samplyr_error_joint_frame_mismatch")
+  err <- expect_error(
+    joint_expectation(s, frame = reversed),
+    class = "samplyr_error_joint_frame_mismatch"
+  )
   expect_match(conditionMessage(err), "order-dependent")
 })

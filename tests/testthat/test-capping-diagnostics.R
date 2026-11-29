@@ -150,13 +150,16 @@ test_that("replicates report the shared finding once, not once each", {
 
 test_that("a stratified stage inside a cluster loop reports once", {
   # sample_stratified() runs once per parent pool.
-  frame <- do.call(rbind, lapply(1:3, function(k) {
-    data.frame(
-      clust = paste0("c", k),
-      h = rep(c("A", "B"), times = c(2, 100)),
-      id = paste0(k, "-", 1:102)
-    )
-  }))
+  frame <- do.call(
+    rbind,
+    lapply(1:3, function(k) {
+      data.frame(
+        clust = paste0("c", k),
+        h = rep(c("A", "B"), times = c(2, 100)),
+        id = paste0(k, "-", 1:102)
+      )
+    })
+  )
 
   design <- sampling_design() |>
     add_stage("psu") |>
@@ -216,8 +219,12 @@ test_that("a design that fits reports nothing", {
 
 test_that("the digest marks exactly the pools that capped", {
   sample <- suppressWarnings(
-    execute(short_psu_design(), short_psu_frame(), seed = 1,
-            frame_digest = "full")
+    execute(
+      short_psu_design(),
+      short_psu_frame(),
+      seed = 1,
+      frame_digest = "full"
+    )
   )
 
   pools <- frame_summary(sample, detail = "pool")
@@ -230,8 +237,12 @@ test_that("the digest marks exactly the pools that capped", {
 
 test_that("the stage summary counts the pools that capped", {
   sample <- suppressWarnings(
-    execute(short_psu_design(), short_psu_frame(), seed = 1,
-            frame_digest = "full")
+    execute(
+      short_psu_design(),
+      short_psu_frame(),
+      seed = 1,
+      frame_digest = "full"
+    )
   )
   recorded <- frame_summary(sample)
   expect_identical(recorded$n_capped, c(0L, 3L))
@@ -274,8 +285,15 @@ test_that("a preview names its pools as execution reports them", {
   expect_true(all(is.na(preview$pool_key[preview$stage == 1])))
   expect_identical(
     preview$pool_key[preview$capped],
-    c("d1 > v1", "d1 > v2", "d1 > v3", "d1 > v4", "d2 > v5", "d2 > v6",
-      "d2 > v8")
+    c(
+      "d1 > v1",
+      "d1 > v2",
+      "d1 > v3",
+      "d1 > v4",
+      "d2 > v5",
+      "d2 > v6",
+      "d2 > v8"
+    )
   )
 
   events <- capture_capped(
@@ -291,7 +309,9 @@ test_that("a preview names its pools as execution reports them", {
 
 test_that("nothing is marked capped when nothing caps", {
   sample <- execute(
-    short_psu_design(take = 2), short_psu_frame(), seed = 1,
+    short_psu_design(take = 2),
+    short_psu_frame(),
+    seed = 1,
     frame_digest = "full"
   )
 
@@ -546,6 +566,7 @@ short_ea_design <- function(variant) {
 }
 
 test_that("a lower stage short in a few parents is capped, not a census", {
+  skip_if_slow()
   frame <- short_ea_frame()
   n_hh <- nrow(frame)
   n_ea_sex <- nrow(unique(frame[c("ea", "sex")]))
@@ -676,6 +697,7 @@ test_that("replicates reaching different parents still report once", {
 })
 
 test_that("replicates reaching different outcomes report each one", {
+  skip_if_slow()
   # PSUs of 2, 3 and 50: replicates drawing the two small ones exhaust them.
   frame <- data.frame(
     psu = rep(c("p1", "p2", "p3"), times = c(2, 3, 50)),
@@ -720,6 +742,7 @@ test_that("replicates reaching different outcomes report each one", {
 })
 
 test_that("the class does not depend on which replicate reported first", {
+  skip_if_slow()
   frame <- data.frame(
     psu = rep(c("p1", "p2", "p3"), times = c(2, 3, 50)),
     id = 1:55
@@ -842,8 +865,11 @@ test_that("a fraction that rounds every pool of one unit up is a census", {
   s <- NULL
   w <- capture_one(
     s <- execute(
-      subsample_households(frac = 0.5, method = "systematic",
-                           round = "nearest"),
+      subsample_households(
+        frac = 0.5,
+        method = "systematic",
+        round = "nearest"
+      ),
       one_household_pools(),
       seed = 1
     ),
@@ -977,8 +1003,7 @@ test_that("a fraction of one declares the census and is not reported", {
   }
   expect_identical(
     count_conditions(
-      execute(subsample_households(frac = 1), one_household_pools(),
-              seed = 1),
+      execute(subsample_households(frac = 1), one_household_pools(), seed = 1),
       "samplyr_warning_census"
     ),
     0L
@@ -1023,8 +1048,11 @@ test_that("replicates report a stage taken whole once", {
 test_that("the message for a stage taken whole names its cause", {
   expect_snapshot({
     invisible(execute(
-      subsample_households(frac = 0.5, method = "systematic",
-                           round = "nearest"),
+      subsample_households(
+        frac = 0.5,
+        method = "systematic",
+        round = "nearest"
+      ),
       one_household_pools(),
       seed = 1
     ))
@@ -1196,7 +1224,9 @@ test_that("the retired allocation-specific classes are gone", {
 
   expect_false(any(grepl("samplyr_warning_alloc_census", text, fixed = TRUE)))
   expect_false(any(grepl(
-    "samplyr_warning_alloc_nominal_cap", text, fixed = TRUE
+    "samplyr_warning_alloc_nominal_cap",
+    text,
+    fixed = TRUE
   )))
 })
 
@@ -1300,7 +1330,9 @@ test_that("certainty units do not count as the stratum's selections", {
     sampling_design() |>
       stratify_by(st) |>
       draw(
-        n = c(a = 2, b = 2, c = 2), method = "pps_brewer", mos = size,
+        n = c(a = 2, b = 2, c = 2),
+        method = "pps_brewer",
+        mos = size,
         certainty_size = 50
       ) |>
       execute(frame, seed = 1)
@@ -1331,9 +1363,11 @@ test_that("only fixed-size strata without replacement are judged", {
     size = 1:40
   )
   quiet <- list(
-    random_size = sampling_design() |> stratify_by(st) |>
+    random_size = sampling_design() |>
+      stratify_by(st) |>
       draw(frac = 0.05, method = "bernoulli", on_empty = "silent"),
-    with_replacement = sampling_design() |> stratify_by(st) |>
+    with_replacement = sampling_design() |>
+      stratify_by(st) |>
       draw(n = 1, method = "pps_multinomial", mos = size),
     unstratified = sampling_design() |> draw(n = 1),
     two_each = sampling_design() |> stratify_by(st) |> draw(n = 2)
@@ -1347,7 +1381,9 @@ test_that("only fixed-size strata without replacement are judged", {
   }
   expect_length(
     capture_singletons(execute(
-      sampling_design() |> stratify_by(st) |> draw(n = 1), frame, seed = 1
+      sampling_design() |> stratify_by(st) |> draw(n = 1),
+      frame,
+      seed = 1
     )),
     1L
   )
@@ -1361,8 +1397,12 @@ test_that("a lower stage counts a stratum once in every parent", {
   )
   found <- capture_singletons(
     sampling_design() |>
-      add_stage() |> cluster_by(psu) |> draw(n = 3) |>
-      add_stage() |> stratify_by(g) |> draw(n = 1) |>
+      add_stage() |>
+      cluster_by(psu) |>
+      draw(n = 3) |>
+      add_stage() |>
+      stratify_by(g) |>
+      draw(n = 1) |>
       execute(frame, seed = 1)
   )
   expect_length(found, 1L)
@@ -1380,9 +1420,15 @@ test_that("a pool label steps down the hierarchy once per level", {
   homes$sex <- rep(c("f", "m"), length.out = nrow(homes))
   take <- data.frame(ea = 1:4, n = c(9, 2, 2, 2))
   by_ea <- sampling_design() |>
-    add_stage() |> cluster_by(area) |> draw(n = 2) |>
-    add_stage() |> cluster_by(ea) |> draw(n = 2) |>
-    add_stage() |> stratify_by(ea) |> draw(n = take)
+    add_stage() |>
+    cluster_by(area) |>
+    draw(n = 2) |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 2) |>
+    add_stage() |>
+    stratify_by(ea) |>
+    draw(n = take)
   w <- capture_one(
     execute(by_ea, list(unique(areas["area"]), areas, homes), seed = 1),
     "samplyr_warning_size_capped"
@@ -1392,9 +1438,15 @@ test_that("a pool label steps down the hierarchy once per level", {
   cells <- expand.grid(sex = c("f", "m"), ea = 1:4, stringsAsFactors = FALSE)
   cells$n <- ifelse(cells$ea == 1 & cells$sex == "f", 9, 1)
   by_cell <- sampling_design() |>
-    add_stage() |> cluster_by(area) |> draw(n = 2) |>
-    add_stage() |> cluster_by(ea) |> draw(n = 2) |>
-    add_stage() |> stratify_by(ea, sex) |> draw(n = cells)
+    add_stage() |>
+    cluster_by(area) |>
+    draw(n = 2) |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 2) |>
+    add_stage() |>
+    stratify_by(ea, sex) |>
+    draw(n = cells)
   w <- capture_one(
     execute(by_cell, list(unique(areas["area"]), areas, homes), seed = 1),
     "samplyr_warning_size_capped"
@@ -1416,7 +1468,9 @@ test_that("validate_frame() names the candidate pools a take cannot fill", {
   expect_identical(found$payload$n_capped, 3L)
   expect_identical(found$payload$n_pools, 6L)
   preview <- frame_summary(
-    short_psu_design(), short_psu_frame(), detail = "pool"
+    short_psu_design(),
+    short_psu_frame(),
+    detail = "pool"
   )
   expect_identical(found$payload$pool_keys, preview$pool_key[preview$capped])
 
@@ -1441,7 +1495,10 @@ test_that("validate_frame() is silent on pools a take fits or cannot cap", {
 
   strata <- data.frame(stratum = rep(c("A", "B"), c(10, 3)), id = 1:13)
   expect_identical(
-    quiet(sampling_design() |> stratify_by(stratum) |> draw(frac = 0.5), strata),
+    quiet(
+      sampling_design() |> stratify_by(stratum) |> draw(frac = 0.5),
+      strata
+    ),
     0L
   )
   expect_identical(
@@ -1455,7 +1512,9 @@ test_that("validate_frame() is silent on pools a take fits or cannot cap", {
   )
   expect_identical(
     quiet(
-      sampling_design() |> stratify_by(stratum) |> draw(n = 5, method = "srswr"),
+      sampling_design() |>
+        stratify_by(stratum) |>
+        draw(n = 5, method = "srswr"),
       strata
     ),
     0L
@@ -1700,13 +1759,17 @@ test_that("a later stage reports its split across the candidate parents", {
   expect_identical(x$n_tied, 0L)
   expect_match(
     conditionMessage(found[[1]]),
-    "Stratum takes range from 1 to 3.", fixed = TRUE
+    "Stratum takes range from 1 to 3.",
+    fixed = TRUE
   )
 })
 
 test_that("rounding marks the strata a tie decided", {
   tied <- function(x, n) {
-    attr(round_preserve_total_bounded(x, n, rep(0, length(x)), rep(n, length(x))), "tied")
+    attr(
+      round_preserve_total_bounded(x, n, rep(0, length(x)), rep(n, length(x))),
+      "tied"
+    )
   }
   expect_identical(tied(c(1.5, 1.5), 3), c(TRUE, TRUE))
   expect_identical(tied(c(5, 5, 5) / 3, 5), c(TRUE, TRUE, TRUE))
@@ -1749,7 +1812,9 @@ test_that("a preview marks the pools a tie decided", {
   # Without an allocation method, and once drawn, nothing is known.
   per_stratum <- sampling_design() |> stratify_by(kind) |> draw(n = 1)
   expect_identical(frame_summary(per_stratum, frame)$n_tied, NA_integer_)
-  expect_true(all(is.na(frame_summary(per_stratum, frame, detail = "pool")$tied)))
+  expect_true(all(is.na(
+    frame_summary(per_stratum, frame, detail = "pool")$tied
+  )))
   sample <- suppressMessages(execute(design4, frame, seed = 1))
   expect_identical(frame_summary(sample)$n_tied, NA_integer_)
   expect_true(all(is.na(frame_summary(sample, detail = "pool")$tied)))
@@ -1934,7 +1999,10 @@ test_that("a named vector matches a numeric stratum column", {
   frame <- absent_phc_frame()
   frame$phc <- as.integer(frame$phc == "PHC")
   found <- capture_one(
-    validate_frame(absent_phc_design(c(`0` = 2, `1` = 2), districts = 2), frame),
+    validate_frame(
+      absent_phc_design(c(`0` = 2, `1` = 2), districts = 2),
+      frame
+    ),
     "samplyr_message_absent_strata"
   )
   expect_identical(found$payload$pool_keys, "d4 > 1")
@@ -1949,8 +2017,11 @@ inherited_region_frame <- function() {
     id = 1:80
   )
   # PSUs 1, 2 and 5 are wholly urban and PSU 3 wholly rural.
-  frame$ur <- ifelse(frame$psu %in% c(1, 2, 5) | frame$id %% 2 == 0,
-                     "Urban", "Rural")
+  frame$ur <- ifelse(
+    frame$psu %in% c(1, 2, 5) | frame$id %% 2 == 0,
+    "Urban",
+    "Rural"
+  )
   frame$ur[frame$psu == 3] <- "Rural"
   frame
 }
@@ -1958,30 +2029,51 @@ inherited_region_frame <- function() {
 test_that("a take looked up by an inherited stratum is no absence", {
   frame <- inherited_region_frame()
   design <- sampling_design() |>
-    add_stage() |> stratify_by(region) |> cluster_by(psu) |> draw(n = 2) |>
-    add_stage() |> stratify_by(region) |> draw(n = c(North = 3, South = 4))
-  expect_null(capture_one(validate_frame(design, frame),
-                          "samplyr_message_absent_strata"))
+    add_stage() |>
+    stratify_by(region) |>
+    cluster_by(psu) |>
+    draw(n = 2) |>
+    add_stage() |>
+    stratify_by(region) |>
+    draw(n = c(North = 3, South = 4))
+  expect_null(capture_one(
+    validate_frame(design, frame),
+    "samplyr_message_absent_strata"
+  ))
   sample <- NULL
-  expect_null(capture_one(sample <- execute(design, frame, seed = 1),
-                          "samplyr_message_absent_strata"))
+  expect_null(capture_one(
+    sample <- execute(design, frame, seed = 1),
+    "samplyr_message_absent_strata"
+  ))
   takes <- table(sample$region, sample$psu)
   expect_identical(as.vector(takes[takes > 0]), c(3L, 3L, 4L, 4L))
 })
 
 test_that("a category missing within the parent is still reported", {
   frame <- inherited_region_frame()
-  n <- data.frame(region = rep(c("North", "South"), each = 2),
-                  ur = rep(c("Urban", "Rural"), 2), n = c(2, 1, 2, 2))
+  n <- data.frame(
+    region = rep(c("North", "South"), each = 2),
+    ur = rep(c("Urban", "Rural"), 2),
+    n = c(2, 1, 2, 2)
+  )
   design <- sampling_design() |>
-    add_stage() |> stratify_by(region) |> cluster_by(psu) |> draw(n = 4) |>
-    add_stage() |> stratify_by(region, ur) |> draw(n = n)
+    add_stage() |>
+    stratify_by(region) |>
+    cluster_by(psu) |>
+    draw(n = 4) |>
+    add_stage() |>
+    stratify_by(region, ur) |>
+    draw(n = n)
   expected <- c("1 > Rural", "2 > Rural", "3 > Urban", "5 > Rural")
-  found <- capture_one(validate_frame(design, frame),
-                       "samplyr_message_absent_strata")
+  found <- capture_one(
+    validate_frame(design, frame),
+    "samplyr_message_absent_strata"
+  )
   expect_setequal(found$payload$pool_keys, expected)
-  found <- capture_one(execute(design, frame, seed = 1),
-                       "samplyr_message_absent_strata")
+  found <- capture_one(
+    execute(design, frame, seed = 1),
+    "samplyr_message_absent_strata"
+  )
   expect_setequal(found$payload$pool_keys, expected)
 })
 
