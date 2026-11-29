@@ -56,8 +56,8 @@ test_that("setting chances to whole numbers keeps the pool's total", {
   x <- c(rep(1 - 5e-11, 5), 1e-9)
   got <- samplyr:::snap_whole_chances(x)
   expect_identical(got[1:5], rep(1, 5))
-  # About 7.5e-10, the pool's total less the five.
-  expect_equal(got[6], sum(x) - 5, tolerance = 1e-12)
+  # About 7.5e-10, the pool's total less the five. x[1] - 1 is exact.
+  expect_equal(got[6], x[6] + 5 * (x[1] - 1), tolerance = 1e-12)
   # No take is left for the last unit, or it would come within rounding of
   # zero.
   expect_null(samplyr:::snap_whole_chances(c(rep(1 - 5e-11, 5), 2.5e-10)))
@@ -86,6 +86,17 @@ test_that("a large pool spreads the rounding of many near-one chances", {
     c(0.3, 0.7),
     tolerance = 1e-12
   )
+  # The same result where sum() accumulates in 64 bits, as on ARM64, which
+  # puts sum(pik) 5.6e-9 below the take.
+  sum64 <- function(v) Reduce(`+`, v)
+  expect_gt(abs(sum64(pik) - 30001), 1e-9)
+  snap64 <- samplyr:::snap_whole_chances
+  environment(snap64) <- list2env(
+    list(sum = sum64),
+    parent = asNamespace("samplyr")
+  )
+  expect_equal(snap64(pik), got, tolerance = 1e-15)
+  expect_lt(abs(sum64(got) - 30001), 1e-10)
   checked <- character(0)
   for (method in c("cube", "cube_wr")) {
     s <- suppressWarnings(suppressMessages(execute(

@@ -371,8 +371,8 @@ whole_chance_tol <- function(x) {
 #' near zero is left alone, since rounding it would exclude the unit.
 #'
 #' `x` holds one pool's chances. The chances not set to a whole number are
-#' scaled so the pool keeps its total, which a fixed-size draw requires to
-#' be its take. They stay proportional to size, as sondage spreads the
+#' scaled to take up what the others moved, so the pool keeps its total,
+#' which a fixed-size draw requires to be its take. They stay proportional to size, as sondage spreads the
 #' take left after its certainty units, however far that moves them. A
 #' scaled chance can come within reach of a whole number in turn, so the
 #' step repeats until none does. Inclusion probabilities only move up to
@@ -381,7 +381,6 @@ whole_chance_tol <- function(x) {
 #' within rounding of zero.
 #' @noRd
 snap_whole_chances <- function(x) {
-  total <- sum(x)
   whole <- rep(FALSE, length(x))
   repeat {
     nearest <- round(x)
@@ -389,24 +388,25 @@ snap_whole_chances <- function(x) {
     if (!any(close)) {
       return(x)
     }
-    moved <- any(close & x != nearest)
+    # Exact differences, so the shift does not depend on how sum() rounds.
+    shift <- sum(x[close] - nearest[close])
     x[close] <- nearest[close]
     whole <- whole | close
-    if (!moved) {
+    if (shift == 0) {
       next
     }
     rest <- !whole & x > 0
-    left <- total - sum(x[whole])
     if (!any(rest)) {
-      if (abs(left) > whole_chance_tol(total)) {
+      if (abs(shift) > whole_chance_tol(sum(x))) {
         return(NULL)
       }
       next
     }
-    scaled <- x[rest] * (left / sum(x[rest]))
+    factor <- 1 + shift / sum(x[rest])
+    scaled <- x[rest] * factor
     # A positive chance must stay clear of zero, which no draw can take.
     if (
-      left <= 0 ||
+      factor <= 0 ||
         any(
           scaled <= whole_chance_tol(scaled) &
             x[rest] > whole_chance_tol(x[rest])
