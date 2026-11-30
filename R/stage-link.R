@@ -851,6 +851,453 @@ link_stage_frame <- function(
   )
 }
 
+## Permanent random numbers across the stages of a design
+
+#' One stage's entry in the record of the PRNs a design drew on
+#'
+#' A stage drawn on PRNs with a stage below it has an entry: the key of its
+#' units, its PRN column, and the value each unit was selected on. The key
+#' holds the hit of each stage drawn with replacement where the rows carry
+#' it, since each hit of a unit is listed and drawn on its own. An executed
+#' stage leaves out the units it took with certainty, which were taken
+#' whatever their PRN. A stage not yet drawn keeps every candidate unit, and
+#' its frame, from which `prn_walk_chances()` reads its certainty units when
+#' a later stage shares a value.
+#'
+#' The last stage of a design has an entry once executed, for a later phase
+#' drawn from the sample. It is keyed by `.sample_id`, holds every row, and
+#' gives `NA` to the rows taken with certainty.
+#' @noRd
+prn_record_entry <- function(design, stage_idx, rows, executed = FALSE) {
+  prn <- design$stages[[stage_idx]]$draw_spec$prn
+  if (is_null(prn) || !is.numeric(rows[[prn]])) {
+    return(NULL)
+  }
+  if (stage_idx >= length(design$stages)) {
+    if (!executed || !".sample_id" %in% names(rows)) {
+      return(NULL)
+    }
+    value <- rows[[prn]]
+    value[executed_certainty(design, stage_idx, rows)] <- NA_real_
+    return(list(
+      stage = stage_idx,
+      prn = prn,
+      key = ".sample_id",
+      value = ".prn",
+      table = vctrs::new_data_frame(
+        list(.sample_id = rows$.sample_id, .prn = value)
+      ),
+      frame = NULL
+    ))
+  }
+  key <- collect_ancestor_cluster_vars(design, stage_idx + 1L)
+  if (length(key) == 0L || !all(key %in% names(rows))) {
+    return(NULL)
+  }
+  for (k in seq_len(stage_idx)) {
+    hit <- paste0(".draw_", k)
+    if (hit %in% names(rows)) {
+      strata <- intersect(design$stages[[k]]$strata$vars, names(rows))
+      key <- unique(c(key, strata, hit))
+    }
+  }
+  frame <- if (!executed) rows
+  if (executed) {
+    rows <- vctrs::vec_slice(rows, !executed_certainty(design, stage_idx, rows))
+  }
+  # The values go in a column no key column is named after.
+  value <- ".prn"
+  while (value %in% key) {
+    value <- paste0(".", value)
+  }
+  table <- vctrs::new_data_frame(
+    c(.subset(rows, key), stats::setNames(list(rows[[prn]]), value)),
+    n = nrow(rows)
+  )
+  table <- vctrs::vec_slice(table, vctrs::vec_unique_loc(table[key]))
+  list(
+    stage = stage_idx,
+    prn = prn,
+    key = key,
+    value = value,
+    table = table,
+    frame = frame
+  )
+}
+
+#' Which rows of an executed stage it took with certainty
+#'
+#' An inclusion probability of one is certainty. An expected hit count of
+#' one is not, so under replacement only the units a certainty rule took
+#' count, as `.certainty_k` marks them.
+#' @noRd
+executed_certainty <- function(design, stage_idx, rows) {
+  flags <- rows[[paste0(".certainty_", stage_idx)]]
+  if (!is_null(flags)) {
+    return(flags %in% TRUE)
+  }
+  weight <- rows[[paste0(".weight_", stage_idx)]]
+  if (
+    is_null(weight) ||
+      is_multi_hit_method(design$stages[[stage_idx]]$draw_spec)
+  ) {
+    return(rep.int(FALSE, nrow(rows)))
+  }
+  is_certainty_probability(1 / weight)
+}
+
+#' @noRd
+add_prn_record <- function(record, entry) {
+  if (is_null(entry)) record else c(record, list(entry))
+}
+
+#' The PRN record an executed sample carries, or `NULL`
+#' @noRd
+sample_prn_record <- function(sample) {
+  if (is_tbl_sample(sample)) attr(sample, "metadata")$prn_record
+}
+
+#' The PRN record of a sample whose next stages draw on PRNs
+#'
+#' Every executed PRN stage with a stage below leaves an entry. A sample
+#' without one, made by an earlier version or stripped of its metadata,
+#' cannot show which values a later stage's PRNs must differ from, so a
+#' stage drawing on PRNs is refused rather than checked against nothing.
+#' @noRd
+continued_prn_record <- function(sample, design, stages, call = caller_env()) {
+  record <- sample_prn_record(sample)
+  has_prn <- function(k) !is_null(design$stages[[k]]$draw_spec$prn)
+  if (
+    !is_tbl_sample(sample) ||
+      !any(vapply(stages, has_prn, logical(1)))
+  ) {
+    return(record)
+  }
+  above <- Filter(
+    function(k) has_prn(k) && k < length(design$stages),
+    get_stages_executed(sample)
+  )
+  recorded <- vapply(record, function(entry) entry$stage, numeric(1))
+  missing <- setdiff(above, recorded)
+  if (length(missing) == 0L) {
+    return(record)
+  }
+  first <- Find(has_prn, stages)
+  abort_samplyr(
+    c(
+      "{stage_token(design, first)} cannot be checked against the permanent
+       random numbers {stage_token(design, missing[[1]])} drew on.",
+      "x" = "The sample carries no record of them.",
+      "i" = "It was made by an earlier version of samplyr, or lost its
+             metadata. Execute the design again from its frames."
+    ),
+    class = "samplyr_error_prn_record_missing",
+    call = call
+  )
+}
+
+#' The PRNs the phases a sample was drawn from selected its rows on
+#'
+#' A later phase draws from the rows of the sample, which it numbers by
+#' position, so each entry is keyed by that position. The entries cover the
+#' sample's own stages and those of every phase before it. Rows taken with
+#' certainty are left out, as in the record.
+#' @noRd
+phase_prn_record <- function(source, design, stages, call = caller_env()) {
+  has_prn <- function(k) !is_null(design$stages[[k]]$draw_spec$prn)
+  if (!is_tbl_sample(source) || !any(vapply(stages, has_prn, logical(1)))) {
+    return(NULL)
+  }
+  first <- stage_token(design, Find(has_prn, stages))
+  position <- phase_row_column(source)
+  lapply(phase_prn_values(source, first, call = call), function(entry) {
+    table <- if (entry$by_row) {
+      kept <- which(!is.na(entry$value))
+      stats::setNames(list(kept, entry$value[kept]), c(position, ".prn"))
+    } else {
+      list(.prn = unique(entry$value))
+    }
+    list(
+      stage = 0L,
+      label = entry$label,
+      prn = entry$prn,
+      key = if (entry$by_row) position else character(0),
+      value = ".prn",
+      table = vctrs::new_data_frame(table),
+      frame = NULL
+    )
+  })
+}
+
+#' The PRN values behind each row of a sample, phase by phase
+#'
+#' One entry per executed PRN stage of the sample and of the phases before
+#' it. `value` follows the rows of the sample when `by_row` is true. A phase
+#' whose rows the sample no longer numbers gives its values without rows,
+#' and any of them then counts for every row. A stage that left no record
+#' of its values is refused.
+#' @noRd
+phase_prn_values <- function(sample, first, depth = 0L, call = caller_env()) {
+  phase <- get_design(sample)
+  rows <- as.data.frame(sample)
+  record <- sample_prn_record(sample)
+  where <- if (depth == 0L) {
+    "the previous phase"
+  } else {
+    paste("phase", sample_phase_index(sample))
+  }
+  out <- list()
+  for (k in get_stages_executed(sample)) {
+    prn <- phase$stages[[k]]$draw_spec$prn
+    if (is_null(prn)) {
+      next
+    }
+    label <- paste(stage_token(phase, k), "of", where)
+    entry <- Find(function(e) isTRUE(e$stage == k), record)
+    at <- if (!is_null(entry) && all(entry$key %in% names(rows))) {
+      vctrs::vec_match(rows[entry$key], entry$table[entry$key])
+    }
+    if (is_null(at) || (identical(entry$key, ".sample_id") && anyNA(at))) {
+      abort_samplyr(
+        c(
+          "{first} cannot be checked against the permanent random numbers
+           {label} drew on.",
+          "x" = "The sample it draws from carries no record of them.",
+          "i" = "It was made by an earlier version of samplyr, or lost its
+                 metadata. Execute its design again from its frames."
+        ),
+        class = "samplyr_error_prn_record_missing",
+        call = call
+      )
+    }
+    out <- c(
+      out,
+      list(list(
+        label = label,
+        prn = prn,
+        by_row = TRUE,
+        value = entry$table[[entry$value]][at]
+      ))
+    )
+  }
+  older <- attr(sample, "metadata")$prev_phase$sample
+  if (!is_tbl_sample(older)) {
+    return(out)
+  }
+  at <- rows[[phase_row_column(older)]]
+  inherited <- lapply(
+    phase_prn_values(older, first, depth + 1L, call = call),
+    function(entry) {
+      if (entry$by_row && !is_null(at)) {
+        entry$value <- entry$value[at]
+      } else {
+        entry$by_row <- FALSE
+        entry$value <- entry$value[!is.na(entry$value)]
+      }
+      entry
+    }
+  )
+  c(out, inherited)
+}
+
+#' Refuse a stage that draws on the PRNs a stage above drew on
+#'
+#' The chance of a unit is the product of its stage chances, which holds only
+#' when each stage draws independently of the stages above it. A row of this
+#' stage whose PRN equals the value its unit at a stage above was selected
+#' on repeats that draw, whatever the two columns are called. PRNs are
+#' continuous uniforms, so a tie is a copy. Matching goes through the record
+#' of the values each stage drew on, never through a column of the same name
+#' in the frame above, which may hold other values. A unit taken with
+#' certainty draws nothing on its PRN, so a tie is exempt where either stage
+#' takes its unit for certain, as in a census. So is a tie on a row no
+#' selection can reach, which `unreachable()` names when called.
+#' @noRd
+check_stage_prn_record <- function(
+  frame,
+  record,
+  design,
+  stage_idx,
+  unreachable = NULL,
+  call = caller_env()
+) {
+  prn <- design$stages[[stage_idx]]$draw_spec$prn
+  if (
+    is_null(prn) ||
+      length(record) == 0L ||
+      !is.numeric(frame[[prn]]) ||
+      nrow(frame) == 0L
+  ) {
+    return(invisible(NULL))
+  }
+  own <- NULL
+  for (entry in record) {
+    # A listing without a hit's number is drawn under every hit of its unit,
+    # and one without a phase's row number under every row of that phase.
+    key <- intersect(entry$key, names(frame))
+    clusters <- if (is_null(entry$label)) {
+      collect_ancestor_cluster_vars(design, entry$stage + 1L)
+    }
+    if (
+      entry$stage >= stage_idx ||
+        nrow(entry$table) == 0L ||
+        !all(clusters %in% key)
+    ) {
+      next
+    }
+    rows <- vctrs::new_data_frame(
+      c(.subset(frame, key), stats::setNames(list(frame[[prn]]), entry$value)),
+      n = nrow(frame)
+    )
+    tied <- which(vctrs::vec_in(rows, entry$table[c(key, entry$value)]))
+    if (length(tied) > 0L && !is_null(entry$frame)) {
+      certain <- prn_walk_chances(design, entry$stage, entry$frame)$certain
+      listed <- vctrs::new_data_frame(.subset(entry$frame, key))
+      tied <- tied[
+        !vctrs::vec_in(
+          vctrs::vec_slice(rows[key], tied),
+          vctrs::vec_slice(listed, certain)
+        )
+      ]
+    }
+    if (length(tied) > 0L) {
+      own <- own %||% prn_walk_chances(design, stage_idx, frame)$certain
+      tied <- tied[!own[tied]]
+    }
+    if (length(tied) > 0L && !is_null(unreachable)) {
+      tied <- tied[!unreachable()[tied]]
+    }
+    if (length(tied) == 0L) {
+      next
+    }
+    above <- entry$label %||% stage_token(design, entry$stage)
+    abort_samplyr(
+      c(
+        "{stage_token(design, stage_idx)} selects on the permanent random
+         numbers {above} drew on.",
+        "x" = "{.field {prn}} holds, on {length(tied)} row{?s}, the value of
+               {.field {entry$prn}} the row's unit was selected on at
+               {above}.",
+        "i" = "The two selections are then dependent, so their chances do
+               not multiply and the weights would be wrong.",
+        "i" = "Permanent random numbers are continuous uniforms, so a tie is
+               a copy. Give each stage its own, drawn independently of those
+               of the stages above it."
+      ),
+      class = "samplyr_error_prn_shared",
+      call = call
+    )
+  }
+  invisible(NULL)
+}
+
+#' Which rows of a stage not yet drawn it takes for certain, or cannot take
+#'
+#' The chances are those `exante_expectation()` resolves, pool by pool. An
+#' inclusion probability of one is certainty, and under replacement only the
+#' units a certainty rule takes. A chance of zero cannot be selected. A
+#' stage whose chances cannot be resolved without drawing names no row
+#' either way.
+#' @return A list of two logical vectors over the rows, `certain` and
+#'   `excluded`.
+#' @noRd
+prn_walk_chances <- function(design, stage_idx, frame) {
+  n_rows <- nrow(frame)
+  if (prn_stage_takes_all(design$stages[[stage_idx]]$draw_spec)) {
+    return(list(
+      certain = rep.int(TRUE, n_rows),
+      excluded = rep.int(FALSE, n_rows)
+    ))
+  }
+  resolved <- tryCatch(
+    {
+      registry <- if (stage_idx > 1L) {
+        ancestors <- collect_ancestor_cluster_vars(design, stage_idx)
+        keys <- unique(digest_path_keys(frame, seq_len(n_rows), ancestors))
+        stats::setNames(seq_along(keys), keys)
+      }
+      suppressWarnings(suppressMessages(
+        resolve_exante_pools(design, stage_idx, frame, registry)
+      ))
+    },
+    error = function(e) NULL
+  )
+  certain <- rep.int(FALSE, n_rows)
+  excluded <- rep.int(FALSE, n_rows)
+  for (pool in resolved$pools) {
+    flags <- if (resolved$wr) {
+      seq_along(pool$chance) %in% pool$certain
+    } else {
+      is_certainty_probability(pool$chance)
+    }
+    certain[pool$rows] <- flags[pool$row_units]
+    excluded[pool$rows] <- (pool$chance <= 0)[pool$row_units]
+  }
+  list(certain = certain, excluded = excluded)
+}
+
+#' Which rows of each walked frame no selection can reach
+#'
+#' A row is out of reach when its own stage gives it a chance of zero, or
+#' when the row of the stage above it is out of reach. Returns a function of
+#' the walk position, which resolves the stages only when asked, since the
+#' guard asks only on a tie.
+#' @noRd
+prn_walk_unreachable <- function(design) {
+  frames <- list()
+  stages <- integer(0)
+  resolved <- list()
+  list(
+    add = function(stage_idx, frame) {
+      frames[[length(frames) + 1L]] <<- frame
+      stages[[length(frames)]] <<- stage_idx
+    },
+    at = function(i) {
+      while (length(resolved) < i) {
+        j <- length(resolved) + 1L
+        out <- prn_walk_chances(design, stages[[j]], frames[[j]])$excluded
+        if (j > 1L) {
+          above <- frames[[j - 1L]]
+          key <- intersect(
+            collect_ancestor_cluster_vars(design, stages[[j]]),
+            intersect(names(frames[[j]]), names(above))
+          )
+          if (length(key) > 0L) {
+            out <- out |
+              vctrs::vec_in(
+                vctrs::new_data_frame(.subset(frames[[j]], key)),
+                vctrs::vec_slice(
+                  vctrs::new_data_frame(.subset(above, key)),
+                  resolved[[j - 1L]]
+                )
+              )
+          }
+        }
+        resolved[[j]] <<- out
+      }
+      resolved[[i]]
+    }
+  )
+}
+
+#' Whether a stage drawn on PRNs selects every unit whatever their values
+#'
+#' A rate of one takes every unit by Bernoulli sampling, and by any method
+#' of fixed size without replacement.
+#' @noRd
+prn_stage_takes_all <- function(draw) {
+  frac <- draw$frac
+  if (is.data.frame(frac)) {
+    frac <- frac$frac
+  }
+  is.numeric(frac) &&
+    length(frac) > 0L &&
+    all(frac == 1) &&
+    is_null(draw$max_n) &&
+    (identical(draw$method, "bernoulli") ||
+      (is_wor_method(draw) && !is_random_size_method(draw)))
+}
+
 #' Whether slicing every row gives back the frame
 #'
 #' True for columns `vctrs::vec_slice()` returns unchanged when it takes

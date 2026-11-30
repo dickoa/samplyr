@@ -40,6 +40,23 @@ thing, and the record normalizes either to probabilities, so the two are
 interchangeable once the scale is stated. \code{scale} has no default for the
 same reason it is not inferred: a probability of one and a weight of one
 are the same number.
+
+A probability lies between zero and one, and a weight is at least one.
+The column of a frame drawn with replacement or with minimum replacement
+is read differently. On the \code{"probabilities"} scale it holds the expected
+number of times the unit is selected from that frame, and on the
+\code{"weights"} scale the reciprocal of that number. Neither is bounded at
+one. The rule follows the stages the frame the column describes has
+executed, in every component that carries the column, so a partial sample
+whose stages with replacement are still to come is bounded at one.
+
+A member with no chance in another frame, such as a unit of size zero
+there, takes \code{0} on the \code{"probabilities"} scale and \code{Inf} on the
+\code{"weights"} scale. Any other weight must have a finite reciprocal, and a
+unit's values must sum to a finite number over the frames. A selected row's value in its own frame is the one its
+weight records, so it is never zero. Every row of a unit states the same
+value for each frame, whichever component selected it, in each of its
+hits, and whether or not that frame selected it.
 }
 \examples{
 declared_overlaps(area = "pi_area", list = "pi_list",
@@ -56,8 +73,8 @@ Other multiple frames:
 \code{\link[=as.data.frame.frame_stack]{as.data.frame.frame_stack()}},
 \code{\link[=as_svrepdesign.frame_stack]{as_svrepdesign.frame_stack()}},
 \code{\link[=as_svydesign.frame_stack]{as_svydesign.frame_stack()}},
+\code{\link[=exante_expectation]{exante_expectation()}},
 \code{\link[=exante_overlaps]{exante_overlaps()}},
-\code{\link[=exante_probabilities]{exante_probabilities()}},
 \code{\link[=stack_frames]{stack_frames()}},
 \code{\link[=summary.frame_stack]{summary.frame_stack()}}
 }

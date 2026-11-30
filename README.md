@@ -456,14 +456,14 @@ sampling phase, but it is not stage continuation.
 
 ## Selection methods
 
-Seventeen methods ship in three families:
+Eighteen methods ship in three families:
 
 - **Equal probability**: `srswor` (the default), `srswr`, `systematic`,
   `bernoulli`
 - **PPS**, all requiring a measure of size: `pps_brewer`,
   `pps_systematic`, `pps_cps`, `pps_sampford`, `pps_poisson`, `pps_sps`,
   `pps_pareto`, `pps_multinomial`, `pps_chromy`, `pps_systematic_mr`
-- **Balanced**: `cube`, plus the spatial `lpm2` and `scps`
+- **Balanced**: `cube`, `cube_wr`, plus the spatial `lpm2` and `scps`
 
 `?selection_methods` is the reference: which take `n` or `frac`, which
 need `mos`, `aux` or `spread`, which have a random rather than fixed
@@ -832,8 +832,9 @@ in each, can be written as a design with the default method and compared
 with the design to field. `compare_designs()` matches pools by the frame
 rows they hold and compares each pool's take. The selection methods and
 measures of size are listed side by side but do not enter the verdict.
-With `level = "probabilities"` it compares the inclusion probability of
-every unit instead.
+With `level = "expectations"` it compares the inclusion probability of
+every unit instead, or its expected number of hits under a design drawn
+with replacement.
 
 ``` r
 requirement <- sampling_design() |>

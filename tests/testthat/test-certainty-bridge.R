@@ -298,8 +298,8 @@ test_that("validation refuses a register the plan was not solved on", {
     validate_frame = function(f) validate_frame(d, f),
     execute = function(f) execute(d, f, seed = 1),
     exante_digest = function(f) exante_digest(d, f),
-    exante_probabilities = function(f) {
-      exante_probabilities(d, f, key = id)
+    exante_expectation = function(f) {
+      exante_expectation(d, f, key = id)
     },
     frame_summary = function(f) frame_summary(d, f)
   )

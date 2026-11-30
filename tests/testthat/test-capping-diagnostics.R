@@ -1889,8 +1889,8 @@ test_that("on_capped = \"warn\" keeps the take-all rule", {
   expect_identical(a$id, b$id)
   expect_identical(a$.weight, b$.weight)
   expect_identical(
-    exante_probabilities(strict, short_psu_frame(), key = id),
-    exante_probabilities(default, short_psu_frame(), key = id)
+    exante_expectation(strict, short_psu_frame(), key = id),
+    exante_expectation(default, short_psu_frame(), key = id)
   )
 })
 
@@ -1900,7 +1900,7 @@ test_that("the strict policy refuses alike in validation and probabilities", {
     class = "samplyr_error_size_capped"
   )
   expect_error(
-    exante_probabilities(strict_psu_design(), short_psu_frame(), key = id),
+    exante_expectation(strict_psu_design(), short_psu_frame(), key = id),
     class = "samplyr_error_size_capped"
   )
   # The preview stays available, to find the short pools.

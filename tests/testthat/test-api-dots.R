@@ -658,19 +658,19 @@ test_that("the ex-ante verbs report a near-miss instead of absorbing it", {
   design <- sampling_design() |> draw(n = 6, method = "pps_brewer", mos = size)
 
   expect_error(
-    exante_probabilities(design, register, ke = person_id),
+    exante_expectation(design, register, ke = person_id),
     class = "samplyr_error_unknown_argument"
   )
   expect_error(
-    exante_probabilities(design, register, ke = person_id),
+    exante_expectation(design, register, ke = person_id),
     regexp = "Did you mean `key`"
   )
   expect_error(
-    exante_probabilities(design, register, key = person_id, extra = 1),
+    exante_expectation(design, register, key = person_id, extra = 1),
     class = "samplyr_error_unknown_argument"
   )
   expect_s3_class(
-    exante_probabilities(design, register, key = person_id),
+    exante_expectation(design, register, key = person_id),
     "tbl_df"
   )
 

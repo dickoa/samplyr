@@ -33,18 +33,23 @@ needed for weighting, replay, and export to the survey and srvyr packages.
   lists from the field's AAPOR disposition codes and weights the
   respondents, as `?reserve_lists` describes.
 * `compare_designs()` compares two designs on one frame, by allocation or
-  by first-order inclusion probabilities. A protocol requirement written
-  as a design can be checked this way without a reference implementation.
+  by the first-order inclusion probability or expected number of hits of
+  every unit. A protocol requirement written as a design can be checked
+  this way without a reference implementation.
+* `exante_expectation()` returns the inclusion probability a design gives
+  each unit of a register, or its expected number of hits under a design
+  drawn with replacement, without drawing.
 * Errors name the argument or frame column at fault and suggest the fix.
   Every condition carries a stable class for programmatic handling.
 
 ## Selection methods
 
-* Seventeen built-in methods: simple random, systematic and Bernoulli
-  sampling, seven PPS methods without replacement, three with or minimum
-  replacement (multinomial, Chromy's sequential method and systematic PPS
-  with minimum replacement), and balanced sampling (cube, cube with
-  replacement, local pivotal, spatially correlated Poisson).
+* Eighteen built-in methods: simple random sampling with and without
+  replacement, systematic and Bernoulli sampling, seven PPS methods
+  without replacement, three with or minimum replacement (multinomial,
+  Chromy's sequential method and systematic PPS with minimum
+  replacement), and balanced sampling (cube, cube with replacement, local
+  pivotal, spatially correlated Poisson).
 * Certainty selection for large units through absolute or proportional
   thresholds, also for the methods that can take a unit more than once,
   which then take it once. Units a fixed-size PPS draw takes with
@@ -142,7 +147,10 @@ needed for weighting, replay, and export to the survey and srvyr packages.
 * `share_weights()` applies the generalized weight share method to reach a
   linked population.
 * `stack_frames()` combines samples from overlapping frames for
-  multiple-frame estimation. Its replicate export offers the
+  multiple-frame estimation. The chance of a unit in each frame is
+  declared with `declared_overlaps()` or resolved from the registers with
+  `exante_overlaps()`, for frames drawn with or without replacement. Its
+  replicate export offers the
   pseudo-maximum-likelihood estimator for two frames of known sizes,
   recomputed in every replicate.
 

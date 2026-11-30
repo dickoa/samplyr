@@ -3,14 +3,15 @@
 #' Resolves both designs on the same register, without drawing, and reports
 #' where they agree and where they part. The allocation level asks whether
 #' the two designs form the same units and pools at every stage and give
-#' each pool the same take. The probability level asks whether they give
-#' every unit the same first-order inclusion probability.
+#' each pool the same take. The expectation level asks whether they give
+#' every unit the same first-order inclusion probability, or the same
+#' expected number of hits when a design can select a unit more than once.
 #'
 #' The allocation level ignores the selection method and the measure of
 #' size. A design written with the default `srswor` can therefore stand for a
 #' requirement of a protocol, such as five districts in every region, and be
 #' compared with a design that draws the districts with probability
-#' proportional to size. The probability level compares the designs as they
+#' proportional to size. The expectation level compares the designs as they
 #' would select.
 #'
 #' At either level, the method and the measure of size of each stage are
@@ -33,37 +34,41 @@
 #' @param ... Must be empty. Arguments after it are matched by exact name.
 #' @param key The column of `frame` identifying the population unit, bare,
 #'   or several with `c()` that together identify it, such as
-#'   `c(region, ea_id)`. Needed at the probability level, where the unit
+#'   `c(region, ea_id)`. Needed at the expectation level, where the unit
 #'   table carries it, and optional at the allocation level, which matches
 #'   pools by the rows they hold. Given, it must identify each row once,
 #'   have no missing values, and not share a name with a column the unit
-#'   table adds (`probability_x`, `probability_y`, `abs_diff`, `rel_diff`,
+#'   table adds (`expectation_x`, `expectation_y`, `abs_diff`, `rel_diff`,
 #'   `agree`).
 #' @param level What to compare, `"allocation"` (default) or
-#'   `"probabilities"`.
+#'   `"expectations"`.
 #' @param atol,rtol Absolute and relative tolerances. Two values `a` and `b`
 #'   agree when `abs(a - b) <= atol + rtol * max(abs(a), abs(b))`. They
-#'   apply to expected pool sizes and to probabilities. Requested takes are
-#'   compared exactly.
-#' @param allow_approximate Passed to [exante_probabilities()] at the
-#'   probability level. Both designs must then have the same probability
+#'   apply to expected pool sizes and to the values of the expectation
+#'   level. Requested takes are compared exactly.
+#' @param allow_approximate Passed to [exante_expectation()] at the
+#'   expectation level. Both designs must then have the same probability
 #'   tier.
 #'
 #' @return An object of class `samplyr_design_comparison`, a list with
 #'   - `verdict`: `"agree"`, `"differ"` or `"unresolved"`.
 #'   - `level`: the level compared.
-#'   - `probability_quality`: at the probability level, the tier both
+#'   - `expectation_quality`: at the expectation level, the tier both
 #'     designs share, `"exact"` or `"approximate"`, and `NA` otherwise. With
 #'     `"approximate"`, what agrees is the targets of the methods, which they
 #'     meet only to an approximation, and the print says so.
+#'   - `expectation_kind`: at the expectation level, a character vector
+#'     named `x` and `y` with each design's kind, `"inclusion_probability"`
+#'     or `"expected_hits"` (see [exante_expectation()]), and `NA` for both
+#'     otherwise. It does not enter the verdict.
 #'   - `checks`: a tibble with one row per check, with `stage` (`NA` for a
 #'     check of the whole design), `check`, `status` (`"agree"`, `"differ"`,
 #'     `"unresolved"` or `"not_run"`) and `detail`.
 #'   - `pools`: at the allocation level, one row per pool the two designs
 #'     share, with `stage`, `pool_key`, `N`, `n_target_x`, `n_target_y`,
 #'     `n_expected_x`, `n_expected_y` and `agree`.
-#'   - `units`: at the probability level, one row per register row, with the
-#'     key columns, `probability_x`, `probability_y`, `abs_diff`, `rel_diff`
+#'   - `units`: at the expectation level, one row per register row, with the
+#'     key columns, `expectation_x`, `expectation_y`, `abs_diff`, `rel_diff`
 #'     and `agree`.
 #'   - `specification`: two rows per stage the designs both have, with
 #'     `stage`, `aspect` (`"method"` or `"mos"`), `x`, `y` and `status`,
@@ -94,30 +99,44 @@
 #' changing its take, so two designs that differ only by a reserve differ
 #' here, and the check says the lists differ.
 #'
+#' Below a stage drawn with replacement or with minimum replacement, a pool
+#' is described for one hit of its parent: its take and its expected size
+#' are those of each selection of that parent.
+#'
 #' Two designs on the same frame see the same pools, so a comparison cannot
 #' find a category the frame lacks. A province without urban EAs forms one
 #' pool in both designs, and they agree. [execute()] and [validate_frame()]
 #' report such a parent with `samplyr_message_absent_strata` when the
 #' requirement names its strata in an explicit `n` table.
 #'
-#' ## Probabilities
+#' ## Expectations
 #'
-#' Units with probability zero in one design and positive in the other are a
-#' coverage difference and are counted on their own. A relative difference is
-#' computed only where both probabilities are positive. A verdict of
-#' agreement says that the first-order inclusion probabilities agree on this
-#' frame. It says nothing about joint inclusion probabilities, variances or
-#' the selection algorithm, which can differ between designs that agree.
+#' Each design is resolved with [exante_expectation()], and the two values
+#' of every unit are compared. Units with a value of zero in one design and
+#' a positive one in the other are a coverage difference and are counted on
+#' their own. A relative difference is computed only where both values are
+#' positive. A verdict of agreement says that the first-order values agree
+#' on this frame. It says nothing about joint inclusion probabilities,
+#' variances or the selection algorithm, which can differ between designs
+#' that agree.
+#'
+#' A design drawn with replacement or with minimum replacement is compared
+#' on its expected hits. Such a design and one drawn without replacement
+#' agree when their values agree, since equal values give equal weights.
+#' The kind of each design does not enter the verdict. When the two kinds
+#' differ, the print lists them outside the verdict, with the methods.
 #'
 #' ## What is not compared
 #'
 #' A check that cannot run is reported as `"unresolved"` with the reason,
 #' never as agreement: an allocation check between designs with different
-#' numbers of stages, a stage below a with-replacement stage, methods whose
-#' probabilities are unknown, mixed probability tiers, and a stage that sets
-#' `on_capped = "error"` on a frame with short pools. The probability check
-#' compares each row's final inclusion probability, so it runs whatever the
-#' number of stages. A simple random sample of 8 from 80 agrees with 4 of 8
+#' numbers of stages, methods whose probabilities are unknown, mixed
+#' probability tiers, a stage that sets `on_capped = "error"` on a frame
+#' with short pools, a pool drawn by size with too few units of positive
+#' size, a stage that reuses the permanent random numbers of a stage above,
+#' a stage below a reserve that is not settled, and a register with no
+#' units. The expectation check compares each row's final value,
+#' so it runs whatever the number of stages. A simple random sample of 8 from 80 agrees with 4 of 8
 #' equal EAs and 2 of their 10 units each, since every row has probability
 #' 0.1 under both.
 #'
@@ -150,16 +169,16 @@
 #'   draw(n = 4, method = "pps_brewer", mos = size)
 #' compare_designs(requirement, shared, frame, key = household)
 #'
-#' # A design and its own file give the same probabilities.
+#' # A design and its own file give the same inclusion probabilities.
 #' path <- tempfile(fileext = ".json")
 #' write_design(written, path)
 #' compare_designs(
 #'   written, read_design(path), frame,
-#'   key = household, level = "probabilities"
+#'   key = household, level = "expectations"
 #' )
 #' unlink(path)
 #'
-#' @seealso [exante_probabilities()] for the probabilities of one design,
+#' @seealso [exante_expectation()] for the values of one design,
 #'   [frame_summary()] for the pools of one design
 #' @family diagnostics
 #' @export
@@ -169,7 +188,7 @@ compare_designs <- function(
   frame,
   ...,
   key,
-  level = c("allocation", "probabilities"),
+  level = c("allocation", "expectations"),
   atol = sqrt(.Machine$double.eps),
   rtol = 0,
   allow_approximate = FALSE
@@ -228,8 +247,8 @@ compare_designs <- function(
       key_quo,
       class = "samplyr_error_exante_key",
       why = c(
-        "i" = "At {.code level = \"probabilities\"} it identifies each
-               unit of {.arg frame}, so that the two designs' probabilities
+        "i" = "At {.code level = \"expectations\"} it identifies each
+               unit of {.arg frame}, so that the two designs' expectations
                are matched unit by unit.",
         "i" = "Use a bare column of {.arg frame} with one value per row, or
                {.code c()} of columns that together name each row."
@@ -237,8 +256,8 @@ compare_designs <- function(
     )
   }
   generated <- c(
-    "probability_x",
-    "probability_y",
+    "expectation_x",
+    "expectation_y",
     "abs_diff",
     "rel_diff",
     "agree"
@@ -258,7 +277,7 @@ compare_designs <- function(
   result <- if (identical(level, "allocation")) {
     compare_allocations(x, y, frame, key_col, atol, rtol, call = call)
   } else {
-    compare_probabilities(
+    compare_expectations(
       x,
       y,
       frame,
@@ -274,7 +293,12 @@ compare_designs <- function(
     result$checks,
     result$pools,
     result$units,
-    probability_quality = result$probability_quality %||% NA_character_,
+    expectation_quality = result$expectation_quality %||% NA_character_,
+    expectation_kind = if (identical(level, "expectations")) {
+      c(x = design_expectation_kind(x), y = design_expectation_kind(y))
+    } else {
+      c(x = NA_character_, y = NA_character_)
+    },
     specification = compare_specifications(x, y, frame)
   )
 }
@@ -412,7 +436,11 @@ comparison_unresolved_classes <- c(
   "samplyr_error_exante_unsupported",
   "samplyr_error_exante_approximate",
   "samplyr_error_size_capped",
-  "samplyr_error_stage_parent_id"
+  "samplyr_error_stage_parent_id",
+  "samplyr_error_prn_shared",
+  "samplyr_error_mos_zero_sum",
+  "samplyr_error_mos_positive_short",
+  "samplyr_error_reserve_unsettled"
 )
 
 #' Run a resolution, turning a documented refusal into its reason
@@ -424,7 +452,9 @@ try_resolve <- function(expr) {
       if (!rlang::inherits_any(e, comparison_unresolved_classes)) {
         stop(e)
       }
-      list(value = NULL, reason = cli::ansi_strip(rlang::cnd_header(e)))
+      # A header wrapped in the source keeps its line breaks.
+      reason <- gsub("\\s+", " ", cli::ansi_strip(rlang::cnd_header(e)))
+      list(value = NULL, reason = reason)
     }
   )
 }
@@ -553,6 +583,17 @@ compare_allocations <- function(x, y, frame, key_col, atol, rtol, call) {
   wx <- walked_x$value
   wy <- walked_y$value
   n_rows <- nrow(wx$register)
+  if (n_rows == 0L) {
+    return(list(
+      checks = comparison_check(
+        NA,
+        "stages",
+        "unresolved",
+        "The register has no units."
+      ),
+      pools = no_pools
+    ))
+  }
 
   checks <- list()
   pools <- list()
@@ -715,7 +756,7 @@ compare_allocations <- function(x, y, frame, key_col, atol, rtol, call) {
 }
 
 #' @noRd
-compare_probabilities <- function(
+compare_expectations <- function(
   x,
   y,
   frame,
@@ -726,7 +767,7 @@ compare_probabilities <- function(
   call
 ) {
   resolve <- function(design) {
-    try_resolve(resolve_exante_probabilities(
+    try_resolve(resolve_exante_expectation(
       design,
       frame,
       key_col,
@@ -739,8 +780,8 @@ compare_probabilities <- function(
   no_units <- tibble::as_tibble(c(
     stats::setNames(rep(list(character()), length(key_col)), key_col),
     list(
-      probability_x = double(),
-      probability_y = double(),
+      expectation_x = double(),
+      expectation_y = double(),
       abs_diff = double(),
       rel_diff = double(),
       agree = logical()
@@ -754,7 +795,7 @@ compare_probabilities <- function(
     return(list(
       checks = comparison_check(
         NA,
-        "probabilities",
+        "expectations",
         "unresolved",
         paste(reasons, collapse = " ")
       ),
@@ -763,16 +804,27 @@ compare_probabilities <- function(
   }
   rx <- rx$value
   ry <- ry$value
-  if (!identical(rx$probability_quality, ry$probability_quality)) {
+  if (nrow(rx$keys) == 0L) {
     return(list(
       checks = comparison_check(
         NA,
-        "probabilities",
+        "expectations",
+        "unresolved",
+        "The register has no units."
+      ),
+      units = no_units
+    ))
+  }
+  if (!identical(rx$expectation_quality, ry$expectation_quality)) {
+    return(list(
+      checks = comparison_check(
+        NA,
+        "expectations",
         "unresolved",
         sprintf(
-          "x has %s probabilities and y %s, which are not compared.",
-          rx$probability_quality,
-          ry$probability_quality
+          "x has %s expectations and y %s, which are not compared.",
+          rx$expectation_quality,
+          ry$expectation_quality
         )
       ),
       units = no_units
@@ -787,32 +839,32 @@ compare_probabilities <- function(
     )
   }
 
-  diff <- probability_differences(rx$probability, ry$probability, atol, rtol)
-  quality <- rx$probability_quality
+  diff <- expectation_differences(rx$expectation, ry$expectation, atol, rtol)
+  quality <- rx$expectation_quality
   units <- rx$keys
-  units$probability_x <- rx$probability
-  units$probability_y <- ry$probability
+  units$expectation_x <- rx$expectation
+  units$expectation_y <- ry$expectation
   units$abs_diff <- diff$abs_diff
   units$rel_diff <- diff$rel_diff
   units$agree <- diff$agree
   list(
     checks = comparison_check(
       NA,
-      "probabilities",
+      "expectations",
       if (all(diff$agree)) "agree" else "differ",
       diff$detail
     ),
     units = units,
-    probability_quality = quality
+    expectation_quality = quality
   )
 }
 
-#' Unit by unit differences between two probability vectors
+#' Unit by unit differences between two expectation vectors
 #'
-#' A relative difference needs both probabilities positive, and a unit
+#' A relative difference needs both expectations positive, and a unit
 #' positive in one design only is a coverage difference, counted apart.
 #' @noRd
-probability_differences <- function(p_x, p_y, atol, rtol) {
+expectation_differences <- function(p_x, p_y, atol, rtol) {
   abs_diff <- abs(p_x - p_y)
   positive <- p_x > 0 & p_y > 0
   rel_diff <- ifelse(positive, abs_diff / pmax(p_x, p_y), NA_real_)
@@ -837,7 +889,7 @@ probability_differences <- function(p_x, p_y, atol, rtol) {
     detail <- paste(
       detail,
       sprintf(
-        "%s units have probability zero in one design only.",
+        "%s units have expectation zero in one design only.",
         format(coverage, big.mark = ",")
       )
     )
@@ -907,7 +959,8 @@ new_design_comparison <- function(
   checks,
   pools = NULL,
   units = NULL,
-  probability_quality = NA_character_,
+  expectation_quality = NA_character_,
+  expectation_kind = c(x = NA_character_, y = NA_character_),
   specification = NULL
 ) {
   verdict <- if (any(checks$status == "differ")) {
@@ -921,7 +974,8 @@ new_design_comparison <- function(
     list(
       verdict = verdict,
       level = level,
-      probability_quality = probability_quality,
+      expectation_quality = expectation_quality,
+      expectation_kind = expectation_kind,
       checks = checks,
       pools = pools,
       units = units,

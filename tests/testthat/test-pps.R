@@ -518,11 +518,11 @@ test_that("PPS Poisson chances survive a total beyond double range", {
     draw(n = 1, method = "pps_poisson", mos = mos, on_empty = "silent")
 
   expect_identical(
-    exante_probabilities(by_rate, frame, key = id)$probability,
+    exante_expectation(by_rate, frame, key = id)$expectation,
     c(0.5, 0.5)
   )
   expect_identical(
-    exante_probabilities(by_size, frame, key = id)$probability,
+    exante_expectation(by_size, frame, key = id)$expectation,
     c(0.5, 0.5)
   )
   # Chances of zero would leave every realization empty.
@@ -551,7 +551,7 @@ test_that("certainty by share finds its units when the total overflows", {
   expect_identical(sample$.weight, c(1, 1))
   expect_true(all(sample$.certainty_1))
   expect_identical(
-    exante_probabilities(design, overflow_frame(), key = id)$probability,
+    exante_expectation(design, overflow_frame(), key = id)$expectation,
     c(1, 1)
   )
 })

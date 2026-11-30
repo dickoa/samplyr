@@ -662,3 +662,26 @@ test_that("only a stage given a matrix makes the row order matter", {
   )
   expect_match(conditionMessage(err), "order-dependent")
 })
+
+test_that("a rare unit's chance is checked relative to its size", {
+  # Oracle: closed form, Poisson PPS gives 2 * size / sum(size), capped at
+  # one, so unit 1 has 2e-10 / (101 + 1e-10) and unit 2 has one.
+  frame <- data.frame(
+    id = 1:3,
+    size = c(1e-10, 100, 1),
+    u = c(1e-15, 0.5, 0.99)
+  )
+  design <- sampling_design() |>
+    draw(n = 2, method = "pps_poisson", mos = size, prn = u)
+  quiet <- function(expr) suppressWarnings(expr)
+  sample <- quiet(execute(design, frame, seed = 1, frame_digest = "none"))
+  expect_identical(sample$id, 1:2)
+  expect_equal(1 / sample$.weight, c(2e-10 / (101 + 1e-10), 1))
+  expect_no_error(quiet(joint_expectation(sample, frame = frame)))
+  # A larger unit 3, never sampled, takes a third of unit 1's chance.
+  changed <- transform(frame, size = c(1e-10, 100, 50))
+  expect_error(
+    quiet(joint_expectation(sample, frame = changed)),
+    class = "samplyr_error_joint_frame_mismatch"
+  )
+})

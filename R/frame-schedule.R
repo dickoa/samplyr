@@ -476,6 +476,7 @@ stage_frame_schedule <- function(
   executed = NULL,
   call = caller_env()
 ) {
+  check_design_stage_constraints(design$stages, call = call)
   stages_supplied <- !is_null(stages)
   stages <- resolve_execute_stages(design, stages, executed, call = call)
 

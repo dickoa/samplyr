@@ -592,3 +592,46 @@ test_that("capped agrees between the preview and the execution", {
     c(TRUE, FALSE)
   )
 })
+
+test_that("an empty register is summarized with no pool, whatever the take", {
+  empty <- data.frame(
+    id = integer(),
+    h = character(),
+    psu = integer(),
+    m = numeric()
+  )
+  stratified <- function(...) {
+    sampling_design() |> stratify_by(h) |> draw(...)
+  }
+  designs <- list(
+    sampling_design() |> draw(n = 2),
+    stratified(n = 2),
+    stratified(n = c(A = 2)),
+    stratified(n = data.frame(h = "A", n = 2)),
+    stratified(frac = c(A = 0.2)),
+    stratified(n = c(A = 2), method = "pps_brewer", mos = m),
+    sampling_design() |>
+      stratify_by(h, alloc = "proportional") |>
+      draw(n = 10),
+    sampling_design() |>
+      add_stage() |>
+      stratify_by(h) |>
+      cluster_by(psu) |>
+      draw(n = c(A = 2)) |>
+      add_stage() |>
+      draw(n = 3)
+  )
+  for (design in designs) {
+    summary <- frame_summary(design, empty)
+    expect_identical(summary$stage, seq_along(design$stages))
+    expect_identical(summary$n_pools, rep(0L, nrow(summary)))
+    expect_identical(summary$N, rep(0, nrow(summary)))
+    expect_identical(summary$n_expected, rep(0, nrow(summary)))
+    expect_identical(nrow(exante_expectation(design, empty, key = id)), 0L)
+  }
+  # A stratum the take names is still checked on a register with rows.
+  expect_error(
+    frame_summary(stratified(n = c(A = 2)), data.frame(id = 1:3, h = "B")),
+    class = "samplyr_error_alloc_unknown_strata"
+  )
+})

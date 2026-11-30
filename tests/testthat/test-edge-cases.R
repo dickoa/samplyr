@@ -392,6 +392,58 @@ test_that("a listing derived from a unit drawn twice keeps each draw's rows", {
   )
 })
 
+test_that("validate_frame reads a listing by hit as execute does", {
+  bern <- function(design, prn) {
+    draw(
+      design,
+      frac = 0.5,
+      method = "bernoulli",
+      prn = {{ prn }},
+      on_empty = "silent"
+    )
+  }
+  design <- sampling_design() |>
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 2, method = "srswr") |>
+    add_stage() |>
+    cluster_by(ssu) |>
+    bern(u) |>
+    add_stage() |>
+    bern(v)
+  first <- execute(design, data.frame(psu = 1L), stages = 1, seed = 1)
+  expect_identical(first$.draw_1, 1:2)
+  # Each hit lists the unit with a PRN of its own.
+  listing <- data.frame(psu = 1L, ssu = 1L, .draw_1 = 1:2, u = c(0.1, 0.2))
+  expect_true(validate_frame(first, listing, stages = 2))
+  expect_no_error(execute(first, listing, stages = 2, seed = 2))
+  # A value that varies inside one hit is refused by both.
+  varying <- data.frame(
+    psu = 1L,
+    ssu = 1L,
+    .draw_1 = c(1L, 1L, 2L, 2L),
+    u = c(0.1, 0.3, 0.2, 0.2)
+  )
+  # A hit the stage did not make, and a hit left out, are refused by both.
+  unmade <- transform(listing, .draw_1 = 3:4)
+  for (route in list(validate_frame, execute)) {
+    expect_error(
+      route(first, varying, stages = 2),
+      class = "samplyr_error_frame_cluster_invariant"
+    )
+    expect_error(
+      route(first, unmade, stages = 2),
+      "names 2 draws the previous stage did not make",
+      class = "samplyr_error_frame_draws"
+    )
+    expect_error(
+      route(first, listing[1, ], stages = 2),
+      "1 draw of a listed unit has no rows",
+      class = "samplyr_error_frame_draws"
+    )
+  }
+})
+
 test_that("all strata get exactly min_n when forced", {
   frame <- data.frame(
     id = 1:100,
@@ -2020,7 +2072,7 @@ test_that("strata whose values print alike are refused, not merged", {
     class = "samplyr_error_key_precision"
   )
   expect_error(
-    exante_probabilities(plain, frame, key = id),
+    exante_expectation(plain, frame, key = id),
     class = "samplyr_error_key_precision"
   )
   expect_error(
@@ -2049,7 +2101,7 @@ test_that("clusters whose ids print alike are refused, not merged", {
     class = "samplyr_error_key_precision"
   )
   expect_error(
-    exante_probabilities(design, frame, key = id),
+    exante_expectation(design, frame, key = id),
     class = "samplyr_error_key_precision"
   )
   expect_error(

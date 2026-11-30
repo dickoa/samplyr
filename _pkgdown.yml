@@ -71,7 +71,7 @@ reference:
       - extend_links
       - stack_frames
       - declared_overlaps
-      - exante_probabilities
+      - exante_expectation
       - exante_overlaps
       - as.data.frame.frame_stack
       - summary.frame_stack

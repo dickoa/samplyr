@@ -1328,6 +1328,7 @@ resolve_exante_digest <- function(
     executed = NULL,
     call = call
   )
+  check_reserve_order(design, schedule$stages, call = call)
   design <- resolve_cluster_nesting(design, schedule$entries)
   # A sample reused as a frame gives the new phase its row positions and hit
   # numbers. The fingerprint below reads the frames as supplied.
@@ -1336,7 +1337,17 @@ resolve_exante_digest <- function(
       schedule$entries[[i]]$frame
     )
   }
-  stage_frames <- effective_register_frames(schedule, design, call = call)
+  stage_frames <- effective_register_frames(
+    schedule,
+    design,
+    prn_record = phase_prn_record(
+      supplied$frames[[1L]],
+      design,
+      schedule$stages,
+      call
+    ),
+    call = call
+  )
   effective_frames_by_stage <- vector("list", length(prefix))
   frame_index_by_stage <- integer(length(prefix))
   for (i in seq_along(schedule$entries)) {
@@ -1346,7 +1357,10 @@ resolve_exante_digest <- function(
   }
   check_exante_stage_frames(design, effective_frames_by_stage, call = call)
   # A size for a stratum no unit can reach is refused, as execute() does.
-  check_schedule_strata_known(schedule, stage_frames, design, call = call)
+  # An empty register has no pools, so the strata a take names are not read.
+  if (nrow(stage_frames[[1L]]) > 0L) {
+    check_schedule_strata_known(schedule, stage_frames, design, call = call)
+  }
   # A reserve pool with a take below 2 is refused by name, as execute() does.
   for (stage in seq_along(effective_frames_by_stage)) {
     if (!is_null(design$stages[[stage]]$draw_spec$reserve)) {
@@ -1384,7 +1398,9 @@ resolve_exante_digest <- function(
             "x" = "Stage {stage_idx - 1L} draws with replacement, so
                    the occurrence count of each parent cluster is
                    random.",
-            "i" = "Execute the design and plot the sample instead."
+            "i" = "Execute the design and plot the sample instead.",
+            "i" = "For the expected hits of each unit, use
+                   {.fn exante_expectation}."
           ),
           class = "samplyr_error_exante_unsupported",
           call = call
@@ -1444,7 +1460,7 @@ resolve_exante_digest <- function(
 #'
 #' Split out of `build_exante_stage()` so the resolution has one
 #' implementation. The digest summarizes what this returns, sometimes into
-#' quantile bins, whereas `exante_probabilities()` keeps the vector. A
+#' quantile bins, whereas `exante_expectation()` keeps the vector. A
 #' second copy of the pool construction and the allocation would drift from
 #' the first.
 #'
@@ -1486,7 +1502,11 @@ resolve_exante_pools <- function(design, stage_idx, frame, parent_registry) {
     )
   }
 
-  if (stage_idx == 1L) {
+  if (nrow(frame) == 0L) {
+    # An empty register has no pool at any stage.
+    parent_groups <- list()
+    parent_ids <- integer(0)
+  } else if (stage_idx == 1L) {
     parent_groups <- list(seq_len(nrow(frame)))
     parent_ids <- NA_integer_
   } else {
@@ -1500,6 +1520,16 @@ resolve_exante_pools <- function(design, stage_idx, frame, parent_registry) {
     parent_ids <- as.integer(names(parent_groups))
   }
 
+  pool_label <- function(first_row) {
+    exante_pool_labels(
+      design,
+      stage_idx,
+      frame,
+      first_row,
+      strata_vars,
+      ancestor_vars
+    )
+  }
   pools_acc <- list()
   add_pool <- function(
     parent,
@@ -1517,12 +1547,20 @@ resolve_exante_pools <- function(design, stage_idx, frame, parent_registry) {
       frame[[draw_spec$mos]][urows]
     }
     pool <- certainty_pool_rows(pool_spec, frame[urows, , drop = FALSE])
-    resolved <- resolve_pool_chance(
-      pool_spec,
-      mos_vals,
-      length(urows),
-      pool$forced_idx,
-      pool$zone
+    resolved <- tryCatch(
+      resolve_pool_chance(
+        pool_spec,
+        mos_vals,
+        length(urows),
+        pool$forced_idx,
+        pool$zone
+      ),
+      samplyr_error_mos_zero_sum = function(e) {
+        abort_exante_mos_pool(e, stage_idx, pool_label(urows[1]))
+      },
+      samplyr_error_mos_positive_short = function(e) {
+        abort_exante_mos_pool(e, stage_idx, pool_label(urows[1]))
+      }
     )
     pools_acc[[length(pools_acc) + 1L]] <<- list(
       parent = parent,
@@ -1712,9 +1750,9 @@ build_exante_stage <- function(
     )
   }
   pools$n_expected <- vapply(chance_by_pool, sum, numeric(1))
-  pools$n_realized <- 0L
-  pools$scope <- "universe"
-  pools$chance_status <- "design_resolved"
+  pools$n_realized <- rep.int(0L, n_pools)
+  pools$scope <- rep.int("universe", n_pools)
+  pools$chance_status <- rep.int("design_resolved", n_pools)
 
   chance_kind <- if (wr) "expected_hits" else "inclusion_probability"
   is_const <- vapply(
@@ -1751,7 +1789,7 @@ build_exante_stage <- function(
     )
   } else {
     counts <- pools$N
-    chance_all <- unlist(chance_by_pool, use.names = FALSE)
+    chance_all <- as.numeric(unlist(chance_by_pool, use.names = FALSE))
     units <- data.frame(
       unit_id = seq_len(sum(counts)),
       pool_id = rep.int(pools$pool_id, counts),
@@ -1820,6 +1858,35 @@ build_exante_stage <- function(
         integer(1)
       )
     }
+  )
+}
+
+#' Refuse a pool the ex-ante walk cannot draw from by size, naming it
+#'
+#' The class of `cnd` is kept, as `execute()` and `validate_frame()` refuse
+#' the same pool, so a caller handles one condition whatever the route.
+#' @noRd
+abort_exante_mos_pool <- function(cnd, stage_idx, label) {
+  zero <- inherits(cnd, "samplyr_error_mos_zero_sum")
+  abort_samplyr(
+    c(
+      if (zero) {
+        "Stage {stage_idx}: no unit with a positive measure of size is left
+         to draw in a pool."
+      } else {
+        "Stage {stage_idx}: the take exceeds the number of units with a
+         positive measure of size in a pool."
+      },
+      if (!is.na(label)) c("i" = "Pool: {.val {label}}."),
+      "i" = "{.fn validate_frame} names every such pool."
+    ),
+    class = if (zero) {
+      "samplyr_error_mos_zero_sum"
+    } else {
+      "samplyr_error_mos_positive_short"
+    },
+    stage = stage_idx,
+    call = NULL
   )
 }
 

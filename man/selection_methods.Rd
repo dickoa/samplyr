@@ -9,7 +9,7 @@ how registered methods extend the set. \code{\link[=draw]{draw()}} chooses among
 its \code{method} argument.
 }
 \details{
-Seventeen methods are built in, in three families: equal probability, PPS
+Eighteen methods are built in, in three families: equal probability, PPS
 (probability proportional to size, all requiring \code{mos}), and balanced.\tabular{lllll}{
    Method \tab Replacement \tab Size \tab \code{mos} \tab Also takes \cr
    \code{srswor} \tab Without \tab Fixed \tab - \tab - \cr
@@ -146,7 +146,7 @@ support and variance support are separate contracts. \link{variance_estimation}
 gives how each method's variance is estimated and how exact it is.
 
 SPS, Pareto and custom approximate targets require
-\code{allow_approximate = TRUE} in \code{\link[=exante_probabilities]{exante_probabilities()}} and
+\code{allow_approximate = TRUE} in \code{\link[=exante_expectation]{exante_expectation()}} and
 \code{\link[=exante_overlaps]{exante_overlaps()}}. Estimates using these targets need not be
 design-unbiased. Unknown probabilities are refused. Probability and
 variance declarations by a custom-method author are contracts, not proofs.

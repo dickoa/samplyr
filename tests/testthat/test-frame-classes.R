@@ -96,8 +96,8 @@ test_that("every entry point reads another class by its columns", {
       info = nm
     )
     expect_equal(
-      exante_probabilities(design, odd, key = eid),
-      exante_probabilities(design, frame, key = eid),
+      exante_expectation(design, odd, key = eid),
+      exante_expectation(design, frame, key = eid),
       info = nm
     )
     expect_equal(

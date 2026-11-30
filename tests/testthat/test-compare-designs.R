@@ -94,7 +94,7 @@ test_that("units can be keyed by several columns", {
     srs,
     pps,
     frame,
-    level = "probabilities",
+    level = "expectations",
     key = c(region, ea)
   )
   expect_identical(names(got$units)[1:2], c("region", "ea"))
@@ -103,7 +103,7 @@ test_that("units can be keyed by several columns", {
     srs,
     pps,
     frame,
-    level = "probabilities",
+    level = "expectations",
     key = unit
   )
   expect_identical(got$units$agree, pasted$units$agree)
@@ -196,7 +196,7 @@ test_that("probabilities agree with the design's own file", {
     read_design(path),
     compare_frame(),
     key = compound,
-    level = "probabilities"
+    level = "expectations"
   )
   expect_identical(result$verdict, "agree")
   expect_identical(nrow(result$units), nrow(compare_frame()))
@@ -204,8 +204,8 @@ test_that("probabilities agree with the design's own file", {
     result$units,
     c(
       "compound",
-      "probability_x",
-      "probability_y",
+      "expectation_x",
+      "expectation_y",
       "abs_diff",
       "rel_diff",
       "agree"
@@ -227,7 +227,7 @@ test_that("probabilities find a measure of size that changed", {
     other,
     frame,
     key = compound,
-    level = "probabilities"
+    level = "expectations"
   )
   expect_identical(result$verdict, "differ")
   differing <- unique(frame$district[!result$units$agree])
@@ -256,7 +256,7 @@ test_that("a permuted frame gives the same agreement", {
     compare_reference(),
     permuted,
     key = compound,
-    level = "probabilities"
+    level = "expectations"
   )
   expect_identical(result$verdict, "agree")
 })
@@ -275,11 +275,11 @@ test_that("probabilities compare across different numbers of stages", {
     two,
     hierarchy,
     key = id,
-    level = "probabilities"
+    level = "expectations"
   )
   expect_identical(result$verdict, "agree")
-  expect_equal(result$units$probability_x, rep(0.1, 80))
-  expect_equal(result$units$probability_y, rep(0.1, 80))
+  expect_equal(result$units$expectation_x, rep(0.1, 80))
+  expect_equal(result$units$expectation_y, rep(0.1, 80))
 
   allocation <- compare_designs(one, two, hierarchy, key = id)
   expect_identical(allocation$verdict, "unresolved")
@@ -306,8 +306,9 @@ test_that("checks that cannot run are unresolved, not agreement", {
     frame,
     key = compound
   )
-  expect_identical(result$verdict, "unresolved")
-  expect_match(result$checks$detail, "^y: ")
+  # A first stage drawn with replacement resolves, and its takes agree.
+  expect_identical(result$verdict, "agree")
+  expect_identical(unique(result$checks$status), "agree")
 
   flat <- data.frame(id = 1:40, size = rep(1:4, 10))
   exact <- sampling_design() |>
@@ -319,11 +320,11 @@ test_that("checks that cannot run are unresolved, not agreement", {
     approximate,
     flat,
     key = id,
-    level = "probabilities",
+    level = "expectations",
     allow_approximate = TRUE
   )
   expect_identical(result$verdict, "unresolved")
-  expect_match(result$checks$detail, "exact probabilities and y approximate")
+  expect_match(result$checks$detail, "exact expectations and y approximate")
 })
 
 test_that("a strict stage on a short frame is unresolved", {
@@ -341,7 +342,7 @@ test_that("a strict stage on a short frame is unresolved", {
 })
 
 test_that("probability differences treat zeros and tolerances explicitly", {
-  diff <- probability_differences(
+  diff <- expectation_differences(
     c(0, 0, 0.5, 0.2),
     c(0, 0.1, 0.5, 0.2 + 5e-7),
     atol = 1e-6,
@@ -350,11 +351,11 @@ test_that("probability differences treat zeros and tolerances explicitly", {
   expect_identical(diff$agree, c(TRUE, FALSE, TRUE, TRUE))
   expect_identical(diff$n_coverage, 1L)
   expect_identical(diff$rel_diff[1:2], c(NA_real_, NA_real_))
-  expect_match(diff$detail, "1 units have probability zero", fixed = TRUE)
+  expect_match(diff$detail, "1 units have expectation zero", fixed = TRUE)
 
-  outside <- probability_differences(0.2, 0.2 + 2e-6, atol = 1e-6, rtol = 0)
+  outside <- expectation_differences(0.2, 0.2 + 2e-6, atol = 1e-6, rtol = 0)
   expect_false(outside$agree)
-  relative <- probability_differences(0.2, 0.2 + 2e-6, atol = 0, rtol = 1e-5)
+  relative <- expectation_differences(0.2, 0.2 + 2e-6, atol = 0, rtol = 1e-5)
   expect_true(relative$agree)
 })
 
@@ -377,7 +378,7 @@ test_that("compare_designs() refuses invalid inputs", {
   )
   # Units need a key, and pools are matched by the rows they hold.
   missing_key <- expect_error(
-    compare_designs(design, design, frame, level = "probabilities"),
+    compare_designs(design, design, frame, level = "expectations"),
     class = "samplyr_error_exante_key"
   )
   expect_match(
@@ -405,8 +406,8 @@ test_that("compare_designs() refuses a key named like a unit-table column", {
   frame <- data.frame(id = 1:20)
   design <- sampling_design() |> draw(n = 5)
   for (name in c(
-    "probability_x",
-    "probability_y",
+    "expectation_x",
+    "expectation_y",
     "abs_diff",
     "rel_diff",
     "agree"
@@ -418,7 +419,7 @@ test_that("compare_designs() refuses a key named like a unit-table column", {
         design,
         renamed,
         key = !!rlang::sym(name),
-        level = "probabilities"
+        level = "expectations"
       ),
       class = "samplyr_error_exante_key"
     )
@@ -428,7 +429,7 @@ test_that("compare_designs() refuses a key named like a unit-table column", {
     design,
     frame,
     key = id,
-    level = "probabilities"
+    level = "expectations"
   )$units
   expect_false(anyDuplicated(names(units)) > 0)
 })
@@ -448,7 +449,7 @@ test_that("compare_designs() draws nothing", {
     compare_reference(),
     frame,
     key = compound,
-    level = "probabilities"
+    level = "expectations"
   )
   expect_identical(.Random.seed, before)
 
@@ -545,7 +546,7 @@ test_that("methods and measures of size are listed outside the verdict", {
     systematic,
     frame,
     key = compound,
-    level = "probabilities"
+    level = "expectations"
   )
   expect_identical(result$verdict, "agree")
   spec <- result$specification
@@ -595,7 +596,7 @@ test_that("proportional sizes whose sums overflow are compared", {
   frame <- data.frame(id = 1:4, a = rep(1e308, 4), b = rep(5e307, 4))
   x <- sampling_design() |> draw(n = 2, method = "pps_poisson", mos = a)
   y <- sampling_design() |> draw(n = 2, method = "pps_poisson", mos = b)
-  for (level in c("allocation", "probabilities")) {
+  for (level in c("allocation", "expectations")) {
     result <- compare_designs(x, y, frame, key = id, level = level)
     expect_identical(result$verdict, "agree")
     expect_identical(result$specification$status, c("same", "proportional"))
@@ -613,11 +614,11 @@ test_that("approximate probabilities are compared as targets", {
     sps,
     flat,
     key = id,
-    level = "probabilities",
+    level = "expectations",
     allow_approximate = TRUE
   )
   expect_identical(result$verdict, "agree")
-  expect_identical(result$probability_quality, "approximate")
+  expect_identical(result$expectation_quality, "approximate")
   text <- paste(capture.output(print(result)), collapse = "\n")
   expect_match(
     text,
@@ -632,16 +633,16 @@ test_that("approximate probabilities are compared as targets", {
     brewer,
     flat,
     key = id,
-    level = "probabilities"
+    level = "expectations"
   )
-  expect_identical(exact$probability_quality, "exact")
+  expect_identical(exact$expectation_quality, "exact")
   expect_no_match(
     paste(capture.output(print(exact)), collapse = "\n"),
     "targets",
     fixed = TRUE
   )
   allocation <- compare_designs(brewer, brewer, flat, key = id)
-  expect_identical(allocation$probability_quality, NA_character_)
+  expect_identical(allocation$expectation_quality, NA_character_)
 })
 
 ## Aspects the probabilities cannot see
@@ -663,7 +664,7 @@ test_that("a control sort is listed although the probabilities agree", {
     unsorted,
     bfa_eas,
     key = ea_id,
-    level = "probabilities"
+    level = "expectations"
   )
   expect_identical(result$verdict, "agree")
   spec <- result$specification
@@ -767,4 +768,419 @@ test_that("a stage with none of these aspects lists method and size only", {
     compare_specifications(plain, plain, bfa_eas)$aspect,
     c("method", "mos")
   )
+})
+
+## Designs that can select a unit more than once
+
+compare_hits_frame <- function() {
+  data.frame(id = 1:6, size = c(1, 1, 2, 4, 8, 16))
+}
+
+comparison_text <- function(x) paste(capture.output(print(x)), collapse = "\n")
+
+test_that("two designs with repeated hits are compared on expected hits", {
+  frame <- compare_hits_frame()
+  expect_identical(sum(frame$size), 32)
+  multinomial <- sampling_design() |>
+    draw(n = 4, method = "pps_multinomial", mos = size)
+  chromy <- sampling_design() |>
+    draw(n = 4, method = "pps_chromy", mos = size)
+  same <- compare_designs(
+    multinomial,
+    chromy,
+    frame,
+    key = id,
+    level = "expectations"
+  )
+  expect_identical(same$verdict, "agree")
+  expect_identical(
+    same$expectation_kind,
+    c(x = "expected_hits", y = "expected_hits")
+  )
+  # Oracle: closed form, n * size / total with a unit at two hits.
+  expect_identical(same$units$expectation_x, 4 * frame$size / 32)
+  expect_identical(same$units$expectation_y, 4 * frame$size / 32)
+  expect_identical(max(same$units$expectation_x), 2)
+  text <- comparison_text(same)
+  expect_match(text, "Expected hits agree on this frame.", fixed = TRUE)
+  # A shared kind is named by the heading alone.
+  expect_no_match(text, "Kind of expectation", fixed = TRUE)
+  expect_match(
+    text,
+    "Methods and measures of size, outside the verdict:",
+    fixed = TRUE
+  )
+
+  # Half the take halves every value.
+  half <- sampling_design() |>
+    draw(n = 2, method = "pps_chromy", mos = size)
+  less <- compare_designs(
+    multinomial,
+    half,
+    frame,
+    key = id,
+    level = "expectations"
+  )
+  expect_identical(less$verdict, "differ")
+  expect_identical(less$units$agree, rep(FALSE, 6))
+  expect_identical(less$units$abs_diff, 2 * frame$size / 32)
+  expect_identical(less$units$rel_diff, rep(0.5, 6))
+  expect_match(
+    less$checks$detail,
+    "6 units, 6 differ. Largest absolute difference 1, largest relative difference 0.5.",
+    fixed = TRUE
+  )
+  expect_match(
+    comparison_text(less),
+    "Expected hits differ on this frame.",
+    fixed = TRUE
+  )
+})
+
+test_that("the kind of expectation stays outside the verdict", {
+  # Equal units: 3 draws from 6 give 0.5 with and without replacement.
+  frame <- compare_hits_frame()
+  with <- sampling_design() |> draw(n = 3, method = "srswr")
+  without <- sampling_design() |> draw(n = 3)
+  result <- compare_designs(
+    with,
+    without,
+    frame,
+    key = id,
+    level = "expectations"
+  )
+  expect_identical(
+    as.list(result$checks),
+    list(
+      stage = NA_integer_,
+      check = "expectations",
+      status = "agree",
+      detail = paste(
+        "6 units, 0 differ. Largest absolute difference 0,",
+        "largest relative difference 0."
+      )
+    )
+  )
+  expect_identical(result$verdict, "agree")
+  expect_identical(
+    result$expectation_kind,
+    c(x = "expected_hits", y = "inclusion_probability")
+  )
+  expect_identical(result$units$expectation_x, rep(0.5, 6))
+  expect_identical(result$units$expectation_y, rep(0.5, 6))
+  text <- comparison_text(result)
+  expect_match(
+    text,
+    "First-order expectations agree on this frame.",
+    fixed = TRUE
+  )
+  expect_match(
+    text,
+    "Kind of expectation: expected hits in x, inclusion probability in y.",
+    fixed = TRUE
+  )
+  expect_match(text, "Specification, outside the verdict:", fixed = TRUE)
+
+  swapped <- compare_designs(
+    without,
+    with,
+    frame,
+    key = id,
+    level = "expectations"
+  )
+  expect_identical(
+    swapped$expectation_kind,
+    c(x = "inclusion_probability", y = "expected_hits")
+  )
+  expect_match(
+    comparison_text(swapped),
+    "Kind of expectation: inclusion probability in x, expected hits in y.",
+    fixed = TRUE
+  )
+
+  # Two designs without replacement keep their heading, which names the kind.
+  plain <- compare_designs(
+    without,
+    without,
+    frame,
+    key = id,
+    level = "expectations"
+  )
+  expect_identical(
+    plain$expectation_kind,
+    c(x = "inclusion_probability", y = "inclusion_probability")
+  )
+  text <- comparison_text(plain)
+  expect_match(
+    text,
+    "First-order inclusion probabilities agree on this frame.",
+    fixed = TRUE
+  )
+  expect_no_match(text, "Kind of expectation", fixed = TRUE)
+
+  # The allocation level does not look at the kind.
+  allocation <- compare_designs(with, without, frame)
+  expect_identical(allocation$verdict, "agree")
+  expect_identical(
+    allocation$expectation_kind,
+    c(x = NA_character_, y = NA_character_)
+  )
+  expect_no_match(comparison_text(allocation), "Kind of expectation")
+})
+
+test_that("designs of two kinds differ where their values differ", {
+  # Oracle: closed form. Three multinomial draws give 3 * size / 32, so the
+  # unit of size 16 expects 1.5 hits. Without replacement, the units of size
+  # 8 and 16 are certain and one draw is left for the four others, of total
+  # size 8.
+  frame <- compare_hits_frame()
+  x <- 3 * frame$size / 32
+  y <- c(frame$size[1:4] / 8, 1, 1)
+  result <- compare_designs(
+    sampling_design() |> draw(n = 3, method = "pps_multinomial", mos = size),
+    sampling_design() |>
+      draw(n = 3, method = "pps_brewer", mos = size, certainty_size = 8),
+    frame,
+    key = id,
+    level = "expectations"
+  )
+  expect_identical(result$verdict, "differ")
+  expect_identical(result$units$expectation_x, x)
+  expect_identical(result$units$expectation_y, y)
+  expect_identical(result$units$abs_diff, abs(x - y))
+  expect_identical(result$units$rel_diff, abs(x - y) / pmax(x, y))
+  expect_identical(result$units$agree, rep(FALSE, 6))
+  expect_identical(max(result$units$abs_diff), 0.5)
+  expect_identical(
+    result$expectation_kind,
+    c(x = "expected_hits", y = "inclusion_probability")
+  )
+  expect_match(
+    comparison_text(result),
+    "First-order expectations differ on this frame.",
+    fixed = TRUE
+  )
+})
+
+test_that("expectation differences hold above one", {
+  diff <- expectation_differences(
+    c(2, 1.5, 0),
+    c(2, 1, 0.5),
+    atol = 1e-8,
+    rtol = 0
+  )
+  expect_identical(diff$agree, c(TRUE, FALSE, FALSE))
+  expect_identical(diff$abs_diff, c(0, 0.5, 0.5))
+  expect_identical(diff$rel_diff, c(0, 0.5 / 1.5, NA))
+  expect_identical(diff$n_coverage, 1L)
+})
+
+test_that("tiers are not mixed whatever the kinds", {
+  on.exit(sondage::unregister_method("compare_hits_approx"), add = TRUE)
+  sondage::register_method(
+    "compare_hits_approx",
+    type = "wr",
+    sample_fn = function(pik, n = NULL, prn = NULL, ...) {
+      n <- as.integer(round(sum(pik)))
+      sample.int(length(pik), n, replace = TRUE, prob = pik)
+    },
+    probabilities = "approximate"
+  )
+  frame <- compare_hits_frame()
+  exact_hits <- sampling_design() |>
+    draw(n = 4, method = "pps_multinomial", mos = size)
+  approximate_hits <- sampling_design() |>
+    draw(n = 4, method = "pps_compare_hits_approx", mos = size)
+  sps <- sampling_design() |> draw(n = 2, method = "pps_sps", mos = size)
+  compare <- function(x, y) {
+    compare_designs(
+      x,
+      y,
+      frame,
+      key = id,
+      level = "expectations",
+      allow_approximate = TRUE
+    )
+  }
+
+  for (pair in list(
+    list(exact_hits, sps),
+    list(exact_hits, approximate_hits)
+  )) {
+    mixed <- compare(pair[[1]], pair[[2]])
+    expect_identical(mixed$verdict, "unresolved")
+    expect_identical(mixed$checks$status, "unresolved")
+    expect_match(
+      mixed$checks$detail,
+      "x has exact expectations and y approximate",
+      fixed = TRUE
+    )
+  }
+  expect_identical(
+    compare(exact_hits, sps)$expectation_kind,
+    c(x = "expected_hits", y = "inclusion_probability")
+  )
+
+  # Both approximate: the heading names targets, by kind.
+  hits <- compare(approximate_hits, approximate_hits)
+  expect_identical(hits$verdict, "agree")
+  expect_identical(hits$expectation_quality, "approximate")
+  expect_match(
+    comparison_text(hits),
+    "Expected hit targets agree on this frame.",
+    fixed = TRUE
+  )
+  two_kinds <- compare(approximate_hits, sps)
+  expect_identical(two_kinds$expectation_quality, "approximate")
+  expect_identical(two_kinds$verdict, "differ")
+  expect_match(
+    comparison_text(two_kinds),
+    "First-order expectation targets differ on this frame.",
+    fixed = TRUE
+  )
+})
+
+## Stages below a stage that can select a unit more than once
+
+# Two blocks of four units, of sizes 8 and 56.
+compare_blocks_frame <- function() {
+  data.frame(
+    id = 1:8,
+    block = rep(c("p", "q"), each = 4),
+    block_size = rep(c(8, 56), each = 4)
+  )
+}
+
+compare_blocks_design <- function(method, n_blocks = 4, n_units = 2) {
+  sampling_design() |>
+    add_stage() |>
+    cluster_by(block) |>
+    draw(n = n_blocks, method = method, mos = block_size) |>
+    add_stage() |>
+    draw(n = n_units)
+}
+
+test_that("expectations are compared below a stage with repeated hits", {
+  frame <- compare_blocks_frame()
+  # Oracle: closed form, (4 * block size / 64) hits times 2 of 4 units.
+  expected <- 4 * frame$block_size / 64 * 2 / 4
+  same <- compare_designs(
+    compare_blocks_design("pps_multinomial"),
+    compare_blocks_design("pps_chromy"),
+    frame,
+    key = id,
+    level = "expectations"
+  )
+  expect_identical(same$verdict, "agree")
+  expect_identical(same$units$expectation_x, expected)
+  expect_identical(same$units$expectation_y, expected)
+  expect_identical(max(same$units$expectation_x), 1.75)
+  expect_identical(
+    same$expectation_kind,
+    c(x = "expected_hits", y = "expected_hits")
+  )
+
+  # One unit per hit in place of two halves every value.
+  less <- compare_designs(
+    compare_blocks_design("pps_multinomial"),
+    compare_blocks_design("pps_chromy", n_units = 1),
+    frame,
+    key = id,
+    level = "expectations"
+  )
+  expect_identical(less$verdict, "differ")
+  expect_identical(less$units$agree, rep(FALSE, 8))
+  expect_identical(less$units$abs_diff, expected / 2)
+  expect_identical(less$units$rel_diff, rep(0.5, 8))
+})
+
+test_that("pools below repeated hits are described for one hit", {
+  frame <- compare_blocks_frame()
+  same <- compare_designs(
+    compare_blocks_design("pps_multinomial"),
+    compare_blocks_design("pps_chromy"),
+    frame
+  )
+  expect_identical(same$verdict, "agree")
+  expect_identical(same$checks$stage, c(1L, 1L, 1L, 2L, 2L, 2L))
+  expect_identical(same$checks$check, rep(c("units", "pools", "targets"), 2))
+  expect_identical(same$checks$status, rep("agree", 6))
+  # One pool for the blocks, then one per candidate block, with the take
+  # and the expected size of a single hit of that block.
+  expect_identical(
+    as.list(same$pools),
+    list(
+      stage = c(1L, 2L, 2L),
+      pool_key = c(NA, "p", "q"),
+      N = c(2, 4, 4),
+      n_target_x = c(4, 2, 2),
+      n_target_y = c(4, 2, 2),
+      n_expected_x = c(4, 2, 2),
+      n_expected_y = c(4, 2, 2),
+      agree = c(TRUE, TRUE, TRUE)
+    )
+  )
+
+  # A second-stage take that differs is reported on every pool of stage 2.
+  second <- compare_designs(
+    compare_blocks_design("pps_multinomial"),
+    compare_blocks_design("pps_multinomial", n_units = 1),
+    frame
+  )
+  expect_identical(second$verdict, "differ")
+  expect_identical(
+    second$checks$status,
+    c("agree", "agree", "agree", "agree", "agree", "differ")
+  )
+  expect_identical(second$pools$agree, c(TRUE, FALSE, FALSE))
+  expect_identical(second$pools$n_target_y, c(4, 1, 1))
+
+  # A first-stage take that differs is reported on the pool of stage 1 only.
+  first <- compare_designs(
+    compare_blocks_design("pps_multinomial"),
+    compare_blocks_design("pps_systematic_mr", n_blocks = 2),
+    frame
+  )
+  expect_identical(first$verdict, "differ")
+  expect_identical(
+    first$checks$status,
+    c("agree", "agree", "differ", "agree", "agree", "agree")
+  )
+  expect_identical(first$pools$agree, c(FALSE, TRUE, TRUE))
+  expect_identical(first$pools$n_expected_y, c(2, 2, 2))
+})
+
+test_that("a register with no units leaves both levels unresolved", {
+  design <- sampling_design() |> draw(n = 2)
+  empty <- data.frame(id = integer())
+  for (level in c("allocation", "expectations")) {
+    result <- compare_designs(design, design, empty, key = id, level = level)
+    expect_identical(result$verdict, "unresolved", info = level)
+    expect_identical(result$checks$detail, "The register has no units.")
+  }
+  expect_identical(
+    nrow(compare_designs(design, design, empty, key = id)$pools),
+    0L
+  )
+  # A take named by stratum has no stratum to be checked against.
+  named <- sampling_design() |> stratify_by(h) |> draw(n = c(a = 1, b = 1))
+  empty_strata <- data.frame(id = integer(), h = character())
+  for (level in c("allocation", "expectations")) {
+    result <- compare_designs(
+      named,
+      named,
+      empty_strata,
+      key = id,
+      level = level
+    )
+    expect_identical(result$verdict, "unresolved", info = level)
+  }
+  expect_identical(
+    nrow(exante_expectation(named, empty_strata, key = id)),
+    0L
+  )
+  # The expectations themselves stay a typed empty table.
+  resolved <- exante_expectation(design, empty, key = id)
+  expect_identical(nrow(resolved), 0L)
+  expect_type(resolved$expectation, "double")
 })

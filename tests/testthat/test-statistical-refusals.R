@@ -50,7 +50,7 @@ test_that("certainty cannot exhaust the draw while leaving a noncertainty popula
       class = "samplyr_error_certainty_zero_probability"
     )
     expect_error(
-      exante_probabilities(design, frame, key = id),
+      exante_expectation(design, frame, key = id),
       "zero inclusion probability"
     )
   }

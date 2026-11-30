@@ -66,8 +66,8 @@ Other multiple frames:
 \code{\link[=as_svrepdesign.frame_stack]{as_svrepdesign.frame_stack()}},
 \code{\link[=as_svydesign.frame_stack]{as_svydesign.frame_stack()}},
 \code{\link[=declared_overlaps]{declared_overlaps()}},
+\code{\link[=exante_expectation]{exante_expectation()}},
 \code{\link[=exante_overlaps]{exante_overlaps()}},
-\code{\link[=exante_probabilities]{exante_probabilities()}},
 \code{\link[=stack_frames]{stack_frames()}}
 }
 \concept{multiple frames}

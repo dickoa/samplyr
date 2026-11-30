@@ -764,7 +764,7 @@ check_joint_frame <- function(
           "i" = "Pass the frame {.fn execute} used, in its original row
                  order, or omit {.arg frame} to use the digest. To preview
                  chances on another frame, use
-                 {.fn exante_probabilities} or {.fn frame_summary}."
+                 {.fn exante_expectation} or {.fn frame_summary}."
         ),
         class = "samplyr_error_joint_frame_mismatch",
         call = call
@@ -1319,7 +1319,7 @@ recorded_chance_cols <- function(stage_idx) {
 #' drew the sample, as when a chance within rounding of one became one. A
 #' tolerance cannot see such a change, so each sampled unit's certainty, and
 #' for expected hits its whole part, must agree, as must its chance within
-#' 1e-9. `joint` holds one row per sampled unit with its `rank`, the unit's
+#' a relative 1e-9. `joint` holds one row per sampled unit with its `rank`, the unit's
 #' first row of `sample_df`.
 #' @noRd
 check_frame_chances <- function(
@@ -1337,7 +1337,7 @@ check_frame_chances <- function(
   recorded <- 1 / sample_df[[cols[1]]][rank]
   computed <- attr(joint, "expected") %||% diag(joint)
   hits <- is_multi_hit_method(draw_spec)
-  differs <- abs(computed - recorded) > 1e-9 * pmax(1, abs(recorded))
+  differs <- abs(computed - recorded) > 1e-9 * abs(recorded)
   if (hits) {
     differs <- differs |
       whole_hit_parts(computed)$whole != whole_hit_parts(recorded)$whole

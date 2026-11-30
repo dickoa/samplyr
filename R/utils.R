@@ -281,8 +281,8 @@ mos_shares <- function(mos_vals, total = sum(mos_vals)) {
 #' The one place a measure of size becomes inclusion probabilities or
 #' expected hits, for execution, previews and ex-ante probabilities. On the
 #' clipped route `frac` is the pool's rate (`n / N` when `NULL`), and
-#' `n_clipped` counts the units capped at one. The other routes refuse a
-#' pool `mos_shortfall()` finds, as `validate_frame()` does ahead of time.
+#' `n_clipped` counts the units capped at one. Every route refuses a pool
+#' `mos_shortfall()` finds, as `validate_frame()` does ahead of time.
 #' @noRd
 mos_chances <- function(
   mos_vals,
@@ -294,7 +294,11 @@ mos_chances <- function(
   route <- mos_route(draw_spec)
   if (identical(route, "clipped")) {
     N <- length(mos_vals)
+    if (N == 0L) {
+      return(list(pik = numeric(), n_clipped = 0L))
+    }
     rate <- frac %||% (n / N)
+    refuse_mos_shortfall(mos_vals, rate * N, route, call = call)
     raw <- if (is.finite(sum(mos_vals))) {
       rate * mos_vals / sum(mos_vals) * N
     } else {

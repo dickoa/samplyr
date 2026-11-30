@@ -421,8 +421,8 @@ test_that("every entry point reads nested ids like the explicit key", {
   expect_true(validate_frame(nested, frame))
   frame$key <- seq_len(nrow(frame))
   expect_identical(
-    strip(exante_probabilities(nested, frame, key = key)),
-    strip(exante_probabilities(explicit, frame, key = key))
+    strip(exante_expectation(nested, frame, key = key)),
+    strip(exante_expectation(explicit, frame, key = key))
   )
 
   partial <- execute(nested, frame, seed = 4, stages = 1)

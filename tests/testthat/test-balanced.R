@@ -153,6 +153,35 @@ test_that("clustered + stratified balanced works", {
   expect_equal(as.integer(counts), c(5L, 5L))
 })
 
+## On macOS ARM64, sum() adds in 64-bit doubles, and 30,000 chances of 0.1
+## miss 3,000 by more than sondage's whole-sum tolerance. Before sondage
+## summed each stratum by compensated summation, a stratified cube on such
+## strata warned and lost its fixed size there only. x86 adds in long
+## double, so this test can fail on the Mac runner only.
+test_that("stratified cube keeps whole takes on large equal-chance strata", {
+  N_h <- 30000L
+  plain_sum <- Reduce(`+`, rep(0.1, N_h))
+  tolerance <- 64 * .Machine$double.eps * (N_h + 3000)
+  expect_gt(abs(plain_sum - 3000), tolerance)
+
+  frame <- withr::with_seed(
+    1,
+    data.frame(
+      id = seq_len(2L * N_h),
+      region = rep(c("a", "b"), each = N_h),
+      x = stats::runif(2L * N_h)
+    )
+  )
+  expect_no_warning(
+    result <- sampling_design() |>
+      stratify_by(region) |>
+      draw(n = 3000, method = "cube", aux = x) |>
+      execute(frame, seed = 3)
+  )
+  expect_identical(as.vector(table(result$region)), c(3000L, 3000L))
+  expect_equal(unique(result$.weight), 10)
+})
+
 test_that("two-stage balanced works (balanced at both stages)", {
   set.seed(10)
   n_cl <- 30

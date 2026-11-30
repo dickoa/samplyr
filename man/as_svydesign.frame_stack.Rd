@@ -22,9 +22,10 @@ and there is no way to say which.}
 
 \item{estimator}{\code{"constant"}, the default, is Hartley's: a fixed share of
 an overlapping unit's weight through each frame. \code{"expected"} is the
-Bankier and Kalton-Anderson single-frame estimator, which weights a unit
-by one over the sum of its chances across the frames reaching it and so
-needs the \code{overlaps} declared on the stack.}
+single-frame estimator of Kalton and Anderson (1986), which keeps a
+unit once for each selection and weights it by one over the sum of its
+chances across the frames reaching it, and so needs the \code{overlaps}
+declared on the stack.}
 
 \item{theta}{The compositing factor applied to the first frame's
 overlapping units, a single number in \verb{[0, 1]}. \code{NULL}, the default, is
@@ -97,7 +98,13 @@ keeps each frame's own variance.
 including the frames it was not selected from, which is what
 \code{\link[=stack_frames]{stack_frames()}}'s \code{overlaps} argument declares. The composited weight is
 then one over the sum of those chances, and it owes nothing to the design
-weight, which cancels.
+weight, which cancels. A frame drawn with replacement, whose chances are
+expected hits, is refused by this export as said above, and
+\code{\link[=as_svrepdesign]{as_svrepdesign()}} takes it.
+
+The estimator of Bankier (1986), often named with this one, is another.
+It keeps each unit once and weights it by one over its probability of
+selection in at least one frame.
 
 samplyr hands survey the \strong{weight} form of those chances, never the
 probabilities, whichever way they were declared. \code{survey::multiframe()}
@@ -150,8 +157,15 @@ survey::svytotal(~spend, as_svydesign(frames, theta = 0.74))
 \dontshow{\}) # examplesIf}
 }
 \references{
+Bankier, M. D. (1986). Estimators based on several stratified samples
+with applications to multiple frame surveys. \emph{Journal of the American
+Statistical Association}, 81(396), 1074-1079.
+
 Hartley, H. O. (1962). Multiple frame surveys. \emph{Proceedings of the Social
 Statistics Section, American Statistical Association}, 203-206.
+
+Kalton, G. and Anderson, D. W. (1986). Sampling rare populations.
+\emph{Journal of the Royal Statistical Society, Series A}, 149(1), 65-82.
 
 Lohr, S. L. (2021). Multiple-frame surveys for a multiple-data-source
 world. \emph{Survey Methodology}, 47(2), 229-263.
@@ -164,8 +178,8 @@ Other multiple frames:
 \code{\link[=as.data.frame.frame_stack]{as.data.frame.frame_stack()}},
 \code{\link[=as_svrepdesign.frame_stack]{as_svrepdesign.frame_stack()}},
 \code{\link[=declared_overlaps]{declared_overlaps()}},
+\code{\link[=exante_expectation]{exante_expectation()}},
 \code{\link[=exante_overlaps]{exante_overlaps()}},
-\code{\link[=exante_probabilities]{exante_probabilities()}},
 \code{\link[=stack_frames]{stack_frames()}},
 \code{\link[=summary.frame_stack]{summary.frame_stack()}}
 }

@@ -288,11 +288,14 @@ effective_register_frames <- function(
   phase_link_vars = character(0),
   tolerate_gaps = FALSE,
   check = NULL,
+  prn_record = NULL,
   call = caller_env()
 ) {
   entries <- schedule$entries
   effective <- vector("list", length(entries))
   parent <- previous_sample
+  record <- prn_record
+  reach <- prn_walk_unreachable(design)
 
   for (i in seq_along(entries)) {
     entry <- entries[[i]]
@@ -311,6 +314,19 @@ effective_register_frames <- function(
         call = call
       )$frame
     }
+    reach$add(entry$stage, effective[[i]])
+    check_stage_prn_record(
+      effective[[i]],
+      record,
+      design,
+      entry$stage,
+      unreachable = function() reach$at(i),
+      call = call
+    )
+    record <- add_prn_record(
+      record,
+      prn_record_entry(design, entry$stage, effective[[i]])
+    )
     if (!is_null(check)) {
       check(i, effective[[i]])
     }
@@ -356,6 +372,7 @@ validate_frame_registers <- function(
     executed = executed,
     call = call
   )
+  check_reserve_order(design, schedule$stages, partial_sample, call = call)
   design <- resolve_cluster_nesting(design, schedule$entries, previous_sample)
 
   # Compare drift only for frames already used by executed stages.
@@ -439,7 +456,20 @@ validate_frame_registers <- function(
     design,
     previous_sample,
     phase_link_vars,
+    prn_record = c(
+      phase_prn_record(prev_phase$sample, design, schedule$stages, call),
+      continued_prn_record(partial_sample, design, schedule$stages, call)
+    ),
     check = function(i, frame) {
+      if (i == 1L && !is_null(previous_sample)) {
+        check_register_draws(
+          frame,
+          previous_sample,
+          design,
+          schedule$entries[[i]]$stage,
+          call = call
+        )
+      }
       check_clusters_within_strata(
         design,
         schedule$entries[[i]],
@@ -1105,9 +1135,11 @@ check_register_cluster_invariants <- function(
   if (is_null(spec$clusters)) {
     return(invisible(NULL))
   }
+  # A listing that numbers the hits of a unit is drawn hit by hit.
   unit_vars <- intersect(
     unique(c(
       collect_ancestor_cluster_vars(design, entry$stage),
+      paste0(".draw_", seq_len(entry$stage - 1L)),
       spec$clusters$vars
     )),
     names(frame)
@@ -1681,9 +1713,25 @@ preflight_later_stages <- function(
   keep <- unique(
     unlist(lapply(design$stages, stage_required_vars), use.names = FALSE)
   )
+  # The phase a design start draws from, whose rows the PRN guard numbers.
+  source <- if (is_null(sample)) {
+    first <- schedule$entries[[1]]$frame
+    if (is_tbl_sample(first)) first
+  } else {
+    attr(sample, "metadata")$prev_phase$sample
+  }
+  # The hit numbers and phase rows too, which tell the PRN guard each row's
+  # own values.
   narrow <- function(df) {
-    cols <- intersect(names(df), keep)
-    vctrs::new_data_frame(.subset(df, cols), n = nrow(df))
+    cols <- union(
+      intersect(names(df), keep),
+      grep("^\\.(draw_\\d+|phase\\d+_row)$", names(df), value = TRUE)
+    )
+    out <- vctrs::new_data_frame(.subset(df, cols), n = nrow(df))
+    if (is_null(sample) && rlang::is_reference(df, source)) {
+      out[[phase_row_column(source)]] <- seq_len(nrow(df))
+    }
+    out
   }
   # Entries sharing one frame share its narrow copy, so linking a stage to
   # the rows of the stage above still sees one object.
@@ -1707,6 +1755,10 @@ preflight_later_stages <- function(
     design,
     previous_sample = if (is_null(sample)) NULL else narrow(sample),
     tolerate_gaps = TRUE,
+    prn_record = c(
+      phase_prn_record(source, design, schedule$stages, call),
+      continued_prn_record(sample, design, schedule$stages, call)
+    ),
     check = function(i, frame) {
       check_clusters_within_strata(
         design,

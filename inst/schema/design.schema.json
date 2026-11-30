@@ -763,6 +763,43 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "id": {
+                "const": "cube_balanced_with_replacement"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "id": {
+                "const": "cube_balanced_with_replacement"
+              },
+              "family": {
+                "const": "balanced"
+              },
+              "algorithm": {
+                "const": "cube"
+              },
+              "replacement": {
+                "const": "with_replacement"
+              },
+              "sample_size": {
+                "const": "fixed"
+              },
+              "probabilities": {
+                "const": "equal_or_unequal"
+              },
+              "probability_quantity": {
+                "const": "expected_hits"
+              },
+              "probability_quality": {
+                "const": "exact"
+              }
+            }
+          }
         }
       ]
     },

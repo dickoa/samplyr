@@ -12,8 +12,8 @@ test_that("Poisson n and frac share a certainty-adjusted expected target", {
       )
     expected <- c(1, rep((target - 1) / 9, 9))
     for (design in list(by_n, by_frac)) {
-      probabilities <- exante_probabilities(design, frame, key = id)
-      expect_equal(probabilities$probability, expected)
+      probabilities <- exante_expectation(design, frame, key = id)
+      expect_equal(probabilities$expectation, expected)
       preview <- frame_summary(design, frame)
       expect_equal(preview$n_target, target)
       expect_equal(preview$n_expected, target)
@@ -28,7 +28,7 @@ test_that("Poisson n and frac share a certainty-adjusted expected target", {
   fractional <- sampling_design() |>
     draw(frac = 0.45, method = "pps_poisson", mos = size, certainty_size = 100)
   expect_equal(
-    exante_probabilities(fractional, frame, key = id)$probability,
+    exante_expectation(fractional, frame, key = id)$expectation,
     c(1, rep(3.5 / 9, 9))
   )
   expect_equal(frame_summary(fractional, frame)$n_expected, 4.5)
@@ -41,7 +41,7 @@ test_that("Poisson certainty previews preserve clipping and stratum targets", {
   # Clipping the second unit at one does not redistribute its excess chance.
   expected <- c(1, 1, rep(4 / 88, 8))
   expect_equal(
-    exante_probabilities(design, frame, key = id)$probability,
+    exante_expectation(design, frame, key = id)$expectation,
     expected
   )
   expect_equal(frame_summary(design, frame)$n_expected, sum(expected))
@@ -60,7 +60,7 @@ test_that("Poisson certainty previews preserve clipping and stratum targets", {
     stratify_by(st) |>
     draw(frac = 0.45, method = "pps_poisson", mos = size, certainty_size = 100)
   expect_equal(
-    exante_probabilities(design, frame, key = id)$probability,
+    exante_expectation(design, frame, key = id)$expectation,
     rep(c(1, rep(3.5 / 9, 9)), 2)
   )
   expect_equal(
@@ -88,12 +88,12 @@ test_that("certainty-plan previews use stored PSU classifications and takes", {
   }
   at <- match(frame$psu_id, psu$psu_id)
   expect_equal(
-    exante_probabilities(first, frame, key = id)$probability,
+    exante_expectation(first, frame, key = id)$expectation,
     pi1[at]
   )
   expected <- (pi1 * psu$take_2 / psu$N)[at]
   expect_equal(
-    exante_probabilities(design, frame, key = id)$probability,
+    exante_expectation(design, frame, key = id)$expectation,
     expected
   )
   preview <- frame_summary(design, frame, detail = "pool")
@@ -119,9 +119,9 @@ test_that("certainty-plan previews use stored PSU classifications and takes", {
     sort(as.numeric(tapply(take$n_target, take$parent_unit, sum))),
     sort(psu$take_2)
   )
-  resolved <- exante_probabilities(stratified, frame, key = id)
+  resolved <- exante_expectation(stratified, frame, key = id)
   sample <- execute(stratified, frame, seed = 11)
-  expect_equal(1 / sample$.weight, resolved$probability[sample$id])
+  expect_equal(1 / sample$.weight, resolved$expectation[sample$id])
 
   altered <- frame
   altered$N[altered$psu_id == "A01"] <- 599
@@ -130,7 +130,7 @@ test_that("certainty-plan previews use stored PSU classifications and takes", {
     class = "samplyr_error_certainty_register_mismatch"
   )
   expect_error(
-    exante_probabilities(design, altered, key = id),
+    exante_expectation(design, altered, key = id),
     class = "samplyr_error_certainty_register_mismatch"
   )
 })
@@ -143,23 +143,23 @@ test_that("ex-ante approximate probabilities need opt-in and retain their qualit
   )
   exact <- sampling_design() |> draw(n = 12)
   expect_identical(
-    unique(exante_probabilities(exact, frame, key = id)$probability_quality),
+    unique(exante_expectation(exact, frame, key = id)$expectation_quality),
     "exact"
   )
   for (method in c("pps_sps", "pps_pareto")) {
     design <- sampling_design() |> draw(n = 12, method = method, mos = size)
     expect_error(
-      exante_probabilities(design, frame, key = id),
+      exante_expectation(design, frame, key = id),
       class = "samplyr_error_exante_approximate"
     )
-    result <- exante_probabilities(
+    result <- exante_expectation(
       design,
       frame,
       key = id,
       allow_approximate = TRUE
     )
-    expect_identical(unique(result$probability_quality), "approximate")
-    expect_equal(result$probability, 12 * frame$size / sum(frame$size))
+    expect_identical(unique(result$expectation_quality), "approximate")
+    expect_equal(result$expectation, 12 * frame$size / sum(frame$size))
 
     multistage <- sampling_design() |>
       cluster_by(psu) |>
@@ -167,29 +167,31 @@ test_that("ex-ante approximate probabilities need opt-in and retain their qualit
       add_stage() |>
       draw(n = 2, method = method, mos = size)
     expect_error(
-      exante_probabilities(multistage, frame, key = id),
+      exante_expectation(multistage, frame, key = id),
       class = "samplyr_error_exante_approximate"
     )
-    result <- exante_probabilities(
+    result <- exante_expectation(
       multistage,
       frame,
       key = id,
       allow_approximate = TRUE
     )
-    expect_identical(unique(result$probability_quality), "approximate")
-    expect_equal(result$probability, 0.5 * 2 * frame$size / 12)
+    expect_identical(unique(result$expectation_quality), "approximate")
+    expect_equal(result$expectation, 0.5 * 2 * frame$size / 12)
   }
   for (bad in list(NA, 1, "yes", logical(), c(TRUE, FALSE))) {
     expect_error(
-      exante_probabilities(exact, frame, key = id, allow_approximate = bad),
+      exante_expectation(exact, frame, key = id, allow_approximate = bad),
       class = "samplyr_error_exante_unsupported"
     )
   }
-  frame$probability_quality <- frame$id
-  expect_error(
-    exante_probabilities(exact, frame, key = probability_quality),
-    class = "samplyr_error_exante_key"
-  )
+  for (name in c("expectation", "expectation_kind", "expectation_quality")) {
+    reserved <- stats::setNames(frame["id"], name)
+    expect_error(
+      exante_expectation(exact, reserved, key = !!rlang::sym(name)),
+      class = "samplyr_error_exante_key"
+    )
+  }
 })
 
 test_that("approximate overlap quality survives stacking and survey exports", {
@@ -224,7 +226,7 @@ test_that("approximate overlap quality survives stacking and survey exports", {
     allow_approximate = TRUE
   ))
   quality <- c(a = "approximate", b = "exact")
-  expect_identical(attr(result, "overlaps")$probability_quality, quality)
+  expect_identical(attr(result, "overlaps")$expectation_quality, quality)
   expect_output(print(result), "approximate probabilities accepted")
   # pps_pareto is refused by the linearized stack, so the replicates carry it.
   expect_error(
@@ -237,7 +239,7 @@ test_that("approximate overlap quality survives stacking and survey exports", {
     type = "subbootstrap",
     replicates = 20
   ))
-  expect_identical(attr(reps, "samplyr_overlap_probability_quality"), quality)
+  expect_identical(attr(reps, "samplyr_overlap_expectation_quality"), quality)
 })
 
 test_that("custom ex-ante quality uses the registered probability contract", {
@@ -262,23 +264,23 @@ test_that("custom ex-ante quality uses the registered probability contract", {
       # Protect the resolver even if an older object bypasses draw's guard.
       design$stages[[1]]$draw_spec$method_probabilities <- "unknown"
       expect_error(
-        exante_probabilities(design, frame, key = id, allow_approximate = TRUE),
+        exante_expectation(design, frame, key = id, allow_approximate = TRUE),
         class = "samplyr_error_exante_unsupported"
       )
     } else {
       design <- sampling_design() |>
         draw(n = 5, method = paste0("pps_", name), mos = size)
       expect_error(
-        exante_probabilities(design, frame, key = id),
+        exante_expectation(design, frame, key = id),
         class = "samplyr_error_exante_approximate"
       )
-      result <- exante_probabilities(
+      result <- exante_expectation(
         design,
         frame,
         key = id,
         allow_approximate = TRUE
       )
-      expect_identical(unique(result$probability_quality), "approximate")
+      expect_identical(unique(result$expectation_quality), "approximate")
     }
   }
 })

@@ -693,3 +693,20 @@ test_that("a broken installed contract is an internal error", {
     class = "samplyr_error_internal"
   )
 })
+
+test_that("a cube drawn with replacement keeps its expected hits in a file", {
+  design <- sampling_design() |> draw(n = 5, method = "cube_wr")
+  text <- design_json(design)
+  expect_identical(read_design(text)$stages[[1]]$draw_spec$method, "cube_wr")
+
+  payload <- jsonlite::fromJSON(text, simplifyVector = FALSE)
+  method <- payload$design$stages[[1]]$draw$method
+  expect_identical(method$probability_quantity, "expected_hits")
+  payload$design$stages[[1]]$draw$method$probability_quantity <-
+    "inclusion_probability"
+  expect_error(
+    read_design(schema_json(payload)),
+    regexp = "contradictory properties",
+    class = "samplyr_error_design_file_malformed"
+  )
+})

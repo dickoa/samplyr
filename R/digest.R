@@ -579,10 +579,9 @@ validate_digest_stage <- function(
 validate_digest_pools <- function(stage, pos, prev, tol) {
   id <- stage$stage_id
   pools <- stage$pools
-  if (!is.data.frame(pools) || nrow(pools) == 0) {
+  if (!is.data.frame(pools)) {
     abort_digest(
-      "Stage {id}: {.field pools} must be a data frame with at least
-       one row.",
+      "Stage {id}: {.field pools} must be a data frame.",
       "malformed"
     )
   }
@@ -860,7 +859,8 @@ validate_digest_units <- function(stage, pools, tol) {
   if (is_null(units)) {
     return(NULL)
   }
-  if (!is.data.frame(units) || nrow(units) == 0) {
+  # Only a stage without pools, on an empty register, has no units.
+  if (!is.data.frame(units) || (nrow(units) == 0 && nrow(pools) > 0)) {
     abort_digest(
       "Stage {id}: {.field units} must be a data frame with at least
        one row.",

@@ -7544,7 +7544,13 @@ survey_export_call <- function(fn, args) {
 #' including the frames it was not selected from, which is what
 #' [stack_frames()]'s `overlaps` argument declares. The composited weight is
 #' then one over the sum of those chances, and it owes nothing to the design
-#' weight, which cancels.
+#' weight, which cancels. A frame drawn with replacement, whose chances are
+#' expected hits, is refused by this export as said above, and
+#' [as_svrepdesign()] takes it.
+#'
+#' The estimator of Bankier (1986), often named with this one, is another.
+#' It keeps each unit once and weights it by one over its probability of
+#' selection in at least one frame.
 #'
 #' samplyr hands survey the **weight** form of those chances, never the
 #' probabilities, whichever way they were declared. `survey::multiframe()`
@@ -7572,9 +7578,10 @@ survey_export_call <- function(fn, args) {
 #'   and there is no way to say which.
 #' @param estimator `"constant"`, the default, is Hartley's: a fixed share of
 #'   an overlapping unit's weight through each frame. `"expected"` is the
-#'   Bankier and Kalton-Anderson single-frame estimator, which weights a unit
-#'   by one over the sum of its chances across the frames reaching it and so
-#'   needs the `overlaps` declared on the stack.
+#'   single-frame estimator of Kalton and Anderson (1986), which keeps a
+#'   unit once for each selection and weights it by one over the sum of its
+#'   chances across the frames reaching it, and so needs the `overlaps`
+#'   declared on the stack.
 #' @param theta The compositing factor applied to the first frame's
 #'   overlapping units, a single number in `[0, 1]`. `NULL`, the default, is
 #'   the multiplicity estimator. It belongs to `estimator = "constant"` and is
@@ -7586,8 +7593,15 @@ survey_export_call <- function(fn, args) {
 #'   `survey::svytotal()`, `svymean()`, `svyglm()` and their relatives accept.
 #'
 #' @references
+#' Bankier, M. D. (1986). Estimators based on several stratified samples
+#' with applications to multiple frame surveys. *Journal of the American
+#' Statistical Association*, 81(396), 1074-1079.
+#'
 #' Hartley, H. O. (1962). Multiple frame surveys. *Proceedings of the Social
 #' Statistics Section, American Statistical Association*, 203-206.
+#'
+#' Kalton, G. and Anderson, D. W. (1986). Sampling rare populations.
+#' *Journal of the Royal Statistical Society, Series A*, 149(1), 65-82.
 #'
 #' Lohr, S. L. (2021). Multiple-frame surveys for a multiple-data-source
 #' world. *Survey Methodology*, 47(2), 229-263.
@@ -7679,10 +7693,10 @@ as_svydesign.frame_stack <- function(
     estimator = estimator,
     theta = theta
   )
-  attr(result, "samplyr_overlap_probability_quality") <- attr(
+  attr(result, "samplyr_overlap_expectation_quality") <- attr(
     x,
     "overlaps"
-  )$probability_quality
+  )$expectation_quality
   result
 }
 
@@ -8113,7 +8127,8 @@ frame_stack_rows_of <- function(x, designs = NULL) {
 #' The declared overlaps as weights, one matrix per exported component
 #'
 #' Zero still marks a frame the unit does not belong to, which is the absence
-#' survey's own formula reads and removes. No exported row is added here: the
+#' survey's own formula reads and removes. A member with no chance in a frame
+#' is zero too, and adds nothing to the unit's sum either way. No exported row is added here: the
 #' only components that add rows, settled reserves, are refused under this
 #' estimator.
 #' @noRd
@@ -10318,6 +10333,10 @@ share_source_rows <- function(
 #' design records it with the frame sizes in its `"samplyr_frame_stack"`
 #' attribute.
 #'
+#' The estimator is design-consistent and not unbiased (Skinner and Rao
+#' 1996). Its bias falls as the samples grow, and it can be large in small
+#' samples drawn with unequal probabilities, with or without replacement.
+#'
 #' The frame sizes are the unit counts each component's frame digest
 #' records, so every component must be drawn in one stage of elements with
 #' a digest (`samplyr_error_survey_multiframe_sizes` otherwise). Each
@@ -10338,7 +10357,15 @@ share_source_rows <- function(
 #' @param estimator `"constant"`, the default, or `"expected"`, which needs
 #'   the `overlaps` declared on the stack. See [as_svydesign.frame_stack()],
 #'   which documents both. Here the expected estimator takes any number of
-#'   frames, since nothing is delegated to `survey::multiframe()`. `"pml"`
+#'   frames, since nothing is delegated to `survey::multiframe()`. It also
+#'   takes a frame drawn with replacement or with minimum replacement, whose
+#'   overlaps are expected hits. Each selected row of a unit is then
+#'   weighted by one over the sum of the unit's values across the frames,
+#'   which is the expected number of rows the unit has in the stack. This
+#'   is the estimator of Singh and Mecatti (2011, eq. 2) with the number of
+#'   hits as the variable observed in each frame. It is unbiased for a
+#'   total when the values are exact and their sum is positive for every
+#'   unit of the population. `"pml"`
 #'   is the pseudo-maximum-likelihood estimator for two frames of known
 #'   sizes, described below, which only this export offers.
 #' @param theta The compositing factor for the first frame's overlapping
@@ -10352,6 +10379,9 @@ share_source_rows <- function(
 #' @return A `svyrep.design` object from the survey package.
 #'
 #' @references
+#' Kalton, G. and Anderson, D. W. (1986). Sampling rare populations.
+#' *Journal of the Royal Statistical Society, Series A*, 149(1), 65-82.
+#'
 #' Lohr, S. L. (2009). Multiple-frame surveys. In D. Pfeffermann and C. R.
 #' Rao (eds.), *Handbook of Statistics 29A. Sample Surveys: Design, Methods
 #' and Applications*, 71-88. Elsevier.
@@ -10361,6 +10391,10 @@ share_source_rows <- function(
 #'
 #' Mecatti, F. (2007). A single frame multiplicity estimator for multiple
 #' frame surveys. *Survey Methodology*, 33(2), 151-157.
+#'
+#' Singh, A. C. and Mecatti, F. (2011). Generalized multiplicity-adjusted
+#' Horvitz-Thompson estimation as a unified approach to multiple frame
+#' surveys. *Journal of Official Statistics*, 27(4), 633-650.
 #'
 #' Skinner, C. J. and Rao, J. N. K. (1996). Estimation in dual frame
 #' surveys with complex designs. *Journal of the American Statistical
@@ -11015,10 +11049,10 @@ combine_frame_replicates <- function(
     attr(result, "samplyr_frame_stack")$theta <- theta
     attr(result, "samplyr_frame_stack")$sizes <- pml$sizes
   }
-  attr(result, "samplyr_overlap_probability_quality") <- attr(
+  attr(result, "samplyr_overlap_expectation_quality") <- attr(
     x,
     "overlaps"
-  )$probability_quality
+  )$expectation_quality
   result
 }
 

@@ -56,7 +56,7 @@
 #' `min_n` above the population with `frac`, which makes that stratum a census.
 #' [execute()] checks a stage when it receives that stage's frame, so in staged
 #' execution a later stage is checked by the call that lists it.
-#' [validate_frame()] and [exante_probabilities()] refuse the same designs,
+#' [validate_frame()] and [exante_expectation()] refuse the same designs,
 #' while [frame_summary()] still reports their short pools.
 #'
 #' Five more are reported the same way, once per stage with a `payload`,
@@ -1366,6 +1366,7 @@ execute_design <- function(
   all_prior_cluster_vars <- character(0)
   empty_parents <- list()
   empty_pools <- list()
+  prn_record <- NULL
   collect_trace <- !identical(frame_digest, "none")
   stage_traces <- if (collect_trace) vector("list", length(stages)) else NULL
   stage_used_frames <- if (collect_trace) {
@@ -1427,6 +1428,10 @@ execute_design <- function(
       current_sample
     )
     current_sample <- step$sample
+    prn_record <- add_prn_record(
+      prn_record,
+      prn_record_entry(design, stage_idx, current_sample, executed = TRUE)
+    )
     if (collect_trace) {
       stage_traces[[i]] <- step$trace
       stage_used_frames[[i]] <- step$frame
@@ -1490,6 +1495,7 @@ execute_design <- function(
     current_sample$.weight <- current_sample$.weight *
       current_sample$._prev_phase_weight
     current_sample$._prev_phase_weight <- NULL
+    check_compound_weights(current_sample$.weight)
   }
 
   digest <- NULL
@@ -1538,7 +1544,8 @@ execute_design <- function(
       frame_digest = digest,
       frame_schedule = schedule_record(schedule),
       empty_parents = empty_parents,
-      empty_pools = empty_pools
+      empty_pools = empty_pools,
+      prn_record = prn_record
     )
   )
 }
@@ -1698,6 +1705,8 @@ execute_replicated <- function(
       frame_schedule = schedule_record(schedule),
       empty_parents = empty_parents,
       empty_pools = empty_pools,
+      # A replicated run draws no PRN stage, so the record is the parent's.
+      prn_record = sample_prn_record(.data),
       # Each replicate ran every stage and phase itself, or shares only a
       # phase 1 that could select nothing else.
       replicates_complete = identical(executor, "design") &&
@@ -1734,6 +1743,7 @@ execute_continuation <- function(
   current_sample <- as.data.frame(sample)
   empty_parents <- list()
   empty_pools <- list()
+  prn_record <- parent_meta$prn_record
   # A valid assignment needs both its record and `.panel`.
   has_record <- !is_null(parent_meta$panel_assignment)
   has_column <- ".panel" %in% names(current_sample)
@@ -1875,6 +1885,10 @@ execute_continuation <- function(
       current_sample
     )
     current_sample <- step$sample
+    prn_record <- add_prn_record(
+      prn_record,
+      prn_record_entry(design, stage_idx, current_sample, executed = TRUE)
+    )
     if (collect_trace) {
       stage_traces[[i]] <- step$trace
       stage_used_frames[[i]] <- step$frame
@@ -1946,6 +1960,7 @@ execute_continuation <- function(
     current_sample$.weight <- current_sample$.weight *
       current_sample$._prev_phase_weight
     current_sample$._prev_phase_weight <- NULL
+    check_compound_weights(current_sample$.weight)
   }
 
   digest <- NULL
@@ -2004,6 +2019,7 @@ execute_continuation <- function(
       empty_pools = if (!is_null(parent_meta$empty_pools)) {
         c(parent_meta$empty_pools, empty_pools)
       },
+      prn_record = prn_record,
       # The settlement carries over, but the call that settled replays it.
       reserve_settlement = if (!is_null(parent_meta$reserve_settlement)) {
         utils::modifyList(parent_meta$reserve_settlement, list(carried = TRUE))
@@ -2394,6 +2410,7 @@ execute_replicated_continuation <- function(
       frame_schedule = schedule_record(schedule),
       empty_parents = empty_parents,
       empty_pools = empty_pools,
+      prn_record = sample_prn_record(sample),
       integrity = {
         integrity <- sample_integrity_record(
           combined,
@@ -2895,6 +2912,7 @@ execute_single_stage_impl <- function(
       parent_vars = all_prior_cluster_vars,
       call = rlang::current_env()
     )
+    check_compound_weights(result$.weight)
   }
 
   # Keep sample IDs unique after cluster expansion.
@@ -3196,6 +3214,39 @@ attach_draw_assignments <- function(
   list(frame = frame, split_vars = split_vars)
 }
 
+#' The draws a continuation's first listing names, checked without drawing
+#'
+#' `validate_frame()` runs the check `attach_draw_assignments()` makes at
+#' selection, on the stage's effective frame.
+#' @noRd
+check_register_draws <- function(
+  frame,
+  previous_sample,
+  design,
+  stage_idx,
+  call = caller_env()
+) {
+  parents <- collect_ancestor_cluster_vars(design, stage_idx)
+  given <- intersect(
+    grep("^\\.draw_\\d+$", names(previous_sample), value = TRUE),
+    names(frame)
+  )
+  if (
+    length(given) == 0L ||
+      length(parents) == 0L ||
+      !all(parents %in% names(frame))
+  ) {
+    return(invisible(NULL))
+  }
+  check_listed_draws(
+    frame,
+    unique(previous_sample[, c(parents, given), drop = FALSE]),
+    parents,
+    given,
+    call = call
+  )
+}
+
 #' Refuse a listing whose draws are not the draws of its units
 #'
 #' A row under a draw its unit did not have would be sampled as a draw of
@@ -3322,11 +3373,21 @@ validate_design_complete <- function(design, call = rlang::caller_env()) {
     }
     validate_stored_draw_spec(stage, call = call)
   }
-  check_one_reserve_stage(design$stages, call = call)
-  check_balanced_wr_stages(design$stages, call = call)
+  check_design_stage_constraints(design$stages, call = call)
+  invisible(TRUE)
+}
+
+#' Refuse a combination of stages no execution supports
+#'
+#' Shared by `execute()` and every route that resolves a design without
+#' drawing, so none of them accepts a design `execute()` refuses.
+#' @noRd
+check_design_stage_constraints <- function(stages, call = rlang::caller_env()) {
+  check_one_reserve_stage(stages, call = call)
+  check_balanced_wr_stages(stages, call = call)
 
   balanced_stages <- which(vapply(
-    design$stages,
+    stages,
     function(s) {
       is_balanced_method(s$draw_spec)
     },
@@ -3659,6 +3720,31 @@ extract_control_vars <- function(control_quos) {
   })))
 
   vars[vars != "."]
+}
+
+#' Refuse a weight that left the numeric range when its stages multiplied
+#'
+#' Each stage's weight is finite and positive, but their product across
+#' stages or phases can overflow to infinity or underflow to zero.
+#' @noRd
+check_compound_weights <- function(weight, call = caller_env()) {
+  bad <- !is.finite(weight) | weight <= 0
+  if (!any(bad)) {
+    return(invisible(NULL))
+  }
+  abort_samplyr(
+    c(
+      "The weights of {sum(bad)} selected row{?s} cannot be stored as a
+       number.",
+      "x" = "The product of the row's stage and phase weights is outside
+             the range of a double.",
+      "i" = "Each stage's weight is valid on its own. Check the measures
+             of size, rates and permanent random numbers that give a unit a
+             chance this small."
+    ),
+    class = "samplyr_error_compound_weight",
+    call = call
+  )
 }
 
 #' Refuse a selected unit that had no positive chance

@@ -704,8 +704,8 @@ sl_two_stage <- function(..., stratify = "st") {
 }
 
 sl_probabilities <- function(design, frame) {
-  p <- sl_quiet(exante_probabilities(design, frame, key = id))
-  p$probability[order(p$id)]
+  p <- sl_quiet(exante_expectation(design, frame, key = id))
+  p$expectation[order(p$id)]
 }
 
 test_that("a later stage reads a threshold label within each parent", {
@@ -761,13 +761,13 @@ test_that("a threshold label naming two strata of one parent is refused", {
     mos = mos,
     certainty_size = data.frame(st = "1e+15", certainty_size = 39)
   )
-  for (route in c("execute", "exante_digest", "exante_probabilities")) {
+  for (route in c("execute", "exante_digest", "exante_expectation")) {
     expect_error(
       sl_quiet(switch(
         route,
         execute = execute(design, frame, seed = 1),
         exante_digest = exante_digest(design, frame),
-        exante_probabilities = exante_probabilities(design, frame, key = id)
+        exante_expectation = exante_expectation(design, frame, key = id)
       )),
       class = "samplyr_error_stratum_label_ambiguous",
       info = route
@@ -1118,8 +1118,8 @@ test_that("the previews refuse a size for a stratum no unit can reach", {
   previews <- list(
     execute = function(d) execute(d, frame, seed = 1),
     exante_digest = function(d) exante_digest(d, frame),
-    exante_probabilities = function(d) {
-      exante_probabilities(d, frame, key = id)
+    exante_expectation = function(d) {
+      exante_expectation(d, frame, key = id)
     },
     frame_summary = function(d) frame_summary(d, frame)
   )
@@ -1421,7 +1421,7 @@ test_that("a row exact in different columns for two strata is refused in either 
             validate = function(d) validate_frame(d, frame),
             execute = function(d) execute(d, frame, seed = 1),
             probabilities = function(d) {
-              exante_probabilities(d, frame, key = id)
+              exante_expectation(d, frame, key = id)
             },
             digest = function(d) exante_digest(d, frame)
           )

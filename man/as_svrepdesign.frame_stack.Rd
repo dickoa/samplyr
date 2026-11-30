@@ -24,7 +24,15 @@ refused.}
 \item{estimator}{\code{"constant"}, the default, or \code{"expected"}, which needs
 the \code{overlaps} declared on the stack. See \code{\link[=as_svydesign.frame_stack]{as_svydesign.frame_stack()}},
 which documents both. Here the expected estimator takes any number of
-frames, since nothing is delegated to \code{survey::multiframe()}. \code{"pml"}
+frames, since nothing is delegated to \code{survey::multiframe()}. It also
+takes a frame drawn with replacement or with minimum replacement, whose
+overlaps are expected hits. Each selected row of a unit is then
+weighted by one over the sum of the unit's values across the frames,
+which is the expected number of rows the unit has in the stack. This
+is the estimator of Singh and Mecatti (2011, eq. 2) with the number of
+hits as the variable observed in each frame. It is unbiased for a
+total when the values are exact and their sum is positive for every
+unit of the population. \code{"pml"}
 is the pseudo-maximum-likelihood estimator for two frames of known
 sizes, described below, which only this export offers.}
 
@@ -122,6 +130,10 @@ eq. 7). It is estimated once and held across the replicates, and the
 design records it with the frame sizes in its \code{"samplyr_frame_stack"}
 attribute.
 
+The estimator is design-consistent and not unbiased (Skinner and Rao
+1996). Its bias falls as the samples grow, and it can be large in small
+samples drawn with unequal probabilities, with or without replacement.
+
 The frame sizes are the unit counts each component's frame digest
 records, so every component must be drawn in one stage of elements with
 a digest (\code{samplyr_error_survey_multiframe_sizes} otherwise). Each
@@ -162,6 +174,9 @@ survey::svytotal(~spend, rep_svy)
 \dontshow{\}) # examplesIf}
 }
 \references{
+Kalton, G. and Anderson, D. W. (1986). Sampling rare populations.
+\emph{Journal of the Royal Statistical Society, Series A}, 149(1), 65-82.
+
 Lohr, S. L. (2009). Multiple-frame surveys. In D. Pfeffermann and C. R.
 Rao (eds.), \emph{Handbook of Statistics 29A. Sample Surveys: Design, Methods
 and Applications}, 71-88. Elsevier.
@@ -171,6 +186,10 @@ world. \emph{Survey Methodology}, 47(2), 229-263.
 
 Mecatti, F. (2007). A single frame multiplicity estimator for multiple
 frame surveys. \emph{Survey Methodology}, 33(2), 151-157.
+
+Singh, A. C. and Mecatti, F. (2011). Generalized multiplicity-adjusted
+Horvitz-Thompson estimation as a unified approach to multiple frame
+surveys. \emph{Journal of Official Statistics}, 27(4), 633-650.
 
 Skinner, C. J. and Rao, J. N. K. (1996). Estimation in dual frame
 surveys with complex designs. \emph{Journal of the American Statistical
@@ -184,8 +203,8 @@ Other multiple frames:
 \code{\link[=as.data.frame.frame_stack]{as.data.frame.frame_stack()}},
 \code{\link[=as_svydesign.frame_stack]{as_svydesign.frame_stack()}},
 \code{\link[=declared_overlaps]{declared_overlaps()}},
+\code{\link[=exante_expectation]{exante_expectation()}},
 \code{\link[=exante_overlaps]{exante_overlaps()}},
-\code{\link[=exante_probabilities]{exante_probabilities()}},
 \code{\link[=stack_frames]{stack_frames()}},
 \code{\link[=summary.frame_stack]{summary.frame_stack()}}
 }

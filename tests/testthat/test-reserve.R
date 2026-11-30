@@ -670,15 +670,15 @@ test_that("every survey export refuses a list whose reserve is not settled", {
   )
 })
 
-test_that("exante_probabilities() gives the chance of the whole list", {
+test_that("exante_expectation() gives the chance of the whole list", {
   design <- sampling_design() |>
     stratify_by(region) |>
     draw(n = 4, reserve = 3)
-  chances <- exante_probabilities(design, bfa_eas, key = ea_id)
+  chances <- exante_expectation(design, bfa_eas, key = ea_id)
   N_h <- table(bfa_eas$region)
   expected <- 7 / as.numeric(N_h[as.character(bfa_eas$region)])
   expect_equal(
-    chances$probability[match(bfa_eas$ea_id, chances$ea_id)],
+    chances$expectation[match(bfa_eas$ea_id, chances$ea_id)],
     expected
   )
 })

@@ -330,14 +330,16 @@ test_that("the range rule is checked on cross-frame columns too", {
 
   expect_null(ok(c(0.25, 1, 0), "probabilities"))
   bad(c(0.25, 1.0001, 0), "probabilities")
-  bad(c(0.25, 0, 0), "probabilities")
   bad(c(0.25, -0.1, 0), "probabilities")
   bad(c(0.25, NA, 0), "probabilities")
 
   expect_null(ok(c(4, 1, 0), "weights"))
   bad(c(4, 0.999, 0), "weights")
-  bad(c(4, Inf, 0), "weights")
   bad(c(4, NA, 0), "weights")
+
+  # A member with no chance in the frame, on either scale.
+  expect_null(ok(c(0.25, 0, 0), "probabilities"))
+  expect_null(ok(c(4, Inf, 0), "weights"))
 
   # Outside the frame, only zero or NA.
   expect_null(ok(c(0.25, 1, NA), "probabilities"))
@@ -669,4 +671,494 @@ test_that("the two removed constructors are gone", {
   expect_match(conditionMessage(bad), "declared_overlaps()", fixed = TRUE)
   expect_match(conditionMessage(bad), "exante_overlaps()", fixed = TRUE)
   expect_no_match(conditionMessage(bad), "overlap_probabilities", fixed = TRUE)
+})
+
+## Declared overlaps of a frame that can select a unit more than once
+
+# Frame a holds units 1 to 6 and takes 3 without replacement, 0.5 each.
+# Frame b holds units 3 to 8, of total size 32, and takes 8 multinomial
+# draws, so a unit expects size / 4 hits: 0.5, 0.5, 1, 2, 2, 2.
+hits_overlap_population <- function() {
+  population <- data.frame(
+    pid = 1:8,
+    size = c(1, 1, 2, 2, 4, 8, 8, 8),
+    y = c(3, 1, 4, 1, 5, 9, 2, 6),
+    in_a = rep(c(TRUE, FALSE), times = c(6, 2)),
+    in_b = rep(c(FALSE, TRUE), times = c(2, 6))
+  )
+  population$e_a <- ifelse(population$in_a, 3 / 6, 0)
+  population$e_b <- ifelse(population$in_b, 8 * population$size / 32, 0)
+  population$w_a <- ifelse(population$in_a, 1 / population$e_a, 0)
+  population$w_b <- ifelse(population$in_b, 1 / population$e_b, 0)
+  population
+}
+
+hits_overlap_registers <- function(population = hits_overlap_population()) {
+  list(
+    a = population[population$in_a, , drop = FALSE],
+    b = population[population$in_b, , drop = FALSE]
+  )
+}
+
+# `for_a` and `for_b` are the populations components a and b are drawn
+# from, so that one component can carry a value the other does not.
+hits_overlap_stack <- function(
+  for_a = hits_overlap_population(),
+  for_b = hits_overlap_population(),
+  scale = "probabilities"
+) {
+  cols <- if (scale == "probabilities") {
+    c("e_a", "e_b")
+  } else {
+    c("w_a", "w_b")
+  }
+  stack_frames(
+    a = sampling_design() |>
+      draw(n = 3) |>
+      execute(hits_overlap_registers(for_a)$a, seed = 2),
+    b = sampling_design() |>
+      draw(n = 8, method = "pps_multinomial", mos = size) |>
+      execute(hits_overlap_registers(for_b)$b, seed = 4),
+    membership = c(a = "in_a", b = "in_b"),
+    key = pid,
+    overlaps = declared_overlaps(a = cols[[1]], b = cols[[2]], scale = scale)
+  )
+}
+
+# Oracle: closed form (rung 1). The record is normalized to the expected
+# hits written in the population, whichever scale declared them.
+test_that("a frame with repeated hits declares values past one", {
+  population <- hits_overlap_population()
+  expect_identical(max(population$e_b), 2)
+  expect_identical(min(population$w_b[population$in_b]), 0.5)
+  for (scale in c("probabilities", "weights")) {
+    stack <- hits_overlap_stack(scale = scale)
+    expect_s3_class(stack, "frame_stack")
+    for (nm in c("a", "b")) {
+      pid <- stack[[nm]]$pid
+      matrix <- frame_component_overlaps(stack, nm)
+      expect_identical(
+        unname(matrix),
+        unname(cbind(population$e_a[pid], population$e_b[pid])),
+        info = paste(scale, nm)
+      )
+    }
+    # Both components carry a value past one for frame b.
+    expect_gt(max(frame_component_overlaps(stack, "a")[, "b"]), 1)
+    expect_gt(max(frame_component_overlaps(stack, "b")[, "b"]), 1)
+  }
+})
+
+# Oracle: closed form (rung 1), a row of unit k weighs 1 / (e_ak + e_bk).
+# The agreement with the resolved route is an extra check (rung 5).
+test_that("declared expected hits give the weights of the resolved route", {
+  skip_if_not_installed("survey")
+  skip_if_not_installed("svrep")
+  population <- hits_overlap_population()
+  total <- population$e_a + population$e_b
+  registers <- hits_overlap_registers()
+  resolved <- stack_frames(
+    a = sampling_design() |> draw(n = 3) |> execute(registers$a, seed = 2),
+    b = sampling_design() |>
+      draw(n = 8, method = "pps_multinomial", mos = size) |>
+      execute(registers$b, seed = 4),
+    membership = c(a = "in_a", b = "in_b"),
+    key = pid,
+    overlaps = exante_overlaps(frames = registers, by = c(pid = "pid"))
+  )
+  export <- function(stack) {
+    suppressWarnings(as_svrepdesign(
+      stack,
+      estimator = "expected",
+      replicates = 20
+    ))
+  }
+  reference <- export(resolved)
+  for (scale in c("probabilities", "weights")) {
+    declared <- export(hits_overlap_stack(scale = scale))
+    expect_equal(
+      as.numeric(weights(declared, "sampling")),
+      1 / total[declared$variables$pid],
+      tolerance = 1e-12,
+      info = scale
+    )
+    expect_equal(
+      as.numeric(weights(declared, "sampling")),
+      as.numeric(weights(reference, "sampling")),
+      tolerance = 1e-12,
+      info = scale
+    )
+  }
+})
+
+test_that("the bound of a column follows the frame it describes", {
+  # Component a, drawn without replacement, carries 2 for frame b.
+  clean <- hits_overlap_stack()
+  expect_identical(max(clean$a$e_b), 2)
+
+  # Component b, drawn with repeated hits, carries 1.6 for frame a, which
+  # is drawn without replacement. Component a still carries 2 for frame b,
+  # so the fixture holds a value past one on each side of the rule.
+  past_one <- hits_overlap_population()
+  past_one$e_a[past_one$in_a] <- 1.6
+  err <- expect_error(
+    hits_overlap_stack(for_b = past_one),
+    class = "samplyr_error_stack_frames_overlaps"
+  )
+  message <- cli::ansi_strip(conditionMessage(err))
+  expect_match(message, "must be in `[0, 1]`", fixed = TRUE)
+  expect_match(message, "e_a in \"b\"", fixed = TRUE)
+  expect_match(message, "units in \"a\"", fixed = TRUE)
+
+  # The same on the weight scale: 0.625 is no weight for frame a.
+  light <- hits_overlap_population()
+  light$w_a[light$in_a] <- 0.625
+  err <- expect_error(
+    hits_overlap_stack(for_b = light, scale = "weights"),
+    class = "samplyr_error_stack_frames_overlaps"
+  )
+  message <- cli::ansi_strip(conditionMessage(err))
+  expect_match(message, "must be at least 1", fixed = TRUE)
+  expect_match(message, "w_a in \"b\"", fixed = TRUE)
+})
+
+test_that("a frame with repeated hits refuses values outside its range", {
+  bad_values <- list(probabilities = c(-1, NA, Inf), weights = c(0, -1, NA))
+  rule <- c(
+    probabilities = "must be nonnegative and finite",
+    weights = "must be positive, with a finite reciprocal"
+  )
+  checked <- character()
+  for (scale in names(bad_values)) {
+    col <- if (scale == "probabilities") "e_b" else "w_b"
+    for (bad in bad_values[[scale]]) {
+      # Component a carries the bad value for its units that are in b.
+      population <- hits_overlap_population()
+      population[[col]][population$in_b] <- bad
+      label <- paste(scale, bad)
+      err <- expect_error(
+        hits_overlap_stack(for_a = population, scale = scale),
+        class = "samplyr_error_stack_frames_overlaps",
+        info = label
+      )
+      message <- cli::ansi_strip(conditionMessage(err))
+      expect_match(message, rule[[scale]], fixed = TRUE, info = label)
+      expect_match(message, paste0(col, " in \"a\""), fixed = TRUE)
+      checked <- c(checked, label)
+    }
+  }
+  expect_setequal(
+    checked,
+    c(
+      paste("probabilities", c(-1, NA, Inf)),
+      paste("weights", c(0, -1, NA))
+    )
+  )
+})
+
+## Declared values checked across rows, zero chances and partial samples
+
+test_that("every row of a unit states the same chance in a frame", {
+  skip_if_not_installed("survey")
+  # Oracle: closed form, two censuses and a sample of 2 of 4, so a unit
+  # weighs 1 / (1 + 1 + 1/2) on each of its rows.
+  population <- data.frame(
+    id = 1:4,
+    y = 1,
+    in_a = TRUE,
+    in_b = TRUE,
+    in_c = TRUE,
+    p_a = 1,
+    p_b = 1,
+    p_c = 0.5
+  )
+  census <- sampling_design() |> draw(frac = 1)
+  a <- execute(census, population, seed = 1)
+  b <- execute(census, population, seed = 2)
+  c <- execute(sampling_design() |> draw(n = 2), population, seed = 3)
+  stack <- function(b) {
+    stack_frames(
+      a = a,
+      b = b,
+      c = c,
+      membership = c(a = "in_a", b = "in_b", c = "in_c"),
+      key = id,
+      overlaps = declared_overlaps(
+        a = "p_a",
+        b = "p_b",
+        c = "p_c",
+        scale = "probabilities"
+      )
+    )
+  }
+  design <- as_svrepdesign(
+    stack(b),
+    estimator = "expected",
+    type = "bootstrap",
+    replicates = 10
+  )
+  expect_equal(as.numeric(weights(design, "sampling")), rep(1 / 2.5, 10))
+
+  # Frame c missed these units, and b states another chance for them.
+  missed <- !b$id %in% c$id
+  expect_identical(sum(missed), 2L)
+  b$p_c[missed] <- 0.75
+  err <- expect_error(stack(b), class = "samplyr_error_stack_frames_overlaps")
+  msg <- gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err)))
+  expect_match(
+    msg,
+    "p_c gives 2 rows a value for frame \"c\" that another row",
+    fixed = TRUE
+  )
+})
+
+test_that("the hits of a unit state the same chance in a frame that missed it", {
+  population <- data.frame(id = 1:3, y = 1, in_a = TRUE, in_c = TRUE)
+  a <- sampling_design() |>
+    draw(n = 4, method = "srswr") |>
+    execute(population, seed = 2)
+  c <- sampling_design() |> draw(n = 1) |> execute(population, seed = 1)
+  expect_identical(sum(a$id == 2L), 2L)
+  expect_false(2L %in% c$id)
+  a$e_a <- 4 / 3
+  a$e_c <- 1 / 3
+  c$e_a <- 4 / 3
+  c$e_c <- 1 / 3
+  stack <- function(a) {
+    stack_frames(
+      a = a,
+      c = c,
+      membership = c(a = "in_a", c = "in_c"),
+      key = id,
+      overlaps = declared_overlaps(
+        a = "e_a",
+        c = "e_c",
+        scale = "probabilities"
+      )
+    )
+  }
+  expect_s3_class(stack(a), "frame_stack")
+  a$e_c[which(a$id == 2L)[2]] <- 0.5
+  expect_error(stack(a), regexp = "same chance in a frame on every row")
+})
+
+test_that("a member with no chance in a frame takes zero on either route", {
+  skip_if_not_installed("survey")
+  # Oracle: closed form. Unit 1 has size zero in a, so it weighs 1 / (0 + 1)
+  # in the census b, and every other row 1 / (2 / 3 + 1).
+  population <- data.frame(
+    id = 1:4,
+    y = 1,
+    size = c(0, 1, 1, 1),
+    in_a = TRUE,
+    in_b = TRUE,
+    p_a = c(0, 2, 2, 2) / 3,
+    p_b = 1
+  )
+  population$w_a <- 1 / population$p_a
+  population$w_b <- 1
+  a <- withCallingHandlers(
+    sampling_design() |>
+      draw(n = 2, method = "pps_multinomial", mos = size) |>
+      execute(population, seed = 1),
+    samplyr_warning_mos_zero = function(w) invokeRestart("muffleWarning")
+  )
+  b <- sampling_design() |> draw(frac = 1) |> execute(population, seed = 2)
+  stack <- function(overlaps) {
+    withCallingHandlers(
+      stack_frames(
+        a = a,
+        b = b,
+        membership = c(a = "in_a", b = "in_b"),
+        key = id,
+        overlaps = overlaps
+      ),
+      samplyr_warning_mos_zero = function(w) invokeRestart("muffleWarning")
+    )
+  }
+  routes <- list(
+    resolved = exante_overlaps(
+      frames = list(a = population, b = population),
+      by = c(id = "id")
+    ),
+    probabilities = declared_overlaps(
+      a = "p_a",
+      b = "p_b",
+      scale = "probabilities"
+    ),
+    weights = declared_overlaps(a = "w_a", b = "w_b", scale = "weights")
+  )
+  for (nm in names(routes)) {
+    design <- as_svrepdesign(
+      stack(routes[[nm]]),
+      estimator = "expected",
+      type = "bootstrap",
+      replicates = 10
+    )
+    ids <- design$variables$id
+    expect_equal(
+      as.numeric(weights(design, "sampling")),
+      ifelse(ids == 1L, 1, 3 / 5),
+      info = nm
+    )
+  }
+
+  # A selected row's own chance is never zero.
+  a$p_a[1] <- 0
+  expect_error(
+    stack(routes$probabilities),
+    class = "samplyr_error_stack_frames_overlaps"
+  )
+})
+
+test_that("a partial sample is checked and resolved on the stages it ran", {
+  # Oracle: closed form, 2 of 4 clusters of one unit, so 1 / 2 in a, before
+  # the stage with replacement below it is drawn.
+  population <- data.frame(
+    id = 1:4,
+    psu = 1:4,
+    y = 1,
+    in_a = TRUE,
+    in_b = TRUE,
+    p_a = 0.5,
+    p_b = 1
+  )
+  design <- sampling_design() |>
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 2) |>
+    add_stage() |>
+    draw(n = 2, method = "srswr")
+  a <- execute(design, population, stages = 1, seed = 1)
+  b <- sampling_design() |> draw(frac = 1) |> execute(population, seed = 2)
+  stack <- function(b, overlaps) {
+    stack_frames(
+      a = a,
+      b = b,
+      membership = c(a = "in_a", b = "in_b"),
+      key = id,
+      overlaps = overlaps
+    )
+  }
+  resolved <- stack(
+    b,
+    exante_overlaps(
+      frames = list(a = population, b = population),
+      by = c(id = "id")
+    )
+  )
+  overlaps <- attr(resolved, "overlaps")
+  expect_identical(unname(overlaps$resolved$b[, "a"]), rep(0.5, 4))
+  expect_identical(
+    overlaps$expectation_kind,
+    c(a = "inclusion_probability", b = "inclusion_probability")
+  )
+
+  # The stage with replacement is not drawn yet, so 2 is no chance in a.
+  b$p_a[!b$id %in% a$id] <- 2
+  err <- expect_error(
+    stack(b, declared_overlaps(a = "p_a", b = "p_b", scale = "probabilities")),
+    class = "samplyr_error_stack_frames_overlaps"
+  )
+  expect_match(
+    cli::ansi_strip(conditionMessage(err)),
+    "must be in `[0, 1]`",
+    fixed = TRUE
+  )
+})
+
+test_that("a replayed stack runs the same rule", {
+  stack <- hits_overlap_stack()
+  registers <- hits_overlap_registers()
+  path <- withr::local_tempfile(fileext = ".json")
+  write_design(stack, path, frame = registers)
+  restored <- read_design(path)
+
+  replayed <- replay_design(restored, frame = registers)
+  expect_identical(as.data.frame(replayed), as.data.frame(stack))
+  expect_gt(max(replayed$a$e_b), 1)
+
+  past_one <- hits_overlap_population()
+  past_one$e_a[past_one$in_a] <- 1.6
+  altered <- registers
+  altered$b$e_a <- past_one$e_a[past_one$in_b]
+  expect_error(
+    replay_design(restored, frame = altered, fingerprint = "ignore"),
+    class = "samplyr_error_stack_frames_overlaps"
+  )
+})
+
+test_that("a declared chance of a frame with hits stays finite once normalized", {
+  population <- data.frame(id = 1:4, y = 1, in_a = TRUE, in_b = TRUE)
+  a <- sampling_design() |>
+    draw(n = 4, method = "srswr") |>
+    execute(population, seed = 1)
+  b <- sampling_design() |> draw(frac = 1) |> execute(population, seed = 2)
+  missed <- setdiff(population$id, a$id)
+  expect_true(length(missed) > 0L)
+  stack <- function(a, b, scale) {
+    cols <- if (scale == "weights") c("w_a", "w_b") else c("e_a", "e_b")
+    stack_frames(
+      a = a,
+      b = b,
+      membership = c(a = "in_a", b = "in_b"),
+      key = id,
+      overlaps = declared_overlaps(a = cols[[1]], b = cols[[2]], scale = scale)
+    )
+  }
+  a$w_a <- a$.weight
+  a$w_b <- 1
+  b$w_a <- 1
+  b$w_b <- 1
+  # 1 / 1e-310 overflows, which would give the row a weight of zero.
+  b$w_a[b$id == missed[[1]]] <- 1e-310
+  expect_error(
+    stack(a, b, "weights"),
+    regexp = "with a finite reciprocal",
+    class = "samplyr_error_stack_frames_overlaps"
+  )
+  # A weight of Inf, a chance of zero, is still a value.
+  b$w_a[b$id == missed[[1]]] <- Inf
+  expect_s3_class(stack(a, b, "weights"), "frame_stack")
+
+  # Two finite expected hits, in two frames that missed the unit, whose sum
+  # overflows.
+  population$in_c <- TRUE
+  a$in_c <- TRUE
+  b$in_c <- TRUE
+  c <- sampling_design() |>
+    draw(n = 4, method = "srswr") |>
+    execute(population, seed = 4)
+  both_missed <- setdiff(missed, c$id)
+  expect_true(length(both_missed) > 0L)
+  for (x in c("a", "b", "c")) {
+    component <- get(x)
+    component$e_a <- if (x == "a") 1 / component$.weight else 1
+    component$e_b <- 1
+    component$e_c <- if (x == "c") 1 / component$.weight else 1
+    assign(x, component)
+  }
+  b$e_a[b$id == both_missed[[1]]] <- 1.5e308
+  b$e_c[b$id == both_missed[[1]]] <- 1.5e308
+  err <- expect_error(
+    stack_frames(
+      a = a,
+      b = b,
+      c = c,
+      membership = c(a = "in_a", b = "in_b", c = "in_c"),
+      key = id,
+      overlaps = declared_overlaps(
+        a = "e_a",
+        b = "e_b",
+        c = "e_c",
+        scale = "probabilities"
+      )
+    ),
+    class = "samplyr_error_stack_frames_overlaps"
+  )
+  expect_match(
+    gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err))),
+    "must sum to a positive, finite number",
+    fixed = TRUE
+  )
 })

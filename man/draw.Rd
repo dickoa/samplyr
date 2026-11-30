@@ -166,7 +166,14 @@ visited in, the frame's row order or the \code{control} order, so
 coordinated draws need the same order. Keeping two samples apart
 needs an update of the PRNs that depends on the method, \code{1 - prn} for
 \code{"pps_sps"}, \code{"pps_pareto"} and \code{"scps"}. \code{vignette("design-semantics")}
-gives the rules.}
+gives the rules. PRNs are continuous uniforms. The chances of the
+stages of a design multiply only when each stage draws independently
+of the stages above it, so each stage needs PRNs of its own. A stage
+whose PRN equals, on any row, the one its unit was selected on at a
+stage above is refused, whatever the column is called, unless either
+stage takes that unit with certainty, as a census does, or no
+selection can reach the row. A later phase is checked against the PRNs
+its rows were selected on, in every phase before it.}
 
 \item{aux}{Cube balancing declarations for \code{method = "cube"}, or ordinary
 balancing variables for a registered balanced method that declares

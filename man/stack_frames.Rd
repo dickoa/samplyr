@@ -35,7 +35,11 @@ states the scale, since it is never inferred from the values. Or name the
 registers with \code{\link[=exante_overlaps]{exante_overlaps()}} and let samplyr resolve the chances
 from each component's own design, exact by default (approximate targets
 need \code{allow_approximate = TRUE}) and checked against what the execution
-produced. Required by \code{estimator = "expected"} at
+produced. For a frame drawn with replacement or with minimum
+replacement, the value is the unit's expected number of hits in that
+frame, or its reciprocal on the weight scale, and it is not bounded at
+one. For a partial sample the value is that of the stages it executed.
+Required by \code{estimator = "expected"} at
 export and unused by the default estimator, which reads membership
 alone.}
 }
@@ -136,8 +140,8 @@ Other multiple frames:
 \code{\link[=as_svrepdesign.frame_stack]{as_svrepdesign.frame_stack()}},
 \code{\link[=as_svydesign.frame_stack]{as_svydesign.frame_stack()}},
 \code{\link[=declared_overlaps]{declared_overlaps()}},
+\code{\link[=exante_expectation]{exante_expectation()}},
 \code{\link[=exante_overlaps]{exante_overlaps()}},
-\code{\link[=exante_probabilities]{exante_probabilities()}},
 \code{\link[=summary.frame_stack]{summary.frame_stack()}}
 }
 \concept{multiple frames}

@@ -4,7 +4,7 @@
 #' how registered methods extend the set. [draw()] chooses among them with
 #' its `method` argument.
 #'
-#' Seventeen methods are built in, in three families: equal probability, PPS
+#' Eighteen methods are built in, in three families: equal probability, PPS
 #' (probability proportional to size, all requiring `mos`), and balanced.
 #'
 #' | Method              | Replacement | Size   | `mos`    | Also takes      |
@@ -137,7 +137,7 @@
 #' gives how each method's variance is estimated and how exact it is.
 #'
 #' SPS, Pareto and custom approximate targets require
-#' `allow_approximate = TRUE` in [exante_probabilities()] and
+#' `allow_approximate = TRUE` in [exante_expectation()] and
 #' [exante_overlaps()]. Estimates using these targets need not be
 #' design-unbiased. Unknown probabilities are refused. Probability and
 #' variance declarations by a custom-method author are contracts, not proofs.
@@ -439,7 +439,14 @@ NULL
 #'   coordinated draws need the same order. Keeping two samples apart
 #'   needs an update of the PRNs that depends on the method, `1 - prn` for
 #'   `"pps_sps"`, `"pps_pareto"` and `"scps"`. `vignette("design-semantics")`
-#'   gives the rules.
+#'   gives the rules. PRNs are continuous uniforms. The chances of the
+#'   stages of a design multiply only when each stage draws independently
+#'   of the stages above it, so each stage needs PRNs of its own. A stage
+#'   whose PRN equals, on any row, the one its unit was selected on at a
+#'   stage above is refused, whatever the column is called, unless either
+#'   stage takes that unit with certainty, as a census does, or no
+#'   selection can reach the row. A later phase is checked against the PRNs
+#'   its rows were selected on, in every phase before it.
 #' @param aux Cube balancing declarations for `method = "cube"`, or ordinary
 #'   balancing variables for a registered balanced method that declares
 #'   `supports_aux = TRUE`. Bare numeric columns, such as

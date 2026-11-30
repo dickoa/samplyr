@@ -60,7 +60,7 @@ to other strata does not, because the total is delivered, and neither does a
 \code{min_n} above the population with \code{frac}, which makes that stratum a census.
 \code{\link[=execute]{execute()}} checks a stage when it receives that stage's frame, so in staged
 execution a later stage is checked by the call that lists it.
-\code{\link[=validate_frame]{validate_frame()}} and \code{\link[=exante_probabilities]{exante_probabilities()}} refuse the same designs,
+\code{\link[=validate_frame]{validate_frame()}} and \code{\link[=exante_expectation]{exante_expectation()}} refuse the same designs,
 while \code{\link[=frame_summary]{frame_summary()}} still reports their short pools.
 
 Five more are reported the same way, once per stage with a \code{payload},

@@ -82,7 +82,11 @@ frame_stack_columns <- c(".frame", ".domain")
 #'   registers with [exante_overlaps()] and let samplyr resolve the chances
 #'   from each component's own design, exact by default (approximate targets
 #'   need `allow_approximate = TRUE`) and checked against what the execution
-#'   produced. Required by `estimator = "expected"` at
+#'   produced. For a frame drawn with replacement or with minimum
+#'   replacement, the value is the unit's expected number of hits in that
+#'   frame, or its reciprocal on the weight scale, and it is not bounded at
+#'   one. For a partial sample the value is that of the stages it executed.
+#'   Required by `estimator = "expected"` at
 #'   export and unused by the default estimator, which reads membership
 #'   alone.
 #'
@@ -151,7 +155,12 @@ stack_frames <- function(..., membership, key, overlaps = NULL) {
   overlap_spec <- parse_overlap_spec(overlaps, names(samples))
 
   validate_frame_stack(samples, membership, key_col, overlap_spec)
-  overlap_spec <- resolve_frame_overlaps(samples, membership, overlap_spec)
+  overlap_spec <- resolve_frame_overlaps(
+    samples,
+    membership,
+    overlap_spec,
+    key = key_col
+  )
   warn_reused_frame_seeds(samples)
 
   new_frame_stack(
@@ -187,6 +196,23 @@ stack_frames <- function(..., membership, key, overlaps = NULL) {
 #' interchangeable once the scale is stated. `scale` has no default for the
 #' same reason it is not inferred: a probability of one and a weight of one
 #' are the same number.
+#'
+#' A probability lies between zero and one, and a weight is at least one.
+#' The column of a frame drawn with replacement or with minimum replacement
+#' is read differently. On the `"probabilities"` scale it holds the expected
+#' number of times the unit is selected from that frame, and on the
+#' `"weights"` scale the reciprocal of that number. Neither is bounded at
+#' one. The rule follows the stages the frame the column describes has
+#' executed, in every component that carries the column, so a partial sample
+#' whose stages with replacement are still to come is bounded at one.
+#'
+#' A member with no chance in another frame, such as a unit of size zero
+#' there, takes `0` on the `"probabilities"` scale and `Inf` on the
+#' `"weights"` scale. Any other weight must have a finite reciprocal, and a
+#' unit's values must sum to a finite number over the frames. A selected row's value in its own frame is the one its
+#' weight records, so it is never zero. Every row of a unit states the same
+#' value for each frame, whichever component selected it, in each of its
+#' hits, and whether or not that frame selected it.
 #'
 #' @param ... One named argument per frame, giving the column name as a
 #'   string: `declared_overlaps(area = "pi_area", list = "pi_list")`.
@@ -778,6 +804,18 @@ check_frame_overlaps <- function(
     }
   }
 
+  # The bound of a column follows the stages the frame it describes ran.
+  multi_hit <- vapply(
+    samples,
+    function(component) {
+      kind <- design_expectation_kind(
+        get_design(component),
+        get_stages_executed(component)
+      )
+      kind == "expected_hits"
+    },
+    logical(1)
+  )
   for (nm in frames) {
     component <- samples[[nm]]
     member <- frame_component_membership(component, membership)
@@ -789,6 +827,7 @@ check_frame_overlaps <- function(
         frame = nm,
         of = q,
         col = cols[[q]],
+        multi_hit = multi_hit[[q]],
         call = call
       )
     }
@@ -800,50 +839,95 @@ check_frame_overlaps <- function(
       call = call
     )
   }
-  check_overlap_agreement(samples, cols, key, call = call)
+  for (nm in frames) {
+    check_overlap_totals(
+      declared_overlap_matrix(samples[[nm]], membership, overlaps),
+      nm,
+      call = call
+    )
+  }
+  check_overlap_agreement(samples, membership, overlaps, key, call = call)
   invisible(NULL)
 }
 
-#' Refuse a unit sampled in two frames whose declared chances disagree
+#' Refuse a row whose chances over the frames do not sum to a usable total
 #'
-#' A unit selected in frames F and Q states its chance in Q on its row of
-#' F, and its row of Q holds the chance Q's design gave it, which
-#' `check_overlap_diagonal()` has checked. The two must be the same value.
+#' The expected estimator weights a row by one over this sum, which each
+#' value can leave finite while their sum overflows.
 #' @noRd
-check_overlap_agreement <- function(samples, cols, key, call = caller_env()) {
-  for (nm in names(samples)) {
-    for (q in setdiff(names(samples), nm)) {
-      at <- vctrs::vec_match(
-        as.data.frame(samples[[nm]])[key],
-        as.data.frame(samples[[q]])[key]
-      )
-      both <- !is.na(at)
-      if (!any(both)) {
-        next
-      }
-      gap <- own_frame_disagreement(
-        samples[[nm]][[cols[[q]]]][both],
-        samples[[q]][[cols[[q]]]][at[both]]
-      )
-      if (is_null(gap)) {
-        next
-      }
-      abort_samplyr(
-        c(
-          "A unit selected in two frames must state the same chance in each.",
-          "x" = "{.field {cols[[q]]}} on {gap$n} row{?s} of {.val {nm}}
-                 disagrees with the value frame {.val {q}} gave the same
-                 unit{?s}.",
-          "i" = "Worst: {.val {signif(gap$supplied, 6)}} stated in
-                 {.val {nm}} against {.val {signif(gap$realized, 6)}} in
-                 {.val {q}}.",
-          "i" = "Frame {.val {q}}'s own value is the selection that
-                 happened, so the other frames take it for their row."
-        ),
-        class = "samplyr_error_stack_frames_overlaps",
-        call = call
-      )
+check_overlap_totals <- function(expectations, frame, call = caller_env()) {
+  totals <- rowSums(expectations)
+  bad <- !is.finite(totals) | totals <= 0 | !is.finite(1 / totals)
+  if (!any(bad)) {
+    return(invisible(NULL))
+  }
+  abort_samplyr(
+    c(
+      "A unit's chances over the frames must sum to a positive, finite
+       number.",
+      "x" = "{sum(bad)} row{?s} of {.val {frame}} {?does/do} not.",
+      "i" = "The expected estimator weights each row by one over that sum."
+    ),
+    class = "samplyr_error_stack_frames_overlaps",
+    call = call
+  )
+}
+
+#' Refuse a unit whose rows state different chances in one frame
+#'
+#' Every row of a unit states its chance in every frame, in each component
+#' that selected it and in each of its hits. All of them must be the same
+#' value, compared on the probability scale. Where the frame itself selected
+#' the unit, its own row is the reference, since `check_overlap_diagonal()`
+#' has checked it against the selection that happened.
+#' @noRd
+check_overlap_agreement <- function(
+  samples,
+  membership,
+  overlaps,
+  key,
+  call = caller_env()
+) {
+  frames <- names(samples)
+  keys <- vctrs::vec_rbind(
+    !!!lapply(unname(samples), function(s) {
+      as.data.frame(s)[key]
+    })
+  )
+  unit <- vctrs::vec_group_id(keys)
+  if (attr(unit, "n") == nrow(keys)) {
+    return(invisible(NULL))
+  }
+  values <- do.call(
+    rbind,
+    lapply(samples, declared_overlap_matrix, membership, overlaps)
+  )
+  row_frame <- rep(frames, vapply(samples, nrow, integer(1)))
+  first_row <- match(seq_len(attr(unit, "n")), unit)
+  for (q in frames) {
+    own <- which(row_frame == q)
+    reference <- first_row
+    at <- match(seq_len(attr(unit, "n")), unit[own])
+    reference[!is.na(at)] <- own[at[!is.na(at)]]
+    gap <- own_frame_disagreement(values[, q], values[reference[unit], q])
+    if (is_null(gap)) {
+      next
     }
+    abort_samplyr(
+      c(
+        "A unit must state the same chance in a frame on every row of the
+         stack.",
+        "x" = "{.field {overlaps$cols[[q]]}} gives {gap$n} row{?s} a value
+               for frame {.val {q}} that another row of the same unit does
+               not.",
+        "i" = "Worst: {.val {signif(gap$supplied, 6)}} against
+               {.val {signif(gap$realized, 6)}}, on the probability scale.",
+        "i" = "Where frame {.val {q}} selected the unit, its own value is
+               the selection that happened, and the other rows take it."
+      ),
+      class = "samplyr_error_stack_frames_overlaps",
+      call = call
+    )
   }
   invisible(NULL)
 }
@@ -860,14 +944,20 @@ resolve_frame_overlaps <- function(
   samples,
   membership,
   overlaps,
+  key,
   call = caller_env()
 ) {
   if (!is_exante_overlap_spec(overlaps)) {
     return(overlaps)
   }
-  resolve_exante_overlaps(samples, overlaps, membership, call = call)
+  resolve_exante_overlaps(samples, overlaps, membership, key, call = call)
 }
 
+#' The values one overlap column may hold
+#'
+#' `multi_hit` says whether the frame the column describes can select a
+#' unit more than once. Its values are then expected hits, or their
+#' reciprocals, and neither scale has a bound at one.
 #' @noRd
 check_overlap_column <- function(
   value,
@@ -876,6 +966,7 @@ check_overlap_column <- function(
   frame,
   of,
   col,
+  multi_hit = FALSE,
   call = caller_env()
 ) {
   if (!is.numeric(value)) {
@@ -891,16 +982,28 @@ check_overlap_column <- function(
   }
 
   inside <- value[member]
-  bad <- if (identical(scale, "probabilities")) {
-    which(is.na(inside) | inside <= 0 | inside > 1)
+  weights <- identical(scale, "weights")
+  bad <- if (weights && multi_hit) {
+    # A weight so small its reciprocal overflows states no finite chance.
+    which(
+      is.na(inside) | inside <= 0 | (is.finite(inside) & !is.finite(1 / inside))
+    )
+  } else if (weights) {
+    which(is.na(inside) | inside < 1)
+  } else if (multi_hit) {
+    which(is.na(inside) | !is.finite(inside) | inside < 0)
   } else {
-    which(is.na(inside) | inside < 1 | !is.finite(inside))
+    which(is.na(inside) | inside < 0 | inside > 1)
   }
   if (length(bad) > 0) {
-    range_txt <- if (identical(scale, "probabilities")) {
-      "in {.code (0, 1]}"
-    } else {
+    range_txt <- if (weights && multi_hit) {
+      "positive, with a finite reciprocal"
+    } else if (weights) {
       "at least {.val {1}}"
+    } else if (multi_hit) {
+      "nonnegative and finite"
+    } else {
+      "in {.code [0, 1]}"
     }
     abort_samplyr(
       c(
@@ -911,7 +1014,16 @@ check_overlap_column <- function(
         ),
         "x" = "{.field {col}} in {.val {frame}} has {length(bad)} such
                value{?s} that {?is/are} not, for units in {.val {of}}.",
-        "i" = "A member of a frame had some chance of being selected from it."
+        "i" = "A member with no chance in a frame, such as a unit of size
+               zero, takes {.val {0}} on the {.val probabilities} scale and
+               {.val {Inf}} on the {.val weights} scale.",
+        if (multi_hit) {
+          c(
+            "i" = "Frame {.val {of}} can select a unit more than once, so
+                   the value is an expected number of hits, or its
+                   reciprocal, and is not bounded at one."
+          )
+        }
       ),
       class = "samplyr_error_stack_frames_overlaps",
       call = call
@@ -946,11 +1058,15 @@ check_overlap_column <- function(
 #' resolved, and they say different things.
 #' @noRd
 own_frame_disagreement <- function(supplied, realized) {
-  off <- abs(supplied - realized) > 1e-6 * pmax(abs(realized), 1)
+  # Relative at every scale, so a rare unit's chance is checked as closely.
+  gap <- abs(supplied - realized) / abs(realized)
+  gap[which(supplied == realized)] <- 0
+  gap[is.na(gap)] <- Inf
+  off <- gap > 1e-6
   if (!any(off)) {
     return(NULL)
   }
-  worst <- which.max(abs(supplied - realized))
+  worst <- which.max(gap)
   list(n = sum(off), supplied = supplied[[worst]], realized = realized[[worst]])
 }
 
@@ -1292,15 +1408,22 @@ column_matrix <- function(values, n_rows, frames) {
 #' components stay the only place the values live. Normalizing here is what
 #' lets the two markers be interchangeable: a weight form and a probability
 #' form of the same design produce the same matrix. Zero marks a frame the
-#' unit does not belong to, which is the absence survey's own formula reads.
+#' unit does not belong to, or one where it has no chance, and either adds
+#' nothing to the unit's sum.
 #' @noRd
 frame_component_overlaps <- function(x, nm) {
   overlaps <- attr(x, "overlaps")
   if (is_resolved_overlaps(overlaps)) {
     return(overlaps$resolved[[nm]])
   }
-  component <- x[[nm]]
-  membership <- attr(x, "membership")
+  declared_overlap_matrix(x[[nm]], attr(x, "membership"), overlaps)
+}
+
+#' The probability matrix of one component's declared columns
+#'
+#' A weight of `Inf`, a member's chance of zero, becomes zero.
+#' @noRd
+declared_overlap_matrix <- function(component, membership, overlaps) {
   frames <- names(overlaps$cols)
   member <- frame_component_membership(component, membership)
   values <- lapply(frames, function(q) {

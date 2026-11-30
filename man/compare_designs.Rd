@@ -10,7 +10,7 @@ compare_designs(
   frame,
   ...,
   key,
-  level = c("allocation", "probabilities"),
+  level = c("allocation", "expectations"),
   atol = sqrt(.Machine$double.eps),
   rtol = 0,
   allow_approximate = FALSE
@@ -27,23 +27,23 @@ sample is refused.}
 
 \item{key}{The column of \code{frame} identifying the population unit, bare,
 or several with \code{c()} that together identify it, such as
-\code{c(region, ea_id)}. Needed at the probability level, where the unit
+\code{c(region, ea_id)}. Needed at the expectation level, where the unit
 table carries it, and optional at the allocation level, which matches
 pools by the rows they hold. Given, it must identify each row once,
 have no missing values, and not share a name with a column the unit
-table adds (\code{probability_x}, \code{probability_y}, \code{abs_diff}, \code{rel_diff},
+table adds (\code{expectation_x}, \code{expectation_y}, \code{abs_diff}, \code{rel_diff},
 \code{agree}).}
 
 \item{level}{What to compare, \code{"allocation"} (default) or
-\code{"probabilities"}.}
+\code{"expectations"}.}
 
 \item{atol, rtol}{Absolute and relative tolerances. Two values \code{a} and \code{b}
 agree when \code{abs(a - b) <= atol + rtol * max(abs(a), abs(b))}. They
-apply to expected pool sizes and to probabilities. Requested takes are
-compared exactly.}
+apply to expected pool sizes and to the values of the expectation
+level. Requested takes are compared exactly.}
 
-\item{allow_approximate}{Passed to \code{\link[=exante_probabilities]{exante_probabilities()}} at the
-probability level. Both designs must then have the same probability
+\item{allow_approximate}{Passed to \code{\link[=exante_expectation]{exante_expectation()}} at the
+expectation level. Both designs must then have the same probability
 tier.}
 }
 \value{
@@ -51,18 +51,22 @@ An object of class \code{samplyr_design_comparison}, a list with
 \itemize{
 \item \code{verdict}: \code{"agree"}, \code{"differ"} or \code{"unresolved"}.
 \item \code{level}: the level compared.
-\item \code{probability_quality}: at the probability level, the tier both
+\item \code{expectation_quality}: at the expectation level, the tier both
 designs share, \code{"exact"} or \code{"approximate"}, and \code{NA} otherwise. With
 \code{"approximate"}, what agrees is the targets of the methods, which they
 meet only to an approximation, and the print says so.
+\item \code{expectation_kind}: at the expectation level, a character vector
+named \code{x} and \code{y} with each design's kind, \code{"inclusion_probability"}
+or \code{"expected_hits"} (see \code{\link[=exante_expectation]{exante_expectation()}}), and \code{NA} for both
+otherwise. It does not enter the verdict.
 \item \code{checks}: a tibble with one row per check, with \code{stage} (\code{NA} for a
 check of the whole design), \code{check}, \code{status} (\code{"agree"}, \code{"differ"},
 \code{"unresolved"} or \code{"not_run"}) and \code{detail}.
 \item \code{pools}: at the allocation level, one row per pool the two designs
 share, with \code{stage}, \code{pool_key}, \code{N}, \code{n_target_x}, \code{n_target_y},
 \code{n_expected_x}, \code{n_expected_y} and \code{agree}.
-\item \code{units}: at the probability level, one row per register row, with the
-key columns, \code{probability_x}, \code{probability_y}, \code{abs_diff}, \code{rel_diff}
+\item \code{units}: at the expectation level, one row per register row, with the
+key columns, \code{expectation_x}, \code{expectation_y}, \code{abs_diff}, \code{rel_diff}
 and \code{agree}.
 \item \code{specification}: two rows per stage the designs both have, with
 \code{stage}, \code{aspect} (\code{"method"} or \code{"mos"}), \code{x}, \code{y} and \code{status},
@@ -82,15 +86,16 @@ none differs but one could not run, and \code{"agree"} otherwise.
 Resolves both designs on the same register, without drawing, and reports
 where they agree and where they part. The allocation level asks whether
 the two designs form the same units and pools at every stage and give
-each pool the same take. The probability level asks whether they give
-every unit the same first-order inclusion probability.
+each pool the same take. The expectation level asks whether they give
+every unit the same first-order inclusion probability, or the same
+expected number of hits when a design can select a unit more than once.
 }
 \details{
 The allocation level ignores the selection method and the measure of
 size. A design written with the default \code{srswor} can therefore stand for a
 requirement of a protocol, such as five districts in every region, and be
 compared with a design that draws the districts with probability
-proportional to size. The probability level compares the designs as they
+proportional to size. The expectation level compares the designs as they
 would select.
 
 At either level, the method and the measure of size of each stage are
@@ -120,6 +125,10 @@ expected size. A reserve in \code{\link[=draw]{draw()}} lengthens each pool's li
 changing its take, so two designs that differ only by a reserve differ
 here, and the check says the lists differ.
 
+Below a stage drawn with replacement or with minimum replacement, a pool
+is described for one hit of its parent: its take and its expected size
+are those of each selection of that parent.
+
 Two designs on the same frame see the same pools, so a comparison cannot
 find a category the frame lacks. A province without urban EAs forms one
 pool in both designs, and they agree. \code{\link[=execute]{execute()}} and \code{\link[=validate_frame]{validate_frame()}}
@@ -127,25 +136,35 @@ report such a parent with \code{samplyr_message_absent_strata} when the
 requirement names its strata in an explicit \code{n} table.
 }
 
-\subsection{Probabilities}{
+\subsection{Expectations}{
 
-Units with probability zero in one design and positive in the other are a
-coverage difference and are counted on their own. A relative difference is
-computed only where both probabilities are positive. A verdict of
-agreement says that the first-order inclusion probabilities agree on this
-frame. It says nothing about joint inclusion probabilities, variances or
-the selection algorithm, which can differ between designs that agree.
+Each design is resolved with \code{\link[=exante_expectation]{exante_expectation()}}, and the two values
+of every unit are compared. Units with a value of zero in one design and
+a positive one in the other are a coverage difference and are counted on
+their own. A relative difference is computed only where both values are
+positive. A verdict of agreement says that the first-order values agree
+on this frame. It says nothing about joint inclusion probabilities,
+variances or the selection algorithm, which can differ between designs
+that agree.
+
+A design drawn with replacement or with minimum replacement is compared
+on its expected hits. Such a design and one drawn without replacement
+agree when their values agree, since equal values give equal weights.
+The kind of each design does not enter the verdict. When the two kinds
+differ, the print lists them outside the verdict, with the methods.
 }
 
 \subsection{What is not compared}{
 
 A check that cannot run is reported as \code{"unresolved"} with the reason,
 never as agreement: an allocation check between designs with different
-numbers of stages, a stage below a with-replacement stage, methods whose
-probabilities are unknown, mixed probability tiers, and a stage that sets
-\code{on_capped = "error"} on a frame with short pools. The probability check
-compares each row's final inclusion probability, so it runs whatever the
-number of stages. A simple random sample of 8 from 80 agrees with 4 of 8
+numbers of stages, methods whose probabilities are unknown, mixed
+probability tiers, a stage that sets \code{on_capped = "error"} on a frame
+with short pools, a pool drawn by size with too few units of positive
+size, a stage that reuses the permanent random numbers of a stage above,
+a stage below a reserve that is not settled, and a register with no
+units. The expectation check compares each row's final value,
+so it runs whatever the number of stages. A simple random sample of 8 from 80 agrees with 4 of 8
 equal EAs and 2 of their 10 units each, since every row has probability
 0.1 under both.
 }
@@ -179,18 +198,18 @@ shared <- sampling_design() |>
   draw(n = 4, method = "pps_brewer", mos = size)
 compare_designs(requirement, shared, frame, key = household)
 
-# A design and its own file give the same probabilities.
+# A design and its own file give the same inclusion probabilities.
 path <- tempfile(fileext = ".json")
 write_design(written, path)
 compare_designs(
   written, read_design(path), frame,
-  key = household, level = "probabilities"
+  key = household, level = "expectations"
 )
 unlink(path)
 
 }
 \seealso{
-\code{\link[=exante_probabilities]{exante_probabilities()}} for the probabilities of one design,
+\code{\link[=exante_expectation]{exante_expectation()}} for the values of one design,
 \code{\link[=frame_summary]{frame_summary()}} for the pools of one design
 
 Other diagnostics:

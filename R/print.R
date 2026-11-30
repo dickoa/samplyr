@@ -760,7 +760,7 @@ print.frame_stack <- function(x, ...) {
     cli::cat_bullet(
       cli::format_inline(
         if (is_resolved_overlaps(overlaps)) {
-          if (any(overlaps$probability_quality == "approximate")) {
+          if (any(overlaps$expectation_quality == "approximate")) {
             "Overlap targets resolved from the registers (approximate probabilities accepted)"
           } else {
             "Overlap {overlaps$scale} resolved from the registers"
@@ -769,6 +769,16 @@ print.frame_stack <- function(x, ...) {
           "Overlaps declared as {overlaps$scale}: {.field {overlaps$cols}}"
         }
       ),
+      bullet = "info"
+    )
+  }
+  hits <- names(which(overlaps$expectation_kind == "expected_hits"))
+  if (length(hits) > 0L) {
+    cli::cat_bullet(
+      cli::format_inline(paste0(
+        "{cli::qty(length(hits))}Frame{?s} {.val {hits}} can select a unit ",
+        "more than once, so {?its/their} overlaps are expected hits"
+      )),
       bullet = "info"
     )
   }
@@ -950,13 +960,22 @@ format_cluster_vars <- function(spec) {
 print.samplyr_design_comparison <- function(x, ...) {
   rlang::check_dots_empty()
   cli::cat_rule("Design comparison")
-  approximate <- identical(x$probability_quality, "approximate")
+  approximate <- identical(x$expectation_quality, "approximate")
+  kind <- x$expectation_kind
   what <- if (identical(x$level, "allocation")) {
     "Allocations"
+  } else if (all(kind == "inclusion_probability")) {
+    if (approximate) {
+      "First-order inclusion probability targets"
+    } else {
+      "First-order inclusion probabilities"
+    }
+  } else if (all(kind == "expected_hits")) {
+    if (approximate) "Expected hit targets" else "Expected hits"
   } else if (approximate) {
-    "First-order inclusion probability targets"
+    "First-order expectation targets"
   } else {
-    "First-order inclusion probabilities"
+    "First-order expectations"
   }
   cli::cat_line(switch(
     x$verdict,
@@ -988,7 +1007,10 @@ print.samplyr_design_comparison <- function(x, ...) {
       )
     )
   }
-  print_specification(x$specification)
+  print_specification(
+    x$specification,
+    kind = if (!anyNA(kind) && kind[["x"]] != kind[["y"]]) kind
+  )
   invisible(x)
 }
 
@@ -1020,8 +1042,11 @@ unspread_sort_note <- function(spec, i) {
 
 #' The side-by-side methods, measures of size and reserves, outside the
 #' verdict
+#'
+#' `kind` is the pair of expectation kinds when they differ, and `NULL`
+#' otherwise, since the heading of the print already names a shared kind.
 #' @noRd
-print_specification <- function(spec) {
+print_specification <- function(spec, kind = NULL) {
   # A stage without a measure of size in either design has nothing to show.
   shown <- !(spec$aspect == "mos" & is.na(spec$x) & is.na(spec$y))
   spec <- spec[shown, , drop = FALSE]
@@ -1031,7 +1056,9 @@ print_specification <- function(spec) {
   cli::cat_line()
   extra <- setdiff(spec$aspect, c("method", "mos"))
   cli::cat_line(
-    if (length(extra) == 0L) {
+    if (!is_null(kind)) {
+      "Specification, outside the verdict:"
+    } else if (length(extra) == 0L) {
       "Methods and measures of size, outside the verdict:"
     } else if (identical(extra, "reserve")) {
       "Methods, measures of size and reserves, outside the verdict:"
@@ -1070,6 +1097,22 @@ print_specification <- function(spec) {
     cli::cat_bullet(
       paste0("Stage ", spec$stage[[i]], " ", what, ": ", text),
       bullet = if (spec$status[[i]] == "differ") "info" else "tick"
+    )
+  }
+  if (!is_null(kind)) {
+    label <- c(
+      inclusion_probability = "inclusion probability",
+      expected_hits = "expected hits"
+    )[kind]
+    cli::cat_bullet(
+      paste0(
+        "Kind of expectation: ",
+        label[[1]],
+        " in x, ",
+        label[[2]],
+        " in y."
+      ),
+      bullet = "info"
     )
   }
   invisible(NULL)
