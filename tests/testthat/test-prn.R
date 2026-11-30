@@ -946,3 +946,78 @@ test_that("a PRN tie on a row no selection can reach is not a copy", {
     )
   })
 })
+
+test_that("a listing apart from a phase is matched through its clusters", {
+  bern <- function(design, prn) {
+    draw(
+      design,
+      frac = 0.5,
+      method = "bernoulli",
+      prn = {{ prn }},
+      on_empty = "silent"
+    )
+  }
+  frame <- data.frame(hh = 1:3, u = c(0.1, 0.7, 0.2))
+  first <- execute(sampling_design() |> bern(u), frame, seed = 1)
+  expect_identical(first$hh, c(1L, 3L))
+  design <- sampling_design() |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(frac = 1) |>
+    add_stage() |>
+    bern(v)
+  # Each household's rows hold the value the other household was drawn on.
+  swapped <- data.frame(hh = 1:3, id = 1:3, v = c(0.2, 0.31, 0.1))
+  expect_true(validate_frame(design, list(first, swapped)))
+  # Oracle: closed form, 1/2 in phase 1, then every household and 1/2.
+  second <- execute(design, first, swapped, seed = 2)
+  expect_identical(second$id, c(1L, 3L))
+  expect_identical(second$.weight, c(4, 4))
+  stage1 <- execute(design, first, stages = 1, seed = 2)
+  expect_identical(execute(stage1, swapped, seed = 2)$.weight, c(4, 4))
+  # A household's own value is a copy, on every route.
+  copied <- transform(swapped, v = c(0.1, 0.31, 0.35))
+  expect_error(
+    validate_frame(design, list(first, copied)),
+    class = "samplyr_error_prn_shared"
+  )
+  expect_error(
+    execute(design, first, copied, seed = 2),
+    class = "samplyr_error_prn_shared"
+  )
+  expect_error(
+    execute(stage1, copied, seed = 2),
+    class = "samplyr_error_prn_shared"
+  )
+  # A cluster of several phase rows stands for the values of all of them.
+  people <- data.frame(
+    psu = rep(1:3, each = 2),
+    id = 1:6,
+    u = c(0.1, 0.2, 0.3, 0.4, 0.15, 0.25)
+  )
+  drawn <- execute(sampling_design() |> bern(u), people, seed = 1)
+  by_psu <- sampling_design() |>
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(frac = 1) |>
+    add_stage() |>
+    bern(v)
+  listing <- data.frame(
+    psu = rep(1:3, each = 2),
+    el = 1:6,
+    v = c(0.3, 0.4, 0.1, 0.2, 0.6, 0.7)
+  )
+  expect_identical(
+    execute(by_psu, drawn, listing, seed = 2)$.weight,
+    rep(4, 4)
+  )
+  expect_error(
+    execute(
+      by_psu,
+      drawn,
+      transform(listing, v = replace(v, 2, 0.1)),
+      seed = 2
+    ),
+    class = "samplyr_error_prn_shared"
+  )
+})

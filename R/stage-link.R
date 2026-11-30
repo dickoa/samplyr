@@ -1024,9 +1024,47 @@ phase_prn_record <- function(source, design, stages, call = caller_env()) {
       key = if (entry$by_row) position else character(0),
       value = ".prn",
       table = vctrs::new_data_frame(table),
-      frame = NULL
+      frame = NULL,
+      source = if (entry$by_row) {
+        list(rows = as.data.frame(source), value = entry$value)
+      }
     )
   })
+}
+
+#' A phase entry keyed by the cluster ids a listing shares with the phase
+#'
+#' A register listed apart from the phase's sample carries no row number of
+#' it, but the ids of the clusters its rows belong to. The values of the
+#' phase rows of each cluster then stand for the rows listed under it.
+#' Returns `NULL` when the two share no cluster id.
+#' @noRd
+phase_entry_by_cluster <- function(entry, frame, design, stage_idx) {
+  rows <- entry$source$rows
+  key <- Reduce(
+    intersect,
+    list(
+      collect_ancestor_cluster_vars(design, stage_idx),
+      names(rows),
+      names(frame)
+    )
+  )
+  comparable <- vapply(
+    key,
+    function(v) identical(class(rows[[v]]), class(frame[[v]])),
+    logical(1)
+  )
+  if (length(key) == 0L || !all(comparable)) {
+    return(NULL)
+  }
+  kept <- which(!is.na(entry$source$value))
+  table <- vctrs::new_data_frame(
+    c(.subset(rows, key), list(.prn = entry$source$value)),
+    n = nrow(rows)
+  )
+  entry$key <- key
+  entry$table <- vctrs::vec_unique(vctrs::vec_slice(table, kept))
+  entry
 }
 
 #' The PRN values behind each row of a sample, phase by phase
@@ -1132,8 +1170,13 @@ check_stage_prn_record <- function(
   }
   own <- NULL
   for (entry in record) {
+    # A listing without a phase's row number is matched through its clusters.
+    if (!is_null(entry$source) && !all(entry$key %in% names(frame))) {
+      entry <- phase_entry_by_cluster(entry, frame, design, stage_idx) %||%
+        entry
+    }
     # A listing without a hit's number is drawn under every hit of its unit,
-    # and one without a phase's row number under every row of that phase.
+    # and one sharing no key with a phase under every row of that phase.
     key <- intersect(entry$key, names(frame))
     clusters <- if (is_null(entry$label)) {
       collect_ancestor_cluster_vars(design, entry$stage + 1L)
