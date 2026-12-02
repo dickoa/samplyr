@@ -38,7 +38,7 @@
       
       -- Stage 1 ---------------------------------------------------------------------
       * bernoulli, by stratum
-      * 4 strata: N_h 30, n_h 1-8 across replicates, n_expected 12
+      * 4 strata: N_h 30, n_h 1 to 8 across replicates, n_expected 12
       
       -- Weights ---------------------------------------------------------------------
       i Weight diagnostics omitted for stacked replicates. Filter to one first: x |> filter(.replicate == 1)

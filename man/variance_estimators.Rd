@@ -70,28 +70,37 @@ repeats, such as a unit hit twice, which refuses the join. What the frame
 shows about the risk is part of the text, such as how many candidate
 units have nothing below them.
 
-Without \code{frame}, the frame checks are not run. A stratum that may take one
-unit, the pairing BRR needs, several rows per cluster and candidate units
-with nothing below them are then listed in \code{sample_risk}, and a stage that
-takes every unit is recognized only when its draw says so with
-\code{frac = 1}, since a size \code{n} needs the frame to show it. With a frame the
-design is resolved
-against it as \code{\link[=frame_summary]{frame_summary()}} does, without drawing and without using
-random numbers.
+For a design without \code{frame}, the frame checks are not run. A stratum
+that may take one unit, the pairing BRR needs, several rows per cluster
+and candidate units with nothing below them are then listed in
+\code{sample_risk}, and a stage that takes every unit is recognized only when
+its draw says so with \code{frac = 1}, since a size \code{n} needs the frame to show
+it. With a frame the design is resolved against it as \code{\link[=frame_summary]{frame_summary()}}
+does, without drawing and without using random numbers.
+
+A \code{tbl_sample} passed as \code{x} without \code{frame} is read for what it drew.
+Its record of the frame gives the size and take of each stratum it drew
+from and the units it took with certainty, read with its declared
+variance strata, so a stratum of one, the pairing BRR needs and a stage
+that took every unit are settled with \code{decided_by} \code{"sample"}. They stay
+in \code{sample_risk} for a sample executed with \code{frame_digest = "none"}, at a
+stage drawn with a random size, and at a stage whose units taken with
+certainty the record does not give. A sample with no rows is refused in
+every row. A stage whose exact form needs the joint probabilities
+(\code{pps_cps}, \code{pps_sampford}) is supported under the generalized types when
+the record of its phase keeps every unit's chance, as
+\code{frame_digest = "full"} does at every stage and \code{"summary"} at a stage
+drawn on clusters, and refused otherwise. For a design, the need is
+listed in \code{sample_risk}. A sample executed through some of its stages
+is reported for those stages, as its exports read them, with or without
+\code{frame}. The report of its design covers every stage.
 
 To assess a second phase, give the phase-1 sample as \code{frame}: the report
-then covers the two-phase export. A \code{tbl_sample} passed as \code{x} is read
-for its design, and when it is itself a later phase, its earlier phase is
-used. Two facts are also read on the sample itself, since they settle
-its export whatever another draw would give. A sample with no rows is
-refused in every row. A stage whose exact form needs the joint
-probabilities (\code{pps_cps}, \code{pps_sampford}) is supported under the
-generalized types when the record of its phase keeps every unit's chance,
-as \code{frame_digest = "full"} does at every stage and \code{"summary"} at a stage
-drawn on clusters, and refused otherwise. A first phase is always an
-executed sample, so its record decides whether \code{x} is a sample or a
-design. For a design, the need is listed in \code{sample_risk}. The other
-risks stay risks for a sample too.
+then covers the two-phase export. A \code{tbl_sample} that is itself a later
+phase is read with its earlier phase. A first phase is always an executed
+sample, so its record decides the need for joint probabilities whether
+\code{x} is a sample or a design. The other facts of a later phase are read as
+for a design.
 Materialized occasions and shared-weight samples are refused, as \code{x} or as
 \code{frame}, and so is a design with a reserve, or its sample. Their exports
 follow rules of their own, so the report of the design they come from
@@ -128,6 +137,33 @@ phase2 <- sampling_design() |> draw(n = 60, method = "pps_sampford",
                                      mos = households)
 variance_estimators(phase2, phase1)[c("estimator", "status", "note")]
 
+}
+\references{
+Beaumont, J.-F. and \enc{Émond}{Emond}, N. (2022). A bootstrap variance
+estimation method for multistage sampling and two-phase sampling when
+Poisson sampling is used at the second phase. \emph{Stats}, 5(2), 339-357.
+\doi{10.3390/stats5020019}
+
+Beaumont, J.-F. and Patak, Z. (2012). On the generalized bootstrap for
+sample surveys with special attention to Poisson sampling.
+\emph{International Statistical Review}, 80(1), 127-148.
+
+Canty, A. J. and Davison, A. C. (1999). Resampling-based variance
+estimation for labour force surveys. \emph{The Statistician}, 48, 379-391.
+
+Fay, R. E. (1989). Theory and application of replicate weighting for
+variance calculations. \emph{Proceedings of the Section on Survey Research
+Methods}, American Statistical Association.
+
+Preston, J. (2009). Rescaled bootstrap for stratified multistage
+sampling. \emph{Survey Methodology}, 35(2), 227-234.
+
+Rao, J.N.K., Wu, C.F.J. and Yue, K. (1992). Some recent work on
+resampling methods for complex surveys. \emph{Survey Methodology}, 18(2),
+209-217.
+
+Wolter, K. M. (2007). \emph{Introduction to Variance Estimation}, 2nd ed.
+Springer.
 }
 \seealso{
 \link{variance_estimation} for how each selection method's variance

@@ -25,10 +25,7 @@ one-element list are the same input, as they are in \code{\link[=execute]{execut
 and every check here is one \code{\link[=execute]{execute()}} runs before it samples: a
 frame this accepts is a frame execution accepts.}
 
-\item{...}{These dots are for future extensions and must be empty.
-\code{stages} and the arguments after it follow \code{...}, so each must be
-named exactly: the singular \code{stage} is reported rather than
-prefix-matched.}
+\item{...}{Must be empty. Arguments after it are matched by exact name.}
 
 \item{stages}{Which stage(s) to validate against. Defaults to all
 stages, and for a partial \code{tbl_sample} to every remaining stage,
@@ -53,6 +50,16 @@ Throws an informative error if validation fails.
 \description{
 Checks if a data frame contains all required variables for a sampling
 design and reports any issues.
+
+It is one of five checks that run before anything is drawn, each for
+its own question:\tabular{ll}{
+   Function \tab Question it answers \cr
+   \code{validate_frame()} \tab Would \code{\link[=execute]{execute()}} accept this frame for this design? \cr
+   \code{\link[=frame_summary]{frame_summary()}} \tab Which pools, takes and chances does the design resolve on the frame? \cr
+   \code{\link[=exante_expectation]{exante_expectation()}} \tab What chance, or expected number of hits, does each unit of a register have? \cr
+   \code{\link[=compare_designs]{compare_designs()}} \tab Do two designs give the same allocation or the same chances on one frame? \cr
+   \code{\link[=variance_estimators]{variance_estimators()}} \tab Which variance estimators can the design's sample be exported to? \cr
+}
 }
 \details{
 Validation checks include:
@@ -63,27 +70,23 @@ Validation checks include:
 \item Non-empty frame
 \item Finite, non-negative values for MOS variables
 \item In every candidate pool of a stage drawn by size, after any certainty
-selection, a positive total measure of size
-(\code{samplyr_error_mos_zero_sum}), and for a draw without replacement
-other than \code{pps_poisson}, whose probabilities sum to the take, at
-least as many units of positive size as the take
-(\code{samplyr_error_mos_positive_short})
+selection, a positive total measure of size, and for a draw without
+replacement other than \code{pps_poisson}, whose probabilities sum to the take,
+at least as many units of positive size as the take
 \item At a stage with a \code{reserve}, a take of at least 2 in every candidate
 pool that holds more units than its take, whether the take comes from
-\code{n}, \code{frac} or an allocation (\code{samplyr_error_draw_argument})
+\code{n}, \code{frac} or an allocation
 }
 
 A fixed-size stage drawn without replacement whose take exceeds the
 population of a candidate pool is not an error by default, because
 \code{\link[=execute]{execute()}} takes every unit of that pool and warns. A stage that sets
-\code{on_capped = "error"} in \code{\link[=draw]{draw()}} is refused here with
-\code{samplyr_error_size_capped}, as \code{\link[=execute]{execute()}} refuses it. Otherwise
-\code{validate_frame()} names such pools in
-a message of class \code{samplyr_message_capped_pools}, with the \code{stage} and a
-\code{payload} holding \code{pool_keys}, \code{n_capped} and \code{n_pools}. A candidate pool
-is one the stage would draw from if its parent were selected, so the
-message does not depend on the seed. The labels are the \code{pool_key}
-column of \code{frame_summary(design, frame, detail = "pool")}.
+\code{on_capped = "error"} in \code{\link[=draw]{draw()}} is refused here, as \code{\link[=execute]{execute()}} refuses it.
+Otherwise \code{validate_frame()} names such pools in a message of class
+\code{samplyr_message_capped_pools}, with the \code{stage} and a \code{payload} holding
+\code{pool_keys}, \code{n_capped} and \code{n_pools}. A candidate pool is one the stage
+would draw from if its parent were selected, so the message does not depend
+on the seed. The labels are the \code{pool_key} column of \code{frame_summary(design, frame, detail = "pool")}.
 
 In the same way, a candidate parent that lacks a stratum an explicit \code{n}
 names is reported with \code{samplyr_message_absent_strata}, the message
@@ -101,8 +104,8 @@ recomputed from \code{frame} at every stage the digest can anchor
 (stage 1 over the universe and later stages under the recorded
 parents). The report says where the frame drifted, not merely that
 it did.
-\subsection{Ordered stage frames}{
-
+}
+\section{Ordered stage frames}{
 A data frame means one hierarchy. A list means separately supplied
 stage frames, and \code{validate_frame()} then checks everything
 \code{\link[=execute]{execute()}} checks before it draws: the frame count, the columns
@@ -111,27 +114,24 @@ within a unit, ancestry types that must be joinable, and ancestry
 values that name no parent.
 
 Values are judged on every unit a stage could reach, not on the parents a
-draw happens to select: missing, \code{NA} or mistyped strata, clusters,
-measures of size and the other columns a stage reads, reported with class
-\code{samplyr_error_frame_invalid}. \code{\link[=execute]{execute()}} runs the same check on every
-later stage before it draws, so whether a frame is accepted never depends
-on the seed. Both also refuse a size in \code{n} or \code{frac} for a stratum no
-reachable unit belongs to (\code{samplyr_error_alloc_unknown_strata}), which
-would otherwise be dropped without a word. Tables that only describe
-strata, such as \code{variance}, may hold extra rows, and so may a take table
-keyed by a parent's identifier, for the parents a continuation did not
-select.
+draw happens to select. Missing, \code{NA} or mistyped strata, clusters,
+measures of size and the other columns a stage reads are refused.
+\code{\link[=execute]{execute()}} runs the
+same check on every later stage before it draws, so whether a frame is
+accepted never depends on the seed. Both also refuse a size in \code{n} or \code{frac}
+for a stratum no reachable unit belongs to, which would otherwise be dropped
+without a word. Tables that only describe strata, such as \code{variance}, may
+hold extra rows, and so may a take table keyed by a parent's identifier, for
+the parents a continuation did not select.
 
 It also checks candidate coverage, and is stricter there than
 execution: a unit reachable at one stage with no rows in the
-register the next stage samples from is
-\code{samplyr_error_frame_incomplete_register}. \code{\link[=execute]{execute()}} only warns,
+register the next stage samples from is refused. \code{\link[=execute]{execute()}} only warns,
 because the sample it happens to draw may never need that unit. The
 two agree on realized parents, which fail in both.
 }
 
-\subsection{Continuing a partial sample}{
-
+\section{Continuing a partial sample}{
 When \code{design} is a \code{tbl_sample} with stages left to run,
 \code{validate_frame()} checks the supplied frames against the units that
 sample actually selected, through the same transition the
@@ -144,8 +144,7 @@ the executed stages drew from rather than the register the next stage
 needs.
 }
 
-\subsection{Preparing a second phase}{
-
+\section{Preparing a second phase}{
 When \code{frame} is itself a \code{tbl_sample} (that is, the design is being
 prepared as phase 2 of a two-phase sample), \code{validate_frame()} also
 pre-flights the two-phase export requirements. It warns when the
@@ -166,7 +165,7 @@ and is refused here for the same reason \code{\link[=execute]{execute()}} refuse
 clustered stage keeps one representative row, so by the time anything
 downstream looks, the disagreement is gone.
 }
-}
+
 \examples{
 # A design stratified by region, with PPS on household counts
 design <- sampling_design() |>

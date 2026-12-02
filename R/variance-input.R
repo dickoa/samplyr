@@ -125,6 +125,8 @@ build_variance_input <- function(
       is_certainty_probability(prob)
     }
     check_variance_input_prob(prob, unit, wr, i, call)
+    # A unit of a pooled variance stratum is read as drawn with replacement.
+    collapsed <- entry$strata$collapsed %||% rep(FALSE, nrow(df))
     draw_spec <- design$stages[[i]]$draw_spec
     # A balanced draw with replacement books the whole parts too, and its
     # extra hits can exceed one per unit.
@@ -195,6 +197,7 @@ build_variance_input <- function(
       unit = term_unit,
       prob = prob,
       certain = certain,
+      collapsed = collapsed,
       multiplier = multiplier,
       active = active,
       pmr = pmr,
@@ -221,12 +224,14 @@ build_variance_input <- function(
         )
       },
       spread = variance_stage_columns(df, draw_spec$spread),
-      joint = if (entry$method %in% variance_joint_methods) {
+      joint = if (all(collapsed[active])) {
+        NULL
+      } else if (entry$method %in% variance_joint_methods) {
         variance_stage_joint(x, df, design, stages, pos, unit, prob, call)
       } else if (
         identical(entry$method, "pps_brewer") &&
           !identical(pps_brewer, "approximate") &&
-          any(tabulate(pool[active & !duplicated(unit)]) >= 2L)
+          any(tabulate(pool[active & !collapsed & !duplicated(unit)]) >= 2L)
       ) {
         variance_brewer_joint(
           x,
@@ -254,7 +259,7 @@ build_variance_input <- function(
         )
       },
       systematic_draw = is_systematic_draw(draw_spec),
-      order = if (is_systematic_draw(draw_spec)) {
+      order = if (is_systematic_draw(draw_spec) && !all(collapsed[active])) {
         variance_stage_order(x, df, design, stages, pos, unit, pool)
       }
     )
@@ -282,7 +287,7 @@ build_variance_input <- function(
       } else if (wr) {
         as.numeric(certain)
       } else {
-        prob
+        ifelse(collapsed, 0, prob)
       }
     parent <- unit
   }
@@ -849,10 +854,26 @@ build_variance_form <- function(
     }
     pools <- unique(unit_pool)
     members <- lapply(pools, function(p) which(unit_pool == p))
-    sd_form <- variance_systematic_form(s, systematic, call)
+    collapsed <- vapply(
+      members,
+      function(m) {
+        flags <- unique(s$collapsed[first[m]] %||% FALSE)
+        if (length(flags) != 1L) {
+          abort_variance_form(
+            "A pool mixes units read with and without replacement.",
+            call = call
+          )
+        }
+        flags
+      },
+      logical(1)
+    )
+    sd_form <- if (!all(collapsed)) {
+      variance_systematic_form(s, systematic, call)
+    }
     if (!is_null(sd_form)) {
       # Successive differences run in the sampler's order.
-      members <- lapply(members, function(m) {
+      members[!collapsed] <- lapply(members[!collapsed], function(m) {
         m[order(s$order$position[s$unit[first[m]]])]
       })
     }
@@ -866,10 +887,11 @@ build_variance_form <- function(
         where,
         psd,
         call,
-        sd_form = sd_form,
+        sd_form = if (!collapsed[[b]]) sd_form,
         family = family,
         rows = first[m],
-        neighbors = neighbors
+        neighbors = neighbors,
+        collapsed = collapsed[[b]]
       )
       multiplier <- unique(s$multiplier[first[m]])
       if (length(multiplier) != 1L) {
@@ -1105,11 +1127,15 @@ variance_stage_kernel <- function(
   sd_form = NULL,
   family = variance_stage_family(stage, call),
   rows = NULL,
-  neighbors = 3L
+  neighbors = 3L,
+  collapsed = FALSE
 ) {
   n <- length(prob)
   if (identical(family, "poisson")) {
     return(variance_kernel_poisson(prob))
+  }
+  if (collapsed && n >= 2L) {
+    return(variance_kernel_wr(n))
   }
   # A block over several strata needs two units in each of them.
   strata <- if (identical(family, "deville_tille")) stage$pool[rows]
@@ -1120,8 +1146,9 @@ variance_stage_kernel <- function(
       c(
         "Stage {stage$stage} has a stratum with one sampled unit that was not
          taken with certainty.",
-        "i" = "Its variance cannot be estimated from one unit. Collapse the
-               strata before sampling."
+        "i" = "Its variance cannot be estimated from one unit.
+               {.code stratify_by(variance_strata = )} groups such strata,
+               and the same seed draws the same units again."
       ),
       class = "samplyr_error_variance_singleton",
       call = call
@@ -1403,12 +1430,4 @@ variance_stage_family <- function(
     )
   }
   family
-}
-
-#' The variance of the weighted total of y under the input's form
-#' @noRd
-variance_input_total <- function(input, form, y) {
-  u <- input$weight * y
-  u[input$weight == 0] <- 0
-  variance_form_quad(form, u)[1, 1]
 }

@@ -16,14 +16,14 @@ the respondents follow from the record of what the field did.
 Many national survey programs, the DHS and MICS among them, allow no
 substitution and adjust for nonresponse in the weights. A reserve list
 serves a protocol that substitutes, and is not a reason to adopt one.
-\subsection{Workflow}{
-
+}
+\section{Workflow}{
 \code{draw(n = 8, reserve = 4)} asks each pool for a take of 8 and a list of
 12. \code{\link[=execute]{execute()}} draws the list with the stage's method and adds
 \code{.reserve_k}, which is 0 for the take and ranks the reserve units 1 to 4
 in release order. The weight at that stage is the chance of the whole
 list. The field works the take, releases reserve units in order, and
-records a code for every unit it released. \code{execute(sample, response_status = result)} reads those codes, settles each pool, and
+records a code for every unit it released. \code{execute(sample, response_status = result)} takes those codes, settles each pool, and
 returns the respondents with their weights. Only a settled sample can be
 exported, take a new phase, or go to \code{\link[=share_weights]{share_weights()}} or
 \code{\link[=stack_frames]{stack_frames()}}. Lists drawn with \code{execute(reps = )} are settled one
@@ -39,10 +39,20 @@ A reserve at the first stage, such as reserve enumeration areas for
 areas that cannot be reached, is settled before the next stage is drawn.
 Execute it with \code{stages = 1}, settle it, then continue from the settled
 sample with \code{execute(settled, listing)}.
+
+A sample is settled once. A pool whose eligible units include no
+respondent returns no rows, and its weight is carried to the export. A
+stage below the reserve is drawn from the settled sample,
+\code{execute(settled, listing)}, and a call that would draw it from the list
+is refused (\code{samplyr_error_reserve_unsettled}), as is a new phase drawn
+from the list. \code{\link[=write_design]{write_design()}} records the settlement for
+\code{\link[=replay_design]{replay_design()}}, which rebuilds the response status column from the
+recorded categories, in the column's type, so a code keeps its leading
+digit only (2.1 is replayed as 2) and the export codes its added rows as
+before.
 }
 
-\subsection{Field protocol}{
-
+\section{Field protocol}{
 The weights hold only if the field follows the protocol below.
 \itemize{
 \item The office holds the reserve and releases units in \code{.reserve_k} order.
@@ -60,12 +70,11 @@ exists, the estimates carry a bias that no weight removes (Vehovar
 }
 }
 
-\subsection{Response status codes}{
-
+\section{Response status codes}{
 The column named by \code{response_status} holds the final disposition of
 each released unit, in the terms of the AAPOR Standard Definitions. It
 records whether the unit was eligible as well as whether it responded.
-A code is read by its leading digit, so \code{2.24} and \code{"2.24"} are both an
+A code is classified by its leading digit, so \code{2.24} and \code{"2.24"} are both an
 eligible non-interview, and four words stand for the four categories.\tabular{lll}{
    Code \tab Word \tab Meaning \cr
    1 \tab \code{"interview"} \tab complete or partial interview \cr
@@ -85,8 +94,7 @@ keeps for dwellings known to be occupied. Coding such a unit 2 counts it
 as eligible.
 }
 
-\subsection{Weights}{
-
+\section{Weights}{
 Before settlement, \code{.weight_k} at the reserve stage is the inverse of the
 list's chance, \code{N / (n + reserve)} in a pool large enough for the whole
 list. That weight describes the list, not the units the field ends up
@@ -137,8 +145,7 @@ between pools, as a standard deviation net of each pool's own sampling
 noise. It is 0 when that noise explains all the spread.
 }
 
-\subsection{Export}{
-
+\section{Export}{
 A sample whose reserve is not settled is refused by every export, and by
 \code{\link[=design_effect]{design_effect()}}, \code{\link[=effective_n]{effective_n()}} and \code{\link[=varcomp]{varcomp()}}
 (\code{samplyr_error_reserve_unsettled}), since its weights describe the whole
@@ -267,8 +274,7 @@ stage (\code{samplyr_error_cohort_stages}), since its master is never
 complete.
 }
 
-\subsection{Other forms of substitution}{
-
+\section{Other forms of substitution}{
 Other forms of substitution change the design in a way no weight
 records, and samplyr does not support them. These include substitutes
 matched to the failed unit, substitutes chosen by the interviewer, and
@@ -289,8 +295,7 @@ each unit the weight of the units released. \link{panel_assignment}
 describes schedules.
 }
 
-\subsection{Planning a reserve}{
-
+\section{Planning a reserve}{
 Plan the take net of the units the reserve replaces. A svyplan plan
 whose \code{eligibility_rate} or \code{resp_rate} is below 1 can inflate the take
 for the same losses, so the field works until it has more respondents
@@ -328,7 +333,7 @@ A reserve controls the number of respondents in each pool. It removes
 no nonresponse bias, since the respondents still differ from the
 nonrespondents as they would without it (Vehovar 1999, Lynn 2004).
 }
-}
+
 \examples{
 # Two enumeration areas per region, then 8 households and a reserve of 4
 frame <- bfa_eas[bfa_eas$households >= 20, ]

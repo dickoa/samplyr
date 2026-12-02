@@ -671,6 +671,186 @@ test_that("a with-replacement component may repeat its key", {
 
 ## Independence
 
+# Frames a (ids 1 to 20) and b (ids 11 to 30) share the units 11 to 20.
+# Bernoulli at rate 1/2 on the PRN u keeps the units with u below 1/2.
+coupled_population <- function() {
+  u <- rep(c(0.1, 0.3, 0.6, 0.8), length.out = 30)
+  data.frame(
+    id = 1:30,
+    u = u,
+    v = rev(u) + 0.05,
+    y = (1:30)^2,
+    in_a = 1:30 <= 20,
+    in_b = 1:30 > 10
+  )
+}
+
+coupled_draw <- function(population, member, prn, seed) {
+  design <- sampling_design() |>
+    draw(frac = 0.5, method = "bernoulli", prn = !!rlang::sym(prn))
+  suppressMessages(execute(
+    design,
+    population[population[[member]], ],
+    seed = seed
+  ))
+}
+
+test_that("frames drawn on the same PRNs are not read as independent", {
+  skip_if_not_installed("survey")
+  population <- coupled_population()
+  # Both frames keep the overlap units with u < 1/2, whatever the seeds.
+  stack <- stack_frames(
+    a = coupled_draw(population, "in_a", "u", 1),
+    b = coupled_draw(population, "in_b", "u", 2),
+    membership = c(a = "in_a", b = "in_b"),
+    key = id
+  )
+  expect_identical(attr(stack, "prn_coupled"), "a and b")
+  expect_error(
+    as_svydesign(stack),
+    class = "samplyr_error_frame_stack_coupled"
+  )
+  expect_error(
+    as_svrepdesign(stack),
+    class = "samplyr_error_frame_stack_coupled"
+  )
+  # The rows and weights stay, one per selection in each frame.
+  expect_identical(
+    nrow(as.data.frame(stack)),
+    sum(population$u[1:20] < 0.5) + sum(population$u[11:30] < 0.5)
+  )
+
+  # PRNs of their own, or a column of the same name holding other values,
+  # couple nothing.
+  for (b in list(
+    coupled_draw(population, "in_b", "v", 2),
+    coupled_draw(transform(population, u = v), "in_b", "u", 2)
+  )) {
+    stack <- stack_frames(
+      a = coupled_draw(population, "in_a", "u", 1),
+      b = b,
+      membership = c(a = "in_a", b = "in_b"),
+      key = id
+    )
+    expect_length(attr(stack, "prn_coupled"), 0L)
+    expect_s3_class(suppressWarnings(as_svydesign(stack)), "multiframe")
+  }
+  # A take-all component draws nothing on its PRNs.
+  census <- suppressMessages(execute(
+    sampling_design() |> draw(frac = 1),
+    population[population$in_b, ]
+  ))
+  stack <- stack_frames(
+    a = coupled_draw(population, "in_a", "u", 1),
+    b = census,
+    membership = c(a = "in_a", b = "in_b"),
+    key = id
+  )
+  expect_length(attr(stack, "prn_coupled"), 0L)
+})
+
+test_that("frames couple when most of their common units share a PRN", {
+  # Ten units in both frames, each selected by Bernoulli at rate 1/2 since
+  # every PRN is below 1/2. Frame b repeats frame a's PRN on k of them.
+  stacked <- function(k) {
+    u <- (1:10) / 40
+    w <- u + 0.001
+    w[seq_len(k)] <- u[seq_len(k)]
+    population <- data.frame(id = 1:10, u = u, w = w, in_a = TRUE, in_b = TRUE)
+    stack_frames(
+      a = coupled_draw(population, "in_a", "u", 1),
+      b = coupled_draw(population, "in_b", "w", 2),
+      membership = c(a = "in_a", b = "in_b"),
+      key = id
+    )
+  }
+  # One tie is a chance a coarse PRN can give, and half is no majority.
+  expect_length(attr(stacked(1), "prn_coupled"), 0L)
+  expect_length(attr(stacked(5), "prn_coupled"), 0L)
+  expect_identical(attr(stacked(6), "prn_coupled"), "a and b")
+})
+
+test_that("registers show PRNs shared by units only one frame selected", {
+  skip_if_not_installed("survey")
+  # The overlap units all have u above 1/2, so neither frame selects one of
+  # them, and only the registers carry the shared values.
+  population <- coupled_population()
+  population$u[11:20] <- 0.7
+  a <- coupled_draw(population, "in_a", "u", 1)
+  b <- coupled_draw(population, "in_b", "u", 2)
+  expect_length(intersect(a$id, b$id), 0L)
+  without <- stack_frames(
+    a = a,
+    b = b,
+    membership = c(a = "in_a", b = "in_b"),
+    key = id
+  )
+  expect_length(attr(without, "prn_coupled"), 0L)
+  with <- stack_frames(
+    a = a,
+    b = b,
+    membership = c(a = "in_a", b = "in_b"),
+    key = id,
+    overlaps = exante_overlaps(
+      list(
+        a = population[population$in_a, ],
+        b = population[population$in_b, ]
+      ),
+      by = c(id = "id")
+    )
+  )
+  expect_identical(attr(with, "prn_coupled"), "a and b")
+  expect_error(
+    as_svrepdesign(with, estimator = "expected"),
+    class = "samplyr_error_frame_stack_coupled"
+  )
+})
+
+test_that("frames are coupled by the PRNs they drew on, not the column", {
+  skip_if_not_installed("survey")
+  population <- coupled_population()
+  b <- coupled_draw(population, "in_b", "u", 2)
+  # The PRN column edited after the draw still shows the values drawn on.
+  b$u <- b$u + 0.01
+  stack <- stack_frames(
+    a = coupled_draw(population, "in_a", "u", 1),
+    b = b,
+    membership = c(a = "in_a", b = "in_b"),
+    key = id
+  )
+  expect_identical(attr(stack, "prn_coupled"), "a and b")
+  expect_error(
+    as_svydesign(stack),
+    class = "samplyr_error_frame_stack_coupled"
+  )
+
+  # The same at a first stage of clusters, recorded for the stage below.
+  clusters <- data.frame(
+    id = 1:30,
+    psu = rep(1:10, each = 3),
+    u = rep((1:10 - 0.5) / 10, each = 3),
+    m = rep(1:10, each = 3),
+    in_a = TRUE,
+    in_b = TRUE
+  )
+  design <- sampling_design() |>
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 4, method = "pps_sps", mos = m, prn = u) |>
+    add_stage() |>
+    draw(n = 2)
+  a <- suppressMessages(execute(design, clusters, seed = 1))
+  b <- suppressMessages(execute(design, clusters, seed = 5))
+  b$u <- b$u + 0.001
+  stack <- stack_frames(
+    a = a,
+    b = b,
+    membership = c(a = "in_a", b = "in_b"),
+    key = id
+  )
+  expect_identical(attr(stack, "prn_coupled"), "a and b")
+})
+
 test_that("one seed used by two frames warns", {
   expect_warning(
     stack_frames(
@@ -799,7 +979,7 @@ test_that("summary returns the figures it prints", {
   frames <- frame_fixture()
   summarized <- summary(frames)
   expect_s3_class(summarized, "summary_frame_stack")
-  expect_identical(summarized$stack, frames)
+  expect_false("stack" %in% names(summarized))
   expect_identical(summarized$n_frames, 2L)
   expect_identical(summarized$n_rows, 8L)
   expect_identical(summarized$key, "id")
@@ -940,5 +1120,43 @@ test_that("a unit sampled in two frames states one chance in each", {
       overlaps = overlaps
     ),
     class = "samplyr_error_stack_frames_overlaps"
+  )
+})
+
+test_that("srvyr takes a frame stack through its replicate export", {
+  skip_if_not_installed("survey")
+  skip_if_not_installed("srvyr")
+  stack <- frame_fixture()
+  rep <- suppressWarnings(srvyr::as_survey_rep(stack, type = "bootstrap"))
+  expect_s3_class(rep, "tbl_svy")
+  direct <- suppressWarnings(as_svrepdesign(stack, type = "bootstrap"))
+  expect_identical(
+    unclass(stats::weights(rep, type = "analysis")),
+    unclass(stats::weights(direct, type = "analysis"))
+  )
+  # srvyr has no converter for survey's multiple-frame design.
+  expect_error(
+    srvyr::as_survey_design(stack),
+    class = "samplyr_error_srvyr_unsupported"
+  )
+})
+
+test_that("the key can name its column through .data", {
+  k <- "id"
+  stack <- stack_frames(
+    a = frame_component("in_a"),
+    b = frame_component("in_b"),
+    membership = c(a = "in_a", b = "in_b"),
+    key = .data[[k]]
+  )
+  expect_identical(attr(stack, "key"), "id")
+  expect_error(
+    stack_frames(
+      a = frame_component("in_a"),
+      b = frame_component("in_b"),
+      membership = c(a = "in_a", b = "in_b"),
+      key = "id"
+    ),
+    class = "samplyr_error_stack_frames_key"
   )
 })

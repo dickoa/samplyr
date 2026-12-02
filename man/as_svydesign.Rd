@@ -23,10 +23,9 @@ as_svydesign(x, ...)
 \code{\link[survey:twophase]{survey::twophase()}} for a sample exported as two phases. In
 particular, you can pass \code{pps = survey::ppsmat(joint_matrix)} to
 supply exact joint inclusion probabilities instead of the default
-Brewer approximation (see Details). Every argument must be named, and
-its name must be one the receiving function accepts: \code{nest} and
-\code{method} follow the \code{...} and so are matched exactly, and a near miss
-such as \code{nes} is reported rather than forwarded. The design arguments
+Brewer approximation (see Details). Every argument must be named, with
+a name the receiving function accepts, and \code{nest} and \code{method} are
+matched by exact name. The design arguments
 themselves (\code{ids}, \code{strata}, \code{weights}, \code{probs}, \code{fpc}, \code{data}, and
 \code{subset} for a two-phase sample) are derived from the sample and cannot
 be given here.}
@@ -48,32 +47,26 @@ Brewer's for \code{pps_systematic}, and with replacement for
 \code{pps_systematic_mr}. \code{"warn"} (default) applies it and warns
 once per call, naming every affected stage and its approximation.
 \code{"approximate"} applies it silently, for a caller who has acknowledged
-it, and \code{"error"} refuses. Census stages are exempt, since a stage that
-took everything within reach contributes no variance, and so is a
-\code{pps_systematic} first stage exported with a caller-supplied \code{pps}
-object. A stage that drew one unit in each pool is exempt too, since a
-single random start takes each unit with its chance whatever the frame
-order. A \code{pps_systematic_mr} stage is not exempt as a census, since a
-take of \eqn{N}{N} or more counts draws, and the with-replacement export
-gives it a variance even when every unit's hits are fixed. It is exempt
-when every unit it holds was taken with certainty, which the export
-gives no variance. The choice, the
-affected stages and each stage's approximation are recorded in the
-\code{"samplyr_systematic_variance"} attribute of the result.
+it, and \code{"error"} refuses. Stages whose variance does not depend on the
+frame order are exempt, such as a census or one unit drawn in each pool,
+and so is a \code{pps_systematic} first stage exported with a \code{pps} object
+the caller supplies (\link{variance_estimation} lists the exemptions). The
+choice, the affected stages and each stage's approximation are recorded
+in the \code{"samplyr_systematic_variance"} attribute of the result.
 \code{\link[=as_svrepdesign]{as_svrepdesign()}} takes the same argument for its own approximation of
 these stages.}
 
 \item{stages}{\code{NULL}, the default, exports every executed stage. A prefix
 of the executed stages, such as \code{1} or \code{1:2}, keeps those stages and
-reads the last as drawn with replacement within its parents, without a
+treats the last as drawn with replacement within its parents, without a
 finite population correction, so it carries the variance of every stage
 below. \code{stages = 1} is the ultimate-cluster variance. A kept stage of
 random size (\code{bernoulli}, \code{pps_poisson}), or one below a certainty
-unit, is refused, because this reading drops the variance of its
+unit, is refused, because this treatment drops the variance of its
 sample size. \code{as_svrepdesign(x, type = "rwyb")} estimates it. A
 materialized occasion and a settled reserve take \code{stages = 1} only,
 which is how they are exported anyway, and a two-phase sample or one
-with shared weights takes none (\code{samplyr_error_survey_argument}).}
+with shared weights takes none.}
 }
 \value{
 A \code{survey.design2} object for single-phase and multi-stage samples
@@ -81,7 +74,7 @@ and for materialized occasions, or a \code{twophase}/\code{twophase2} object for
 two-phase samples and for occasions exported with \code{method}. The \code{survey}
 package is required but not imported, so it must be installed. A sample
 with no rows, which a random-size draw can return under \code{on_empty}, is
-refused (\code{samplyr_error_survey_empty_sample}).
+refused.
 }
 \description{
 Creates a \code{\link[survey:svydesign]{survey::svydesign()}} object from a \code{tbl_sample}, using
@@ -133,8 +126,8 @@ the exported call is equivalent to:
   nest    = TRUE
 )
 }\if{html}{\out{</div>}}
-\subsection{Multi-stage designs}{
-
+}
+\section{Multi-stage designs}{
 Exactness depends on the variance treatment available for each method
 (\link{variance_estimation}). A design whose first stage is a census of PSUs
 attributes all variance to the later stages. Executing stages
@@ -145,21 +138,20 @@ design.
 An unclustered element-sampling stage \emph{followed by further stages} is
 not nested cluster sampling, because the later selections are
 conditional on the realized element sample, which is phase sampling.
-\code{\link[=execute]{execute()}} refuses it (\code{samplyr_error_stage_parent_id}). Express it as a
+\code{\link[=execute]{execute()}} refuses it. Express it as a
 two-phase sample instead: execute the element stage under its first-phase
 design, then a new second-phase design with that sample as its frame.
 
 A variance compares primary units, so a design whose first stage holds a
 single unit not taken with certainty, outside any stratum, has no
-variance estimate and is refused (\code{samplyr_error_export_one_unit}). That
+variance estimate and is refused. That
 covers one unit drawn from several and a single draw with replacement,
 whose weight of one is an expected hit rather than a certainty. A census
 of that unit, or a recorded certainty, is exported, with no first-stage
 variance.
 }
 
-\subsection{Two-phase samples}{
-
+\section{Two-phase samples}{
 A \emph{new} phase-2 \code{sampling_design} executed with the phase-1 \code{tbl_sample}
 as its frame, as in \code{phase2 <- execute(design2, phase1)}, records a
 previous-phase link, and \code{as_svydesign()} calls \code{\link[survey:twophase]{survey::twophase()}}.
@@ -170,63 +162,31 @@ a PSU hit twice by \code{pps_multinomial}, links to the hit phase 2 reached.
 Rows that a later phase-2 stage drew from a register of its own carry no
 position, so the phases are then joined on the identifiers either phase
 declares with \code{\link[=cluster_by]{cluster_by()}}, which must identify the phase-1 rows phase 2
-reaches (\code{samplyr_error_twophase_bridge}) and be constant within each
-phase-2 unit (\code{samplyr_error_phase_key_ambiguous}).
+reaches and be constant within each phase-2 unit.
 
 Phase 2 may take whole phase-1 EAs, or EAs and then some of their
 households. Each phase-2 unit must lie within one phase-1 primary unit,
-each hit counting as one (\code{samplyr_error_phase_cluster_spans_psu}). For
-\code{method = "full"}, declare the households phase 2 draws, as in
-\code{cluster_by(hh_id)}. \code{\link[survey:twophase]{survey::twophase()}} reads phase 2 as a subset of
-the phase-1 rows, which cannot hold a unit drawn twice, so a phase 2 drawn
-with replacement is refused (\code{samplyr_error_twophase_phase2_wr}). So is a
-phase 1, or a phase 2, whose rows hold a single primary unit outside a
-stratum (\code{samplyr_error_export_one_unit}).
+each hit counting as one. For \code{method = "full"}, declare the households
+phase 2 draws, as in \code{cluster_by(hh_id)}. \code{\link[survey:twophase]{survey::twophase()}} treats
+phase 2 as a subset of the phase-1 rows, so a phase 2 drawn with
+replacement is refused, and so is a phase whose rows hold a single
+primary unit outside a stratum.
 
 A phase-1 stratum holding a single unit not taken with certainty has no
-variance estimate. The default \code{"full"} method would read the unit's
-squared total as one and does not follow \code{survey.lonely.psu}, so it is
-refused (\code{samplyr_error_lonely_psu}). \code{"approx"} and \code{"simple"} estimate
-phase 1's part with survey's one-phase code, which follows that option,
-and warn under its default \code{"fail"} (\code{samplyr_warning_lonely_psu}).
+variance estimate. The default \code{"full"} method does not follow
+\code{survey.lonely.psu}, so it is refused. \code{"approx"} and \code{"simple"} follow
+that option, and warn under its default \code{"fail"}
+(\code{samplyr_warning_lonely_psu}).
 
-The three values of \code{method} read the phase-1 part of the variance
-differently. \code{"full"} reads the probabilities stage by stage, from phase
-1's finite population corrections. \code{"approx"} and \code{"simple"} estimate it
-from the phase-2 rows, weighting each phase-1 primary unit by its chance
-of entering phase 2. That is exact when phase 2 takes whole phase-1
-units or phase 1 selects elements. When phase 2 subsamples inside the
-units phase 1 selected, the row's chance stands in for the unit's, which
-is one, and the phase-1 part is overstated
-(\code{samplyr_warning_twophase_approx}). \code{"full"} cannot state the
-probabilities of a phase 1 drawn with replacement above a later stage,
-unless that stage took only certainty units, and is refused there
-(\code{samplyr_error_twophase_stage_probs}). It is refused as well when phase
-2 subsamples inside clusters that phase 1's last stage drew with
-replacement, where it understates the variance
-(\code{samplyr_error_twophase_wr_subsample}). A phase 2 drawn within each hit
-is exported as one phase instead (see below). In the second case, draw
-the units inside those clusters as a stage of phase 1 first, with
-\code{add_stage() |> draw(frac = 1)}.
-
-The export computes the phase-1 part of the variance with each phase-1
-stratum's own sample size, also when phase 2 keeps unequal shares of the
-phase-1 strata. A phase 2 stratified across the phase-1 strata can give a
-negative variance in some samples, since the Horvitz-Thompson form is not
-guaranteed positive, and \code{method = "approx"} gives a finite standard
-error there.
-
-A clustered first phase needs its second phase drawn inside each of its
-units, with \verb{stratify_by(<unit>)}, or by taking whole phase-1 units
-before sampling inside them. When phase 2 draws smaller units across the
-phase-1 clusters, the estimator is unbiased over repeated samples but
-unstable in one, and can be negative
-(\code{samplyr_warning_twophase_across_units}). The weights are exact either
-way.
+The three values of \code{method} estimate the phase-1 part of the variance
+differently, and \code{"full"} is refused where it cannot state the
+probabilities of a phase 1 drawn with replacement.
+\link{variance_estimation} compares the three, and gives the forms of the
+two-phase variance, when they can be negative, and what a clustered
+phase 1 needs.
 }
 
-\subsection{A subsample within pools is one phase}{
-
+\section{A subsample within pools is one phase}{
 One shape is not exported as two phases. Phase 1's final stage draws
 elements by \code{srswor} or \code{systematic}, and phase 2 draws the same way,
 without clusters, with one stratum per final-stage pool of phase 1, as in
@@ -235,8 +195,7 @@ simple random subsample of a simple random sample is a simple random
 sample, so the two phases are phase 1's multi-stage design with a smaller
 final take. \code{as_svydesign()} and \code{as_svrepdesign()} export it that way,
 with phase 1's strata, clusters and finite population corrections and
-phase 2's weights, whatever phase 1's earlier stages drew. Half of each
-EA's households kept for a second questionnaire is this shape. \code{method}
+phase 2's weights, whatever phase 1's earlier stages drew. \code{method}
 does not apply to it, and no row identifier is needed to link the
 phases. Below a stage that can take a unit more than once, each hit is a
 pool of its own. Phase 2 names it by the hit number it carries, as in
@@ -249,32 +208,23 @@ more coarsely or more finely than the pools, clustered, or drawn with
 unequal probabilities keeps the two-phase route.
 }
 
-\subsection{Two-phase samples that are refused}{
-
-\code{\link[survey:twophase]{survey::twophase()}} takes no \code{pps} for the first phase, so any other
-two-phase sample, or occasion exported with \code{method}, whose phase 1 was
-drawn with unequal probabilities without replacement is refused
-(\code{samplyr_error_twophase_phase1_pps}, \code{samplyr_error_occasion_phase1_pps}).
-So are \code{cube}, first-stage \code{pps_poisson} and the spatial methods, which
-are unsupported at either phase. Equal-probability first phases export,
-stratified, clustered, multi-stage and with-replacement alike. A
-two-phase sample has a replicate export in three shapes, the subsample
-within pools above, a second phase of a phase 1 fixed in one primary unit
-(every stage taken for sure, which can be a census of its elements), and
-random groups of a design executed whole with \code{reps}, a refused one
-included (see \code{\link[=as_svrepdesign]{as_svrepdesign()}}). The weights of a refused sample are
-exact, so totals and means are right. For a variance, the ultimate-cluster approximation
-treats phase 1's units as drawn with replacement and carries everything
-below in them. It leaves out phase 1's correction and overstates the
-variance, and more so when phase 2 was drawn across the phase-1 units:
+\section{Two-phase samples that are refused}{
+A two-phase sample, or an occasion exported with \code{method}, whose phase 1
+was drawn with unequal probabilities without replacement is refused,
+and so are \code{cube}, first-stage \code{pps_poisson} and the spatial methods.
+Equal-probability first phases export, stratified, clustered,
+multi-stage and with-replacement alike. The weights of a refused sample
+are exact, so totals and means are right. \link{variance_estimation} gives
+why, the replicate exports that remain, and how far an ultimate-cluster
+approximation overstates. That approximation exports the second phase by
+its first-stage units, as in this call:
 
 \if{html}{\out{<div class="sourceCode r">}}\preformatted{survey::svydesign(ids = ~ea_id, strata = ~region, weights = ~.weight,
                   data = as.data.frame(phase2))
 }\if{html}{\out{</div>}}
 }
 
-\subsection{Occasions}{
-
+\section{Occasions}{
 A materialized occasion, \code{execute(master, period = p)}, is exported as one
 phase by ultimate clusters. The master's stage-1 units are the clusters,
 its stage-1 stratification variables the strata, and the occasion's weights
@@ -283,72 +233,42 @@ the activation are carried in the unit totals, so the master may have
 been drawn by any method, with probabilities proportional to size
 included. It is the variance rotating household surveys publish for each
 quarter or month. Zones and variance pairs are not used, since activation
-leaves most zones with one unit or none.
+leaves most zones with one unit or none. \link{variance_estimation} gives how
+units taken with certainty enter it.
 
-A stage-1 unit taken with certainty, with a later stage drawn inside it,
-represents itself. It is a stratum of its own, whose clusters are its
-units of the next stage, since only they vary between samples. A unit of
-a stratum taken as a census counts as taken with certainty, unless the
-panels are assigned at stage 1, so that each occasion holds only some of
-its units. A unit taken with certainty and nothing drawn inside it, a
-stage-1 cluster with no later stage or an element, is the same in every
-sample. It is a stratum of its own taken as a census, the one stratum
-with a finite population correction, so it adds no variance. Leaving out
-the correction elsewhere overstates the variance where a stratum's
-sampling fraction is large.
-
-A one-stage master that took every unit, rotated by its panels, varies
-only by which units an occasion holds. Within each quota block the
-occasion draws its units without replacement, so the blocks are the
-strata and the block sizes the correction, which gives the occasion's
-variance exactly.
-
-A window of several occasions, \code{execute(master, period = 1:3)}, is exported
-the same way. A unit's rows over the window are one cluster, and the
-strata are crossed with the quota block and the occasions of the window
-a unit is active at, which its panel fixes. The design is calibrated on
-each stratum's total of the units' activation multipliers, which leaves
-the weights unchanged and gives merged strata ratio residuals.
-\link{panel_assignment} gives the rule and the smaller strata. \code{method} is
-refused for a window.
-
-An occasion of a master whose later stages are still drawn one period or
-cohort at a time is exported the same way, from its own rows. The
-two-phase export reads the whole master and refuses it
-(\code{samplyr_error_occasion_provisional}).
+A window of several occasions, \code{execute(master, period = 1:3)}, is
+exported the same way, with a unit's rows over the window as one cluster
+(\link{panel_assignment} gives its strata and calibration), and \code{method} is
+refused for it. An occasion of a master whose later stages are still drawn
+one period or cohort at a time is exported from its own rows, and the
+two-phase export refuses it.
 
 \code{\link[=as_svrepdesign]{as_svrepdesign()}} replicates the same design, and \code{\link[srvyr:as_survey_design]{as_survey_design()}}
-follows \code{as_svydesign()}. \code{pps} is refused (\code{samplyr_error_survey_argument}),
-and so is an occasion holding a single primary unit
-(\code{samplyr_error_occasion_one_unit}). An occasion that activates every unit
-is the master's own design and is exported as such.
+follows \code{as_svydesign()}. \code{pps} is refused, and so is an occasion holding a
+single primary unit. An occasion that activates every unit is the master's
+own design and is exported as such.
 }
 
-\subsection{Modified samples and domain analysis}{
+\section{Modified samples and domain analysis}{
+\code{as_svydesign()} refuses a \code{tbl_sample} whose rows changed after
+\code{\link[=execute]{execute()}}, removed by \code{\link[dplyr:filter]{dplyr::filter()}} or \code{[}, added, or duplicated by
+a join, or whose design columns (\code{.weight}, \code{.weight_k}, \code{.fpc_k}, the
+strata, cluster and declared variance strata columns) were overwritten,
+dropped or renamed. A column added under a name samplyr writes itself,
+such as \code{.variance_group_k}, is refused as well. The sample is compared
+with an integrity record stored at execution, so base assignment,
+\code{rbind()} and third-party verbs are caught too, and an overwrite that
+left every value identical passes. Reordering rows, one-to-one joins,
+new data columns and one complete replicate extracted with
+\code{filter(.replicate == r)} are accepted.
 
-\code{as_svydesign()} raises an error on a \code{tbl_sample} whose row set changed
-after \code{\link[=execute]{execute()}} (rows removed by \code{\link[dplyr:filter]{dplyr::filter()}} or \code{[}, added, or
-duplicated by a join) or whose internal design columns (\code{.weight},
-\code{.weight_k}, \code{.fpc_k}, ...) were overwritten, dropped, or renamed. The
-sample is verified against an integrity record stored at execution (row
-count and a hash of the weights, design metadata, and strata and cluster
-columns), so changes the dplyr hooks cannot see (base assignment,
-\code{rbind()}, vctrs operations, third-party verbs) are also caught, and an
-overwrite that left every value identical passes. Row reordering,
-one-to-one joins, and adding ordinary data columns do not mark the
-sample. One complete replicate extracted from a replicated execution
-(\code{filter(.replicate == r)}) is verified against the execution metadata
-and remains supported. A later stage drawn from a modified sample is
-refused too, since its weights carry the change, and so is every stage
-drawn after it.
-
-A second phase drawn from a modified sample is refused by both exports
-as well (\code{samplyr_error_modified_sample}). They read the phase-1 rows as
-the whole first phase, and removed rows would give it other
-probabilities and another variance. Random groups of replicates read
-only the replicate totals and remain. To subsample the eligible units of
-phase 1, draw phase 2 from phase 1 as executed with the eligibility
-column as a phase-2 stratum, then subset the exported design.
+A later stage drawn from a modified sample is refused, since its weights
+carry the change, and so is every stage drawn after it. A second phase
+drawn from one is refused by both exports, which take the phase-1 rows as
+the whole first phase. Random groups, which use only the replicate
+totals, remain. To subsample the eligible units of phase 1,
+draw phase 2 from phase 1 as executed with the eligibility column as a
+phase-2 stratum, then subset the exported design.
 
 Dropping out-of-domain rows before conversion is not domain estimation.
 The point estimate can agree, but its variance estimate is generally
@@ -362,39 +282,33 @@ as_survey_design(sample) |> filter(domain) |> summarise(...)
 }\if{html}{\out{</div>}}
 }
 
-\subsection{Variance by selection method}{
-
+\section{Variance by selection method}{
 Which estimator each selection method reaches, how exact it is, and which
 designs are refused are in \link{variance_estimation}.
 
-\code{pps} is read as follows. \code{"brewer"} is the default treatment and keeps
-every stage. \code{FALSE} states that no stage is PPS, so it is refused on a
-design with one. \code{"overton"}, \code{\link[survey:HR]{survey::HR()}} and the matrix objects
-(\code{\link[survey:ppsmat]{survey::ppsmat()}}, \code{\link[survey:poisson_sampling]{survey::poisson_sampling()}}) are single-stage in
-survey, so a multi-stage sample is exported at stage 1 with a warning.
-They need stage 1 drawn with unequal probabilities without replacement,
-or by Poisson sampling with a size measure. \code{"overton"} and
-\code{\link[survey:HR]{survey::HR()}} assume a fixed sample size, so they are refused on a
-Poisson stage 1, whose exact variance is the default export.
-\code{\link[survey:poisson_sampling]{survey::poisson_sampling()}} assumes independent selections, so it is
-refused on a fixed-size stage 1. A matrix object is indexed by row, so it
-also needs one row per stage-1 unit, and a sample with several is refused
-(\code{samplyr_error_pps_rows_per_psu}). On a fixed-size stage drawn with
-unequal probabilities without replacement, a \code{\link[survey:ppsmat]{survey::ppsmat()}} export
-defaults to \code{variance = "YG"} unless \code{variance} is supplied in \code{...},
-because the Horvitz-Thompson quadratic form can be negative even with an
-exact joint matrix. Any other \code{pps} value is refused
-(\code{samplyr_error_pps_argument}). A two-phase export takes no \code{pps},
-because \code{\link[survey:twophase]{survey::twophase()}} does not apply it to the phase-2 variance
-(\code{samplyr_error_twophase_phase2_pps}). A phase 2 of one stage drawn with
-\code{pps_sampford}, \code{pps_cps}, \code{pps_brewer}, \code{pps_sps} or \code{pps_pareto} is
-exported with its joint inclusion probabilities, computed on the phase-1
-sample, and needs \code{method = "full"}. Any other unequal-probability,
-balanced or spatial phase 2 is refused with the same class.
+\code{pps} takes these values. \code{"brewer"} is the default treatment and keeps every
+stage. \code{FALSE} states that no stage is PPS, so it is refused on a design with
+one. \code{"overton"}, \code{\link[survey:HR]{survey::HR()}} and the matrix objects (\code{\link[survey:ppsmat]{survey::ppsmat()}},
+\code{\link[survey:poisson_sampling]{survey::poisson_sampling()}}) are single-stage in survey, so a multi-stage
+sample is exported at stage 1 with a warning. They need stage 1 drawn with
+unequal probabilities without replacement, or by Poisson sampling with a size
+measure. \code{"overton"} and \code{\link[survey:HR]{survey::HR()}} assume a fixed sample size, so they
+are refused on a Poisson stage 1, whose exact variance is the default export.
+\code{\link[survey:poisson_sampling]{survey::poisson_sampling()}} assumes independent selections, so it is refused
+on a fixed-size stage 1. A matrix object is indexed by row, so it also needs
+one row per stage-1 unit, and a sample with several is refused. On a
+fixed-size stage drawn with unequal probabilities without replacement, a
+\code{\link[survey:ppsmat]{survey::ppsmat()}} export defaults to \code{variance = "YG"} unless \code{variance} is
+supplied in \code{...}, because the Horvitz-Thompson quadratic form can be
+negative even with an exact joint matrix. Any other \code{pps} value is refused. A
+two-phase export takes no \code{pps}, because \code{\link[survey:twophase]{survey::twophase()}} does not apply
+it to the phase-2 variance. A phase 2 drawn with unequal probabilities is
+exported with joint probabilities computed on the phase-1 sample for the
+methods \link{variance_estimation} lists, under \code{method = "full"}, and refused
+otherwise.
 }
 
-\subsection{Ultimate-cluster variance}{
-
+\section{Ultimate-cluster variance}{
 Many survey programs publish sampling errors computed as if the primary
 units were drawn with replacement within their strata, without a finite
 population correction. The variance of every later stage is then carried
@@ -406,73 +320,48 @@ it. A materialized occasion and a settled reserve are always exported
 this way.
 
 The export keeps the first stage's strata and units, the zero rows of
-empty primary units included. A primary unit taken with probability 1, by
-a certainty rule or because its stratum was taken whole, is no draw. When
-the next stage drew two units or more inside it, it is a stratum of its
-own whose next-stage units are the clusters. When nothing below it is
-random, with no stage below or every unit below taken, it is a census
-stratum of its own and adds no variance. When the next stage drew a single
-unit inside it, as one household in a certainty EA, a stratum of its own
-could not estimate the variance below. It then stays a draw of its
-stratum, and the spread between that stratum's units stands in for the
-variance below it (\code{samplyr_message_stage_certainty_drawn}). A stage drawn
-with replacement has no such units, even where a unit expects one hit or
-more. A design built by hand from \code{as.data.frame(sample)} loses the empty
-units and reads certainty units as drawn.
+empty primary units included. \link{variance_estimation} gives how a primary
+unit taken with probability 1 enters it. A design built by hand from
+\code{as.data.frame(sample)} loses the empty units and treats certainty units
+as drawn.
 
-\code{stages = 1:k} keeps stages 1 to k - 1 with their corrections and reads
+\code{stages = 1:k} keeps stages 1 to k - 1 with their corrections and treats
 stage k the same way. It suits a stage whose variance cannot be
-estimated, such as one respondent per household: \code{stages = 1:2} on a
-design of EAs, households and one person carries the person stage in the
-household totals, and keeps the first stage's correction, which matters
-where that stage takes a large share. Exported in full, such a stage
-leaves each household a stratum of one unit, which the export names
-(\code{samplyr_warning_lonely_psu}). The reading leaves out the correction at
-stage k, so it overstates the variance most where stage k takes a large
+estimated, such as one respondent per household, which exported in full
+leaves each household a stratum of one unit
+(\code{samplyr_warning_lonely_psu}). \code{stages = 1:2} on a design of EAs,
+households and one person carries the person stage in the household
+totals and keeps the first stage's correction. Leaving out the correction
+at stage k overstates the variance most where that stage takes a large
 share of its units. A stratum with a single unit stops survey, as for the
 full export, unless \code{options(survey.lonely.psu = )} says how to treat it.
-So does one below a unit drawn with replacement when survey computes the
-later stages, under \code{options(survey.use_rcpp = FALSE)} or a calibration by
-stage.
+So does one below a unit drawn with replacement under
+\code{options(survey.use_rcpp = FALSE)} or a calibration by stage.
 }
 
-\subsection{A settled reserve}{
-
-A sample whose reserve is not settled is refused
-(\code{samplyr_error_reserve_unsettled}), since its weights describe the whole
-list. A settled sample is exported by ultimate clusters, with rows added
-for the units found ineligible and for the eligible nonrespondents of a
-pool with no respondent. \link{reserve_lists} gives those rows, the estimates
-and calibrations they need, and the exports that refuse a settled
-reserve.
+\section{A settled reserve}{
+A sample whose reserve is not settled is refused, since its weights describe
+the whole list. A settled sample is exported by ultimate clusters, with rows
+added for the units found ineligible and for the eligible nonrespondents of a
+pool with no respondent. \link{reserve_lists} gives those rows, the estimates and
+calibrations they need, and the exports that refuse a settled reserve.
 }
 
-\subsection{A shared estimation weight}{
-
+\section{A shared estimation weight}{
 A sample from \code{\link[=share_weights]{share_weights()}} carries weights for a population other
-than the one that was selected, so it is exported as its \strong{source-target
-contributions}: one row per link, weighted by the recorded coefficient
+than the one that was selected, so it is exported as its source-target
+contributions: one row per link, weighted by the recorded coefficient
 times the source unit's design weight. This gives the generalized weight
-share total exactly for any link structure (Lavallee 2007). The result has
-more rows than the transformation returned, but no estimate changes: a
-total sums the same terms, and a mean's denominator is the estimated
-target population size either way.
-
-A selected source unit linked to no target, such as a dwelling with
-nobody in the target population, has no contribution. The export keeps
-it as a zero row, just as it keeps a unit found empty, with weight 0,
-its source values, and \code{NA} in the target variables. That keeps every
-sampled unit in the between-unit and within-unit variance as a zero
-total. Estimates need \code{na.rm = TRUE}, and the export warns
-(\code{samplyr_warning_export_empty_parent}) when zero rows are added.
-
-An unequal-probability or random-size source design is refused here,
-because its variance comes from a structure indexed by the source
-sample's rows, which the contribution rows no longer are. Use
-\code{as_svrepdesign()}, which replicates the source design and applies the
-sharing inside every replicate.
+share total exactly for any link structure (Lavallee 2007). The result
+has more rows than the transformation returned, but no estimate changes.
+A selected source unit linked to no target is kept as a zero row, with
+weight 0 and \code{NA} in the target variables, so estimates need
+\code{na.rm = TRUE} (\code{samplyr_warning_export_empty_parent}). An
+unequal-probability or random-size source design is refused here, and
+\code{as_svrepdesign()} replicates it, applying the sharing inside every
+replicate.
 }
-}
+
 \examples{
 \dontshow{if (requireNamespace("survey", quietly = TRUE)) withAutoprint(\{ # examplesIf}
 # Stratified sample -> survey design

@@ -63,10 +63,15 @@
 #' although nothing was capped. `samplyr_message_singleton_pool` names the
 #' strata of a fixed-size design without replacement that draw a single unit
 #' outside certainty. Such a stratum gives no variance estimate of its own:
-#' survey stops on it unless strata are collapsed, and the export warns
+#' survey stops on it, and the export warns
 #' again. It is a message because one unit per stratum is sometimes the
 #' design. Its payload carries `pool_keys` and `n_singleton`, the number of
-#' such strata, each counted once in every parent it appears in.
+#' such strata, each counted once in every parent it appears in. When the
+#' sizes come from `stratify_by(alloc = )`, `n` is a total shared across the
+#' strata, so a small stratum can receive one unit, and the message names
+#' the method. Without `alloc`, `n` is taken in each stratum. `min_n` bounds
+#' a stratum's whole take, certainty units included, and
+#' `stratify_by(variance_strata = )` groups such strata for the variance.
 #'
 #' `samplyr_message_certainty_selected` names the pools where a fixed-size
 #' PPS draw without replacement took units with certainty because their
@@ -85,15 +90,38 @@
 #' rotation and is not reported. Its payload carries `pool_keys`,
 #' `n_certainty` and `n_pools`.
 #'
-#' `samplyr_message_absent_strata` names the strata that an explicit `n`
-#' (a named vector or a data frame) gives a positive take but a selected
-#' parent does not hold, such as a province with no urban EA under
-#' `n = data.frame(urban_rural = c("Urban", "Rural"), n = c(2, 2))`. That
-#' parent's take falls short of the table's total. It is a message, because
-#' a parent can lack a category by design. Its payload carries `pool_keys`, each a
-#' parent and the stratum it lacks, and `n_absent`, the number of such
-#' pairs. A stratum missing from the whole stage is refused instead
+#' `samplyr_message_absent_strata` names the strata that an explicit `n` (a
+#' named vector or a data frame) gives a positive take but a selected parent
+#' does not hold, such as a province with no urban EA under `n =
+#' data.frame(urban_rural = c("Urban", "Rural"), n = c(2, 2))`. That parent's
+#' take falls short of the table's total. It is a message, because a parent can
+#' lack a category by design. Its payload carries `pool_keys`, each a parent and
+#' the stratum it lacks, and `n_absent`, the number of such pairs. A stratum
+#' missing from the whole stage is refused instead
 #' (`samplyr_error_alloc_unknown_strata`).
+#'
+#' `samplyr_message_allocation` comes from [validate_frame()] when
+#' `stratify_by(alloc = )` shares a total `n`. It gives the take of each
+#' stratum, or their range when the stage has several parents, and says
+#' when strata with equal remainders were served by larger target, then in
+#' the order of their labels, which the `tied` column of
+#' `frame_summary(design, frame, detail = "pool")` marks. Without `alloc`,
+#' `n` would be taken in each stratum. Its payload carries `alloc`, `n`,
+#' `n_parents`, `n_tied`, `pool_keys` and `sizes`.
+#'
+#' `samplyr_message_prn_repeated_parent` says that a stage draws on
+#' permanent random numbers below a stage that can select a unit more than
+#' once. A stage can when a pool takes two draws or more beyond its
+#' certainty units, and under minimum replacement only when a unit is also
+#' expected more than once. Every hit of such a unit then draws the same
+#' subsample. The weights hold, but the hits are dependent, so the variance
+#' exports and [joint_expectation()] refuse the sample
+#' (`samplyr_error_prn_repeated_parent`), and the sample of a later phase
+#' drawn from it. A later phase drawn on permanent random numbers is
+#' refused the same way when the rows of two hits share their numbers. A
+#' stage that takes every unit is not reported, and neither is a frame that
+#' carries the hit number `.draw_k` of each such stage with numbers of each
+#' hit's own. Its payload carries `stage`.
 #'
 #' A selected unit that has no rows in the next stage's frame is reported the
 #' same way under that stage's `on_empty = "warn"` in [draw()]:
@@ -187,6 +215,123 @@
 #' )
 #' ```
 #'
+#' # Error classes
+#'
+#' Every refusal carries a class, and all of them inherit
+#' `samplyr_error`, so `tryCatch(..., samplyr_error = )` catches any of them.
+#' The function pages describe each refusal in words. The tables below give
+#' the class of each, the functions that raise it and the condition.
+#'
+#' Designs and frames:
+#'
+#' | Class | Raised by | When |
+#' |---|---|---|
+#' | `samplyr_error_stage_closed` | [stratify_by()], [cluster_by()], [draw()] | A `stratify_by()`, `cluster_by()` or second `draw()` on a stage that already has its `draw()` |
+#' | `samplyr_error_draw_string_column` | [draw()] | A column argument given as a quoted string |
+#' | `samplyr_error_draw_argument` | [draw()], [execute()], [validate_frame()] | An argument of `draw()` that cannot hold, such as a reserve take below 2 in a pool larger than its take |
+#' | `samplyr_error_frame_count` | [execute()], [joint_expectation()] | A number of frames that is neither one nor one per stage |
+#' | `samplyr_error_frame_invalid` | [validate_frame()], [execute()] | Missing, `NA` or mistyped values in a column a stage reads, on any unit it could reach |
+#' | `samplyr_error_frame_incomplete_register` | [validate_frame()] | A unit reachable at one stage with no rows in the register of the next |
+#' | `samplyr_error_frame_missing_parent` | [execute()] | A selected unit with no rows in the next frame under `on_empty = "error"` |
+#' | `samplyr_error_phase_key_ambiguous` | [execute()], [as_svydesign()] | Phase identifiers that are not constant within a phase-2 unit |
+#' | `samplyr_error_stage_parent_id` | [execute()], [frame_summary()] | A stage that selects elements with stages below it |
+#' | `samplyr_error_prn_repeated_parent` | [as_svydesign()], [as_svrepdesign()], [joint_expectation()] | A stage drawn on PRNs below a stage that can select a unit more than once, in its phase or an earlier one, where the hits of a unit share their PRNs |
+#' | `samplyr_error_panel_stage_reserve` | [execute()] | Panels assigned at the stage that sets `reserve` |
+#' | `samplyr_error_modified_sample` | [as_svydesign()] and the other exports | A sample whose rows or design columns changed after execution, or a stage drawn from one |
+#' | `samplyr_error_joint_frame_mismatch` | [joint_expectation()] | A frame that differs from the one the sample was drawn from |
+#' | `samplyr_error_joint_method_unsupported` | [joint_expectation()] | A stage with no joint probabilities, such as one PSU per zone or `cube_wr` |
+#' | `samplyr_error_exante_unsupported` | [exante_digest()], [frame_summary()] | A design whose pools depend on the realization, such as a stage below one drawn with replacement |
+#' | `samplyr_error_size_capped` | [execute()], [validate_frame()], [exante_expectation()] | A pool smaller than its take at a stage that sets `on_capped = "error"` |
+#'
+#' Allocation and selection:
+#'
+#' | Class | Raised by | When |
+#' |---|---|---|
+#' | `samplyr_error_alloc_unused_aux` | [stratify_by()] | An allocation input the method does not read |
+#' | `samplyr_error_alloc_min_infeasible` | [execute()] | A `min_n` that the allocation total cannot meet |
+#' | `samplyr_error_alloc_max_infeasible` | [execute()] | A `max_n` that leaves the allocation total out of reach |
+#' | `samplyr_error_alloc_unknown_strata` | [execute()], [validate_frame()] | A size in `n` or `frac` for a stratum no reachable unit belongs to |
+#' | `samplyr_error_alloc_named_n_with_alloc` | [draw()] | A named or data-frame `n` beside `alloc` |
+#' | `samplyr_error_svyplan_total_per_stratum` | [draw()] | A svyplan size giving one total for a stage stratified without `alloc` |
+#' | `samplyr_error_svyplan_multivariable_strata` | [draw()] | A svyplan plan without the columns of a stage stratified by several variables |
+#' | `samplyr_error_chance_rounding` | [execute()] | A balanced draw whose pool cannot keep its take after chances near 1 are rounded |
+#' | `samplyr_error_mos_zero_sum` | [execute()], [validate_frame()] | A pool drawn by size with no positive measure of size |
+#' | `samplyr_error_mos_positive_short` | [execute()], [validate_frame()] | Fewer units of positive size than the take, in a draw by size without replacement |
+#' | `samplyr_error_variance_strata_mapping` | [execute()], [validate_frame()], [variance_estimators()] | Declared variance strata missing where a stratum draws units outside certainty |
+#' | `samplyr_error_variance_strata_split` | [execute()], [validate_frame()], [variance_estimators()] | Declared variance strata that vary within a design stratum |
+#' | `samplyr_error_variance_strata_singleton` | [execute()], [validate_frame()], [variance_estimators()] | A variance stratum with fewer than two units drawn outside certainty |
+#' | `samplyr_error_variance_strata_unsupported` | [stratify_by()] and the exports | Variance strata with a method or route that does not read them |
+#'
+#' Linearized exports:
+#'
+#' | Class | Raised by | When |
+#' |---|---|---|
+#' | `samplyr_error_survey_argument` | [as_svydesign()], [as_svrepdesign()] | An argument the sample's export does not take, such as `pps` for an occasion or `stages` for a two-phase sample |
+#' | `samplyr_error_survey_empty_sample` | [as_svydesign()], [as_svrepdesign()] | A sample with no rows |
+#' | `samplyr_error_export_one_unit` | [as_svydesign()] | A first stage holding a single unit not taken with certainty, outside any stratum |
+#' | `samplyr_error_lonely_psu` | [as_svydesign()] | A phase-1 stratum of one unit under `method = "full"` |
+#' | `samplyr_error_pps_argument` | [as_svydesign()] | A `pps` value the export does not take |
+#' | `samplyr_error_pps_rows_per_psu` | [as_svydesign()] | A `pps` matrix with a sample holding several rows per stage-1 unit |
+#' | `samplyr_error_twophase_bridge` | [as_svydesign()] | Phase identifiers that do not identify the phase-1 rows phase 2 reaches |
+#' | `samplyr_error_phase_cluster_spans_psu` | [as_svydesign()] | A phase-2 unit that spans several phase-1 primary units |
+#' | `samplyr_error_twophase_phase1_pps` | [as_svydesign()] | A two-phase sample whose phase 1 was drawn with unequal probabilities without replacement |
+#' | `samplyr_error_twophase_phase2_pps` | [as_svydesign()] | `pps` on a two-phase sample, or a phase 2 drawn by a method it cannot carry |
+#' | `samplyr_error_twophase_phase2_wr` | [as_svydesign()] | A phase 2 drawn with replacement |
+#' | `samplyr_error_twophase_stage_probs` | [as_svydesign()] | `method = "full"` on a phase 1 drawn with replacement above a later stage |
+#' | `samplyr_error_twophase_wr_subsample` | [as_svydesign()] | `method = "full"` on a phase 2 subsampling clusters drawn with replacement |
+#' | `samplyr_error_occasion_phase1_pps` | [as_svydesign()] | An occasion exported with `method` whose master was drawn with unequal probabilities without replacement |
+#' | `samplyr_error_occasion_provisional` | [as_svydesign()] | The two-phase export of an occasion whose later stages are not all drawn |
+#' | `samplyr_error_occasion_one_unit` | [as_svydesign()] | An occasion holding a single primary unit |
+#' | `samplyr_error_reserve_unsettled` | [as_svydesign()] and the other exports | A sample whose reserve is not settled |
+#' | `samplyr_error_srvyr_unsupported` | [as_survey_design()] | A frame stack, whose multiple-frame design srvyr does not convert |
+#'
+#' Replicate exports:
+#'
+#' | Class | Raised by | When |
+#' |---|---|---|
+#' | `samplyr_error_svrep_conversion_failed` | [as_svrepdesign()] | A design the chosen replicate type cannot convert |
+#' | `samplyr_error_genrep_unsupported` | [as_svrepdesign()] | A design or argument `"gen_boot"` and `"fay_gen_rep"` do not take |
+#' | `samplyr_error_svrep_twophase_unsupported` | [as_svrepdesign()] | A two-phase sample of a shape no replicate type takes |
+#' | `samplyr_error_occasion_replicate_type` | [as_svrepdesign()] | `"rwyb"` for an occasion, or `"mrbbootstrap"` for one replicated by ultimate clusters |
+#' | `samplyr_error_rwyb_singleton` | [as_svrepdesign()] | A noncertainty stratum of one unit whose variance RWYB needs |
+#' | `samplyr_error_rwyb_missing_parents` | [as_svrepdesign()] | A sample that does not record the pools its later stages left empty |
+#' | `samplyr_error_random_groups_input` | [as_svrepdesign()] | Random groups on a sample that does not hold every replicate of its execution |
+#' | `samplyr_error_random_groups_shared` | [as_svrepdesign()] | Random groups over a selection the replicates share |
+#' | `samplyr_error_variance_options` | [as_svrepdesign()] | A `variance_options` entry the type does not take |
+#' | `samplyr_error_variance_indefinite` | [as_svrepdesign()] | A variance form that is not positive semidefinite under `psd = "refuse"` |
+#' | `samplyr_error_variance_rank_limit` | [as_svrepdesign()] | An estimator rank above `max_rank` |
+#' | `samplyr_error_variance_pool_too_large` | [as_svrepdesign()] | A two-phase component above `max_pool` |
+#' | `samplyr_error_variance_sort_unavailable` | [as_svrepdesign()] | Successive differences on a sample without a frame digest |
+#' | `samplyr_error_variance_columns_missing` | [as_svrepdesign()] | `balanced = "deville_tille"` without the balancing columns |
+#' | `samplyr_error_variance_balanced_rank` | [as_svrepdesign()] | No more units than balancing constraints |
+#' | `samplyr_error_variance_method_unsupported` | [as_svrepdesign()] | `balanced = "landing"` outside a `cube` at the first stage of a single-phase sample |
+#' | `samplyr_error_variance_frame_mismatch` | [as_svrepdesign()] | A frame in `variance_options` that differs from the one recorded |
+#' | `samplyr_error_variance_joint_unavailable` | [as_svrepdesign()] | `pps_brewer = "syg"` or `minimum_replacement = "syg"` without the joint probabilities in the record |
+#' | `samplyr_error_variance_singleton` | [as_svrepdesign()] | `minimum_replacement = "syg"` on a stratum holding a single extra hit |
+#'
+#' Multiple frames, panels and files:
+#'
+#' | Class | Raised by | When |
+#' |---|---|---|
+#' | `samplyr_error_stack_frames_membership_conflict` | [stack_frames()] | A unit with different memberships in two components |
+#' | `samplyr_error_stack_frames_membership_missing` | [as_svrepdesign()] | A settled reserve list without its membership columns |
+#' | `samplyr_error_frame_stack_coupled` | [as_svydesign()], [as_svrepdesign()] | A stack whose frames were drawn on the same permanent random numbers |
+#' | `samplyr_error_survey_multiframe_sizes` | [as_svrepdesign()] | A component without the frame size a multiple-frame export needs |
+#' | `samplyr_error_survey_multiframe_stages` | [as_svydesign()] | A component drawn in several stages |
+#' | `samplyr_error_survey_multiframe_unsupported` | [as_svydesign()] | A component exported as drawn with replacement |
+#' | `samplyr_error_register_mismatch` | [exante_overlaps()] | A register that differs from the frame its component recorded |
+#' | `samplyr_error_share_weights_keys` | [share_weights()] | Keys that do not identify the rows of their side |
+#' | `samplyr_error_occasion_master_mismatch` | [stack_periods()] | Elements drawn from different masters or different draws of one cohort |
+#' | `samplyr_error_program_plan_panels` | [rotation_program()] | A plan meant to be drawn by panels, drawn whole |
+#' | `samplyr_error_serialize_unsupported` | [write_design()], [design_json()], [read_design()] | A value a design file cannot hold exactly: identifiers beyond the exact integer range, a control expression other than bare columns with `desc()` or `serp()`, a value of another class, overlaps from [exante_overlaps()], or a weight-share record of another version |
+#' | `samplyr_error_receipt_chained` | [replay_design()] | A chained receipt that does not record its earlier calls |
+#' | `samplyr_error_receipt_no_seed` | [replay_design()] | An earlier call run without a seed |
+#' | `samplyr_error_replay_frame_count` | [replay_design()] | A wrong number of frames |
+#' | `samplyr_error_replay_occasion` | [replay_design()] | A record whose panels and pools contradict each other |
+#' | `samplyr_error_replay_phase_frame` | [replay_design()] | A phase whose frame is not the modified sample it was drawn from |
+#' | `samplyr_error_replay_replicate` | [replay_design()] | A recorded replicate that the call did not draw |
+#' | `samplyr_error_panel_record_unsupported` | [replay_design()] | A panel record of an algorithm or version this samplyr does not know |
+#' | `samplyr_error_panel_record_malformed` | [replay_design()] | A panel record that lacks what its version requires |
 #'
 #' @name execution_conditions
 #' @family execution
@@ -243,22 +388,21 @@ NULL
 #'   sample that already carries an assignment. [panel_assignment] describes
 #'   the assignment and the schedules.
 #' @param panel_stage Stage whose selected units are assigned to panels, as a
-#'   single stage number, or `NULL` (the default) for the first executed
-#'   stage. Accepted only alongside `panels`. The stage must be one the
-#'   execution completes, and not the stage that sets `reserve` in [draw()]
-#'   (`samplyr_error_panel_stage_reserve`). Later stages inherit their
-#'   ancestor's panel, so assigning below stage 1 rotates units inside
-#'   parents that stay in the survey. [panel_assignment] explains what that
-#'   changes, including how it can bias estimates over time.
+#'   single stage number, or `NULL` (the default) for the first executed stage.
+#'   Accepted only alongside `panels`. The stage must be one the execution
+#'   completes, and not the stage that sets `reserve` in [draw()]. Later stages
+#'   inherit their ancestor's panel, so assigning below stage 1 rotates units
+#'   inside parents that stay in the survey. [panel_assignment] explains what
+#'   that changes, including how it can bias estimates over time.
 #' @param small_pool What to do when a rotation schedule would leave a pool
-#'   with no unit to activate at some occasion. `"error"` (the default, reached by
-#'   `NULL`) refuses the assignment, and `"permanent"` activates those units
+#'   with no unit to activate at some occasion. `"error"` (the default, reached
+#'   by `NULL`) refuses the assignment, and `"permanent"` activates those units
 #'   at every occasion and warns with `samplyr_warning_panel_small_pool`.
 #'   Meaningful only with a schedule. See [panel_assignment].
 #' @param period,subround Occasions of a master that carries a panel
 #'   assignment, or `NULL` (default). An occasion is one `(period, subround)`
 #'   pair of the stored schedule. `period` alone names whole periods, and
-#'   with `subround` the two are read as pairs, position by position, under
+#'   with `subround` the two are matched as pairs, position by position, under
 #'   the recycling rule of `tibble()`: equal lengths or length 1. So
 #'   `period = 3, subround = 1:2` is the first two subrounds of period 3, and
 #'   `period = c(1, 1, 2), subround = c(2, 3, 1)` a rolling window across
@@ -280,19 +424,17 @@ NULL
 #'   occasion, the units of that subround for [subrounds()], and returns the
 #'   master. It takes one occasion, accepts `seed` and `stages`, refuses the
 #'   other arguments, and takes a master with a rotation schedule or
-#'   periods. See "Drawing the later stages occasion by occasion" below.
+#'   periods. The section "Drawing the later stages occasion by occasion" of
+#'   [panel_assignment] gives the calls.
 #' @param response_status A column of the sample that holds the final
 #'   disposition of each listed unit, in the terms of the AAPOR Standard
 #'   Definitions: whether the unit was eligible and whether it responded.
 #'   It settles the stage that sets `reserve` in [draw()].
 #'   `execute(sample, response_status = col)` takes no other argument. The
-#'   column holds AAPOR final disposition codes, read by their leading digit
-#'   (1 or 1.1 an interview, 2 or 2.24 an eligible non-interview, 3 an
-#'   unknown eligibility, 4 or "4.60" not eligible), or the words
-#'   `"interview"`, `"noninterview"`, `"unknown"` and `"ineligible"`. `NA`
-#'   marks a reserve unit the field did not release. Every unit of the take
-#'   needs a code. See "Settling a reserve" below, and [reserve_lists]
-#'   for the protocol and the codes.
+#'   column holds AAPOR codes, classified by their leading digit, or the words
+#'   `"interview"`, `"noninterview"`, `"unknown"` and `"ineligible"`, with
+#'   `NA` for a reserve unit the field did not release. Every unit of the
+#'   take needs a code. [reserve_lists] gives the codes and the protocol.
 #' @param reps Integer number of independent replicate samples to draw (>= 2),
 #'   or `NULL` (default) for a single sample. The replicates are stacked in
 #'   one `tbl_sample` with a `.replicate` column (integer 1 through `reps`).
@@ -350,7 +492,7 @@ NULL
 #'   [sample_columns] documents what each one holds.
 #'
 #' @details
-#' ## Forms of a call
+#' # Forms of a call
 #'
 #' The first argument, whether a frame follows it and one defining option
 #' decide what a call does.
@@ -372,18 +514,18 @@ NULL
 #' passed as the frame starts a new phase. The arguments and the sections
 #' below describe each form.
 #'
-#' ## Multi-stage with a single frame
+#' # Multi-stage with a single frame
 #' For hierarchical data where all stages are in one frame, pass that one
 #' frame. It must contain all clustering variables and represent the stage
 #' hierarchy correctly. Lower-stage IDs may repeat across different parents,
 #' because `samplyr` resolves them using the full ancestry from earlier
 #' stages.
 #'
-#' ## Multi-stage with one frame per stage
+#' # Multi-stage with one frame per stage
 #' When each stage has its own register, pass one frame per stage. The
 #' number of frames schedules the stages: one frame is a shared hierarchy
 #' covering all of them, one frame per stage gives each its own, and any
-#' other count is `samplyr_error_frame_count`.
+#' other count is refused.
 #'
 #' Registers are supplied whole. Each is restricted to the units its parent
 #' stage selected, and the variables earlier stages introduced are carried
@@ -404,90 +546,29 @@ NULL
 #' `stages` given on every intermediate call, all three draw the same
 #' sample.
 #'
-#' ## Partial execution (operational sampling)
+#' # Partial execution (operational sampling)
 #' `stages` executes only the stages named, returning a partial `tbl_sample`.
 #' Fieldwork then produces the next stage's frame, and passing the partial
 #' sample back as `.data` continues the same design. [frame_input_grammar]
-#' states how a continuation reads its frame, when it asks for `stages`, and
-#' how it differs from starting a new phase on a sample.
+#' states how a continuation interprets its frame, when it asks for
+#' `stages`, and how it differs from starting a new phase on a sample.
 #'
-#' ## Settling a reserve
+#' # Settling a reserve
 #'
-#' A stage that sets `reserve` in [draw()] lists its take and its reserve,
-#' with `.reserve_k` giving the release order.
-#' `execute(sample, response_status = col)` reads the codes the field
-#' recorded, settles each pool in release order and returns the respondents
-#' with their weights. A pool whose eligible units include no respondent
-#' returns no rows, and its weight is carried to the export.
-#' [reserve_lists] gives the field protocol, the codes, the weights, and how
-#' unknown eligibility is resolved.
+#' `execute(sample, response_status = col)` settles a stage that sets
+#' `reserve` in [draw()] from the codes the field recorded, and returns the
+#' respondents with their weights. [reserve_lists] gives the workflow, the
+#' codes, the weights and what a settled sample can do next.
 #'
-#' A sample is settled once. A stage below the reserve is drawn from the
-#' settled sample, `execute(settled, listing)`, and a call that would draw
-#' it from the list is refused (`samplyr_error_reserve_unsettled`). So is a
-#' new phase drawn from the list.
-#' [summary()] shows the settlement per pool, and [write_design()] records
-#' it for [replay_design()]. The replay rebuilds the response status column
-#' from the recorded categories, in the column's type, so a code keeps its
-#' leading digit only (2.1 is replayed as 2) and the export codes its added
-#' rows as before.
+#' # Drawing the later stages occasion by occasion
 #'
-#' ## Drawing the later stages occasion by occasion
-#' A master split into [subrounds()] at its first stage can have its later
-#' stages drawn subround by subround, as listing proceeds in the field.
-#' `execute(master, listing, period = 1, subround = s)` draws every remaining
-#' stage under the units of subround `s` and returns the master, so the
-#' calls are chained, as in
-#' `master <- execute(master, listing_3, period = 1, subround = 3, seed = 103)`.
+#' A master split into [subrounds()], or drawn with a rotation schedule,
+#' can have its later stages drawn one occasion at a time as listing
+#' proceeds, with `execute(master, listing, period = p, subround = s)`.
+#' [panel_assignment] gives what each call draws, what the listing needs,
+#' and what a master partly drawn can and cannot do.
 #'
-#' - The listing needs rows for every unit of subround `s`. Rows under units
-#'   of other subrounds are ignored, so one growing listing file can be passed
-#'   every time. A unit of subround `s` with no row is refused
-#'   (`samplyr_error_frame_missing_parent`) unless its stage sets
-#'   `on_empty`.
-#' - The listing keys its rows to the master's units by their cluster ids,
-#'   such as `ea_id`, and carries what the later stages select on. Strata
-#'   and weights come from the master.
-#' - Each subround is drawn once (`samplyr_error_occasion_already_drawn`), in any
-#'   order, with its own `seed`. `stages` may be given, and must name every
-#'   remaining stage.
-#' - Until every subround is drawn, the master keeps its first-stage rows and
-#'   every other verb reads it as the first-stage sample. `print()` and
-#'   [summary()][summary.tbl_sample] say which subrounds are drawn, and an
-#'   ordinary continuation is refused
-#'   (`samplyr_error_occasion_draws_in_progress`). `execute(master, period = 1, subround = s)`
-#'   gives a drawn subround's sample with exact weights. That sample is
-#'   provisional. [as_svydesign()] and [as_svrepdesign()] export it by
-#'   ultimate clusters from its own rows, [stack_periods()] stacks it with
-#'   other occasions read before the draws are complete, and the two-phase
-#'   export, which reads the whole master, and [write_design()] refuse it
-#'   (`samplyr_error_occasion_provisional`,
-#'   `samplyr_error_serialize_occasion_provisional`).
-#' - The call that draws the last subround returns the completed sample, as
-#'   one continuation would, with every stage executed, rows in the master's
-#'   order of their units and `.sample_id` numbered once. It is the design of
-#'   `execute(master, listing)`, drawn with other random numbers.
-#' - The completed sample's frame digest holds every subround's pools and
-#'   selections, so [frame_summary()] reports each stage as for one call. A
-#'   listing passed for every subround keeps its frame record. Separate
-#'   listings share one record of the rows the subrounds drew from, with no
-#'   fingerprint, since no single frame holds them.
-#' - [write_design()] records the master's call and each subround's call in
-#'   the order they were made, and [replay_design()] replays them with one
-#'   frame per call, the master's frame and then each subround's listing. A
-#'   master with some subrounds drawn is written and replayed the same way.
-#' - A master with a rotation schedule is drawn the same way, cohort by
-#'   cohort. The call at occasion `t` draws the units of the panels whose cohort
-#'   opens there, where the schedule's `visit` is 1, and the first call also
-#'   draws the permanent units, which keep one cohort throughout. An occasion
-#'   that opens no cohort is refused (`samplyr_error_occasion_already_drawn`)
-#'   with the occasions that drew its units. When a panel has several cohorts,
-#'   the master never closes: its draws accumulate, and
-#'   `execute(master, period = p)` reads each panel's current cohort. [panel_assignment]
-#'   describes how a new cohort is weighted to the whole listing, and which
-#'   stages a master with cohorts can draw.
-#'
-#' ## Multi-phase sampling
+#' # Multi-phase sampling
 #' `execute(new_design, previous_sample)` starts a new phase, with the
 #' earlier sample as the frame of a new design rather than `.data` carrying
 #' unexecuted stages. Weights compound across phases, and [as_svydesign()]
@@ -497,16 +578,15 @@ NULL
 #' in `execute(new_design, previous_sample, listing)`. A listed row then
 #' takes the previous-phase weight of the unit it is listed under. When the
 #' previous phase gave that unit's rows different weights, a listed row has
-#' no single weight and the call is refused
-#' (`samplyr_error_phase_key_ambiguous`). Draw that stage from the previous
+#' no single weight and the call is refused. Draw that stage from the previous
 #' phase's sample instead.
 #'
-#' ## Weights
+#' # Weights
 #'
 #' `.weight` is the product of the per-stage weights and of the phase weights
 #' across phases. [sample_columns] gives the formulas.
 #'
-#' ## Large frames
+#' # Large frames
 #'
 #' A partial execution on one frame keeps every row under the units it
 #' selected, because the continuation draws the next stage from those
@@ -515,7 +595,7 @@ NULL
 #' of the EAs, one row per EA, keeps the partial sample to one row per
 #' selected EA, and the person frame is passed when the design continues,
 #' as in `execute(partial, persons)`. It is the same design.
-#' [frame_input_grammar] states how a continuation reads its frame.
+#' [frame_input_grammar] states how a continuation interprets its frame.
 #'
 #' A factor column keeps all of its levels in the sample, as R keeps them
 #' in any subset of a factor. A household id stored as a factor with a
@@ -525,12 +605,12 @@ NULL
 #' them, and ids stored as character in the frame avoid them.
 #'
 #' A materialized occasion keeps its master as its first phase, which its
-#' survey export reads. `saveRDS()` of an occasion therefore writes the master
+#' survey export uses. `saveRDS()` of an occasion therefore writes the master
 #' too, again in every file and for every occasion saved. Saving the master
 #' alone is enough, since `execute(master, period = p)` gives back the same
 #' occasion and draws no random numbers.
 #'
-#' ## When a design cannot be realized as written
+#' # When a design cannot be realized as written
 #'
 #' A pool holding fewer units than the stage asks for is selected whole,
 #' which makes the design non-self-weighting. `execute()` reports this and
@@ -773,7 +853,7 @@ execute <- function(
   frames <- supplied$frames
 
   if (length(frames) == 0) {
-    cli_abort(
+    abort_samplyr(
       "At least one data frame must be provided",
       class = "samplyr_error_frame_count"
     )
@@ -822,7 +902,7 @@ execute <- function(
         !is_integerish_numeric(reps) ||
         reps < 2
     ) {
-      cli_abort(
+      abort_samplyr(
         "{.arg reps} must be a single integer >= 2",
         class = "samplyr_error_execute_argument"
       )
@@ -831,7 +911,7 @@ execute <- function(
   }
 
   if (!is_null(reps) && !is_null(panels)) {
-    cli_abort(
+    abort_samplyr(
       "{.arg panels} and {.arg reps} cannot be used together.",
       class = "samplyr_error_execute_argument"
     )
@@ -847,7 +927,7 @@ execute <- function(
     design <- get_design(.data)
     executed <- get_stages_executed(.data)
   } else {
-    cli_abort(
+    abort_samplyr(
       "{.arg .data} must be a {.cls sampling_design} or {.cls tbl_sample}",
       class = "samplyr_error_design_expected"
     )
@@ -897,6 +977,9 @@ execute <- function(
     design,
     sample = if (is_tbl_sample(.data)) .data else NULL
   )
+  for (entry in schedule$entries) {
+    check_variance_strata(design, entry$stage, entry$frame)
+  }
 
   # Keep panel diagnostics at the execute() call.
   user_call <- current_env()
@@ -916,7 +999,7 @@ execute <- function(
           "i" = "Passing a partial result as a frame starts a new sampling
                  phase and restarts the design at stage 1. It does not
                  continue with only the remaining stages.",
-          "i" = "For operational multistage sampling, continue from the
+          "i" = "For operational multi-stage sampling, continue from the
                  unmodified partial sample and pass the listing as its frame:
                  {.code partial_sample |> execute(listing_frame)}."
         )
@@ -1002,7 +1085,7 @@ execute <- function(
           logical(1)
         ))
         if (has_prn && !is_null(reps)) {
-          cli_abort(
+          abort_samplyr(
             c(
               "{.arg reps} cannot be used when an executed stage uses permanent random numbers.",
               "i" = "PRN produces identical samples across replicates.",
@@ -1012,7 +1095,7 @@ execute <- function(
           )
         }
         if (has_prn) {
-          cli_abort(
+          abort_samplyr(
             c(
               "A replicated sample cannot run a stage that uses permanent
              random numbers.",
@@ -1031,7 +1114,7 @@ execute <- function(
     if (is_sampling_design(.data)) {
       if (frame_has_reps) {
         if (!is_null(reps)) {
-          cli_abort(
+          abort_samplyr(
             c(
               "Cannot add new replicates when the frame is already replicated.",
               "i" = "The frame has {n_replicates(frames[[1]])} replicates."
@@ -1040,7 +1123,7 @@ execute <- function(
           )
         }
         if (!is_null(panels)) {
-          cli_abort(
+          abort_samplyr(
             "{.arg panels} cannot be used with a replicated frame.",
             class = "samplyr_error_replicated_sample_unsupported"
           )
@@ -1075,7 +1158,7 @@ execute <- function(
     } else {
       has_existing_reps <- has_multiple_replicates(.data)
       if (has_existing_reps && !is_null(reps)) {
-        cli_abort(
+        abort_samplyr(
           c(
             "Cannot add new replicates to an already-replicated sample.",
             "i" = "The input sample already has {n_replicates(.data)} replicates."
@@ -1389,6 +1472,12 @@ execute_design <- function(
     is_final_stage_of_design <- (stage_idx == length(design$stages))
     is_final_stage <- is_final_stage_of_execution || is_final_stage_of_design
 
+    hits_listed <- stage_frame_lists_hits(
+      design,
+      stage_idx,
+      frame,
+      prev_phase$sample
+    )
     if (!is_null(current_sample)) {
       entry <- schedule$entries[[i]]
       linked <- link_stage_frame(
@@ -1430,7 +1519,13 @@ execute_design <- function(
     current_sample <- step$sample
     prn_record <- add_prn_record(
       prn_record,
-      prn_record_entry(design, stage_idx, current_sample, executed = TRUE)
+      prn_record_entry(
+        design,
+        stage_idx,
+        current_sample,
+        executed = TRUE,
+        hits_listed = hits_listed
+      )
     )
     if (collect_trace) {
       stage_traces[[i]] <- step$trace
@@ -1526,7 +1621,7 @@ execute_design <- function(
     )
   }
 
-  new_tbl_sample(
+  result <- new_tbl_sample(
     data = current_sample,
     design = design,
     stages_executed = stages,
@@ -1548,6 +1643,8 @@ execute_design <- function(
       prn_record = prn_record
     )
   )
+  inform_prn_repeated_parent(result)
+  result
 }
 
 #' @noRd
@@ -1848,6 +1945,12 @@ execute_continuation <- function(
     is_final_stage_of_design <- (stage_idx == length(design$stages))
     is_final_stage <- is_final_stage_of_execution || is_final_stage_of_design
 
+    hits_listed <- stage_frame_lists_hits(
+      design,
+      stage_idx,
+      frame,
+      parent_meta$prev_phase$sample
+    )
     entry <- schedule$entries[[i]]
     linked <- link_stage_frame(
       frame,
@@ -1887,7 +1990,13 @@ execute_continuation <- function(
     current_sample <- step$sample
     prn_record <- add_prn_record(
       prn_record,
-      prn_record_entry(design, stage_idx, current_sample, executed = TRUE)
+      prn_record_entry(
+        design,
+        stage_idx,
+        current_sample,
+        executed = TRUE,
+        hits_listed = hits_listed
+      )
     )
     if (collect_trace) {
       stage_traces[[i]] <- step$trace
@@ -1995,7 +2104,7 @@ execute_continuation <- function(
     }
   }
 
-  new_tbl_sample(
+  result <- new_tbl_sample(
     data = current_sample,
     design = design,
     stages_executed = c(executed, stages),
@@ -2026,6 +2135,8 @@ execute_continuation <- function(
       }
     )
   )
+  inform_prn_repeated_parent(result)
+  result
 }
 
 #' The call a continuation continued, as its receipt needs it
@@ -2215,7 +2326,7 @@ stack_replicates <- function(results) {
     logical(1)
   )
   if (!all(same)) {
-    cli_abort(
+    abort_samplyr(
       "Internal error: replicate results have different columns.",
       call = NULL,
       class = "samplyr_error_internal"
@@ -2303,7 +2414,7 @@ execute_replicated_continuation <- function(
 ) {
   rlang::local_error_call(call)
   if (!is_null(panels)) {
-    cli_abort(
+    abort_samplyr(
       "{.arg panels} cannot be used with a replicated sample.",
       call = call,
       class = "samplyr_error_replicated_sample_unsupported"
@@ -3027,7 +3138,7 @@ compound_by_join <- function(
 
   # Every selected row must match one parent weight.
   if (nrow(out) != n_before || anyNA(out[[prev_weight]])) {
-    cli_abort(
+    abort_samplyr(
       c(
         "Stage weights could not be compounded onto every selected row.",
         "i" = "Joined on {.field {join_vars}}."
@@ -3351,7 +3462,7 @@ samplyr_internal_cols <- function(x) {
 #' @noRd
 validate_design_complete <- function(design, call = rlang::caller_env()) {
   if (length(design$stages) == 0) {
-    cli_abort(
+    abort_samplyr(
       "Design has no stages defined",
       call = call,
       class = "samplyr_error_stage_incomplete"
@@ -3362,7 +3473,7 @@ validate_design_complete <- function(design, call = rlang::caller_env()) {
     stage <- design$stages[[i]]
     if (is_null(stage$draw_spec)) {
       label <- stage$label %||% paste("Stage", i)
-      cli_abort(
+      abort_samplyr(
         "{.val {label}} is incomplete: missing {.fn draw}",
         call = call,
         class = "samplyr_error_stage_incomplete"
@@ -3394,7 +3505,7 @@ check_design_stage_constraints <- function(stages, call = rlang::caller_env()) {
     logical(1)
   ))
   if (length(balanced_stages) > 2) {
-    cli_abort(
+    abort_samplyr(
       c(
         "Balanced sampling ({.val balanced}) is supported for at most 2 stages.",
         "i" = "Found {.val balanced} at stages {balanced_stages}."
@@ -3510,7 +3621,7 @@ validate_stored_draw_spec <- function(stage, call = rlang::caller_env()) {
 #' @noRd
 validate_frame_vars <- function(frame, stage_spec, call = rlang::caller_env()) {
   if (nrow(frame) == 0) {
-    cli_abort(
+    abort_samplyr(
       "Frame has 0 rows",
       call = call,
       class = "samplyr_error_frame_empty"
@@ -3526,7 +3637,7 @@ validate_frame_vars <- function(frame, stage_spec, call = rlang::caller_env()) {
 
   missing <- setdiff(required_vars, names(frame))
   if (length(missing) > 0) {
-    cli_abort(
+    abort_samplyr(
       c(
         "Required {cli::qty(length(missing))} variable{?s} not found in frame:",
         "x" = "{.val {missing}}"
@@ -3539,7 +3650,7 @@ validate_frame_vars <- function(frame, stage_spec, call = rlang::caller_env()) {
   if (!is_null(strata_vars)) {
     na_strata <- Filter(function(v) anyNA(frame[[v]]), strata_vars)
     if (length(na_strata) > 0) {
-      cli_abort(
+      abort_samplyr(
         "Stratification variable{?s} {.var {na_strata}} contain{?s/} NA values",
         call = call,
         class = "samplyr_error_frame_invalid"
@@ -3550,7 +3661,7 @@ validate_frame_vars <- function(frame, stage_spec, call = rlang::caller_env()) {
   if (!is_null(cluster_vars)) {
     na_clusters <- Filter(function(v) anyNA(frame[[v]]), cluster_vars)
     if (length(na_clusters) > 0) {
-      cli_abort(
+      abort_samplyr(
         "Cluster variable{?s} {.var {na_clusters}} contain{?s/} NA values",
         call = call,
         class = "samplyr_error_frame_invalid"
@@ -3570,28 +3681,28 @@ validate_frame_vars <- function(frame, stage_spec, call = rlang::caller_env()) {
   if (!is_null(mos_var)) {
     mos_vals <- frame[[mos_var]]
     if (!is.numeric(mos_vals)) {
-      cli_abort(
+      abort_samplyr(
         "MOS variable {.var {mos_var}} must be numeric, not {.cls {class(mos_vals)[[1]]}}",
         call = call,
         class = "samplyr_error_frame_invalid"
       )
     }
     if (anyNA(mos_vals)) {
-      cli_abort(
+      abort_samplyr(
         "MOS variable {.var {mos_var}} contains NA values",
         call = call,
         class = "samplyr_error_frame_invalid"
       )
     }
     if (any(mos_vals < 0)) {
-      cli_abort(
+      abort_samplyr(
         "MOS variable {.var {mos_var}} contains negative values",
         call = call,
         class = "samplyr_error_frame_invalid"
       )
     }
     if (any(is.infinite(mos_vals))) {
-      cli_abort(
+      abort_samplyr(
         "MOS variable {.var {mos_var}} contains infinite values",
         call = call,
         class = "samplyr_error_frame_invalid"
@@ -3614,21 +3725,21 @@ validate_frame_vars <- function(frame, stage_spec, call = rlang::caller_env()) {
   if (!is_null(prn_var)) {
     prn_vals <- frame[[prn_var]]
     if (!is.numeric(prn_vals)) {
-      cli_abort(
+      abort_samplyr(
         "PRN variable {.var {prn_var}} must be numeric, not {.cls {class(prn_vals)[[1]]}}",
         call = call,
         class = "samplyr_error_frame_invalid"
       )
     }
     if (anyNA(prn_vals)) {
-      cli_abort(
+      abort_samplyr(
         "PRN variable {.var {prn_var}} contains NA values",
         call = call,
         class = "samplyr_error_frame_invalid"
       )
     }
     if (any(prn_vals <= 0) || any(prn_vals >= 1)) {
-      cli_abort(
+      abort_samplyr(
         "PRN variable {.var {prn_var}} must have values in the open interval (0, 1)",
         call = call,
         class = "samplyr_error_frame_invalid"
@@ -3640,7 +3751,7 @@ validate_frame_vars <- function(frame, stage_spec, call = rlang::caller_env()) {
   if (!is_null(aux_vars)) {
     missing_aux <- setdiff(aux_vars, names(frame))
     if (length(missing_aux) > 0) {
-      cli_abort(
+      abort_samplyr(
         c(
           "Required {cli::qty(length(missing_aux))} auxiliary variable{?s} not found in frame:",
           "x" = "{.val {missing_aux}}"
@@ -3652,21 +3763,21 @@ validate_frame_vars <- function(frame, stage_spec, call = rlang::caller_env()) {
     for (av in aux_vars) {
       aux_vals <- frame[[av]]
       if (!is.numeric(aux_vals)) {
-        cli_abort(
+        abort_samplyr(
           "Auxiliary variable {.var {av}} must be numeric, not {.cls {class(aux_vals)[[1]]}}",
           call = call,
           class = "samplyr_error_frame_invalid"
         )
       }
       if (anyNA(aux_vals)) {
-        cli_abort(
+        abort_samplyr(
           "Auxiliary variable {.var {av}} contains NA values",
           call = call,
           class = "samplyr_error_frame_invalid"
         )
       }
       if (any(is.infinite(aux_vals))) {
-        cli_abort(
+        abort_samplyr(
           "Auxiliary variable {.var {av}} contains infinite values",
           call = call,
           class = "samplyr_error_frame_invalid"
@@ -3680,7 +3791,7 @@ validate_frame_vars <- function(frame, stage_spec, call = rlang::caller_env()) {
   if (!is_null(bound_vars)) {
     for (var in bound_vars) {
       if (anyNA(frame[[var]])) {
-        cli_abort(
+        abort_samplyr(
           "Count-bound variable {.var {var}} contains NA values",
           call = call,
           class = "samplyr_error_frame_invalid"
@@ -3695,7 +3806,7 @@ validate_frame_vars <- function(frame, stage_spec, call = rlang::caller_env()) {
     for (var in spread_vars) {
       values <- frame[[var]]
       if (!is.numeric(values) || anyNA(values) || any(!is.finite(values))) {
-        cli_abort(
+        abort_samplyr(
           "Spatial coordinate variable {.var {var}} must be finite numeric with no missing values",
           call = call,
           class = "samplyr_error_frame_invalid"

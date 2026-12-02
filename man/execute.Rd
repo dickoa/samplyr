@@ -68,17 +68,16 @@ sample that already carries an assignment. \link{panel_assignment} describes
 the assignment and the schedules.}
 
 \item{panel_stage}{Stage whose selected units are assigned to panels, as a
-single stage number, or \code{NULL} (the default) for the first executed
-stage. Accepted only alongside \code{panels}. The stage must be one the
-execution completes, and not the stage that sets \code{reserve} in \code{\link[=draw]{draw()}}
-(\code{samplyr_error_panel_stage_reserve}). Later stages inherit their
-ancestor's panel, so assigning below stage 1 rotates units inside
-parents that stay in the survey. \link{panel_assignment} explains what that
-changes, including how it can bias estimates over time.}
+single stage number, or \code{NULL} (the default) for the first executed stage.
+Accepted only alongside \code{panels}. The stage must be one the execution
+completes, and not the stage that sets \code{reserve} in \code{\link[=draw]{draw()}}. Later stages
+inherit their ancestor's panel, so assigning below stage 1 rotates units
+inside parents that stay in the survey. \link{panel_assignment} explains what
+that changes, including how it can bias estimates over time.}
 
 \item{small_pool}{What to do when a rotation schedule would leave a pool
-with no unit to activate at some occasion. \code{"error"} (the default, reached by
-\code{NULL}) refuses the assignment, and \code{"permanent"} activates those units
+with no unit to activate at some occasion. \code{"error"} (the default, reached
+by \code{NULL}) refuses the assignment, and \code{"permanent"} activates those units
 at every occasion and warns with \code{samplyr_warning_panel_small_pool}.
 Meaningful only with a schedule. See \link{panel_assignment}.}
 
@@ -103,7 +102,7 @@ spread of the replicates, for any selection method.}
 \item{period, subround}{Occasions of a master that carries a panel
 assignment, or \code{NULL} (default). An occasion is one \verb{(period, subround)}
 pair of the stored schedule. \code{period} alone names whole periods, and
-with \code{subround} the two are read as pairs, position by position, under
+with \code{subround} the two are matched as pairs, position by position, under
 the recycling rule of \code{tibble()}: equal lengths or length 1. So
 \verb{period = 3, subround = 1:2} is the first two subrounds of period 3, and
 \verb{period = c(1, 1, 2), subround = c(2, 3, 1)} a rolling window across
@@ -125,20 +124,18 @@ master's remaining stages under the units whose cohort opens at that
 occasion, the units of that subround for \code{\link[=subrounds]{subrounds()}}, and returns the
 master. It takes one occasion, accepts \code{seed} and \code{stages}, refuses the
 other arguments, and takes a master with a rotation schedule or
-periods. See "Drawing the later stages occasion by occasion" below.}
+periods. The section "Drawing the later stages occasion by occasion" of
+\link{panel_assignment} gives the calls.}
 
 \item{response_status}{A column of the sample that holds the final
 disposition of each listed unit, in the terms of the AAPOR Standard
 Definitions: whether the unit was eligible and whether it responded.
 It settles the stage that sets \code{reserve} in \code{\link[=draw]{draw()}}.
 \code{execute(sample, response_status = col)} takes no other argument. The
-column holds AAPOR final disposition codes, read by their leading digit
-(1 or 1.1 an interview, 2 or 2.24 an eligible non-interview, 3 an
-unknown eligibility, 4 or "4.60" not eligible), or the words
-\code{"interview"}, \code{"noninterview"}, \code{"unknown"} and \code{"ineligible"}. \code{NA}
-marks a reserve unit the field did not release. Every unit of the take
-needs a code. See "Settling a reserve" below, and \link{reserve_lists}
-for the protocol and the codes.}
+column holds AAPOR codes, classified by their leading digit, or the words
+\code{"interview"}, \code{"noninterview"}, \code{"unknown"} and \code{"ineligible"}, with
+\code{NA} for a reserve unit the field did not release. Every unit of the
+take needs a code. \link{reserve_lists} gives the codes and the protocol.}
 
 \item{frame_digest}{Controls the frame digest, a compact execution
 manifest recorded with the sample and read by \code{\link[=frame_summary]{frame_summary()}}. The
@@ -184,9 +181,7 @@ and \code{.subround} for a window of several occasions.
 \code{execute()} runs a sampling design against one or more data frames,
 producing a sampled dataset with appropriate weights and metadata.
 }
-\details{
-\subsection{Forms of a call}{
-
+\section{Forms of a call}{
 The first argument, whether a frame follows it and one defining option
 decide what a call does.\tabular{lll}{
    Call \tab Operation \tab Random numbers \cr
@@ -208,8 +203,7 @@ passed as the frame starts a new phase. The arguments and the sections
 below describe each form.
 }
 
-\subsection{Multi-stage with a single frame}{
-
+\section{Multi-stage with a single frame}{
 For hierarchical data where all stages are in one frame, pass that one
 frame. It must contain all clustering variables and represent the stage
 hierarchy correctly. Lower-stage IDs may repeat across different parents,
@@ -217,12 +211,11 @@ because \code{samplyr} resolves them using the full ancestry from earlier
 stages.
 }
 
-\subsection{Multi-stage with one frame per stage}{
-
+\section{Multi-stage with one frame per stage}{
 When each stage has its own register, pass one frame per stage. The
 number of frames schedules the stages: one frame is a shared hierarchy
 covering all of them, one frame per stage gives each its own, and any
-other count is \code{samplyr_error_frame_count}.
+other count is refused.
 
 Registers are supplied whole. Each is restricted to the units its parent
 stage selected, and the variables earlier stages introduced are carried
@@ -244,97 +237,30 @@ run the same stage transition. Under one shared RNG stream, and with
 sample.
 }
 
-\subsection{Partial execution (operational sampling)}{
-
+\section{Partial execution (operational sampling)}{
 \code{stages} executes only the stages named, returning a partial \code{tbl_sample}.
 Fieldwork then produces the next stage's frame, and passing the partial
 sample back as \code{.data} continues the same design. \link{frame_input_grammar}
-states how a continuation reads its frame, when it asks for \code{stages}, and
-how it differs from starting a new phase on a sample.
+states how a continuation interprets its frame, when it asks for
+\code{stages}, and how it differs from starting a new phase on a sample.
 }
 
-\subsection{Settling a reserve}{
-
-A stage that sets \code{reserve} in \code{\link[=draw]{draw()}} lists its take and its reserve,
-with \code{.reserve_k} giving the release order.
-\code{execute(sample, response_status = col)} reads the codes the field
-recorded, settles each pool in release order and returns the respondents
-with their weights. A pool whose eligible units include no respondent
-returns no rows, and its weight is carried to the export.
-\link{reserve_lists} gives the field protocol, the codes, the weights, and how
-unknown eligibility is resolved.
-
-A sample is settled once. A stage below the reserve is drawn from the
-settled sample, \code{execute(settled, listing)}, and a call that would draw
-it from the list is refused (\code{samplyr_error_reserve_unsettled}). So is a
-new phase drawn from the list.
-\code{\link[=summary]{summary()}} shows the settlement per pool, and \code{\link[=write_design]{write_design()}} records
-it for \code{\link[=replay_design]{replay_design()}}. The replay rebuilds the response status column
-from the recorded categories, in the column's type, so a code keeps its
-leading digit only (2.1 is replayed as 2) and the export codes its added
-rows as before.
+\section{Settling a reserve}{
+\code{execute(sample, response_status = col)} settles a stage that sets
+\code{reserve} in \code{\link[=draw]{draw()}} from the codes the field recorded, and returns the
+respondents with their weights. \link{reserve_lists} gives the workflow, the
+codes, the weights and what a settled sample can do next.
 }
 
-\subsection{Drawing the later stages occasion by occasion}{
-
-A master split into \code{\link[=subrounds]{subrounds()}} at its first stage can have its later
-stages drawn subround by subround, as listing proceeds in the field.
-\code{execute(master, listing, period = 1, subround = s)} draws every remaining
-stage under the units of subround \code{s} and returns the master, so the
-calls are chained, as in
-\code{master <- execute(master, listing_3, period = 1, subround = 3, seed = 103)}.
-\itemize{
-\item The listing needs rows for every unit of subround \code{s}. Rows under units
-of other subrounds are ignored, so one growing listing file can be passed
-every time. A unit of subround \code{s} with no row is refused
-(\code{samplyr_error_frame_missing_parent}) unless its stage sets
-\code{on_empty}.
-\item The listing keys its rows to the master's units by their cluster ids,
-such as \code{ea_id}, and carries what the later stages select on. Strata
-and weights come from the master.
-\item Each subround is drawn once (\code{samplyr_error_occasion_already_drawn}), in any
-order, with its own \code{seed}. \code{stages} may be given, and must name every
-remaining stage.
-\item Until every subround is drawn, the master keeps its first-stage rows and
-every other verb reads it as the first-stage sample. \code{print()} and
-\link[=summary.tbl_sample]{summary()} say which subrounds are drawn, and an
-ordinary continuation is refused
-(\code{samplyr_error_occasion_draws_in_progress}). \code{execute(master, period = 1, subround = s)}
-gives a drawn subround's sample with exact weights. That sample is
-provisional. \code{\link[=as_svydesign]{as_svydesign()}} and \code{\link[=as_svrepdesign]{as_svrepdesign()}} export it by
-ultimate clusters from its own rows, \code{\link[=stack_periods]{stack_periods()}} stacks it with
-other occasions read before the draws are complete, and the two-phase
-export, which reads the whole master, and \code{\link[=write_design]{write_design()}} refuse it
-(\code{samplyr_error_occasion_provisional},
-\code{samplyr_error_serialize_occasion_provisional}).
-\item The call that draws the last subround returns the completed sample, as
-one continuation would, with every stage executed, rows in the master's
-order of their units and \code{.sample_id} numbered once. It is the design of
-\code{execute(master, listing)}, drawn with other random numbers.
-\item The completed sample's frame digest holds every subround's pools and
-selections, so \code{\link[=frame_summary]{frame_summary()}} reports each stage as for one call. A
-listing passed for every subround keeps its frame record. Separate
-listings share one record of the rows the subrounds drew from, with no
-fingerprint, since no single frame holds them.
-\item \code{\link[=write_design]{write_design()}} records the master's call and each subround's call in
-the order they were made, and \code{\link[=replay_design]{replay_design()}} replays them with one
-frame per call, the master's frame and then each subround's listing. A
-master with some subrounds drawn is written and replayed the same way.
-\item A master with a rotation schedule is drawn the same way, cohort by
-cohort. The call at occasion \code{t} draws the units of the panels whose cohort
-opens there, where the schedule's \code{visit} is 1, and the first call also
-draws the permanent units, which keep one cohort throughout. An occasion
-that opens no cohort is refused (\code{samplyr_error_occasion_already_drawn})
-with the occasions that drew its units. When a panel has several cohorts,
-the master never closes: its draws accumulate, and
-\code{execute(master, period = p)} reads each panel's current cohort. \link{panel_assignment}
-describes how a new cohort is weighted to the whole listing, and which
-stages a master with cohorts can draw.
-}
+\section{Drawing the later stages occasion by occasion}{
+A master split into \code{\link[=subrounds]{subrounds()}}, or drawn with a rotation schedule,
+can have its later stages drawn one occasion at a time as listing
+proceeds, with \code{execute(master, listing, period = p, subround = s)}.
+\link{panel_assignment} gives what each call draws, what the listing needs,
+and what a master partly drawn can and cannot do.
 }
 
-\subsection{Multi-phase sampling}{
-
+\section{Multi-phase sampling}{
 \code{execute(new_design, previous_sample)} starts a new phase, with the
 earlier sample as the frame of a new design rather than \code{.data} carrying
 unexecuted stages. Weights compound across phases, and \code{\link[=as_svydesign]{as_svydesign()}}
@@ -344,19 +270,16 @@ A later stage of the new phase can be drawn from a separate listing, as
 in \code{execute(new_design, previous_sample, listing)}. A listed row then
 takes the previous-phase weight of the unit it is listed under. When the
 previous phase gave that unit's rows different weights, a listed row has
-no single weight and the call is refused
-(\code{samplyr_error_phase_key_ambiguous}). Draw that stage from the previous
+no single weight and the call is refused. Draw that stage from the previous
 phase's sample instead.
 }
 
-\subsection{Weights}{
-
+\section{Weights}{
 \code{.weight} is the product of the per-stage weights and of the phase weights
 across phases. \link{sample_columns} gives the formulas.
 }
 
-\subsection{Large frames}{
-
+\section{Large frames}{
 A partial execution on one frame keeps every row under the units it
 selected, because the continuation draws the next stage from those
 rows. On a frame of persons, the stage-1 sample of a two-stage design
@@ -364,7 +287,7 @@ holds every person of the selected EAs. Drawing stage 1 from a register
 of the EAs, one row per EA, keeps the partial sample to one row per
 selected EA, and the person frame is passed when the design continues,
 as in \code{execute(partial, persons)}. It is the same design.
-\link{frame_input_grammar} states how a continuation reads its frame.
+\link{frame_input_grammar} states how a continuation interprets its frame.
 
 A factor column keeps all of its levels in the sample, as R keeps them
 in any subset of a factor. A household id stored as a factor with a
@@ -374,14 +297,13 @@ since they are part of the data. \code{droplevels()} on the sample removes
 them, and ids stored as character in the frame avoid them.
 
 A materialized occasion keeps its master as its first phase, which its
-survey export reads. \code{saveRDS()} of an occasion therefore writes the master
+survey export uses. \code{saveRDS()} of an occasion therefore writes the master
 too, again in every file and for every occasion saved. Saving the master
 alone is enough, since \code{execute(master, period = p)} gives back the same
 occasion and draws no random numbers.
 }
 
-\subsection{When a design cannot be realized as written}{
-
+\section{When a design cannot be realized as written}{
 A pool holding fewer units than the stage asks for is selected whole,
 which makes the design non-self-weighting. \code{execute()} reports this and
 four related outcomes as classed conditions carrying a \code{payload}. With the
@@ -390,7 +312,7 @@ default digest, the \code{capped} column of
 \link{execution_conditions} gives the five classes, their payload fields, and
 how to capture one when no digest is kept.
 }
-}
+
 \examples{
 # Basic SRS execution
 sample <- sampling_design() |>

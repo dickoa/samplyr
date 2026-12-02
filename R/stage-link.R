@@ -335,7 +335,8 @@ prior_design_carry_vars <- function(design, stage_idx) {
   for (i in seq_len(stage_idx - 1L)) {
     spec <- design$stages[[i]]
     if (!is_null(spec$strata)) {
-      vars <- c(vars, spec$strata$vars)
+      # Declared variance strata travel with the strata they group.
+      vars <- c(vars, spec$strata$vars, spec$strata$variance_strata)
     }
   }
   unique(vars)
@@ -868,11 +869,26 @@ link_stage_frame <- function(
 #' drawn from the sample. It is keyed by `.sample_id`, holds every row, and
 #' gives `NA` to the rows taken with certainty.
 #' @noRd
-prn_record_entry <- function(design, stage_idx, rows, executed = FALSE) {
+prn_record_entry <- function(
+  design,
+  stage_idx,
+  rows,
+  executed = FALSE,
+  hits_listed = NULL
+) {
   prn <- design$stages[[stage_idx]]$draw_spec$prn
   if (is_null(prn) || !is.numeric(rows[[prn]])) {
     return(NULL)
   }
+  entry <- prn_record_rows(design, stage_idx, rows, executed, prn)
+  if (!is_null(entry)) {
+    entry$hits_listed <- hits_listed
+  }
+  entry
+}
+
+#' @noRd
+prn_record_rows <- function(design, stage_idx, rows, executed, prn) {
   if (stage_idx >= length(design$stages)) {
     if (!executed || !".sample_id" %in% names(rows)) {
       return(NULL)
@@ -944,6 +960,439 @@ executed_certainty <- function(design, stage_idx, rows) {
     return(rep.int(FALSE, nrow(rows)))
   }
   is_certainty_probability(1 / weight)
+}
+
+## PRNs under a parent that can select a unit more than once
+
+#' The stages among `stages` drawn by a multi-hit method
+#' @noRd
+multi_hit_stages <- function(design, stages) {
+  stages[vapply(
+    design$stages[stages],
+    function(s) is_multi_hit_method(s$draw_spec),
+    logical(1)
+  )]
+}
+
+#' Can a stage select one unit more than once?
+#'
+#' Only a multi-hit method can, and only in a pool whose take beyond its
+#' certainty units is two draws or more. A minimum-replacement stage gives a
+#' unit the whole part of its expected hits or one more, so it also needs a
+#' unit expected more than once. `record` is the stage's frame digest,
+#' recorded at execution or resolved ex ante. Without it the design decides
+#' where it can, and `NA` leaves the answer to the frame.
+#' @noRd
+stage_can_repeat <- function(design, stage_idx, record = NULL) {
+  draw <- design$stages[[stage_idx]]$draw_spec
+  if (!is_multi_hit_method(draw) || design_draws_once(draw)) {
+    return(FALSE)
+  }
+  pools <- record$pools
+  if (is_null(pools) || nrow(pools) == 0L) {
+    return(if (design_draws_twice(design$stages[[stage_idx]])) TRUE else NA)
+  }
+  units <- record$units
+  certain <- 0
+  if ("is_certainty" %in% names(units)) {
+    flag <- units$is_certainty %in% TRUE
+    certain <- tabulate(match(units$pool_id[flag], pools$pool_id), nrow(pools))
+  }
+  if (isTRUE(all(pools$n_target - certain <= 1))) {
+    return(FALSE)
+  }
+  if (draw$method %in% pmr_methods) {
+    top <- digest_top_hits(record)
+    if (!is.na(top) && top <= 1 + sqrt(.Machine$double.eps)) {
+      return(FALSE)
+    }
+  }
+  TRUE
+}
+
+#' Does the design give each pool of a stage one draw at most?
+#' @noRd
+design_draws_once <- function(draw) {
+  n <- draw$n
+  if (is.data.frame(n)) {
+    n <- n[["n"]]
+  }
+  is.numeric(n) &&
+    length(n) > 0L &&
+    !anyNA(n) &&
+    all(n <= 1) &&
+    is_null(draw$min_n)
+}
+
+#' Does the design alone give some pool two independent draws?
+#'
+#' A built-in with-replacement method with one size `n` of two or more per
+#' stratum and no rule that takes units out of the draw.
+#' @noRd
+design_draws_twice <- function(stage) {
+  draw <- stage$draw_spec
+  n <- draw$n
+  is_null(draw$method_type) &&
+    draw$method %in% wr_methods &&
+    is.numeric(n) &&
+    !is.data.frame(n) &&
+    length(n) == 1L &&
+    isTRUE(n >= 2) &&
+    is_null(stage$strata$alloc) &&
+    is_null(draw$max_n) &&
+    is_null(draw$certainty_size) &&
+    is_null(draw$certainty_prop)
+}
+
+#' The largest expected hits of a unit outside certainty in a digest stage
+#'
+#' `NA` when the digest summarized the chances into bins of several units.
+#' @noRd
+digest_top_hits <- function(record) {
+  units <- record$units
+  if ("chance" %in% names(units)) {
+    free <- !(units$is_certainty %in% TRUE)
+    return(if (any(free)) max(units$chance[free]) else 0)
+  }
+  if ("chance" %in% names(record$pools)) {
+    return(max(record$pools$chance))
+  }
+  bins <- record$chance_distribution
+  if (is.data.frame(bins) && all(bins$n_units <= 1L)) {
+    return(max(c(bins$chance, 0)))
+  }
+  NA_real_
+}
+
+#' Does a stage take every unit of every pool?
+#'
+#' Its subsamples are then the same under any draw, so PRNs shared across
+#' the hits of a parent change nothing.
+#' @noRd
+stage_takes_all_units <- function(design, stage_idx, record = NULL) {
+  draw <- design$stages[[stage_idx]]$draw_spec
+  frac <- draw$frac
+  if (is.data.frame(frac)) {
+    frac <- frac$frac
+  }
+  bernoulli_all <- identical(draw$method, "bernoulli") &&
+    is.numeric(frac) &&
+    length(frac) > 0L &&
+    all(frac == 1)
+  if (design_takes_every_unit(draw) || bernoulli_all) {
+    return(TRUE)
+  }
+  pools <- record$pools
+  !is_null(pools) &&
+    nrow(pools) > 0L &&
+    !is_multi_hit_method(draw) &&
+    isTRUE(all(abs(pools$n_expected - pools$N) <= 1e-9 * pmax(pools$N, 1)))
+}
+
+#' Do two hits of one unit share a PRN value?
+#'
+#' PRNs are continuous uniforms, so a tie is a copy. `unit` names the
+#' columns that identify the repeated unit and `hit` the column of its hit.
+#' @noRd
+prn_copied_across_hits <- function(rows, prn, unit, hit) {
+  value <- rows[[prn]]
+  keep <- !is.na(value)
+  cells <- vctrs::new_data_frame(
+    stats::setNames(
+      c(unname(.subset(rows, unit)), list(value)),
+      paste0("v", seq_len(length(unit) + 1L))
+    ),
+    n = length(value)
+  )
+  pairs <- vctrs::vec_unique(vctrs::new_data_frame(list(
+    cell = vctrs::vec_group_id(cells)[keep],
+    hit = rows[[hit]][keep]
+  )))
+  anyDuplicated(pairs$cell) > 0L
+}
+
+#' The columns of `rows` that identify a unit of stage `j`
+#' @noRd
+hit_unit_vars <- function(design, j, rows) {
+  intersect(
+    c(
+      collect_ancestor_strata_vars(design, j + 1L),
+      collect_ancestor_cluster_vars(design, j + 1L),
+      paste0(".draw_", seq_len(j - 1L))
+    ),
+    names(rows)
+  )
+}
+
+#' Which repeated parents does a stage's frame list hit by hit?
+#'
+#' One flag per stage above drawn by a multi-hit method, named by its
+#' number. The frame lists the hits of stage `j` apart when it carries
+#' `.draw_j` and no two hits of a unit share a PRN. A stage drawn from an
+#' earlier phase's sample gets the flag `phase`: at the first stage, whose
+#' rows are that sample's rows, the same test runs on them for every
+#' multi-hit stage of the earlier phase; a later stage lists no hit apart.
+#' `NULL` for a stage drawn on no PRNs.
+#' @noRd
+stage_frame_lists_hits <- function(
+  design,
+  stage_idx,
+  frame,
+  prev_sample = NULL
+) {
+  prn <- design$stages[[stage_idx]]$draw_spec$prn
+  if (is_null(prn)) {
+    return(NULL)
+  }
+  lists_apart <- function(design, j, rows) {
+    hit <- paste0(".draw_", j)
+    all(c(hit, prn) %in% names(rows)) &&
+      !prn_copied_across_hits(rows, prn, hit_unit_vars(design, j, rows), hit)
+  }
+  above <- multi_hit_stages(design, seq_len(stage_idx - 1L))
+  flags <- vapply(above, lists_apart, logical(1), design = design, rows = frame)
+  names(flags) <- as.character(above)
+  if (is_tbl_sample(prev_sample)) {
+    design1 <- get_design(prev_sample)
+    rows <- as.data.frame(prev_sample)
+    earlier <- multi_hit_stages(design1, get_stages_executed(prev_sample))
+    flags[["phase"]] <- stage_idx == 1L &&
+      all(vapply(
+        earlier,
+        lists_apart,
+        logical(1),
+        design = design1,
+        rows = rows
+      ))
+  }
+  flags
+}
+
+#' The per-hit listing flags of an executed sample's PRN record, by stage
+#' @noRd
+sample_prn_hits_listed <- function(sample) {
+  record <- sample_prn_record(sample)
+  flags <- lapply(record, function(e) e$hits_listed)
+  stats::setNames(flags, vapply(record, function(e) as.character(e$stage), ""))
+}
+
+#' The first stage drawn on PRNs below a parent that can repeat a unit
+#'
+#' Each hit of a parent draws its own subsample. On the same PRNs those
+#' subsamples are copies of one another, while every variance route reads
+#' the hits as independent. `record(k)` gives stage `k`'s digest or `NULL`,
+#' `listed` the flags of `stage_frame_lists_hits()` by stage, and `earlier`
+#' the first repeating stage of an earlier phase, a parent of every stage of
+#' this one. A stage is exempt when it takes every unit, or when its frame
+#' listed the hits of each repeating parent apart. `repeats` is `TRUE` for
+#' a refusal and `NA` when only the frame can tell.
+#' @noRd
+prn_repeated_stage_problem <- function(
+  design,
+  stages,
+  record = function(k) NULL,
+  listed = list(),
+  earlier = NULL
+) {
+  for (k in stages) {
+    if (
+      is_null(design$stages[[k]]$draw_spec$prn) ||
+        stage_takes_all_units(design, k, record(k))
+    ) {
+      next
+    }
+    flags <- listed[[as.character(k)]]
+    for (j in multi_hit_stages(design, seq_len(k - 1L))) {
+      repeats <- stage_can_repeat(design, j, record(j))
+      if (!isFALSE(repeats) && !isTRUE(flags[as.character(j)][[1]])) {
+        return(list(
+          design = design,
+          stage = k,
+          parent_design = design,
+          parent = j,
+          parent_phase = NULL,
+          repeats = repeats,
+          decided_by = if (isTRUE(stage_can_repeat(design, j))) {
+            "design"
+          } else {
+            "frame"
+          }
+        ))
+      }
+    }
+    if (!is_null(earlier) && !isTRUE(flags["phase"][[1]])) {
+      return(list(
+        design = design,
+        stage = k,
+        parent_design = earlier$design,
+        parent = earlier$stage,
+        parent_phase = earlier$phase,
+        repeats = TRUE,
+        decided_by = "sample"
+      ))
+    }
+  }
+  NULL
+}
+
+#' The first stage of a sample that can repeat a unit, from its digest
+#' @noRd
+sample_repeating_stage <- function(sample) {
+  design <- get_design(sample)
+  record <- sample_digest_record(sample)
+  for (j in multi_hit_stages(design, get_stages_executed(sample))) {
+    if (!isFALSE(stage_can_repeat(design, j, record(j)))) {
+      return(j)
+    }
+  }
+  NULL
+}
+
+#' A lookup of a sample's recorded digest by stage
+#' @noRd
+sample_digest_record <- function(sample) {
+  stages <- attr(sample, "metadata")$frame_digest$stages
+  ids <- vapply(stages, function(s) as.integer(s$stage_id %||% NA), 1L)
+  function(k) {
+    pos <- match(k, ids)
+    if (is.na(pos)) NULL else stages[[pos]]
+  }
+}
+
+#' The phases of a sample, the first one first
+#' @noRd
+sample_phase_chain <- function(x) {
+  chain <- list()
+  while (is_tbl_sample(x)) {
+    chain <- c(list(x), chain)
+    x <- get_prev_phase(x)$sample
+  }
+  chain
+}
+
+#' The first PRN stage of any phase of `x` drawn under a repeating parent
+#'
+#' Phases are read from the first, so a problem of phase 1 is named on a
+#' phase-2 sample too. A later phase draws from the rows of every earlier
+#' one, so their stages that can repeat a unit are parents of each of its
+#' stages.
+#' @noRd
+prn_repeated_parent_problem <- function(x) {
+  chain <- sample_phase_chain(x)
+  earlier <- NULL
+  for (p in seq_along(chain)) {
+    s <- chain[[p]]
+    found <- prn_repeated_stage_problem(
+      get_design(s),
+      get_stages_executed(s),
+      sample_digest_record(s),
+      sample_prn_hits_listed(s),
+      earlier
+    )
+    if (!is_null(found)) {
+      # Every export refuses what the sample cannot clear.
+      found$repeats <- TRUE
+      if (!identical(found$decided_by, "design")) {
+        found$decided_by <- "sample"
+      }
+      found$phase <- if (length(chain) > 1L) p
+      return(found)
+    }
+    j <- sample_repeating_stage(s)
+    if (is_null(earlier) && !is_null(j)) {
+      earlier <- list(design = get_design(s), stage = j, phase = p)
+    }
+  }
+  NULL
+}
+
+#' Name a stage, with its phase when the sample has several
+#' @noRd
+prn_stage_where <- function(design, stage, phase) {
+  where <- stage_token(design, stage)
+  if (is_null(phase)) where else paste0(where, " of phase ", phase)
+}
+
+#' The explanation shared by the refusal, the message and the report
+#' @noRd
+prn_repeated_parent_lines <- function(found) {
+  parent_phase <- found$parent_phase %||% found$phase
+  list(
+    stage = prn_stage_where(found$design, found$stage, found$phase),
+    parent = prn_stage_where(found$parent_design, found$parent, parent_phase),
+    prn = found$design$stages[[found$stage]]$draw_spec$prn,
+    listing = if (is_null(found$parent_phase)) {
+      paste0(".draw_", found$parent)
+    }
+  )
+}
+
+#' Refuse a variance or joint computation over PRNs reused across hits
+#' @noRd
+check_prn_repeated_parent <- function(x, fn_name, call = caller_env()) {
+  if (!is_tbl_sample(x)) {
+    return(invisible(NULL))
+  }
+  found <- prn_repeated_parent_problem(x)
+  if (is_null(found)) {
+    return(invisible(NULL))
+  }
+  at <- prn_repeated_parent_lines(found)
+  remedy <- if (is_null(at$listing)) {
+    "The weights hold. For a variance, draw that stage without {.arg prn},
+     or give each hit of the earlier phase permanent random numbers of its
+     own."
+  } else {
+    "The weights hold. For a variance, draw that stage without {.arg prn},
+     or list each hit with rows and permanent random numbers of its own (a
+     frame that carries {.field {at$listing}})."
+  }
+  abort_samplyr(
+    c(
+      "{.fn {fn_name}} cannot treat the hits of a repeated unit as
+       independent at {at$stage}.",
+      "x" = "{at$stage} selects on the permanent random numbers
+             {.field {at$prn}}, and {at$parent} can select a unit more than
+             once. Every hit of that unit draws on the same numbers, so its
+             subsamples are copies, and the variance would read them as
+             independent draws.",
+      "i" = remedy
+    ),
+    class = "samplyr_error_prn_repeated_parent",
+    call = call
+  )
+}
+
+#' Say once at execution that the hits of a repeated unit share PRNs
+#'
+#' Only for a stage of the phase just drawn, since an earlier phase said it
+#' when it was drawn.
+#' @noRd
+inform_prn_repeated_parent <- function(sample) {
+  found <- prn_repeated_parent_problem(sample)
+  if (
+    is_null(found) ||
+      (!is_null(found$phase) && found$phase < sample_phase_number(sample))
+  ) {
+    return(invisible(NULL))
+  }
+  at <- prn_repeated_parent_lines(found)
+  cli_inform(
+    c(
+      "{at$stage} draws every hit of a repeated unit on the same permanent
+       random numbers.",
+      "i" = "The weights hold, but the hits are dependent, and the variance
+             exports and {.fn joint_expectation} refuse the sample.",
+      "i" = if (!is_null(at$listing)) {
+        "A frame that carries {.field {at$listing}} and permanent random
+         numbers of each hit's own lists the hits apart."
+      }
+    ),
+    class = "samplyr_message_prn_repeated_parent",
+    stage = found$stage,
+    operation = "prn_repeated_parent"
+  )
+  invisible(NULL)
 }
 
 #' @noRd
@@ -1049,9 +1498,18 @@ phase_entry_by_cluster <- function(entry, frame, design, stage_idx) {
       names(frame)
     )
   )
+  # Keys of compatible types match, as check_parent_key_types() links them.
   comparable <- vapply(
     key,
-    function(v) identical(class(rows[[v]]), class(frame[[v]])),
+    function(v) {
+      tryCatch(
+        {
+          vctrs::vec_ptype2(rows[[v]], frame[[v]])
+          TRUE
+        },
+        error = function(e) FALSE
+      )
+    },
     logical(1)
   )
   if (length(key) == 0L || !all(comparable)) {

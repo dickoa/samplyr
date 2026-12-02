@@ -8,9 +8,7 @@ How \code{\link[=execute]{execute()}} partitions a sample into panels with \code
 \code{panel_stage} puts the assignment, what a rotation schedule declares, and
 how \code{execute(master, period = p)} weights the occasion it materializes.
 }
-\details{
-\subsection{Subrounds and rotation groups}{
-
+\section{Subrounds and rotation groups}{
 \code{panels} takes three forms.\tabular{llll}{
    \verb{panels =} \tab Declares \tab Occasions \tab A certainty unit is in \cr
    \code{12} \tab rotation groups \tab declared later \tab every occasion \cr
@@ -27,8 +25,7 @@ other. A count that keeps certainty units apart says so with
 \code{samplyr_message_panel_certainty}.
 }
 
-\subsection{How units are assigned}{
-
+\section{How units are assigned}{
 Assignment is randomized with fixed quotas. Within each selection stratum
 of the assignment stage the assignment units are ordered, cut into
 consecutive blocks of \code{2 * panels}, given a fixed quota per panel inside
@@ -53,8 +50,7 @@ continuation, and redeclaring \code{panels} on a sample that already carries an
 assignment is an error.
 }
 
-\subsection{Assignment below the first stage}{
-
+\section{Assignment below the first stage}{
 Panels are assigned at stage 1 by default, and every unit below inherits
 its ancestor's panel, so whole primary units rotate. \code{panel_stage} moves
 the assignment to a lower stage, which retains the primary units and
@@ -75,8 +71,7 @@ cross-sectional estimates over time, and a unit that cannot move between
 parents is balanced for net change but not for gross change.
 }
 
-\subsection{Certainty units}{
-
+\section{Certainty units}{
 Under a count or a schedule, certainty units are labeled from their own
 pools and consume no rotating quota. Under \code{\link[=subrounds]{subrounds()}} they are
 assigned with the other units of their stratum, so each belongs to one
@@ -91,8 +86,7 @@ assignment unit in every occasion. A unit selected with probability one inside
 a rotating parent is absent from the occasions that parent sits out.
 }
 
-\subsection{Rotation schedules and occasions}{
-
+\section{Rotation schedules and occasions}{
 Passing a schedule to \code{panels} instead of a count declares which panels are
 active at which occasion, and lets \code{execute(master, period = p)} materialize
 one of them. A schedule is a data frame with an integer \code{panel} column, an
@@ -116,7 +110,7 @@ Periods number from 1 without gaps, and so do the subrounds of each
 period, whose number may differ from one period to the next. A panel
 appears once per occasion. Other columns are accepted and ignored, so an
 svyplan schedule table can be passed as it stands, and its \code{wave}, the
-place of an interview in the rotation pattern, is not read as time. A
+place of an interview in the rotation pattern, is not treated as time. A
 table with a \code{wave} column and no \code{period} is refused for that reason.
 
 The schedule is read at the master draw, because the block size follows
@@ -150,8 +144,7 @@ and checks its panel parameters before assignment. A gradual launch has
 one whole startup selection and needs no partition.
 }
 
-\subsection{Windows of several occasions}{
-
+\section{Windows of several occasions}{
 \code{execute(master, period = 1)} on a schedule with subrounds, and
 \code{execute(master, period = 1:4)} on any schedule, pool several occasions
 into one sample, such as a quarter written as three monthly subrounds, a
@@ -172,7 +165,7 @@ when every occasion holds the same number of panels.
 
 The master leaves every pool a unit in each reporting period, not at each
 occasion, so a small pool can miss an occasion of a period. Its occasions
-in that period are then read together. Its units take their chance of
+in that period are then taken together. Its units take their chance of
 being in any of the period's active panels, times the period's share of
 the window's occasions, which collapses the pool's occasions into one
 weighting cell. The cell estimates the period's average when the pool
@@ -202,7 +195,7 @@ unit spans several blocks, as a retained one does, its cell is its set of
 occasions.
 
 Merged blocks and fall-back cells mix units whose activation multipliers
-differ, and an ordinary variance reads the difference as sampling spread.
+differ, and an ordinary variance counts the difference as sampling spread.
 The export therefore calibrates on each stratum's total of the units'
 multipliers. The weights do not move, and the variance becomes the
 ratio-adjusted collapsed-strata estimator (Hansen, Hurwitz and Madow,
@@ -219,12 +212,11 @@ A collapsed stratum overstates the variance by the spread between the
 totals of the cells it joins, so the window's variance is close where
 each stratum holds at least as many units as panels and few cells are
 merged, and overstates where strata hold fewer units than panels. It
-also keeps the master's ultimate-cluster reading, which overstates where
+also keeps the master's ultimate-cluster form, which overstates where
 the first stage takes a large share of its units.
 }
 
-\subsection{Reporting periods}{
-
+\section{Reporting periods}{
 A schedule whose fieldwork splits a reporting period, such as months
 inside a quarter, names the split in \code{subround}, \code{subround = 1:3} for the
 months of each quarter. An \code{svyplan_schedule} built with \code{subrounds}
@@ -252,8 +244,7 @@ is per period, so a small stratum can make such a window refused while
 every period materializes.
 }
 
-\subsection{Cohorts in retained primary units}{
-
+\section{Cohorts in retained primary units}{
 In most rotating household surveys the rotation group is a set of primary
 units, and a unit's households are drawn when its group enters, from a
 listing updated then, and kept for a run of visits. These households are
@@ -301,7 +292,7 @@ at every occasion outside the rotation, keep the units drawn under them at
 the first occasion drawn, and have no visit.
 
 A listing that lacks only some of the units drawn before is drawn, and
-the missing units are read as gone from the population. The draw warns
+the missing units are treated as gone from the population. The draw warns
 (\code{samplyr_warning_cohort_listing}) for the units of each primary unit's
 latest cohort, the last one executed, so each departure is reported
 once. A unit of an older cohort that goes missing later does not warn.
@@ -318,7 +309,7 @@ as the error's parent.
 )
 }\if{html}{\out{</div>}}
 
-An occasion reads each active panel's current cohort, and is exported by
+An occasion takes each active panel's current cohort, and is exported by
 ultimate clusters from its own rows (\code{\link[=as_svydesign]{as_svydesign()}}) as soon as those
 cohorts are drawn. Its periods stack with \code{\link[=stack_periods]{stack_periods()}} for change
 between them. The master is never complete when a panel takes
@@ -335,8 +326,65 @@ count, and \code{chance * N / (N + n_excluded)} is the chance a weight
 inverts. \code{\link[=summary]{summary()}} shows both, as in \verb{N_h 8 of 10 listed}.
 }
 
-\subsection{Pools too small for a schedule}{
+\section{Drawing the later stages occasion by occasion}{
+A master split into \code{\link[=subrounds]{subrounds()}} at its first stage can have its later
+stages drawn subround by subround, as listing proceeds in the field.
+\code{execute(master, listing, period = 1, subround = s)} draws every remaining
+stage under the units of subround \code{s} and returns the master, so the
+calls are chained, as in
+\code{master <- execute(master, listing_3, period = 1, subround = 3, seed = 103)}.
+\itemize{
+\item The listing needs rows for every unit of subround \code{s}. Rows under units
+of other subrounds are ignored, so one growing listing file can be passed
+every time. A unit of subround \code{s} with no row is refused
+(\code{samplyr_error_frame_missing_parent}) unless its stage sets
+\code{on_empty}.
+\item The listing keys its rows to the master's units by their cluster ids,
+such as \code{ea_id}, and carries what the later stages select on. Strata
+and weights come from the master.
+\item Each subround is drawn once (\code{samplyr_error_occasion_already_drawn}), in
+any order, with its own \code{seed}. \code{stages} may be given, and must name every
+remaining stage.
+\item Until every subround is drawn, the master keeps its first-stage rows and
+every other verb treats it as the first-stage sample. \code{print()} and
+\link[=summary.tbl_sample]{summary()} say which subrounds are drawn, and an
+ordinary continuation is refused
+(\code{samplyr_error_occasion_draws_in_progress}).
+\code{execute(master, period = 1, subround = s)} gives a drawn subround's sample with exact weights. That sample is
+provisional. \code{\link[=as_svydesign]{as_svydesign()}} and \code{\link[=as_svrepdesign]{as_svrepdesign()}} export it by
+ultimate clusters from its own rows, \code{\link[=stack_periods]{stack_periods()}} stacks it with
+other occasions taken before the draws are complete, and the two-phase
+export, which takes the whole master, and \code{\link[=write_design]{write_design()}} refuse it
+(\code{samplyr_error_occasion_provisional},
+\code{samplyr_error_serialize_occasion_provisional}).
+\item The call that draws the last subround returns the completed sample, as
+one continuation would, with every stage executed, rows in the master's
+order of their units and \code{.sample_id} numbered once. It is the design of
+\code{execute(master, listing)}, drawn with other random numbers.
+\item The completed sample's frame digest holds every subround's pools and
+selections, so \code{\link[=frame_summary]{frame_summary()}} reports each stage as for one call. A
+listing passed for every subround keeps its frame record. Separate
+listings share one record of the rows the subrounds drew from, with no
+fingerprint, since no single frame holds them.
+\item \code{\link[=write_design]{write_design()}} records the master's call and each subround's call in
+the order they were made, and \code{\link[=replay_design]{replay_design()}} replays them with one
+frame per call, the master's frame and then each subround's listing. A
+master with some subrounds drawn is written and replayed the same way.
+\item A master with a rotation schedule is drawn the same way, cohort by
+cohort. The call at occasion \code{t} draws the units of the panels whose cohort
+opens there, where the schedule's \code{visit} is 1, and the first call also
+draws the permanent units, which keep one cohort throughout. An occasion
+that opens no cohort is refused (\code{samplyr_error_occasion_already_drawn})
+with the occasions that drew its units. When a panel has several cohorts,
+the master never closes: its draws accumulate, and
+\code{execute(master, period = p)} takes each panel's current cohort.
+"Cohorts in retained primary units" above describes how a new cohort is
+weighted to the whole listing, and which stages a master with cohorts
+can draw.
+}
+}
 
+\section{Pools too small for a schedule}{
 Subrounds activate one subround per occasion, so a stratum with fewer
 units than subrounds would leave a subround without any of its units. It
 is refused, and \code{small_pool = "permanent"} is refused with \code{\link[=subrounds]{subrounds()}},
@@ -368,8 +416,7 @@ how many units a pool needs. \code{"truncate_lives"} ends the lives at the
 horizon and drops those occasions from the check.
 }
 
-\subsection{Weights of a subset of panels}{
-
+\section{Weights of a subset of panels}{
 Weights are not adjusted for panel membership. They reflect the full-sample
 inclusion probability and are valid for the combined sample. A subset of
 the panels is a simple random subsample without replacement within each
@@ -378,10 +425,10 @@ the block size, not \code{1 / panels}, so multiplying one panel's weights by
 \code{panels} is not generally valid for population inference. The block sizes
 and realized quotas are recorded with the sample and written to the design
 file by \code{\link[=write_design]{write_design()}}, because they are what such a subset has to be
-computed against. \code{\link[=joint_expectation]{joint_expectation()}} with \code{period} reads how two
+computed against. \code{\link[=joint_expectation]{joint_expectation()}} with \code{period} measures how two
 occasions overlap from the same record.
 }
-}
+
 \references{
 Hansen, M. H., Hurwitz, W. N., and Madow, W. G. (1953). \emph{Sample Survey
 Methods and Theory}, vol. 1, section 9.15. Wiley.

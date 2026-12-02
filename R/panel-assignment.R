@@ -4,7 +4,7 @@
 #' `panel_stage` puts the assignment, what a rotation schedule declares, and
 #' how `execute(master, period = p)` weights the occasion it materializes.
 #'
-#' ## Subrounds and rotation groups
+#' # Subrounds and rotation groups
 #'
 #' `panels` takes three forms.
 #'
@@ -21,7 +21,7 @@
 #' other. A count that keeps certainty units apart says so with
 #' `samplyr_message_panel_certainty`.
 #'
-#' ## How units are assigned
+#' # How units are assigned
 #'
 #' Assignment is randomized with fixed quotas. Within each selection stratum
 #' of the assignment stage the assignment units are ordered, cut into
@@ -46,7 +46,7 @@
 #' continuation, and redeclaring `panels` on a sample that already carries an
 #' assignment is an error.
 #'
-#' ## Assignment below the first stage
+#' # Assignment below the first stage
 #'
 #' Panels are assigned at stage 1 by default, and every unit below inherits
 #' its ancestor's panel, so whole primary units rotate. `panel_stage` moves
@@ -67,7 +67,7 @@
 #' cross-sectional estimates over time, and a unit that cannot move between
 #' parents is balanced for net change but not for gross change.
 #'
-#' ## Certainty units
+#' # Certainty units
 #'
 #' Under a count or a schedule, certainty units are labeled from their own
 #' pools and consume no rotating quota. Under [subrounds()] they are
@@ -82,7 +82,7 @@
 #' assignment unit in every occasion. A unit selected with probability one inside
 #' a rotating parent is absent from the occasions that parent sits out.
 #'
-#' ## Rotation schedules and occasions
+#' # Rotation schedules and occasions
 #'
 #' Passing a schedule to `panels` instead of a count declares which panels are
 #' active at which occasion, and lets `execute(master, period = p)` materialize
@@ -108,7 +108,7 @@
 #' period, whose number may differ from one period to the next. A panel
 #' appears once per occasion. Other columns are accepted and ignored, so an
 #' svyplan schedule table can be passed as it stands, and its `wave`, the
-#' place of an interview in the rotation pattern, is not read as time. A
+#' place of an interview in the rotation pattern, is not treated as time. A
 #' table with a `wave` column and no `period` is refused for that reason.
 #'
 #' The schedule is read at the master draw, because the block size follows
@@ -141,7 +141,7 @@
 #' and checks its panel parameters before assignment. A gradual launch has
 #' one whole startup selection and needs no partition.
 #'
-#' ## Windows of several occasions
+#' # Windows of several occasions
 #'
 #' `execute(master, period = 1)` on a schedule with subrounds, and
 #' `execute(master, period = 1:4)` on any schedule, pool several occasions
@@ -163,7 +163,7 @@
 #'
 #' The master leaves every pool a unit in each reporting period, not at each
 #' occasion, so a small pool can miss an occasion of a period. Its occasions
-#' in that period are then read together. Its units take their chance of
+#' in that period are then taken together. Its units take their chance of
 #' being in any of the period's active panels, times the period's share of
 #' the window's occasions, which collapses the pool's occasions into one
 #' weighting cell. The cell estimates the period's average when the pool
@@ -193,7 +193,7 @@
 #' occasions.
 #'
 #' Merged blocks and fall-back cells mix units whose activation multipliers
-#' differ, and an ordinary variance reads the difference as sampling spread.
+#' differ, and an ordinary variance counts the difference as sampling spread.
 #' The export therefore calibrates on each stratum's total of the units'
 #' multipliers. The weights do not move, and the variance becomes the
 #' ratio-adjusted collapsed-strata estimator (Hansen, Hurwitz and Madow,
@@ -210,10 +210,10 @@
 #' totals of the cells it joins, so the window's variance is close where
 #' each stratum holds at least as many units as panels and few cells are
 #' merged, and overstates where strata hold fewer units than panels. It
-#' also keeps the master's ultimate-cluster reading, which overstates where
+#' also keeps the master's ultimate-cluster form, which overstates where
 #' the first stage takes a large share of its units.
 #'
-#' ## Reporting periods
+#' # Reporting periods
 #'
 #' A schedule whose fieldwork splits a reporting period, such as months
 #' inside a quarter, names the split in `subround`, `subround = 1:3` for the
@@ -241,7 +241,7 @@
 #' is per period, so a small stratum can make such a window refused while
 #' every period materializes.
 #'
-#' ## Cohorts in retained primary units
+#' # Cohorts in retained primary units
 #'
 #' In most rotating household surveys the rotation group is a set of primary
 #' units, and a unit's households are drawn when its group enters, from a
@@ -291,7 +291,7 @@
 #' the first occasion drawn, and have no visit.
 #'
 #' A listing that lacks only some of the units drawn before is drawn, and
-#' the missing units are read as gone from the population. The draw warns
+#' the missing units are treated as gone from the population. The draw warns
 #' (`samplyr_warning_cohort_listing`) for the units of each primary unit's
 #' latest cohort, the last one executed, so each departure is reported
 #' once. A unit of an older cohort that goes missing later does not warn.
@@ -309,7 +309,7 @@
 #' )
 #' ```
 #'
-#' An occasion reads each active panel's current cohort, and is exported by
+#' An occasion takes each active panel's current cohort, and is exported by
 #' ultimate clusters from its own rows ([as_svydesign()]) as soon as those
 #' cohorts are drawn. Its periods stack with [stack_periods()] for change
 #' between them. The master is never complete when a panel takes
@@ -325,7 +325,63 @@
 #' count, and `chance * N / (N + n_excluded)` is the chance a weight
 #' inverts. [summary()] shows both, as in `N_h 8 of 10 listed`.
 #'
-#' ## Pools too small for a schedule
+#' # Drawing the later stages occasion by occasion
+#' A master split into [subrounds()] at its first stage can have its later
+#' stages drawn subround by subround, as listing proceeds in the field.
+#' `execute(master, listing, period = 1, subround = s)` draws every remaining
+#' stage under the units of subround `s` and returns the master, so the
+#' calls are chained, as in
+#' `master <- execute(master, listing_3, period = 1, subround = 3, seed = 103)`.
+#'
+#' - The listing needs rows for every unit of subround `s`. Rows under units
+#'   of other subrounds are ignored, so one growing listing file can be passed
+#'   every time. A unit of subround `s` with no row is refused
+#'   (`samplyr_error_frame_missing_parent`) unless its stage sets
+#'   `on_empty`.
+#' - The listing keys its rows to the master's units by their cluster ids,
+#'   such as `ea_id`, and carries what the later stages select on. Strata
+#'   and weights come from the master.
+#' - Each subround is drawn once (`samplyr_error_occasion_already_drawn`), in
+#'   any order, with its own `seed`. `stages` may be given, and must name every
+#'   remaining stage.
+#' - Until every subround is drawn, the master keeps its first-stage rows and
+#'   every other verb treats it as the first-stage sample. `print()` and
+#'   [summary()][summary.tbl_sample] say which subrounds are drawn, and an
+#'   ordinary continuation is refused
+#'   (`samplyr_error_occasion_draws_in_progress`).
+#'   `execute(master, period = 1, subround = s)` gives a drawn subround's sample with exact weights. That sample is
+#'   provisional. [as_svydesign()] and [as_svrepdesign()] export it by
+#'   ultimate clusters from its own rows, [stack_periods()] stacks it with
+#'   other occasions taken before the draws are complete, and the two-phase
+#'   export, which takes the whole master, and [write_design()] refuse it
+#'   (`samplyr_error_occasion_provisional`,
+#'   `samplyr_error_serialize_occasion_provisional`).
+#' - The call that draws the last subround returns the completed sample, as
+#'   one continuation would, with every stage executed, rows in the master's
+#'   order of their units and `.sample_id` numbered once. It is the design of
+#'   `execute(master, listing)`, drawn with other random numbers.
+#' - The completed sample's frame digest holds every subround's pools and
+#'   selections, so [frame_summary()] reports each stage as for one call. A
+#'   listing passed for every subround keeps its frame record. Separate
+#'   listings share one record of the rows the subrounds drew from, with no
+#'   fingerprint, since no single frame holds them.
+#' - [write_design()] records the master's call and each subround's call in
+#'   the order they were made, and [replay_design()] replays them with one
+#'   frame per call, the master's frame and then each subround's listing. A
+#'   master with some subrounds drawn is written and replayed the same way.
+#' - A master with a rotation schedule is drawn the same way, cohort by
+#'   cohort. The call at occasion `t` draws the units of the panels whose cohort
+#'   opens there, where the schedule's `visit` is 1, and the first call also
+#'   draws the permanent units, which keep one cohort throughout. An occasion
+#'   that opens no cohort is refused (`samplyr_error_occasion_already_drawn`)
+#'   with the occasions that drew its units. When a panel has several cohorts,
+#'   the master never closes: its draws accumulate, and
+#'   `execute(master, period = p)` takes each panel's current cohort.
+#'   "Cohorts in retained primary units" above describes how a new cohort is
+#'   weighted to the whole listing, and which stages a master with cohorts
+#'   can draw.
+#'
+#' # Pools too small for a schedule
 #'
 #' Subrounds activate one subround per occasion, so a stratum with fewer
 #' units than subrounds would leave a subround without any of its units. It
@@ -357,7 +413,7 @@
 #' how many units a pool needs. `"truncate_lives"` ends the lives at the
 #' horizon and drops those occasions from the check.
 #'
-#' ## Weights of a subset of panels
+#' # Weights of a subset of panels
 #'
 #' Weights are not adjusted for panel membership. They reflect the full-sample
 #' inclusion probability and are valid for the combined sample. A subset of
@@ -367,7 +423,7 @@
 #' `panels` is not generally valid for population inference. The block sizes
 #' and realized quotas are recorded with the sample and written to the design
 #' file by [write_design()], because they are what such a subset has to be
-#' computed against. [joint_expectation()] with `period` reads how two
+#' computed against. [joint_expectation()] with `period` measures how two
 #' occasions overlap from the same record.
 #'
 #' @references

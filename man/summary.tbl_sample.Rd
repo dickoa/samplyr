@@ -28,7 +28,12 @@ one unit each stage took whole. Such a unit is certain too, as
 so a stage of unsegmented EAs does not read as large units taken for
 their size. \code{subrounds} is \code{NULL} unless the sample is split into
 \code{\link[=subrounds]{subrounds()}}. It then holds \code{k} and a \code{pools} table with each pool's
-fewest and most units per subround (\code{min}, \code{max}). Weight figures are
+fewest and most units per subround (\code{min}, \code{max}). \code{variance_strata}
+is \code{NULL} unless a stage declares variance strata in \code{\link[=stratify_by]{stratify_by()}}.
+It then has one row per such stage, with \code{stage}, \code{columns},
+\code{n_groups} (the variance strata holding units drawn outside
+certainty), \code{n_pooled} (those that pool several design strata) and
+\code{n_strata_pooled} (the design strata they pool). Weight figures are
 \code{NULL} for an
 empty sample and for stacked replicates, which the print also leaves
 out. \code{sample} is the summarized sample itself.
@@ -72,7 +77,9 @@ Each stage section has two lines:
 \itemize{
 \item the design: method (with with-replacement and
 approximate-probabilities qualifiers), measure of size, cluster
-and stratification variables, and balancing declarations.
+and stratification variables, and balancing declarations. A stage that
+declares variance strata adds a line such as "Variance strata: pair,
+4 strata pooled in 2 groups".
 \item the realization: population and sample sizes with the sampling
 fraction. Stages with several selection pools report ranges
 (\code{N_h}, \code{n_h}, \code{f_h}) and, for later stages, how many of the

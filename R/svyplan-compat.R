@@ -12,18 +12,16 @@
 #' available from the sample alone.
 #'
 #' It is one component of a full design effect and not a substitute for one.
-#' Clustering and stratification also move precision, and neither is visible
-#' in the weights. To estimate a design effect that reflects them, fit the
-#' design and ask the estimator: `as_svydesign()` then
-#' `survey::svymean(deff = TRUE)`, which is outcome-specific by necessity.
-#' To *anticipate* the clustering component before collecting data, name the
-#' planning arguments in the same call: `design_effect(x, icc = , take = )`
-#' forwards them to [svyplan::design_effect()] and returns the weighting
-#' loss multiplied by the anticipated clustering component. Positional
-#' arguments are refused, since these methods take no outcome variable. A
-#' sample whose reserve is not settled is refused
-#' (`samplyr_error_reserve_unsettled`), since its weights describe the whole
-#' list.
+#' Clustering and stratification also move precision, and neither is visible in
+#' the weights. To estimate a design effect that reflects them, fit the design
+#' and ask the estimator: `as_svydesign()` then `survey::svymean(deff = TRUE)`,
+#' which is outcome-specific by necessity. To *anticipate* the clustering
+#' component before collecting data, name the planning arguments in the same
+#' call: `design_effect(x, icc = , take = )` forwards them to
+#' [svyplan::design_effect()] and returns the weighting loss multiplied by the
+#' anticipated clustering component. Positional arguments are refused, since
+#' these methods take no outcome variable. A sample whose reserve is not settled
+#' is refused, since its weights describe the whole list.
 #'
 #' @param x A `tbl_sample`, or a numeric weight vector passed to the svyplan
 #'   method.
@@ -144,7 +142,7 @@ sample_weights <- function(x, fn) {
   check_reserve_settled(x, fn, action = "measure the weighting loss of")
   w <- x[[".weight"]]
   if (is.null(w)) {
-    cli_abort(
+    abort_samplyr(
       "tbl_sample has no {.field .weight} column.",
       class = "samplyr_error_tbl_sample_missing_attributes"
     )
@@ -1940,25 +1938,22 @@ reconcile_certainty_register <- function(
 #'   Under two, svyplan takes the second clustered stage's weight and the
 #'   element stage's (one when the elements are taken whole) as two
 #'   columns, which its element-stage correction reads apart.
-#' - For an unequal-probability first stage, per-PSU shares are derived
-#'   from the stage-1 weights and normalized to sum to 1 over the sampled PSUs (per stratum when
-#'   the first stage is stratified). For an equal-probability first
-#'   stage the SRS path applies. See the Details of
-#'   [svyplan::varcomp()].
+#' - For an unequal-probability first stage, per-PSU shares are derived from the
+#'   stage-1 weights and normalized to sum to 1 over the sampled PSUs (per
+#'   stratum when the first stage is stratified). For an equal-probability first
+#'   stage the SRS path applies. See the Details of [svyplan::varcomp()].
 #'
-#' The decomposition covers the clustered stages plus the sample rows
-#' as elements: one clustered stage gives 2-stage components, two give
-#' 3-stage. Deeper designs are refused. Estimate the top stages and
-#' fold the rest into a design effect. With-replacement (WR/PMR)
-#' stages treat each draw as an independent unit, keyed by the
-#' `.draw_k` column as in [as_svydesign()]: a cluster hit twice enters
-#' the decomposition twice, with its share counted per draw. Two-phase samples are refused:
-#' the nested decomposition does not model phase sampling. So is a sample
-#' whose reserve is not settled (`samplyr_error_reserve_unsettled`), whose
-#' weights describe the whole list. Certainty
-#' PSUs are refused: self-representing PSUs contribute no between-PSU
-#' variance and belong in their own stratum, so estimate components on
-#' the probability part of the design.
+#' The decomposition covers the clustered stages plus the sample rows as
+#' elements: one clustered stage gives 2-stage components, two give 3-stage.
+#' Deeper designs are refused. Estimate the top stages and fold the rest into a
+#' design effect. With-replacement (WR/PMR) stages treat each draw as an
+#' independent unit, keyed by the `.draw_k` column as in [as_svydesign()]: a
+#' cluster hit twice enters the decomposition twice, with its share counted per
+#' draw. Two-phase samples are refused: the nested decomposition does not model
+#' phase sampling. So is a sample whose reserve is not settled, whose weights
+#' describe the whole list. Certainty PSUs are refused: self-representing PSUs
+#' contribute no between-PSU variance and belong in their own stratum, so
+#' estimate components on the probability part of the design.
 #'
 #' Variance-component estimation should use this method on the
 #' `tbl_sample` directly, not [as_svydesign()]: the exported design
@@ -1970,14 +1965,13 @@ reconcile_certainty_register <- function(
 #'   `varcomp(x, ~y)`, mirroring the survey.design method. The expression
 #'   is evaluated on the sample, so `~log(y)` analyzes the log of `y`, and
 #'   every variable it names must be a column of the sample. Nothing else
-#'   belongs here: `strata` follows the `...` and so is matched exactly, so
-#'   a near miss such as `strat` or a second positional formula is reported
-#'   rather than silently dropped.
+#'   belongs here, and `strata` is matched by exact name.
 #' @param strata Optional one-sided formula over columns of the sample,
 #'   such as `~region` or `~interaction(region, urban_rural)`, to estimate
-#'   per-stratum components by, when the first stage was not stratified. Stage-1 design strata are picked up automatically.
-#'   Combining them with `strata` is an error, because per-stratum
-#'   components crossed with design strata are ambiguous.
+#'   per-stratum components by, when the first stage was not stratified. Stage-1
+#'   design strata are picked up automatically. Combining them with `strata` is
+#'   an error, because per-stratum components crossed with design strata are
+#'   ambiguous.
 #' @param estimator The estimator the components describe, passed to
 #'   [svyplan::varcomp()]: `"expansion"` (default) for an estimated total, or
 #'   `"ratio"` for a mean or a proportion, an estimated total over an
@@ -2074,10 +2068,10 @@ varcomp_formula_values <- function(fml, x, what, call = caller_env()) {
 #' Refuse anything in varcomp()'s dots but the outcome formula
 #'
 #' `varcomp()` inherits its `...` from the generic, where the outcome is
-#' positional, and forwards nothing. Its own `strata` and `estimator` follow
-#' the `...` and are therefore matched exactly, so `strat = ~region` lands in `...`, is ignored,
-#' and a stratified decomposition comes back unstratified with no sign that
-#' anything was dropped.
+#' positional, and forwards nothing. Its own `strata` and `estimator` follow the
+#' `...` and are therefore matched exactly, so `strat = ~region` lands in `...`,
+#' is ignored, and a stratified decomposition comes back unstratified with no
+#' sign that anything was dropped.
 #'
 #' @param dots The caller's `...`, captured with `enquos()`. Names are read
 #'   without forcing the values.
@@ -2102,9 +2096,9 @@ check_varcomp_dots <- function(dots, call = rlang::caller_env()) {
     abort_samplyr(
       c(
         "{.fn varcomp} received an unexpected argument.",
-        "x" = cli::format_inline(
+        "x" = cli_literal(cli::format_inline(
           "{.arg {nms[[named[[1]]]]}} is not an argument of {.fn varcomp}."
-        ),
+        )),
         "i" = advice
       ),
       class = "samplyr_error_unknown_argument",
@@ -2128,6 +2122,13 @@ check_varcomp_dots <- function(dots, call = rlang::caller_env()) {
 }
 
 #' @rdname varcomp.tbl_sample
+#' @references
+#' Hansen, M. H., Hurwitz, W. N. and Madow, W. G. (1953). *Sample Survey
+#' Methods and Theory*, vol. 1. Wiley.
+#'
+#' Valliant, R., Dever, J. A. and Kreuter, F. (2018). *Practical Tools for
+#' Designing and Weighting Survey Samples*, 2nd ed., ch. 9. Springer.
+#'
 #' @family diagnostics
 #' @export
 varcomp.tbl_sample <- function(
@@ -2344,7 +2345,8 @@ varcomp.tbl_sample <- function(
     if (any(spread_in_psu > 1e-9 * max(pi1))) {
       abort_samplyr(
         "Stage-1 weights vary within a first-stage cluster. The design
-         columns are inconsistent."
+         columns are inconsistent.",
+        class = "samplyr_error_modified_sample"
       )
     }
     first_of_psu <- !duplicated(psu_key)

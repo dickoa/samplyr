@@ -1840,6 +1840,29 @@
                       "maxProperties": 0
                     }
                   ]
+                },
+                "variance_strata": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "minItems": 1
+                    },
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "array",
+                      "maxItems": 0
+                    },
+                    {
+                      "type": "object",
+                      "maxProperties": 0
+                    }
+                  ]
                 }
               },
               "required": [
@@ -1991,7 +2014,8 @@
                   "aux",
                   "bounds",
                   "spread",
-                  "control"
+                  "control",
+                  "variance_strata"
                 ]
               },
               "stage": {
@@ -3081,7 +3105,7 @@
           "const": "samplyr/design"
         },
         "format_version": {
-          "const": 5
+          "const": 6
         },
         "schema": {
           "type": "object",
@@ -3198,7 +3222,7 @@
           "const": "samplyr/design"
         },
         "format_version": {
-          "const": 5
+          "const": 6
         },
         "schema": {
           "type": "object",

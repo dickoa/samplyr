@@ -93,7 +93,7 @@
 #'     units have `NA`.
 #'   - Stage and stratum identifiers as appropriate
 #'
-#' ## How the weights are computed
+#' # How the weights are computed
 #'
 #' Let \eqn{q_i^{(k)}}{q_i(k)} be the resolved selection quantity at stage
 #' \eqn{k}: the first-order inclusion probability \eqn{\pi_i^{(k)}}{pi_i(k)}
@@ -172,7 +172,7 @@ new_sampling_design <- function(
 #' @noRd
 validate_sampling_design <- function(x, call = caller_env()) {
   if (!inherits(x, "sampling_design")) {
-    cli_abort(
+    abort_samplyr(
       "Object must be a {.cls sampling_design}",
       call = call,
       class = "samplyr_error_design_expected"
@@ -180,7 +180,7 @@ validate_sampling_design <- function(x, call = caller_env()) {
   }
 
   if (!is_null(x$title) && !is_character(x$title)) {
-    cli_abort(
+    abort_samplyr(
       "{.arg title} must be a character string",
       call = call,
       class = "samplyr_error_design_argument"
@@ -188,7 +188,7 @@ validate_sampling_design <- function(x, call = caller_env()) {
   }
 
   if (!is.list(x$stages)) {
-    cli_abort(
+    abort_samplyr(
       "{.arg stages} must be a list",
       call = call,
       class = "samplyr_error_design_argument"
@@ -259,7 +259,8 @@ new_stratum_spec <- function(
   cost = NULL,
   cv = NULL,
   importance = NULL,
-  power = NULL
+  power = NULL,
+  variance_strata = NULL
 ) {
   structure(
     list(
@@ -269,7 +270,8 @@ new_stratum_spec <- function(
       cost = cost,
       cv = cv,
       importance = importance,
-      power = power
+      power = power,
+      variance_strata = variance_strata
     ),
     class = "stratum_spec"
   )
@@ -552,7 +554,7 @@ as_tbl_sample.data.frame <- function(x, ...) {
 #' @export
 get_design <- function(x) {
   if (!is_tbl_sample(x)) {
-    cli_abort(
+    abort_samplyr(
       "{.arg x} must be a {.cls tbl_sample}",
       class = "samplyr_error_sample_expected"
     )
@@ -593,7 +595,7 @@ get_design <- function(x) {
 #' @export
 get_stages_executed <- function(x) {
   if (!is_tbl_sample(x)) {
-    cli_abort(
+    abort_samplyr(
       "{.arg x} must be a {.cls tbl_sample}",
       class = "samplyr_error_sample_expected"
     )

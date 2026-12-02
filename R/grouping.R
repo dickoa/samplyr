@@ -652,7 +652,7 @@ first_row_indices_by_group <- function(indices_list) {
   }
   sizes <- lengths(indices_list)
   if (any(sizes == 0L)) {
-    cli_abort(
+    abort_samplyr(
       "Internal error: a row group has no rows.",
       call = NULL,
       class = "samplyr_error_internal"

@@ -9,9 +9,7 @@ A data frame and a one-element list containing it have the same meaning.
 \code{\link[=execute]{execute()}} also accepts one data frame per stage as separate arguments
 in \code{...}.
 }
-\details{
-\subsection{One hierarchy or separate registers}{
-
+\section{One hierarchy or separate registers}{
 A single hierarchy contains the rows needed for the requested stages,
 including parent identifiers. Variables describing a selected cluster,
 such as its MOS and stratum, must be constant within that cluster.
@@ -21,8 +19,7 @@ not reorder stages or define joins. Child registers carry the parent keys
 needed to identify eligible descendants.
 }
 
-\subsection{Continuing fieldwork}{
-
+\section{Continuing fieldwork}{
 Use \code{execute(partial_sample, next_register)} to resume the same design
 after listing. The earlier selection and weights are retained, and
 omitting \code{stages} executes every remaining stage. If one supplied frame
@@ -61,8 +58,7 @@ must satisfy the design's identity rules. A frame fingerprint in a saved
 design records the supplied data. It does not certify executability.
 }
 
-\subsection{Other data frame classes}{
-
+\section{Other data frame classes}{
 A frame of a class that extends \code{data.frame}, other than a tibble, is read
 by its columns. Every column is kept with its own class, and the frame
 class's own methods (for example a subsetting rule that always keeps a
@@ -74,7 +70,7 @@ not grouped. Grouping does not stratify a design: strata are declared with
 \code{\link[=stratify_by]{stratify_by()}}. The first time this happens in a session a message says
 so.
 }
-}
+
 \seealso{
 \code{\link[=execute]{execute()}}, \code{\link[=validate_frame]{validate_frame()}}, \code{\link[=frame_summary]{frame_summary()}},
 \code{\link[=write_design]{write_design()}}, \code{vignette("introduction")}

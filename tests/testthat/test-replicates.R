@@ -1658,3 +1658,138 @@ test_that("a stratified census refusal names the types that take it", {
   )
   expect_no_match(conditionMessage(cnd), "rwyb", fixed = TRUE)
 })
+
+## Strata of one sampled unit under survey's bootstraps
+
+# survey's bootstrap resamples n of the n units of a stratum, and its
+# multistage rescaled bootstrap half of them, so a stratum of one unit keeps
+# its weight in every replicate. Its variance is lost, and when every
+# stratum holds one unit the bootstrap scale is 1 / 0. The option
+# survey.lonely.psu does not reach either type.
+bootstrap_singleton_frame <- function() {
+  data.frame(
+    id = 1:40,
+    g = rep(letters[1:4], each = 10),
+    y = (1:40)^1.5
+  )
+}
+
+test_that("a bootstrap refuses a first-stage stratum of one sampled unit", {
+  skip_if_not_installed("survey")
+  frame <- bootstrap_singleton_frame()
+  takes <- list(
+    every_stratum = 1,
+    one_stratum = c(a = 1, b = 3, c = 3, d = 3)
+  )
+  refused <- character(0)
+  for (case in names(takes)) {
+    design <- sampling_design() |>
+      stratify_by(g) |>
+      cluster_by(id) |>
+      draw(n = takes[[case]])
+    s <- suppressMessages(execute(design, frame, seed = 1))
+    report <- suppressWarnings(variance_estimators(design, frame))
+    for (type in c("bootstrap", "mrbbootstrap")) {
+      for (lonely in c("fail", "adjust")) {
+        withr::with_options(list(survey.lonely.psu = lonely), {
+          expect_error(
+            suppressWarnings(as_svrepdesign(s, type = type)),
+            class = "samplyr_error_svrep_conversion_failed"
+          )
+        })
+      }
+      row <- report[
+        report$call == sprintf('as_svrepdesign(x, type = "%s")', type),
+      ]
+      expect_identical(row$status, "refused")
+      expect_identical(row$class, "samplyr_error_svrep_conversion_failed")
+      refused <- c(refused, paste(case, type))
+    }
+  }
+  expect_setequal(
+    refused,
+    c(
+      "every_stratum bootstrap",
+      "every_stratum mrbbootstrap",
+      "one_stratum bootstrap",
+      "one_stratum mrbbootstrap"
+    )
+  )
+
+  # Two units in every stratum give each a variance.
+  design <- sampling_design() |>
+    stratify_by(g) |>
+    cluster_by(id) |>
+    draw(n = 2)
+  s <- suppressMessages(execute(design, frame, seed = 1))
+  for (type in c("bootstrap", "mrbbootstrap")) {
+    se <- survey::SE(survey::svytotal(
+      ~y,
+      suppressWarnings(as_svrepdesign(s, type = type, replicates = 50))
+    ))
+    expect_true(is.finite(se) && se > 0)
+  }
+})
+
+test_that("a bootstrap refuses a unit taken with certainty that keeps one unit below", {
+  skip_if_not_installed("survey")
+  # PSU 1 is taken with certainty, and the bootstrap reads it as a stratum
+  # of its stage-2 units.
+  frame <- expand.grid(hh = 1:6, psu = 1:6)
+  frame$size <- c(100, 1, 1, 1, 1, 1)[frame$psu]
+  frame$y <- seq_len(nrow(frame))
+  one_below <- sampling_design() |>
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 3, method = "pps_brewer", mos = size) |>
+    add_stage() |>
+    draw(n = 1)
+  s <- suppressMessages(execute(one_below, frame, seed = 2))
+  expect_true(1L %in% s$psu)
+  expect_error(
+    suppressWarnings(as_svrepdesign(s, type = "bootstrap")),
+    class = "samplyr_error_svrep_conversion_failed"
+  )
+  report <- suppressWarnings(variance_estimators(one_below, frame))
+  expect_identical(
+    report$status[report$call == 'as_svrepdesign(x, type = "bootstrap")'],
+    "refused"
+  )
+
+  two_below <- one_below
+  two_below$stages[[2]]$draw_spec$n <- 2
+  s <- suppressMessages(execute(two_below, frame, seed = 2))
+  se <- survey::SE(survey::svytotal(
+    ~y,
+    suppressWarnings(as_svrepdesign(s, type = "bootstrap", replicates = 50))
+  ))
+  expect_true(is.finite(se) && se > 0)
+})
+
+test_that("the multistage bootstrap refuses a later stratum of one unit", {
+  skip_if_not_installed("survey")
+  frame <- expand.grid(hh = 1:10, psu = 1:8)
+  frame$z <- ifelse(frame$hh <= 5, "u", "r")
+  frame$y <- (seq_len(nrow(frame)) %% 7)^2 + frame$psu
+  design <- sampling_design() |>
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 4) |>
+    add_stage() |>
+    stratify_by(z) |>
+    draw(n = c(u = 1, r = 3))
+  s <- suppressMessages(execute(design, frame, seed = 3))
+  expect_error(
+    suppressWarnings(as_svrepdesign(s, type = "mrbbootstrap")),
+    class = "samplyr_error_svrep_conversion_failed"
+  )
+  # The bootstrap reads the first stage only, where no stratum is lonely.
+  expect_no_error(suppressWarnings(as_svrepdesign(s, type = "bootstrap")))
+  report <- suppressWarnings(variance_estimators(design, frame))
+  row <- report[report$call == 'as_svrepdesign(x, type = "mrbbootstrap")', ]
+  expect_match(
+    row$sample_risk,
+    "samplyr_error_svrep_conversion_failed",
+    fixed = TRUE
+  )
+})

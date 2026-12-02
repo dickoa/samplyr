@@ -1,11 +1,12 @@
 #' Compare two sampling designs on one frame
 #'
 #' Resolves both designs on the same register, without drawing, and reports
-#' where they agree and where they part. The allocation level asks whether
-#' the two designs form the same units and pools at every stage and give
-#' each pool the same take. The expectation level asks whether they give
-#' every unit the same first-order inclusion probability, or the same
-#' expected number of hits when a design can select a unit more than once.
+#' where they agree and where they part. The allocation level matches the
+#' sampling units, pools and takes of the two designs at every stage, and
+#' reports differences in expected pool size. The expectation level asks
+#' whether they give every unit the same first-order inclusion probability,
+#' or the same expected number of hits when a design can select a unit more
+#' than once.
 #'
 #' The allocation level ignores the selection method and the measure of
 #' size. A design written with the default `srswor` can therefore stand for a
@@ -32,9 +33,9 @@
 #'   sample is refused.
 #' @param frame The register both designs are resolved on, a data frame.
 #' @param ... Must be empty. Arguments after it are matched by exact name.
-#' @param key The column of `frame` identifying the population unit, bare,
-#'   or several with `c()` that together identify it, such as
-#'   `c(region, ea_id)`. Needed at the expectation level, where the unit
+#' @param key The column of `frame` identifying the population unit, bare
+#'   or as `.data[[v]]`, or several with `c()` that together identify it,
+#'   such as `c(region, ea_id)`. Needed at the expectation level, where the unit
 #'   table carries it, and optional at the allocation level, which matches
 #'   pools by the rows they hold. Given, it must identify each row once,
 #'   have no missing values, and not share a name with a column the unit
@@ -73,7 +74,8 @@
 #'   - `specification`: two rows per stage the designs both have, with
 #'     `stage`, `aspect` (`"method"` or `"mos"`), `x`, `y` and `status`,
 #'     and one more row for each of `reserve`, `control`, `aux`, `spread`
-#'     and `prn` that either stage sets in [draw()]. `x` and `y` hold the
+#'     and `prn` that either stage sets in [draw()], and for
+#'     `variance_strata` that either sets in [stratify_by()]. `x` and `y` hold the
 #'     setting as written, such as `"serp(region, province)"` or
 #'     `"c(income, bound(region))"`, and `NA` where it is unset.
 #'     The status is `"same"`, `"differ"`, or for two measures of size in
@@ -84,7 +86,7 @@
 #'   none differs but one could not run, and `"agree"` otherwise.
 #'
 #' @details
-#' ## Allocation
+#' # Allocation
 #'
 #' Pools are matched by the frame rows they hold, never by the names of the
 #' stratification variables. `stratify_by(province, urban_rural)` and
@@ -109,13 +111,16 @@
 #' report such a parent with `samplyr_message_absent_strata` when the
 #' requirement names its strata in an explicit `n` table.
 #'
-#' ## Expectations
+#' # Expectations
 #'
 #' Each design is resolved with [exante_expectation()], and the two values
-#' of every unit are compared. Units with a value of zero in one design and
-#' a positive one in the other are a coverage difference and are counted on
-#' their own. A relative difference is computed only where both values are
-#' positive. A verdict of agreement says that the first-order values agree
+#' of every unit are compared. A unit with a value of zero in one design and
+#' a positive one in the other can be drawn by one design only. The check
+#' `coverage` reports such units, whatever the tolerances, and the check
+#' `expectations` applies the tolerances to the other units. With
+#' approximate expectations the check is named `target_coverage`, because
+#' it compares the targets of the methods. A relative
+#' difference is computed only where both values are positive. A verdict of agreement says that the first-order values agree
 #' on this frame. It says nothing about joint inclusion probabilities,
 #' variances or the selection algorithm, which can differ between designs
 #' that agree.
@@ -126,7 +131,7 @@
 #' The kind of each design does not enter the verdict. When the two kinds
 #' differ, the print lists them outside the verdict, with the methods.
 #'
-#' ## What is not compared
+#' # What is not compared
 #'
 #' A check that cannot run is reported as `"unresolved"` with the reason,
 #' never as agreement: an allocation check between designs with different
@@ -177,6 +182,14 @@
 #'   key = household, level = "expectations"
 #' )
 #' unlink(path)
+#'
+#' @references
+#' Hansen, M.H. and Hurwitz, W.N. (1943). On the theory of sampling from
+#' finite populations. *Annals of Mathematical Statistics*, 14(4), 333-362.
+#' \doi{10.1214/aoms/1177731356}
+#'
+#' \enc{Särndal}{Sarndal}, C.-E., Swensson, B. and Wretman, J. (1992).
+#' *Model Assisted Survey Sampling*. Springer.
 #'
 #' @seealso [exante_expectation()] for the values of one design,
 #'   [frame_summary()] for the pools of one design
@@ -354,6 +367,19 @@ compare_specifications <- function(x, y, frame) {
           status = if (identical(value_x, value_y)) "same" else "differ"
         )
       }
+      # Variance strata change the variance only.
+      vx <- format_variance_strata(x$stages[[k]]$strata)
+      vy <- format_variance_strata(y$stages[[k]]$strata)
+      if (!is.na(vx) || !is.na(vy)) {
+        out <- tibble::add_row(
+          out,
+          stage = k,
+          aspect = "variance_strata",
+          x = vx,
+          y = vy,
+          status = if (identical(vx, vy)) "same" else "differ"
+        )
+      }
       out
     }
   )
@@ -367,6 +393,19 @@ compare_specifications <- function(x, y, frame) {
     ))
   }
   do.call(rbind, rows)
+}
+
+#' The variance strata of a stage as written, `NA` when it declares none
+#' @noRd
+format_variance_strata <- function(strata) {
+  cols <- strata$variance_strata
+  if (length(cols) == 0L) {
+    NA_character_
+  } else if (length(cols) == 1L) {
+    cols
+  } else {
+    paste0("c(", paste(cols, collapse = ", "), ")")
+  }
 }
 
 #' One aspect of a draw specification as written, `NA` when it is unset
@@ -416,6 +455,10 @@ proportional_columns <- function(frame, a, b) {
   ) {
     return(FALSE)
   }
+  # A size of zero against a positive one is a unit only one design can draw.
+  if (any((u > 0) != (v > 0))) {
+    return(FALSE)
+  }
   # Scaled first, so that the sums of large sizes cannot overflow.
   u <- u / max(abs(u))
   v <- v / max(abs(v))
@@ -440,7 +483,11 @@ comparison_unresolved_classes <- c(
   "samplyr_error_prn_shared",
   "samplyr_error_mos_zero_sum",
   "samplyr_error_mos_positive_short",
-  "samplyr_error_reserve_unsettled"
+  "samplyr_error_reserve_unsettled",
+  "samplyr_error_certainty_zero_probability",
+  "samplyr_error_alloc_min_infeasible",
+  "samplyr_error_alloc_max_infeasible",
+  "samplyr_error_chance_rounding"
 )
 
 #' Run a resolution, turning a documented refusal into its reason
@@ -832,7 +879,7 @@ compare_expectations <- function(
   }
   # Both resolved the same register, so its rows align.
   if (!identical(rx$keys, ry$keys)) {
-    cli_abort(
+    abort_samplyr(
       "Internal error: the two designs resolved different registers.",
       call = NULL,
       class = "samplyr_error_internal"
@@ -847,12 +894,37 @@ compare_expectations <- function(
   units$abs_diff <- diff$abs_diff
   units$rel_diff <- diff$rel_diff
   units$agree <- diff$agree
+  uncovered <- diff$uncovered
+  coverage_detail <- if (!any(uncovered)) {
+    "No unit has a positive value in one design only."
+  } else {
+    sprintf(
+      "%s %s with value zero in one design only, %s in x and %s in y%s.",
+      format(sum(uncovered), big.mark = ","),
+      plural_suffix(sum(uncovered), "unit"),
+      format(sum(uncovered & rx$expectation <= 0), big.mark = ","),
+      format(sum(uncovered & ry$expectation <= 0), big.mark = ","),
+      label_note(key_labels(rx$keys[uncovered, , drop = FALSE], names(rx$keys)))
+    )
+  }
   list(
-    checks = comparison_check(
-      NA,
-      "expectations",
-      if (all(diff$agree)) "agree" else "differ",
-      diff$detail
+    checks = rbind(
+      comparison_check(
+        NA,
+        "expectations",
+        if (all(diff$agree | uncovered)) "agree" else "differ",
+        diff$detail
+      ),
+      comparison_check(
+        NA,
+        if (identical(quality, "approximate")) {
+          "target_coverage"
+        } else {
+          "coverage"
+        },
+        if (any(uncovered)) "differ" else "agree",
+        coverage_detail
+      )
     ),
     units = units,
     expectation_quality = quality
@@ -861,21 +933,23 @@ compare_expectations <- function(
 
 #' Unit by unit differences between two expectation vectors
 #'
-#' A relative difference needs both expectations positive, and a unit
-#' positive in one design only is a coverage difference, counted apart.
+#' Zero against a positive value is a coverage difference, decided exactly
+#' and counted apart from the tolerance, which applies among the other units.
 #' @noRd
 expectation_differences <- function(p_x, p_y, atol, rtol) {
   abs_diff <- abs(p_x - p_y)
   positive <- p_x > 0 & p_y > 0
   rel_diff <- ifelse(positive, abs_diff / pmax(p_x, p_y), NA_real_)
-  agree <- within_tolerance(p_x, p_y, atol, rtol)
-  coverage <- sum((p_x > 0) != (p_y > 0))
+  uncovered <- (p_x > 0) != (p_y > 0)
+  close <- within_tolerance(p_x, p_y, atol, rtol)
+  agree <- close & !uncovered
+  compared <- !uncovered
   detail <- paste0(
     sprintf(
       "%s units, %s differ. Largest absolute difference %s",
-      format(length(agree), big.mark = ","),
-      format(sum(!agree), big.mark = ","),
-      format(max(c(0, abs_diff)), digits = 3)
+      format(sum(compared), big.mark = ","),
+      format(sum(!close[compared]), big.mark = ","),
+      format(max(c(0, abs_diff[compared])), digits = 3)
     ),
     if (any(positive)) {
       sprintf(
@@ -885,20 +959,12 @@ expectation_differences <- function(p_x, p_y, atol, rtol) {
     },
     "."
   )
-  if (coverage > 0L) {
-    detail <- paste(
-      detail,
-      sprintf(
-        "%s units have expectation zero in one design only.",
-        format(coverage, big.mark = ",")
-      )
-    )
-  }
   list(
     abs_diff = abs_diff,
     rel_diff = rel_diff,
     agree = agree,
-    n_coverage = coverage,
+    uncovered = uncovered,
+    n_coverage = sum(uncovered),
     detail = detail
   )
 }

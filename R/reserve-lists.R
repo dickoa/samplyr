@@ -12,7 +12,7 @@
 #' substitution and adjust for nonresponse in the weights. A reserve list
 #' serves a protocol that substitutes, and is not a reason to adopt one.
 #'
-#' ## Workflow
+#' # Workflow
 #'
 #' `draw(n = 8, reserve = 4)` asks each pool for a take of 8 and a list of
 #' 12. [execute()] draws the list with the stage's method and adds
@@ -20,7 +20,7 @@
 #' in release order. The weight at that stage is the chance of the whole
 #' list. The field works the take, releases reserve units in order, and
 #' records a code for every unit it released. `execute(sample,
-#' response_status = result)` reads those codes, settles each pool, and
+#' response_status = result)` takes those codes, settles each pool, and
 #' returns the respondents with their weights. Only a settled sample can be
 #' exported, take a new phase, or go to [share_weights()] or
 #' [stack_frames()]. Lists drawn with `execute(reps = )` are settled one
@@ -37,7 +37,18 @@
 #' Execute it with `stages = 1`, settle it, then continue from the settled
 #' sample with `execute(settled, listing)`.
 #'
-#' ## Field protocol
+#' A sample is settled once. A pool whose eligible units include no
+#' respondent returns no rows, and its weight is carried to the export. A
+#' stage below the reserve is drawn from the settled sample,
+#' `execute(settled, listing)`, and a call that would draw it from the list
+#' is refused (`samplyr_error_reserve_unsettled`), as is a new phase drawn
+#' from the list. [write_design()] records the settlement for
+#' [replay_design()], which rebuilds the response status column from the
+#' recorded categories, in the column's type, so a code keeps its leading
+#' digit only (2.1 is replayed as 2) and the export codes its added rows as
+#' before.
+#'
+#' # Field protocol
 #'
 #' The weights hold only if the field follows the protocol below.
 #'
@@ -54,12 +65,12 @@
 #'   exists, the estimates carry a bias that no weight removes (Vehovar
 #'   1999).
 #'
-#' ## Response status codes
+#' # Response status codes
 #'
 #' The column named by `response_status` holds the final disposition of
 #' each released unit, in the terms of the AAPOR Standard Definitions. It
 #' records whether the unit was eligible as well as whether it responded.
-#' A code is read by its leading digit, so `2.24` and `"2.24"` are both an
+#' A code is classified by its leading digit, so `2.24` and `"2.24"` are both an
 #' eligible non-interview, and four words stand for the four categories.
 #'
 #' | Code | Word | Meaning |
@@ -78,7 +89,7 @@
 #' keeps for dwellings known to be occupied. Coding such a unit 2 counts it
 #' as eligible.
 #'
-#' ## Weights
+#' # Weights
 #'
 #' Before settlement, `.weight_k` at the reserve stage is the inverse of the
 #' list's chance, `N / (n + reserve)` in a pool large enough for the whole
@@ -130,7 +141,7 @@
 #' between pools, as a standard deviation net of each pool's own sampling
 #' noise. It is 0 when that noise explains all the spread.
 #'
-#' ## Export
+#' # Export
 #'
 #' A sample whose reserve is not settled is refused by every export, and by
 #' [design_effect()], [effective_n()] and [varcomp()]
@@ -262,7 +273,7 @@
 #' stage (`samplyr_error_cohort_stages`), since its master is never
 #' complete.
 #'
-#' ## Other forms of substitution
+#' # Other forms of substitution
 #'
 #' Other forms of substitution change the design in a way no weight
 #' records, and samplyr does not support them. These include substitutes
@@ -283,7 +294,7 @@
 #' each unit the weight of the units released. [panel_assignment]
 #' describes schedules.
 #'
-#' ## Planning a reserve
+#' # Planning a reserve
 #'
 #' Plan the take net of the units the reserve replaces. A svyplan plan
 #' whose `eligibility_rate` or `resp_rate` is below 1 can inflate the take

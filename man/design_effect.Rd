@@ -43,18 +43,16 @@ with weight variability. It is outcome-independent, which is what makes it
 available from the sample alone.
 
 It is one component of a full design effect and not a substitute for one.
-Clustering and stratification also move precision, and neither is visible
-in the weights. To estimate a design effect that reflects them, fit the
-design and ask the estimator: \code{as_svydesign()} then
-\code{survey::svymean(deff = TRUE)}, which is outcome-specific by necessity.
-To \emph{anticipate} the clustering component before collecting data, name the
-planning arguments in the same call: \code{design_effect(x, icc = , take = )}
-forwards them to \code{\link[svyplan:design_effect]{svyplan::design_effect()}} and returns the weighting
-loss multiplied by the anticipated clustering component. Positional
-arguments are refused, since these methods take no outcome variable. A
-sample whose reserve is not settled is refused
-(\code{samplyr_error_reserve_unsettled}), since its weights describe the whole
-list.
+Clustering and stratification also move precision, and neither is visible in
+the weights. To estimate a design effect that reflects them, fit the design
+and ask the estimator: \code{as_svydesign()} then \code{survey::svymean(deff = TRUE)},
+which is outcome-specific by necessity. To \emph{anticipate} the clustering
+component before collecting data, name the planning arguments in the same
+call: \code{design_effect(x, icc = , take = )} forwards them to
+\code{\link[svyplan:design_effect]{svyplan::design_effect()}} and returns the weighting loss multiplied by the
+anticipated clustering component. Positional arguments are refused, since
+these methods take no outcome variable. A sample whose reserve is not settled
+is refused, since its weights describe the whole list.
 }
 \examples{
 set.seed(1207)

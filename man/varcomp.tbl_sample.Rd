@@ -16,15 +16,14 @@ varcomp(x, ...)
 \code{varcomp(x, ~y)}, mirroring the survey.design method. The expression
 is evaluated on the sample, so \code{~log(y)} analyzes the log of \code{y}, and
 every variable it names must be a column of the sample. Nothing else
-belongs here: \code{strata} follows the \code{...} and so is matched exactly, so
-a near miss such as \code{strat} or a second positional formula is reported
-rather than silently dropped.}
+belongs here, and \code{strata} is matched by exact name.}
 
 \item{strata}{Optional one-sided formula over columns of the sample,
 such as \code{~region} or \code{~interaction(region, urban_rural)}, to estimate
-per-stratum components by, when the first stage was not stratified. Stage-1 design strata are picked up automatically.
-Combining them with \code{strata} is an error, because per-stratum
-components crossed with design strata are ambiguous.}
+per-stratum components by, when the first stage was not stratified. Stage-1
+design strata are picked up automatically. Combining them with \code{strata} is
+an error, because per-stratum components crossed with design strata are
+ambiguous.}
 
 \item{estimator}{The estimator the components describe, passed to
 \code{\link[svyplan:varcomp]{svyplan::varcomp()}}: \code{"expansion"} (default) for an estimated total, or
@@ -55,26 +54,23 @@ every cluster size. Under one clustered stage that is their product.
 Under two, svyplan takes the second clustered stage's weight and the
 element stage's (one when the elements are taken whole) as two
 columns, which its element-stage correction reads apart.
-\item For an unequal-probability first stage, per-PSU shares are derived
-from the stage-1 weights and normalized to sum to 1 over the sampled PSUs (per stratum when
-the first stage is stratified). For an equal-probability first
-stage the SRS path applies. See the Details of
-\code{\link[svyplan:varcomp]{svyplan::varcomp()}}.
+\item For an unequal-probability first stage, per-PSU shares are derived from the
+stage-1 weights and normalized to sum to 1 over the sampled PSUs (per
+stratum when the first stage is stratified). For an equal-probability first
+stage the SRS path applies. See the Details of \code{\link[svyplan:varcomp]{svyplan::varcomp()}}.
 }
 
-The decomposition covers the clustered stages plus the sample rows
-as elements: one clustered stage gives 2-stage components, two give
-3-stage. Deeper designs are refused. Estimate the top stages and
-fold the rest into a design effect. With-replacement (WR/PMR)
-stages treat each draw as an independent unit, keyed by the
-\code{.draw_k} column as in \code{\link[=as_svydesign]{as_svydesign()}}: a cluster hit twice enters
-the decomposition twice, with its share counted per draw. Two-phase samples are refused:
-the nested decomposition does not model phase sampling. So is a sample
-whose reserve is not settled (\code{samplyr_error_reserve_unsettled}), whose
-weights describe the whole list. Certainty
-PSUs are refused: self-representing PSUs contribute no between-PSU
-variance and belong in their own stratum, so estimate components on
-the probability part of the design.
+The decomposition covers the clustered stages plus the sample rows as
+elements: one clustered stage gives 2-stage components, two give 3-stage.
+Deeper designs are refused. Estimate the top stages and fold the rest into a
+design effect. With-replacement (WR/PMR) stages treat each draw as an
+independent unit, keyed by the \code{.draw_k} column as in \code{\link[=as_svydesign]{as_svydesign()}}: a
+cluster hit twice enters the decomposition twice, with its share counted per
+draw. Two-phase samples are refused: the nested decomposition does not model
+phase sampling. So is a sample whose reserve is not settled, whose weights
+describe the whole list. Certainty PSUs are refused: self-representing PSUs
+contribute no between-PSU variance and belong in their own stratum, so
+estimate components on the probability part of the design.
 
 Variance-component estimation should use this method on the
 \code{tbl_sample} directly, not \code{\link[=as_svydesign]{as_svydesign()}}: the exported design
@@ -103,6 +99,13 @@ as.data.frame(vc)
 svyplan::n_cluster(stage_cost = c(500, 50), icc = vc,
                    budget = 100000)
 
+}
+\references{
+Hansen, M. H., Hurwitz, W. N. and Madow, W. G. (1953). \emph{Sample Survey
+Methods and Theory}, vol. 1. Wiley.
+
+Valliant, R., Dever, J. A. and Kreuter, F. (2018). \emph{Practical Tools for
+Designing and Weighting Survey Samples}, 2nd ed., ch. 9. Springer.
 }
 \seealso{
 \code{\link[svyplan:varcomp]{svyplan::varcomp()}} for the estimator and its

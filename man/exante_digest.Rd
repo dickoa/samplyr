@@ -32,7 +32,7 @@ consumed: every pool carries chance_status \code{"design_resolved"},
 scope \code{"universe"} and \code{n_realized} 0, with no selected trace.
 }
 \details{
-Refuses, with class \code{samplyr_error_exante_unsupported}, designs
+Refuses designs
 whose pool structure depends on the realization: a stage under a
 with-replacement parent (the occurrence count of each parent is
 random) or under an element-level stage (no unit registry to nest

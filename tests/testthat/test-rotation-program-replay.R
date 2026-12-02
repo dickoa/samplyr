@@ -373,14 +373,14 @@ test_that("a receipt whose occasion contradicts its record is refused", {
   )
 })
 
-test_that("a design file of format 4 is refused", {
+test_that("a design file of an earlier format is refused", {
   part <- rpr_occasion(rpr_cases()$own_schedule_overridden)$a
   json <- design_json(part, frame = rpr_frame())
-  expect_true(grepl('"format_version":5,', json, fixed = TRUE))
+  expect_true(grepl('"format_version":6,', json, fixed = TRUE))
   expect_error(
     read_design(sub(
+      '"format_version":6,',
       '"format_version":5,',
-      '"format_version":4,',
       json,
       fixed = TRUE
     )),

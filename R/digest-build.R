@@ -252,7 +252,7 @@ build_digest_stage <- function(
 
   records <- flatten_stage_trace(trace, seq_len(nrow(frame)))
   if (length(records) == 0) {
-    cli_abort(
+    abort_samplyr(
       "Stage {stage_idx} produced no selection pools.",
       call = NULL,
       class = "samplyr_error_internal"
@@ -397,8 +397,12 @@ digest_stage_skeleton <- function(
   is_const <- vapply(
     records,
     function(r) {
-      ch <- r$leaf$chance
-      length(ch) <= 1L || anyNA(ch) || max(ch) - min(ch) < 1e-12
+      digest_pool_is_constant(
+        chance_kind,
+        r$leaf$chance,
+        stage_spec$draw_spec,
+        r$leaf$cert_rule
+      )
     },
     logical(1)
   )
@@ -424,7 +428,7 @@ digest_stage_skeleton <- function(
     keys <- digest_path_keys(frame, pool_first_rows, ancestor_vars)
     parent_unit <- unname(parent_registry[keys])
     if (anyNA(parent_unit)) {
-      cli_abort(
+      abort_samplyr(
         "Stage {stage_idx} pools reference parents that stage
          {stage_idx - 1L} did not record.",
         call = NULL,
@@ -955,6 +959,31 @@ has_certainty_rule <- function(draw_spec) {
   !is_null(draw_spec$certainty_size) || !is_null(draw_spec$certainty_prop)
 }
 
+#' Whether one pool's chances can be stored as a single constant
+#'
+#' Equal chances are not enough under expected hits: a unit taken by the
+#' certainty rule holds its hits deterministically, which a constant
+#' cannot record, so such a pool keeps unit storage.
+#' @noRd
+digest_pool_is_constant <- function(chance_kind, chance, draw_spec, certain) {
+  if (
+    length(chance) > 1L && !anyNA(chance) && max(chance) - min(chance) >= 1e-12
+  ) {
+    return(FALSE)
+  }
+  if (identical(chance_kind, "inclusion_probability")) {
+    return(TRUE)
+  }
+  flags <- unit_certainty_flags(
+    chance_kind,
+    chance,
+    draw_spec,
+    list(certain),
+    length(chance)
+  )
+  !any(flags %in% TRUE)
+}
+
 #' Which units of a digest stage were taken with certainty
 #'
 #' An inclusion probability of one is certainty. An expected hit count of
@@ -1079,9 +1108,10 @@ resolve_pool_chance <- function(
     cert$n_remaining < 0 &&
       !identical(draw_spec$certainty_overflow, "allow")
   ) {
-    abort_unresolvable(
-      "certainty overflow cannot be resolved without executing"
-    )
+    abort_unresolvable(paste(
+      "the certainty units outnumber the take, which execution refuses",
+      "too unless certainty_overflow = \"allow\""
+    ))
   }
   chance <- numeric(N)
   chance[cert$certainty_idx] <- 1
@@ -1218,7 +1248,7 @@ digest_quantile_bins <- function(chance_by_pool, pool_ids, pool_sizes) {
 #' consumed: every pool carries chance_status `"design_resolved"`,
 #' scope `"universe"` and `n_realized` 0, with no selected trace.
 #'
-#' Refuses, with class `samplyr_error_exante_unsupported`, designs
+#' Refuses designs
 #' whose pool structure depends on the realization: a stage under a
 #' with-replacement parent (the occurrence count of each parent is
 #' random) or under an element-level stage (no unit registry to nest
@@ -1485,7 +1515,7 @@ resolve_exante_pools <- function(design, stage_idx, frame, parent_registry) {
       is_null(draw_spec$frac) &&
       !identical(draw_spec$certainty_plan$role, "take")
   ) {
-    cli_abort(
+    abort_samplyr(
       "Cannot determine sample size",
       call = NULL,
       class = "samplyr_error_internal"
@@ -1756,9 +1786,9 @@ build_exante_stage <- function(
 
   chance_kind <- if (wr) "expected_hits" else "inclusion_probability"
   is_const <- vapply(
-    chance_by_pool,
-    function(ch) {
-      length(ch) <= 1L || max(ch) - min(ch) < 1e-12
+    pools_acc,
+    function(p) {
+      digest_pool_is_constant(chance_kind, p$chance, draw_spec, p$certain)
     },
     logical(1)
   )
@@ -2211,7 +2241,7 @@ merge_continuation_digest <- function(
 merge_occasion_draw_digests <- function(prior, parts) {
   n_new <- unique(vapply(parts, function(p) length(p$stages), integer(1)))
   if (length(n_new) != 1L || n_new == 0L) {
-    cli_abort(
+    abort_samplyr(
       "The occasions did not record the same stages.",
       call = NULL,
       class = "samplyr_error_internal"
@@ -2317,7 +2347,7 @@ merge_occasion_stage <- function(per_occasion, unit_maps) {
   )
   for (s in per_occasion[-1]) {
     if (!identical(s[fields], base[fields])) {
-      cli_abort(
+      abort_samplyr(
         "Stage {base$stage_id} was recorded differently in different occasions.",
         call = NULL,
         class = "samplyr_error_internal"
@@ -2331,7 +2361,7 @@ merge_occasion_stage <- function(per_occasion, unit_maps) {
       logical(1)
     ))
   ) {
-    cli_abort(
+    abort_samplyr(
       "The spatial diagnostics of separate occasions do not combine.",
       call = NULL,
       class = "samplyr_error_internal"
@@ -2416,7 +2446,8 @@ merge_occasion_stage <- function(per_occasion, unit_maps) {
   list(stage = stage, unit_maps = new_units)
 }
 
-#' The digest of the rows an occasion reads from a master drawn occasion by occasion
+#' The digest of the rows an occasion reads from a master drawn occasion by
+#' occasion
 #'
 #' A complete master is the occasion's whole first phase, so its digest is the
 #' occasion's. Otherwise each draw's later-stage records are cut to the pools

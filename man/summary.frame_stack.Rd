@@ -25,8 +25,7 @@ component has none), \code{domains} (a tibble with the \code{rows} of each
 \code{domain} that holds some, in the printed order) and \code{coverage}. It is
 \code{NULL} unless a component shares weights, and otherwise holds the
 coverage \code{status} (\code{"known"}, \code{"incompatible"} or \code{"unknown"}) and the
-\code{orphan_clusters} that no frame reaches when it is known. \code{stack} is the
-summarized stack itself.
+\code{orphan_clusters} that no frame reaches when it is known.
 }
 \description{
 Reports the components, their membership columns and seeds, and how the

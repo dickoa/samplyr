@@ -17,7 +17,7 @@
 #' match it. Both are refused here.
 #'
 #' @details
-#' ## What it stacks
+#' # What it stacks
 #'
 #' The elements are all whole periods, as `execute(master, period = 2)`
 #' gives, for change between periods, or all single occasions, as
@@ -34,7 +34,7 @@
 #' a `period` label would misdescribe. [execute()] materializes such a
 #' window on its own.
 #'
-#' ## What the columns mean
+#' # What the columns mean
 #'
 #' Six columns are generated, and their names are chosen to prevent the two
 #' substitutions that would quietly invalidate a downstream estimate:
@@ -70,14 +70,13 @@
 #' internal columns are dropped, stage-specific quantities such as `.fpc_1`
 #' among them.
 #'
-#' ## Masters drawn one occasion at a time
+#' # Masters drawn one occasion at a time
 #'
 #' A master whose later stages are drawn one occasion at a time stacks too,
 #' as a master whose panels open several cohorts always is. A cohort keeps
 #' its units' `master_id` over its visits, and the next cohort of a panel
 #' takes new ones. Each element records the master's first stages and the
-#' draws its rows come from. The stack is refused
-#' (`samplyr_error_occasion_master_mismatch`) when two elements read
+#' draws its rows come from. The stack is refused when two elements read
 #' different draws of one cohort, as after drawing a period again with
 #' another seed, and when some elements come from the master once its draws
 #' were complete, since completing them numbers the units again. It is also
@@ -85,7 +84,7 @@
 #' the master, each drawn from the same earlier master, since each copy
 #' numbers its new units from the same point.
 #'
-#' ## The variance of a change
+#' # The variance of a change
 #'
 #' The variance of a change between two periods is that of the window of
 #' both, exported by [as_svydesign()], which reads the activation's quota
@@ -108,7 +107,7 @@
 #' applies, so it overstates too. The window, `execute(master, period = )`
 #' with [as_svydesign()], is the design for a change.
 #'
-#' ## What it does not do
+#' # What it does not do
 #'
 #' It does not compute a covariance, a correlation, or a variance of change.
 #' Those belong to the inference layer, and which estimator is appropriate
@@ -147,6 +146,13 @@
 #'
 #' stack_periods(execute(master, period = 1), execute(master, period = 2))
 #'
+#' @references
+#' Berger, Y. G. (2004). Variance estimation for measures of change in
+#' probability sampling. *Canadian Journal of Statistics*, 32, 451-467.
+#'
+#' Tam, S. M. (1984). On covariances from overlapping samples. *The
+#' American Statistician*, 38, 288-289.
+#'
 #' @seealso [execute()] for materializing a period or an occasion,
 #'   [as_svydesign()] for the export that supplies each element's own
 #'   variance, [joint_expectation()] with `period` for how far two occasions
@@ -155,7 +161,7 @@
 #' @family panels and rotation
 #' @export
 stack_periods <- function(...) {
-  occasions <- list(...)
+  occasions <- rlang::list2(...)
   check_stack_periods_inputs(occasions)
   call <- current_env()
   records <- lapply(occasions, stack_periods_provenance, call = call)

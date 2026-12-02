@@ -201,7 +201,8 @@ build_genrep_svrepdesign <- function(
       replicates = replicates,
       mse = mse,
       approximation = approximation,
-      pmr = pmr
+      pmr = pmr,
+      target = variance_form_target(input$stages)
     ))
   }
   method <- if (identical(type, "fay_gen_rep")) {
@@ -276,7 +277,8 @@ build_genrep_svrepdesign <- function(
     aligned = if (twophase) rep$aligned,
     projected = if (twophase && isTRUE(rep$aligned)) rep$projected,
     twophase = if (twophase) variance_twophase_label(form),
-    pmr = pmr
+    pmr = pmr,
+    target = variance_form_target(input$stages)
   )
 }
 
@@ -327,6 +329,18 @@ variance_twophase_label <- function(form) {
   }
 }
 
+#' The variance form a stage set gives: the design's, or one that reads
+#' some units in collapsed variance strata
+#' @noRd
+variance_form_target <- function(stages) {
+  collapsed <- vapply(
+    stages,
+    function(s) any(s$collapsed[s$active] %in% TRUE),
+    logical(1)
+  )
+  if (any(collapsed)) "collapsed" else "design"
+}
+
 #' @noRd
 genrep_finish <- function(
   result,
@@ -343,14 +357,16 @@ genrep_finish <- function(
   aligned = NULL,
   twophase = NULL,
   pmr = NULL,
-  projected = NULL
+  projected = NULL,
+  target = "design"
 ) {
   attr(result, "samplyr_replication") <- list(
     method = type,
     backend = "samplyr",
     rank = rank,
     tau = tau,
-    exact = exact
+    exact = exact,
+    target = target
   )
   # Whether a two-phase sample's factors continue those of its first phase
   # exported with the same seed.
@@ -412,7 +428,7 @@ genrep_continues_phase1 <- function(x, options, conditional_psd = "refuse") {
         conditional_psd = conditional_psd
       )$form
     ),
-    samplyr_error = function(e) NULL
+    samplyr_error = null_unless_internal
   )
   !is_null(form) &&
     (!is_null(attr(form, "nested")) || isTRUE(attr(form, "phase1_aligned")))

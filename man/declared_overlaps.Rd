@@ -18,10 +18,10 @@ An object of class \code{samplyr_overlap_spec}, carrying the declared
 scale and the column mapping, for \code{stack_frames()}'s \code{overlaps} argument.
 }
 \description{
-A declarative marker for \code{\link[=stack_frames]{stack_frames()}}'s \code{overlaps} argument. It names,
-for every frame, the column holding the chance a unit would have been
-selected from that frame, including the frames it was not selected from,
-and states which scale those columns are on.
+Builds the overlap specification \code{\link[=stack_frames]{stack_frames()}} takes as \code{overlaps}. It
+names, for every frame, the column holding the chance a unit would have
+been selected from that frame, including the frames it was not selected
+from, and states which scale those columns are on.
 
 It is the declaring half of a pair. \code{\link[=exante_overlaps]{exante_overlaps()}} is the other:
 rather than naming columns that already hold the chances, it names the
@@ -50,13 +50,13 @@ one. The rule follows the stages the frame the column describes has
 executed, in every component that carries the column, so a partial sample
 whose stages with replacement are still to come is bounded at one.
 
-A member with no chance in another frame, such as a unit of size zero
-there, takes \code{0} on the \code{"probabilities"} scale and \code{Inf} on the
-\code{"weights"} scale. Any other weight must have a finite reciprocal, and a
-unit's values must sum to a finite number over the frames. A selected row's value in its own frame is the one its
-weight records, so it is never zero. Every row of a unit states the same
-value for each frame, whichever component selected it, in each of its
-hits, and whether or not that frame selected it.
+A member with no chance in another frame, such as a unit of size zero there,
+takes \code{0} on the \code{"probabilities"} scale and \code{Inf} on the \code{"weights"} scale.
+Any other weight must have a finite reciprocal, and a unit's values must sum
+to a finite number over the frames. A selected row's value in its own frame
+is the one its weight records, so it is never zero. Every row of a unit
+states the same value for each frame, whichever component selected it, in
+each of its hits, and whether or not that frame selected it.
 }
 \examples{
 declared_overlaps(area = "pi_area", list = "pi_list",

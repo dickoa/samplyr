@@ -1307,7 +1307,12 @@ test_that("strata taking one unit are named once per stage", {
   expect_identical(found[[1]]$stage, 1L)
   # The allocation set the sizes, so the message names it.
   expect_identical(found[[1]]$payload$alloc, "proportional")
-  expect_match(conditionMessage(found[[1]]), "shares `n` across the strata")
+  text <- cli::ansi_strip(conditionMessage(found[[1]]))
+  expect_match(text, 'with sizes from `alloc = "proportional"`', fixed = TRUE)
+  # The strata, then one line of remedy naming variance_strata.
+  expect_length(gregexpr("(^|\n)(\u2139|i) ", text)[[1]], 1L)
+  expect_match(text, "variance_strata", fixed = TRUE)
+  expect_no_match(text, "needs two selections", fixed = TRUE)
 
   # Replicates report the shared finding once.
   found <- capture_singletons(
@@ -1695,7 +1700,8 @@ test_that("validate_frame() states the split of a shared n", {
   # Three equal remainders for two units: label order decided.
   expect_identical(x$n_tied, 1L)
   text <- conditionMessage(found[[1]])
-  expect_match(text, "`n = 5` would be taken in each stratum", fixed = TRUE)
+  expect_match(text, "`alloc = \"equal\"` shares `n = 5`", fixed = TRUE)
+  expect_no_match(text, "would be taken in each stratum", fixed = TRUE)
   expect_match(text, "equal remainders", fixed = TRUE)
 
   # The message comes from the check, not from drawing.
@@ -2098,4 +2104,60 @@ test_that("the allocation report names only the strata held at their size", {
   expect_identical(as.vector(table(sample$h)), c(3L, 1L, 9L, 13L))
   expect_identical(report$payload$n_capped, 1L)
   expect_identical(report$payload$pool_keys, "a")
+})
+
+test_that("frame values holding braces print as they stand in messages", {
+  skip_if_not_installed("survey")
+  # cli reads braces in a message's text as code, so a label such as "{a}"
+  # once stopped a run with "Could not evaluate cli {} expression".
+  frame <- data.frame(region = rep(c("{a}", "b"), c(3, 20)), y = 1:23)
+  texts <- function(expr) {
+    out <- character(0)
+    withCallingHandlers(
+      expr,
+      message = function(m) {
+        out <<- c(out, conditionMessage(m))
+        invokeRestart("muffleMessage")
+      },
+      warning = function(w) {
+        out <<- c(out, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      }
+    )
+    out
+  }
+  stratified <- function(n) {
+    sampling_design() |>
+      stratify_by(region, alloc = "proportional") |>
+      draw(n = n)
+  }
+  # The census warning names its exhausted pools.
+  census <- texts(execute(stratified(30), frame, seed = 1))
+  expect_length(
+    grep('Exhausted pools: "b" and "{a}"', census, fixed = TRUE),
+    1L
+  )
+  # The allocation message lists each stratum's take.
+  allocation <- texts(validate_frame(stratified(6), frame))
+  expect_length(grep('"{a}" = 1', allocation, fixed = TRUE), 1L)
+  # A column name is printed as it stands too, before a draw and after.
+  expect_error(
+    validate_frame(
+      sampling_design() |> stratify_by(`{z}`) |> draw(n = 1),
+      frame
+    ),
+    class = "samplyr_error_frame_missing_vars"
+  )
+  braced <- stats::setNames(frame, c("{r}", "y"))
+  sample <- suppressMessages(execute(
+    sampling_design() |> stratify_by(`{r}`) |> draw(n = 2),
+    braced,
+    seed = 1
+  ))
+  sample[["{r}"]] <- NULL
+  err <- expect_error(
+    as_svydesign(sample),
+    class = "samplyr_error_modified_sample"
+  )
+  expect_match(conditionMessage(err), "{r} was dropped", fixed = TRUE)
 })

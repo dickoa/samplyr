@@ -45,9 +45,7 @@ composites the frames into one estimator. Every component is exported on
 its own with \code{\link[=as_svydesign]{as_svydesign()}}, so each keeps its own strata, clusters and
 variance treatment, and the compositing is applied on top of them.
 }
-\details{
-\subsection{The compositing factor}{
-
+\section{The compositing factor}{
 \code{theta} is Hartley's constant factor: a unit belonging to both frames
 contributes \code{theta} of its weight through the first frame and \code{1 - theta}
 through the second, so the two contributions sum to one whichever frame
@@ -66,23 +64,21 @@ data-dependent heuristic standing in for frame size over sample size,
 rather than a neutral default.
 }
 
-\subsection{What is not exported this way}{
-
+\section{What is not exported this way}{
 \code{survey::multiframe()} takes two frames. A stack of more is refused here
 rather than at the design layer, the same split \code{\link[=as_svydesign]{as_svydesign()}} already
 runs for phases, which chain without a bound while the export stops at
 two.
 
-A two-phase component is refused as well: \code{as_svydesign()} exports one
-with \code{survey::twophase()}, and \code{multiframe()} accepts only the objects
-\code{survey::svydesign()} builds. So is a component drawn in several stages
-(\code{samplyr_error_survey_multiframe_stages}), since \code{multiframe()} reads
-one selection probability per stage and the export carries one for the
-whole design. \code{\link[=as_svrepdesign]{as_svrepdesign()}} replicates such a stack.
+A two-phase component is refused as well: \code{as_svydesign()} exports one with
+\code{survey::twophase()}, and \code{multiframe()} accepts only the objects
+\code{survey::svydesign()} builds. So is a component drawn in several stages,
+since \code{multiframe()} reads one selection probability per stage and the export
+carries one for the whole design. \code{\link[=as_svrepdesign]{as_svrepdesign()}} replicates such a stack.
 
 So is a frame exported as drawn with replacement, such as a draw by
 \code{srswr}, a PPS draw with replacement or minimum replacement, or a settled
-reserve list (\code{samplyr_error_survey_multiframe_unsupported}).
+reserve list.
 \code{multiframe()} computes each frame's variance as for a draw without
 replacement, which understates it there. A frame drawn with unequal
 probabilities without replacement, such as \code{pps_brewer} or
@@ -92,8 +88,7 @@ negative. Poisson sampling keeps its own variance. \code{\link[=as_svrepdesign]{
 keeps each frame's own variance.
 }
 
-\subsection{The expected estimator}{
-
+\section{The expected estimator}{
 \code{estimator = "expected"} needs the chance a unit had in every frame,
 including the frames it was not selected from, which is what
 \code{\link[=stack_frames]{stack_frames()}}'s \code{overlaps} argument declares. The composited weight is
@@ -120,14 +115,13 @@ is harmonic, and such a realized weight is a random variable rather than
 an inverse inclusion probability.
 }
 
-\subsection{Means of a variable with missing values}{
-
+\section{Means of a variable with missing values}{
 In survey 4.5, \code{svymean(..., na.rm = TRUE)} on the returned design keeps
 the rows whose value is missing in its denominator, so the mean is wrong.
 \code{svytotal(..., na.rm = TRUE)} is not affected, nor is the design
 \code{\link[=as_svrepdesign]{as_svrepdesign()}} returns.
 }
-}
+
 \examples{
 \dontshow{if (requireNamespace("survey", quietly = TRUE)) withAutoprint(\{ # examplesIf}
 population <- data.frame(

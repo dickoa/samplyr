@@ -36,9 +36,9 @@
 #' @section Panels and occasions:
 #' A materialized occasion is refused. Its weights carry an activation factor
 #' whose randomization ran over the source units, and a target cluster can be
-#' reached from source units sitting in different panels, so there is no occasion
-#' the target unit belongs to and no factor to carry. Share weights from the
-#' master instead.
+#' reached from source units sitting in different panels, so there is no
+#' occasion the target unit belongs to and no factor to carry. Share weights
+#' from the master instead.
 #'
 #' A master carrying a panel assignment is accepted, and its assignment
 #' record does not carry into the result for the same reason: a panel is a
@@ -74,8 +74,7 @@
 #'   target register to `links`, in the same direction as a dplyr join:
 #'   `c(local_column = "links_column")`. Each identifies the rows of its
 #'   side, a unit drawn more than once being told apart by its draw number,
-#'   since every sample row adds its weight to the targets it links to
-#'   (`samplyr_error_share_weights_keys`).
+#'   since every sample row adds its weight to the targets it links to.
 #' @param within The target cluster, Lavallee's \eqn{i}. Never inferred. Give
 #'   a bare column of `targets` for the ordinary clustered method, `NULL` to
 #'   make every target unit its own cluster, or [extend_links()] to eliminate
@@ -393,24 +392,7 @@ extend_links <- function(x) {
 
 #' @noRd
 share_column_name <- function(expr, env) {
-  if (is.symbol(expr)) {
-    return(as.character(expr))
-  }
-  if (is_call(expr, "[[") && identical(expr[[2L]], quote(.data))) {
-    name <- rlang::eval_bare(expr[[3L]], env)
-    if (is.character(name) && length(name) == 1L && !is.na(name)) {
-      return(name)
-    }
-    return(NULL)
-  }
-  if (
-    is_call(expr, "$") &&
-      identical(expr[[2L]], quote(.data)) &&
-      is.symbol(expr[[3L]])
-  ) {
-    return(as.character(expr[[3L]]))
-  }
-  NULL
+  column_term_name(expr, env)
 }
 
 #' @noRd

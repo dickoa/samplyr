@@ -390,15 +390,15 @@ test_that("a register plan's take stage reads the plan's final rate", {
 
 test_that("a design without a reserve writes no reserve field", {
   design <- sampling_design() |> draw(n = 4)
-  expect_null(as.list(design)$stages[[1]]$draw$reserve)
+  expect_null(design$stages[[1]]$draw_spec$reserve)
   path <- withr::local_tempfile(fileext = ".json")
   write_design(design, path)
   expect_false(any(grepl('"reserve"', readLines(path), fixed = TRUE)))
 })
 
-test_that("a reserve survives as.list(), a write and a read", {
+test_that("a reserve survives a write and a read", {
   design <- two_stage_reserve(reserve = 5)
-  expect_identical(as.list(design)$stages[[2]]$draw$reserve, 5L)
+  expect_identical(design$stages[[2]]$draw_spec$reserve, 5L)
   path <- withr::local_tempfile(fileext = ".json")
   write_design(design, path)
   restored <- read_design(path)
@@ -928,9 +928,18 @@ test_that("a settled sample keeps the respondents at their exact weights", {
   expect_output(
     print(summary(settled)),
     paste(
-      "ran_out 2, under_released 1, over_released 1, no_respondent 1",
-      "of 5 pools, dropped 1"
+      "Of 5 pools, 2 ran out, 1 stopped early, 1 released too many,",
+      "1 ended with no respondent. Units released after the stop and",
+      "dropped: 1."
     ),
+    fixed = TRUE
+  )
+  # One pool reads in the singular.
+  one <- record
+  one$pools <- one$pools[1, , drop = FALSE]
+  expect_output(
+    summary_reserve_settlement(one, 2L),
+    "Of 1 pool, ",
     fixed = TRUE
   )
   # 14 eligible, 4 ineligible and 5 unknown among 23 units, 10 respondents.
@@ -938,7 +947,7 @@ test_that("a settled sample keeps the respondents at their exact weights", {
     print(summary(settled)),
     paste(
       "Realized eligibility_rate 0.778, resp_rate 0.559,",
-      "n_respondents / n_attempted 0.435, sd between pools 0.047"
+      "respondents per worked unit 0.435, sd between pools 0.047"
     ),
     fixed = TRUE
   )
@@ -1563,11 +1572,14 @@ test_that("a pool of unknowns takes the resolved rate of its strata", {
   expect_equal(pools$eligible[3], 10 * (3 + 2) / (4 + 2))
   expect_output(
     print(summary(settled)),
-    "eligible_rule strata 1, all 0 of 5 pools, an assumed eligible count",
+    paste(
+      "Assumed eligible counts: 1 pool from the rate of its strata,",
+      "0 from the pool size."
+    ),
     fixed = TRUE
   )
   clean <- capture.output(print(summary(settled_sample())))
-  expect_false(any(grepl("eligible_rule", clean, fixed = TRUE)))
+  expect_false(any(grepl("Assumed eligible", clean, fixed = TRUE)))
 })
 
 test_that("a pool of unknowns counts every unit when its strata resolved none", {

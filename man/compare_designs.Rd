@@ -25,9 +25,9 @@ sample is refused.}
 
 \item{...}{Must be empty. Arguments after it are matched by exact name.}
 
-\item{key}{The column of \code{frame} identifying the population unit, bare,
-or several with \code{c()} that together identify it, such as
-\code{c(region, ea_id)}. Needed at the expectation level, where the unit
+\item{key}{The column of \code{frame} identifying the population unit, bare
+or as \code{.data[[v]]}, or several with \code{c()} that together identify it,
+such as \code{c(region, ea_id)}. Needed at the expectation level, where the unit
 table carries it, and optional at the allocation level, which matches
 pools by the rows they hold. Given, it must identify each row once,
 have no missing values, and not share a name with a column the unit
@@ -71,7 +71,8 @@ and \code{agree}.
 \item \code{specification}: two rows per stage the designs both have, with
 \code{stage}, \code{aspect} (\code{"method"} or \code{"mos"}), \code{x}, \code{y} and \code{status},
 and one more row for each of \code{reserve}, \code{control}, \code{aux}, \code{spread}
-and \code{prn} that either stage sets in \code{\link[=draw]{draw()}}. \code{x} and \code{y} hold the
+and \code{prn} that either stage sets in \code{\link[=draw]{draw()}}, and for
+\code{variance_strata} that either sets in \code{\link[=stratify_by]{stratify_by()}}. \code{x} and \code{y} hold the
 setting as written, such as \code{"serp(region, province)"} or
 \code{"c(income, bound(region))"}, and \code{NA} where it is unset.
 The status is \code{"same"}, \code{"differ"}, or for two measures of size in
@@ -84,11 +85,12 @@ none differs but one could not run, and \code{"agree"} otherwise.
 }
 \description{
 Resolves both designs on the same register, without drawing, and reports
-where they agree and where they part. The allocation level asks whether
-the two designs form the same units and pools at every stage and give
-each pool the same take. The expectation level asks whether they give
-every unit the same first-order inclusion probability, or the same
-expected number of hits when a design can select a unit more than once.
+where they agree and where they part. The allocation level matches the
+sampling units, pools and takes of the two designs at every stage, and
+reports differences in expected pool size. The expectation level asks
+whether they give every unit the same first-order inclusion probability,
+or the same expected number of hits when a design can select a unit more
+than once.
 }
 \details{
 The allocation level ignores the selection method and the measure of
@@ -110,8 +112,8 @@ They leave the first-order probabilities unchanged, so neither level can
 see them, although a sort changes which samples are possible and how the
 sample spreads. The printed line for a sort says when the method of the
 stage does not spread the sample over the sorted variables.
-\subsection{Allocation}{
-
+}
+\section{Allocation}{
 Pools are matched by the frame rows they hold, never by the names of the
 stratification variables. \code{stratify_by(province, urban_rural)} and
 \code{stratify_by(urban_rural)} under a province parent form the same pools,
@@ -136,13 +138,15 @@ report such a parent with \code{samplyr_message_absent_strata} when the
 requirement names its strata in an explicit \code{n} table.
 }
 
-\subsection{Expectations}{
-
+\section{Expectations}{
 Each design is resolved with \code{\link[=exante_expectation]{exante_expectation()}}, and the two values
-of every unit are compared. Units with a value of zero in one design and
-a positive one in the other are a coverage difference and are counted on
-their own. A relative difference is computed only where both values are
-positive. A verdict of agreement says that the first-order values agree
+of every unit are compared. A unit with a value of zero in one design and
+a positive one in the other can be drawn by one design only. The check
+\code{coverage} reports such units, whatever the tolerances, and the check
+\code{expectations} applies the tolerances to the other units. With
+approximate expectations the check is named \code{target_coverage}, because
+it compares the targets of the methods. A relative
+difference is computed only where both values are positive. A verdict of agreement says that the first-order values agree
 on this frame. It says nothing about joint inclusion probabilities,
 variances or the selection algorithm, which can differ between designs
 that agree.
@@ -154,8 +158,7 @@ The kind of each design does not enter the verdict. When the two kinds
 differ, the print lists them outside the verdict, with the methods.
 }
 
-\subsection{What is not compared}{
-
+\section{What is not compared}{
 A check that cannot run is reported as \code{"unresolved"} with the reason,
 never as agreement: an allocation check between designs with different
 numbers of stages, methods whose probabilities are unknown, mixed
@@ -168,7 +171,7 @@ so it runs whatever the number of stages. A simple random sample of 8 from 80 ag
 equal EAs and 2 of their 10 units each, since every row has probability
 0.1 under both.
 }
-}
+
 \examples{
 frame <- data.frame(
   region = rep(c("North", "South", "East"), each = 40),
@@ -207,6 +210,14 @@ compare_designs(
 )
 unlink(path)
 
+}
+\references{
+Hansen, M.H. and Hurwitz, W.N. (1943). On the theory of sampling from
+finite populations. \emph{Annals of Mathematical Statistics}, 14(4), 333-362.
+\doi{10.1214/aoms/1177731356}
+
+\enc{Särndal}{Sarndal}, C.-E., Swensson, B. and Wretman, J. (1992).
+\emph{Model Assisted Survey Sampling}. Springer.
 }
 \seealso{
 \code{\link[=exante_expectation]{exante_expectation()}} for the values of one design,

@@ -9,10 +9,9 @@
 #'   [survey::twophase()] for a sample exported as two phases. In
 #'   particular, you can pass `pps = survey::ppsmat(joint_matrix)` to
 #'   supply exact joint inclusion probabilities instead of the default
-#'   Brewer approximation (see Details). Every argument must be named, and
-#'   its name must be one the receiving function accepts: `nest` and
-#'   `method` follow the `...` and so are matched exactly, and a near miss
-#'   such as `nes` is reported rather than forwarded. The design arguments
+#'   Brewer approximation (see Details). Every argument must be named, with
+#'   a name the receiving function accepts, and `nest` and `method` are
+#'   matched by exact name. The design arguments
 #'   themselves (`ids`, `strata`, `weights`, `probs`, `fpc`, `data`, and
 #'   `subset` for a two-phase sample) are derived from the sample and cannot
 #'   be given here.
@@ -26,18 +25,12 @@
 #'   `pps_systematic_mr`. `"warn"` (default) applies it and warns
 #'   once per call, naming every affected stage and its approximation.
 #'   `"approximate"` applies it silently, for a caller who has acknowledged
-#'   it, and `"error"` refuses. Census stages are exempt, since a stage that
-#'   took everything within reach contributes no variance, and so is a
-#'   `pps_systematic` first stage exported with a caller-supplied `pps`
-#'   object. A stage that drew one unit in each pool is exempt too, since a
-#'   single random start takes each unit with its chance whatever the frame
-#'   order. A `pps_systematic_mr` stage is not exempt as a census, since a
-#'   take of \eqn{N}{N} or more counts draws, and the with-replacement export
-#'   gives it a variance even when every unit's hits are fixed. It is exempt
-#'   when every unit it holds was taken with certainty, which the export
-#'   gives no variance. The choice, the
-#'   affected stages and each stage's approximation are recorded in the
-#'   `"samplyr_systematic_variance"` attribute of the result.
+#'   it, and `"error"` refuses. Stages whose variance does not depend on the
+#'   frame order are exempt, such as a census or one unit drawn in each pool,
+#'   and so is a `pps_systematic` first stage exported with a `pps` object
+#'   the caller supplies ([variance_estimation] lists the exemptions). The
+#'   choice, the affected stages and each stage's approximation are recorded
+#'   in the `"samplyr_systematic_variance"` attribute of the result.
 #'   [as_svrepdesign()] takes the same argument for its own approximation of
 #'   these stages.
 #' @param method For two-phase samples, the variance method passed to
@@ -47,22 +40,22 @@
 #'   asks for its two-phase export instead.
 #' @param stages `NULL`, the default, exports every executed stage. A prefix
 #'   of the executed stages, such as `1` or `1:2`, keeps those stages and
-#'   reads the last as drawn with replacement within its parents, without a
+#'   treats the last as drawn with replacement within its parents, without a
 #'   finite population correction, so it carries the variance of every stage
 #'   below. `stages = 1` is the ultimate-cluster variance. A kept stage of
 #'   random size (`bernoulli`, `pps_poisson`), or one below a certainty
-#'   unit, is refused, because this reading drops the variance of its
+#'   unit, is refused, because this treatment drops the variance of its
 #'   sample size. `as_svrepdesign(x, type = "rwyb")` estimates it. A
 #'   materialized occasion and a settled reserve take `stages = 1` only,
 #'   which is how they are exported anyway, and a two-phase sample or one
-#'   with shared weights takes none (`samplyr_error_survey_argument`).
+#'   with shared weights takes none.
 #'
 #' @return A `survey.design2` object for single-phase and multi-stage samples
 #'   and for materialized occasions, or a `twophase`/`twophase2` object for
 #'   two-phase samples and for occasions exported with `method`. The `survey`
 #'   package is required but not imported, so it must be installed. A sample
 #'   with no rows, which a random-size draw can return under `on_empty`, is
-#'   refused (`samplyr_error_survey_empty_sample`).
+#'   refused.
 #'
 #' @details
 #' Every executed stage contributes one `ids` term, one `fpc` term and, when
@@ -109,7 +102,7 @@
 #' )
 #' ```
 #'
-#' ## Multi-stage designs
+#' # Multi-stage designs
 #'
 #' Exactness depends on the variance treatment available for each method
 #' ([variance_estimation]). A design whose first stage is a census of PSUs
@@ -121,19 +114,19 @@
 #' An unclustered element-sampling stage *followed by further stages* is
 #' not nested cluster sampling, because the later selections are
 #' conditional on the realized element sample, which is phase sampling.
-#' [execute()] refuses it (`samplyr_error_stage_parent_id`). Express it as a
+#' [execute()] refuses it. Express it as a
 #' two-phase sample instead: execute the element stage under its first-phase
 #' design, then a new second-phase design with that sample as its frame.
 #'
 #' A variance compares primary units, so a design whose first stage holds a
 #' single unit not taken with certainty, outside any stratum, has no
-#' variance estimate and is refused (`samplyr_error_export_one_unit`). That
+#' variance estimate and is refused. That
 #' covers one unit drawn from several and a single draw with replacement,
 #' whose weight of one is an expected hit rather than a certainty. A census
 #' of that unit, or a recorded certainty, is exported, with no first-stage
 #' variance.
 #'
-#' ## Two-phase samples
+#' # Two-phase samples
 #'
 #' A *new* phase-2 `sampling_design` executed with the phase-1 `tbl_sample`
 #' as its frame, as in `phase2 <- execute(design2, phase1)`, records a
@@ -145,61 +138,30 @@
 #' Rows that a later phase-2 stage drew from a register of its own carry no
 #' position, so the phases are then joined on the identifiers either phase
 #' declares with [cluster_by()], which must identify the phase-1 rows phase 2
-#' reaches (`samplyr_error_twophase_bridge`) and be constant within each
-#' phase-2 unit (`samplyr_error_phase_key_ambiguous`).
+#' reaches and be constant within each phase-2 unit.
 #'
 #' Phase 2 may take whole phase-1 EAs, or EAs and then some of their
 #' households. Each phase-2 unit must lie within one phase-1 primary unit,
-#' each hit counting as one (`samplyr_error_phase_cluster_spans_psu`). For
-#' `method = "full"`, declare the households phase 2 draws, as in
-#' `cluster_by(hh_id)`. [survey::twophase()] reads phase 2 as a subset of
-#' the phase-1 rows, which cannot hold a unit drawn twice, so a phase 2 drawn
-#' with replacement is refused (`samplyr_error_twophase_phase2_wr`). So is a
-#' phase 1, or a phase 2, whose rows hold a single primary unit outside a
-#' stratum (`samplyr_error_export_one_unit`).
+#' each hit counting as one. For `method = "full"`, declare the households
+#' phase 2 draws, as in `cluster_by(hh_id)`. [survey::twophase()] treats
+#' phase 2 as a subset of the phase-1 rows, so a phase 2 drawn with
+#' replacement is refused, and so is a phase whose rows hold a single
+#' primary unit outside a stratum.
 #'
 #' A phase-1 stratum holding a single unit not taken with certainty has no
-#' variance estimate. The default `"full"` method would read the unit's
-#' squared total as one and does not follow `survey.lonely.psu`, so it is
-#' refused (`samplyr_error_lonely_psu`). `"approx"` and `"simple"` estimate
-#' phase 1's part with survey's one-phase code, which follows that option,
-#' and warn under its default `"fail"` (`samplyr_warning_lonely_psu`).
+#' variance estimate. The default `"full"` method does not follow
+#' `survey.lonely.psu`, so it is refused. `"approx"` and `"simple"` follow
+#' that option, and warn under its default `"fail"`
+#' (`samplyr_warning_lonely_psu`).
 #'
-#' The three values of `method` read the phase-1 part of the variance
-#' differently. `"full"` reads the probabilities stage by stage, from phase
-#' 1's finite population corrections. `"approx"` and `"simple"` estimate it
-#' from the phase-2 rows, weighting each phase-1 primary unit by its chance
-#' of entering phase 2. That is exact when phase 2 takes whole phase-1
-#' units or phase 1 selects elements. When phase 2 subsamples inside the
-#' units phase 1 selected, the row's chance stands in for the unit's, which
-#' is one, and the phase-1 part is overstated
-#' (`samplyr_warning_twophase_approx`). `"full"` cannot state the
-#' probabilities of a phase 1 drawn with replacement above a later stage,
-#' unless that stage took only certainty units, and is refused there
-#' (`samplyr_error_twophase_stage_probs`). It is refused as well when phase
-#' 2 subsamples inside clusters that phase 1's last stage drew with
-#' replacement, where it understates the variance
-#' (`samplyr_error_twophase_wr_subsample`). A phase 2 drawn within each hit
-#' is exported as one phase instead (see below). In the second case, draw
-#' the units inside those clusters as a stage of phase 1 first, with
-#' `add_stage() |> draw(frac = 1)`.
+#' The three values of `method` estimate the phase-1 part of the variance
+#' differently, and `"full"` is refused where it cannot state the
+#' probabilities of a phase 1 drawn with replacement.
+#' [variance_estimation] compares the three, and gives the forms of the
+#' two-phase variance, when they can be negative, and what a clustered
+#' phase 1 needs.
 #'
-#' The export computes the phase-1 part of the variance with each phase-1
-#' stratum's own sample size, also when phase 2 keeps unequal shares of the
-#' phase-1 strata. A phase 2 stratified across the phase-1 strata can give a
-#' negative variance in some samples, since the Horvitz-Thompson form is not
-#' guaranteed positive, and `method = "approx"` gives a finite standard
-#' error there.
-#'
-#' A clustered first phase needs its second phase drawn inside each of its
-#' units, with `stratify_by(<unit>)`, or by taking whole phase-1 units
-#' before sampling inside them. When phase 2 draws smaller units across the
-#' phase-1 clusters, the estimator is unbiased over repeated samples but
-#' unstable in one, and can be negative
-#' (`samplyr_warning_twophase_across_units`). The weights are exact either
-#' way.
-#'
-#' ## A subsample within pools is one phase
+#' # A subsample within pools is one phase
 #'
 #' One shape is not exported as two phases. Phase 1's final stage draws
 #' elements by `srswor` or `systematic`, and phase 2 draws the same way,
@@ -209,8 +171,7 @@
 #' sample, so the two phases are phase 1's multi-stage design with a smaller
 #' final take. `as_svydesign()` and `as_svrepdesign()` export it that way,
 #' with phase 1's strata, clusters and finite population corrections and
-#' phase 2's weights, whatever phase 1's earlier stages drew. Half of each
-#' EA's households kept for a second questionnaire is this shape. `method`
+#' phase 2's weights, whatever phase 1's earlier stages drew. `method`
 #' does not apply to it, and no row identifier is needed to link the
 #' phases. Below a stage that can take a unit more than once, each hit is a
 #' pool of its own. Phase 2 names it by the hit number it carries, as in
@@ -222,31 +183,24 @@
 #' more coarsely or more finely than the pools, clustered, or drawn with
 #' unequal probabilities keeps the two-phase route.
 #'
-#' ## Two-phase samples that are refused
+#' # Two-phase samples that are refused
 #'
-#' [survey::twophase()] takes no `pps` for the first phase, so any other
-#' two-phase sample, or occasion exported with `method`, whose phase 1 was
-#' drawn with unequal probabilities without replacement is refused
-#' (`samplyr_error_twophase_phase1_pps`, `samplyr_error_occasion_phase1_pps`).
-#' So are `cube`, first-stage `pps_poisson` and the spatial methods, which
-#' are unsupported at either phase. Equal-probability first phases export,
-#' stratified, clustered, multi-stage and with-replacement alike. A
-#' two-phase sample has a replicate export in three shapes, the subsample
-#' within pools above, a second phase of a phase 1 fixed in one primary unit
-#' (every stage taken for sure, which can be a census of its elements), and
-#' random groups of a design executed whole with `reps`, a refused one
-#' included (see [as_svrepdesign()]). The weights of a refused sample are
-#' exact, so totals and means are right. For a variance, the ultimate-cluster approximation
-#' treats phase 1's units as drawn with replacement and carries everything
-#' below in them. It leaves out phase 1's correction and overstates the
-#' variance, and more so when phase 2 was drawn across the phase-1 units:
+#' A two-phase sample, or an occasion exported with `method`, whose phase 1
+#' was drawn with unequal probabilities without replacement is refused,
+#' and so are `cube`, first-stage `pps_poisson` and the spatial methods.
+#' Equal-probability first phases export, stratified, clustered,
+#' multi-stage and with-replacement alike. The weights of a refused sample
+#' are exact, so totals and means are right. [variance_estimation] gives
+#' why, the replicate exports that remain, and how far an ultimate-cluster
+#' approximation overstates. That approximation exports the second phase by
+#' its first-stage units, as in this call:
 #'
 #' ```r
 #' survey::svydesign(ids = ~ea_id, strata = ~region, weights = ~.weight,
 #'                   data = as.data.frame(phase2))
 #' ```
 #'
-#' ## Occasions
+#' # Occasions
 #'
 #' A materialized occasion, `execute(master, period = p)`, is exported as one
 #' phase by ultimate clusters. The master's stage-1 units are the clusters,
@@ -256,71 +210,42 @@
 #' been drawn by any method, with probabilities proportional to size
 #' included. It is the variance rotating household surveys publish for each
 #' quarter or month. Zones and variance pairs are not used, since activation
-#' leaves most zones with one unit or none.
+#' leaves most zones with one unit or none. [variance_estimation] gives how
+#' units taken with certainty enter it.
 #'
-#' A stage-1 unit taken with certainty, with a later stage drawn inside it,
-#' represents itself. It is a stratum of its own, whose clusters are its
-#' units of the next stage, since only they vary between samples. A unit of
-#' a stratum taken as a census counts as taken with certainty, unless the
-#' panels are assigned at stage 1, so that each occasion holds only some of
-#' its units. A unit taken with certainty and nothing drawn inside it, a
-#' stage-1 cluster with no later stage or an element, is the same in every
-#' sample. It is a stratum of its own taken as a census, the one stratum
-#' with a finite population correction, so it adds no variance. Leaving out
-#' the correction elsewhere overstates the variance where a stratum's
-#' sampling fraction is large.
-#'
-#' A one-stage master that took every unit, rotated by its panels, varies
-#' only by which units an occasion holds. Within each quota block the
-#' occasion draws its units without replacement, so the blocks are the
-#' strata and the block sizes the correction, which gives the occasion's
-#' variance exactly.
-#'
-#' A window of several occasions, `execute(master, period = 1:3)`, is exported
-#' the same way. A unit's rows over the window are one cluster, and the
-#' strata are crossed with the quota block and the occasions of the window
-#' a unit is active at, which its panel fixes. The design is calibrated on
-#' each stratum's total of the units' activation multipliers, which leaves
-#' the weights unchanged and gives merged strata ratio residuals.
-#' [panel_assignment] gives the rule and the smaller strata. `method` is
-#' refused for a window.
-#'
-#' An occasion of a master whose later stages are still drawn one period or
-#' cohort at a time is exported the same way, from its own rows. The
-#' two-phase export reads the whole master and refuses it
-#' (`samplyr_error_occasion_provisional`).
+#' A window of several occasions, `execute(master, period = 1:3)`, is
+#' exported the same way, with a unit's rows over the window as one cluster
+#' ([panel_assignment] gives its strata and calibration), and `method` is
+#' refused for it. An occasion of a master whose later stages are still drawn
+#' one period or cohort at a time is exported from its own rows, and the
+#' two-phase export refuses it.
 #'
 #' [as_svrepdesign()] replicates the same design, and [as_survey_design()]
-#' follows `as_svydesign()`. `pps` is refused (`samplyr_error_survey_argument`),
-#' and so is an occasion holding a single primary unit
-#' (`samplyr_error_occasion_one_unit`). An occasion that activates every unit
-#' is the master's own design and is exported as such.
+#' follows `as_svydesign()`. `pps` is refused, and so is an occasion holding a
+#' single primary unit. An occasion that activates every unit is the master's
+#' own design and is exported as such.
 #'
-#' ## Modified samples and domain analysis
+#' # Modified samples and domain analysis
 #'
-#' `as_svydesign()` raises an error on a `tbl_sample` whose row set changed
-#' after [execute()] (rows removed by [dplyr::filter()] or `[`, added, or
-#' duplicated by a join) or whose internal design columns (`.weight`,
-#' `.weight_k`, `.fpc_k`, ...) were overwritten, dropped, or renamed. The
-#' sample is verified against an integrity record stored at execution (row
-#' count and a hash of the weights, design metadata, and strata and cluster
-#' columns), so changes the dplyr hooks cannot see (base assignment,
-#' `rbind()`, vctrs operations, third-party verbs) are also caught, and an
-#' overwrite that left every value identical passes. Row reordering,
-#' one-to-one joins, and adding ordinary data columns do not mark the
-#' sample. One complete replicate extracted from a replicated execution
-#' (`filter(.replicate == r)`) is verified against the execution metadata
-#' and remains supported. A later stage drawn from a modified sample is
-#' refused too, since its weights carry the change, and so is every stage
-#' drawn after it.
+#' `as_svydesign()` refuses a `tbl_sample` whose rows changed after
+#' [execute()], removed by [dplyr::filter()] or `[`, added, or duplicated by
+#' a join, or whose design columns (`.weight`, `.weight_k`, `.fpc_k`, the
+#' strata, cluster and declared variance strata columns) were overwritten,
+#' dropped or renamed. A column added under a name samplyr writes itself,
+#' such as `.variance_group_k`, is refused as well. The sample is compared
+#' with an integrity record stored at execution, so base assignment,
+#' `rbind()` and third-party verbs are caught too, and an overwrite that
+#' left every value identical passes. Reordering rows, one-to-one joins,
+#' new data columns and one complete replicate extracted with
+#' `filter(.replicate == r)` are accepted.
 #'
-#' A second phase drawn from a modified sample is refused by both exports
-#' as well (`samplyr_error_modified_sample`). They read the phase-1 rows as
-#' the whole first phase, and removed rows would give it other
-#' probabilities and another variance. Random groups of replicates read
-#' only the replicate totals and remain. To subsample the eligible units of
-#' phase 1, draw phase 2 from phase 1 as executed with the eligibility
-#' column as a phase-2 stratum, then subset the exported design.
+#' A later stage drawn from a modified sample is refused, since its weights
+#' carry the change, and so is every stage drawn after it. A second phase
+#' drawn from one is refused by both exports, which take the phase-1 rows as
+#' the whole first phase. Random groups, which use only the replicate
+#' totals, remain. To subsample the eligible units of phase 1,
+#' draw phase 2 from phase 1 as executed with the eligibility column as a
+#' phase-2 stratum, then subset the exported design.
 #'
 #' Dropping out-of-domain rows before conversion is not domain estimation.
 #' The point estimate can agree, but its variance estimate is generally
@@ -333,37 +258,33 @@
 #' as_survey_design(sample) |> filter(domain) |> summarise(...)
 #' ```
 #'
-#' ## Variance by selection method
+#' # Variance by selection method
 #'
 #' Which estimator each selection method reaches, how exact it is, and which
 #' designs are refused are in [variance_estimation].
 #'
-#' `pps` is read as follows. `"brewer"` is the default treatment and keeps
-#' every stage. `FALSE` states that no stage is PPS, so it is refused on a
-#' design with one. `"overton"`, [survey::HR()] and the matrix objects
-#' ([survey::ppsmat()], [survey::poisson_sampling()]) are single-stage in
-#' survey, so a multi-stage sample is exported at stage 1 with a warning.
-#' They need stage 1 drawn with unequal probabilities without replacement,
-#' or by Poisson sampling with a size measure. `"overton"` and
-#' [survey::HR()] assume a fixed sample size, so they are refused on a
-#' Poisson stage 1, whose exact variance is the default export.
-#' [survey::poisson_sampling()] assumes independent selections, so it is
-#' refused on a fixed-size stage 1. A matrix object is indexed by row, so it
-#' also needs one row per stage-1 unit, and a sample with several is refused
-#' (`samplyr_error_pps_rows_per_psu`). On a fixed-size stage drawn with
-#' unequal probabilities without replacement, a [survey::ppsmat()] export
-#' defaults to `variance = "YG"` unless `variance` is supplied in `...`,
-#' because the Horvitz-Thompson quadratic form can be negative even with an
-#' exact joint matrix. Any other `pps` value is refused
-#' (`samplyr_error_pps_argument`). A two-phase export takes no `pps`,
-#' because [survey::twophase()] does not apply it to the phase-2 variance
-#' (`samplyr_error_twophase_phase2_pps`). A phase 2 of one stage drawn with
-#' `pps_sampford`, `pps_cps`, `pps_brewer`, `pps_sps` or `pps_pareto` is
-#' exported with its joint inclusion probabilities, computed on the phase-1
-#' sample, and needs `method = "full"`. Any other unequal-probability,
-#' balanced or spatial phase 2 is refused with the same class.
+#' `pps` takes these values. `"brewer"` is the default treatment and keeps every
+#' stage. `FALSE` states that no stage is PPS, so it is refused on a design with
+#' one. `"overton"`, [survey::HR()] and the matrix objects ([survey::ppsmat()],
+#' [survey::poisson_sampling()]) are single-stage in survey, so a multi-stage
+#' sample is exported at stage 1 with a warning. They need stage 1 drawn with
+#' unequal probabilities without replacement, or by Poisson sampling with a size
+#' measure. `"overton"` and [survey::HR()] assume a fixed sample size, so they
+#' are refused on a Poisson stage 1, whose exact variance is the default export.
+#' [survey::poisson_sampling()] assumes independent selections, so it is refused
+#' on a fixed-size stage 1. A matrix object is indexed by row, so it also needs
+#' one row per stage-1 unit, and a sample with several is refused. On a
+#' fixed-size stage drawn with unequal probabilities without replacement, a
+#' [survey::ppsmat()] export defaults to `variance = "YG"` unless `variance` is
+#' supplied in `...`, because the Horvitz-Thompson quadratic form can be
+#' negative even with an exact joint matrix. Any other `pps` value is refused. A
+#' two-phase export takes no `pps`, because [survey::twophase()] does not apply
+#' it to the phase-2 variance. A phase 2 drawn with unequal probabilities is
+#' exported with joint probabilities computed on the phase-1 sample for the
+#' methods [variance_estimation] lists, under `method = "full"`, and refused
+#' otherwise.
 #'
-#' ## Ultimate-cluster variance
+#' # Ultimate-cluster variance
 #'
 #' Many survey programs publish sampling errors computed as if the primary
 #' units were drawn with replacement within their strata, without a finite
@@ -376,69 +297,46 @@
 #' this way.
 #'
 #' The export keeps the first stage's strata and units, the zero rows of
-#' empty primary units included. A primary unit taken with probability 1, by
-#' a certainty rule or because its stratum was taken whole, is no draw. When
-#' the next stage drew two units or more inside it, it is a stratum of its
-#' own whose next-stage units are the clusters. When nothing below it is
-#' random, with no stage below or every unit below taken, it is a census
-#' stratum of its own and adds no variance. When the next stage drew a single
-#' unit inside it, as one household in a certainty EA, a stratum of its own
-#' could not estimate the variance below. It then stays a draw of its
-#' stratum, and the spread between that stratum's units stands in for the
-#' variance below it (`samplyr_message_stage_certainty_drawn`). A stage drawn
-#' with replacement has no such units, even where a unit expects one hit or
-#' more. A design built by hand from `as.data.frame(sample)` loses the empty
-#' units and reads certainty units as drawn.
+#' empty primary units included. [variance_estimation] gives how a primary
+#' unit taken with probability 1 enters it. A design built by hand from
+#' `as.data.frame(sample)` loses the empty units and treats certainty units
+#' as drawn.
 #'
-#' `stages = 1:k` keeps stages 1 to k - 1 with their corrections and reads
+#' `stages = 1:k` keeps stages 1 to k - 1 with their corrections and treats
 #' stage k the same way. It suits a stage whose variance cannot be
-#' estimated, such as one respondent per household: `stages = 1:2` on a
-#' design of EAs, households and one person carries the person stage in the
-#' household totals, and keeps the first stage's correction, which matters
-#' where that stage takes a large share. Exported in full, such a stage
-#' leaves each household a stratum of one unit, which the export names
-#' (`samplyr_warning_lonely_psu`). The reading leaves out the correction at
-#' stage k, so it overstates the variance most where stage k takes a large
+#' estimated, such as one respondent per household, which exported in full
+#' leaves each household a stratum of one unit
+#' (`samplyr_warning_lonely_psu`). `stages = 1:2` on a design of EAs,
+#' households and one person carries the person stage in the household
+#' totals and keeps the first stage's correction. Leaving out the correction
+#' at stage k overstates the variance most where that stage takes a large
 #' share of its units. A stratum with a single unit stops survey, as for the
 #' full export, unless `options(survey.lonely.psu = )` says how to treat it.
-#' So does one below a unit drawn with replacement when survey computes the
-#' later stages, under `options(survey.use_rcpp = FALSE)` or a calibration by
-#' stage.
+#' So does one below a unit drawn with replacement under
+#' `options(survey.use_rcpp = FALSE)` or a calibration by stage.
 #'
-#' ## A settled reserve
+#' # A settled reserve
 #'
-#' A sample whose reserve is not settled is refused
-#' (`samplyr_error_reserve_unsettled`), since its weights describe the whole
-#' list. A settled sample is exported by ultimate clusters, with rows added
-#' for the units found ineligible and for the eligible nonrespondents of a
-#' pool with no respondent. [reserve_lists] gives those rows, the estimates
-#' and calibrations they need, and the exports that refuse a settled
-#' reserve.
+#' A sample whose reserve is not settled is refused, since its weights describe
+#' the whole list. A settled sample is exported by ultimate clusters, with rows
+#' added for the units found ineligible and for the eligible nonrespondents of a
+#' pool with no respondent. [reserve_lists] gives those rows, the estimates and
+#' calibrations they need, and the exports that refuse a settled reserve.
 #'
-#' ## A shared estimation weight
+#' # A shared estimation weight
 #'
 #' A sample from [share_weights()] carries weights for a population other
-#' than the one that was selected, so it is exported as its **source-target
-#' contributions**: one row per link, weighted by the recorded coefficient
+#' than the one that was selected, so it is exported as its source-target
+#' contributions: one row per link, weighted by the recorded coefficient
 #' times the source unit's design weight. This gives the generalized weight
-#' share total exactly for any link structure (Lavallee 2007). The result has
-#' more rows than the transformation returned, but no estimate changes: a
-#' total sums the same terms, and a mean's denominator is the estimated
-#' target population size either way.
-#'
-#' A selected source unit linked to no target, such as a dwelling with
-#' nobody in the target population, has no contribution. The export keeps
-#' it as a zero row, just as it keeps a unit found empty, with weight 0,
-#' its source values, and `NA` in the target variables. That keeps every
-#' sampled unit in the between-unit and within-unit variance as a zero
-#' total. Estimates need `na.rm = TRUE`, and the export warns
-#' (`samplyr_warning_export_empty_parent`) when zero rows are added.
-#'
-#' An unequal-probability or random-size source design is refused here,
-#' because its variance comes from a structure indexed by the source
-#' sample's rows, which the contribution rows no longer are. Use
-#' `as_svrepdesign()`, which replicates the source design and applies the
-#' sharing inside every replicate.
+#' share total exactly for any link structure (Lavallee 2007). The result
+#' has more rows than the transformation returned, but no estimate changes.
+#' A selected source unit linked to no target is kept as a zero row, with
+#' weight 0 and `NA` in the target variables, so estimates need
+#' `na.rm = TRUE` (`samplyr_warning_export_empty_parent`). An
+#' unequal-probability or random-size source design is refused here, and
+#' `as_svrepdesign()` replicates it, applying the sharing inside every
+#' replicate.
 #'
 #' @references
 #' Hansen, M. H., Hurwitz, W. N. and Madow, W. G. (1953). *Sample Survey
@@ -582,8 +480,8 @@ check_reserve_settled <- function(
 
 #' Refuse an occasion of a master that draws a reserve, settled or not
 #'
-#' An occasion holds no settlement of its own, and a settled reserve exports only
-#' from the sample that settled it.
+#' An occasion holds no settlement of its own, and a settled reserve exports
+#' only from the sample that settled it.
 #' @noRd
 check_reserve_occasion <- function(x, fn_name, call = caller_env()) {
   if (is_null(attr(x, "metadata")[["occasion"]])) {
@@ -680,9 +578,9 @@ reserve_pool_labels <- function(keys, which) {
 #' Pools with eligible units and no respondent, warned or refused
 #'
 #' Their weight goes to rows for their eligible nonrespondents, which a
-#' nonresponse adjustment can move to respondents. Below the reserve stage those rows would need the
-#' weights of units the field never reached, so a sample that drew a stage
-#' after settling is refused instead.
+#' nonresponse adjustment can move to respondents. Below the reserve stage those
+#' rows would need the weights of units the field never reached, so a sample
+#' that drew a stage after settling is refused instead.
 #' @noRd
 check_reserve_respondents <- function(
   pools,
@@ -943,7 +841,13 @@ build_reserve_svydesign <- function(
   )
   df <- strata$df
   if (check_lonely) {
-    warn_lonely_strata(spec, design, id_info$stage_indices, call = call)
+    warn_lonely_strata(
+      spec,
+      design,
+      id_info$stage_indices,
+      declare_hint = FALSE,
+      call = call
+    )
   }
   reserve_units <- df[[unit_col]]
   df[[unit_col]] <- NULL
@@ -1070,12 +974,12 @@ survey_validate_phase_support <- function(
 
 #' Unequal-probability methods drawn without replacement at phase 1
 #'
-#' [survey::twophase()] takes no `pps` specification for its first phase,
-#' so these have no linearization route through it. `kinds` widens the
-#' question to other variance families, such as `"unsupported"` for the
-#' spatial and bounded methods, which have none at any phase. Read from the phase-1
-#' design before anything else about the export, so that a linkage problem
-#' downstream of it is not reported in its place.
+#' [survey::twophase()] takes no `pps` specification for its first phase, so
+#' these have no linearization route through it. `kinds` widens the question to
+#' other variance families, such as `"unsupported"` for the spatial and bounded
+#' methods, which have none at any phase. Read from the phase-1 design before
+#' anything else about the export, so that a linkage problem downstream of it is
+#' not reported in its place.
 #' @noRd
 phase1_pps_methods <- function(prev_phase, kinds = "pps_wor") {
   if (is_null(prev_phase)) {
@@ -1141,8 +1045,8 @@ systematic_approximated_stages <- function(
       if (!is_systematic_draw(design$stages[[stage_idx]]$draw_spec)) {
         return(FALSE)
       }
-      # A systematic draw of one PSU is a draw proportional to size.
-      if (draws_one_per_zone(design$stages[[stage_idx]]$draw_spec)) {
+      # A stage read in pooled variance strata is read with replacement.
+      if (stage_all_collapsed(df, design, stage_idx)) {
         return(FALSE)
       }
       # A census has no variance to approximate. Minimum replacement can take
@@ -1570,8 +1474,8 @@ activation_phase2_columns <- function(df1, x, metadata, call = caller_env()) {
 #' The realized take must be the take the record froze
 #'
 #' Counting the active assignment units of each block reproduces `a_bt`, so an
-#' occasion whose rows do not belong to the master it names is caught here rather
-#' than silently exported against the wrong first phase.
+#' occasion whose rows do not belong to the master it names is caught here
+#' rather than silently exported against the wrong first phase.
 #' @noRd
 check_activation_take <- function(df1, cols, call = caller_env()) {
   units <- !duplicated(df1[[cols$unit]])
@@ -2254,7 +2158,7 @@ apply_window_ratio <- function(design, ratio) {
   # below, were spliced out, so the two never meet, and the replicates
   # here hold factors that a zero weight cancels.
   if (length(rows) > 0L && isTRUE(design$combined.weights)) {
-    cli_abort(
+    abort_samplyr(
       "A window's replicate weights are combined around an empty primary
        unit, which the calibration does not handle.",
       call = NULL,
@@ -2504,6 +2408,7 @@ build_activation_ultimate_cluster <- function(
       design,
       id_info$stage_indices,
       window_split = split,
+      declare_hint = FALSE,
       call = call
     )
   }
@@ -2883,15 +2788,14 @@ twophase_finer_than_psu <- function(df1, spec1, design2, stages2) {
 #' Does phase 2 subsample inside units phase 1's final stage drew with
 #' replacement?
 #'
-#' Each hit is a unit of its own, and only random hits count: a unit a
-#' certainty rule took once adds no with-replacement variance. `survey::twophase()` with
-#' `method = "full"` leaves out much of the variance between those hits.
-#' In simulations of clusters drawn by `srswr` and households subsampled
-#' within each hit, within each cluster or across clusters, it gave 0.49 to
-#' 0.82 of the true variance. Read on the phase-1 rows, which carry phase
-#' 2's variables and phase 1's hit numbers. Rows of a phase 1 changed after
-#' execution need not hold every hit it drew, so there no hit counts as
-#' certain.
+#' Each hit is a unit of its own, and only random hits count: a unit a certainty
+#' rule took once adds no with-replacement variance. `survey::twophase()` with
+#' `method = "full"` leaves out much of the variance between those hits. In
+#' simulations of clusters drawn by `srswr` and households subsampled within
+#' each hit, within each cluster or across clusters, it gave 0.49 to 0.82 of the
+#' true variance. Read on the phase-1 rows, which carry phase 2's variables and
+#' phase 1's hit numbers. Rows of a phase 1 changed after execution need not
+#' hold every hit it drew, so there no hit counts as certain.
 #' @param complete Whether phase 1 is as executed.
 #' @noRd
 twophase_subsamples_wr_units <- function(
@@ -3338,12 +3242,13 @@ fixed_phase1_subsample <- function(x) {
 
 #' A subsample within phase 1's final-stage pools, as phase 1's sample
 #'
-#' Every phase-1 quantity the export reads (each stage's weight, fpc,
-#' certainty, zone, pair and hit number, and the ids and strata) is constant
-#' within a final-stage pool, so phase 2's rows take them from their pool
-#' and no row identifier is needed. Below a stage that can repeat a unit the
-#' pool is one hit, which phase 2 names by its carried hit number. The final stage's weight absorbs phase 2's, so its
-#' take, probability and weight agree. `NULL` when the shape does not apply.
+#' Every phase-1 quantity the export reads (each stage's weight, fpc, certainty,
+#' zone, pair and hit number, and the ids and strata) is constant within a
+#' final-stage pool, so phase 2's rows take them from their pool and no row
+#' identifier is needed. Below a stage that can repeat a unit the pool is one
+#' hit, which phase 2 names by its carried hit number. The final stage's weight
+#' absorbs phase 2's, so its take, probability and weight agree. `NULL` when the
+#' shape does not apply.
 #' @noRd
 compose_within_pool_subsample <- function(x) {
   phase1 <- get_prev_phase(x)$sample
@@ -3400,7 +3305,7 @@ compose_within_pool_subsample <- function(x) {
 
   product <- Reduce(`*`, df2[paste0(".weight_", stages1)])
   if (!isTRUE(all.equal(product, weight))) {
-    cli_abort(
+    abort_samplyr(
       "Internal error: the composed stage weights do not multiply to
        {.field .weight}.",
       call = NULL,
@@ -3703,7 +3608,7 @@ survey_ids_formula <- function(id_vars) {
 #' @noRd
 survey_formula_from_vars <- function(vars) {
   if (length(vars) == 0L) {
-    cli_abort(
+    abort_samplyr(
       "A survey formula requires at least one variable.",
       call = NULL,
       class = "samplyr_error_survey_argument"
@@ -3730,7 +3635,7 @@ first_stage_uncorrected <- function(df, fpc) {
   }
   first <- df[[fpc$fpc_vars[1]]]
   all(is.infinite(first)) ||
-    (identical(fpc$scale, "fraction") && all(first == 0))
+    (fpc$scale %in% c("fraction", "pi") && all(first == 0))
 }
 
 #' The stages of each row that the variance of a survey design never reads
@@ -3795,6 +3700,7 @@ warn_lonely_strata <- function(
   id_stage_indices,
   window_split = 0L,
   unread = NULL,
+  declare_hint = TRUE,
   call = caller_env()
 ) {
   if (!identical(getOption("survey.lonely.psu", "fail"), "fail")) {
@@ -3830,9 +3736,15 @@ warn_lonely_strata <- function(
       )
     } else {
       c(
-        "i" = "Set {.code options(survey.lonely.psu = \"adjust\")} for the
-               conservative treatment, or collapse the strata before
-               export."
+        "i" = if (declare_hint) {
+          "Group such strata with
+           {.code stratify_by(..., variance_strata = col)} and execute again
+           with the same seed, which draws the same units, or set
+           {.code options(survey.lonely.psu = \"adjust\")}."
+        } else {
+          "Set {.code options(survey.lonely.psu = \"adjust\")} for the
+           conservative treatment."
+        }
       )
     }
     cli_warn(
@@ -4697,6 +4609,12 @@ survey_fpc_info <- function(
 
   has_pps_wor <- any(stage_kind == "pps_wor")
   has_rs_poisson_stage1 <- any(stage_kind == "rs_poisson_first")
+  # Units read in pooled variance strata carry no correction at their stage.
+  collapsed <- lapply(fpc_stage_indices, function(stage_idx) {
+    flags <- stage_variance_strata(df, design, stage_idx)$collapsed
+    if (any(flags)) flags
+  })
+  any_collapsed <- any(!vapply(collapsed, is_null, logical(1)))
   # Certainty units of a stage drawn with replacement are a census.
   wr_certain <- lapply(fpc_stage_indices, function(stage_idx) {
     flag <- df[[paste0(".certainty_", stage_idx)]]
@@ -4704,6 +4622,7 @@ survey_fpc_info <- function(
   })
 
   needs_pi <- has_pps_wor ||
+    any_collapsed ||
     any(!vapply(wr_certain, is_null, logical(1))) ||
     has_rs_poisson_stage1 ||
     any(stage_kind == "unsupported_first")
@@ -4753,11 +4672,9 @@ survey_fpc_info <- function(
 
     if (kind %in% c("pps_wor", "rs_poisson_first", "unsupported_first")) {
       prob <- 1 / df[[weight_col]]
-      if (draws_one_per_zone(design$stages[[stage_idx]]$draw_spec)) {
-        # One draw per zone has the with-replacement variance, so the
-        # remainder carries no correction. Certainty PSUs keep theirs, which
-        # brings their later stages in.
-        prob[!is_certainty_probability(prob)] <- 0
+      if (!is_null(collapsed[[i]])) {
+        # Pooled units read with replacement carry no correction.
+        prob[collapsed[[i]]] <- 0
       }
       fpc_vars <- c(
         fpc_vars,
@@ -4767,10 +4684,14 @@ survey_fpc_info <- function(
     }
 
     # Equal-probability WOR.
-    if (scale == "fraction") {
+    if (scale == "fraction" || !is_null(collapsed[[i]])) {
+      fraction <- 1 / df[[weight_col]]
+      if (!is_null(collapsed[[i]])) {
+        fraction[collapsed[[i]]] <- 0
+      }
       fpc_vars <- c(
         fpc_vars,
-        add_term(paste0(".fpc_f_", stage_idx), 1 / df[[weight_col]])
+        add_term(paste0(".fpc_f_", stage_idx), fraction)
       )
     } else if (fpc_col %in% names(df)) {
       fpc_vars <- c(fpc_vars, fpc_col)
@@ -5180,6 +5101,8 @@ as_svydesign.tbl_sample <- function(
   )
   check_single_replicate(x, "as_svydesign")
   check_sample_unmodified(x, "as_svydesign", provisional_ok = TRUE)
+  check_prn_repeated_parent(x, "as_svydesign")
+  check_variance_strata_route(x, "as_svydesign")
   check_sample_not_empty(x, "as_svydesign")
   check_reserve_settled(x, "as_svydesign")
   rlang::check_installed(
@@ -5199,7 +5122,7 @@ as_svydesign.tbl_sample <- function(
       forwarded_to = "survey::svydesign"
     )
     if (!is_null(method)) {
-      cli_abort(
+      abort_samplyr(
         "{.arg method} is only valid when converting a two-phase sample.",
         class = "samplyr_error_survey_argument"
       )
@@ -5275,7 +5198,7 @@ as_svydesign.tbl_sample <- function(
              {.fn survey::twophase}."
           } else {
             "This second phase draws within each final-stage pool of
-             phase 1, so it exports as phase 1's multistage design with a
+             phase 1, so it exports as phase 1's multi-stage design with a
              smaller final take, not through {.fn survey::twophase}."
           }
         ),
@@ -5400,7 +5323,7 @@ as_svydesign.tbl_sample <- function(
       )
     }
   } else if (!is_null(method)) {
-    cli_abort(
+    abort_samplyr(
       "{.arg method} is only valid when converting a two-phase sample.",
       class = "samplyr_error_survey_argument"
     )
@@ -5838,7 +5761,7 @@ twophase_svydesign_args <- function(
   df_combined[[phase2_col]] <- !is.na(df_combined[[weight2_col]])
   in_phase2 <- df_combined[[phase2_col]]
   if (!any(in_phase2)) {
-    cli_abort(
+    abort_samplyr(
       c(
         "Phase 2 rows could not be matched to phase 1 identifiers.",
         "i" = "Ensure a shared unique identifier is present in both phases."
@@ -5857,7 +5780,7 @@ twophase_svydesign_args <- function(
     NA_real_
   )
   if (any(!is.finite(df_combined[[cond_col]][in_phase2]))) {
-    cli_abort(
+    abort_samplyr(
       "Invalid phase 2 conditional weights detected after matching phases.",
       class = "samplyr_error_twophase_bridge",
       call = call
@@ -6856,6 +6779,9 @@ build_singlephase_svydesign <- function(
   }
 
   dots[["pps"]] <- NULL
+  if (inherits(pps_arg, "ppsmat")) {
+    check_collapsed_joint(df, design, stages_executed[1])
+  }
   if (
     inherits(pps_arg, "ppsmat") &&
       identical(
@@ -7494,7 +7420,7 @@ survey_export_call <- function(fn, args) {
 #' variance treatment, and the compositing is applied on top of them.
 #'
 #' @details
-#' ## The compositing factor
+#' # The compositing factor
 #'
 #' `theta` is Hartley's constant factor: a unit belonging to both frames
 #' contributes `theta` of its weight through the first frame and `1 - theta`
@@ -7513,23 +7439,22 @@ survey_export_call <- function(fn, args) {
 #' data-dependent heuristic standing in for frame size over sample size,
 #' rather than a neutral default.
 #'
-#' ## What is not exported this way
+#' # What is not exported this way
 #'
 #' `survey::multiframe()` takes two frames. A stack of more is refused here
 #' rather than at the design layer, the same split [as_svydesign()] already
 #' runs for phases, which chain without a bound while the export stops at
 #' two.
 #'
-#' A two-phase component is refused as well: `as_svydesign()` exports one
-#' with `survey::twophase()`, and `multiframe()` accepts only the objects
-#' `survey::svydesign()` builds. So is a component drawn in several stages
-#' (`samplyr_error_survey_multiframe_stages`), since `multiframe()` reads
-#' one selection probability per stage and the export carries one for the
-#' whole design. [as_svrepdesign()] replicates such a stack.
+#' A two-phase component is refused as well: `as_svydesign()` exports one with
+#' `survey::twophase()`, and `multiframe()` accepts only the objects
+#' `survey::svydesign()` builds. So is a component drawn in several stages,
+#' since `multiframe()` reads one selection probability per stage and the export
+#' carries one for the whole design. [as_svrepdesign()] replicates such a stack.
 #'
 #' So is a frame exported as drawn with replacement, such as a draw by
 #' `srswr`, a PPS draw with replacement or minimum replacement, or a settled
-#' reserve list (`samplyr_error_survey_multiframe_unsupported`).
+#' reserve list.
 #' `multiframe()` computes each frame's variance as for a draw without
 #' replacement, which understates it there. A frame drawn with unequal
 #' probabilities without replacement, such as `pps_brewer` or
@@ -7538,7 +7463,7 @@ survey_export_call <- function(fn, args) {
 #' negative. Poisson sampling keeps its own variance. [as_svrepdesign()]
 #' keeps each frame's own variance.
 #'
-#' ## The expected estimator
+#' # The expected estimator
 #'
 #' `estimator = "expected"` needs the chance a unit had in every frame,
 #' including the frames it was not selected from, which is what
@@ -7565,7 +7490,7 @@ survey_export_call <- function(fn, args) {
 #' is harmonic, and such a realized weight is a random variable rather than
 #' an inverse inclusion probability.
 #'
-#' ## Means of a variable with missing values
+#' # Means of a variable with missing values
 #'
 #' In survey 4.5, `svymean(..., na.rm = TRUE)` on the returned design keeps
 #' the rows whose value is missing in its denominator, so the mean is wrong.
@@ -7660,6 +7585,8 @@ as_svydesign.frame_stack <- function(
   )
   check_multiframe_dots(enquos(...))
   survey_validate_multiframe_support(x, "as_svydesign")
+  check_stack_prn_coupling(x, "as_svydesign")
+  check_stack_variance_strata(x, "as_svydesign")
   check_multiframe_estimator(x, estimator, theta, "as_svydesign")
   theta <- if (identical(estimator, "constant")) {
     resolve_multiframe_theta(theta)
@@ -7825,7 +7752,7 @@ check_multiframe_component_stages <- function(
         "{.fn as_svydesign} cannot composite frame {.val {frames[[q]]}},
          drawn in {NCOL(d$cluster)} stages.",
         "x" = "{.fn survey::multiframe} reads one selection probability per
-               stage, and the export of a multistage sample carries one for
+               stage, and the export of a multi-stage sample carries one for
                the whole design.",
         "i" = "{.fn as_svrepdesign} replicates each frame's stages and
                composites the replicate weights."
@@ -8127,10 +8054,10 @@ frame_stack_rows_of <- function(x, designs = NULL) {
 #' The declared overlaps as weights, one matrix per exported component
 #'
 #' Zero still marks a frame the unit does not belong to, which is the absence
-#' survey's own formula reads and removes. A member with no chance in a frame
-#' is zero too, and adds nothing to the unit's sum either way. No exported row is added here: the
-#' only components that add rows, settled reserves, are refused under this
-#' estimator.
+#' survey's own formula reads and removes. A member with no chance in a frame is
+#' zero too, and adds nothing to the unit's sum either way. No exported row is
+#' added here: the only components that add rows, settled reserves, are refused
+#' under this estimator.
 #' @noRd
 multiframe_overlap_weights <- function(x, designs = NULL) {
   rows_of <- frame_stack_rows_of(x, designs)
@@ -8190,17 +8117,28 @@ multiframe_overlaps <- function(x, designs = NULL) {
 
 #' Convert a tbl_sample to a replicate-weight survey design
 #'
+#' @description
 #' Creates a `svyrep.design` object from a `tbl_sample`. `"rwyb"` builds
 #' Rao-Wu-Yue-Beaumont factors with the svrep package from the recorded
 #' stage mechanisms, `"gen_boot"` and `"fay_gen_rep"` build factors from the
-#' sample's own variance estimator, and `"random_groups"` reads the
+#' sample's own variance estimator, and `"random_groups"` uses the
 #' replicates of `execute(reps = R)`. The other types build a
 #' [survey::svydesign()] object and convert it with [survey::as.svrepdesign()].
+#'
+#' | Need | Type | Main limitation |
+#' |---|---|---|
+#' | Independent repetitions of the whole design | `"random_groups"` | Needs `execute(reps = R)` |
+#' | Resampling of first-stage units | `"JKn"`, `"JK1"`, `"BRR"`, `"Fay"`, `"bootstrap"`, `"subbootstrap"` | Read nothing below stage 1, and a PPS first stage as drawn with replacement |
+#' | The sampling fractions or probabilities of every stage | `"mrbbootstrap"`, `"rwyb"` | Refuse some selection methods and strata of one unit |
+#' | Replicates of the sample's own variance estimator | `"gen_boot"`, `"fay_gen_rep"` | The estimator's rank, and its positive semidefinite policy |
+#'
+#' `type` gives each type, [variance_estimation] the estimator each
+#' selection method reaches.
 #'
 #' @inheritParams as_svydesign
 #' @param type The replicate method. The generic types, `"JK1"` to
 #'   `"subbootstrap"` below, resample first-stage units within first-stage
-#'   strata and read nothing below them. The last five read more of the
+#'   strata and use nothing below them. The last five use more of the
 #'   design.
 #'   - `"auto"` (default): survey's choice, `"JKn"` for a stratified first
 #'     stage and `"JK1"` otherwise.
@@ -8217,16 +8155,15 @@ multiframe_overlaps <- function(x, designs = NULL) {
 #'   - `"subbootstrap"`: the Rao-Wu rescaled bootstrap, with no finite
 #'     population correction (Rao, Wu and Yue 1992). It accepts a PPS first
 #'     stage.
-#'   - `"mrbbootstrap"`: Preston's multistage rescaled bootstrap, which reads
-#'     the sampling fraction of every stage (Preston 2009). It reads one
+#'   - `"mrbbootstrap"`: Preston's multistage rescaled bootstrap, which uses
+#'     the sampling fraction of every stage (Preston 2009). It takes one
 #'     fraction per stratum, so it refuses a stage drawn with unequal
 #'     probabilities without replacement, and it resamples none of a
 #'     stratum of one, so it refuses a unit taken with probability 1 alone
-#'     in its stratum above a later stage
-#'     (`samplyr_error_svrep_conversion_failed`).
-#'   - `"rwyb"`: the Rao-Wu-Yue-Beaumont bootstrap of every stage (Beaumont
-#'     and \enc{Émond}{Emond} 2022). It needs the svrep package and is never chosen by
-#'     `"auto"`.
+#'     in its stratum above a later stage.
+#'   - `"rwyb"`: the Rao-Wu-Yue-Beaumont bootstrap of every stage (Beaumont and
+#'     \enc{Émond}{Emond} 2022). It needs the svrep package and is never chosen
+#'     by `"auto"`.
 #'   - `"gen_boot"`: the generalized bootstrap (Bertail and Combris 1997;
 #'     Beaumont and Patak 2012). Its factors have mean one and the
 #'     covariance of the sample's variance estimator, built stage by stage
@@ -8244,223 +8181,71 @@ multiframe_overlaps <- function(x, designs = NULL) {
 #'   The jackknife and balanced types give one set of replicate weights per
 #'   sample. The bootstrap types draw from the session's random stream, so
 #'   set a seed before the call, and raise `replicates` through `...` until
-#'   the standard errors that will be read are stable. svrep's
+#'   the standard errors that will be reported are stable. svrep's
 #'   `estimate_boot_sim_cv()` estimates that simulation error.
-#' @param ... Additional arguments passed to [survey::as.svrepdesign()] and
-#'   on to the replicate-weight generator it selects, such as `replicates`,
-#'   `fay.rho`, `fpctype`, or `mse`. Every argument must be named, and its
-#'   name must be one those functions accept: `type` follows the `...` and so
-#'   is matched exactly, and a near miss such as `typ` is reported rather
-#'   than forwarded. `design` cannot be given, since this verb builds it
-#'   from the sample. For `type = "rwyb"`, only `replicates` (default 500,
-#'   integer at least 2), `mse` (default TRUE), `compress` (default TRUE) and
-#'   `lonely.psu` are accepted. `lonely.psu = "certainty"` treats a
-#'   final-stage stratum holding one noncertainty unit as taken with
-#'   certainty, so it adds no variance of its own, whereas the default
-#'   `"fail"` refuses such a stratum. For `type = "random_groups"`, only
-#'   `mse` (default `FALSE`) is accepted. For `type = "gen_boot"`, only
-#'   `replicates` (default 500), `mse` (default `TRUE`), `compress`
-#'   (default `TRUE`) and `variance_options` are accepted, and for
-#'   `type = "fay_gen_rep"` the same without `replicates`. A sample with
-#'   nothing random, such as a census, has every column at the full-sample
-#'   weights: as many as `replicates` asks for, and two for a type that
-#'   takes no such number.
-#'   `variance_options` is a named list taken by those two types only
-#'   (`samplyr_error_variance_options` for an entry a type does not take):
-#'   - `psd`: `"refuse"` refuses a variance form that is not positive
-#'     semidefinite (`samplyr_error_variance_indefinite`). `"project"` sets
-#'     its negative eigenvalues to zero, the nearest positive semidefinite
-#'     form in the Frobenius norm (Higham 1988), and warns
-#'     (`samplyr_warning_psd_projected`). Projection changes the estimator
-#'     and can only raise a variance. The default is `"refuse"` for one
-#'     phase and `"project"` for two, where the form of `twophase = "ht"`
-#'     is often indefinite.
-#'   - `twophase`: the form of a two-phase sample or an occasion whose
-#'     second phase has a fixed size. `"syg"` (default) writes each
-#'     first-phase term on pairs of units and divides each pair of the
-#'     second-phase sample by its joint probability (Hidiroglou, Rao and
-#'     Haziza 2009). `"ht"` is the form of \enc{Särndal}{Sarndal}, Swensson and
-#'     Wretman (1992, sec. 9.3), the one [survey::twophase()] computes.
-#'     Both are unbiased. The first is positive semidefinite whenever its
-#'     pair weights are nonnegative, and the second often is not. A term
-#'     takes pairs when its kernel compares units, which the Poisson
-#'     kernel does not, and when the second phase samples the term's own
-#'     units. The others keep the form of `"ht"`.
-#'   - `exact_vcov`: `FALSE` (default) or `TRUE`, `"gen_boot"` only. `TRUE`
-#'     draws factors whose replicate covariance equals the estimator
-#'     exactly. It needs more replicates than the estimator's rank.
-#'   - `tau`: `"auto"` (default) or one positive number, the rescaling of
-#'     the factors described below.
-#'   - `max_rank`: the largest rank `exact_vcov` and `"fay_gen_rep"`
-#'     accept, default 2000 (`samplyr_error_variance_rank_limit` above it).
-#'     A form with stages below the first has a rank close to its number of
-#'     final units. The rank counts the columns of the factor \eqn{B}{B}
-#'     below, which for SD2 is one more per stratum than the matrix rank.
-#'   - `max_pool`: the largest two-phase component built or projected as
-#'     a dense block, default 2000
-#'     (`samplyr_error_variance_pool_too_large` above it).
-#'   - `systematic`: the form of `systematic` and `pps_systematic` stages,
-#'     and of methods registered with `variance_family = "systematic"`.
-#'     `"approximate"` (default) keeps the approximation in the table
-#'     below. `"sd1"` and `"sd2"` use successive differences in the order
-#'     the sampler used (Wolter 2007, ch. 8; Ash 2014), read from the frame
-#'     digest (`samplyr_error_variance_sort_unavailable` without one). With
-#'     equal probabilities both are unbiased when the order is random.
-#'     For an outcome linear in the position, SD1's expectation is
-#'     \eqn{6 (1 - f) k^2 / ((k^2 - 1) n)}{6 (1 - f) k^2 / ((k^2 - 1) n)}
-#'     of the true variance for an interval \eqn{k}{k}, so it
-#'     underestimates once \eqn{n}{n} exceeds about six. No estimator sees
-#'     a period equal to the interval, and the `systematic_variance` policy
-#'     applies to all three.
-#'   - `balanced`: the form of a `cube` stage, and of methods
-#'     registered with `variance_family = "balanced"`. `"approximate"`
-#'     (default) keeps Brewer's approximation, which ignores the balancing
-#'     and overstates as the outcome follows the balancing variables.
-#'     `"deville_tille"` uses the residuals of the outcome on the balancing
-#'     variables (Deville and \enc{Tillé}{Tille} 2005), read from the
-#'     sample's columns (`samplyr_error_variance_columns_missing` without
-#'     them). It assumes the balancing equations hold exactly, so it
-#'     estimates the variance of a total calibrated on the balancing
-#'     totals. For an uncalibrated total it leaves out the variance of the
-#'     landing phase and understates, the more so as the outcome follows
-#'     the balancing variables (Breidt and Chauvet 2011). It needs more
-#'     units than balancing constraints
-#'     (`samplyr_error_variance_balanced_rank`). `"landing"` adds the
-#'     variance the landing phase gives the part of the outcome the
-#'     balancing variables fit,
-#'     \eqn{\hat b^\top V \hat b}{b' V b}, with \eqn{\hat b}{b} the
-#'     coefficient of the residuals above and \eqn{V}{V} the covariance of
-#'     the Horvitz-Thompson totals of the balancing variables over
-#'     `landing_draws` redraws of the design on `frame`. The flight phase
-#'     keeps those totals fixed, so their covariance is the landing's
-#'     (Breidt and Chauvet 2011 give the two phases as a martingale). The
-#'     combination is samplyr's own and has no published study. It can
-#'     still understate in a small sample, where the residual part is
-#'     itself low, and for an outcome far from linear in the balancing
-#'     variables. It applies to a `cube` at the first stage of a
-#'     single-phase sample
-#'     (`samplyr_error_variance_method_unsupported` elsewhere). For a
-#'     `cube_wr` stage, `"approximate"` reads the hits beyond the whole
-#'     part of each unit's expected hits as drawn with replacement,
-#'     `"deville_tille"` reads their residuals on the balancing variables,
-#'     and `"landing"` is refused.
-#'   - `frame`: the frame the sample was drawn from, a data frame.
-#'     `balanced = "landing"` draws the design on it again. A `cube` stage
-#'     drawn on clusters was balanced on each cluster's sum of the
-#'     balancing variables over the frame, which the sample's rows do not
-#'     hold, so `"deville_tille"` and `"landing"` need it there too. A
-#'     stage that reads the frame compares it with the frame digest of
-#'     the execution, and refuses one whose design columns, row count or
-#'     row order differ (`samplyr_error_variance_frame_mismatch`). A
-#'     sample executed with `frame_digest = "none"` has nothing to compare
-#'     with and warns (`samplyr_warning_variance_frame_unverified`). A
-#'     frame that no stage reads is ignored.
-#'   - `landing_draws`: the number of redraws for `"landing"`, default
-#'     500. The redraws take the `seed`, or a fixed one, so the same call
-#'     gives the same weights.
-#'   - `neighbors`: the number of nearest sampled neighbors in the local
-#'     mean form of `lpm2` and `scps` stages, default 3. Units tied with
-#'     the last neighbor are included, and a stratum with fewer units uses
-#'     those it has.
-#'   - `pps_brewer`: the form of a `pps_brewer` stratum whose joint
-#'     probabilities are exact, which holds with two draws left after its
-#'     certainty units (Brewer 1975) and in a stratum small enough to
-#'     enumerate ([joint_expectation()] gives the sizes). `"auto"`
-#'     (default) uses Sen-Yates-Grundy there when the sample was executed
-#'     with `frame_digest = "full"`, and Brewer's approximation otherwise.
-#'     `"approximate"` keeps Brewer's approximation, as linearization
-#'     does. `"syg"` requires Sen-Yates-Grundy and refuses a sample whose
-#'     record does not give the joint probabilities
-#'     (`samplyr_error_variance_joint_unavailable`). A larger stratum
-#'     keeps Brewer's approximation under every value.
-#'   - `seed`: one whole number, for `"gen_boot"`. The replicate factors
-#'     are drawn from it and the session's random stream is left as it
-#'     was, so the same call gives the same columns. With the same seed,
-#'     `replicates` and options, the factors of a two-phase sample continue
-#'     those of its first phase exported on its own, where its form allows
-#'     (see Details). The factors follow the units, not the order of the
-#'     rows. The generalized types list a sample's rows by `.sample_id`, so
-#'     a reordered sample has the same export.
-#'   - `minimum_replacement`: the form of `pps_chromy` and
-#'     `pps_systematic_mr` stages, and of methods registered with
-#'     `variance_family = "pmr"`. A unit is hit the whole part of its
-#'     expected hits or once more, so only the extra hits are random.
-#'     `"approximate"` (default) reads the units holding an extra hit as
-#'     drawn with replacement, which ignores the dependence of the hits.
-#'     `"brewer"` applies Brewer's approximation to the extra hits, as for
-#'     `pps_systematic`. It assumes a frame order unrelated to the outcome,
-#'     and understates when neighbors in the order differ more than units
-#'     taken at random. `"syg"` applies Sen-Yates-Grundy to the extra hits with their exact
-#'     joint probabilities (Chauvet 2021). It is design-unbiased for
-#'     `pps_chromy`, and pairs with a small joint probability carry large
-#'     weights, so it varies more from sample to sample. It needs the
-#'     sample executed with `frame_digest = "full"`, and it is refused for
-#'     `pps_systematic_mr`, whose walk never selects some pairs together,
-#'     and for a registered method, which declares nothing on the joint
-#'     probabilities of its extra hits.
-#'     It is also refused when a stratum holds a single extra hit
-#'     (`samplyr_error_variance_singleton`), a sample of one unit for which
-#'     no exact form exists. The other two values read every hit of such a
-#'     stratum as a draw with replacement.
+#' @param ... Additional named arguments. The generic types pass them to
+#'   [survey::as.svrepdesign()] and the replicate-weight generator it
+#'   selects, such as `replicates`, `fay.rho`, `fpctype` or `mse`, and the
+#'   types samplyr builds take the few that the sections "Arguments of the
+#'   samplyr types" and "Variance options" list.
 #' @param stages `NULL`, the default, or `1`, which replicates the
 #'   ultimate-cluster design of `as_svydesign(x, stages = 1)`: the stage-1
 #'   units are resampled within their strata, the correction is left out by
 #'   choice, and no first-stage warning is raised. It is taken by the types
 #'   that resample stage-1 units only, and refused with `"mrbbootstrap"`,
-#'   `"rwyb"` and `"random_groups"` (`samplyr_error_survey_argument`), and
-#'   with `"gen_boot"` and `"fay_gen_rep"`
-#'   (`samplyr_error_genrep_unsupported`).
+#'   `"rwyb"` and `"random_groups"`, and
+#'   with `"gen_boot"` and `"fay_gen_rep"`.
 #' @param systematic_variance What to do about the generic replicate weights
-#'   built for `systematic`, `pps_systematic` and `pps_systematic_mr` stages. `"warn"` (default)
-#'   builds them and warns once per call, naming every affected stage.
-#'   `"approximate"` builds them silently, for a caller who has acknowledged
-#'   the approximation, and `"error"` refuses. Naming a `type` is not an
-#'   acknowledgment, since no type reproduces systematic selection. Census
-#'   stages and stages that drew one unit in each pool are exempt, as in
-#'   [as_svydesign()]. The choice and the affected
-#'   stages are recorded in the `"samplyr_systematic_variance"` attribute of
-#'   the result.
+#'   built for `systematic`, `pps_systematic` and `pps_systematic_mr` stages.
+#'   `"warn"` (default) builds them and warns once per call, naming every
+#'   affected stage. `"approximate"` builds them silently, for a caller who has
+#'   acknowledged the approximation, and `"error"` refuses. Naming a `type` is
+#'   not an acknowledgment, since no type reproduces systematic selection.
+#'   Census stages and stages that drew one unit in each pool are exempt, as in
+#'   [as_svydesign()]. The choice and the affected stages are recorded in the
+#'   `"samplyr_systematic_variance"` attribute of the result.
 #'
 #' @return A `svyrep.design` object from the survey package. A sample with
 #'   no rows, which a random-size draw can return under `on_empty`, is
-#'   refused (`samplyr_error_survey_empty_sample`). `"rwyb"`,
+#'   refused. `"rwyb"`,
 #'   `"gen_boot"`, `"fay_gen_rep"` and `"random_groups"` record their method
 #'   in its `"samplyr_replication"` attribute, with the estimator's `rank`,
-#'   `tau` and whether the replicates are `exact` for the generalized types.
+#'   `tau` and, for the generalized types, `exact`, whether the replicates
+#'   reproduce the variance form, and `target`, the form they reproduce:
+#'   `"design"`, or `"collapsed"` when a stage is estimated in collapsed
+#'   variance strata.
 #'   For a sample with a minimum-replacement stage, the attribute also holds
 #'   `minimum_replacement`, the form taken, and `single_extra_hit_strata`,
-#'   the number of strata read with replacement because a single unit
-#'   holds their extra hit.
+#'   the number of strata treated as drawn with replacement because a single
+#'   unit holds their extra hit.
 #'   The treatment of systematic stages is recorded in
 #'   `"samplyr_systematic_variance"`.
 #'
 #' @details
-#' ## What is replicated
+#' # What is replicated
 #'
-#' A single-phase sample is replicated from the design [as_svydesign()]
-#' exports, multi-stage samples, shared weights, independent frame stacks
-#' and settled reserves included. Outside `"gen_boot"` and
-#' `"fay_gen_rep"`, a materialized occasion is replicated by
-#' ultimate clusters, and a window's replicates are calibrated on the same
-#' totals as its linearized design. `"rwyb"` is refused for an occasion, and
-#' `"mrbbootstrap"` for one replicated by ultimate clusters
-#' (`samplyr_error_occasion_replicate_type`). Of the two-phase samples, two
-#' shapes are replicated, a second phase drawn within each final-stage pool
-#' of phase 1, which is phase 1's design with a smaller final take, and a
-#' second phase of a phase 1 fixed in one primary unit (every stage taken
-#' for sure, which can be a census of its elements). Random groups, below,
-#' also replicate a two-phase design executed whole with `reps`. The others
-#' are refused (`samplyr_error_svrep_twophase_unsupported`).
+#' A single-phase sample is replicated from the design [as_svydesign()] exports,
+#' multi-stage samples, shared weights, independent frame stacks and settled
+#' reserves included. Outside `"gen_boot"` and `"fay_gen_rep"`, a materialized
+#' occasion is replicated by ultimate clusters, and a window's replicates are
+#' calibrated on the same totals as its linearized design. `"rwyb"` is refused
+#' for an occasion, and `"mrbbootstrap"` for one replicated by ultimate
+#' clusters. Of the two-phase samples, two shapes are replicated, a second phase
+#' drawn within each final-stage pool of phase 1, which is phase 1's design with
+#' a smaller final take, and a second phase of a phase 1 fixed in one primary
+#' unit (every stage taken for sure, which can be a census of its elements).
+#' Random groups, below, also replicate a two-phase design executed whole with
+#' `reps`. The others are refused.
 #'
-#' ## The first stage under the generic types
+#' # The first stage under the generic types
 #'
-#' The generic types read the spread of first-stage totals within
+#' The generic types use the spread of first-stage totals within
 #' first-stage strata, which carries the variance of the later stages as
-#' well. That reading needs no correction for a first stage drawn with
+#' well. That estimate needs no correction for a first stage drawn with
 #' replacement, and unequal probabilities at later stages reach it through
 #' the weights. It is approximate in three cases, each with a warning:
 #'
-#' - A PPS first stage drawn without replacement is read as drawn with
+#' - A PPS first stage drawn without replacement is treated as drawn with
 #'   replacement, and so is an equal-probability first stage under `"BRR"`,
 #'   `"Fay"` and `"subbootstrap"`, which carry no correction. The variance
 #'   leaves out the first-stage correction and tends to overstate, most at
@@ -8471,18 +8256,20 @@ multiframe_overlaps <- function(x, designs = NULL) {
 #'   which understates the variance as the first-stage fraction grows
 #'   (`samplyr_warning_replicate_first_stage_fpc`).
 #' - The minimum-replacement methods `pps_chromy` and `pps_systematic_mr`
-#'   are read as drawn with replacement, as linearization reads them, which
-#'   ignores the dependence between hits. `"mrbbootstrap"` reads them that
+#'   are treated as drawn with replacement, as linearization treats them, which
+#'   ignores the dependence between hits. `"mrbbootstrap"` treats them that
 #'   way too, with the same warning, and `"rwyb"` refuses them.
 #'
 #' A first-stage unit taken with probability 1 above a later stage, by a
 #' certainty rule or because its stratum is taken whole, is a stratum of
-#' its own whose stage-2 units are resampled (see Statistical details). The
-#' first stage is then stratified, so `"JK1"` is refused and `"auto"` takes
-#' `"JKn"`. `"rwyb"` reads every stage's probabilities and needs none of
-#' these readings, and [as_svydesign()] gives the linearization variance.
+#' its own whose stage-2 units are resampled, with stage 2's correction
+#' where [variance_estimation] gives it exact and as drawn with replacement
+#' elsewhere (`samplyr_warning_replicate_certainty_stage_wr`). The first
+#' stage is then stratified, so `"JK1"` is refused and `"auto"` takes
+#' `"JKn"`. `"rwyb"` uses every stage's probabilities and needs none of
+#' these treatments.
 #'
-#' ## Censuses
+#' # Censuses
 #'
 #' A stratum of a single stage taken whole keeps its full weight in every
 #' replicate, so it adds no variance under any type. An unstratified census
@@ -8491,60 +8278,32 @@ multiframe_overlaps <- function(x, designs = NULL) {
 #' calibrated. When every row has the same weight the replicate matrix
 #' stays uncompressed, and [survey::calibrate()] then needs
 #' `compress = FALSE` (survey 4.5). A stratified census is refused under
-#' `"JKn"` and `"auto"` (`samplyr_error_svrep_conversion_failed`), and
+#' `"JKn"` and `"auto"`, and
 #' `"bootstrap"`, `"rwyb"` and [as_svydesign()] give it a variance of zero.
 #'
-#' ## Statistical details
-#'
-#' Inside a PSU taken with certainty, the generic types resample the
-#' stage-2 units of each stratum `h` of that PSU as drawn with replacement,
-#' which leaves out stage 2's correction `1 - f_h`. When stage 2 drew the
-#' stratum with equal probabilities without replacement and no later stage
-#' samples inside its units, the export replaces each replicate weight of
-#' the stratum's rows by
-#' \deqn{w_k^{(r)*} = w_k + \sqrt{1 - f_h}\,\left(w_k^{(r)} - w_k\right),}{w*_k(r) = w_k + sqrt(1 - f_h) (w_k(r) - w_k),}
-#' where \eqn{w_k}{w_k} is the full-sample weight and \eqn{w_k^{(r)}}{w_k(r)}
-#' the weight in replicate `r`. This multiplies the stratum's contribution
-#' to the variance of a linear estimator by `1 - f_h`. For a total, the
-#' jackknife and balanced types then give the without-replacement variance
-#' of the stratum exactly, and the bootstrap types in expectation. One
-#' factor serves every unit of the stratum, since the replicates contrast
-#' those units with each other. A stratum with a unit sampled below it, or
-#' a PPS stage 2, keeps the with-replacement reading, which tends to
-#' overstate its contribution (`samplyr_warning_replicate_certainty_stage_wr`).
-#'
-#' ## Rao-Wu-Yue-Beaumont bootstrap
+#' # Rao-Wu-Yue-Beaumont bootstrap
 #'
 #' `type = "rwyb"` supports SRS without replacement, independent draws with
 #' replacement (`srswr`, `pps_multinomial`), independent Poisson selection
 #' (`bernoulli`, `pps_poisson`), and combinations of these across stages.
 #' Fixed-size PPS WOR (`pps_brewer`, `pps_cps`, `pps_sampford`,
-#' `pps_systematic`) uses approximate joint probabilities, with a warning.
-#' Equal-probability systematic stages use the SRS approximation governed by
-#' `systematic_variance`. Custom methods must declare a supported variance
-#' family. Balanced, spatial, Pareto, SPS and minimum-replacement methods
-#' have no built-in RWYB mapping.
+#' `pps_systematic`) uses approximate joint probabilities, with a warning,
+#' and equal-probability systematic stages the SRS approximation governed by
+#' `systematic_variance`. Balanced, spatial, Pareto, SPS and
+#' minimum-replacement methods have no mapping, and a custom method must
+#' declare a supported variance family.
 #'
-#' The adapter keeps stage-specific sampling units, strata and
-#' probabilities. With-replacement stages resample draw occurrences, not
-#' distinct population units. Certainty units have conditional replicate
-#' factor one. Noncertainty singleton strata raise
-#' `samplyr_error_rwyb_singleton` whenever their variance contribution is
-#' needed, except under Poisson sampling, whose variance is estimable from
-#' one unit, and at the final stage under `lonely.psu = "certainty"`.
+#' Each stage keeps its own units, strata and probabilities. A stage drawn
+#' with replacement resamples its draws, not distinct units, and a unit taken
+#' with certainty has factor one. A stratum with one unit outside certainty
+#' is refused where its variance is needed, except under Poisson sampling
+#' and at the final stage under `lonely.psu = "certainty"`. A selected unit
+#' with no descendant in the final sample is kept as a zero row
+#' ([variance_estimation]), so estimates need `na.rm = TRUE`. With
+#' `mse = TRUE` the factors use scale `1 / replicates`, and with
+#' `mse = FALSE` they use `1 / (replicates - 1)`.
 #'
-#' A selected unit with no descendant in the final sample is kept as a zero
-#' row, because dropping it would change the earlier-stage resampling
-#' distribution. This holds for a unit whose next register was empty and
-#' for one in which a later Poisson stage selected nothing, which execution
-#' records whatever `frame_digest` is, so estimates need `na.rm = TRUE`. A
-#' sample that lacks that record is refused
-#' (`samplyr_error_rwyb_missing_parents`). Empty samples cannot be
-#' exported. With `mse = TRUE` the factors use scale `1 / replicates`, and
-#' with `mse = FALSE` they use `1 / (replicates - 1)`. The backend and stage
-#' methods are recorded in the `"samplyr_replication"` attribute.
-#'
-#' ## Random groups
+#' # Random groups
 #'
 #' `type = "random_groups"` takes a sample from `execute(reps = R)` as R
 #' independent samples of the same design (Wolter 2007, ch. 2). The estimate
@@ -8557,238 +8316,128 @@ multiframe_overlaps <- function(x, designs = NULL) {
 #'
 #' The replicates must vary at every stage and phase. A sample that
 #' continues one realized stage with `reps`, or replicates a later phase
-#' over one realized first phase, is refused
-#' (`samplyr_error_random_groups_shared`), because the shared selection's
+#' over one realized first phase, is refused, because the shared selection's
 #' variance would be left out. Replicate that stage or phase too, and
 #' continue each replicate. A first phase fixed in one primary unit, every
 #' stage taken for sure, such as the one unit of a one-unit population, has
 #' no variance to leave out, and a later phase replicated over it is
-#' accepted. A census of several primary units is not read as fixed. The sample must
-#' hold every replicate of its
-#' execution (`samplyr_error_random_groups_input`).
+#' accepted. A census of several primary units is not treated as fixed. The
+#' sample must hold every replicate of its execution.
 #'
-#' ## Generalized replicates
+#' # Generalized replicates
 #'
-#' `"gen_boot"` and `"fay_gen_rep"` start from a variance estimator
-#' \eqn{\hat V = u^\top \Sigma u}{V = u' S u}, with
-#' \eqn{u_k = w_k y_k}{u_k = w_k y_k} on the sample's rows. Each stage
-#' adds one term on its units within each stratum of each parent unit,
-#' chosen from the stage's selection method:
+#' `"gen_boot"` and `"fay_gen_rep"` start from the sample's own variance
+#' estimator, one term per stage chosen from the stage's selection method,
+#' and draw or build factors whose covariance is that estimator. The
+#' section "Generalized replicates" of [variance_estimation] gives each
+#' term, the forms of two-phase samples and occasions, the positive
+#' semidefinite policy and how the factors are drawn.
 #'
-#' | Stage drawn with | Term on the stage's unit totals \eqn{z}{z} |
-#' |---|---|
-#' | `srswor`, `systematic` | \eqn{(1 - f)\, n/(n-1) \sum_k (z_k - \bar z)^2}{(1 - f) n/(n - 1) sum_k (z_k - mean(z))^2} |
-#' | `srswr`, `pps_multinomial` | \eqn{n/(n-1) \sum_k (z_k - \bar z)^2}{n/(n - 1) sum_k (z_k - mean(z))^2}, over the draws |
-#' | `bernoulli`, `pps_poisson` | \eqn{\sum_k (1 - \pi_k) z_k^2}{sum_k (1 - pi_k) z_k^2} |
-#' | `pps_cps`, `pps_sampford` | Sen-Yates-Grundy, \eqn{\tfrac12 \sum_{k \ne l} (\pi_k \pi_l - \pi_{kl}) / \pi_{kl}\, (z_k - z_l)^2}{(1/2) sum_{k != l} (pi_k pi_l - pi_kl) / pi_kl (z_k - z_l)^2} |
-#' | `pps_brewer`, `pps_sps`, `pps_pareto`, `pps_systematic`, `cube` | Brewer's approximation, \eqn{n/(n-1) \sum_k (1 - \pi_k)(z_k - \bar z)^2}{n/(n - 1) sum_k (1 - pi_k)(z_k - mean(z))^2} |
-#' | `systematic`, `pps_systematic` with `systematic = "sd1"` | \eqn{n/(2(n-1)) \sum_{k=2}^{n} c_k (z_k - z_{k-1})^2}{n/(2(n - 1)) sum_{k=2..n} c_k (z_k - z_{k-1})^2}, in the sampler's order |
-#' | the same with `systematic = "sd2"` | \eqn{\tfrac12 \sum_{k=1}^{n} c_k (z_k - z_{k-1})^2}{(1/2) sum_{k=1..n} c_k (z_k - z_{k-1})^2}, with \eqn{z_0 = z_n}{z_0 = z_n} |
-#' | `cube` with `balanced = "deville_tille"` | \eqn{\sum_k c_k (z_k - a_k^\top \hat b)^2}{sum_k c_k (z_k - a_k' b)^2}, the residuals of \eqn{z}{z} on \eqn{a_k = x_k / \pi_k}{a_k = x_k / pi_k} |
-#' | `cube` with `balanced = "landing"` | The same plus \eqn{\hat b^\top V \hat b}{b' V b}, \eqn{V}{V} the covariance of the balancing totals over redraws on the frame |
-#' | `lpm2`, `scps` | Local mean, \eqn{\sum_k \tfrac{n_k}{n_k - 1} (z_k - \bar z_{(k)})^2}{sum_k n_k/(n_k - 1) (z_k - mean of z over N_k)^2} |
-#' | `pps_chromy`, `pps_systematic_mr` | \eqn{m/(m-1) \sum_k (\bar z_k - \bar z)^2}{m/(m - 1) sum_k (zbar_k - mean(zbar))^2}, over the \eqn{m}{m} units holding an extra hit |
-#' | the same with `minimum_replacement = "brewer"` | \eqn{m/(m-1) \sum_k (1 - f_k)(\bar z_k - \bar z)^2}{m/(m - 1) sum_k (1 - f_k)(zbar_k - mean(zbar))^2} |
-#' | `pps_chromy` with `minimum_replacement = "syg"` | Sen-Yates-Grundy on \eqn{\bar z_k}{zbar_k} over the same units, with \eqn{f_k}{f_k} for \eqn{\pi_k}{pi_k} |
+#' # Arguments of the samplyr types
 #'
-#' In the successive differences, \eqn{c_k = 1 - (\pi_k + \pi_{k-1})/2}{c_k = 1 - (pi_k + pi_{k-1})/2},
-#' which is \eqn{1 - f}{1 - f} at equal probabilities.
+#' Every argument in `...` must be named, and `type` is matched by exact
+#' name. The generic types pass them to [survey::as.svrepdesign()] and the
+#' replicate-weight generator it selects, with a name one of them accepts,
+#' and `design` cannot be given. `type = "rwyb"` takes only `replicates`
+#' (default 500, an integer of at least 2), `mse` (default `TRUE`),
+#' `compress` (default `TRUE`) and `lonely.psu`. Its value `"certainty"`
+#' treats a final-stage stratum holding one unit outside certainty as taken
+#' with certainty, where the default `"fail"` refuses it.
+#' `"random_groups"` takes only `mse` (default `FALSE`). `"gen_boot"` takes
+#' only `replicates` (default 500), `mse` (default `TRUE`), `compress`
+#' (default `TRUE`) and `variance_options`, and `"fay_gen_rep"` the same
+#' without `replicates`. A sample with nothing random, such as a census, has
+#' every column at the full-sample weights, as many as `replicates` asks
+#' for, or two for a type that takes no such number.
 #'
-#' In the Deville-\enc{Tillé}{Tille} form, \eqn{x_k}{x_k} holds the
-#' balancing variables with the unit's probability as the size constraint,
-#' \eqn{c_k = (1 - \pi_k)\, n / (n - q)}{c_k = (1 - pi_k) n / (n - q)} for
-#' \eqn{q}{q} independent constraints, and \eqn{\hat b}{b} is the
-#' regression coefficient weighted by \eqn{c_k}{c_k}. A stratified cube is
-#' one draw over its strata, so its term spans them with one size
-#' constraint per stratum (Chauvet 2009).
+#' # Variance options
 #'
-#' The local mean form (\enc{Grafström}{Grafstrom} and Schelin 2014)
-#' compares each unit with the mean over \eqn{N_k}{N_k}, the unit and its
-#' nearest sampled neighbors on the `spread` columns, \eqn{n_k}{n_k} units
-#' in all. Distances are Euclidean on those columns as the sample holds
-#' them, the metric of the draw. The form leaves out the factor
-#' \eqn{1 - \pi_k}{1 - pi_k} of sampling without replacement, so it
-#' overstates for an outcome with no spatial structure.
+#' `variance_options` is a named list that only `"gen_boot"` and `"fay_gen_rep"`
+#' take, and an entry a type does not take is refused. Each entry names the
+#' form it controls and its source. The section "Generalized replicates" of
+#' [variance_estimation] gives every form as a formula.
+#' - `psd`: `"refuse"` refuses a variance form that is not positive
+#'   semidefinite. `"project"` sets its negative eigenvalues to zero, the
+#'   nearest positive semidefinite form in the Frobenius norm (Higham 1988),
+#'   and warns (`samplyr_warning_psd_projected`). Projection changes the
+#'   estimator and can only raise a variance. The default is `"refuse"` for
+#'   one phase and `"project"` for two.
+#' - `twophase`: the form of a second phase of fixed size, in a two-phase
+#'   sample or an occasion. `"syg"` (default) writes the first-phase terms on
+#'   pairs of units (Hidiroglou, Rao and Haziza 2009), and is positive
+#'   semidefinite whenever its pair weights are nonnegative. `"ht"` is the
+#'   form of \enc{Särndal}{Sarndal}, Swensson and Wretman (1992, sec. 9.3),
+#'   the one [survey::twophase()] computes, and is often indefinite. Both are
+#'   unbiased.
+#' - `exact_vcov`: `FALSE` (default) or `TRUE`, `"gen_boot"` only. `TRUE`
+#'   draws factors whose replicate covariance equals the estimator exactly,
+#'   and needs more replicates than the estimator's rank.
+#' - `tau`: `"auto"` (default) or one positive number, the rescaling of the
+#'   factors.
+#' - `max_rank`: the largest rank `exact_vcov` and `"fay_gen_rep"` accept,
+#'   default 2000, and refused above it. A form with stages below the first has a rank close to its
+#'   number of final units.
+#' - `max_pool`: the largest two-phase component built or projected as a
+#'   dense block, default 2000, and refused above it.
+#' - `systematic`: the form of `systematic` and `pps_systematic` stages, and
+#'   of methods registered with `variance_family = "systematic"`.
+#'   `"approximate"` (default) keeps the SRS or Brewer approximation. `"sd1"`
+#'   and `"sd2"` use successive differences in the order the sampler used
+#'   (Wolter 2007, ch. 8; Ash 2014), read from the frame digest, which they
+#'   need. At equal probabilities both are unbiased when the order is random,
+#'   and they can understate along a trend. The `systematic_variance` policy
+#'   applies to all three.
+#' - `balanced`: the form of a `cube` or `cube_wr` stage, and of methods
+#'   registered with `variance_family = "balanced"`. `"approximate"` (default)
+#'   ignores the balancing and overstates as the outcome follows the
+#'   balancing variables. `"deville_tille"` uses the residuals on the
+#'   balancing variables (Deville and \enc{Tillé}{Tille} 2005). It estimates
+#'   the variance of a total calibrated on the balancing totals, and
+#'   understates for an uncalibrated one (Breidt and Chauvet 2011).
+#'   `"landing"` adds the variance of the landing phase, from `landing_draws`
+#'   redraws of the design on `frame`. It applies to a `cube` at the first
+#'   stage of a single-phase sample and is refused elsewhere.
+#' - `frame`: the frame the sample was drawn from, a data frame. `"landing"`
+#'   needs it, and so do `"deville_tille"` and `"landing"` for a `cube` drawn
+#'   on clusters, which was balanced on cluster sums the sample does not
+#'   hold. It is compared with the frame digest of the execution and refused
+#'   when its design columns, row count or row order differ. A sample
+#'   executed with `frame_digest = "none"` warns
+#'   (`samplyr_warning_variance_frame_unverified`). A frame that no stage
+#'   reads is ignored.
+#' - `landing_draws`: the number of redraws for `"landing"`, default 500.
+#'   They take the `seed`, or a fixed one, so the same call gives the same
+#'   weights.
+#' - `neighbors`: the number of nearest sampled neighbors in the local mean
+#'   form of `lpm2` and `scps` stages, default 3. Units tied with the last
+#'   neighbor are included.
+#' - `pps_brewer`: the form of a `pps_brewer` stratum whose joint
+#'   probabilities are exact, with two draws left after its certainty units
+#'   (Brewer 1975) or small enough to enumerate ([joint_expectation()] gives
+#'   the sizes). `"auto"` (default) uses Sen-Yates-Grundy there when the
+#'   sample was executed with `frame_digest = "full"`, and Brewer's
+#'   approximation otherwise. `"approximate"` keeps Brewer's approximation,
+#'   and `"syg"` requires Sen-Yates-Grundy and refuses a sample whose record
+#'   does not give the joint probabilities.
+#' - `seed`: one whole number, for `"gen_boot"`. The factors are drawn from
+#'   it and the session's random stream is left as it was. They follow the
+#'   units, not the order of the rows. With the same seed, `replicates` and
+#'   options, the factors of a two-phase sample continue those of its first
+#'   phase exported alone, where its form allows.
+#' - `minimum_replacement`: the estimator of `pps_chromy` and
+#'   `pps_systematic_mr` stages, and of methods registered with
+#'   `variance_family = "pmr"`. It uses the hits beyond the whole part of each
+#'   unit's expected hits, the only random ones. `"approximate"` (default)
+#'   treats the units holding them as drawn with replacement, which ignores
+#'   the dependence of the hits. `"brewer"` applies Brewer's approximation to
+#'   them, for a frame order unrelated to the outcome. `"syg"` applies
+#'   Sen-Yates-Grundy with their exact joint probabilities (Chauvet 2021). It
+#'   is design-unbiased for `pps_chromy`, varies more from sample to sample,
+#'   and needs `frame_digest = "full"`. It is refused for
+#'   `pps_systematic_mr`, whose walk never selects some pairs together, for a
+#'   registered method, and for a stratum holding a single extra hit.
 #'
-#' A minimum-replacement stage hits unit \eqn{k}{k} the whole part
-#' \eqn{a_k}{a_k} of its expected hits
-#' \eqn{\mu_k = a_k + f_k}{mu_k = a_k + f_k}, or once more with probability
-#' \eqn{f_k}{f_k}. The extra hits are a sample of fixed size without
-#' replacement, and the stage's term is over the units holding one, each
-#' entering with \eqn{\bar z_k}{zbar_k}, the mean of its hits' totals. A
-#' stratum whose expected hits are all whole has no term. In the exact
-#' form, the joint probabilities of the extra hits follow from the joint
-#' expected hits,
-#' \eqn{\pi_{kl} = E(n_k n_l) - a_k a_l - a_k f_l - a_l f_k}{pi_kl = E(n_k n_l) - a_k a_l - a_k f_l - a_l f_k}.
-#' A stratum where a single unit holds an extra hit has no other to compare
-#' it with. The number of extra hits of a stratum is the sum of its
-#' fractional parts \eqn{f_k}{f_k}, so the frame decides which strata these
-#' are. Under `"approximate"` and `"brewer"` every hit of such a stratum is
-#' read as a draw with replacement, which counts the hits of the whole
-#' parts as random, and the replication record counts those strata. The exact
-#' form is refused there.
-#'
-#' A `cube_wr` stage also gives unit \eqn{k}{k} the whole part of its
-#' expected hits, and any number of hits beyond it. Its term is over those
-#' extra hits, each a draw of its own with the value
-#' \eqn{z_k = y_k / \mu_k}{z_k = y_k / mu_k}. With \eqn{m}{m} extra hits in
-#' a stratum, the default form is
-#' \eqn{m/(m-1) \sum (z_i - \bar z)^2}{m/(m - 1) sum (z_i - mean(z))^2},
-#' the reading with replacement, which ignores the balancing. With
-#' `balanced = "deville_tille"` it is
-#' \eqn{m/(m-q) \sum e_i^2}{m/(m - q) sum e_i^2}, with \eqn{e_i}{e_i} the
-#' residuals of the \eqn{z_i}{z_i} on a constant and the balancing
-#' variables over \eqn{\mu_k}{mu_k}, of rank \eqn{q}{q}
-#' (`samplyr_error_variance_balanced_rank` when \eqn{m \le q}{m <= q}).
-#' Both read the extra hits as independent draws, which they are not, and
-#' the direction of that error is not established. A stratum with one
-#' extra hit reads every hit as a draw, and is counted in the replication
-#' record, and `balanced = "landing"` is refused for the method.
-#'
-#' The Sen-Yates-Grundy terms use the exact joint inclusion
-#' probabilities \eqn{\pi_{kl}}{pi_kl} of the stage, so the sample must be executed with
-#' `frame_digest = "full"` (`samplyr_error_variance_joint_unavailable`
-#' otherwise). A stratum of a `pps_brewer` stage has exact joint
-#' probabilities too with two draws left after its certainty units
-#' (Brewer 1975), or when it is small enough to enumerate, and then takes
-#' Sen-Yates-Grundy when the sample was executed with
-#' `frame_digest = "full"`. Without that record, and in a larger stratum,
-#' the stage keeps Brewer's approximation. The `pps_brewer` entry
-#' of `variance_options` fixes the form either way. Brewer's approximation is the estimator of the linearized
-#' export's default treatment, and `systematic` and `pps_systematic` stages
-#' carry the `systematic_variance` policy as in the other types. A method
-#' registered with [sondage::register_method()] follows its declared
-#' `variance_family`. A `cube` stage with [bound()] categories takes the
-#' forms of a `cube` stage, and `"deville_tille"` adds the indicator of
-#' every bound category to its balancing variables, reading each count
-#' bound as a balancing equation. A registered method taking both `aux`
-#' and `spread`, and successive differences at a `pps_systematic_mr` stage
-#' are refused (`samplyr_error_variance_method_unsupported`), and so is a
-#' stratum with one sampled unit not taken with certainty
-#' (`samplyr_error_variance_singleton`). At an element stage where a unit
-#' can be hit twice, the hits of one unit are told apart from two units by
-#' the frame digest (`samplyr_error_variance_hits_untraced` without one).
-#'
-#' A stage below the first enters with the multiplier
-#' \eqn{\pi_{Ii}}{pi_Ii}, the product of the upper stages' probabilities
-#' of its parent unit (\enc{Särndal}{Sarndal}, Swensson and Wretman 1992,
-#' Result 4.3.1). A unit taken with certainty has no term of its own and
-#' passes a multiplier of one down. A stage drawn with replacement passes
-#' zero, since its term already holds the stages below it. Under minimum
-#' replacement every hit draws its own lower stages, and a hit of a unit
-#' with \eqn{n_k}{n_k} hits passes \eqn{1 - 1/n_k^2}{1 - 1/n_k^2} when the
-#' unit holds an extra hit and one otherwise,
-#' \eqn{1 - (1 - f_k)/n_k^2}{1 - (1 - f_k)/n_k^2} under Brewer's
-#' approximation, or
-#' \eqn{1 - f_k (1 - f_k) / ((a_k + 1) \mu_k)}{1 - f_k (1 - f_k) / ((a_k + 1) mu_k)}
-#' in the exact form. A selected unit
-#' with nothing below it stays in its stratum as a total of zero.
-#'
-#' With \eqn{\Sigma = B B^\top}{S = B B'} and \eqn{e^{(r)}}{e_r} the draws of
-#' replicate \eqn{r}{r}, the factors are
-#' \eqn{a^{(r)} = 1 + B e^{(r)} / \tau}{a_r = 1 + B e_r / tau}. For
-#' `"gen_boot"` the draws are standard normal, or with `exact_vcov = TRUE`
-#' the rows of one matrix with centered orthogonal rows, and the scale is
-#' \eqn{\tau^2 / R}{tau^2 / R} (\eqn{\tau^2 / (R - 1)}{tau^2 / (R - 1)}
-#' with `mse = FALSE`). For `"fay_gen_rep"` they are the rows of a
-#' Hadamard matrix of order \eqn{K}{K} above the rank, divided by
-#' \eqn{\sqrt K}{sqrt(K)}, and the scale is \eqn{\tau^2}{tau^2}. With
-#' `tau = "auto"`, \eqn{\tau}{tau} is the smallest value of at least 1 that
-#' keeps every factor of a row of positive weight at or above 0.01, as
-#' Beaumont and Patak (2012) propose, so no replicate weight is negative.
-#'
-#' A second phase drawn within phase 1's final pools is exported as one
-#' phase with a smaller final take, as the other types read it. Another
-#' second phase of one stage, drawn from phase 1's rows by SRSWOR,
-#' Bernoulli, Poisson PPS or a PPS method with joint probabilities, takes
-#' the two-phase form
-#' \eqn{\Sigma = \Sigma_1|_{s_2} \circ C + \Sigma_2}{S = S1|s2 (.) C + S2},
-#' with \eqn{C_{kl} = q_k q_l / q_{kl}}{C_kl = q_k q_l / q_kl} for the
-#' phase-2 probabilities given phase 1 (\enc{Särndal}{Sarndal}, Swensson and
-#' Wretman 1992, sec. 9.3), unbiased for the double-expansion total. With a
-#' Poisson or Bernoulli second phase it is positive semidefinite whenever
-#' the first phase's form has a diagonal of at most one, which holds for
-#' its HT forms. Otherwise it can be indefinite on some samples, as with a
-#' stratified first phase and a second phase stratified across its strata.
-#'
-#' A second phase of fixed size therefore takes another unbiased form by
-#' default (`twophase = "syg"`). A first-phase term that compares its
-#' units is a sum over pairs,
-#' \eqn{\sum_{k<l} \omega_{kl} (z_k - z_l)^2}{sum_{k<l} w_kl (z_k - z_l)^2},
-#' and its estimator from the second-phase sample divides each pair by
-#' \eqn{q_{kl}}{q_kl} (Hidiroglou, Rao and Haziza 2009). It has the
-#' off-diagonal entries of the form above and the diagonal
-#' \eqn{q_k^2 \sum_{l \ne k} \omega_{kl} / q_{kl}}{q_k^2 sum_{l != k} w_kl / q_kl}
-#' in place of \eqn{q_k \Sigma_{1,kk}}{q_k S1_kk}, and it is positive
-#' semidefinite whenever the pair weights are nonnegative. The two forms
-#' are the same estimator for SRSWOR at both phases. A term takes pairs
-#' when its kernel vanishes on constants and the second phase samples the
-#' term's own units, one to one. A stage-1 term over clusters, under a
-#' second phase of elements inside them, keeps the first form, and the
-#' sum is then projected when it is indefinite, unless `psd = "refuse"`.
-#' `attr(design, "samplyr_replication")$twophase` is `"syg"`, `"ht"` or
-#' `"mixed"` accordingly. A second-phase unit can hold whole units of a
-#' first-phase stage, whose term is then scaled by the unit's
-#' \eqn{q_k}{q_k}, since two of its rows are selected together.
-#'
-#' A materialized occasion takes this form with its master as the first
-#' phase. Given the quotas of its panel assignment, an occasion activates a
-#' simple random sample of the assignment units of each block, so the
-#' second phase is SRSWOR stratified by block, and a block taken whole adds
-#' nothing. With `twophase = "ht"` the estimator is the one
-#' `as_svydesign(method = "full")` gives where that export exists, and it
-#' follows the master's own form for the methods that export refuses.
-#'
-#' A second phase of several stages, a second-phase unit that cuts across
-#' the units of a first-phase stage, three or more phases, a window of
-#' several occasions and settled reserves are refused
-#' (`samplyr_error_genrep_unsupported`,
-#' `samplyr_error_survey_multiphase_unsupported`). Shared weights replicate
-#' their source, a two-phase source included, and carry the replicates
-#' through the share operator.
-#'
-#' With a `seed`, the `"gen_boot"` factors of a two-phase sample are built
-#' on those of its first phase. A second-phase row takes the factor of its
-#' first-phase row plus an independent part for the second phase. In a
-#' second-phase stratum of fixed size, the mean of those first-phase
-#' factors over the stratum's second-phase units is replaced by their mean
-#' over all its first-phase units. Such a stratum estimates its count as
-#' the first phase does, and the replicates then do too. The variance of a
-#' second-phase total is unchanged unless a part is projected, as below,
-#' and the first phase exported with the
-#' same seed, `replicates` and options has matched columns, so a
-#' calibration of the second phase on first-phase estimates can be
-#' recomputed in every replicate, for instance by
-#' `svrep::calibrate_to_sample()` with
-#' `control_col_matches = seq_len(replicates)`. The two exports can take
-#' different `tau`, so their columns match in their deviations times the
-#' square root of each design's `scale`, which `svrep` accounts for.
-#' Replicating the first phase alone and restricting it to the
-#' second-phase rows understates the variance of such an estimator as the
-#' first-phase fraction grows (Kim and Yu 2011).
-#'
-#' The construction exists for a Bernoulli or Poisson second phase and for
-#' an SRSWOR second phase. The independent part has the covariance of the
-#' two-phase form less the mapped first-phase form. That difference is
-#' positive semidefinite for a second phase stratified as the first or not
-#' at all, whose strata have fixed first-phase counts. It can be indefinite
-#' when the second-phase strata cut across the strata of the first phase,
-#' and for a first phase by Poisson sampling or with unequal
-#' probabilities. It then follows `psd`. By default it is projected to the
-#' nearest positive semidefinite matrix, with a warning
-#' (`samplyr_warning_psd_projected`): the columns stay matched, and the
-#' variance of a second-phase total is at or above the form's, where the
-#' unseeded export gives the form's. With `psd = "refuse"` the export has
-#' no such construction and keeps the form's variance. The form must also
-#' stay within `max_pool`, and with `exact_vcov` the construction needs
-#' more replicates than the two phases' ranks together.
-#'
-#' `attr(design, "samplyr_replication")$phase1_aligned` says whether the
-#' construction was used, and `phase1_projected` whether its independent
-#' part was projected. When `phase1_aligned` is `FALSE` the columns are not
-#' matched with the first phase's.
-#'
-#' ## Variance by selection method
+#' # Variance by selection method
 #'
 #' The generic types are refused for Poisson sampling, which needs
 #' `"rwyb"`, `"gen_boot"` or `"fay_gen_rep"`. LPM2 and SCPS take the local
@@ -8845,9 +8494,6 @@ multiframe_overlaps <- function(x, designs = NULL) {
 #' Canty, A. J. and Davison, A. C. (1999). Resampling-based variance
 #' estimation for labour force surveys. *The Statistician*, 48, 379-391.
 #'
-#' Chauvet, G. (2009). Stratified balanced sampling. *Survey Methodology*,
-#' 35(1), 115-119.
-#'
 #' Chauvet, G. (2021). A note on Chromy's sampling procedure. *Journal of
 #' Survey Statistics and Methodology*, 9(5), 1050-1061.
 #' \doi{10.1093/jssam/smaa025}
@@ -8860,10 +8506,6 @@ multiframe_overlaps <- function(x, designs = NULL) {
 #' variance calculations. *Proceedings of the Section on Survey Research
 #' Methods*, American Statistical Association.
 #'
-#' \enc{Grafström}{Grafstrom}, A. and Schelin, L. (2014). How to select
-#' representative samples. *Scandinavian Journal of Statistics*, 41(2),
-#' 277-290.
-#'
 #' Hidiroglou, M. A., Rao, J. N. K. and Haziza, D. (2009). Variance
 #' estimation in two-phase sampling. *Australian & New Zealand Journal of
 #' Statistics*, 51(2), 127-141. \doi{10.1111/j.1467-842X.2008.00532.x}
@@ -8871,9 +8513,6 @@ multiframe_overlaps <- function(x, designs = NULL) {
 #' Higham, N. J. (1988). Computing a nearest symmetric positive
 #' semidefinite matrix. *Linear Algebra and its Applications*, 103,
 #' 103-118.
-#'
-#' Kim, J. K. and Yu, C. L. (2011). Replication variance estimation under
-#' two-phase sampling. *Survey Methodology*, 37(1), 67-74.
 #'
 #' Preston, J. (2009). Rescaled bootstrap for stratified multistage
 #' sampling. *Survey Methodology*, 35(2), 227-234.
@@ -8932,6 +8571,11 @@ as_svrepdesign.tbl_sample <- function(
     check_single_replicate(x, "as_svrepdesign")
   }
   check_sample_unmodified(x, "as_svrepdesign", provisional_ok = TRUE)
+  # Random groups repeat the whole design, PRN draws included.
+  if (!identical(type, "random_groups")) {
+    check_prn_repeated_parent(x, "as_svrepdesign")
+    check_variance_strata_route(x, "as_svrepdesign")
+  }
   check_sample_not_empty(x, "as_svrepdesign")
   check_reserve_settled(x, "as_svrepdesign")
   rlang::check_installed(
@@ -9155,14 +8799,19 @@ as_svrepdesign.tbl_sample <- function(
   all_certain <- (length(first$certainty) > 0L &&
     all(first$certainty %in% TRUE)) ||
     taken_whole
-  read_as_wr <- (stage_replicated_as_wr(
+  # A first stage read in pooled variance strata is with replacement already.
+  collapsed <- first$strata$collapsed %||% FALSE
+  pooled <- any(collapsed) &&
+    all(collapsed | (first$strata$certainty %||% FALSE))
+  read_as_wr <- ((stage_replicated_as_wr(
     design$stages[[first$stage]]$draw_spec,
     first$kind
   ) &&
     !all_certain &&
     (!identical(type, "mrbbootstrap") ||
       first$method %in% dependent_hit_methods)) ||
-    fpc_dropped
+    fpc_dropped) &&
+    !pooled
   warn_wr_first_stage <- if (read_as_wr) {
     function() {
       # Every export reads minimum replacement as with replacement, and RWYB
@@ -9215,6 +8864,10 @@ as_svrepdesign.tbl_sample <- function(
   )
   if (identical(type, "mrbbootstrap")) {
     check_mrbbootstrap_supported(spec, design)
+  }
+  check_bootstrap_singletons(spec, design, type)
+  if (!needs_first_stage_rebuild(spec, type)) {
+    check_collapsed_survey_route(spec, design, type)
   }
   warn_fpc_scales <- if (
     first_stage_fpc_scales_later_stages(svydesign_obj, spec, type)
@@ -9290,6 +8943,8 @@ as_svrepdesign.tbl_sample <- function(
         )
       } else if (needs_first_stage_rebuild(spec, type)) {
         svrep_from_first_stage(svydesign_obj, spec, type, ...)
+      } else if (first_stage_strata_placeholder(svydesign_obj, spec, type)) {
+        svrep_from_unstratified_first_stage(svydesign_obj, type, ...)
       } else {
         survey::as.svrepdesign(design = svydesign_obj, type = type, ...)
       },
@@ -9620,6 +9275,7 @@ build_stage1_svrepdesign <- function(
     stages
   )
   spec <- units$spec
+  check_bootstrap_singletons(spec, design, type, call = call)
   if (identical(type, "JK1") && any(units$apart)) {
     abort_samplyr(
       c(
@@ -9792,6 +9448,101 @@ check_mrbbootstrap_supported <- function(spec, design, call = caller_env()) {
   )
 }
 
+#' Refuse a survey resampling type on a stage with pooled and corrected rows
+#'
+#' A unit read in pooled variance strata carries a sampling fraction of 0.
+#' Beside any stratum that keeps a fraction, certainty units included,
+#' survey's jackknife cannot convert the design and its bootstrap gives the
+#' pooled stratum no variance. A stage whose units are all pooled drops the
+#' correction and is accepted. The rescaled bootstraps read the fraction
+#' themselves.
+#' @noRd
+check_collapsed_survey_route <- function(
+  spec,
+  design,
+  type,
+  call = caller_env()
+) {
+  if (!type %in% c("auto", "JK1", "JKn", "bootstrap")) {
+    return(invisible(NULL))
+  }
+  first <- spec$stage[[1]]
+  collapsed <- first$strata$collapsed %||% FALSE
+  if (!any(collapsed) || all(collapsed)) {
+    return(invisible(NULL))
+  }
+  abort_samplyr(
+    c(
+      "{.code type = \"{type}\"} cannot replicate
+       {stage_token(design, first$stage)}, which pools some strata in its
+       variance strata and corrects others.",
+      "x" = "survey's resampling reads one form of sampling fraction per
+             stage, and the pooled strata carry none.",
+      "i" = "{.val fay_gen_rep}, {.val gen_boot} and the rescaled
+             bootstraps read the mix, and so does {.fn as_svydesign}."
+    ),
+    class = "samplyr_error_variance_strata_unsupported",
+    call = call
+  )
+}
+
+#' Refuse a bootstrap that leaves out a stratum of one sampled unit
+#'
+#' survey's bootstrap resamples n of the n units of a stratum, and its
+#' multistage rescaled bootstrap half of them, so a stratum of one keeps its
+#' weight in every replicate and adds no variance, whatever
+#' `survey.lonely.psu` says. The bootstrap reads the first stage only, the
+#' multistage one every stage.
+#' @noRd
+check_bootstrap_singletons <- function(
+  spec,
+  design,
+  type,
+  call = caller_env()
+) {
+  if (!type %in% c("bootstrap", "mrbbootstrap")) {
+    return(invisible(NULL))
+  }
+  stages <- if (identical(type, "bootstrap")) spec$stages[1] else spec$stages
+  lonely <- spec_singletons(spec, stages)
+  lonely <- lonely[lonely > 0L]
+  if (length(lonely) == 0L) {
+    return(invisible(NULL))
+  }
+  n_lonely <- lonely[[1]]
+  token <- stage_token(design, as.integer(names(lonely)[[1]]))
+  abort_bootstrap_singletons(
+    type,
+    "{.code type = \"{type}\"} cannot replicate {n_lonely} strat{?um/a}
+     at {token} with a single sampled unit outside certainty.",
+    call = call
+  )
+}
+
+#' @noRd
+abort_bootstrap_singletons <- function(
+  type,
+  header,
+  ...,
+  call = caller_env()
+) {
+  abort_samplyr(
+    c(
+      header,
+      ...,
+      "x" = "survey's bootstrap resamples within each stratum, so a stratum
+             of one unit keeps its weight in every replicate, and its
+             variance would be lost.",
+      "i" = "{.fn as_svydesign} and {.code type = \"JKn\"} give such a
+             stratum a variance under
+             {.code options(survey.lonely.psu = \"adjust\")}."
+    ),
+    class = "samplyr_error_svrep_conversion_failed",
+    call = call,
+    envir = parent.frame()
+  )
+}
+
 #' Why survey's multistage rescaled bootstrap cannot replicate an export
 #'
 #' The two cases `check_mrbbootstrap_supported()` refuses, read from the
@@ -9843,21 +9594,71 @@ mrbbootstrap_refusal <- function(spec, design) {
 #' subbootstrap rescales by n / (n - 1) into NaN weights.
 #' @noRd
 needs_first_stage_rebuild <- function(spec, type) {
-  # "auto" is survey's choice between JK1 and JKn.
-  first_stage_types <- c(
-    "auto",
-    "JK1",
-    "JKn",
-    "bootstrap",
-    "subbootstrap",
-    "BRR",
-    "Fay"
-  )
-  if (!type %in% first_stage_types) {
+  if (!type %in% first_stage_replicate_types) {
     return(FALSE)
   }
   first <- spec$stage[[1]]
   identical(first$kind, "pps_wor") || any(first$certainty %in% TRUE)
+}
+
+# The replicate types that resample first-stage units alone. "auto" is
+# survey's choice between JK1 and JKn.
+first_stage_replicate_types <- c(
+  "auto",
+  "JK1",
+  "JKn",
+  "bootstrap",
+  "subbootstrap",
+  "BRR",
+  "Fay"
+)
+
+#' Does survey read an unstratified first stage as stratified?
+#'
+#' A later stage's strata give the first stage a constant strata column, so
+#' survey refuses JK1 on it and forms JKn, BRR and Fay replicates from one
+#' stratum holding every unit. These types read only the first stage, so it
+#' is converted without that column.
+#' @noRd
+first_stage_strata_placeholder <- function(svydesign_obj, spec, type) {
+  first <- spec$stage[[1]]
+  type %in%
+    c("auto", "JK1", "JKn", "BRR", "Fay") &&
+    isTRUE(svydesign_obj$has.strata) &&
+    length(first$strata$user) == 0L &&
+    !any(first$certainty %in% TRUE)
+}
+
+#' Replicate weights from an unstratified first stage
+#'
+#' The first stage's units, correction and the final weights are what
+#' survey's first-stage replication reads, so JK1 gives the replicates it
+#' gives on the whole design when no later stage is stratified, and JKn, BRR
+#' and Fay are refused as for any unstratified first stage.
+#' @noRd
+svrep_from_unstratified_first_stage <- function(svydesign_obj, type, ...) {
+  df <- svydesign_obj$variables
+  psu_col <- free_name(names(df), ".rep_psu")
+  weight_col <- free_name(c(names(df), psu_col), ".rep_weight")
+  fpc_col <- free_name(c(names(df), psu_col, weight_col), ".rep_fpc")
+  df[[psu_col]] <- svydesign_obj$cluster[[1]]
+  df[[weight_col]] <- 1 / svydesign_obj$prob
+  popsize <- svydesign_obj$fpc$popsize
+  if (!is_null(popsize)) {
+    df[[fpc_col]] <- popsize[, 1]
+  }
+  first_stage <- survey::svydesign(
+    ids = stats::as.formula(paste0("~", psu_col)),
+    weights = stats::as.formula(paste0("~", weight_col)),
+    fpc = if (!is_null(popsize)) stats::as.formula(paste0("~", fpc_col)),
+    data = df
+  )
+  replicated <- survey::as.svrepdesign(first_stage, type = type, ...)
+  replicated$variables[intersect(
+    c(psu_col, weight_col, fpc_col),
+    names(replicated$variables)
+  )] <- NULL
+  replicated
 }
 
 #' Replicate weights from the first stage alone
@@ -9939,6 +9740,20 @@ svrep_from_first_stage <- function(svydesign_obj, spec, type, ...) {
   conv[[psu_col]] <- psu[drawn]
   conv[[stratum_col]] <- stratum[drawn]
   conv[[weight_col]] <- weight[drawn]
+  if (identical(type, "bootstrap")) {
+    n_lonely <- sum(tapply(conv[[psu_col]], conv[[stratum_col]], function(u) {
+      length(unique(u)) == 1L
+    }))
+    if (n_lonely > 0L) {
+      abort_bootstrap_singletons(
+        type,
+        "{.code type = \"bootstrap\"} cannot replicate {n_lonely}
+         first-stage strat{?um/a} with a single unit.",
+        "i" = "A unit taken with certainty is a stratum of its next-stage
+               units there."
+      )
+    }
+  }
   first_stage <- survey::svydesign(
     ids = stats::as.formula(paste0("~", psu_col)),
     strata = stats::as.formula(paste0("~", stratum_col)),
@@ -9980,22 +9795,21 @@ svrep_from_first_stage <- function(svydesign_obj, spec, type, ...) {
 #' Stage two's correction inside the PSUs taken with certainty
 #'
 #' The replicates resample a certainty PSU's stage-two units as drawn with
-#' replacement, which leaves out the factor `1 - f` of their variance, with
-#' `f` the stage-two sampling fraction. Where stage two drew with equal
-#' probabilities without replacement and every stage below it took all of
-#' its units, scaling each replicate weight's deviation from the full-sample
-#' weight by `sqrt(1 - f)` restores it, exactly for a total. The decision is
-#' taken for each resampling cell (the PSU crossed with stage two's strata),
-#' since replicate contrasts are formed across the units of a cell: one
-#' factor for every unit of the cell, or none. A cell with a unit that a
-#' later stage samples inside, whose variance the factor would shrink, a
-#' PPS stage two, which has no single factor, and a cell whose fraction is
-#' not one value keep the with-replacement reading and are returned as
-#' `uncorrected`. A stage two drawn with replacement has no correction to
-#' restore, except in a cell of certainty units, which its strata set apart
-#' from the random hits. Such a cell is a census. The split already leaves it out when
-#' every stage below took all of its units, so a cell that remains is
-#' `uncorrected`.
+#' replacement, which leaves out the factor `1 - f` of their variance, with `f`
+#' the stage-two sampling fraction. Where stage two drew with equal
+#' probabilities without replacement and every stage below it took all of its
+#' units, scaling each replicate weight's deviation from the full-sample weight
+#' by `sqrt(1 - f)` restores it, exactly for a total. The decision is taken for
+#' each resampling cell (the PSU crossed with stage two's strata), since
+#' replicate contrasts are formed across the units of a cell: one factor for
+#' every unit of the cell, or none. A cell with a unit that a later stage
+#' samples inside, whose variance the factor would shrink, a PPS stage two,
+#' which has no single factor, and a cell whose fraction is not one value keep
+#' the with-replacement reading and are returned as `uncorrected`. A stage two
+#' drawn with replacement has no correction to restore, except in a cell of
+#' certainty units, which its strata set apart from the random hits. Such a cell
+#' is a census. The split already leaves it out when every stage below took all
+#' of its units, so a cell that remains is `uncorrected`.
 #' @return A list of the row `factor`s (1 where nothing changes), the
 #'   `uncorrected` rows, and `below`, TRUE when a later stage sampling inside
 #'   them is the reason.
@@ -10036,12 +9850,15 @@ certainty_lower_correction <- function(sub, lower_entries, n) {
   one_fraction <- as.vector(tapply(prob, cell, function(p) {
     all(is.finite(p)) && max(p) - min(p) <= 1e-12 * max(1, abs(p))
   })[cell])
+  # Units read in pooled variance strata are drawn with replacement there.
+  pooled <- (next_entry$strata$collapsed %||% rep(FALSE, n)) %in% TRUE
   exact <- split &
+    !pooled &
     whole_below &
     one_fraction &
     identical(next_entry$kind, "equal_wor")
   out$factor[exact] <- sqrt(pmax(0, 1 - prob[exact]))
-  out$uncorrected <- split & !exact
+  out$uncorrected <- split & !exact & !pooled
   out$below <- any(out$uncorrected & !whole_below)
   out
 }
@@ -10271,10 +10088,10 @@ share_source_rows <- function(
 #' ([reserve_lists]). Each such row carries the key and membership of the
 #' unit it stands for and composites with that unit's factor. Those values
 #' are recorded when the list is settled, so the membership columns must be
-#' on the list by then (`samplyr_error_stack_frames_membership_missing`).
+#' on the list by then.
 #'
 #' @details
-#' ## The compositing factor
+#' # The compositing factor
 #'
 #' `theta = NULL` is the multiplicity estimator: a unit reached by `m` frames
 #' contributes `1/m` of its weight through each of them. It is defined for any
@@ -10287,7 +10104,7 @@ share_source_rows <- function(
 #' frames in that domain, so a single number is not a partial answer but a
 #' wrong one. It is refused rather than recycled.
 #'
-#' ## Replicate methods may differ between frames
+#' # Replicate methods may differ between frames
 #'
 #' `type = "auto"` picks a method per component, `"JKn"` for a stratified or
 #' PPS first stage and `"JK1"` otherwise, so the frames can take different
@@ -10296,14 +10113,14 @@ share_source_rows <- function(
 #' design carries `scale = 1`, and mixing methods costs nothing: the blocks do
 #' not interact.
 #'
-#' ## Centering
+#' # Centering
 #'
 #' Every block is centered at the full combined estimate, which is what makes
 #' the block contributions add up. `mse` is therefore not accepted: with
 #' mean-centering survey would center at the mean over *all* columns and mix
 #' the blocks together.
 #'
-#' ## Pseudo-maximum likelihood
+#' # Pseudo-maximum likelihood
 #'
 #' `estimator = "pml"` is the estimator of Skinner and Rao (1996) for two
 #' frames of known sizes \eqn{N_A}{N_A} and \eqn{N_B}{N_B}. With
@@ -10313,25 +10130,23 @@ share_source_rows <- function(
 #' the size of the overlap is estimated by the smaller root
 #' \eqn{\hat N_{ab}}{N_ab} of
 #' \deqn{\left(\frac{\theta}{N_B} + \frac{1 - \theta}{N_A}\right) x^2 - \left(1 + \frac{\theta \hat N_{ab}^A}{N_B} + \frac{(1 - \theta) \hat N_{ab}^B}{N_A}\right) x + \theta \hat N_{ab}^A + (1 - \theta) \hat N_{ab}^B = 0,}{(theta / N_B + (1 - theta) / N_A) x^2 - (1 + theta N_ab^A / N_B + (1 - theta) N_ab^B / N_A) x + theta N_ab^A + (1 - theta) N_ab^B = 0,}
-#' and the weights of the first frame are multiplied by
-#' \eqn{(N_A - \hat N_{ab}) / \hat N_a}{(N_A - N_ab) / N_a} outside the
-#' overlap and by
-#' \eqn{\theta \hat N_{ab} / (\theta \hat N_{ab}^A + (1 - \theta) \hat N_{ab}^B)}{theta N_ab / (theta N_ab^A + (1 - theta) N_ab^B)}
-#' inside it, with \eqn{N_B}{N_B}, \eqn{\hat N_b}{N_b} and
-#' \eqn{1 - \theta}{1 - theta} for the second (Lohr 2009, eq. 6). One set
-#' of weights serves every variable, and the weights of each frame's units
-#' sum to that frame's size.
+#' and the weights of the first frame are multiplied by \eqn{(N_A - \hat N_{ab})
+#' / \hat N_a}{(N_A - N_ab) / N_a} outside the overlap and by \eqn{\theta \hat
+#' N_{ab} / (\theta \hat N_{ab}^A + (1 - \theta) \hat N_{ab}^B)}{theta N_ab /
+#' (theta N_ab^A + (1 - theta) N_ab^B)} inside it, with \eqn{N_B}{N_B},
+#' \eqn{\hat N_b}{N_b} and \eqn{1 - \theta}{1 - theta} for the second (Lohr
+#' 2009, eq. 6). One set of weights serves every variable, and the weights of
+#' each frame's units sum to that frame's size.
 #'
-#' Every replicate recomputes the counts, the root and the weights from its
-#' own weights, so the variance carries the estimation of the overlap. With
-#' `theta = NULL` the factor is the one that minimizes the variance of the
-#' estimated overlap size,
-#' \eqn{\hat N_a N_B v_B / (\hat N_a N_B v_B + \hat N_b N_A v_A)}{N_a N_B v_B / (N_a N_B v_B + N_b N_A v_A)}
-#' for \eqn{v_A}{v_A} and \eqn{v_B}{v_B} the replicate variances of
-#' \eqn{\hat N_{ab}^A}{N_ab^A} and \eqn{\hat N_{ab}^B}{N_ab^B} (Lohr 2009,
-#' eq. 7). It is estimated once and held across the replicates, and the
-#' design records it with the frame sizes in its `"samplyr_frame_stack"`
-#' attribute.
+#' Every replicate recomputes the counts, the root and the weights from its own
+#' weights, so the variance carries the estimation of the overlap. With `theta =
+#' NULL` the factor is the one that minimizes the variance of the estimated
+#' overlap size, \eqn{\hat N_a N_B v_B / (\hat N_a N_B v_B + \hat N_b N_A
+#' v_A)}{N_a N_B v_B / (N_a N_B v_B + N_b N_A v_A)} for \eqn{v_A}{v_A} and
+#' \eqn{v_B}{v_B} the replicate variances of \eqn{\hat N_{ab}^A}{N_ab^A} and
+#' \eqn{\hat N_{ab}^B}{N_ab^B} (Lohr 2009, eq. 7). It is estimated once and held
+#' across the replicates, and the design records it with the frame sizes in its
+#' `"samplyr_frame_stack"` attribute.
 #'
 #' The estimator is design-consistent and not unbiased (Skinner and Rao
 #' 1996). Its bias falls as the samples grow, and it can be large in small
@@ -10339,11 +10154,11 @@ share_source_rows <- function(
 #'
 #' The frame sizes are the unit counts each component's frame digest
 #' records, so every component must be drawn in one stage of elements with
-#' a digest (`samplyr_error_survey_multiframe_sizes` otherwise). Each
+#' a digest. Each
 #' sample must hold units inside and outside the overlap, and components
 #' with shared or settled weights are refused.
 #'
-#' ## The returned data
+#' # The returned data
 #'
 #' The rows are the components' rows in stack order, with `.frame` and
 #' `.domain` from [as.data.frame.frame_stack()] in front. `.weight` holds the
@@ -10464,10 +10279,14 @@ as_svrepdesign.frame_stack <- function(
   )
   check_multiframe_rep_dots(enquos(...))
   check_multiframe_rep_support(x, "as_svrepdesign")
+  check_stack_prn_coupling(x, "as_svrepdesign")
+  check_stack_variance_strata(x, "as_svrepdesign")
   check_multiframe_estimator(x, estimator, theta, "as_svrepdesign")
   # Pseudo-maximum-likelihood weights are recomputed in every replicate,
   # so the blocks are combined uncomposited first.
-  pml <- if (identical(estimator, "pml")) multiframe_pml_spec(x, theta)
+  pml <- if (identical(estimator, "pml")) {
+    c(multiframe_pml_spec(x, theta), list(type = type))
+  }
   factors <- if (is_null(pml)) {
     multiframe_compositing_factors(x, theta, estimator)
   } else {
@@ -10876,6 +10695,54 @@ multiframe_pml_weights <- function(w, frame, overlap, sizes, theta) {
   w
 }
 
+#' Refuse replicates that leave a domain of the pseudo-ML estimator empty
+#'
+#' The estimator divides each domain's weights by the domain's estimated
+#' total, recomputed in every replicate, so a replicate column in which
+#' either frame alone or the overlap totals zero has no weight to give.
+#' @noRd
+check_pml_replicate_domains <- function(
+  w,
+  frame,
+  overlap,
+  theta,
+  frames,
+  type,
+  call = caller_env()
+) {
+  total <- function(r) colSums(w[r, , drop = FALSE])
+  empty <- list(
+    alone_1 = total(frame == 1L & !overlap) <= 0,
+    alone_2 = total(frame == 2L & !overlap) <= 0,
+    overlap = theta *
+      total(frame == 1L & overlap) +
+      (1 - theta) * total(frame == 2L & overlap) <=
+      0
+  )
+  hit <- vapply(empty, any, logical(1))
+  if (!any(hit)) {
+    return(invisible(NULL))
+  }
+  domain <- c(
+    alone_1 = paste0("units of frame ", frames[[1]], " alone"),
+    alone_2 = paste0("units of frame ", frames[[2]], " alone"),
+    overlap = "units of both frames"
+  )[[names(hit)[hit][[1]]]]
+  n_cols <- sum(Reduce(`|`, empty))
+  abort_samplyr(
+    c(
+      "{.code estimator = \"pml\"} cannot take these {.val {type}}
+       replicates.",
+      "x" = "{n_cols} replicate{?s} hold{?s/} no {domain}, and the estimator
+             divides by that domain's total in every replicate.",
+      "i" = "More sampled units in each domain, or samples stratified by
+             the domain, keep it in every replicate."
+    ),
+    class = "samplyr_error_survey_multiframe_unsupported",
+    call = call
+  )
+}
+
 #' The factor that minimizes the variance of the estimated overlap size
 #'
 #' theta_P = N_a N_B v(N_ab^B) / (N_a N_B v(N_ab^B) + N_b N_A v(N_ab^A))
@@ -10935,7 +10802,8 @@ combine_frame_replicates <- function(
   components,
   factors,
   added = NULL,
-  pml = NULL
+  pml = NULL,
+  call = caller_env()
 ) {
   frames <- names(x)
   rows_of <- frame_stack_rows_of(x, components)
@@ -11002,6 +10870,15 @@ combine_frame_replicates <- function(
         rscales,
         rep(seq_along(frames), widths)
       )
+    check_pml_replicate_domains(
+      repweights,
+      frame,
+      overlap,
+      theta,
+      frames,
+      pml$type,
+      call = call
+    )
     repweights <- multiframe_pml_weights(
       repweights,
       frame,
@@ -11153,6 +11030,11 @@ frame_stack_export_variables <- function(x, components, rows_of) {
 #' `pps` survey design. These are summarized, grouped, and subset like any
 #' other srvyr design, with Horvitz-Thompson Poisson variances.
 #'
+#' A frame stack from [stack_frames()] is refused, since its linearized
+#' export is a survey multiple-frame design, which srvyr does not convert.
+#' [as_survey_rep()] gives its replicate-weight `tbl_svy`. A rotation occasion
+#' is refused as [as_svydesign()] refuses it.
+#'
 #' @param .data A `tbl_sample` object produced by [execute()].
 #' @param ... Additional arguments passed to [as_svydesign()].
 #'
@@ -11217,7 +11099,12 @@ srvyr_dispatchable_design <- function(x) {
 #' converting to a `svyrep.design` object via `as_svrepdesign()`,
 #' then wrapping with [srvyr::as_survey_rep()].
 #'
-#' @param .data A `tbl_sample` object produced by [execute()].
+#' A frame stack from [stack_frames()] is converted through
+#' `as_svrepdesign()` like a sample. A rotation occasion is refused as
+#' `as_svrepdesign()` refuses it.
+#'
+#' @param .data A `tbl_sample` object produced by [execute()], or a frame
+#'   stack from [stack_frames()].
 #' @param ... Additional arguments passed to `as_svrepdesign()`.
 #'
 #' @return A replicate-weight `tbl_svy` object from the srvyr package.
@@ -11247,6 +11134,44 @@ as_survey_rep.tbl_sample <- function(.data, ...) {
 
   rep_design <- as_svrepdesign(.data, ...)
   srvyr::as_survey_rep(rep_design)
+}
+
+#' @rdname as_survey_rep.tbl_sample
+#' @exportS3Method srvyr::as_survey_rep
+as_survey_rep.frame_stack <- function(.data, ...) {
+  rlang::check_installed(
+    "srvyr",
+    reason = "to convert a frame stack to a srvyr replicate-weight tbl_svy object."
+  )
+  srvyr::as_survey_rep(as_svrepdesign(.data, ...))
+}
+
+#' @rdname as_survey_rep.tbl_sample
+#' @exportS3Method srvyr::as_survey_rep
+as_survey_rep.rotation_occasion <- function(.data, ...) {
+  abort_rotation_occasion_export("as_survey_rep")
+}
+
+#' @rdname as_survey_design.tbl_sample
+#' @exportS3Method srvyr::as_survey_design
+as_survey_design.frame_stack <- function(.data, ...) {
+  abort_samplyr(
+    c(
+      "{.fn as_survey_design} cannot wrap a frame stack.",
+      "x" = "Its linearized export is a survey multiple-frame design, which
+             srvyr does not convert.",
+      "i" = "{.fn as_survey_rep} gives a replicate-weight {.cls tbl_svy}, and
+             {.fn as_svydesign} the multiple-frame design for survey's
+             functions."
+    ),
+    class = "samplyr_error_srvyr_unsupported"
+  )
+}
+
+#' @rdname as_survey_design.tbl_sample
+#' @exportS3Method srvyr::as_survey_design
+as_survey_design.rotation_occasion <- function(.data, ...) {
+  abort_rotation_occasion_export("as_survey_design")
 }
 
 ## Linearized export of a shared-weight sample
@@ -11304,7 +11229,7 @@ svydesign_from_shared_weights <- function(
   call = caller_env()
 ) {
   if (!is_null(method)) {
-    cli_abort(
+    abort_samplyr(
       "{.arg method} is only valid when converting a two-phase sample.",
       call = call,
       class = "samplyr_error_survey_argument"

@@ -18,7 +18,12 @@
 #'   so a stage of unsegmented EAs does not read as large units taken for
 #'   their size. `subrounds` is `NULL` unless the sample is split into
 #'   [subrounds()]. It then holds `k` and a `pools` table with each pool's
-#'   fewest and most units per subround (`min`, `max`). Weight figures are
+#'   fewest and most units per subround (`min`, `max`). `variance_strata`
+#'   is `NULL` unless a stage declares variance strata in [stratify_by()].
+#'   It then has one row per such stage, with `stage`, `columns`,
+#'   `n_groups` (the variance strata holding units drawn outside
+#'   certainty), `n_pooled` (those that pool several design strata) and
+#'   `n_strata_pooled` (the design strata they pool). Weight figures are
 #'   `NULL` for an
 #'   empty sample and for stacked replicates, which the print also leaves
 #'   out. `sample` is the summarized sample itself.
@@ -57,7 +62,9 @@
 #'
 #' - the design: method (with with-replacement and
 #'   approximate-probabilities qualifiers), measure of size, cluster
-#'   and stratification variables, and balancing declarations.
+#'   and stratification variables, and balancing declarations. A stage that
+#'   declares variance strata adds a line such as "Variance strata: pair,
+#'   4 strata pooled in 2 groups".
 #' - the realization: population and sample sizes with the sampling
 #'   fraction. Stages with several selection pools report ranges
 #'   (`N_h`, `n_h`, `f_h`) and, for later stages, how many of the
@@ -107,7 +114,10 @@ summary.tbl_sample <- function(object, ...) {
   stages <- get_stages_executed(object)
   stage_sample <- summary_stage_sample(object)
   w <- object[[".weight"]]
-  weighted <- !is_null(w) && length(w) > 0L && !has_multiple_replicates(object)
+  # A stack whose replicate ids are missing is read as one sample, as the
+  # print reads it.
+  replicated <- has_multiple_replicates(object) && !anyNA(object$.replicate)
+  weighted <- !is_null(w) && length(w) > 0L && !replicated
   structure(
     list(
       sample = object,
@@ -144,7 +154,8 @@ summary.tbl_sample <- function(object, ...) {
         ),
         paste0("stage_", stages)
       ),
-      subrounds = summary_subrounds(object)
+      subrounds = summary_subrounds(object),
+      variance_strata = summary_variance_strata(stage_sample, design, stages)
     ),
     class = "summary_tbl_sample"
   )
@@ -155,8 +166,73 @@ summary.tbl_sample <- function(object, ...) {
 #' @export
 print.summary_tbl_sample <- function(x, ...) {
   rlang::check_dots_empty()
-  render_sample_summary(x$sample)
+  render_sample_summary(x)
   invisible(x)
+}
+
+#' Declared variance strata of the executed stages, counted on the sample
+#'
+#' One row per stage that declares them: the groups holding units drawn
+#' outside certainty, the groups that pool several design strata, and the
+#' design strata those pool. `NULL` when no stage declares any.
+#' @noRd
+summary_variance_strata <- function(sample, design, stages) {
+  df <- as.data.frame(sample)
+  rows <- lapply(stages, function(k) {
+    spec <- design$stages[[k]]
+    cols <- spec$strata$variance_strata
+    if (is_null(cols) || !all(cols %in% names(df))) {
+      return(NULL)
+    }
+    v <- stage_variance_strata(df, design, k)
+    drawn <- !(v$certain %||% rep(FALSE, nrow(df)))
+    # A label names a group within its parent unit.
+    parent <- vctrs::new_data_frame(list(
+      .parent = variance_parent_ids(df, design, k)
+    ))
+    group <- vctrs::vec_group_id(vctrs::vec_cbind(parent, df[cols]))
+    pooled <- vctrs::vec_group_id(vctrs::vec_cbind(parent, df[v$design]))
+    data.frame(
+      stage = k,
+      columns = paste(cols, collapse = ", "),
+      n_groups = length(unique(group[drawn])),
+      n_pooled = length(unique(group[v$collapsed])),
+      n_strata_pooled = length(unique(pooled[v$collapsed]))
+    )
+  })
+  rows <- Filter(Negate(is_null), rows)
+  if (length(rows) == 0L) {
+    return(NULL)
+  }
+  do.call(rbind, rows)
+}
+
+#' The summary line of a stage's declared variance strata
+#' @noRd
+summary_variance_strata_line <- function(counts) {
+  if (is_null(counts)) {
+    return(NULL)
+  }
+  alone <- counts$n_groups - counts$n_pooled
+  parts <- c(
+    if (counts$n_pooled > 0L) {
+      paste0(
+        counts$n_strata_pooled,
+        " strata pooled in ",
+        counts$n_pooled,
+        if (counts$n_pooled == 1L) " group" else " groups"
+      )
+    },
+    if (alone > 0L) {
+      paste0(alone, if (alone == 1L) " group" else " groups", " of one stratum")
+    }
+  )
+  paste0(
+    "Variance strata: ",
+    counts$columns,
+    ", ",
+    paste(parts, collapse = ", ")
+  )
 }
 
 #' The seeds a summary shows
@@ -190,12 +266,14 @@ format_seeds <- function(seeds) {
   paste0("seeds = ", paste(parts, collapse = ", "))
 }
 
-#' The printed summary, from the sample
+#' The printed summary, from the fields `summary()` computed and, for the
+#' stage sections, the sample
 #' @noRd
-render_sample_summary <- function(object) {
+render_sample_summary <- function(x) {
+  object <- x$sample
   design <- get_design(object)
   stages_executed <- get_stages_executed(object)
-  seed <- summary_seeds(object)
+  seed <- x$seed
 
   if (!is_null(design$title)) {
     cli::cat_rule(paste0("Sample Summary: ", design$title))
@@ -255,7 +333,7 @@ render_sample_summary <- function(object) {
     bullet = "info"
   )
 
-  summary_subrounds_lines(summary_subrounds(object))
+  summary_subrounds_lines(x$subrounds)
   summary_occasion_line(object)
   progress <- occasion_draws_progress(object)
   if (!is_null(progress)) {
@@ -322,6 +400,12 @@ render_sample_summary <- function(object) {
     cat("\n")
     cli::cat_rule(left = rule_txt)
     cli::cat_bullet(summary_design_line(stage_spec), bullet = "bullet")
+    variance_line <- summary_variance_strata_line(
+      summary_variance_strata(object_for_alloc, design, stage_idx)
+    )
+    if (!is_null(variance_line)) {
+      cli::cat_bullet(variance_line, bullet = "bullet")
+    }
 
     n_cert <- summary_certainty_count(object_for_alloc, design, stage_idx)
     dpos <- match(stage_idx, digest_stage_ids)
@@ -373,26 +457,14 @@ render_sample_summary <- function(object) {
         bullet = "info"
       )
     } else {
-      w <- object$.weight
-      cv_w <- if (length(w) > 1) stats::sd(w) / mean(w) else 0
+      w <- x$weights
       cli::cat_bullet(
         paste(
           c(
-            paste0(
-              "Mean ",
-              round(mean(w), 2),
-              " [",
-              round(min(w), 2),
-              ", ",
-              round(max(w), 2),
-              "]"
-            ),
-            paste0("CV ", round(cv_w, 2)),
-            paste0("Kish DEFF ", round(design_effect(weights = w), 2)),
-            paste0(
-              "n_eff ",
-              format(round(effective_n(weights = w)), big.mark = ",")
-            )
+            paste0("Mean ", format_weight_summary(w$mean, w$min, w$max)),
+            paste0("CV ", round(w$cv, 2)),
+            paste0("Kish DEFF ", round(x$design_effect, 2)),
+            paste0("n_eff ", format(round(x$effective_n), big.mark = ","))
           ),
           collapse = " | "
         ),
@@ -414,51 +486,42 @@ summary_reserve_settlement <- function(settlement, stage_idx) {
   pools <- settlement$pools
   fmt_n <- function(v) format(v, big.mark = ",", trim = TRUE)
   counts <- c(
-    "n_listed",
-    "n_attempted",
-    "n_eligible",
-    "n_unknown",
-    "n_respondents"
+    listed = "n_listed",
+    worked = "n_attempted",
+    eligible = "n_eligible",
+    unknown = "n_unknown",
+    respondents = "n_respondents"
   )
-  flags <- c("ran_out", "under_released", "over_released", "no_respondent")
   cli::cat_bullet(
     paste0(
-      "Settled: ",
+      "Settled per pool: ",
       paste(
-        paste(
-          counts,
-          vapply(
-            counts,
-            function(v) {
-              summary_range(pools[[v]], fmt_n)
-            },
-            character(1)
-          )
-        ),
+        names(counts),
+        vapply(counts, function(v) summary_range(pools[[v]], fmt_n), ""),
         collapse = ", "
       )
     ),
     bullet = "bullet"
   )
+  flags <- c(
+    "ran out" = "ran_out",
+    "stopped early" = "under_released",
+    "released too many" = "over_released",
+    "ended with no respondent" = "no_respondent"
+  )
   cli::cat_bullet(
     paste0(
+      "Of ",
+      fmt_n(nrow(pools)),
+      if (nrow(pools) == 1L) " pool, " else " pools, ",
       paste(
-        paste(
-          flags,
-          vapply(
-            flags,
-            function(v) {
-              fmt_n(sum(pools[[v]]))
-            },
-            character(1)
-          )
-        ),
+        vapply(flags, function(v) fmt_n(sum(pools[[v]])), ""),
+        names(flags),
         collapse = ", "
       ),
-      " of ",
-      fmt_n(nrow(pools)),
-      " pools, dropped ",
-      fmt_n(sum(pools$dropped))
+      ". Units released after the stop and dropped: ",
+      fmt_n(sum(pools$dropped)),
+      "."
     ),
     bullet = "bullet"
   )
@@ -467,13 +530,12 @@ summary_reserve_settlement <- function(settlement, stage_idx) {
   if (!is_null(rule) && any(rule != "resolved")) {
     cli::cat_bullet(
       paste0(
-        "eligible_rule strata ",
+        "Assumed eligible counts: ",
         fmt_n(sum(rule == "strata")),
-        ", all ",
+        if (sum(rule == "strata") == 1L) " pool" else " pools",
+        " from the rate of its strata, ",
         fmt_n(sum(rule == "all")),
-        " of ",
-        fmt_n(nrow(pools)),
-        " pools, an assumed eligible count"
+        " from the pool size."
       ),
       bullet = "bullet"
     )
@@ -486,7 +548,7 @@ summary_reserve_settlement <- function(settlement, stage_idx) {
       fmt_rate(rates[["eligibility_rate"]]),
       ", resp_rate ",
       fmt_rate(rates[["resp_rate"]]),
-      ", n_respondents / n_attempted ",
+      ", respondents per worked unit ",
       fmt_rate(rates[["completes"]]),
       ", sd between pools ",
       fmt_rate(rates[["completes_sd"]])
@@ -773,7 +835,7 @@ summary_design_line <- function(stage_spec) {
   paste(parts, collapse = ", ")
 }
 
-#' Range formatter for realization lines: "4" or "2-12"
+#' Range formatter for realization lines: "4" or "2 to 12"
 #' @noRd
 summary_range <- function(v, fmt = function(x) format(x, trim = TRUE)) {
   v <- v[!is.na(v)]
@@ -783,7 +845,7 @@ summary_range <- function(v, fmt = function(x) format(x, trim = TRUE)) {
   if (min(v) == max(v)) {
     fmt(min(v))
   } else {
-    paste0(fmt(min(v)), "-", fmt(max(v)))
+    paste0(fmt(min(v)), " to ", fmt(max(v)))
   }
 }
 
@@ -1264,8 +1326,7 @@ summary_weight_share_note <- function(object, share) {
 #'   `domain` that holds some, in the printed order) and `coverage`. It is
 #'   `NULL` unless a component shares weights, and otherwise holds the
 #'   coverage `status` (`"known"`, `"incompatible"` or `"unknown"`) and the
-#'   `orphan_clusters` that no frame reaches when it is known. `stack` is the
-#'   summarized stack itself.
+#'   `orphan_clusters` that no frame reaches when it is known.
 #'
 #' @examples
 #' population <- data.frame(
@@ -1311,7 +1372,6 @@ summary.frame_stack <- function(object, ...) {
   coverage <- stack_share_coverage(object)
   structure(
     list(
-      stack = object,
       n_frames = length(object),
       n_rows = sum(frames$rows),
       key = attr(object, "key"),

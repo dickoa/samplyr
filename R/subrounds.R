@@ -17,7 +17,7 @@
 #'   [execute()].
 #'
 #' @details
-#' ## Subrounds and rotation groups
+#' # Subrounds and rotation groups
 #'
 #' `panels` takes three forms. A count, `panels = 12`, makes 12 rotation
 #' groups whose occasions a schedule or [rotation_program()] can declare
@@ -32,7 +32,7 @@
 #' subround spreads over the stratum like the whole sample. The subrounds
 #' are recorded in the `.panel` column.
 #'
-#' ## Equal subrounds
+#' # Equal subrounds
 #'
 #' A stratum gets the same number of units in every subround when its
 #' sample size is a multiple of `k`. Survey programs that publish estimates
@@ -41,7 +41,7 @@
 #' stratum with fewer than `k` units is refused, since some subround would
 #' hold none of its units and could not estimate it.
 #'
-#' ## Weights
+#' # Weights
 #'
 #' The full-sample `.weight` is valid for the combined sample, which is
 #' what `execute(sample, period = 1)` returns. A subround's own weights come
@@ -59,22 +59,21 @@
 #' probabilities also has a two-phase export, the activation as its second
 #' phase, with `as_svydesign(method = "full")`.
 #'
-#' ## Subrounds in a multi-stage design
+#' # Subrounds in a multi-stage design
 #'
 #' Subrounds assigned at the first stage of a multi-stage design give the
 #' field teams their work plan. `dplyr::filter(sample, .panel == s)` lists
 #' the primary units of subround `s`, which is what the listing teams need.
 #' That table is a work list, not a sample to continue. Its weights describe
 #' the whole period without the subround's activation factor, and
-#' [as_svydesign()] refuses a stage drawn from it
-#' (`samplyr_error_modified_sample`).
+#' [as_svydesign()] refuses a stage drawn from it.
 #'
 #' The later stages are drawn from the sample itself, either for one
 #' subround with that subround's listing,
 #' `sample <- execute(sample, listing, period = 1, subround = s)`, or for
 #' every subround at once, `execute(sample, listing)`. The section "Drawing
-#' the later stages occasion by occasion" of [execute()] states the rules of the
-#' first form. `execute(sample, period = 1, subround = s)` gives a
+#' the later stages occasion by occasion" of [panel_assignment] states the
+#' rules of the first form. `execute(sample, period = 1, subround = s)` gives a
 #' subround's sample and weights once its later stages are drawn.
 #'
 #' @examples

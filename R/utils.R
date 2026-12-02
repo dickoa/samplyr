@@ -910,7 +910,7 @@ report_selection_outcome <- function(outcome, stage, x) {
     absent_strata = inform_absent_strata(stage, x),
     empty_parent = warn_empty_parents(stage, x),
     allocation_cap = inform_allocation_capped(stage, x),
-    cli_abort(
+    abort_samplyr(
       "Internal error: unhandled selection outcome {.val {outcome}}.",
       call = NULL,
       class = "samplyr_error_internal"
@@ -1022,6 +1022,27 @@ format_pool_sample <- function(keys, max_shown = 5L) {
   cli::format_inline("{.val {shown}}, and {hidden} more")
 }
 
+#' Read a refusal as "cannot tell", and raise an internal error again
+#'
+#' For a preflight that tries a computation and falls back to a risk when
+#' samplyr refuses it.
+#' @noRd
+null_unless_internal <- function(e) {
+  if (inherits(e, "samplyr_error_internal")) {
+    stop(e)
+  }
+  NULL
+}
+
+#' Text cli prints as it stands
+#'
+#' Frame values such as stratum labels can hold braces, which cli reads as
+#' code to evaluate when the text is placed in a message.
+#' @noRd
+cli_literal <- function(x) {
+  gsub("}", "}}", gsub("{", "{{", x, fixed = TRUE), fixed = TRUE)
+}
+
 #' Render the pool list, and say so when replicates disagreed
 #' @noRd
 pool_lines <- function(x, label) {
@@ -1031,14 +1052,16 @@ pool_lines <- function(x, label) {
   }
   if (isTRUE(x$varied)) {
     return(c(
-      "i" = cli::format_inline("{label} across replicates: {pools}."),
+      "i" = cli_literal(cli::format_inline(
+        "{label} across replicates: {pools}."
+      )),
       "i" = cli::format_inline(
         "Counts describe one of {x$n_replicates} replicate{?s} reporting
          this; the pools reached varied."
       )
     ))
   }
-  c("i" = cli::format_inline("{label}: {pools}."))
+  c("i" = cli_literal(cli::format_inline("{label}: {pools}.")))
 }
 
 #' @noRd
@@ -1188,27 +1211,22 @@ inform_certainty_selected <- function(stage, x) {
 #' parent, which is the number of lonely strata survey will find.
 #' @noRd
 inform_singleton_strata <- function(stage, x) {
+  pools <- format_pool_sample(x$pool_keys)
+  by_alloc <- !is_null(x$alloc) && !is.na(x$alloc)
+  header <- paste0(
+    "Stage {stage}: {x$n_singleton} strat{?um/a} {?takes/take} a single unit
+     outside certainty",
+    if (by_alloc) ", with sizes from {.code alloc = {.val {x$alloc}}}",
+    if (!is_null(pools) && !isTRUE(x$varied)) ": {pools}" else "",
+    "."
+  )
   cli_inform(
     c(
-      "Stage {stage}: {x$n_singleton} strat{?um/a} {?takes/take} a single
-       unit outside certainty.",
-      pool_lines(x, "Strata with one unit"),
-      if (!is_null(x$alloc) && !is.na(x$alloc)) {
-        c(
-          "i" = cli::format_inline(
-            "These sizes come from {.code alloc = {.val {x$alloc}}}, which
-           shares {.arg n} across the strata. Without {.arg alloc}, {.arg n}
-           is taken in each stratum."
-          )
-        )
-      },
-      "i" = "A stratum needs two selections for its variance to be
-             estimated. survey stops on a stratum with one unless its
-             strata are collapsed, and a replicate method has nothing to
-             resample in it.",
-      "i" = "To estimate within each stratum, allocate at least two units
-             outside certainty to it. {.arg min_n} bounds a stratum's whole
-             take, certainty units included."
+      header,
+      if (isTRUE(x$varied)) pool_lines(x, "Strata with one unit"),
+      "i" = "Allocate at least two units outside certainty to each, or
+             group such strata for the variance with
+             {.code stratify_by(variance_strata = )}."
     ),
     class = "samplyr_message_singleton_pool",
     stage = stage,
@@ -1370,9 +1388,9 @@ stray_arg_bullets <- function(name, candidates) {
     )
   }
   c(
-    "x" = cli::format_inline(
+    "x" = cli_literal(cli::format_inline(
       "{.arg {name}} is not an argument of this function."
-    ),
+    )),
     "i" = advice
   )
 }
@@ -1496,10 +1514,10 @@ check_forwarded_args <- function(
   abort_samplyr(
     c(
       "This function received an unexpected argument.",
-      "x" = cli::format_inline(
+      "x" = cli_literal(cli::format_inline(
         "{.arg {stray[[1]]}} is not an argument of this function or of
          {.fn {forwarded_to}}."
-      ),
+      )),
       "i" = advice
     ),
     class = "samplyr_error_unknown_argument",
@@ -1772,7 +1790,7 @@ check_single_replicate <- function(x, fn_name, call = caller_env()) {
     return(invisible(NULL))
   }
   if (anyNA(x$.replicate)) {
-    cli_abort(
+    abort_samplyr(
       "{.field .replicate} column contains {.val NA} values.",
       call = call,
       class = "samplyr_error_replicated_sample_unsupported"
@@ -1831,7 +1849,11 @@ protected_sample_cols <- function(data, design, stages_executed) {
   for (i in stages_executed) {
     stage_spec <- design$stages[[i]]
     if (!is_null(stage_spec$strata)) {
-      design_vars <- c(design_vars, stage_spec$strata$vars)
+      design_vars <- c(
+        design_vars,
+        stage_spec$strata$vars,
+        stage_spec$strata$variance_strata
+      )
     }
     if (!is_null(stage_spec$clusters)) {
       design_vars <- c(design_vars, stage_spec$clusters$vars)
@@ -1948,6 +1970,12 @@ integrity_column_hashes <- function(data, cols) {
   )
 }
 
+#' Reserved columns of a sample that its integrity record does not list
+#' @noRd
+integrity_added_columns <- function(x, integrity) {
+  setdiff(samplyr_internal_cols(x), integrity$cols)
+}
+
 #' The protected columns a sample no longer matches its record on
 #' @noRd
 integrity_changed_columns <- function(x, integrity) {
@@ -2015,6 +2043,10 @@ replicate_row_locations <- function(replicate, rep_ids) {
 #' @noRd
 verify_sample_integrity <- function(x, integrity) {
   if (!all(integrity$cols %in% names(x))) {
+    return("columns")
+  }
+  # A reserved column the record does not list was written after execution.
+  if (length(integrity_added_columns(x, integrity)) > 0L) {
     return("columns")
   }
   if (nrow(x) != integrity$n_rows) {
@@ -2372,6 +2404,7 @@ check_sample_unmodified <- function(
   }
 
   bullets <- character(0)
+  added <- character(0)
   if ("rows" %in% mods) {
     bullets <- c(
       bullets,
@@ -2380,14 +2413,31 @@ check_sample_unmodified <- function(
   }
   if ("columns" %in% mods) {
     gone <- intersect(changed, setdiff(integrity$cols, names(x)))
+    added <- if (is_null(integrity)) {
+      character(0)
+    } else {
+      integrity_added_columns(x, integrity)
+    }
+    if (length(added) > 0L) {
+      bullets <- c(
+        bullets,
+        "x" = cli_literal(cli::format_inline(
+          "{.field {added}} {?was/were} added after {.fn execute}, and
+           samplyr reserves {?its name/their names} for the columns it
+           writes."
+        ))
+      )
+    }
     if (length(gone) > 0L) {
       bullets <- c(
         bullets,
-        "x" = cli::format_inline(
+        "x" = cli_literal(cli::format_inline(
           "{.field {gone}} {?was/were} dropped or renamed after {.fn execute}."
-        )
+        ))
       )
-    } else if (!("values" %in% mods && length(changed) > 0L)) {
+    } else if (
+      length(added) == 0L && !("values" %in% mods && length(changed) > 0L)
+    ) {
       # An overwrite is named by the values bullet below.
       bullets <- c(
         bullets,
@@ -2399,9 +2449,9 @@ check_sample_unmodified <- function(
     bullets <- c(
       bullets,
       "x" = if (length(changed) > 0L) {
-        cli::format_inline(
+        cli_literal(cli::format_inline(
           "The values of {.field {changed}} no longer match the executed realization."
-        )
+        ))
       } else {
         "Protected values (weights, design metadata, or strata/cluster identifiers) no longer match the executed realization."
       }
@@ -2411,10 +2461,10 @@ check_sample_unmodified <- function(
   if (length(status$inherited) > 0L) {
     bullets <- c(
       bullets,
-      "x" = cli::format_inline(
+      "x" = cli_literal(cli::format_inline(
         "It continues a sample whose {.field {status$inherited}} changed after
        {.fn execute}, and its weights carry that change."
-      )
+      ))
     )
   }
   weights_only <- identical(changed, ".weight") && !"rows" %in% mods
@@ -2443,6 +2493,15 @@ check_sample_unmodified <- function(
     )
   }
 
+  # A variance grouping written by hand is declared on the design instead.
+  if (any(grepl("^\\.variance_group_[0-9]+$", added))) {
+    advice <- c(
+      "i" = "To group strata for the variance, declare the grouping before
+             the draw with {.code stratify_by(variance_strata = )} and
+             execute the design again.",
+      advice
+    )
+  }
   abort_samplyr(
     c(
       "{.fn {fn_name}} requires a sample that still matches its executed design.",

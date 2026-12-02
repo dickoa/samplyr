@@ -65,11 +65,9 @@ rows for the ineligible units and nonrespondents the settlement dropped
 (\link{reserve_lists}). Each such row carries the key and membership of the
 unit it stands for and composites with that unit's factor. Those values
 are recorded when the list is settled, so the membership columns must be
-on the list by then (\code{samplyr_error_stack_frames_membership_missing}).
+on the list by then.
 }
-\details{
-\subsection{The compositing factor}{
-
+\section{The compositing factor}{
 \code{theta = NULL} is the multiplicity estimator: a unit reached by \code{m} frames
 contributes \code{1/m} of its weight through each of them. It is defined for any
 number of frames and needs nothing stated.
@@ -82,8 +80,7 @@ frames in that domain, so a single number is not a partial answer but a
 wrong one. It is refused rather than recycled.
 }
 
-\subsection{Replicate methods may differ between frames}{
-
+\section{Replicate methods may differ between frames}{
 \code{type = "auto"} picks a method per component, \code{"JKn"} for a stratified or
 PPS first stage and \code{"JK1"} otherwise, so the frames can take different
 jackknives. Each block keeps
@@ -92,16 +89,14 @@ design carries \code{scale = 1}, and mixing methods costs nothing: the blocks do
 not interact.
 }
 
-\subsection{Centering}{
-
+\section{Centering}{
 Every block is centered at the full combined estimate, which is what makes
 the block contributions add up. \code{mse} is therefore not accepted: with
 mean-centering survey would center at the mean over \emph{all} columns and mix
 the blocks together.
 }
 
-\subsection{Pseudo-maximum likelihood}{
-
+\section{Pseudo-maximum likelihood}{
 \code{estimator = "pml"} is the estimator of Skinner and Rao (1996) for two
 frames of known sizes \eqn{N_A}{N_A} and \eqn{N_B}{N_B}. With
 \eqn{\hat N_a}{N_a} and \eqn{\hat N_{ab}^A}{N_ab^A} the estimated counts
@@ -110,25 +105,22 @@ of the first frame's sample outside and inside the overlap, and
 the size of the overlap is estimated by the smaller root
 \eqn{\hat N_{ab}}{N_ab} of
 \deqn{\left(\frac{\theta}{N_B} + \frac{1 - \theta}{N_A}\right) x^2 - \left(1 + \frac{\theta \hat N_{ab}^A}{N_B} + \frac{(1 - \theta) \hat N_{ab}^B}{N_A}\right) x + \theta \hat N_{ab}^A + (1 - \theta) \hat N_{ab}^B = 0,}{(theta / N_B + (1 - theta) / N_A) x^2 - (1 + theta N_ab^A / N_B + (1 - theta) N_ab^B / N_A) x + theta N_ab^A + (1 - theta) N_ab^B = 0,}
-and the weights of the first frame are multiplied by
-\eqn{(N_A - \hat N_{ab}) / \hat N_a}{(N_A - N_ab) / N_a} outside the
-overlap and by
-\eqn{\theta \hat N_{ab} / (\theta \hat N_{ab}^A + (1 - \theta) \hat N_{ab}^B)}{theta N_ab / (theta N_ab^A + (1 - theta) N_ab^B)}
-inside it, with \eqn{N_B}{N_B}, \eqn{\hat N_b}{N_b} and
-\eqn{1 - \theta}{1 - theta} for the second (Lohr 2009, eq. 6). One set
-of weights serves every variable, and the weights of each frame's units
-sum to that frame's size.
+and the weights of the first frame are multiplied by \eqn{(N_A - \hat N_{ab})
+/ \hat N_a}{(N_A - N_ab) / N_a} outside the overlap and by \eqn{\theta \hat
+N_{ab} / (\theta \hat N_{ab}^A + (1 - \theta) \hat N_{ab}^B)}{theta N_ab /
+(theta N_ab^A + (1 - theta) N_ab^B)} inside it, with \eqn{N_B}{N_B},
+\eqn{\hat N_b}{N_b} and \eqn{1 - \theta}{1 - theta} for the second (Lohr
+2009, eq. 6). One set of weights serves every variable, and the weights of
+each frame's units sum to that frame's size.
 
-Every replicate recomputes the counts, the root and the weights from its
-own weights, so the variance carries the estimation of the overlap. With
-\code{theta = NULL} the factor is the one that minimizes the variance of the
-estimated overlap size,
-\eqn{\hat N_a N_B v_B / (\hat N_a N_B v_B + \hat N_b N_A v_A)}{N_a N_B v_B / (N_a N_B v_B + N_b N_A v_A)}
-for \eqn{v_A}{v_A} and \eqn{v_B}{v_B} the replicate variances of
-\eqn{\hat N_{ab}^A}{N_ab^A} and \eqn{\hat N_{ab}^B}{N_ab^B} (Lohr 2009,
-eq. 7). It is estimated once and held across the replicates, and the
-design records it with the frame sizes in its \code{"samplyr_frame_stack"}
-attribute.
+Every replicate recomputes the counts, the root and the weights from its own
+weights, so the variance carries the estimation of the overlap. With \code{theta = NULL} the factor is the one that minimizes the variance of the estimated
+overlap size, \eqn{\hat N_a N_B v_B / (\hat N_a N_B v_B + \hat N_b N_A
+v_A)}{N_a N_B v_B / (N_a N_B v_B + N_b N_A v_A)} for \eqn{v_A}{v_A} and
+\eqn{v_B}{v_B} the replicate variances of \eqn{\hat N_{ab}^A}{N_ab^A} and
+\eqn{\hat N_{ab}^B}{N_ab^B} (Lohr 2009, eq. 7). It is estimated once and held
+across the replicates, and the design records it with the frame sizes in its
+\code{"samplyr_frame_stack"} attribute.
 
 The estimator is design-consistent and not unbiased (Skinner and Rao
 1996). Its bias falls as the samples grow, and it can be large in small
@@ -136,19 +128,18 @@ samples drawn with unequal probabilities, with or without replacement.
 
 The frame sizes are the unit counts each component's frame digest
 records, so every component must be drawn in one stage of elements with
-a digest (\code{samplyr_error_survey_multiframe_sizes} otherwise). Each
+a digest. Each
 sample must hold units inside and outside the overlap, and components
 with shared or settled weights are refused.
 }
 
-\subsection{The returned data}{
-
+\section{The returned data}{
 The rows are the components' rows in stack order, with \code{.frame} and
 \code{.domain} from \code{\link[=as.data.frame.frame_stack]{as.data.frame.frame_stack()}} in front. \code{.weight} holds the
 \strong{composited} weight, so it agrees with the design's own. Every other
 generated column is the component's and describes its selection alone.
 }
-}
+
 \examples{
 \dontshow{if (requireNamespace("survey", quietly = TRUE)) withAutoprint(\{ # examplesIf}
 population <- data.frame(

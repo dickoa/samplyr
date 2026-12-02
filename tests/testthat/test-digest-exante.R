@@ -635,3 +635,13 @@ test_that("an empty register is summarized with no pool, whatever the take", {
     class = "samplyr_error_alloc_unknown_strata"
   )
 })
+
+test_that("a wrapper that passes its call is named by an ex-ante error", {
+  design <- sampling_design() |> stratify_by(region) |> draw(n = 2)
+  wrapper <- function(frame) {
+    exante_digest(design, frame, call = rlang::current_env())
+  }
+  err <- tryCatch(wrapper(data.frame(id = 1:5)), error = function(e) e)
+  expect_s3_class(err, "samplyr_error_frame_missing_vars")
+  expect_identical(conditionCall(err)[[1]], quote(wrapper))
+})

@@ -27,9 +27,7 @@ shared hierarchy, or an ordered list of stage registers. No
 sampling is performed, no random numbers are drawn, and
 \code{.Random.seed} is left as it was. See "Previewing a design" below.}
 
-\item{...}{These dots are for future extensions and must be empty.
-The arguments after them must be named exactly, so the singular
-\code{stage} is reported rather than prefix-matched.}
+\item{...}{Must be empty. Arguments after it are matched by exact name.}
 
 \item{stages}{An integer vector of stage numbers to report, or
 \code{NULL} (default) for all recorded stages. With \code{frame}, only the
@@ -52,23 +50,27 @@ A tibble. Its \code{scope} column states how complete the
 underlying representation is (\code{"eligible"}, \code{"universe"},
 \code{"conditional"}, \code{"partial"}, or \code{"unknown"}).
 
-For \code{detail = "stage"}, one row per stage with \code{stage},
-\code{unit_level}, \code{scope}, \code{chance_kind}, \code{probabilities}, \code{storage},
-\code{n_pools}, \code{n_capped}, \code{N}, \code{n_target}, \code{n_expected}, \code{n_certainty},
-\code{n_moved}, \code{n_tied}, \code{n_realized}, and \code{take_rate}. \code{n_capped} counts the stage's pools
-whose \code{capped} is \code{TRUE} at \code{detail = "pool"}, and is \code{NA} when any
-of them is \code{NA}. Like \code{n_pools}, it counts pools without weighting,
-so in a preview it counts candidate pools. \code{n_moved} is the number
-of units an allocation method moved away from strata it saturated,
-which \code{n_target} no longer shows. A preview reports it, rolled up
-like \code{n_target}. It is \code{NA} for a stage without an allocation method
-and on a recorded digest, which does not keep it. \code{n_tied} counts the
-pools marked \code{tied} at \code{detail = "pool"}, without weighting, and is
-\code{NA} in the same cases. \code{n_certainty} adds up the pools' \code{n_certainty},
-rolled up like \code{n_target}. A design that sets \code{reserve} in \code{\link[=draw]{draw()}} adds
-\code{n_reserve}, the reserve units its pools list after their take, rolled
-up like \code{n_target}. \code{n_expected} and \code{n_realized} then count the whole
-list, take and reserve.
+For \code{detail = "stage"}, one row per stage with \code{stage}, \code{unit_level},
+\code{scope}, \code{chance_kind}, \code{probabilities}, \code{storage}, \code{n_pools}, \code{n_capped},
+\code{N}, \code{n_target}, \code{n_expected}, \code{n_certainty}, \code{n_moved}, \code{n_tied},
+\code{n_realized}, and \code{take_rate}. \code{n_capped} counts the stage's pools whose
+\code{capped} is \code{TRUE} at \code{detail = "pool"}, and is \code{NA} when any of them is
+\code{NA}. Like \code{n_pools}, it counts pools without weighting, so in a preview it
+counts candidate pools. \code{n_moved} is the number of units an allocation
+method moved away from strata it saturated, which \code{n_target} no longer
+shows. A preview reports it, rolled up like \code{n_target}. It is \code{NA} for a
+stage without an allocation method and on a recorded digest, which does not
+keep it. \code{n_tied} counts the pools marked \code{tied} at \code{detail = "pool"},
+without weighting, and is \code{NA} in the same cases. \code{n_certainty} adds up the
+pools' \code{n_certainty}, rolled up like \code{n_target}. A design that sets
+\code{reserve} in \code{\link[=draw]{draw()}} adds \code{n_reserve}, the reserve units its pools list
+after their take, rolled up like \code{n_target}. \code{n_expected} and \code{n_realized}
+then count the whole list, take and reserve. A design that sets
+\code{variance_strata} in \code{\link[=stratify_by]{stratify_by()}} adds \code{n_variance_strata}, the variance
+strata holding units drawn outside certainty, read from the frame in a
+preview and from the sample's rows otherwise. It is \code{NA} for a stage that
+declares none, for a design restored with a receipt, which holds no rows,
+and when the grouping does not fit the frame.
 
 For \code{detail = "pool"}, one row per selection pool and realization
 with \code{stage}, \code{pool_id}, \code{replicate}, \code{parent_unit}, \code{pool_key}, any
@@ -171,7 +173,7 @@ later-stage pools hang off each replicate's own selected parents, and
 A materialized occasion carries the digest of the realization it was
 activated from: its master's, or, while the master's later stages are
 drawn one occasion at a time, the master's stages and the pools of the
-cohorts or periods it reads. A master whose panels hold several cohorts
+cohorts or periods it takes. A master whose panels hold several cohorts
 records every cohort drawn so far, its pools keyed by the occasion the
 cohort opened at. Stage detail then has a \code{cohort} column and one row
 per cohort of a stage drawn by cohort, and pool detail a \code{cohort}
@@ -212,8 +214,7 @@ it.
 Not every design can be previewed. A stage below a with-replacement
 stage is refused, because the number of times each parent is hit is
 random, and so is a design whose non-final stage selects elements,
-which cannot be executed either
-(\code{samplyr_error_exante_unsupported}, \code{samplyr_error_stage_parent_id}).
+which cannot be executed either.
 }
 
 \examples{

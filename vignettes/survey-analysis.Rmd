@@ -229,12 +229,34 @@ options(old)
 ```
 
 `"adjust"` centers a lonely unit at the population mean, which is
-conservative. Collapsing each such stratum with a similar one before export
-is the other usual choice, and it is a design decision the analyst has to
-make. Allocating at least two units outside certainty to every stratum avoids
-the problem at the source. RWYB replicates refuse a singleton whose variance
-is needed, except under Poisson sampling and, with `lonely.psu =
-"certainty"`, at the final stage. `?variance_estimation` gives the certainty case.
+conservative. Allocating at least two units outside certainty to every
+stratum avoids the problem at the source. RWYB replicates refuse a
+singleton whose variance is needed, except under Poisson sampling and, with
+`lonely.psu = "certainty"`, at the final stage. `?variance_estimation`
+gives the certainty case.
+
+A design that draws one unit per stratum on purpose, for the control it
+gives over where the sample falls, groups its strata for the variance
+instead. The grouping is a design decision and is declared with
+`stratify_by(variance_strata = )`, from a frame column fixed before the
+draw. Below, one EA is drawn in each commune, and the communes of each
+province form one variance stratum.
+
+```{r variance-strata}
+one_per_commune <- sampling_design() |>
+  stratify_by(commune, variance_strata = province) |>
+  draw(n = 1) |>
+  execute(bfa_eas, seed = 5)
+
+svytotal(~households, as_svydesign(one_per_commune))
+```
+
+The sample and its weights are those of the design without the argument.
+The variance reads the EAs of a province as drawn with replacement from
+it, which overestimates on average by a term in the differences between
+the communes' totals. `?stratify_by` gives the estimator and its
+expectation, and `?variance_estimation` how each export reads the
+groups.
 
 ## Estimate a domain correctly
 

@@ -12,14 +12,16 @@ stratify_by(
   cost = NULL,
   cv = NULL,
   importance = NULL,
-  power = NULL
+  power = NULL,
+  variance_strata = NULL
 )
 }
 \arguments{
 \item{.data}{A \code{sampling_design} object (piped from \code{\link[=sampling_design]{sampling_design()}},
 \code{\link[=add_stage]{add_stage()}}, or \code{\link[=cluster_by]{cluster_by()}}), before the stage's \code{\link[=draw]{draw()}}.}
 
-\item{...}{Stratification variables as bare column names. A name given
+\item{...}{Stratification variables as bare column names, or as
+\code{.data[[v]]} for a name held in a variable. A name given
 here is a label and does not rename the variable. A label resembling one
 of the arguments below (\code{allocc}, \code{varianc}) is refused, because those
 arguments follow \code{...} and are matched exactly.}
@@ -34,7 +36,8 @@ differ
 \item \code{"proportional"}: Proportional to the number of the stage's sampling
 units in each stratum, or to \code{importance} when it is supplied
 \item \code{"neyman"}: Neyman optimal allocation (requires \code{variance})
-\item \code{"optimal"}: Cost-variance optimal allocation (requires \code{variance} and \code{cost})
+\item \code{"optimal"}: Cost-variance optimal allocation (requires \code{variance} and
+\code{cost})
 \item \code{"power"}: Power allocation (requires \code{cv} and \code{importance})
 }
 
@@ -44,9 +47,8 @@ gives 10/145/145 rather than 100/100/100. \code{execute()} reports this with
 a message of class \code{samplyr_message_allocation_capped} (see
 \link{execution_conditions}).
 
-An input the method does not read is refused with class
-\code{samplyr_error_alloc_unused_aux} rather than ignored: \code{variance}
-next to \code{"proportional"}, \code{cost} next to \code{"neyman"}, or any of
+An input the method does not read is refused rather than ignored:
+\code{variance} next to \code{"proportional"}, \code{cost} next to \code{"neyman"}, or any of
 \code{variance}, \code{cost}, \code{cv}, \code{importance}, \code{power} with no \code{alloc}.}
 
 \item{variance}{Stratum variances for Neyman or optimal allocation. Either
@@ -69,6 +71,15 @@ household total, or the importance measure of power allocation.}
 \item{power}{Power exponent \eqn{q} for power allocation.
 Must satisfy \eqn{0 \le q \le 1}. With \code{alloc = "power"} and no
 \code{power}, 0.5 is used.}
+
+\item{variance_strata}{Optional frame columns, bare or as \code{c(a, b)},
+whose values group the design strata into the strata of the variance
+estimator, for a stage that draws too few units per stratum to give a
+variance of its own. The selection, the weights and the allocation do
+not change. Read at any stage drawn with fixed counts without
+replacement, independently in each stratum, so not with the cube or a
+registered method that draws all strata at once. The section "Variance strata" below gives the estimator,
+its expectation and the checks.}
 }
 \value{
 A modified \code{sampling_design} object with stratification specified.
@@ -78,15 +89,20 @@ A modified \code{sampling_design} object with stratification specified.
 allocation method for a sampling design, so that every subgroup the
 variables define is represented. It applies to the current stage and comes
 before that stage's \code{\link[=draw]{draw()}}, which closes it.
-}
-\details{
-\subsection{Equal allocation}{
 
+What a scalar \code{n} in \code{\link[=draw]{draw()}} counts depends on \code{alloc}:\tabular{ll}{
+   Stage \tab \code{n = 5} takes \cr
+   No \code{stratify_by()} \tab 5 units \cr
+   \code{stratify_by()} without \code{alloc} \tab 5 units in each stratum \cr
+   \code{stratify_by(alloc = )} \tab 5 units in all, shared across the strata \cr
+   A later stage \tab The same, within each selected parent unit \cr
+}
+}
+\section{Equal allocation}{
 Each stratum receives n/H units, where H is the number of strata.
 }
 
-\subsection{Proportional allocation}{
-
+\section{Proportional allocation}{
 Each stratum receives \eqn{n \times N_h/N}{n * N_h/N} units, where \eqn{N_h}
 is the number of the stage's sampling units in stratum h and N their total.
 At a clustered stage \eqn{N_h} counts PSUs, not the elements inside them,
@@ -101,33 +117,27 @@ units, from \code{\link[svyplan:n_alloc]{svyplan::n_alloc()}} or \code{\link[svy
 cluster model, is passed to \code{\link[=draw]{draw()}} directly.
 }
 
-\subsection{Neyman allocation}{
-
-Minimizes variance for a fixed sample size. Each stratum receives
-\eqn{n \times (N_h \times S_h) / \sum(N_h \times S_h)}{n * (N_h * S_h) / sum(N_h * S_h)}
-units, where S_h is the stratum standard deviation. At a clustered stage
-the units allocated are PSUs, so S_h is the standard deviation of PSU
-totals.
+\section{Neyman allocation Minimizes variance for a fixed sample size. Each stratum}{
+receives \eqn{n \times (N_h \times S_h) / \sum(N_h \times S_h)}{n * (N_h *
+S_h) / sum(N_h * S_h)} units, where S_h is the stratum standard deviation. At
+a clustered stage the units allocated are PSUs, so S_h is the standard
+deviation of PSU totals.
 }
 
-\subsection{Optimal allocation}{
-
-Minimizes variance for fixed cost (or cost for fixed variance). Each
-stratum receives
-\eqn{n \times (N_h \times S_h / \sqrt{C_h}) / \sum(N_h \times S_h / \sqrt{C_h})}{n * (N_h * S_h / sqrt(C_h)) / sum(N_h * S_h / sqrt(C_h))}
-units, where C_h is the per-unit cost in stratum h.
+\section{Optimal allocation Minimizes variance for fixed cost (or cost for fixed}{
+variance). Each stratum receives \eqn{n \times (N_h \times S_h / \sqrt{C_h})
+/ \sum(N_h \times S_h / \sqrt{C_h})}{n * (N_h * S_h / sqrt(C_h)) / sum(N_h *
+S_h / sqrt(C_h))} units, where C_h is the per-unit cost in stratum h.
 }
 
-\subsection{Power allocation}{
-
+\section{Power allocation}{
 A compromise allocation (Bankier, 1988) with
 \eqn{n_h \propto C_h \times X_h^q}{n_h proportional to C_h * X_h^q}, where
 \eqn{C_h} is the stratum CV, \eqn{X_h} a stratum importance measure, and
 \eqn{q \in [0, 1]}{0 <= q <= 1}.
 }
 
-\subsection{Population bounds and redistribution}{
-
+\section{Population bounds and redistribution}{
 For an allocation method the realized sizes satisfy
 \eqn{\sum_h n_h = n}{sum(n_h) = n} and
 \eqn{0 \le n_h \le N_h}{0 <= n_h <= N_h} whenever the request is feasible.
@@ -150,26 +160,63 @@ rows nor the session locale, so a permuted frame gets the same allocation.
 Requesting more than the frame holds allocates every unit rather than
 failing, and \code{execute()} warns with class \code{samplyr_warning_census}, or
 \code{samplyr_warning_nominal_cap} for a random-size method (see
-\link{execution_conditions}). Bounds that make the request impossible are
-errors of class \code{samplyr_error_alloc_min_infeasible} or
-\code{samplyr_error_alloc_max_infeasible}.
+\link{execution_conditions}). Bounds that make the request impossible are refused.
 
-With-replacement (\code{srswr}, \code{pps_multinomial}) and minimum-replacement
-(\code{pps_chromy}, \code{pps_systematic_mr}) methods can select a unit more than
-once, so the number of
-distinct units does not bound the draws, and only \code{min_n} and \code{max_n} bind.
+With-replacement (\code{srswr}, \code{pps_multinomial}, \code{cube_wr}) and
+minimum-replacement (\code{pps_chromy}, \code{pps_systematic_mr}) methods can select
+a unit more than once, so the number of distinct units does not bound the
+draws, and only \code{min_n} and \code{max_n} bind.
 
 Per-stratum sizes given directly, through a scalar or named \code{n}, a \code{frac},
 or a data frame, are never redistributed. Selection caps an impossible one
 and reports it.
 }
 
-\subsection{Custom allocation}{
-
+\section{Custom allocation}{
 For sizes or rates chosen per stratum, pass \code{\link[=draw]{draw()}} a data frame as \code{n}
 or \code{frac}, with every stratification column plus an \code{n} or \code{frac} column.
 }
+
+\section{Variance strata}{
+A stratum that draws one unit has no variance estimate of its own. The
+collapsed strata estimator groups such strata and reads the units of each
+group as one stratum drawn with replacement (Wolter 2007, sec. 2.5).
+For a variance stratum \eqn{g} with \eqn{n_g} units drawn outside
+certainty and weighted unit totals \eqn{t_i}, the export computes
+\deqn{v_g = \frac{n_g}{n_g - 1} \sum_{i \in g} (t_i - \bar{t}_g)^2}{v_g = n_g / (n_g - 1) * sum_i (t_i - tbar_g)^2}
+and the variance is the sum of \eqn{v_g} over the variance strata.
+
+Let the design strata \eqn{h} of \eqn{g} draw fixed counts \eqn{n_h},
+with totals \eqn{Y_h} and \eqn{Y_g = \sum_h Y_h}. The expectation of
+\eqn{v_g} is then the true variance, plus the with-replacement excess of
+each design stratum, plus the between-strata term
+\deqn{\frac{n_g}{n_g - 1} \sum_{h \in g} n_h \left(\frac{Y_h}{n_h} - \frac{Y_g}{n_g}\right)^2,}{n_g / (n_g - 1) * sum_h n_h (Y_h / n_h - Y_g / n_g)^2,}
+which is nonnegative. With one draw per stratum the excess is zero, so
+the estimator overestimates the variance on average, by an amount that
+grows with the differences between the totals of the strata grouped
+together (Wolter 2007, Corollary 2.5.1). Strata expected to have similar
+totals make the better groups, judged from what the frame says of the
+strata and not from the units drawn (Valliant, Dever and Kreuter 2018,
+sec. 15.5.3).
+
+The grouping is read from the frame before any draw. \code{\link[=execute]{execute()}},
+\code{\link[=validate_frame]{validate_frame()}} and \code{\link[=variance_estimators]{variance_estimators()}} with a frame refuse the
+columns when they are missing where a stratum draws units outside
+certainty, when they vary within such a stratum, or when a variance
+stratum keeps fewer than two units drawn outside certainty. A stratum
+taken whole draws nothing and needs no value. A unit whose chance reaches one, by a
+certainty rule or by its size, counts as certain. Pooling a stratum that
+draws two units or more is allowed and reported with
+\code{samplyr_message_variance_strata_pooled}.
+
+At a later stage a label groups the strata of one parent unit, so the
+same label in two parents names two variance strata. The argument is
+refused with a random-size or with-replacement method, and beside a
+certainty plan with zones, which groups its zones itself.
+\link{variance_estimation} gives how each export reads the groups, units
+taken with certainty included.
 }
+
 \examples{
 # Simple stratification: 20 EAs per region
 sampling_design() |>
@@ -251,10 +298,23 @@ sampling_design() |>
   draw(n = 300, min_n = 2) |>
   execute(bfa_eas, seed = 2025)
 
+# One EA per commune, the communes of each province grouped for the
+# variance
+sampling_design() |>
+  stratify_by(commune, variance_strata = province) |>
+  draw(n = 1) |>
+  execute(bfa_eas, seed = 5)
+
 }
 \references{
 Bankier, M.D. (1988). Power allocations: determining sample sizes for
 subnational areas. \emph{The American Statistician}, 42(3), 174-177.
+
+Valliant, R., Dever, J.A. and Kreuter, F. (2018). \emph{Practical Tools for
+Designing and Weighting Survey Samples}. 2nd edition. Springer.
+
+Wolter, K.M. (2007). \emph{Introduction to Variance Estimation}. 2nd edition.
+Springer.
 }
 \seealso{
 \code{\link[=sampling_design]{sampling_design()}} for creating designs,

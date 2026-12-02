@@ -124,7 +124,7 @@ cluster_invariants_hold <- function(
 
 #' @noRd
 abort_cluster_invariants <- function(varying, cluster_vars) {
-  cli_abort(
+  abort_samplyr(
     c(
       "{.val {varying}} must be constant within each cluster defined by {.val {cluster_vars}}.",
       "i" = "Found clusters where {.val {varying}} varies across rows.",
@@ -314,7 +314,11 @@ sample_within_clusters <- function(
     ))
   }
 
-  cols <- selection_columns(frame, strata_spec$vars, draw_spec)
+  # The declared variance strata travel with the rows for the singleton count.
+  cols <- union(
+    selection_columns(frame, strata_spec$vars, draw_spec),
+    intersect(strata_spec$variance_strata, names(frame))
+  )
   row_col <- selection_row_column(names(frame))
   read_parent <- parent_table_reader(
     draw_spec,
@@ -610,7 +614,8 @@ sample_stratified <- function(
     res$sample,
     draw_spec,
     label_vars = strata_label_vars(strata_spec),
-    alloc = strata_spec$alloc
+    alloc = strata_spec$alloc,
+    variance_strata = strata_spec$variance_strata
   )
   signal_certainty_selected(
     frame,
@@ -641,7 +646,8 @@ signal_singleton_strata <- function(
   sample,
   draw_spec,
   label_vars = strata_vars,
-  alloc = NULL
+  alloc = NULL,
+  variance_strata = NULL
 ) {
   if (
     !is_wor_method(draw_spec) ||
@@ -675,6 +681,19 @@ signal_singleton_strata <- function(
     # may cross strata, are what needs two selections.
     drawn <- !certain & !is.na(group)
     per_group <- tabulate(group[drawn], max(c(0L, group[drawn])))
+    alone <- drawn & per_group[group] == 1L
+    single <- tabulate(sample_pool[alone], length(pool_keys)) > 0L
+  }
+  if (!is_null(variance_strata) && all(variance_strata %in% names(frame))) {
+    # Declared variance strata need two selections each, not every stratum.
+    # They are constant within a pool, so a pool's first row gives its group.
+    pool_row <- vctrs::vec_match(pools, frame[strata_vars])
+    group <- vctrs::vec_group_id(
+      frame[pool_row, variance_strata, drop = FALSE]
+    )[sample_pool]
+    # A pool taken whole has no variance and is exported in a cell of its own.
+    drawn <- !certain & (n_drawn < population - n_certain)[sample_pool]
+    per_group <- tabulate(group[drawn], max(c(0L, group)))
     alone <- drawn & per_group[group] == 1L
     single <- tabulate(sample_pool[alone], length(pool_keys)) > 0L
   }
@@ -909,7 +928,7 @@ sample_stratified_impl <- function(
 
     n_h <- stratum_info$.n_h[[i]]
     if (is_null(n_h) || length(n_h) == 0 || is.na(n_h)) {
-      cli_abort(
+      abort_samplyr(
         "Could not determine sample size for stratum {.val {stratum_key}}",
         class = "samplyr_error_internal"
       )
@@ -933,7 +952,7 @@ sample_stratified_impl <- function(
             e$call <- NULL
             stop(e)
           }
-          cli_abort(
+          abort_samplyr(
             c("{conditionMessage(e)}", "i" = where),
             call = NULL,
             class = "samplyr_error_method_failed"
@@ -1640,7 +1659,7 @@ sample_unstratified <- function(frame, draw_spec, trace_mode = "full") {
   } else if (!is_null(draw_spec$frac)) {
     frac_pool_size(N, draw_spec$frac, draw_spec)
   } else {
-    cli_abort(
+    abort_samplyr(
       "Cannot determine sample size",
       call = NULL,
       class = "samplyr_error_internal"
@@ -1727,7 +1746,7 @@ handle_empty_selection <- function(method_label, on_empty) {
   header <- "{method_label} sampling produced zero selections."
   switch(
     on_empty,
-    error = cli_abort(
+    error = abort_samplyr(
       c(
         header,
         "i" = "Increase {.arg frac} (or {.arg n}), or use a fixed-size method.",
@@ -1863,7 +1882,7 @@ draw_sample <- function(data, n, draw_spec, trace_mode = "full") {
   if (method %in% pps_methods) {
     mos_check <- data[[mos]]
     if (sum(mos_check) <= 0) {
-      cli_abort(
+      abort_samplyr(
         c(
           "Cannot use PPS sampling: sum of MOS variable {.var {mos}} is zero.",
           "i" = "At least one unit must have a positive measure of size."
@@ -2159,7 +2178,7 @@ draw_sample_pps_certainty <- function(
       NULL
     }
 
-    cli_abort(
+    abort_samplyr(
       c(
         "Certainty selection exceeds target sample size.",
         "x" = "Found {cert$n_certain} certainty unit{?s}, but {.arg n} = {n}.",
@@ -2236,7 +2255,7 @@ draw_sample_pps_certainty <- function(
     }
     if (!is_null(forced_idx) && any(prob_result$.certainty)) {
       # The execute gate refuses any plan whose remainder would cap.
-      cli_abort(
+      abort_samplyr(
         "Internal error: the remainder draw capped a PSU the certainty plan holds noncertainty.",
         call = NULL,
         class = "samplyr_error_internal"
@@ -2309,7 +2328,7 @@ draw_sample_pps_certainty <- function(
 draw_pps_zones <- function(data, n, method, mos_vals, draw_spec, zone, m) {
   parts <- split(seq_len(nrow(data)), zone)
   if (anyNA(zone) || n != m * length(parts)) {
-    cli_abort(
+    abort_samplyr(
       "Internal error: the zoned remainder does not draw {m} unit{?s} from every zone.",
       call = NULL,
       class = "samplyr_error_internal"
@@ -2349,7 +2368,7 @@ draw_pps_method <- function(data, n, method, mos_vals, draw_spec) {
   n_clipped <- 0L
 
   if (sum(mos_vals) <= 0) {
-    cli_abort(
+    abort_samplyr(
       c(
         "Cannot use PPS sampling: sum of MOS values is zero.",
         "i" = "At least one remaining unit must have a positive measure of size.",

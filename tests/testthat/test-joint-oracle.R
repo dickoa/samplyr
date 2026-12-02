@@ -129,6 +129,90 @@ test_that("joint expected hits across strata are products of first moments", {
   }
 })
 
+## Certainty units of a stage with hits
+
+# Oracle rung 1. Unit 1 is taken once by the certainty rule. The remaining
+# draws go to the other units, which have equal sizes, so their chances
+# equal the certainty unit's and only the flag tells them apart.
+oracle_certainty_hits <- function(method, size_rest, n_rest) {
+  rest <- oracle_for(method, size_rest, n_rest)
+  k <- length(size_rest) + 1L
+  joint <- matrix(1, k, k)
+  joint[-1, -1] <- rest$joint
+  joint[1, -1] <- joint[-1, 1] <- rest$e
+  joint
+}
+
+test_that("a certainty unit with the same expected hits as the others keeps its flag", {
+  frame <- data.frame(id = 1:3, size = c(100, 10, 10))
+  pairs_seen <- character(0)
+  for (method in c("pps_multinomial", "pps_systematic_mr")) {
+    design <- sampling_design() |>
+      draw(n = 3, method = method, mos = size, certainty_size = 50)
+    expected <- oracle_certainty_hits(method, c(10, 10), 2)
+    for (seed in 1:6) {
+      s <- suppressMessages(
+        execute(design, frame, seed = seed, frame_digest = "full")
+      )
+      ids <- unique(s$id)
+      pairs_seen <- union(pairs_seen, paste(method, length(ids)))
+      want <- expected[ids, ids, drop = FALSE]
+      expect_equal(joint_expectation(s, frame)$stage_1, want, tolerance = 1e-12)
+      expect_equal(joint_expectation(s)$stage_1, want, tolerance = 1e-12)
+    }
+    units <- frame_summary(s, detail = "unit", stages = 1)
+    expect_identical(units$is_certainty, c(TRUE, FALSE, FALSE))
+    expect_equal(frame_summary(s)$n_certainty, 1)
+    restored <- read_design(design_json(s, frame = frame))
+    expect_equal(frame_summary(restored)$n_certainty, 1)
+  }
+  # Multinomial draws both units in some seeds, which reaches the entry
+  # E(M2 M3) = 0.5; systematic draws each of them once in every seed.
+  expect_setequal(
+    pairs_seen,
+    c("pps_multinomial 2", "pps_multinomial 3", "pps_systematic_mr 3")
+  )
+
+  # A summarized digest holds no flags, so it refuses rather than read
+  # the pool as three exchangeable units.
+  s <- suppressMessages(execute(
+    sampling_design() |>
+      draw(n = 3, method = "pps_multinomial", mos = size, certainty_size = 50),
+    frame,
+    seed = 1
+  ))
+  expect_error(joint_expectation(s), class = "samplyr_error_digest_summarized")
+  expect_equal(
+    joint_expectation(s, frame)$stage_1,
+    oracle_certainty_hits("pps_multinomial", c(10, 10), 2)[
+      unique(s$id),
+      unique(s$id)
+    ],
+    tolerance = 1e-12
+  )
+})
+
+test_that("a pool where every unit is certain gives one hit to each", {
+  frame <- data.frame(id = 1:4, size = 100)
+  s <- suppressMessages(execute(
+    sampling_design() |>
+      draw(
+        n = 2,
+        method = "pps_multinomial",
+        mos = size,
+        certainty_size = 50,
+        certainty_overflow = "allow"
+      ),
+    frame,
+    seed = 1,
+    frame_digest = "full"
+  ))
+  expect_identical(sort(s$id), 1:4)
+  expect_equal(joint_expectation(s, frame)$stage_1, matrix(1, 4, 4))
+  expect_equal(joint_expectation(s)$stage_1, matrix(1, 4, 4))
+  expect_equal(frame_summary(s)$n_certainty, 4)
+})
+
 ## A later stage under repeated parents
 
 test_that("a later stage's joint expected hits multiply across parent hits", {

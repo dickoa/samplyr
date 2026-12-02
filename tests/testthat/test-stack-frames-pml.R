@@ -267,3 +267,84 @@ test_that("the estimator states what it needs of a stack", {
     class = "samplyr_error_survey_argument"
   )
 })
+
+test_that("replicates that empty a domain of the estimator are refused", {
+  skip_if_not_installed("survey")
+  # Frame a alone holds ids 1 to 3, the overlap 4 to 6 and frame b alone
+  # 7 to 9. A sample of a with one unit alone loses that domain in the
+  # jackknife replicate that deletes it, and the estimator would divide by
+  # a zero total there.
+  pop <- data.frame(id = 1:9, in_a = 1:9 <= 6, in_b = 1:9 >= 4, y = 1:9)
+  draw_a <- function(seed) {
+    suppressMessages(execute(
+      sampling_design() |> draw(n = 3),
+      pop[pop$in_a, ],
+      seed = seed
+    ))
+  }
+  seed <- Find(function(s) sum(draw_a(s)$id <= 3) == 1L, 1:50)
+  expect_false(is.null(seed))
+  draw_b <- function(seed) {
+    suppressMessages(execute(
+      sampling_design() |> draw(n = 3),
+      pop[pop$in_b, ],
+      seed = seed
+    ))
+  }
+  seed_b <- Find(
+    function(s) any(draw_b(s)$id <= 6) && any(draw_b(s)$id > 6),
+    101:150
+  )
+  expect_false(is.null(seed_b))
+  stack <- stack_frames(
+    a = draw_a(seed),
+    b = draw_b(seed_b),
+    membership = c(a = "in_a", b = "in_b"),
+    key = id
+  )
+  expect_error(
+    pml_export(stack, type = "JK1"),
+    "units of frame a alone",
+    class = "samplyr_error_survey_multiframe_unsupported"
+  )
+  withr::with_seed(1, {
+    expect_error(
+      pml_export(stack, type = "bootstrap"),
+      class = "samplyr_error_survey_multiframe_unsupported"
+    )
+  })
+
+  # Two units in every domain keep each of them in every jackknife
+  # replicate.
+  pop <- data.frame(id = 1:18, in_a = 1:18 <= 12, in_b = 1:18 >= 7, y = 1:18)
+  both <- function(s) {
+    a <- suppressMessages(execute(
+      sampling_design() |> draw(n = 6),
+      pop[pop$in_a, ],
+      seed = s
+    ))
+    b <- suppressMessages(execute(
+      sampling_design() |> draw(n = 6),
+      pop[pop$in_b, ],
+      seed = s + 1000
+    ))
+    list(a = a, b = b)
+  }
+  kept <- function(x) {
+    sum(x$a$id <= 6) >= 2 &&
+      sum(x$a$id > 6) >= 2 &&
+      sum(x$b$id >= 13) >= 2 &&
+      sum(x$b$id < 13) >= 2
+  }
+  seed <- Find(function(s) kept(both(s)), 1:200)
+  expect_false(is.null(seed))
+  samples <- both(seed)
+  stack <- stack_frames(
+    a = samples$a,
+    b = samples$b,
+    membership = c(a = "in_a", b = "in_b"),
+    key = id
+  )
+  se <- survey::SE(survey::svytotal(~y, pml_export(stack, type = "JK1")))
+  expect_true(is.finite(se) && se > 0)
+})

@@ -58,6 +58,15 @@ print_stage <- function(stage, num, design = NULL) {
       paste0("Strata: ", vars_str, alloc_str),
       bullet = "bullet"
     )
+    if (!is_null(strata$variance_strata)) {
+      cli::cat_bullet(
+        paste0(
+          "Variance strata: ",
+          paste(strata$variance_strata, collapse = ", ")
+        ),
+        bullet = "bullet"
+      )
+    }
   }
 
   if (!is_null(stage$clusters)) {
@@ -418,6 +427,26 @@ digest_universe_units <- function(digest) {
   NA_real_
 }
 
+#' Mean and range of weights, each to three significant digits
+#'
+#' Significant digits keep a weight below 0.01 or above 1,000 readable,
+#' where fixed decimals print 0 or noise. Weights from 1e-4 to below 1e7
+#' print in fixed notation, others in scientific notation.
+#' @noRd
+format_weight_range <- function(w) {
+  format_weight_summary(mean(w), min(w), max(w))
+}
+
+#' @noRd
+format_weight_summary <- function(mean, min, max) {
+  fmt <- function(v) {
+    v <- signif(v, 3)
+    fixed <- is.finite(v) && (v == 0 || (abs(v) >= 1e-4 && abs(v) < 1e7))
+    format(v, scientific = !fixed, trim = TRUE)
+  }
+  paste0(fmt(mean), " [", fmt(min), ", ", fmt(max), "]")
+}
+
 #' @rdname print.samplyr
 #' @return For `tbl_sum()`, a named character vector of header lines.
 #' @export
@@ -484,15 +513,7 @@ tbl_sum.tbl_sample <- function(x, ...) {
     kind <- if (is_null(share)) "" else "shared, "
     result <- c(
       result,
-      "Weights" = paste0(
-        kind,
-        round(mean(w), 2),
-        " [",
-        round(min(w), 2),
-        ", ",
-        round(max(w), 2),
-        "]"
-      )
+      "Weights" = paste0(kind, format_weight_range(w))
     )
   }
 
@@ -771,16 +792,26 @@ print.frame_stack <- function(x, ...) {
       ),
       bullet = "info"
     )
-  }
-  hits <- names(which(overlaps$expectation_kind == "expected_hits"))
-  if (length(hits) > 0L) {
-    cli::cat_bullet(
-      cli::format_inline(paste0(
-        "{cli::qty(length(hits))}Frame{?s} {.val {hits}} can select a unit ",
-        "more than once, so {?its/their} overlaps are expected hits"
-      )),
-      bullet = "info"
-    )
+    n_uncovered <- overlaps$n_uncovered %||% 0L
+    if (n_uncovered > 0L) {
+      cli::cat_bullet(
+        cli::format_inline(paste0(
+          "{n_uncovered} unit{?s} of the registers can be selected by no ",
+          "frame, and the estimates leave {?it/them} out"
+        )),
+        bullet = "info"
+      )
+    }
+    hits <- names(which(overlaps$expectation_kind == "expected_hits"))
+    if (length(hits) > 0L) {
+      cli::cat_bullet(
+        cli::format_inline(paste0(
+          "{cli::qty(length(hits))}Frame{?s} {.val {hits}} can select a ",
+          "unit more than once, so {?its/their} overlaps are expected hits"
+        )),
+        bullet = "info"
+      )
+    }
   }
   # Duplicate-frame units need an estimation-time compositing choice.
   cli::cat_bullet(
@@ -992,7 +1023,7 @@ print.samplyr_design_comparison <- function(x, ...) {
   checks <- x$checks
   for (i in seq_len(nrow(checks))) {
     where <- if (is.na(checks$stage[[i]])) {
-      check <- checks$check[[i]]
+      check <- gsub("_", " ", checks$check[[i]], fixed = TRUE)
       paste0(toupper(substr(check, 1, 1)), substring(check, 2))
     } else {
       paste0("Stage ", checks$stage[[i]], " ", checks$check[[i]])
@@ -1071,6 +1102,7 @@ print_specification <- function(spec, kind = NULL) {
       spec$aspect[[i]],
       method = "method",
       mos = "measure of size",
+      variance_strata = "variance strata",
       reserve = "reserve",
       control = "control sort",
       aux = "balancing",

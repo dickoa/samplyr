@@ -597,14 +597,10 @@ abort_reserve_protocol <- function(problems, labels, call = caller_env()) {
             released.",
     gap = "The released reserve units are not ranks 1 to m in release order."
   )
-  # Pool labels hold frame values, which cli must not interpolate.
-  escape <- function(x) {
-    gsub("}", "}}", gsub("{", "{{", x, fixed = TRUE), fixed = TRUE)
-  }
   bullets <- character(0)
   for (reason in names(problems)) {
     pools <- labels[problems[[reason]]]
-    shown <- escape(utils::head(pools, 5L))
+    shown <- cli_literal(utils::head(pools, 5L))
     more <- length(pools) - length(shown)
     bullets <- c(
       bullets,

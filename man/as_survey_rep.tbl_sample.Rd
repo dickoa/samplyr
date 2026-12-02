@@ -2,12 +2,19 @@
 % Please edit documentation in R/survey.R
 \name{as_survey_rep.tbl_sample}
 \alias{as_survey_rep.tbl_sample}
+\alias{as_survey_rep.frame_stack}
+\alias{as_survey_rep.rotation_occasion}
 \title{Convert a tbl_sample to a srvyr replicate-weight tbl_svy object}
 \usage{
 \method{as_survey_rep}{tbl_sample}(.data, ...)
+
+\method{as_survey_rep}{frame_stack}(.data, ...)
+
+\method{as_survey_rep}{rotation_occasion}(.data, ...)
 }
 \arguments{
-\item{.data}{A \code{tbl_sample} object produced by \code{\link[=execute]{execute()}}.}
+\item{.data}{A \code{tbl_sample} object produced by \code{\link[=execute]{execute()}}, or a frame
+stack from \code{\link[=stack_frames]{stack_frames()}}.}
 
 \item{...}{Additional arguments passed to \code{as_svrepdesign()}.}
 }
@@ -18,6 +25,11 @@ A replicate-weight \code{tbl_svy} object from the srvyr package.
 Creates a \link[srvyr:tbl_svy]{srvyr::tbl_svy} replicate design from a \code{tbl_sample} by first
 converting to a \code{svyrep.design} object via \code{as_svrepdesign()},
 then wrapping with \code{\link[srvyr:as_survey_rep]{srvyr::as_survey_rep()}}.
+}
+\details{
+A frame stack from \code{\link[=stack_frames]{stack_frames()}} is converted through
+\code{as_svrepdesign()} like a sample. A rotation occasion is refused as
+\code{as_svrepdesign()} refuses it.
 }
 \examples{
 \dontshow{if (requireNamespace("srvyr", quietly = TRUE)) withAutoprint(\{ # examplesIf}

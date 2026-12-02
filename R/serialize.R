@@ -1,130 +1,3 @@
-#' Summarize a sampling design as a list
-#'
-#' Summarizes a sampling design as a plain list for inspection. The list is
-#' not a complete record of the design. It leaves out settings such as `cv`,
-#' `importance`, `power`, `prn` and `certainty_overflow`, and the values of a
-#' table of sizes. [write_design()] and [design_json()] keep every setting.
-#'
-#' @param x A `sampling_design` object
-#' @param ... Must be empty.
-#'
-#' @return A list representation of the design containing:
-#'   - `title`: The design title (if any)
-#'   - `stages`: A list of stage specifications
-#'
-#' @examples
-#' design <- sampling_design(title = "Household Survey") |>
-#'   stratify_by(region, alloc = "proportional") |>
-#'   draw(n = 500)
-#'
-#' as.list(design)
-#'
-#' @family serialization
-#' @export
-as.list.sampling_design <- function(x, ...) {
-  rlang::check_dots_empty()
-  result <- list(
-    title = x$title
-  )
-
-  result$stages <- lapply(x$stages, function(stage) {
-    stage_list <- list()
-
-    if (!is_null(stage$label)) {
-      stage_list$label <- stage$label
-    }
-
-    if (!is_null(stage$strata)) {
-      stage_list$strata <- list(
-        vars = stage$strata$vars,
-        alloc = stage$strata$alloc
-      )
-      if (!is_null(stage$strata$variance)) {
-        stage_list$strata$variance_columns <- names(stage$strata$variance)
-      }
-      if (!is_null(stage$strata$cost)) {
-        stage_list$strata$cost_columns <- names(stage$strata$cost)
-      }
-    }
-
-    if (!is_null(stage$clusters)) {
-      stage_list$clusters <- list(
-        vars = declared_cluster_vars(stage$clusters),
-        nest = stage$clusters$nest
-      )
-    }
-
-    if (!is_null(stage$draw_spec)) {
-      stage_list$draw <- list()
-      if (!is_null(stage$draw_spec$n)) {
-        if (is.data.frame(stage$draw_spec$n)) {
-          stage_list$draw$n <- "custom (data frame)"
-          stage_list$draw$n_columns <- names(stage$draw_spec$n)
-        } else {
-          stage_list$draw$n <- stage$draw_spec$n
-        }
-      }
-      if (!is_null(stage$draw_spec$frac)) {
-        if (is.data.frame(stage$draw_spec$frac)) {
-          stage_list$draw$frac <- "custom (data frame)"
-          stage_list$draw$frac_columns <- names(stage$draw_spec$frac)
-        } else {
-          stage_list$draw$frac <- stage$draw_spec$frac
-        }
-      }
-      stage_list$draw$method <- stage$draw_spec$method
-      if (!is_null(stage$draw_spec$mos)) {
-        stage_list$draw$mos <- stage$draw_spec$mos
-      }
-      if (!is_null(stage$draw_spec$aux)) {
-        stage_list$draw$aux <- stage$draw_spec$aux
-      }
-      if (!is_null(stage$draw_spec$bounds)) {
-        stage_list$draw$bounds <- stage$draw_spec$bounds
-      }
-      if (!is_null(stage$draw_spec$spread)) {
-        stage_list$draw$spread <- stage$draw_spec$spread
-      }
-      if (!is_null(stage$draw_spec$control)) {
-        stage_list$draw$control <- vapply(
-          stage$draw_spec$control,
-          rlang::as_label,
-          character(1)
-        )
-      }
-      if (!is_null(stage$draw_spec$min_n)) {
-        stage_list$draw$min_n <- stage$draw_spec$min_n
-      }
-      if (!is_null(stage$draw_spec$max_n)) {
-        stage_list$draw$max_n <- stage$draw_spec$max_n
-      }
-      if (!is_null(stage$draw_spec$certainty_size)) {
-        stage_list$draw$certainty_size <- stage$draw_spec$certainty_size
-      }
-      if (!is_null(stage$draw_spec$certainty_prop)) {
-        stage_list$draw$certainty_prop <- stage$draw_spec$certainty_prop
-      }
-      if (!is_null(stage$draw_spec$round)) {
-        stage_list$draw$round <- stage$draw_spec$round
-      }
-      if (
-        !is_null(stage$draw_spec$on_empty) &&
-          stage$draw_spec$on_empty != "error"
-      ) {
-        stage_list$draw$on_empty <- stage$draw_spec$on_empty
-      }
-      if (identical(stage$draw_spec$on_capped, "error")) {
-        stage_list$draw$on_capped <- stage$draw_spec$on_capped
-      }
-      if (!is_null(stage$draw_spec$reserve)) {
-        stage_list$draw$reserve <- stage$draw_spec$reserve
-      }
-    }
-    stage_list
-  })
-  result
-}
-
 ## Design files
 
 # The disk format is a versioned JSON envelope.
@@ -135,7 +8,7 @@ as.list.sampling_design <- function(x, ...) {
 
 design_format_id <- "samplyr/design"
 # Every file declares the current version. Earlier versions were never released.
-design_format_version <- 5L
+design_format_version <- 6L
 method_vocabulary_id <- "samplyr/common-sampling-method"
 method_vocabulary_version <- 2L
 
@@ -162,15 +35,14 @@ shared_sample_transformation_version <- 1L
 #' The file is versioned JSON, diffable in version control. It stores the
 #' complete design specification (stages, stratification, clustering, draw
 #' settings, including per-stratum vectors and data frames), never the frame
-#' data itself. A certainty plan from svyplan is the exception: its PSU
-#' register (identifiers, strata, sizes and certainty flags) is part of the
-#' design and is written with it. JSON reads numbers back as doubles, which
-#' hold every integer from -2^53 to 2^53 exactly, so a register of 64-bit
-#' integer identifiers (bit64) is written only within that range. Beyond it
-#' an identifier can read back as its neighbor, and the register is refused
-#' (`samplyr_error_serialize_unsupported`). Give such identifiers as
-#' character labels, or keep the design with [saveRDS()], which preserves
-#' their type.
+#' data itself. A certainty plan from svyplan is the exception: its PSU register
+#' (identifiers, strata, sizes and certainty flags) is part of the design and is
+#' written with it. JSON reads numbers back as doubles, which hold every integer
+#' from -2^53 to 2^53 exactly, so a register of 64-bit integer identifiers
+#' (bit64) is written only within that range. Beyond it an identifier can read
+#' back as its neighbor, and the register is refused. Give such identifiers as
+#' character labels, or keep the design with [saveRDS()], which preserves their
+#' type.
 #'
 #' A file written from an executed sample can also contain its frame digest.
 #' That digest retains selected-unit identifiers and may contain per-unit
@@ -178,14 +50,14 @@ shared_sample_transformation_version <- 1L
 #' even though it does not contain the ordinary frame columns.
 #'
 #' @details
-#' ## Lifecycle
+#' # Lifecycle
 #'
 #' The serialization interface and its samplyr-native file format are
 #' experimental. They are not a finalized cross-tool interchange standard,
 #' and the structure may change. `vignette("serialization")` walks through
 #' the file contents and the replay workflow.
 #'
-#' ## Frame information
+#' # Frame information
 #'
 #' Design files are frame-independent. Every file records the columns each
 #' stage needs (stratification, clustering, `mos`, `prn`, `aux`, `bounds`,
@@ -195,7 +67,7 @@ shared_sample_transformation_version <- 1L
 #' fingerprint: portable dimensions and column types in `frame`, plus the R
 #' source label, native classes, and content hash in `tools.samplyr`.
 #'
-#' ## Execution receipts
+#' # Execution receipts
 #'
 #' When `x` is a `tbl_sample`, the file also records an execution receipt:
 #' every [execute()] argument that affects the result (`seed`, executed
@@ -236,7 +108,7 @@ shared_sample_transformation_version <- 1L
 #' `write_design()` warns with class `samplyr_warning_receipt_chained` and
 #' gives the recipe of [replay_design()].
 #'
-#' ## File size
+#' # File size
 #'
 #' A receipt carries the sample's frame digest, which [execute()] records
 #' by default (`frame_digest = "summary"`) with one entry per frame unit of a
@@ -248,7 +120,7 @@ shared_sample_transformation_version <- 1L
 #' `frame_digest = "none"` writes a file of a few kilobytes, without the
 #' digest that [frame_summary()] and [replay_design()] read.
 #'
-#' ## Control expressions
+#' # Control expressions
 #'
 #' `draw(control = ...)` expressions are stored as declarative JSON terms
 #' (`"ascending"`, `"descending"`, or `"serpentine"`, with their variables),
@@ -256,7 +128,7 @@ shared_sample_transformation_version <- 1L
 #' and [serp()] can be represented, and `write_design()` errors on anything
 #' else.
 #'
-#' ## Collections and shared weights
+#' # Collections and shared weights
 #'
 #' A `frame_stack` from [stack_frames()] is written as `samplyr/frame-stack`.
 #' Each component entry is a complete `samplyr/design` document plus its name
@@ -279,7 +151,7 @@ shared_sample_transformation_version <- 1L
 #' or the collection without them, and rebuild afterwards. `saveRDS()`
 #' preserves any of these objects whole.
 #'
-#' ## Document validation
+#' # Document validation
 #'
 #' Reads and writes check the document before reconstruction or file
 #' creation, with native R checks generated from the same source as the
@@ -287,7 +159,7 @@ shared_sample_transformation_version <- 1L
 #' malformed structures and contradictory method descriptors are refused, and
 #' so is a nonempty `required_extensions` array at any level, since no
 #' executable extensions are currently supported. The reader accepts design
-#' format version 5 and version 1 of the frame-stack and shared-sample
+#' format version 6 and version 1 of the frame-stack and shared-sample
 #' formats. An optional `execution.frame_digest` is exempt and keeps its own
 #' version check and warn-and-drop policy. Frame-dependent checks run in
 #' [validate_frame()] and [execute()]. Validation errors name
@@ -372,7 +244,7 @@ shared_sample_transformation_version <- 1L
 write_design <- function(x, path, frame = NULL, ..., pretty = TRUE) {
   check_keyword_args(enquos(...), "pretty")
   if (!is_character(path) || length(path) != 1 || is.na(path)) {
-    cli_abort(
+    abort_samplyr(
       "{.arg path} must be a single file path",
       class = "samplyr_error_serialize_argument"
     )
@@ -443,7 +315,7 @@ design_json <- function(x, frame = NULL, ..., pretty = FALSE) {
 #' @export
 read_design <- function(file) {
   if (!is_character(file) || length(file) != 1) {
-    cli_abort(
+    abort_samplyr(
       "{.arg file} must be a single file path or JSON string",
       class = "samplyr_error_serialize_argument"
     )
@@ -451,7 +323,7 @@ read_design <- function(file) {
   # Never let design reading fetch URL-shaped input.
   if (!grepl("^[[:space:]]*[{[]", file)) {
     if (grepl("^[A-Za-z][A-Za-z0-9+.-]+://", file)) {
-      cli_abort(
+      abort_samplyr(
         c(
           "{.arg file} must be a local file path or a JSON string, not a URL.",
           "i" = "Download the file first and read the local copy."
@@ -460,7 +332,7 @@ read_design <- function(file) {
       )
     }
     if (!file.exists(file)) {
-      cli_abort(
+      abort_samplyr(
         "{.arg file} is not valid JSON or a path to an existing file.",
         class = "samplyr_error_design_file_malformed"
       )
@@ -475,7 +347,7 @@ read_design <- function(file) {
   payload <- tryCatch(
     jsonlite::fromJSON(json, simplifyVector = FALSE),
     error = function(cnd) {
-      cli_abort(
+      abort_samplyr(
         "{.arg file} is not valid JSON or a readable file.",
         parent = cnd,
         class = "samplyr_error_design_file_malformed",
@@ -508,36 +380,31 @@ read_design <- function(file) {
 #' warns when recorded R or package versions differ.
 #'
 #' When the design was saved with a frame fingerprint, `frame` is compared
-#' against it before replaying. A differing frame still yields a valid
-#' sample, but not the recorded one, so the default is to error. Several
-#' frames are compared one by one, and a mismatch names the register by
-#' position and recorded label. A wrong number of frames is
-#' `samplyr_error_replay_frame_count`. After replaying, the row count is
-#' checked against the receipt's `n_selected`.
+#' against it before replaying. A differing frame still yields a valid sample,
+#' but not the recorded one, so the default is to error. Several frames are
+#' compared one by one, and a mismatch names the register by position and
+#' recorded label. A wrong number of frames is refused. After replaying, the row
+#' count is checked against the receipt's `n_selected`.
 #'
-#' A `chained` sample, produced by several [execute()] calls, is replayed
-#' call by call, each under its own seed, stages and RNG kind. The first
-#' call and each continuation read the frames given here, a new phase reads
-#' the phase replayed before it, and an occasion reads its replayed master.
-#' An occasion of a [rotation_program()] is rebuilt from the panels, visits
-#' and activation pools its receipt records, not from the selection's own
-#' schedule. A record whose panels and pools contradict each other, or an
-#' occasion recorded under a schedule other than its master's, is
-#' `samplyr_error_replay_occasion`.
-#' Inherited panels and replicates are carried rather than declared again.
-#' A call recorded with `replicate` keeps that replicate of its replayed
-#' stack before its settlement or the next call, and a replicate the call
-#' did not draw is `samplyr_error_replay_replicate`.
-#' The fingerprints cover every call's frames, and the row count is checked
-#' after each call. An earlier call run without a seed is
-#' `samplyr_error_receipt_no_seed`. When a new phase was drawn from a sample
-#' modified after its execution, the record starts at that phase, and its
-#' frame must be the modified sample as the `tbl_sample` it was
-#' (`samplyr_error_replay_phase_frame` otherwise).
+#' A `chained` sample, produced by several [execute()] calls, is replayed call
+#' by call, each under its own seed, stages and RNG kind. The first call and
+#' each continuation read the frames given here, a new phase reads the phase
+#' replayed before it, and an occasion reads its replayed master. An occasion of
+#' a [rotation_program()] is rebuilt from the panels, visits and activation
+#' pools its receipt records, not from the selection's own schedule. A record
+#' whose panels and pools contradict each other, or an occasion recorded under a
+#' schedule other than its master's, is refused. Inherited panels and replicates
+#' are carried rather than declared again. A call recorded with `replicate`
+#' keeps that replicate of its replayed stack before its settlement or the next
+#' call, and a replicate the call did not draw is refused. The fingerprints
+#' cover every call's frames, and the row count is checked after each call. An
+#' earlier call run without a seed is refused. When a new phase was drawn from a
+#' sample modified after its execution, the record starts at that phase, and its
+#' frame must be the modified sample as the `tbl_sample` it was.
 #'
 #' A chained receipt that does not record its earlier calls (a continuation
 #' of a modified sample, or a file written before receipts recorded earlier
-#' calls) is refused with class `samplyr_error_receipt_chained`. The refusal
+#' calls) is refused. The refusal
 #' carries the final call's `seed` and `stages` as fields and gives the
 #' recipe. Rebuild the sample that call ran on by replaying its own receipt,
 #' or keep it when it was modified, since no receipt rebuilds a modified
@@ -571,9 +438,9 @@ read_design <- function(file) {
 #' fingerprint.
 #'
 #' A panel assignment record naming an algorithm or schema version this
-#' samplyr does not know is `samplyr_error_panel_record_unsupported`. One
+#' samplyr does not know is refused. One
 #' that lacks what its stated version requires, or is not a set of named
-#' fields, is `samplyr_error_panel_record_malformed`. Neither is replayed
+#' fields, is refused. Neither is replayed
 #' under the current law or repaired, since the assignment stage decides the
 #' assignment units and filling in a missing one would replay a different
 #' assignment.
@@ -711,7 +578,7 @@ replay_design <- function(
     )$samplyr$execution$environment
     recorded_digest <- receipt$frame_digest
   } else {
-    cli_abort(
+    abort_samplyr(
       "{.arg x} must be a {.cls sampling_design} or a {.cls tbl_sample}",
       class = "samplyr_error_design_expected"
     )
@@ -924,16 +791,16 @@ replay_design <- function(
 #' Compare a replayed sample's frame digest with the recorded one
 #'
 #' The row count alone passed a replay that drew the same units with other
-#' probabilities, after the way `frac` resolves for a custom random-size
-#' method changed. The digest records each pool's size, target, expectation,
+#' probabilities, after the way `frac` resolves for a custom random-size method
+#' changed. The digest records each pool's size, target, expectation,
 #' realization and chance, and either every unit's chance or chance quantiles
 #' per pool, so comparing them catches a change in what was drawn or how,
-#' whatever caused it. The replay captures in the recorded mode so that the
-#' unit chances of a full digest are compared too. For a design saved without its frame it
-#' is also the only check that the frame is the recorded one. Nothing is
-#' compared when either side has no complete digest, as with
-#' `frame_digest = "none"`, under `fingerprint = "ignore"`, or once a frame
-#' difference has been reported.
+#' whatever caused it. The replay captures in the recorded mode so that the unit
+#' chances of a full digest are compared too. For a design saved without its
+#' frame it is also the only check that the frame is the recorded one. Nothing
+#' is compared when either side has no complete digest, as with `frame_digest =
+#' "none"`, under `fingerprint = "ignore"`, or once a frame difference has been
+#' reported.
 #' @noRd
 check_replay_digest <- function(recorded, replayed) {
   complete <- function(d) !is_null(d) && identical(d$status, "complete")
@@ -1354,7 +1221,7 @@ with_replay_rng <- function(rng, code, call = caller_env()) {
       )
     ),
     error = function(cnd) {
-      cli_abort(
+      abort_samplyr(
         "Cannot restore the RNG configuration recorded for this execution.",
         parent = cnd,
         class = "samplyr_error_replay_rng",
@@ -1548,7 +1415,7 @@ decode_within_marker <- function(within) {
     singleton = NULL,
     cluster = rlang::sym(within$col),
     extended = rlang::call2("extend_links", rlang::sym(within$col)),
-    cli_abort(
+    abort_samplyr(
       "Unknown {.arg within} mode {.val {within$mode}}",
       class = "samplyr_error_design_file_malformed"
     )
@@ -1573,7 +1440,7 @@ decode_multiplicity_marker <- function(multiplicity) {
       rlang::sym(multiplicity$col),
       total = rlang::call2("complete_links")
     ),
-    cli_abort(
+    abort_samplyr(
       "Unknown {.arg multiplicity} mode {.val {multiplicity$mode}}",
       class = "samplyr_error_design_file_malformed"
     )
@@ -2017,7 +1884,7 @@ design_payload <- function(
     }
     design <- get_design(x)
     if (is_null(design)) {
-      cli_abort(
+      abort_samplyr(
         "{.arg x} does not carry a stored design",
         call = call,
         class = "samplyr_error_tbl_sample_missing_attributes"
@@ -2034,7 +1901,7 @@ design_payload <- function(
       "design_tools"
     )$samplyr$execution$environment
   } else {
-    cli_abort(
+    abort_samplyr(
       "{.arg x} must be a {.cls sampling_design} or a {.cls tbl_sample}",
       call = call,
       class = "samplyr_error_design_expected"
@@ -2076,7 +1943,7 @@ design_payload <- function(
         "{.arg x} is being saved without a frame fingerprint.",
         "i" = "The receipt can be replayed, but {.fn replay_design} cannot
              verify that the supplied frame is the one originally sampled.",
-        "i" = "Supply {.arg frame} to {.fn write_design} for verifiable
+        "i" = "Supply {.arg frame} to {.fn {fn_name}} for verifiable
              replay."
       ),
       class = "samplyr_warning_no_fingerprint"
@@ -2223,11 +2090,14 @@ encode_stage <- function(stage) {
   if (!is_null(stage$strata)) {
     strata <- list(vars = I(stage$strata$vars))
     strata$alloc <- stage$strata$alloc
-    strata$variance <- encode_value(stage$strata$variance)
+    strata$variance <- encode_value(stage$strata[["variance"]])
     strata$cost <- encode_value(stage$strata$cost)
     strata$cv <- encode_value(stage$strata$cv)
     strata$importance <- encode_value(stage$strata$importance)
     strata$power <- stage$strata$power
+    if (!is_null(stage$strata$variance_strata)) {
+      strata$variance_strata <- I(stage$strata$variance_strata)
+    }
     out$strata <- strata
   }
 
@@ -2349,7 +2219,7 @@ encode_value <- function(x) {
     return(x)
   }
   if (!is.atomic(x)) {
-    cli_abort(
+    abort_samplyr(
       "Cannot serialize a value of class {.cls {class(x)}}",
       class = "samplyr_error_serialize_unsupported"
     )
@@ -2371,7 +2241,7 @@ check_controls_serializable <- function(design, call = caller_env()) {
   for (stage in design$stages) {
     for (quo in stage$draw_spec$control %||% list()) {
       if (!control_expr_serializable(quo_get_expr(quo))) {
-        cli_abort(
+        abort_samplyr(
           c(
             "Cannot serialize the control expression
              {.code {as_label(quo)}}.",
@@ -2462,7 +2332,7 @@ decode_control_term <- function(term, call = caller_env()) {
     )
   }
   if (type != "serpentine" && length(variables) != 1) {
-    cli_abort(
+    abort_samplyr(
       "Control type {.val {type}} requires exactly one variable.",
       call = call,
       class = "samplyr_error_serialize_unsupported"
@@ -2666,6 +2536,7 @@ design_requirements <- function(design) {
     reqs <- c(
       reqs,
       add_req(stage$strata$vars, "strata", i),
+      add_req(stage$strata$variance_strata, "variance_strata", i),
       add_req(declared_cluster_vars(stage$clusters), "clusters", i),
       add_req(spec$mos, "mos", i),
       add_req(spec$prn, "prn", i),
@@ -3383,7 +3254,7 @@ decode_shared_sample_payload <- function(payload, call = caller_env()) {
       version != floor(version) ||
       version > shared_sample_format_version
   ) {
-    cli_abort(
+    abort_samplyr(
       c(
         "Shared-weight sample file format version {.val {version}} is not
          supported.",
@@ -3471,7 +3342,7 @@ decode_weight_share_call <- function(transformation, call = caller_env()) {
       !is_scalar_string(spec$multiplicity$mode) ||
       !is_scalar_string(spec$target_scope)
   ) {
-    cli_abort(
+    abort_samplyr(
       c(
         "Shared-weight sample file has an unreadable transformation.",
         "i" = "It records the join maps, how links are grouped, how the
@@ -3514,7 +3385,7 @@ decode_frame_stack_payload <- function(payload, call = caller_env()) {
       version != floor(version) ||
       version > frame_stack_format_version
   ) {
-    cli_abort(
+    abort_samplyr(
       c(
         "Frame collection file format version {.val {version}} is not
          supported.",
@@ -3528,7 +3399,7 @@ decode_frame_stack_payload <- function(payload, call = caller_env()) {
   }
   components <- payload$components
   if (!is.list(components) || length(components) == 0) {
-    cli_abort(
+    abort_samplyr(
       "Frame collection file has no {.field components} entry",
       call = call,
       class = "samplyr_error_design_file_malformed"
@@ -3543,7 +3414,7 @@ decode_frame_stack_payload <- function(payload, call = caller_env()) {
       !all(nzchar(key)) ||
       anyDuplicated(key) > 0L
   ) {
-    cli_abort(
+    abort_samplyr(
       "Frame collection file has no {.field key} entry",
       call = call,
       class = "samplyr_error_design_file_malformed"
@@ -3565,7 +3436,7 @@ decode_frame_stack_payload <- function(payload, call = caller_env()) {
     character(1)
   )
   if (anyNA(names_x) || anyNA(membership) || anyDuplicated(names_x) > 0) {
-    cli_abort(
+    abort_samplyr(
       c(
         "Frame collection file has a component without a usable
          {.field name} or {.field membership}.",
@@ -3612,7 +3483,7 @@ decode_overlap_spec <- function(overlaps, frames, call = caller_env()) {
   )
   scale <- decode_chr(overlaps$scale)
   if (anyNA(cols) || !setequal(names(cols), frames) || is_null(scale)) {
-    cli_abort(
+    abort_samplyr(
       c(
         "Frame collection file has an unreadable {.field overlaps} entry.",
         "i" = "It names one column per frame and the scale those columns are
@@ -3631,7 +3502,7 @@ decode_overlap_spec <- function(overlaps, frames, call = caller_env()) {
 decode_design_payload <- function(payload, call = caller_env()) {
   rlang::local_error_call(call)
   if (!identical(payload$format, design_format_id)) {
-    cli_abort(
+    abort_samplyr(
       "This is not a samplyr design file
        (expected {.field format} = {.val {design_format_id}}).",
       call = call,
@@ -3726,7 +3597,25 @@ decode_design_body <- function(body, tool_stages, call = caller_env()) {
   tool_stages <- tool_stages %||% list()
   stages <- lapply(seq_along(body$stages), function(i) {
     tool_stage <- if (length(tool_stages) >= i) tool_stages[[i]] else NULL
-    decode_stage(body$stages[[i]], tool_stage = tool_stage, call = call)
+    stage <- decode_stage(
+      body$stages[[i]],
+      tool_stage = tool_stage,
+      call = call
+    )
+    if (!is_null(stage$strata$variance_strata)) {
+      check_variance_strata_spec(
+        stage$strata$variance_strata,
+        stage$strata$vars,
+        call = call
+      )
+      check_variance_strata_plan(
+        stage$strata,
+        stage$draw_spec$certainty_plan,
+        call = call
+      )
+      check_variance_strata_method(stage$strata, stage$draw_spec, call = call)
+    }
+    stage
   })
   design <- new_sampling_design(
     title = decode_chr(body$title),
@@ -3749,11 +3638,13 @@ decode_stage <- function(
     strata <- new_stratum_spec(
       vars = decode_chr(stage$strata$vars),
       alloc = decode_chr(stage$strata$alloc),
-      variance = decode_value(stage$strata$variance),
+      # Exact, since `$variance` would match `variance_strata`.
+      variance = decode_value(stage$strata[["variance"]]),
       cost = decode_value(stage$strata$cost),
       cv = decode_value(stage$strata$cv),
       importance = decode_value(stage$strata$importance),
-      power = decode_num(stage$strata$power)
+      power = decode_num(stage$strata$power),
+      variance_strata = null_if_empty(decode_chr(stage$strata$variance_strata))
     )
   }
 
@@ -3855,7 +3746,7 @@ decode_method <- function(
       logical(1)
     )
     if (!all(matches)) {
-      cli_abort(
+      abort_samplyr(
         "Common sampling method {.val {common_id}} has contradictory
          properties.",
         call = call,
@@ -3883,7 +3774,7 @@ decode_method <- function(
     }
     known <- dictionary[[name]]
     if (!is_null(known) && !identical(known$id, common_id)) {
-      cli_abort(
+      abort_samplyr(
         c(
           "Common and samplyr sampling methods disagree.",
           "i" = "Common method {.val {common_id}} does not describe
@@ -3894,7 +3785,7 @@ decode_method <- function(
       )
     }
     if (is_null(known) && !identical(common_id, "tool_specific")) {
-      cli_abort(
+      abort_samplyr(
         "Unknown samplyr method {.val {name}} must use common method
          {.val tool_specific}.",
         call = call,
@@ -3908,7 +3799,7 @@ decode_method <- function(
         !is_null(native_quality) &&
         !identical(quality, native_quality)
     ) {
-      cli_abort(
+      abort_samplyr(
         "Common and samplyr probability quality disagree.",
         call = call,
         class = "samplyr_error_design_file_malformed"
@@ -3921,7 +3812,7 @@ decode_method <- function(
         !is.na(family) &&
         !family %in% known_variance_families
     ) {
-      cli_abort(
+      abort_samplyr(
         c(
           "Method {.val {name}} in this design file declares the variance
            family {.val {family}}, which this version of samplyr does not
@@ -3944,7 +3835,7 @@ decode_method <- function(
   }
 
   if (is.na(common_match)) {
-    cli_abort(
+    abort_samplyr(
       c(
         "Common sampling method {.val {common_id}} has no samplyr mapping.",
         "i" = "Add a {.field tools.samplyr} method extension to reproduce
@@ -4261,6 +4152,12 @@ decode_chr <- function(x) {
     return(NULL)
   }
   as.character(unlist(x))
+}
+
+#' A decoded vector, or NULL when empty, since an empty array spells null
+#' @noRd
+null_if_empty <- function(x) {
+  if (length(x) == 0L) NULL else x
 }
 
 #' @noRd

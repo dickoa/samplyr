@@ -1278,7 +1278,7 @@ inform_panel_certainty <- function(pools, k, stage) {
       "i" = "Panel sizes in {qty(n_pools)}{?that pool/those pools} can differ
              by two.",
       if (stratified) {
-        c("i" = cli::format_inline("Pools: {.val {labels}}."))
+        c("i" = cli_literal(cli::format_inline("Pools: {.val {labels}}.")))
       },
       "i" = "For a one-visit partition such as fieldwork months, use
              {.code panels = subrounds({k})}."

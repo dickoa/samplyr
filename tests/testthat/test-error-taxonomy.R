@@ -2,13 +2,13 @@ test_that("selector helpers are rejected at design specification time", {
   expect_error(
     sampling_design() |>
       stratify_by(starts_with("zzz")),
-    "bare column names"
+    class = "samplyr_error_grouping_variables"
   )
 
   expect_error(
     sampling_design() |>
       stratify_by(all_of(missing_selector_vec)),
-    "bare column names"
+    class = "samplyr_error_grouping_variables"
   )
 })
 
@@ -496,7 +496,7 @@ test_that("a design file that cannot be read is refused by class", {
   expect_error(
     read_design(corrupt_design_file(
       plain,
-      '"format_version": 5',
+      '"format_version": 6',
       '"format_version": 99'
     )),
     class = "samplyr_error_design_file_unsupported"
@@ -1126,7 +1126,7 @@ test_that("a misspelled reserved argument to stratify_by() is named", {
     stratify_by(reg = region) |>
     draw(n = 8) |>
     execute(frame, seed = 1)
-  expect_equal(as.list(get_design(labeled))$stages[[1]]$strata$vars, "region")
+  expect_equal(get_design(labeled)$stages[[1]]$strata$vars, "region")
 })
 
 ## The inventory: every class this package can raise is asserted somewhere
@@ -1186,20 +1186,9 @@ test_that("every condition class the package can raise is asserted by a test", {
     regmatches(text, gregexpr(samplyr_class_pattern, text))
   )))
 
-  # Unreachable guards, spelled as suffixes so this list asserts nothing.
-  untested <- paste0(
-    "samplyr_error_",
-    c(
-      "digest_no_stage",
-      "alloc_ambiguous_matches",
-      "aux_ambiguous_matches"
-    )
-  )
-
-  expect_identical(setdiff(raised, c(asserted, untested)), character(0))
-
-  # Testing an exempt class fails here until it leaves the list.
-  expect_identical(intersect(untested, asserted), character(0))
+  # An unreachable guard raises samplyr_error_internal instead of a class of
+  # its own.
+  expect_identical(setdiff(raised, asserted), character(0))
 })
 
 ## The debt: refusals that carry no class at all
@@ -1291,6 +1280,76 @@ test_that("the class scan sees qualified, base and message calls", {
       "f: inform()",
       "f: match.arg()",
       "f: arg_match()"
+    )
+  )
+})
+
+## Every error carries the parent class samplyr_error
+
+# abort_samplyr() adds the parent class, so a user can catch every refusal of
+# the package with one handler. An error raised any other way lacks it. The
+# one exception is the internal signal of abort_unresolvable(), which its
+# callers catch or rewrap with a class of their own.
+
+samplyr_unparented_errors <- function(ns = asNamespace("samplyr")) {
+  found <- character(0)
+  callee <- function(fn) {
+    if (is.name(fn)) {
+      return(as.character(fn))
+    }
+    if (is.call(fn) && as.character(fn[[1]]) %in% c("::", ":::")) {
+      return(as.character(fn[[3]]))
+    }
+    ""
+  }
+  scan <- function(expr, where) {
+    if (is.call(expr)) {
+      fn <- callee(expr[[1]])
+      if (fn %in% c("cli_abort", "abort")) {
+        found <<- c(found, paste0(where, ": ", fn, "()"))
+      } else if (fn == "abort_samplyr" && !"class" %in% names(expr)) {
+        found <<- c(found, paste0(where, ": abort_samplyr() without a class"))
+      }
+    }
+    if (is.call(expr) || is.pairlist(expr) || is.list(expr)) {
+      for (i in seq_along(expr)) {
+        if (!is.null(expr[[i]])) {
+          tryCatch(scan(expr[[i]], where), error = function(...) NULL)
+        }
+      }
+    }
+    invisible(NULL)
+  }
+  for (nm in setdiff(ls(ns, all.names = TRUE), "abort_samplyr")) {
+    object <- get(nm, envir = ns)
+    if (is.function(object)) {
+      tryCatch(scan(body(object), nm), error = function(...) NULL)
+    }
+  }
+  found
+}
+
+test_that("every error the package raises carries the parent class", {
+  expect_identical(
+    samplyr_unparented_errors(),
+    "abort_unresolvable: abort()"
+  )
+})
+
+test_that("the parent class scan sees each route around abort_samplyr()", {
+  probe <- new.env()
+  probe$f <- function() {
+    cli::cli_abort("a", class = "samplyr_error_internal")
+    rlang::abort("b", class = "samplyr_error_internal")
+    abort_samplyr("c")
+    abort_samplyr("d", class = "samplyr_error_internal")
+  }
+  expect_identical(
+    samplyr_unparented_errors(probe),
+    c(
+      "f: cli_abort()",
+      "f: abort()",
+      "f: abort_samplyr() without a class"
     )
   )
 })
@@ -1600,6 +1659,23 @@ test_that("writing and replaying warn with a class", {
     write_design(sample, tempfile()),
     class = "samplyr_warning_no_fingerprint"
   )
+  # The advice names the function called.
+  for (fn in c("write_design", "design_json")) {
+    w <- tryCatch(
+      if (fn == "write_design") {
+        write_design(sample, tempfile())
+      } else {
+        design_json(sample)
+      },
+      samplyr_warning_no_fingerprint = function(w) w
+    )
+    expect_match(
+      cli::ansi_strip(conditionMessage(w)),
+      paste0("frame` to `", fn, "()`"),
+      fixed = TRUE,
+      label = fn
+    )
+  }
   unseeded <- execute(design, frame)
   expect_warning(
     write_design(unseeded, tempfile(), frame = frame),

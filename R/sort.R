@@ -21,7 +21,7 @@
 #' @return A numeric vector (sort key) for use by [dplyr::arrange()].
 #'
 #' @details
-#' ## Algorithm
+#' # Algorithm
 #'
 #' The algorithm builds a composite sort key by:
 #'
@@ -38,13 +38,13 @@
 #' of values, and where they disagree the direction fails to reverse at a
 #' cell boundary, which is the contiguity the sort exists to provide.
 #'
-#' ## Use with systematic sampling
+#' # Use with systematic sampling
 #'
 #' Serpentine sorting is particularly effective with systematic sampling.
 #' By ordering the frame in a snake-like pattern, a systematic sample
 #' automatically spreads across all regions and sub-regions.
 #'
-#' ## Comparison with nested sorting
+#' # Comparison with nested sorting
 #'
 #' Standard sorting creates large "jumps" at hierarchy boundaries. Serpentine
 #' sorting minimizes these by reversing direction, so the last district of
@@ -100,7 +100,7 @@
 #' @family helpers
 #' @export
 serp <- function(...) {
-  var_vals <- list(...)
+  var_vals <- rlang::list2(...)
   nvars <- length(var_vals)
 
   if (nvars == 0) {

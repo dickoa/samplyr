@@ -41,7 +41,7 @@ export_stage_spec <- function(df, design, stages, phase = NULL) {
     stage_spec <- design$stages[[stage_idx]]
     draw_spec <- stage_spec$draw_spec
     kind <- survey_stage_kind(draw_spec)
-    strata <- spec_stage_strata(df, stage_spec, stage_idx, kind)
+    strata <- spec_stage_strata(df, design, stage_idx, kind)
     list(
       stage = stage_idx,
       name = stage_token(design, stage_idx),
@@ -90,11 +90,10 @@ stage_is_unequal <- function(draw_spec, kind = survey_stage_kind(draw_spec)) {
 #'
 #' They resample first-stage units, so a PPS first stage drawn without
 #' replacement loses its finite population correction, and the
-#' minimum-replacement methods are read as with replacement. Unequal probabilities at later stages, and a
-#' first stage drawn with replacement, reach the variance through the
-#' weights: in a simulation a PPS second stage gave the same replicate
-#' variance as its SRS counterpart. A stage drawing one PSU per zone has the
-#' with-replacement variance within its groups, so it loses nothing.
+#' minimum-replacement methods are read as with replacement. Unequal
+#' probabilities at later stages, and a first stage drawn with replacement,
+#' reach the variance through the weights. A stage drawing one PSU per zone
+#' has the with-replacement variance within its groups, so it loses nothing.
 #' @noRd
 stage_replicated_as_wr <- function(
   draw_spec,
@@ -141,15 +140,9 @@ spec_unit_within_strata <- function(unit, strata_id) {
 #' Certainty units are a take-all stratum of the stage when its variance
 #' family is PPS without or with replacement and it has any
 #' @noRd
-spec_stage_strata <- function(df, stage_spec, stage_idx, kind) {
-  user <- stage_spec$strata$vars %||% character(0)
-  zone_col <- paste0(".zone_", stage_idx)
-  pair_col <- paste0(".variance_group_", stage_idx)
-  if (pair_col %in% names(df)) {
-    user <- pair_col
-  } else if (zone_col %in% names(df)) {
-    user <- c(user, zone_col)
-  }
+spec_stage_strata <- function(df, design, stage_idx, kind) {
+  variance <- stage_variance_strata(df, design, stage_idx)
+  user <- variance$vars
   cert_col <- paste0(".certainty_", stage_idx)
   # Certainty units are a take-all stratum at every stage, also inside a
   # stage drawn with replacement, which takes them once.
@@ -161,14 +154,38 @@ spec_stage_strata <- function(df, stage_spec, stage_idx, kind) {
   ) {
     df[[cert_col]]
   }
+  declared_certain <- identical(variance$source, "declared") &&
+    any(variance$certain)
+  # Declared variance strata never pool a unit of probability one.
+  if (declared_certain) {
+    certainty <- variance$certain
+  }
   id <- if (length(user) > 0L || !is_null(certainty)) {
     parts <- df[user]
+    if (declared_certain) {
+      # Certain units keep their design stratum, whatever their label.
+      for (v in user) {
+        parts[[v]][certainty] <- NA
+      }
+      for (v in variance$design) {
+        key <- free_name(names(parts), paste0(".design_", v))
+        parts[[key]] <- df[[v]]
+        parts[[key]][!certainty] <- NA
+      }
+    }
     if (!is_null(certainty)) {
-      parts[[free_name(user, ".certainty")]] <- certainty
+      parts[[free_name(names(parts), ".certainty")]] <- certainty
     }
     group_ids(parts, names(parts))
   }
-  list(user = user, certainty = certainty, id = id)
+  list(
+    user = user,
+    certainty = certainty,
+    id = id,
+    design = variance$design,
+    collapsed = variance$collapsed,
+    source = variance$source
+  )
 }
 
 #' @noRd

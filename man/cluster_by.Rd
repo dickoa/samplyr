@@ -11,8 +11,9 @@ cluster_by(.data, ..., nest = TRUE)
 \code{\link[=add_stage]{add_stage()}}, or \code{\link[=stratify_by]{stratify_by()}}), before the stage's \code{\link[=draw]{draw()}}.}
 
 \item{...}{Clustering variable(s) specified as bare column names that
-identify the sampling units. In most cases this is a single variable
-(e.g., school_id, household_id).}
+identify the sampling units, or as \code{.data[[v]]} for a name held in a
+variable. In most cases this is a single variable (e.g., school_id,
+household_id).}
 
 \item{nest}{Whether cluster ids are read within the stage's strata. \code{TRUE}
 (the default) makes town 1 of county A and town 1 of county B two
@@ -32,7 +33,8 @@ subgroups to sample \emph{within}, \code{cluster_by()} defines units to sample
 \details{
 \code{cluster_by()} is purely structural. It defines \emph{what} to sample, not \emph{how}.
 The selection method and sample size are specified in \code{\link[=draw]{draw()}}.
-\subsection{Cluster vs. stratification}{
+}
+\section{Cluster vs. stratification}{
 \itemize{
 \item \strong{Stratification} (\code{\link[=stratify_by]{stratify_by()}}): Sample \emph{within} each group. All
 groups represented in the sample
@@ -41,8 +43,7 @@ groups appear in sample
 }
 }
 
-\subsection{Multi-stage designs}{
-
+\section{Multi-stage designs}{
 In multi-stage designs, each stage typically has its own clustering variable:
 \itemize{
 \item Stage 1: Select schools (\code{cluster_by(school_id)})
@@ -51,8 +52,7 @@ In multi-stage designs, each stage typically has its own clustering variable:
 }
 }
 
-\subsection{Ids numbered within strata and parents}{
-
+\section{Ids numbered within strata and parents}{
 Many frames number units within the level above them: towns 1, 2, 3 in
 every county, households 1, 2, 3 in every enumeration area. A unit is
 identified by its own id together with the strata of its stage and the
@@ -81,7 +81,7 @@ enumeration area whose households were given different urban and rural
 codes, is refused instead of being split into two units with part of the
 rows each.
 }
-}
+
 \section{Order of operations}{
 
 Within a stage, \code{cluster_by()} and \code{\link[=stratify_by]{stratify_by()}} are optional and come

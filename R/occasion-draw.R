@@ -682,7 +682,7 @@ cohort_reweight <- function(rows, pools) {
   key <- make_group_key(rows, pools$vars)
   factor <- unname(pools$factor[key])
   if (anyNA(factor)) {
-    cli_abort(
+    abort_samplyr(
       c(
         "Internal error: a cohort drew rows in a pool without a unit count.",
         "i" = "Pools without a count: {.val {unique(key[is.na(factor)])}}."

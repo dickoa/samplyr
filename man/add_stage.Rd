@@ -20,9 +20,7 @@ A modified \code{sampling_design} object with a new stage context.
 It acts as a delimiter between stages, not a wrapper. Each stage's
 specification follows \code{add_stage()} using the same verbs.
 }
-\details{
-\subsection{Multi-stage design structure}{
-
+\section{Multi-stage design structure}{
 In multi-stage designs, sampling proceeds hierarchically:
 \enumerate{
 \item \strong{Stage 1}: Select primary sampling units (PSUs), e.g., schools
@@ -38,8 +36,7 @@ Each stage can have its own:
 }
 }
 
-\subsection{Design patterns}{
-
+\section{Design patterns}{
 \strong{Pattern 1: Single-stage (no explicit \code{add_stage()}):}
 
 \if{html}{\out{<div class="sourceCode r">}}\preformatted{sampling_design() |>
@@ -61,7 +58,7 @@ Each stage can have its own:
 }\if{html}{\out{</div>}}
 }
 
-\subsection{Validation rules}{
+\section{Validation rules}{
 \itemize{
 \item Each stage must end with \code{\link[=draw]{draw()}} before the next \code{add_stage()} or \code{\link[=execute]{execute()}}
 \item \code{\link[=draw]{draw()}} closes a stage. \code{\link[=stratify_by]{stratify_by()}}, \code{\link[=cluster_by]{cluster_by()}}, or a second
@@ -74,7 +71,7 @@ has a label or specification, it needs \code{draw()} before another is added.
 \item The final stage doesn't need \code{cluster_by()} (samples individuals)
 }
 }
-}
+
 \section{Execution}{
 
 Multi-stage designs can be executed:

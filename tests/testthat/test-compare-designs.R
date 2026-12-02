@@ -349,9 +349,16 @@ test_that("probability differences treat zeros and tolerances explicitly", {
     rtol = 0
   )
   expect_identical(diff$agree, c(TRUE, FALSE, TRUE, TRUE))
+  expect_identical(diff$uncovered, c(FALSE, TRUE, FALSE, FALSE))
   expect_identical(diff$n_coverage, 1L)
   expect_identical(diff$rel_diff[1:2], c(NA_real_, NA_real_))
-  expect_match(diff$detail, "1 units have expectation zero", fixed = TRUE)
+  # The uncovered unit is left out of the tolerance summary.
+  expect_match(diff$detail, "^3 units, 0 differ")
+
+  # A zero against a value inside the tolerance is still uncovered.
+  tiny <- expectation_differences(c(0, 1), c(1e-10, 1), atol = 1e-6, rtol = 0)
+  expect_identical(tiny$agree, c(FALSE, TRUE))
+  expect_identical(tiny$n_coverage, 1L)
 
   outside <- expectation_differences(0.2, 0.2 + 2e-6, atol = 1e-6, rtol = 0)
   expect_false(outside$agree)
@@ -606,6 +613,42 @@ test_that("proportional sizes whose sums overflow are compared", {
   expect_identical(spec$status, c("same", "differ"))
 })
 
+test_that("a unit only one design can draw is a coverage difference", {
+  # Oracle rung 1: one draw by size from sizes (0, 1, 1) and (1e-10, 1, 1).
+  # Unit 1 has probability 0 in x and 5e-11 in y, inside the default
+  # tolerance, and the two others 0.5 in both up to 2.5e-11.
+  frame <- data.frame(id = 1:3, m = c(0, 1, 1), m2 = c(1e-10, 1, 1))
+  x <- sampling_design() |> draw(n = 1, method = "pps_brewer", mos = m)
+  y <- sampling_design() |> draw(n = 1, method = "pps_brewer", mos = m2)
+  result <- suppressWarnings(
+    compare_designs(x, y, frame, key = id, level = "expectations")
+  )
+  expect_identical(result$verdict, "differ")
+  expect_identical(result$checks$check, c("expectations", "coverage"))
+  expect_identical(result$checks$status, c("agree", "differ"))
+  expect_match(result$checks$detail[[2]], "1 unit with value zero")
+  expect_match(result$checks$detail[[2]], "1 in x and 0 in y", fixed = TRUE)
+  expect_match(result$checks$detail[[2]], "\"1\"", fixed = TRUE)
+  expect_identical(result$units$agree, c(FALSE, TRUE, TRUE))
+  expect_identical(result$units$rel_diff[[1]], NA_real_)
+  expect_identical(
+    result$specification$status[result$specification$aspect == "mos"],
+    "differ"
+  )
+
+  # Equal zeros cover the same units.
+  frame$m2 <- frame$m
+  same <- suppressWarnings(
+    compare_designs(x, y, frame, key = id, level = "expectations")
+  )
+  expect_identical(same$verdict, "agree")
+  expect_identical(same$checks$status, c("agree", "agree"))
+  expect_identical(
+    same$specification$status[same$specification$aspect == "mos"],
+    "proportional"
+  )
+})
+
 test_that("approximate probabilities are compared as targets", {
   flat <- data.frame(id = 1:20, size = rep(1:4, 5))
   sps <- sampling_design() |> draw(n = 4, method = "pps_sps", mos = size)
@@ -619,7 +662,9 @@ test_that("approximate probabilities are compared as targets", {
   )
   expect_identical(result$verdict, "agree")
   expect_identical(result$expectation_quality, "approximate")
+  expect_identical(result$checks$check, c("expectations", "target_coverage"))
   text <- paste(capture.output(print(result)), collapse = "\n")
+  expect_match(text, "Target coverage: agree.", fixed = TRUE)
   expect_match(
     text,
     "First-order inclusion probability targets agree on this frame.",
@@ -636,6 +681,7 @@ test_that("approximate probabilities are compared as targets", {
     level = "expectations"
   )
   expect_identical(exact$expectation_quality, "exact")
+  expect_identical(exact$checks$check, c("expectations", "coverage"))
   expect_no_match(
     paste(capture.output(print(exact)), collapse = "\n"),
     "targets",
@@ -825,10 +871,9 @@ test_that("two designs with repeated hits are compared on expected hits", {
   expect_identical(less$units$agree, rep(FALSE, 6))
   expect_identical(less$units$abs_diff, 2 * frame$size / 32)
   expect_identical(less$units$rel_diff, rep(0.5, 6))
-  expect_match(
-    less$checks$detail,
-    "6 units, 6 differ. Largest absolute difference 1, largest relative difference 0.5.",
-    fixed = TRUE
+  expect_identical(
+    less$checks$detail[less$checks$check == "expectations"],
+    "6 units, 6 differ. Largest absolute difference 1, largest relative difference 0.5."
   )
   expect_match(
     comparison_text(less),
@@ -852,12 +897,15 @@ test_that("the kind of expectation stays outside the verdict", {
   expect_identical(
     as.list(result$checks),
     list(
-      stage = NA_integer_,
-      check = "expectations",
-      status = "agree",
-      detail = paste(
-        "6 units, 0 differ. Largest absolute difference 0,",
-        "largest relative difference 0."
+      stage = c(NA_integer_, NA_integer_),
+      check = c("expectations", "coverage"),
+      status = c("agree", "agree"),
+      detail = c(
+        paste(
+          "6 units, 0 differ. Largest absolute difference 0,",
+          "largest relative difference 0."
+        ),
+        "No unit has a positive value in one design only."
       )
     )
   )
@@ -1183,4 +1231,91 @@ test_that("a register with no units leaves both levels unresolved", {
   resolved <- exante_expectation(design, empty, key = id)
   expect_identical(nrow(resolved), 0L)
   expect_type(resolved$expectation, "double")
+})
+
+test_that("refusals that depend on the frame leave a comparison unresolved", {
+  # Each refusal is raised the same way by execute() on this frame, so the
+  # comparison reports it and does not fail.
+  e <- 5e-11
+  cases <- list(
+    samplyr_error_certainty_zero_probability = list(
+      design = sampling_design() |>
+        draw(n = 2, method = "pps_brewer", mos = size, certainty_size = 50),
+      frame = data.frame(id = 1:4, size = c(100, 100, 1, 1))
+    ),
+    samplyr_error_alloc_min_infeasible = list(
+      design = sampling_design() |>
+        stratify_by(s, alloc = "proportional") |>
+        draw(n = 4, min_n = 2),
+      frame = data.frame(id = 1:30, s = rep(c("a", "b", "c"), each = 10))
+    ),
+    samplyr_error_alloc_max_infeasible = list(
+      design = sampling_design() |>
+        stratify_by(s, alloc = "proportional") |>
+        draw(n = 5, max_n = 1),
+      frame = data.frame(id = 1:30, s = rep(c("a", "b", "c"), each = 10))
+    ),
+    samplyr_error_chance_rounding = list(
+      design = sampling_design() |>
+        draw(n = 5, method = "cube", mos = size, aux = x1),
+      frame = data.frame(
+        id = 1:6,
+        size = c(rep(1, 5), 5 * e / (1 - 5 * e)),
+        x1 = c(0.2, 0.5, 0.9, 0.1, 0.7, 0.4)
+      )
+    )
+  )
+  reached <- character(0)
+  for (class in names(cases)) {
+    case <- cases[[class]]
+    expect_error(
+      suppressMessages(execute(case$design, case$frame, seed = 1)),
+      class = class
+    )
+    for (level in c("allocation", "expectations")) {
+      result <- suppressWarnings(compare_designs(
+        case$design,
+        case$design,
+        case$frame,
+        key = id,
+        level = level
+      ))
+      expect_identical(result$verdict, "unresolved")
+      expect_match(result$checks$detail, "^x: .+ y: ")
+      reached <- c(reached, paste(class, level))
+    }
+  }
+  expect_setequal(
+    reached,
+    paste(rep(names(cases), each = 2), c("allocation", "expectations"))
+  )
+  expect_setequal(
+    comparison_unresolved_classes,
+    c(
+      "samplyr_error_exante_unsupported",
+      "samplyr_error_exante_approximate",
+      "samplyr_error_size_capped",
+      "samplyr_error_stage_parent_id",
+      "samplyr_error_prn_shared",
+      "samplyr_error_mos_zero_sum",
+      "samplyr_error_mos_positive_short",
+      "samplyr_error_reserve_unsettled",
+      names(cases)
+    )
+  )
+
+  # Certainty units that fill a pool are refused at execution unless
+  # allowed, and the comparison says so.
+  full <- data.frame(id = 1:2, size = c(100, 100))
+  over <- sampling_design() |>
+    draw(n = 1, method = "pps_brewer", mos = size, certainty_size = 50)
+  expect_error(
+    suppressMessages(execute(over, full, seed = 1)),
+    class = "samplyr_error_certainty_overflow"
+  )
+  expect_error(
+    exante_expectation(over, full, key = id),
+    "execution refuses too",
+    class = "samplyr_error_exante_unsupported"
+  )
 })

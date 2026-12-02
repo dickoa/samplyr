@@ -442,12 +442,12 @@ certainty_tampered_file <- function(path, f) {
   out
 }
 
-test_that("bridge and plain designs both write format 5", {
+test_that("bridge and plain designs both write format 6", {
   d <- certainty_bridge_design()
   path <- withr::local_tempfile(fileext = ".json")
   write_design(d, path)
   doc <- jsonlite::fromJSON(path, simplifyVector = FALSE)
-  expect_identical(doc$format_version, 5L)
+  expect_identical(doc$format_version, 6L)
   expect_identical(doc$design$stages[[1]]$draw$certainty_plan$role, "select")
   expect_identical(doc$design$stages[[2]]$draw$certainty_plan$role, "take")
   # The plan's nominal take below the PSUs, under svyplan's stage name.
@@ -459,7 +459,7 @@ test_that("bridge and plain designs both write format 5", {
   write_design(sampling_design() |> draw(n = 10), plain)
   expect_identical(
     jsonlite::fromJSON(plain, simplifyVector = FALSE)$format_version,
-    5L
+    6L
   )
 
   # A format 3 file named the take `n_per_psu`. Only the current format reads.
@@ -568,7 +568,7 @@ test_that("malformed certainty blocks are refused by the reader", {
   )
 
   future <- certainty_tampered_file(path, function(doc) {
-    doc$format_version <- 6
+    doc$format_version <- 7
     doc
   })
   expect_error(
@@ -1356,7 +1356,7 @@ test_that("a zoned design writes, reads, executes and replays identically", {
   write_design(d, path, frame = frame)
 
   doc <- jsonlite::fromJSON(path, simplifyVector = FALSE)
-  expect_identical(doc$format_version, 5L)
+  expect_identical(doc$format_version, 6L)
   block <- doc$design$stages[[1]]$draw$certainty_plan
   expect_identical(block$n_psu_per_zone, 2L)
   zones <- vapply(
@@ -1743,7 +1743,7 @@ test_that("replicate routes treat a one-per-zone remainder as drawn with replace
   v <- variance_estimators(s)
   expect_identical(
     v$status[v$estimator == "Stratified jackknife (JKn)"],
-    "supported"
+    "approximate"
   )
   # With 2000 replicates a bootstrap variance is within a few percent of its
   # expectation. A correction kept on the remainder lowers it by a fifth.
@@ -1766,8 +1766,128 @@ test_that("replicate routes treat a one-per-zone remainder as drawn with replace
   expect_false(record$pps_approximation)
   expect_identical(
     v$status[v$estimator == "Rao-Wu-Yue-Beaumont bootstrap"],
-    "supported"
+    "approximate"
   )
+})
+
+# Oracle rung 1, as in the linearization test above: the with-replacement
+# variance of the estimated PSU totals within each variance group, plus the
+# stage-2 variance of each certainty PSU.
+pair_hand_variance <- function(s) {
+  d <- as.data.frame(s)
+  rem <- d[!d$.certainty_1, ]
+  t_psu <- tapply(rem$y * rem$.weight, rem$psu_id, sum)
+  grp <- tapply(rem$.variance_group_1, rem$psu_id, unique)
+  v_rem <- sum(vapply(
+    split(t_psu, grp),
+    function(t) length(t) / (length(t) - 1) * sum((t - mean(t))^2),
+    numeric(1)
+  ))
+  cer <- d[d$.certainty_1, ]
+  v_cer <- sum(vapply(
+    split(cer, cer$psu_id),
+    function(p) {
+      n <- nrow(p)
+      N <- p$.weight_2[1] * n
+      N^2 * (1 - n / N) * stats::var(p$y) / n
+    },
+    numeric(1)
+  ))
+  v_rem + v_cer
+}
+
+test_that("generalized replicates give a one-per-zone stage its collapsed variance", {
+  skip_if_not_installed("survey")
+  skip_if_not_installed("svrep")
+  reached <- character(0)
+  checked <- character(0)
+  for (method in c("pps_brewer", "pps_systematic", "pps_cps", "pps_sampford")) {
+    s <- suppressMessages(pair_sample(method))
+    expected <- pair_hand_variance(s)
+    designs <- list(
+      fay_gen_rep = suppressWarnings(as_svrepdesign(s, type = "fay_gen_rep")),
+      gen_boot = suppressWarnings(as_svrepdesign(
+        s,
+        type = "gen_boot",
+        variance_options = list(exact_vcov = TRUE)
+      ))
+    )
+    for (type in names(designs)) {
+      expect_equal(
+        stats::vcov(survey::svytotal(~y, designs[[type]]))[1],
+        expected,
+        tolerance = 1e-10,
+        label = paste(method, type)
+      )
+      record <- attr(designs[[type]], "samplyr_replication")
+      expect_true(record$exact)
+      expect_identical(record$target, "collapsed")
+      reached <- c(reached, paste(method, type))
+    }
+    # Every type that exports reads the stage as approximate, and the
+    # preflight agrees with each export.
+    report <- variance_estimators(s)
+    exported <- !report$status %in% c("refused", "not applicable") &
+      report$estimator != "Random groups"
+    expect_true(all(report$status[exported] == "approximate"))
+    for (type in c(
+      "JK1",
+      "JKn",
+      "BRR",
+      "Fay",
+      "bootstrap",
+      "subbootstrap",
+      "mrbbootstrap",
+      "rwyb",
+      "gen_boot",
+      "fay_gen_rep"
+    )) {
+      status <- report$status[
+        report$call == sprintf('as_svrepdesign(x, type = "%s")', type)
+      ]
+      out <- tryCatch(
+        {
+          suppressWarnings(as_svrepdesign(s, type = type))
+          "ok"
+        },
+        error = function(e) class(e)[1]
+      )
+      expect_identical(
+        out == "ok",
+        status != "refused",
+        label = paste(method, type, status, out)
+      )
+      checked <- c(checked, paste(method, type))
+    }
+  }
+  expect_length(unique(reached), 8L)
+  expect_length(unique(checked), 40L)
+})
+
+test_that("a lone zone is refused by the generalized replicates too", {
+  skip_if_not_installed("survey")
+  register <- data.frame(
+    psu_id = sprintf("A%02d", 1:6),
+    stratum = "A",
+    N = c(400, 60, 70, 80, 90, 100),
+    stringsAsFactors = FALSE
+  )
+  plan <- svyplan::n_alloc_joint(
+    data.frame(stratum = "A", N = sum(register$N), take_2 = 8),
+    measures = data.frame(stratum = "A", name = "y", p = 0.5, icc_1 = 0.05),
+    targets = data.frame(name = "y", cv = 0.3),
+    psu = register,
+    n_psu_per_zone = 1
+  )
+  frame <- certainty_element_frame(register)
+  frame$y <- frame$person %% 5
+  s <- suppressMessages(execute(certainty_zone_design(plan), frame, seed = 1))
+  for (type in c("fay_gen_rep", "gen_boot")) {
+    expect_error(
+      suppressWarnings(as_svrepdesign(s, type = type)),
+      class = "samplyr_error_variance_singleton"
+    )
+  }
 })
 
 test_that("a plan of a single zone refuses replicates before the frame is read", {
@@ -1867,7 +1987,7 @@ test_that("a one-per-zone systematic stage is not reported as systematic", {
   v <- variance_estimators(s)
   expect_false(any(v$class %in% "samplyr_warning_systematic_variance"))
   taylor <- v$note[v$estimator == "Taylor linearization"]
-  expect_match(taylor, "collapsed in variance groups", fixed = TRUE)
+  expect_match(taylor, "a variance group stands in", fixed = TRUE)
   expect_no_match(taylor, "stage 2", fixed = TRUE)
 })
 
@@ -2150,7 +2270,7 @@ test_that("a free-take register design writes, reads and replays", {
   path <- withr::local_tempfile(fileext = ".json")
   write_design(s, path, frame = frame)
   doc <- jsonlite::fromJSON(path, simplifyVector = FALSE)
-  expect_identical(doc$format_version, 5L)
+  expect_identical(doc$format_version, 6L)
   restored <- read_design(path)
   expect_equal(
     restored$stages[[1]]$draw_spec$certainty_plan,

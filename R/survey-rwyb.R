@@ -73,14 +73,10 @@ build_rwyb_svrepdesign <- function(
   design <- get_design(x)
   stages <- get_stages_executed(x)
   call <- current_env()
-  # One draw per zone has the with-replacement variance within each
-  # variance group.
   methods <- vapply(
     stages,
     function(i) {
-      draw <- design$stages[[i]]$draw_spec
-      method <- rwyb_stage_method(draw, call = call)
-      if (draws_one_per_zone(draw)) "PPSWR" else method
+      rwyb_stage_method(design$stages[[i]]$draw_spec, call = call)
     },
     character(1)
   )
@@ -103,6 +99,7 @@ build_rwyb_svrepdesign <- function(
   if (length(midstage) > 0L) {
     abort_survey_midstage_element(midstage[[1]]$stage)
   }
+  methods <- rwyb_collapsed_methods(methods, spec, design, call = call)
   factors <- matrix(1, nrow(df), replicates)
   prior_prob <- rep(1, nrow(df))
   parent <- rep(1L, nrow(df))
@@ -158,8 +155,14 @@ build_rwyb_svrepdesign <- function(
     # hit count of one is an ordinary draw.
     # One draw per zone is read as with replacement (PPSWR) too.
     if (wr) {
-      certain <- df[[paste0(".certainty_", i)]]
-      prob[] <- if (is_null(certain)) 0 else as.numeric(certain %in% TRUE)
+      # A unit of probability one read in declared variance strata, as in a
+      # stratum taken whole, is certain too.
+      flagged <- df[[paste0(".certainty_", i)]] %||% FALSE
+      declared <- entry$strata$certainty %||% FALSE
+      prob[] <- as.numeric(rep_len(
+        flagged %in% TRUE | declared %in% TRUE,
+        nrow(df)
+      ))
     }
     if (
       length(prob) != nrow(df) ||
@@ -200,8 +203,9 @@ build_rwyb_svrepdesign <- function(
              as taken with certainty at this final stage, which gives it no
              variance of its own."
             } else {
-              "Collapse the strata before sampling. Only a final-stage
-             singleton can be treated as taken with certainty."
+              "{.code stratify_by(variance_strata = )} groups such strata.
+             Only a final-stage singleton can be treated as taken with
+             certainty."
             }
           ),
           class = "samplyr_error_rwyb_singleton"
@@ -370,4 +374,39 @@ rwyb_stage_method <- function(draw, call = caller_env()) {
       class = "samplyr_error_rwyb_method"
     )
   )
+}
+
+#' The RWYB method of a stage read in pooled variance strata
+#'
+#' svrep takes one method per stage. A stage whose units outside certainty
+#' are all read in pooled variance strata is drawn with replacement there.
+#' A stage that pools some strata and leaves others has two forms, which
+#' one method cannot carry.
+#' @noRd
+rwyb_collapsed_methods <- function(methods, spec, design, call = caller_env()) {
+  for (pos in seq_along(spec$stage)) {
+    strata <- spec$stage[[pos]]$strata
+    collapsed <- strata$collapsed %||% FALSE
+    if (!any(collapsed)) {
+      next
+    }
+    certain <- strata$certainty %||% rep(FALSE, length(collapsed))
+    if (any(!collapsed & !certain)) {
+      abort_samplyr(
+        c(
+          "{.code type = \"rwyb\"} cannot replicate
+           {stage_token(design, spec$stage[[pos]]$stage)}, which pools some
+           strata in its variance strata and leaves others.",
+          "x" = "RWYB takes one selection method per stage, and the pooled
+                 strata are read as drawn with replacement.",
+          "i" = "{.val fay_gen_rep} reads each variance stratum with its own
+                 form, and so does {.fn as_svydesign}."
+        ),
+        class = "samplyr_error_variance_strata_unsupported",
+        call = call
+      )
+    }
+    methods[[pos]] <- if (grepl("^PPS", methods[[pos]])) "PPSWR" else "SRSWR"
+  }
+  methods
 }

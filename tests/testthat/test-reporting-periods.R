@@ -562,7 +562,8 @@ test_that("a window's lone units share one stratum, and the design's keep theirs
     as_svydesign(quarter),
     class = "samplyr_warning_lonely_psu"
   )
-  expect_match(conditionMessage(design), "collapse the strata")
+  expect_match(conditionMessage(design), "survey.lonely.psu", fixed = TRUE)
+  expect_no_match(conditionMessage(design), "variance_strata", fixed = TRUE)
   expect_no_match(conditionMessage(design), "window's export")
 })
 

@@ -114,7 +114,6 @@ reference:
       - write_design
       - design_json
       - replay_design
-      - as.list.sampling_design
 
   - title: "Helpers"
     desc: "Class checks and accessors."

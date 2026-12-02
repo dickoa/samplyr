@@ -9,7 +9,7 @@ needed for weighting, replay, and export to the survey and srvyr packages.
 * A design is built with `sampling_design()`, `add_stage()`,
   `stratify_by()`, `cluster_by()` and `draw()`, independently of any frame,
   and run with `execute()`. The same design can be reused across frames.
-* Multistage designs run against one hierarchical frame or one register per
+* Multi-stage designs run against one hierarchical frame or one register per
   stage. Stages can be executed one at a time, and `execute()` on a
   partial sample runs the remaining stages. A sample passed as the frame
   of a new design starts a second phase, whose rows keep the position of
@@ -29,16 +29,17 @@ needed for weighting, replay, and export to the survey and srvyr packages.
   is taken whole, with a warning.
 * `draw(reserve = r)` lists `r` reserve units after the take of each pool,
   or the whole pool with `reserve = Inf`, in a random release order, so
-  units that fail in the field are replaced inside the design. `execute(sample, response_status = col)` settles the
-  lists from the field's AAPOR disposition codes and weights the
-  respondents, as `?reserve_lists` describes.
+  units that fail in the field are replaced inside the design.
+  `execute(sample, response_status = col)` settles the lists from the
+  field's AAPOR disposition codes and weights the respondents, as
+  `?reserve_lists` describes.
 * `compare_designs()` compares two designs on one frame, by allocation or
   by the first-order inclusion probability or expected number of hits of
   every unit. A protocol requirement written as a design can be checked
   this way without a reference implementation.
 * `exante_expectation()` returns the inclusion probability a design gives
   each unit of a register, or its expected number of hits under a design
-  drawn with replacement, without drawing.
+  drawn with or minimum replacement, without drawing.
 * Errors name the argument or frame column at fault and suggest the fix.
   Every condition carries a stable class for programmatic handling.
 
@@ -68,6 +69,11 @@ needed for weighting, replay, and export to the survey and srvyr packages.
   per stratum, and minimum and maximum sizes per stratum.
 * Sampling fractions with bounds per stratum.
 * Control sorting and serpentine ordering for implicit stratification.
+* `stratify_by(variance_strata = )` groups strata that draw one unit for the
+  variance, the collapsed strata estimator, at any stage and within each
+  parent unit, from a frame column checked before the draw. The sample and
+  its weights do not change, and every export and `variance_estimators()`
+  read the groups.
 
 ## Panels and replication
 
@@ -92,26 +98,25 @@ needed for weighting, replay, and export to the survey and srvyr packages.
   `as_survey_rep()` export a sample with its strata, clusters, weights and
   finite population corrections for every stage.
 * Linearization and replicate weights (bootstrap, jackknife, BRR,
-  Rao-Wu-Yue-Beaumont, random groups) cover multistage, PPS, certainty,
+  Rao-Wu-Yue-Beaumont, random groups) cover multi-stage, PPS, certainty,
   balanced and two-phase designs. `variance_estimators()` reports before
-  sampling which estimators a design supports.
+  sampling which estimators a design supports, and on an executed sample
+  reads what the sample drew, so the frame is not needed to settle them.
 * The generalized bootstrap and Fay's generalized replication build
   replicate weights from the sample's own variance estimator, stage by
-  stage, with exact joint probabilities for CPS and Sampford at every
-  stage and for Brewer's method with two draws per stratum or in a stratum
-  small enough to enumerate, successive
-  differences in the sampler's order as an option for
-  systematic stages, the local mean form for spatially balanced stages,
-  the residuals on the balancing variables as an option for cube stages,
-  bounded ones included, with the landing phase's variance from redraws
-  on the frame as a further option,
-  minimum-replacement stages read on their extra hits, with Brewer's
-  approximation or Chromy's exact joint probabilities as options, and
-  two-phase samples, Poisson second phases included, in the pair form of
-  Hidiroglou, Rao and Haziza, which needs no projection. A `seed` makes the
-  columns reproducible and matches the two phases of a sample, so a
-  calibration of the second phase on the first is recomputed in every
-  replicate.
+  stage, with exact joint probabilities for CPS and Sampford at every stage
+  and for Brewer's method with two draws per stratum or in a stratum small
+  enough to enumerate, successive differences in the sampler's order as an
+  option for systematic stages, the local mean form for spatially balanced
+  stages, the residuals on the balancing variables as an option for cube
+  stages, bounded ones included, with the landing phase's variance from
+  redraws on the frame as a further option, minimum-replacement stages read
+  on their extra hits, with Brewer's approximation or Chromy's exact joint
+  probabilities as options, and two-phase samples, Poisson second phases
+  included, in the pair form of Hidiroglou, Rao and Haziza, which needs no
+  projection. A `seed` makes the columns reproducible and matches the two
+  phases of a sample, so a calibration of the second phase on the first is
+  recomputed in every replicate.
 * `stages = 1` exports any single-phase sample by ultimate clusters, the
   variance many survey programs publish, with certainty units and strata
   taken whole moved down a stage, and `stages = 1:k` carries the stages
@@ -120,8 +125,10 @@ needed for weighting, replay, and export to the survey and srvyr packages.
   surveys publish, whatever method drew its master, and its replicate
   weights follow the same design. `method` gives its two-phase export, and
   the generalized replicates follow that two-phase form.
-* `joint_expectation()` gives joint inclusion probabilities.
-* A sample edited after execution is detected and refused at export.
+* `joint_expectation()` gives joint inclusion probabilities or joint
+  expected hits.
+* A sample whose rows or design columns were changed after execution is
+  refused at export.
 
 ## Reproducibility
 

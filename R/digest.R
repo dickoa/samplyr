@@ -1375,9 +1375,7 @@ scope_digest_to_replicate <- function(digest, r) {
 #'   shared hierarchy, or an ordered list of stage registers. No
 #'   sampling is performed, no random numbers are drawn, and
 #'   `.Random.seed` is left as it was. See "Previewing a design" below.
-#' @param ... These dots are for future extensions and must be empty.
-#'   The arguments after them must be named exactly, so the singular
-#'   `stage` is reported rather than prefix-matched.
+#' @param ... Must be empty. Arguments after it are matched by exact name.
 #' @param stages An integer vector of stage numbers to report, or
 #'   `NULL` (default) for all recorded stages. With `frame`, only the
 #'   stages up to the last one named are resolved, so the frame needs the
@@ -1396,23 +1394,27 @@ scope_digest_to_replicate <- function(digest, r) {
 #'   underlying representation is (`"eligible"`, `"universe"`,
 #'   `"conditional"`, `"partial"`, or `"unknown"`).
 #'
-#'   For `detail = "stage"`, one row per stage with `stage`,
-#'   `unit_level`, `scope`, `chance_kind`, `probabilities`, `storage`,
-#'   `n_pools`, `n_capped`, `N`, `n_target`, `n_expected`, `n_certainty`,
-#'   `n_moved`, `n_tied`, `n_realized`, and `take_rate`. `n_capped` counts the stage's pools
-#'   whose `capped` is `TRUE` at `detail = "pool"`, and is `NA` when any
-#'   of them is `NA`. Like `n_pools`, it counts pools without weighting,
-#'   so in a preview it counts candidate pools. `n_moved` is the number
-#'   of units an allocation method moved away from strata it saturated,
-#'   which `n_target` no longer shows. A preview reports it, rolled up
-#'   like `n_target`. It is `NA` for a stage without an allocation method
-#'   and on a recorded digest, which does not keep it. `n_tied` counts the
-#'   pools marked `tied` at `detail = "pool"`, without weighting, and is
-#'   `NA` in the same cases. `n_certainty` adds up the pools' `n_certainty`,
-#'   rolled up like `n_target`. A design that sets `reserve` in [draw()] adds
-#'   `n_reserve`, the reserve units its pools list after their take, rolled
-#'   up like `n_target`. `n_expected` and `n_realized` then count the whole
-#'   list, take and reserve.
+#'   For `detail = "stage"`, one row per stage with `stage`, `unit_level`,
+#'   `scope`, `chance_kind`, `probabilities`, `storage`, `n_pools`, `n_capped`,
+#'   `N`, `n_target`, `n_expected`, `n_certainty`, `n_moved`, `n_tied`,
+#'   `n_realized`, and `take_rate`. `n_capped` counts the stage's pools whose
+#'   `capped` is `TRUE` at `detail = "pool"`, and is `NA` when any of them is
+#'   `NA`. Like `n_pools`, it counts pools without weighting, so in a preview it
+#'   counts candidate pools. `n_moved` is the number of units an allocation
+#'   method moved away from strata it saturated, which `n_target` no longer
+#'   shows. A preview reports it, rolled up like `n_target`. It is `NA` for a
+#'   stage without an allocation method and on a recorded digest, which does not
+#'   keep it. `n_tied` counts the pools marked `tied` at `detail = "pool"`,
+#'   without weighting, and is `NA` in the same cases. `n_certainty` adds up the
+#'   pools' `n_certainty`, rolled up like `n_target`. A design that sets
+#'   `reserve` in [draw()] adds `n_reserve`, the reserve units its pools list
+#'   after their take, rolled up like `n_target`. `n_expected` and `n_realized`
+#'   then count the whole list, take and reserve. A design that sets
+#'   `variance_strata` in [stratify_by()] adds `n_variance_strata`, the variance
+#'   strata holding units drawn outside certainty, read from the frame in a
+#'   preview and from the sample's rows otherwise. It is `NA` for a stage that
+#'   declares none, for a design restored with a receipt, which holds no rows,
+#'   and when the grouping does not fit the frame.
 #'
 #'   For `detail = "pool"`, one row per selection pool and realization
 #'   with `stage`, `pool_id`, `replicate`, `parent_unit`, `pool_key`, any
@@ -1507,7 +1509,7 @@ scope_digest_to_replicate <- function(digest, r) {
 #' A materialized occasion carries the digest of the realization it was
 #' activated from: its master's, or, while the master's later stages are
 #' drawn one occasion at a time, the master's stages and the pools of the
-#' cohorts or periods it reads. A master whose panels hold several cohorts
+#' cohorts or periods it takes. A master whose panels hold several cohorts
 #' records every cohort drawn so far, its pools keyed by the occasion the
 #' cohort opened at. Stage detail then has a `cohort` column and one row
 #' per cohort of a stage drawn by cohort, and pool detail a `cohort`
@@ -1547,8 +1549,7 @@ scope_digest_to_replicate <- function(digest, r) {
 #' Not every design can be previewed. A stage below a with-replacement
 #' stage is refused, because the number of times each parent is hit is
 #' random, and so is a design whose non-final stage selects elements,
-#' which cannot be executed either
-#' (`samplyr_error_exante_unsupported`, `samplyr_error_stage_parent_id`).
+#' which cannot be executed either.
 #'
 #' @examples
 #' frame <- data.frame(
@@ -1663,7 +1664,8 @@ frame_summary <- function(
       x
     } else {
       abort_samplyr(
-        "{.arg x} must be a {.cls sampling_design} or a {.cls tbl_sample}."
+        "{.arg x} must be a {.cls sampling_design} or a {.cls tbl_sample}.",
+        class = "samplyr_error_design_expected"
       )
     }
     depth <- if (!is_null(stages)) {
@@ -1679,14 +1681,22 @@ frame_summary <- function(
       depth = depth,
       call = current_env()
     )
-    return(frame_summary_report(
+    out <- frame_summary_report(
       x,
       digest,
       stages,
       scope,
       detail,
       exante = TRUE
-    ))
+    )
+    return(frame_summary_variance_strata(out, design, detail, function(k) {
+      stage_frame <- variance_strata_stage_frame(frame, k)
+      if (is_null(stage_frame)) {
+        NA_integer_
+      } else {
+        count_declared_variance_strata(design, k, stage_frame)
+      }
+    }))
   }
 
   if (is_tbl_sample(x)) {
@@ -1738,7 +1748,8 @@ frame_summary <- function(
     abort_samplyr(
       "{.arg x} must be a {.cls tbl_sample} produced by
        {.fn execute}, or a {.cls sampling_design} restored by
-       {.fn read_design} with an execution receipt."
+       {.fn read_design} with an execution receipt.",
+      class = "samplyr_error_design_expected"
     )
   }
   if (identical(digest$status, "invalidated")) {
@@ -1754,7 +1765,36 @@ frame_summary <- function(
     )
   }
 
-  frame_summary_report(x, digest, stages, scope, detail, exante = FALSE)
+  out <- frame_summary_report(x, digest, stages, scope, detail, exante = FALSE)
+  design <- if (is_tbl_sample(x)) get_design(x) else x
+  rows <- is_tbl_sample(x) && length(sample_modifications(x)) == 0L
+  frame_summary_variance_strata(out, design, detail, function(k) {
+    counts <- if (rows) summary_variance_strata(x, design, k)
+    if (is_null(counts)) NA_integer_ else counts$n_groups
+  })
+}
+
+#' Add the count of declared variance strata to a stage report
+#'
+#' Only when the design declares them, as `n_reserve` follows `reserve`.
+#' `count(k)` gives the count for stage k.
+#' @noRd
+frame_summary_variance_strata <- function(out, design, detail, count) {
+  if (!identical(detail, "stage") || !design_declares_variance_strata(design)) {
+    return(out)
+  }
+  out$n_variance_strata <- vapply(
+    out$stage,
+    function(k) {
+      if (is_null(design$stages[[k]]$strata$variance_strata)) {
+        NA_integer_
+      } else {
+        as.integer(count(k))
+      }
+    },
+    integer(1)
+  )
+  out
 }
 
 #' Select the requested stages and format one digest at the requested detail

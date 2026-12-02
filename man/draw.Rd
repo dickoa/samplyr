@@ -34,16 +34,16 @@ draw(
 \itemize{
 \item A scalar: the size taken in each stratum when \code{\link[=stratify_by]{stratify_by()}} has no
 \code{alloc}, or the total shared across the strata when it has one. At a
-later stage either reading applies within each selected parent, so a
+later stage either meaning applies within each selected parent, so a
 total is a total per parent, not one for the whole survey.
 \item A named vector: stratum-specific sizes (for single stratification
 variable). A numeric stratum is named by its number as
-\code{as.character()} writes it under any \code{scipen}, as svyplan names its
+\code{as.character()} writes it, as svyplan names its
 sizes, and the same holds for a character column of a data frame.
 A name, or a data frame row, for a stratum the stage cannot
-reach is refused at execution (\code{samplyr_error_alloc_unknown_strata}).
+reach is refused at execution.
 A named vector or a data frame gives the sizes itself, so it is
-refused alongside \code{alloc} (\code{samplyr_error_alloc_named_n_with_alloc}).
+refused alongside \code{alloc}.
 \item A data frame: stratum-specific sizes, with every stratification column
 of \code{\link[=stratify_by]{stratify_by()}} and an \code{n} column. For a take per parent unit,
 stratify the stage by the parent's cluster id:
@@ -111,38 +111,27 @@ target each bound produces, without selecting or consuming random
 numbers.}
 
 \item{reserve}{Number of reserve units listed after the main take of
-each pool, \code{NULL} (no reserve) by default, a whole number of at least
-1, or \code{Inf} to list every unit of the pool. Each pool lists its take
-plus \code{reserve} units in a random order, the take first and the reserve
-in release order. \code{n} and \code{frac} keep their meaning, the take to be
-interviewed, and a pool too small for the whole list lists what it has. A svyplan
-plan given as \code{n} with a rate below 1 for the units the reserve
-replaces warns (\code{samplyr_warning_reserve_plan_rates}), since its take
-can already make up for them. A reserve needs \code{method = "srswor"} or
-\code{"systematic"} and a take of at least 2 in every pool, which
-\code{\link[=execute]{execute()}} and \code{\link[=validate_frame]{validate_frame()}} check for a take given by \code{frac},
-an allocation or a plan, before anything is drawn. One stage of a
-design can carry a reserve, and panels cannot be assigned at that
-stage.
+each pool, \code{NULL} (no reserve) by default, a whole number of at least 1, or
+\code{Inf} to list every unit of the pool. Each pool lists its take plus
+\code{reserve} units in a random order, the take first and the reserve in
+release order. \code{n} and \code{frac} keep their meaning, the take to be
+interviewed, and a pool too small for the whole list lists what it has. A
+svyplan plan given as \code{n} with a rate below 1 for the units the reserve
+replaces warns (\code{samplyr_warning_reserve_plan_rates}), since its take can
+already make up for them. A reserve needs \code{method = "srswor"} or
+\code{"systematic"} and a take of at least 2 in every pool, which \code{\link[=execute]{execute()}}
+and \code{\link[=validate_frame]{validate_frame()}} check for a take given by \code{frac}, an allocation or a
+plan, before anything is drawn. One stage of a design can carry a reserve,
+and panels cannot be assigned at that stage.
 
-The executed sample holds the whole list, ranked in \code{.reserve_k} and
-weighted as a list, and is refused by the exports
-(\code{samplyr_error_reserve_unsettled}) until \code{\link[=execute]{execute()}} settles it from
-the response status the field recorded. \link{reserve_lists} describes the
-field protocol, the list's weights, the settlement and how to size the
-reserve.}
+The executed sample holds the whole list, ranked in \code{.reserve_k}, and
+is exported only once \code{\link[=execute]{execute()}} settles it. \link{reserve_lists} describes
+the field protocol, the list's weights, the settlement and how to size
+the reserve.}
 
 \item{method}{Selection method, \code{"srswor"} by default.
 \link{selection_methods} lists the eighteen built-ins with what each one
 requires and the paper behind each.
-
-\code{"cube"} balances the sample on \code{aux} so that Horvitz-Thompson
-estimates of auxiliary totals match or nearly match population totals,
-with equal or unequal (\code{mos}) inclusion probabilities, and uses the
-stratified cube algorithm (Chauvet 2009) when stratified. At most two
-stages may use a balanced-family method. \code{"balanced"} is a compatibility
-alias for \code{"cube"}. \code{"cube_wr"} is the cube with replacement, where
-\code{mos} gives expected hits that can exceed one.
 
 A method registered with \code{\link[sondage:register_method]{sondage::register_method()}} is named
 \code{"pps_<name>"} or \code{"balanced_<name>"}. "Registered methods" in
@@ -150,11 +139,12 @@ A method registered with \code{\link[sondage:register_method]{sondage::register_
 \code{draw()} refuses one whose \code{probabilities} tier is \code{"unknown"}.}
 
 \item{mos}{Measure of size, a bare column name. Required for built-in PPS
-methods and registered \code{pps_} methods. Optional for \code{cube}, \code{lpm2},
-\code{scps}, and registered \code{balanced_} methods, which use equal inclusion
-probabilities without it. A column name held in a variable is written
+methods and registered \code{pps_} methods. Optional for \code{cube}, \code{cube_wr},
+\code{lpm2}, \code{scps}, and registered \code{balanced_} methods, which use equal
+inclusion probabilities, or equal expected hits for \code{cube_wr}, without
+it. A column name held in a variable is written
 \code{.data[[v]]}, here and in \code{prn}, \code{aux} and \code{spread}. A quoted string is
-refused with class \code{samplyr_error_draw_string_column}.}
+refused.}
 
 \item{prn}{Permanent random numbers for sample coordination, a bare
 numeric column with values in the open interval (0, 1) and no missing
@@ -173,9 +163,13 @@ whose PRN equals, on any row, the one its unit was selected on at a
 stage above is refused, whatever the column is called, unless either
 stage takes that unit with certainty, as a census does, or no
 selection can reach the row. A later phase is checked against the PRNs
-its rows were selected on, in every phase before it.}
+its rows were selected on, in every phase before it. Below a stage that
+can select a unit more than once, every hit of a unit draws on the
+same PRNs unless the frame lists each hit apart, so the sample keeps
+its weights but has no variance export.}
 
-\item{aux}{Cube balancing declarations for \code{method = "cube"}, or ordinary
+\item{aux}{Cube balancing declarations for \code{method = "cube"}, balancing
+variables for \code{"cube_wr"}, which takes no \code{\link[=bound]{bound()}} marker, or ordinary
 balancing variables for a registered balanced method that declares
 \code{supports_aux = TRUE}. Bare numeric columns, such as
 \code{aux = c(income, pop_density)}, request approximate Horvitz-Thompson
@@ -276,7 +270,7 @@ have nothing to select from, and the sample is empty. \code{"warn"} and
 \code{nrow()} before analyzing a single realization.
 
 A selected unit with no rows in the next frame is refused under
-\code{"error"} (\code{samplyr_error_frame_missing_parent}) and kept with nothing
+\code{"error"} and kept with nothing
 under it otherwise. \link{execution_conditions} gives how such a unit is
 carried, and why a replicated execution with empty replicates cannot
 be continued.}
@@ -289,8 +283,8 @@ households in an EA that lists 10. One of:
 \code{samplyr_warning_size_capped} (or \code{samplyr_warning_census} when every
 pool of the stage is exhausted). The inclusion probabilities describe
 that take-all rule, so the weights stay valid.
-\item \code{"error"}: refuse before anything is drawn
-(\code{samplyr_error_size_capped}), naming the stage and the short pools.
+\item \code{"error"}: refuse before anything is drawn, naming the stage and the
+short pools.
 }
 
 \code{"error"} is refused with a random-size method, a method with
@@ -308,21 +302,27 @@ variables for balanced sampling, coordinates for spatial spread. Every
 stage in a sampling design ends with \code{draw()}, which closes it. A second
 \code{draw()}, or a \code{\link[=stratify_by]{stratify_by()}} or \code{\link[=cluster_by]{cluster_by()}} after it, is refused, and
 \code{\link[=sampling_design]{sampling_design()}} describes the stage grammar.
-}
-\details{
-\subsection{Sizes from svyplan}{
 
-A svyplan size or plan object is read through svyplan's documented
-coercions, stage by stage for cluster and stratified multistage plans.
+What a scalar \code{n} counts depends on the stage:\tabular{ll}{
+   Stage \tab \code{n = 5} takes \cr
+   No \code{\link[=stratify_by]{stratify_by()}} \tab 5 units \cr
+   \code{stratify_by()} without \code{alloc} \tab 5 units in each stratum \cr
+   \code{stratify_by(alloc = )} \tab 5 units in all, shared across the strata \cr
+   A later stage \tab The same, within each selected parent unit \cr
+}
+}
+\section{Sizes from svyplan}{
+A svyplan size or plan object is converted through svyplan's documented
+coercions, stage by stage for cluster and stratified multi-stage plans.
 An allocation from \code{\link[svyplan:n_alloc]{svyplan::n_alloc()}} or \code{\link[svyplan:n_alloc_joint]{svyplan::n_alloc_joint()}}
 that plans PSUs gives stage 1 its whole PSU counts (\code{n_1_int}) and each
 later stage k its whole take per parent unit (\code{take_k_int}), up to the
 plan's \code{stages}. A plan giving one size for a stage stratified without
-\code{alloc} is refused (\code{samplyr_error_svyplan_total_per_stratum}) rather
+\code{alloc} is refused rather
 than taken in every stratum. A plan for a stage stratified by several
 variables is matched on those columns of its table, which svyplan
 carries from the frame's character and factor columns, and a plan
-without them is refused (\code{samplyr_error_svyplan_multivariable_strata}).
+without them is refused.
 A precision assessment from a \verb{prec_*()} function is not a size and is
 refused. So is an \code{\link[svyplan:n_panel]{svyplan::n_panel()}} plan, which sizes a whole panel,
 and the refusal names the count to pass instead. A fixed panel issues
@@ -364,8 +364,7 @@ method. Arguments the plan owns (\code{frac}, \code{certainty_size},
 alongside it. \code{\link[svyplan:merge_psus]{svyplan::merge_psus()}} merges PSUs smaller than the take.
 }
 
-\subsection{Certainty selection}{
-
+\section{Certainty selection}{
 In PPS without-replacement sampling, very large units can have
 theoretical inclusion probabilities above 1. Certainty selection takes
 them with probability 1 before sampling the remainder, and marks them in
@@ -380,23 +379,21 @@ design the final \code{.weight} can still exceed 1 because it compounds all
 stage weights.
 
 Without a declared rule, the fixed-size methods spread \code{n} by
-\code{sondage::inclusion_prob()}. A unit whose share of its pool's size is
-above \code{1 / n} gets chance 1, and the rest of the take is spread over the
-other units, repeatedly until no chance exceeds 1. Such units are
-selected with certainty, marked in \code{.certainty_k}, and counted in \code{n}.
-\code{\link[=execute]{execute()}} reports them with \code{samplyr_message_certainty_selected}.
-Rounding can leave a chance that is whole in exact arithmetic slightly
-off, as for a unit whose share is exactly \code{1 / n}, so a chance within
-about 1e-10 of a whole number of at least one is taken as that number,
-for inclusion probabilities and expected hits alike. The other chances
-of its pool are scaled so that the pool keeps its take. Where they
-cannot keep it, a balanced draw is refused
-(\code{samplyr_error_chance_rounding}) and the other methods take the chances
-as computed. Poisson sampling, whose size is random, takes them as
-computed in every case.
-\code{certainty_size} and \code{certainty_prop} state a rule in the design instead,
-which also lets the threshold sit below 1. A unit drawn with chance 0.98
-is in practice a certainty unit with an unstable weight.
+\code{sondage::inclusion_prob()}. A unit whose share of its pool's size is above
+\code{1 / n} gets chance 1, and the rest of the take is spread over the other
+units, repeatedly until no chance exceeds 1. Such units are selected with
+certainty, marked in \code{.certainty_k}, and counted in \code{n}. \code{\link[=execute]{execute()}} reports
+them with \code{samplyr_message_certainty_selected}. Rounding can leave a chance
+that is whole in exact arithmetic slightly off, as for a unit whose share is
+exactly \code{1 / n}, so a chance within about 1e-10 of a whole number of at least
+one is taken as that number, for inclusion probabilities and expected hits
+alike. The other chances of its pool are scaled so that the pool keeps its
+take. Where they cannot keep it, a balanced draw is refused and the other
+methods take the chances as computed. Poisson sampling, whose size is random,
+takes them as computed in every case. \code{certainty_size} and
+\code{certainty_prop} state a rule in the design instead, which also lets the
+threshold sit below 1. A unit drawn with chance 0.98 is in practice a
+certainty unit with an unstable weight.
 
 A method that can take a unit more than once needs no rule, since a large
 unit gets several hits, each with a subsample of its own at the next
@@ -426,17 +423,16 @@ below the target. \code{\link[=frame_summary]{frame_summary()}} reports both \co
 \code{n_expected}.
 }
 
-\subsection{Control sorting}{
-
+\section{Control sorting}{
 Control sorting orders the frame before selection, giving implicit
 stratification with the systematic and sequential methods (\code{systematic},
 \code{pps_systematic}, \code{pps_systematic_mr}, \code{pps_chromy}), where the sample
-spreads evenly across the sorted variables. Other methods accept \code{control} but get no implicit
-stratification from it. The sort can change which units a given seed
-draws, but the sample does not spread over the sorted variables. A
-coordinated \code{pps_sps} draw with \code{prn}, for example, keeps nothing of a
-sort by district. "Spreading the sample" in \link{selection_methods} compares
-the sort with the other ways to spread a sample.
+spreads evenly across the sorted variables. Other methods accept \code{control}
+but get no implicit stratification from it. The sort can change which units a
+given seed draws, but the sample does not spread over the sorted variables. A
+coordinated \code{pps_sps} draw with \code{prn}, for example, keeps nothing of a sort
+by district. "Spreading the sample" in \link{selection_methods} compares the sort
+with the other ways to spread a sample.
 
 Nested sorting (the default, \code{control = c(var1, var2, var3)}) sorts
 ascending by each variable in turn. Serpentine sorting
@@ -449,42 +445,12 @@ With \code{\link[=stratify_by]{stratify_by()}}, sorting is applied within each s
 explicit stratification for variance control with implicit
 stratification for sample spread.
 }
-}
+
 \examples{
 # Simple random sample of 100 EAs
 sampling_design() |>
   draw(n = 100) |>
   execute(bfa_eas, seed = 1)
-
-# Systematic sample of 10\%
-sampling_design() |>
-  draw(frac = 0.10, method = "systematic") |>
-  execute(bfa_eas, seed = 123)
-
-# PPS sample of EAs using household count
-sampling_design() |>
-  cluster_by(ea_id) |>
-  draw(n = 50, method = "pps_brewer", mos = households) |>
-  execute(bfa_eas, seed = 42)
-
-# Systematic PPS on a frame sorted by province and commune, as many
-# household survey protocols ask, which spreads the EAs over both
-sampling_design() |>
-  stratify_by(region, urban_rural) |>
-  cluster_by(ea_id) |>
-  draw(n = 2, method = "pps_systematic", mos = households,
-       control = c(province, commune)) |>
-  execute(bfa_eas, seed = 7)
-
-# Bernoulli sampling with frac (random sample size, expected ~5\%)
-sampling_design() |>
-  draw(frac = 0.05, method = "bernoulli") |>
-  execute(ken_enterprises, seed = 12345)
-
-# Bernoulli sampling with expected n (converted to frac = 500/N)
-sampling_design() |>
-  draw(n = 500, method = "bernoulli") |>
-  execute(bfa_eas, seed = 42)
 
 # Stratified with different sizes per stratum (data frame)
 region_sizes <- data.frame(
@@ -496,36 +462,27 @@ sampling_design() |>
   draw(n = region_sizes) |>
   execute(bfa_eas, seed = 123)
 
-# Stratified with different rates per stratum (named vector)
+# PPS with certainty selection: EAs above 800 households are taken for
+# sure, the rest drawn with probability proportional to size
 sampling_design() |>
-  stratify_by(size_class) |>
-  draw(frac = c(Small = 0.02, Medium = 0.10, Large = 0.50)) |>
-  execute(ken_enterprises, seed = 42)
+  stratify_by(region) |>
+  draw(n = 100, method = "pps_brewer", mos = households,
+       certainty_size = 800) |>
+  execute(bfa_eas, seed = 3)
 
-# Neyman allocation with minimum 2 per stratum (for variance estimation)
+# Systematic PPS on a frame sorted by province and commune, as many
+# household survey protocols ask, which spreads the EAs over both
 sampling_design() |>
-  stratify_by(region, alloc = "neyman", variance = bfa_eas_variance) |>
-  draw(n = 150, min_n = 2) |>
-  execute(bfa_eas, seed = 2026)
+  stratify_by(region, urban_rural) |>
+  cluster_by(ea_id) |>
+  draw(n = 2, method = "pps_systematic", mos = households,
+       control = c(province, commune)) |>
+  execute(bfa_eas, seed = 7)
 
-# Proportional allocation with min and max bounds
+# Bernoulli sampling with expected n (converted to frac = 500/N)
 sampling_design() |>
-  stratify_by(region, alloc = "proportional") |>
-  draw(n = 200, min_n = 10, max_n = 50) |>
-  execute(bfa_eas, seed = 1)
-
-# 0.5\% of the EAs in each province, at least 3 and at most 8 (SPSS rule)
-sampling_design() |>
-  stratify_by(province) |>
-  draw(frac = 0.005, min_n = 3, max_n = 8, round = "nearest") |>
-  execute(bfa_eas, seed = 4)
-
-# Chromy's sequential PPS (SAS PPS_SEQ) with serpentine ordering, the
-# order SAS gives CONTROL variables by default
-sampling_design() |>
-  draw(n = 100, method = "pps_chromy", mos = households,
-       control = serp(region, province)) |>
-  execute(bfa_eas, seed = 2)
+  draw(n = 500, method = "bernoulli") |>
+  execute(bfa_eas, seed = 42)
 
 # Systematic PPS with minimum replacement (SAS PPS_SYS). The largest EA
 # of Poura holds more than an eighth of its households, so it expects
@@ -537,105 +494,26 @@ poura_sample <- sampling_design() |>
   execute(poura, seed = 1)
 as.data.frame(poura_sample)[c("ea_id", "households", ".draw_1", ".weight")]
 
-# The export reads the hits as drawn with replacement, and warns that the
-# frame order can make that variance far too small or too large
-if (requireNamespace("survey", quietly = TRUE)) {
-  poura_svy <- as_svydesign(poura_sample)
 }
+\references{
+Deville, J.-C. and \enc{Tillé}{Tille}, Y. (2004). Efficient balanced
+sampling: the cube method. \emph{Biometrika}, 91(4), 893-912.
 
-# Control sorting with nested (standard) ordering
-sampling_design() |>
-  draw(n = 100, method = "systematic",
-       control = c(region, province)) |>
-  execute(bfa_eas, seed = 3)
+\enc{Grafström}{Grafstrom}, A. (2012). Spatially correlated Poisson
+sampling. \emph{Journal of Statistical Planning and Inference}, 142(1),
+139-147. \doi{10.1016/j.jspi.2011.07.003}
 
-# Combined explicit stratification with control sorting within strata
-sampling_design() |>
-  stratify_by(urban_rural) |>
-  draw(n = 50, method = "systematic",
-       control = serp(region, province)) |>
-  execute(bfa_eas, seed = 25)
+\enc{Grafström}{Grafstrom}, A., \enc{Lundström}{Lundstrom}, N.L.P. and
+Schelin, L. (2012). Spatially balanced sampling through the pivotal method.
+\emph{Biometrics}, 68(2), 514-520. \doi{10.1111/j.1541-0420.2011.01699.x}
 
-# PPS with certainty selection (absolute threshold)
-# Large EAs selected with certainty, rest sampled with PPS
-sampling_design() |>
-  stratify_by(region) |>
-  draw(n = 100, method = "pps_brewer", mos = households,
-       certainty_size = 800) |>
-  execute(bfa_eas, seed = 3)
+Ohlsson, E. (1995). Coordination of samples using permanent random
+numbers. In Cox, B.G. et al. (eds.), \emph{Business Survey Methods}, 153-169.
+Wiley. \doi{10.1002/9781118150504.ch9}
 
-# PPS with certainty selection (proportional threshold)
-# EAs with >= 10\% of stratum total selected with certainty
-sampling_design() |>
-  stratify_by(region) |>
-  draw(n = 100, method = "pps_systematic", mos = households,
-       certainty_prop = 0.10) |>
-  execute(bfa_eas, seed = 321)
-
-# Stratum-specific certainty thresholds (data frame)
-cert_thresholds <- data.frame(
-  region = levels(bfa_eas$region),
-  certainty_size = c(700, 450, 800, 850, 750, 800, 550,
-                     450, 700, 950, 750, 600, 480)
-)
-sampling_design() |>
-  stratify_by(region) |>
-  draw(n = 100, method = "pps_brewer", mos = households,
-       certainty_size = cert_thresholds) |>
-  execute(bfa_eas, seed = 424)
-
-# A two-stage svyplan allocation gives each stage its whole sizes: EAs
-# per stratum at stage 1, households per EA at stage 2. Check that the
-# search found a whole design before fieldwork.
-sizes <- aggregate(cbind(N = households, N_1 = 1) ~ urban_rural,
-                   bfa_eas, sum)
-plan_frame <- data.frame(
-  stratum = sizes$urban_rural, N = sizes$N, N_1 = sizes$N_1,
-  sd = c(0.48, 0.45), mean = c(0.35, 0.28),
-  icc_1 = c(0.08, 0.04), cost_1 = c(600, 300), cost_2 = c(60, 40)
-)
-plan <- svyplan::n_alloc(plan_frame, cv = 0.03)
-plan$operational$status
-plan$detail[c("stratum", "n_1_int", "take_2_int")]
-two_stage <- sampling_design() |>
-  add_stage(label = "EA") |>
-  stratify_by(urban_rural) |>
-  cluster_by(ea_id) |>
-  draw(n = plan, method = "pps_brewer", mos = households) |>
-  add_stage(label = "Household") |>
-  stratify_by(urban_rural) |>
-  draw(n = plan)
-selected_eas <- execute(two_stage, bfa_eas, stages = 1, seed = 3)
-table(selected_eas$urban_rural)
-
-# A plan fitted on a register of EAs takes the EAs it holds certain, draws
-# the rest, and takes each EA's own number of households
-eas <- bfa_eas[
-  bfa_eas$province == "Oubritenga" & bfa_eas$households >= 12,
-]
-register <- data.frame(
-  psu_id = eas$ea_id, stratum = as.character(eas$urban_rural),
-  N = eas$households
-)
-register_frame <- aggregate(N ~ stratum, register, sum)
-register_frame$take_2 <- 12
-fit <- svyplan::n_alloc_joint(
-  register_frame,
-  data.frame(stratum = register_frame$stratum, name = "coverage",
-             p = 0.4, icc_1 = 0.05),
-  targets = data.frame(name = "coverage", cv = 0.04),
-  psu = register
-)
-fit$operational[c("n", "all_pass", "status")]
-fit$detail[c("stratum", "n_psu_certain", "n_psu_draw")]
-sampling_design() |>
-  add_stage(label = "EA") |>
-  stratify_by(urban_rural) |>
-  cluster_by(ea_id) |>
-  draw(n = fit, method = "pps_brewer", mos = households) |>
-  add_stage(label = "Household") |>
-  draw(n = fit)
-
+Williams, R. L. and Chromy, J. R. (1980). SAS sample selection MACROS.
+\emph{Proceedings of the Fifth Annual SAS Users Group International
+Conference}, 392-396.
 }
 \seealso{
 \code{\link[=sampling_design]{sampling_design()}} for creating designs,

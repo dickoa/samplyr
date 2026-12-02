@@ -989,6 +989,18 @@ test_that("a listing apart from a phase is matched through its clusters", {
     execute(stage1, copied, seed = 2),
     class = "samplyr_error_prn_shared"
   )
+  # A double id matches the phase's integer id, as the stage link reads it.
+  as_double <- transform(swapped, hh = as.numeric(hh))
+  expect_identical(execute(design, first, as_double, seed = 2)$.weight, c(4, 4))
+  expect_error(
+    execute(design, first, transform(copied, hh = as.numeric(hh)), seed = 2),
+    class = "samplyr_error_prn_shared"
+  )
+  # A character id is refused by the stage link before any PRN is read.
+  expect_error(
+    execute(design, first, transform(swapped, hh = as.character(hh)), seed = 2),
+    class = "samplyr_error_frame_key_type"
+  )
   # A cluster of several phase rows stands for the values of all of them.
   people <- data.frame(
     psu = rep(1:3, each = 2),
@@ -1019,5 +1031,538 @@ test_that("a listing apart from a phase is matched through its clusters", {
       seed = 2
     ),
     class = "samplyr_error_prn_shared"
+  )
+})
+
+## PRNs below a stage that can select a unit more than once
+
+# Oracle rung 1. One PSU is hit four times by srswr, and each hit draws a
+# Bernoulli subsample at rate 1/2 on the same PRNs, so all four hits draw
+# the same subsample S. Each selected row weighs 1/4 * 2, so the total is
+# 2 * sum(y[S]), with variance sum(y^2) = 30 for y = 1:4. Read as four
+# independent hits it would be 30 / 4, and the old exports gave SE 0.
+prn_repeated_design <- function(method = "bernoulli", parent = "srswr") {
+  design <- sampling_design() |>
+    add_stage() |>
+    cluster_by(psu)
+  design <- if (parent == "srswr") {
+    draw(design, n = 4, method = "srswr")
+  } else {
+    draw(design, n = 4, method = parent, mos = sz)
+  }
+  design <- add_stage(design)
+  switch(
+    method,
+    bernoulli = draw(design, frac = 0.5, method = method, prn = u),
+    pps_poisson = draw(design, frac = 0.5, method = method, mos = m, prn = u),
+    draw(design, n = 2, method = method, mos = m, prn = u)
+  )
+}
+
+prn_repeated_frame <- function() {
+  data.frame(
+    psu = rep(1:2, each = 4),
+    sz = rep(c(3, 1), each = 4),
+    id = 1:8,
+    u = c(0.1, 0.2, 0.6, 0.7, 0.15, 0.35, 0.55, 0.85),
+    m = 1,
+    y = rep(1:4, 2)
+  )
+}
+
+test_that("PRNs reused across the hits of a unit refuse every variance route", {
+  skip_if_not_installed("survey")
+  frame <- prn_repeated_frame()[1:4, ]
+  design <- prn_repeated_design()
+  expect_message(
+    s <- execute(design, frame, seed = 2),
+    class = "samplyr_message_prn_repeated_parent"
+  )
+  expect_identical(sum(s$.weight * s$y), 6)
+  types <- c(
+    "auto",
+    "JK1",
+    "JKn",
+    "BRR",
+    "Fay",
+    "bootstrap",
+    "subbootstrap",
+    "mrbbootstrap",
+    "rwyb",
+    "gen_boot",
+    "fay_gen_rep"
+  )
+  refused <- character(0)
+  for (type in types) {
+    expect_error(
+      suppressWarnings(as_svrepdesign(s, type = type)),
+      class = "samplyr_error_prn_repeated_parent"
+    )
+    refused <- c(refused, type)
+  }
+  expect_error(
+    as_svydesign(s),
+    class = "samplyr_error_prn_repeated_parent"
+  )
+  expect_error(
+    joint_expectation(s),
+    class = "samplyr_error_prn_repeated_parent"
+  )
+  expect_setequal(refused, types)
+  # The preflight says the same on the sample and on the design.
+  for (report in list(
+    variance_estimators(s),
+    suppressWarnings(variance_estimators(design, frame))
+  )) {
+    exported <- !report$status %in% "not applicable" &
+      report$estimator != "Random groups"
+    expect_true(all(report$status[exported] == "refused"))
+    expect_true(all(
+      report$class[exported] == "samplyr_error_prn_repeated_parent"
+    ))
+    expect_identical(sum(exported), 11L)
+  }
+})
+
+test_that("every PRN method below every repeating parent is refused", {
+  skip_if_not_installed("survey")
+  frame <- prn_repeated_frame()
+  reached <- character(0)
+  for (parent in c("srswr", "pps_multinomial", "pps_chromy")) {
+    for (method in c("bernoulli", "pps_poisson", "pps_sps", "pps_pareto")) {
+      s <- suppressMessages(execute(
+        prn_repeated_design(method, parent),
+        frame,
+        seed = 3
+      ))
+      expect_error(
+        suppressWarnings(as_svydesign(s)),
+        class = "samplyr_error_prn_repeated_parent"
+      )
+      reached <- c(reached, paste(parent, method))
+    }
+  }
+  expect_length(unique(reached), 12L)
+
+  # A parent drawn without replacement leaves each unit one draw of its own.
+  once <- sampling_design() |>
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 2) |>
+    add_stage() |>
+    draw(n = 2, method = "pps_sps", mos = m, prn = u)
+  expect_no_message(
+    s <- execute(once, frame, seed = 3),
+    class = "samplyr_message_prn_repeated_parent"
+  )
+  expect_s3_class(as_svydesign(s), "survey.design")
+})
+
+test_that("a listing that gives each hit its own PRNs exports", {
+  skip_if_not_installed("survey")
+  psus <- data.frame(psu = 1:3, sz = c(1, 2, 3))
+  design <- sampling_design() |>
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 3, method = "pps_multinomial", mos = sz) |>
+    add_stage() |>
+    draw(n = 2, method = "pps_sps", mos = m, prn = u)
+  first <- execute(design, psus, stages = 1, seed = 4)
+  expect_true(anyDuplicated(first$psu) > 0L)
+  listing <- do.call(
+    rbind,
+    lapply(seq_len(nrow(first)), function(r) {
+      data.frame(
+        psu = first$psu[r],
+        .draw_1 = first$.draw_1[r],
+        id = 1:4 + 10 * r,
+        m = 1,
+        u = (1:4) / 5 - r / 50,
+        y = 1:4
+      )
+    })
+  )
+  expect_no_message(
+    s <- execute(first, listing, seed = 5),
+    class = "samplyr_message_prn_repeated_parent"
+  )
+  expect_s3_class(as_svydesign(s), "survey.design")
+  expect_s3_class(as_svrepdesign(s, type = "fay_gen_rep"), "svyrep.design")
+  expect_type(joint_expectation(s), "list")
+  expect_false(any(
+    variance_estimators(s)$class %in% "samplyr_error_prn_repeated_parent"
+  ))
+
+  # The same units listed once share their PRNs across the hits.
+  once <- listing[listing$.draw_1 == first$.draw_1[1] | TRUE, ]
+  once <- once[!duplicated(once$psu * 100 + once$id %% 10), ]
+  once$.draw_1 <- NULL
+  once$id <- once$psu * 100 + once$id %% 10
+  expect_message(
+    s <- execute(first, once, seed = 5),
+    class = "samplyr_message_prn_repeated_parent"
+  )
+  expect_error(as_svydesign(s), class = "samplyr_error_prn_repeated_parent")
+})
+
+test_that("a replayed sample with PRNs reused across hits is refused", {
+  skip_if_not_installed("survey")
+  frame <- prn_repeated_frame()[1:4, ]
+  s <- suppressMessages(execute(prn_repeated_design(), frame, seed = 2))
+  path <- withr::local_tempfile(fileext = ".json")
+  write_design(s, path, frame = frame)
+  replayed <- suppressMessages(replay_design(read_design(path), frame))
+  expect_error(
+    as_svydesign(replayed),
+    class = "samplyr_error_prn_repeated_parent"
+  )
+})
+
+# The rule is the definition of a copy: two hits of one unit that draw on
+# equal PRNs select the same subsample. Each test asserts that its sample
+# reaches that case before checking the refusal.
+prn_routes_refused <- function(s) {
+  routes <- character(0)
+  expect_error(
+    suppressWarnings(as_svydesign(s)),
+    class = "samplyr_error_prn_repeated_parent"
+  )
+  routes <- c(routes, "linearization")
+  for (type in c("JKn", "bootstrap", "gen_boot", "fay_gen_rep")) {
+    expect_error(
+      suppressWarnings(as_svrepdesign(s, type = type)),
+      class = "samplyr_error_prn_repeated_parent"
+    )
+    routes <- c(routes, type)
+  }
+  expect_error(
+    joint_expectation(s),
+    class = "samplyr_error_prn_repeated_parent"
+  )
+  report <- variance_estimators(s)
+  exported <- !report$status %in% "not applicable" &
+    report$estimator != "Random groups"
+  expect_true(all(
+    report$class[exported] == "samplyr_error_prn_repeated_parent"
+  ))
+  c(routes, "joint", "report")
+}
+
+test_that("a per-hit listing whose hits share PRNs is refused", {
+  skip_if_not_installed("survey")
+  psus <- data.frame(psu = 1:3, sz = c(1, 2, 3))
+  design <- sampling_design() |>
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 3, method = "pps_multinomial", mos = sz) |>
+    add_stage() |>
+    draw(n = 2, method = "pps_sps", mos = m, prn = u)
+  first <- execute(design, psus, stages = 1, seed = 4)
+  twice <- first$psu[duplicated(first$psu)]
+  expect_length(twice, 1L)
+  # Each hit has rows of its own, but the PRNs are the unit's, copied.
+  listing <- do.call(
+    rbind,
+    lapply(seq_len(nrow(first)), function(r) {
+      data.frame(
+        psu = first$psu[r],
+        .draw_1 = first$.draw_1[r],
+        hh = 1:4,
+        m = 1,
+        u = c(0.11, 0.42, 0.63, 0.84) + first$psu[r] / 100,
+        y = 1:4
+      )
+    })
+  )
+  expect_message(
+    s <- execute(first, listing, seed = 5),
+    class = "samplyr_message_prn_repeated_parent"
+  )
+  drawn <- split(s$hh[s$psu == twice], s$.draw_1[s$psu == twice])
+  expect_length(drawn, 2L)
+  expect_identical(drawn[[1]], drawn[[2]])
+  expect_setequal(
+    prn_routes_refused(s),
+    c(
+      "linearization",
+      "JKn",
+      "bootstrap",
+      "gen_boot",
+      "fay_gen_rep",
+      "joint",
+      "report"
+    )
+  )
+})
+
+test_that("a later phase is refused when an earlier one reuses PRNs", {
+  skip_if_not_installed("survey")
+  frame <- prn_repeated_frame()[1:4, ]
+  first <- suppressMessages(execute(prn_repeated_design(), frame, seed = 2))
+  expect_error(
+    as_svydesign(first),
+    class = "samplyr_error_prn_repeated_parent"
+  )
+  # The problem is phase 1's, said when phase 1 was drawn.
+  expect_no_message(
+    s <- execute(sampling_design() |> draw(frac = 0.5), first, seed = 1),
+    class = "samplyr_message_prn_repeated_parent"
+  )
+  expect_true(nrow(s) > 0L)
+  reached <- prn_routes_refused(s)
+  expect_error(as_svydesign(s), "of phase 1")
+  report <- suppressWarnings(variance_estimators(
+    sampling_design() |> draw(frac = 0.5),
+    first
+  ))
+  exported <- !report$status %in% "not applicable" &
+    report$estimator != "Random groups"
+  expect_true(all(
+    report$class[exported] == "samplyr_error_prn_repeated_parent"
+  ))
+  expect_setequal(
+    reached,
+    c(
+      "linearization",
+      "JKn",
+      "bootstrap",
+      "gen_boot",
+      "fay_gen_rep",
+      "joint",
+      "report"
+    )
+  )
+})
+
+test_that("a later phase drawn on PRNs its parent's hits share is refused", {
+  skip_if_not_installed("survey")
+  frame <- data.frame(
+    id = 1:6,
+    u = c(0.05, 0.25, 0.4, 0.55, 0.7, 0.9),
+    y = c(2, 4, 6, 8, 10, 12)
+  )
+  first <- suppressMessages(execute(
+    sampling_design() |> draw(n = 6, method = "srswr"),
+    frame,
+    seed = 1
+  ))
+  expect_true(anyDuplicated(first$id) > 0L)
+  second <- sampling_design() |> draw(frac = 0.5, method = "bernoulli", prn = u)
+  expect_message(
+    s <- execute(second, first, seed = 2),
+    class = "samplyr_message_prn_repeated_parent"
+  )
+  # A unit hit twice is selected in both hits or in neither.
+  hits <- table(first$id)
+  repeated <- as.integer(names(hits)[hits > 1L])
+  kept <- table(factor(s$id, levels = repeated))
+  expect_true(all(kept %in% c(0L, hits[as.character(repeated)])))
+  for (type in c("gen_boot", "fay_gen_rep")) {
+    expect_error(
+      as_svrepdesign(s, type = type, replicates = 10),
+      class = "samplyr_error_prn_repeated_parent"
+    )
+  }
+  report <- suppressWarnings(variance_estimators(second, first))
+  expect_identical(
+    report$class[report$estimator == "Generalized bootstrap"],
+    "samplyr_error_prn_repeated_parent"
+  )
+
+  # PRNs of each hit's own clear it.
+  own <- dplyr::mutate(first, v = (seq_len(6) - 0.5) / 6)
+  expect_no_message(
+    s <- execute(
+      sampling_design() |> draw(frac = 0.5, method = "bernoulli", prn = v),
+      own,
+      seed = 2
+    ),
+    class = "samplyr_message_prn_repeated_parent"
+  )
+  expect_s3_class(
+    as_svrepdesign(s, type = "gen_boot", replicates = 10),
+    "svyrep.design"
+  )
+})
+
+test_that("PRNs below a parent that cannot repeat a unit are accepted", {
+  skip_if_not_installed("survey")
+  # Rung 1: a pool of one draw cannot select a unit twice, and minimum
+  # replacement gives each unit floor(E) or ceiling(E) hits, so at most one
+  # when every expected hit E is at most one.
+  frame <- data.frame(
+    psu = rep(1:6, each = 4),
+    ssu = rep(1:12, each = 2),
+    sz = rep(c(1, 2, 3, 1, 2, 3), each = 4),
+    u = (seq_len(24) - 0.5) / 24,
+    m = 1,
+    y = seq_len(24)
+  )
+  one_draw <- function(n) {
+    sampling_design() |>
+      add_stage() |>
+      cluster_by(psu) |>
+      draw(n = 3) |>
+      add_stage() |>
+      cluster_by(ssu) |>
+      draw(n = n, method = "pps_multinomial", mos = sz) |>
+      add_stage() |>
+      draw(n = 1, method = "pps_sps", mos = m, prn = u)
+  }
+  chromy <- function(n) {
+    sampling_design() |>
+      add_stage() |>
+      cluster_by(psu) |>
+      draw(n = n, method = "pps_chromy", mos = sz) |>
+      add_stage() |>
+      draw(n = 2, method = "pps_sps", mos = m, prn = u)
+  }
+  by_allocation <- sampling_design() |>
+    add_stage() |>
+    stratify_by(half, alloc = "proportional") |>
+    cluster_by(psu) |>
+    draw(n = 2, method = "pps_multinomial", mos = sz) |>
+    add_stage() |>
+    draw(n = 2, method = "pps_sps", mos = m, prn = u)
+  srswr_twice <- sampling_design() |>
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 2, method = "srswr") |>
+    add_stage() |>
+    draw(n = 2, method = "pps_sps", mos = m, prn = u)
+  by_certainty <- sampling_design() |>
+    add_stage() |>
+    stratify_by(half) |>
+    cluster_by(psu) |>
+    draw(n = 2, method = "pps_multinomial", mos = sz, certainty_size = 3) |>
+    add_stage() |>
+    draw(n = 2, method = "pps_sps", mos = m, prn = u)
+  frame$half <- rep(1:2, each = 12)
+  cases <- list(
+    "one draw beside a certainty unit" = list(
+      design = by_certainty,
+      repeats = FALSE
+    ),
+    "one draw per pool" = list(design = one_draw(1), repeats = FALSE),
+    "one draw per stratum by allocation" = list(
+      design = by_allocation,
+      repeats = FALSE
+    ),
+    "two draws per pool" = list(design = one_draw(2), repeats = TRUE),
+    "chromy, hits at most one" = list(design = chromy(4), repeats = FALSE),
+    "chromy, a unit expected 1.5 times" = list(
+      design = chromy(6),
+      repeats = TRUE
+    )
+  )
+  reached <- character(0)
+  for (case in names(cases)) {
+    design <- cases[[case]]$design
+    repeats <- cases[[case]]$repeats
+    if (repeats) {
+      expect_message(
+        s <- execute(design, frame, seed = 1),
+        class = "samplyr_message_prn_repeated_parent"
+      )
+      expect_error(
+        as_svrepdesign(s, type = "fay_gen_rep"),
+        class = "samplyr_error_prn_repeated_parent"
+      )
+    } else {
+      expect_no_message(
+        s <- execute(design, frame, seed = 1),
+        class = "samplyr_message_prn_repeated_parent"
+      )
+      expect_s3_class(suppressWarnings(as_svydesign(s)), "survey.design")
+    }
+    # The report agrees on the sample and on the design with its frame.
+    for (report in list(
+      variance_estimators(s),
+      suppressWarnings(variance_estimators(design, frame))
+    )) {
+      expect_identical(
+        "samplyr_error_prn_repeated_parent" %in% report$class,
+        repeats,
+        info = case
+      )
+    }
+    reached <- c(reached, case)
+  }
+  expect_setequal(reached, names(cases))
+
+  # Without a digest, the expected hits are unknown, so the stage is refused,
+  # while a size of one draw still settles it.
+  s <- suppressMessages(execute(
+    chromy(4),
+    frame,
+    seed = 1,
+    frame_digest = "none"
+  ))
+  expect_error(
+    as_svrepdesign(s, type = "fay_gen_rep"),
+    class = "samplyr_error_prn_repeated_parent"
+  )
+  s <- execute(one_draw(1), frame, seed = 1, frame_digest = "none")
+  expect_s3_class(suppressWarnings(as_svydesign(s)), "survey.design")
+  # Without a frame, the report lists the refusal as a risk, and the design
+  # decides where it can.
+  report <- variance_estimators(chromy(4))
+  expect_false("samplyr_error_prn_repeated_parent" %in% report$class)
+  expect_true(any(grepl(
+    "samplyr_error_prn_repeated_parent",
+    report$sample_risk,
+    fixed = TRUE
+  )))
+  report <- variance_estimators(one_draw(1))
+  expect_false(any(grepl(
+    "samplyr_error_prn_repeated_parent",
+    c(report$class, report$sample_risk),
+    fixed = TRUE
+  )))
+  report <- variance_estimators(srswr_twice)
+  expect_true("samplyr_error_prn_repeated_parent" %in% report$class)
+})
+
+test_that("PRNs at a stage that takes every unit are accepted", {
+  skip_if_not_installed("survey")
+  # Every hit takes the whole subsample under any draw, so the copies add
+  # no dependence.
+  frame <- prn_repeated_frame()[1:4, ]
+  design <- sampling_design() |>
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 4, method = "srswr") |>
+    add_stage() |>
+    draw(frac = 1, method = "bernoulli", prn = u)
+  expect_no_message(
+    s <- execute(design, frame, seed = 2),
+    class = "samplyr_message_prn_repeated_parent"
+  )
+  expect_s3_class(
+    as_svrepdesign(s, type = "rwyb", replicates = 20),
+    "svyrep.design"
+  )
+  expect_false(
+    "samplyr_error_prn_repeated_parent" %in% variance_estimators(s)$class
+  )
+  # The design says so without a digest.
+  s <- execute(design, frame, seed = 2, frame_digest = "none")
+  expect_s3_class(
+    as_svrepdesign(s, type = "rwyb", replicates = 20),
+    "svyrep.design"
+  )
+  # A size that takes every unit shows only in the digest.
+  whole <- sampling_design() |>
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 4, method = "srswr") |>
+    add_stage() |>
+    draw(n = 4, method = "pps_sps", mos = m, prn = u)
+  s <- execute(whole, frame, seed = 2)
+  expect_s3_class(suppressWarnings(as_svydesign(s)), "survey.design")
+  s <- suppressMessages(execute(whole, frame, seed = 2, frame_digest = "none"))
+  expect_error(
+    suppressWarnings(as_svydesign(s)),
+    class = "samplyr_error_prn_repeated_parent"
   )
 })

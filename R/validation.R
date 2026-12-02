@@ -1,7 +1,19 @@
 #' Validate a frame against a design
 #'
+#' @description
 #' Checks if a data frame contains all required variables for a sampling
 #' design and reports any issues.
+#'
+#' It is one of five checks that run before anything is drawn, each for
+#' its own question:
+#'
+#' | Function | Question it answers |
+#' |---|---|
+#' | `validate_frame()` | Would [execute()] accept this frame for this design? |
+#' | [frame_summary()] | Which pools, takes and chances does the design resolve on the frame? |
+#' | [exante_expectation()] | What chance, or expected number of hits, does each unit of a register have? |
+#' | [compare_designs()] | Do two designs give the same allocation or the same chances on one frame? |
+#' | [variance_estimators()] | Which variance estimators can the design's sample be exported to? |
 #'
 #' @param design A `sampling_design` object, or a `tbl_sample`. A fully
 #'   executed sample validates its stored design and compares its frame
@@ -13,10 +25,7 @@
 #'   one-element list are the same input, as they are in [execute()],
 #'   and every check here is one [execute()] runs before it samples: a
 #'   frame this accepts is a frame execution accepts.
-#' @param ... These dots are for future extensions and must be empty.
-#'   `stages` and the arguments after it follow `...`, so each must be
-#'   named exactly: the singular `stage` is reported rather than
-#'   prefix-matched.
+#' @param ... Must be empty. Arguments after it are matched by exact name.
 #' @param stages Which stage(s) to validate against. Defaults to all
 #'   stages, and for a partial `tbl_sample` to every remaining stage,
 #'   matching [execute()]. Where one frame cannot say whether it is the
@@ -43,26 +52,23 @@
 #' - Non-empty frame
 #' - Finite, non-negative values for MOS variables
 #' - In every candidate pool of a stage drawn by size, after any certainty
-#'   selection, a positive total measure of size
-#'   (`samplyr_error_mos_zero_sum`), and for a draw without replacement
-#'   other than `pps_poisson`, whose probabilities sum to the take, at
-#'   least as many units of positive size as the take
-#'   (`samplyr_error_mos_positive_short`)
+#'   selection, a positive total measure of size, and for a draw without
+#'   replacement other than `pps_poisson`, whose probabilities sum to the take,
+#'   at least as many units of positive size as the take
 #' - At a stage with a `reserve`, a take of at least 2 in every candidate
 #'   pool that holds more units than its take, whether the take comes from
-#'   `n`, `frac` or an allocation (`samplyr_error_draw_argument`)
+#'   `n`, `frac` or an allocation
 #'
 #' A fixed-size stage drawn without replacement whose take exceeds the
 #' population of a candidate pool is not an error by default, because
 #' [execute()] takes every unit of that pool and warns. A stage that sets
-#' `on_capped = "error"` in [draw()] is refused here with
-#' `samplyr_error_size_capped`, as [execute()] refuses it. Otherwise
-#' `validate_frame()` names such pools in
-#' a message of class `samplyr_message_capped_pools`, with the `stage` and a
-#' `payload` holding `pool_keys`, `n_capped` and `n_pools`. A candidate pool
-#' is one the stage would draw from if its parent were selected, so the
-#' message does not depend on the seed. The labels are the `pool_key`
-#' column of `frame_summary(design, frame, detail = "pool")`.
+#' `on_capped = "error"` in [draw()] is refused here, as [execute()] refuses it.
+#' Otherwise `validate_frame()` names such pools in a message of class
+#' `samplyr_message_capped_pools`, with the `stage` and a `payload` holding
+#' `pool_keys`, `n_capped` and `n_pools`. A candidate pool is one the stage
+#' would draw from if its parent were selected, so the message does not depend
+#' on the seed. The labels are the `pool_key` column of `frame_summary(design,
+#' frame, detail = "pool")`.
 #'
 #' In the same way, a candidate parent that lacks a stratum an explicit `n`
 #' names is reported with `samplyr_message_absent_strata`, the message
@@ -81,7 +87,7 @@
 #' parents). The report says where the frame drifted, not merely that
 #' it did.
 #'
-#' ## Ordered stage frames
+#' # Ordered stage frames
 #'
 #' A data frame means one hierarchy. A list means separately supplied
 #' stage frames, and `validate_frame()` then checks everything
@@ -91,25 +97,23 @@
 #' values that name no parent.
 #'
 #' Values are judged on every unit a stage could reach, not on the parents a
-#' draw happens to select: missing, `NA` or mistyped strata, clusters,
-#' measures of size and the other columns a stage reads, reported with class
-#' `samplyr_error_frame_invalid`. [execute()] runs the same check on every
-#' later stage before it draws, so whether a frame is accepted never depends
-#' on the seed. Both also refuse a size in `n` or `frac` for a stratum no
-#' reachable unit belongs to (`samplyr_error_alloc_unknown_strata`), which
-#' would otherwise be dropped without a word. Tables that only describe
-#' strata, such as `variance`, may hold extra rows, and so may a take table
-#' keyed by a parent's identifier, for the parents a continuation did not
-#' select.
+#' draw happens to select. Missing, `NA` or mistyped strata, clusters,
+#' measures of size and the other columns a stage reads are refused.
+#' [execute()] runs the
+#' same check on every later stage before it draws, so whether a frame is
+#' accepted never depends on the seed. Both also refuse a size in `n` or `frac`
+#' for a stratum no reachable unit belongs to, which would otherwise be dropped
+#' without a word. Tables that only describe strata, such as `variance`, may
+#' hold extra rows, and so may a take table keyed by a parent's identifier, for
+#' the parents a continuation did not select.
 #'
 #' It also checks candidate coverage, and is stricter there than
 #' execution: a unit reachable at one stage with no rows in the
-#' register the next stage samples from is
-#' `samplyr_error_frame_incomplete_register`. [execute()] only warns,
+#' register the next stage samples from is refused. [execute()] only warns,
 #' because the sample it happens to draw may never need that unit. The
 #' two agree on realized parents, which fail in both.
 #'
-#' ## Continuing a partial sample
+#' # Continuing a partial sample
 #'
 #' When `design` is a `tbl_sample` with stages left to run,
 #' `validate_frame()` checks the supplied frames against the units that
@@ -122,7 +126,7 @@
 #' the executed stages drew from rather than the register the next stage
 #' needs.
 #'
-#' ## Preparing a second phase
+#' # Preparing a second phase
 #'
 #' When `frame` is itself a `tbl_sample` (that is, the design is being
 #' prepared as phase 2 of a two-phase sample), `validate_frame()` also
@@ -226,7 +230,7 @@ validate_frame <- function(
     digest <- attr(design, "execution")$frame_digest
   }
   if (!is_sampling_design(design)) {
-    cli_abort(
+    abort_samplyr(
       "{.arg design} must be a {.cls sampling_design} or a
        {.cls tbl_sample}",
       class = "samplyr_error_design_expected"
@@ -512,6 +516,7 @@ validate_frame_registers <- function(
 
   for (i in seq_along(schedule$entries)) {
     stage_idx <- schedule$entries[[i]]$stage
+    check_variance_strata(design, stage_idx, effective[[i]], call = call)
     targets <- check_stage_targets(design, stage_idx, effective[[i]])
     refuse_reserve_take(stage_idx, targets$thin_reserve, call = call)
     refuse_mos_pools(stage_idx, targets, call = call)
@@ -817,7 +822,7 @@ inform_allocation <- function(stage_idx, x) {
     }
     header <- "Stage {stage_idx}: {.code {alloc_text}} shares
                {.code {n_text}} across {length(x$sizes)} strat{?um/a}."
-    detail <- c("i" = paste0("Stratum takes: ", takes, "."))
+    detail <- c("i" = paste0("Stratum takes: ", cli_literal(takes), "."))
   } else {
     range <- range(x$sizes)
     header <- "Stage {stage_idx}: {.code {alloc_text}} shares
@@ -852,8 +857,6 @@ inform_allocation <- function(stage_idx, x) {
     c(
       header,
       detail,
-      "i" = "Without {.arg alloc}, {.code {n_text}} would be taken in each
-             stratum.",
       tie
     ),
     class = "samplyr_message_allocation",
@@ -1686,7 +1689,7 @@ report_validation_issues <- function(issues) {
   )
   names(bullets) <- rep("x", length(bullets))
   abort_samplyr(
-    c("Frame validation failed:", bullets),
+    c("Frame validation failed:", cli_literal(bullets)),
     class = "samplyr_error_frame_invalid",
     call = NULL
   )
@@ -2309,14 +2312,13 @@ drift_pool_rows <- function(frame, st, scope_keys = NULL, key_of_pool = NULL) {
 #' Compare recorded selection chances against the design's ex-ante
 #' resolution over a frame
 #'
-#' Pools are lined up by parent ancestry key (recorded side: the
-#' selected-trace keys, while the ex-ante side uses the keys the builder retains)
-#' plus stratum labels, so only pools the recorded digest can anchor
-#' are compared: stage-1 pools always, later pools under selected
-#' parents. Each side's retained representation is expanded to a
-#' sorted chance vector. Pools whose sizes differ are left to the
-#' recount. Designs the ex-ante builder refuses (with-replacement or
-#' element-level parents) skip the comparison silently: the
+#' Pools are lined up by parent ancestry key (recorded side: the selected-trace
+#' keys, while the ex-ante side uses the keys the builder retains) plus stratum
+#' labels, so only pools the recorded digest can anchor are compared: stage-1
+#' pools always, later pools under selected parents. Each side's retained
+#' representation is expanded to a sorted chance vector. Pools whose sizes
+#' differ are left to the recount. Designs the ex-ante builder refuses
+#' (with-replacement or element-level parents) skip the comparison silently: the
 #' structural checks have already run.
 #'
 #' @return list(diffs = character per-stage drift lines,

@@ -63,7 +63,6 @@ identical(
 \code{\link[=write_design]{write_design()}}, \code{\link[=read_design]{read_design()}}
 
 Other serialization:
-\code{\link[=as.list.sampling_design]{as.list.sampling_design()}},
 \code{\link[=replay_design]{replay_design()}},
 \code{\link[=write_design]{write_design()}}
 }

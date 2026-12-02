@@ -11,7 +11,10 @@ test_that("cluster_by requires at least one variable", {
 
 test_that("cluster_by rejects expressions and tidy-select helpers", {
   design <- sampling_design()
-  expect_error(cluster_by(design, starts_with("ea")), "bare column names")
+  expect_error(
+    cluster_by(design, starts_with("ea")),
+    class = "samplyr_error_grouping_variables"
+  )
 })
 
 test_that("cluster_by rejects a second clustering on the same stage", {

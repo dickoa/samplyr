@@ -866,7 +866,7 @@ test_that("method is refused on a subsample that exports as multistage", {
     as_svydesign(phase2, method = "full", systematic_variance = "approximate"),
     class = "samplyr_error_survey_argument"
   )
-  expect_match(conditionMessage(err), "multistage", fixed = TRUE)
+  expect_match(conditionMessage(err), "multi-stage", fixed = TRUE)
 })
 
 test_that("other second phases keep the two-phase route", {

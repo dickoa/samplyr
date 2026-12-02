@@ -9,9 +9,13 @@ exante_overlaps(frames, ..., by, allow_approximate = FALSE)
 \arguments{
 \item{frames}{A named list of registers, one per frame, with the same names
 as the components of the stack. Each is the population the corresponding
-design would draw from. A unit a register lists is a member of that
-frame, even with a chance of zero there, and its membership column in
-the stack must say so.}
+design would draw from. A unit a register lists is a member of that frame,
+even with a chance of zero there, and its membership column in the stack
+must say so. A register is checked against the frame digest its component
+recorded at execution: another row count, a missing design column, or pools
+and chances that moved are refused, and another row order is accepted. A
+component executed without a digest, or on several frames, cannot be
+checked, which \code{samplyr_warning_register_unverified} says.}
 
 \item{...}{Must be empty. Arguments after it are matched by exact name.}
 
@@ -29,10 +33,10 @@ An object of class \code{samplyr_exante_overlap_spec}, for
 \code{stack_frames()}'s \code{overlaps} argument.
 }
 \description{
-A declarative marker for \code{\link[=stack_frames]{stack_frames()}}'s \code{overlaps} argument. Instead of
-naming columns that already hold the chance each unit had in every frame,
-it names the registers, and samplyr resolves the chances from each
-component's own design with \code{\link[=exante_expectation]{exante_expectation()}}.
+Builds the overlap specification \code{\link[=stack_frames]{stack_frames()}} takes as \code{overlaps}.
+Instead of naming columns that already hold the chance each unit had in
+every frame, it names the registers, and samplyr resolves the chances from
+each component's own design with \code{\link[=exante_expectation]{exante_expectation()}}.
 
 This is the capability the expected multiple-frame estimator needs and that a
 sample alone cannot supply: the probability a unit would have had in a

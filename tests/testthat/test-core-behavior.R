@@ -512,6 +512,41 @@ test_that("tbl_sum.tbl_sample returns correct named vector", {
   expect_true(grepl("100", s[["A tbl_sample"]]))
 })
 
+test_that("weights print to three significant digits", {
+  # 1000 draws from two units weigh 0.002 each, which two decimals print as 0.
+  wr <- sampling_design() |>
+    draw(n = 1000, method = "srswr") |>
+    execute(data.frame(id = 1:2), seed = 1)
+  expect_identical(pillar::tbl_sum(wr)[["Weights"]], "0.002 [0.002, 0.002]")
+  # Mean 1967.81, minimum 3.746, maximum 2622.5.
+  frame <- data.frame(
+    id = 1:5000,
+    size = c(rep(1, 4990), seq(100, 1000, length.out = 10))
+  )
+  pps <- suppressMessages(
+    sampling_design() |>
+      draw(n = 4, method = "pps_brewer", mos = size) |>
+      execute(frame, seed = 3)
+  )
+  expect_identical(pillar::tbl_sum(pps)[["Weights"]], "1970 [3.75, 2620]")
+  printed <- cli::ansi_strip(capture.output(print(summary(wr))))
+  expect_true(any(grepl("Mean 0.002 [0.002, 0.002]", printed, fixed = TRUE)))
+  # One draw from 200,000 units weighs 200,000, printed in fixed notation.
+  one <- sampling_design() |>
+    draw(n = 1) |>
+    execute(data.frame(id = 1:2e5), seed = 1)
+  expect_identical(pillar::tbl_sum(one)[["Weights"]], "200000 [200000, 200000]")
+  # Fixed notation from 1e-4 to below 1e7, scientific outside.
+  expect_identical(
+    format_weight_summary(9999999, 1e-4, 0),
+    "1e+07 [0.0001, 0]"
+  )
+  expect_identical(
+    format_weight_summary(9994999, 0.0001234, 3.21e-5),
+    "9990000 [0.000123, 3.21e-05]"
+  )
+})
+
 test_that("tbl_sum header appears once after select", {
   frame <- test_frame()
 
@@ -749,7 +784,7 @@ test_that("an expanded listing is accepted as a continuation frame", {
   attr(signature_only, "metadata") <- NULL
   expect_error(
     design |> execute(signature_only, seed = 2),
-    "For operational multistage sampling",
+    "For operational multi-stage sampling",
     class = "samplyr_error_stripped_sample_frame"
   )
 

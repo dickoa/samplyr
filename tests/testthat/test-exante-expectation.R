@@ -1018,23 +1018,34 @@ test_that("a member missing from another frame's register is refused", {
   register_a <- population[population$in_a, , drop = FALSE]
   register_b <- population[population$in_b, , drop = FALSE]
 
-  err <- expect_error(
+  # Drops the overlap, so frame-a units also in b have no chance there.
+  truncated <- function(digest) {
     stack_frames(
       a = sampling_design() |>
         draw(n = 10, method = "pps_brewer", mos = size) |>
         execute(register_a, seed = 1),
-      b = sampling_design() |> draw(n = 20) |> execute(register_b, seed = 2),
+      b = sampling_design() |>
+        draw(n = 20) |>
+        execute(register_b, seed = 2, frame_digest = digest),
       membership = c(a = "in_a", b = "in_b"),
       key = person_id,
       overlaps = exante_overlaps(
-        # Drops the overlap, so frame-a units also in b have no chance there.
         frames = list(
           a = register_a,
           b = register_b[register_b$person_id > 40, ]
         ),
         by = c(person_id = "person_id")
       )
-    ),
+    )
+  }
+  # The frame digest of b records its row count, which refuses first.
+  expect_error(
+    truncated("summary"),
+    "It has 20 rows",
+    class = "samplyr_error_register_mismatch"
+  )
+  err <- expect_error(
+    suppressWarnings(truncated("none")),
     regexp = "not in its register"
   )
   msg <- gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err)))
@@ -1204,9 +1215,22 @@ test_that("an own-frame chance is checked relative to its size", {
   expect_equal(unname(resolved[, "a"]), chance[a$id], tolerance = 1e-12)
 
   # A register giving the rare unit no chance would weight it by infinity.
+  # The frame digest refuses it first, and without one the own-frame check
+  # does.
   wrong <- transform(register_a, size = c(0, 1, 1))
+  wrong_spec <- exante_overlaps(
+    list(a = wrong, b = register_b),
+    by = c(id = "id")
+  )
   expect_error(
-    stack(exante_overlaps(list(a = wrong, b = register_b), by = c(id = "id"))),
+    stack(wrong_spec),
+    class = "samplyr_error_register_mismatch"
+  )
+  bare <- sampling_design() |>
+    draw(n = 2, method = "pps_poisson", mos = size, prn = u) |>
+    execute(register_a, seed = 1, frame_digest = "none")
+  expect_error(
+    suppressWarnings(stack(wrong_spec, component = bare)),
     regexp = "own-frame chance must be the selection",
     class = "samplyr_error_stack_frames_overlaps"
   )
@@ -1419,7 +1443,7 @@ test_that("a pool the design cannot resolve is refused with its stage", {
     err <- tryCatch(attempt(), error = identity)
     expect_s3_class(err, "samplyr_error_exante_unsupported")
     expect_match(conditionMessage(err), "Stage 1", fixed = TRUE)
-    expect_match(conditionMessage(err), "certainty overflow", fixed = TRUE)
+    expect_match(conditionMessage(err), "outnumber the take", fixed = TRUE)
   }
 })
 

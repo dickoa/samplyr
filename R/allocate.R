@@ -242,7 +242,7 @@ allocate_bounded <- function(factors, total, lower, upper, report_tie = FALSE) {
       any(n_h < lo_int) ||
       any(n_h > hi_int)
   ) {
-    cli_abort(
+    abort_samplyr(
       c(
         "Internal error: bounded allocation did not satisfy its contract.",
         "i" = "Requested {total}, allocated {sum(n_h)}.",
@@ -266,13 +266,11 @@ join_aux_to_strata_classes <- c(
   "samplyr_error_alloc_missing_value_column",
   "samplyr_error_alloc_missing_key_values",
   "samplyr_error_alloc_duplicate_keys",
-  "samplyr_error_alloc_ambiguous_matches",
   "samplyr_error_alloc_missing_coverage",
   "samplyr_error_aux_missing_columns",
   "samplyr_error_aux_missing_value_column",
   "samplyr_error_aux_missing_key_values",
   "samplyr_error_aux_duplicate_keys",
-  "samplyr_error_aux_ambiguous_matches",
   "samplyr_error_aux_missing_coverage"
 )
 
@@ -351,12 +349,14 @@ join_aux_to_strata <- function(
     )
   }
 
+  # One row per stratum, so a key cannot match two of them.
   stratum_keys <- make_group_key(stratum_info, key_vars)
   if (anyDuplicated(stratum_keys) > 0) {
     abort_samplyr(
-      "{.arg {arg_name}} produced ambiguous many-to-many matches on strata keys.",
-      class = paste0("samplyr_error_", class_prefix, "_ambiguous_matches"),
-      call = call
+      "Internal error: two strata share a key when {.arg {arg_name}} is
+       matched to them.",
+      class = "samplyr_error_internal",
+      call = NULL
     )
   }
 
@@ -739,7 +739,7 @@ allocate_strata <- function(
         frac_pool_size(stratum_info$.N_h, frac, draw_spec)
       }
     } else {
-      cli_abort(
+      abort_samplyr(
         "Cannot determine stratum sample sizes",
         call = NULL,
         class = "samplyr_error_internal"
@@ -828,7 +828,7 @@ allocate_strata <- function(
         )
       },
       neyman = {
-        var_df <- strata_spec$variance
+        var_df <- strata_spec[["variance"]]
         stratum_info <- join_aux_to_strata(
           stratum_info = stratum_info,
           aux_df = var_df,
@@ -863,7 +863,7 @@ allocate_strata <- function(
         )
       },
       optimal = {
-        var_df <- strata_spec$variance
+        var_df <- strata_spec[["variance"]]
         cost_df <- strata_spec$cost
         stratum_info <- join_aux_to_strata(
           stratum_info = stratum_info,

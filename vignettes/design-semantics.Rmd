@@ -518,10 +518,12 @@ more than once is subsampled once per hit. A listing without the `.draw_k`
 columns lists the unit once, so a stage drawn on PRNs selects the same units
 in each of those subsamples. Each subsample still has the right chances, so
 the weights are unaffected. The variance of the estimator is not, because
-the variance estimators of a multistage design treat the subsamples of two
+the variance estimators of a multi-stage design treat the subsamples of two
 hits as independent, and they can then understate it. When the variance
 matters, list the unit once per hit with its `.draw_k` column and give each
-hit its own PRNs, or draw that stage without `prn`.
+hit its own PRNs, or draw that stage without `prn`. A later phase drawn on
+PRNs from such a sample meets the same dependence when the rows of two hits
+of a unit carry the same numbers.
 
 Positive and negative coordination across survey rounds is a user-level
 workflow, not a package feature. `samplyr` passes PRNs to the selection

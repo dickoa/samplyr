@@ -292,7 +292,7 @@ test_that("replicated WR ranges place draws before the qualifier", {
   )
   expect_match(
     txt,
-    "n = 5-7 draws across replicates (no FPC)",
+    "n = 5 to 7 draws across replicates (no FPC)",
     fixed = TRUE
   )
   expect_false(grepl("across replicates draws", txt, fixed = TRUE))
@@ -309,8 +309,8 @@ test_that("realization ranges use fixed decimals for small fractions", {
     execute(frame, seed = 7)
 
   txt <- paste(capture.output(summary(sample)), collapse = "\n")
-  expect_match(txt, "N_h 10,000-30,000", fixed = TRUE)
-  expect_match(txt, "f_h 0.0000-0.0001", fixed = TRUE)
+  expect_match(txt, "N_h 10,000 to 30,000", fixed = TRUE)
+  expect_match(txt, "f_h 0.0000 to 0.0001", fixed = TRUE)
   expect_false(grepl("e-", txt, fixed = TRUE))
 })
 
@@ -443,4 +443,18 @@ test_that("a stage with both reports both counts", {
     printed,
     fixed = TRUE
   )))
+})
+
+test_that("the summary prints the figures it computed", {
+  sample <- sampling_design() |>
+    stratify_by(region, alloc = "proportional") |>
+    draw(n = 60) |>
+    execute(bfa_eas, seed = 3)
+  summarized <- summary(sample)
+  # A changed field changes the print, so the print reads the fields.
+  summarized$weights$cv <- 9.87
+  summarized$effective_n <- 1234
+  printed <- cli::ansi_strip(capture.output(print(summarized)))
+  expect_true(any(grepl("CV 9.87", printed, fixed = TRUE)))
+  expect_true(any(grepl("n_eff 1,234", printed, fixed = TRUE)))
 })

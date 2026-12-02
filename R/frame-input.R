@@ -5,7 +5,7 @@
 #' [execute()] also accepts one data frame per stage as separate arguments
 #' in `...`.
 #'
-#' ## One hierarchy or separate registers
+#' # One hierarchy or separate registers
 #'
 #' A single hierarchy contains the rows needed for the requested stages,
 #' including parent identifiers. Variables describing a selected cluster,
@@ -15,7 +15,7 @@
 #' not reorder stages or define joins. Child registers carry the parent keys
 #' needed to identify eligible descendants.
 #'
-#' ## Continuing fieldwork
+#' # Continuing fieldwork
 #'
 #' Use `execute(partial_sample, next_register)` to resume the same design
 #' after listing. The earlier selection and weights are retained, and
@@ -54,7 +54,7 @@
 #' must satisfy the design's identity rules. A frame fingerprint in a saved
 #' design records the supplied data. It does not certify executability.
 #'
-#' ## Other data frame classes
+#' # Other data frame classes
 #'
 #' A frame of a class that extends `data.frame`, other than a tibble, is read
 #' by its columns. Every column is kept with its own class, and the frame
@@ -276,7 +276,7 @@ check_stripped_sample_frame <- function(
       "x" = "Executing it from a {.cls sampling_design} would start a fresh
              execution at stage 1 and could silently produce incorrect
              weights.",
-      "i" = "For operational multistage sampling, continue from the
+      "i" = "For operational multi-stage sampling, continue from the
              unmodified partial sample and pass this object only as the
              listing frame:
              {.code partial_sample |> execute(listing_frame)}.",

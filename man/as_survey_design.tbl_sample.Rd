@@ -2,9 +2,15 @@
 % Please edit documentation in R/survey.R
 \name{as_survey_design.tbl_sample}
 \alias{as_survey_design.tbl_sample}
+\alias{as_survey_design.frame_stack}
+\alias{as_survey_design.rotation_occasion}
 \title{Convert a tbl_sample to a srvyr tbl_svy object}
 \usage{
 \method{as_survey_design}{tbl_sample}(.data, ...)
+
+\method{as_survey_design}{frame_stack}(.data, ...)
+
+\method{as_survey_design}{rotation_occasion}(.data, ...)
 }
 \arguments{
 \item{.data}{A \code{tbl_sample} object produced by \code{\link[=execute]{execute()}}.}
@@ -26,6 +32,11 @@ so it is available when srvyr is loaded.
 Random-size Poisson designs (\code{bernoulli}, \code{pps_poisson}) export to a
 \code{pps} survey design. These are summarized, grouped, and subset like any
 other srvyr design, with Horvitz-Thompson Poisson variances.
+
+A frame stack from \code{\link[=stack_frames]{stack_frames()}} is refused, since its linearized
+export is a survey multiple-frame design, which srvyr does not convert.
+\code{\link[srvyr:as_survey_rep]{as_survey_rep()}} gives its replicate-weight \code{tbl_svy}. A rotation occasion
+is refused as \code{\link[=as_svydesign]{as_svydesign()}} refuses it.
 }
 \examples{
 \dontshow{if (requireNamespace("srvyr", quietly = TRUE)) withAutoprint(\{ # examplesIf}

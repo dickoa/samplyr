@@ -101,8 +101,8 @@ unit's panel, whatever schedule the selection was drawn with. Permanent
 units have \code{NA}.
 \item Stage and stratum identifiers as appropriate
 }
-\subsection{How the weights are computed}{
-
+}
+\section{How the weights are computed}{
 Let \eqn{q_i^{(k)}}{q_i(k)} be the resolved selection quantity at stage
 \eqn{k}: the first-order inclusion probability \eqn{\pi_i^{(k)}}{pi_i(k)}
 for a method without replacement, the expected hit count
@@ -141,7 +141,7 @@ weight by the conditional phase-2 weight,
 \eqn{w_i = w_i^{(1)} \times w_i^{(2 \mid 1)}}{w_i = w_i(1) * w_i(2 | 1)},
 which gives the Horvitz-Thompson estimator for WOR phases.
 }
-}
+
 \seealso{
 \code{\link[=execute]{execute()}} which produces them, \code{\link[=frame_summary]{frame_summary()}} for the
 population structure behind them, \code{\link[=as_svydesign]{as_svydesign()}} for how they are

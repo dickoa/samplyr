@@ -39,9 +39,7 @@ samples make up the program, when each entered, and which components are
 live at each occasion, so that \code{\link[=execute]{execute()}} can materialize an occasion
 across all of them.
 }
-\details{
-\subsection{Selections}{
-
+\section{Selections}{
 \code{selections} is a named list of executed samples, one per selection of
 units from a frame. A selection may be \emph{partitioned}, drawn with \code{panels}
 so that it carries \code{.panel} and a frozen assignment, or \emph{whole}, drawn
@@ -50,8 +48,7 @@ covering all its rows. Activating it is not a subsample, so its weights
 are unchanged.
 }
 
-\subsection{Entry periods}{
-
+\section{Entry periods}{
 With a data-frame schedule, \code{entry_period} names the period at which each
 selection's vintage enters the program. It is declared rather than
 inferred from first activity because a selection may be drawn early and
@@ -60,8 +57,7 @@ period, so it supplies this field and redundant \code{entry_period} input is
 refused.
 }
 
-\subsection{Schedule}{
-
+\section{Schedule}{
 \code{schedule} is a data frame with \code{selection} (a name from \code{selections}),
 integer \code{panel}, integer \code{period}, an optional integer \code{subround} and an
 optional logical \code{active}, read as a \code{panels} schedule is (see
@@ -74,8 +70,7 @@ known, because a selection's available panels come from its own receipt
 rather than from the schedule.
 }
 
-\subsection{Planning schedules}{
-
+\section{Planning schedules}{
 An \code{svyplan_schedule} registers the program as of \code{through}. Exactly the
 selections of \code{plan$selections} entering by then must be
 supplied, under the names the plan gives them (\code{startup}, \code{period_2},
@@ -91,12 +86,10 @@ through the last subround of period 2, and
 Each selection is drawn with the number of panels the plan gives it in
 \code{plan$selections$panels}. With
 \code{subrounds = 3}, a selection after the start-up has one panel per
-subround and is drawn with \code{panels = 3}. Drawn whole, it is refused
-(\code{samplyr_error_program_plan_panels}).
+subround and is drawn with \code{panels = 3}. Drawn whole, it is refused.
 }
 
-\subsection{What an occasion returns}{
-
+\section{What an occasion returns}{
 \code{execute(program, period = p, subround = s)} returns a collection of
 samples with separate receipts, one per live selection, each carrying its
 own exact activation factor, of class \code{rotation_occasion}. It is not
@@ -108,8 +101,7 @@ Each component's receipt records the program's part of its occasion, so
 rebuilds it from its selection's frame, without the program.
 }
 
-\subsection{Overlap between selections is unknown, not assumed absent}{
-
+\section{Overlap between selections is unknown, not assumed absent}{
 A program records when its selections are live. It does not record how
 they relate. Whether a unit could have been drawn into more than one
 selection depends on facts no receipt carries: whether it was in the
@@ -133,7 +125,7 @@ population at a later vintage is the other case: a unit present at both
 times had two chances of selection, and combining then needs a union
 probability, which is a multi-frame problem rather than a scheduling one.
 }
-}
+
 \examples{
 frame_1 <- data.frame(id = 1:200, value = rnorm(200))
 # Two groups, each live for two of the three occasions.
@@ -167,6 +159,11 @@ program
 
 execute(program, period = 2)
 
+}
+\references{
+Smith, P., Lynn, P. and Elliot, D. (2009). Sample design for
+longitudinal surveys. In Lynn, P. (ed.), \emph{Methodology of Longitudinal
+Surveys}, 21-33. Wiley.
 }
 \seealso{
 \code{\link[=execute]{execute()}} for drawing a master and materializing an occasion,

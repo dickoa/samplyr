@@ -40,13 +40,12 @@
 #'   execute(frame)
 #' ```
 #'
-#' `draw()` reads the stage's strata and clusters when it is called. They
-#' decide which forms of `n`, `frac` and the certainty thresholds are valid,
-#' whether `min_n` and `max_n` apply, and how an svyplan plan is taken. Once a stage has its `draw()`, a `stratify_by()`, a `cluster_by()`
-#' or a second `draw()` on it is refused with class
-#' `samplyr_error_stage_closed`. The same holds for a design from
-#' [read_design()] or [get_design()], whose last stage is closed. Extend it
-#' with `add_stage()`.
+#' `draw()` reads the stage's strata and clusters when it is called. They decide
+#' which forms of `n`, `frac` and the certainty thresholds are valid, whether
+#' `min_n` and `max_n` apply, and how an svyplan plan is taken. Once a stage has
+#' its `draw()`, a `stratify_by()`, a `cluster_by()` or a second `draw()` on it
+#' is refused. The same holds for a design from [read_design()] or
+#' [get_design()], whose last stage is closed. Extend it with `add_stage()`.
 #'
 #' @examples
 #' # Simple random sample of 100 EAs
@@ -86,21 +85,21 @@ sampling_design <- function(title = NULL) {
     abort_frame_misplaced("sampling_design")
   }
   if (!is_null(title) && !is_character(title)) {
-    cli_abort(
+    abort_samplyr(
       "{.arg title} must be a character string or NULL",
       class = "samplyr_error_design_argument"
     )
   }
 
   if (!is_null(title) && length(title) != 1) {
-    cli_abort(
+    abort_samplyr(
       "{.arg title} must be a single string, not a vector of length {length(title)}",
       class = "samplyr_error_design_argument"
     )
   }
 
   if (!is_null(title) && (is.na(title) || !nzchar(title))) {
-    cli_abort(
+    abort_samplyr(
       c(
         "{.arg title} must not be missing or empty.",
         "i" = "Leave {.arg title} as {.code NULL} for a design without one."

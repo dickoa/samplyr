@@ -63,32 +63,28 @@ identically to the original.
 The file is versioned JSON, diffable in version control. It stores the
 complete design specification (stages, stratification, clustering, draw
 settings, including per-stratum vectors and data frames), never the frame
-data itself. A certainty plan from svyplan is the exception: its PSU
-register (identifiers, strata, sizes and certainty flags) is part of the
-design and is written with it. JSON reads numbers back as doubles, which
-hold every integer from -2^53 to 2^53 exactly, so a register of 64-bit
-integer identifiers (bit64) is written only within that range. Beyond it
-an identifier can read back as its neighbor, and the register is refused
-(\code{samplyr_error_serialize_unsupported}). Give such identifiers as
-character labels, or keep the design with \code{\link[=saveRDS]{saveRDS()}}, which preserves
-their type.
+data itself. A certainty plan from svyplan is the exception: its PSU register
+(identifiers, strata, sizes and certainty flags) is part of the design and is
+written with it. JSON reads numbers back as doubles, which hold every integer
+from -2^53 to 2^53 exactly, so a register of 64-bit integer identifiers
+(bit64) is written only within that range. Beyond it an identifier can read
+back as its neighbor, and the register is refused. Give such identifiers as
+character labels, or keep the design with \code{\link[=saveRDS]{saveRDS()}}, which preserves their
+type.
 
 A file written from an executed sample can also contain its frame digest.
 That digest retains selected-unit identifiers and may contain per-unit
 chance metadata. Treat an execution receipt as potentially confidential
 even though it does not contain the ordinary frame columns.
 }
-\details{
-\subsection{Lifecycle}{
-
+\section{Lifecycle}{
 The serialization interface and its samplyr-native file format are
 experimental. They are not a finalized cross-tool interchange standard,
 and the structure may change. \code{vignette("serialization")} walks through
 the file contents and the replay workflow.
 }
 
-\subsection{Frame information}{
-
+\section{Frame information}{
 Design files are frame-independent. Every file records the columns each
 stage needs (stratification, clustering, \code{mos}, \code{prn}, \code{aux}, \code{bounds},
 \code{spread}, and control variables), so a candidate frame can be checked with
@@ -98,8 +94,7 @@ fingerprint: portable dimensions and column types in \code{frame}, plus the R
 source label, native classes, and content hash in \code{tools.samplyr}.
 }
 
-\subsection{Execution receipts}{
-
+\section{Execution receipts}{
 When \code{x} is a \code{tbl_sample}, the file also records an execution receipt:
 every \code{\link[=execute]{execute()}} argument that affects the result (\code{seed}, executed
 stages, \code{panels}, \code{reps}, and the per-replicate seeds), the RNG
@@ -140,8 +135,7 @@ by a samplyr version that did not keep its parent's seed. For these
 gives the recipe of \code{\link[=replay_design]{replay_design()}}.
 }
 
-\subsection{File size}{
-
+\section{File size}{
 A receipt carries the sample's frame digest, which \code{\link[=execute]{execute()}} records
 by default (\code{frame_digest = "summary"}) with one entry per frame unit of a
 cluster stage. The file grows with the frame, by about 120 bytes per unit
@@ -153,8 +147,7 @@ layout, and \code{read_design()} reads it as it is. A sample executed with
 digest that \code{\link[=frame_summary]{frame_summary()}} and \code{\link[=replay_design]{replay_design()}} read.
 }
 
-\subsection{Control expressions}{
-
+\section{Control expressions}{
 \code{draw(control = ...)} expressions are stored as declarative JSON terms
 (\code{"ascending"}, \code{"descending"}, or \code{"serpentine"}, with their variables),
 not R code. Only bare column names, \code{desc()} written without its package,
@@ -162,8 +155,7 @@ and \code{\link[=serp]{serp()}} can be represented, and \code{write_design()} er
 else.
 }
 
-\subsection{Collections and shared weights}{
-
+\section{Collections and shared weights}{
 A \code{frame_stack} from \code{\link[=stack_frames]{stack_frames()}} is written as \code{samplyr/frame-stack}.
 Each component entry is a complete \code{samplyr/design} document plus its name
 and membership column, and the collection's key and any overlaps declared
@@ -186,15 +178,14 @@ or the collection without them, and rebuild afterwards. \code{saveRDS()}
 preserves any of these objects whole.
 }
 
-\subsection{Document validation}{
-
+\section{Document validation}{
 Reads and writes check the document before reconstruction or file
 creation, with native R checks generated from the same source as the
 bundled JSON Schemas. Unknown executable fields, duplicate JSON keys,
 malformed structures and contradictory method descriptors are refused, and
 so is a nonempty \code{required_extensions} array at any level, since no
 executable extensions are currently supported. The reader accepts design
-format version 5 and version 1 of the frame-stack and shared-sample
+format version 6 and version 1 of the frame-stack and shared-sample
 formats. An optional \code{execution.frame_digest} is exempt and keeps its own
 version check and warn-and-drop policy. Frame-dependent checks run in
 \code{\link[=validate_frame]{validate_frame()}} and \code{\link[=execute]{execute()}}. Validation errors name
@@ -211,7 +202,7 @@ preserved when a file is written again, but cannot change selection.
 \code{system.file("schema", "README.md", package = "samplyr")} locates the
 schema and compatibility notes.
 }
-}
+
 \examples{
 design <- sampling_design(title = "Household Survey") |>
   stratify_by(region, alloc = "proportional") |>
@@ -245,7 +236,6 @@ checking a frame against a design, \code{\link[=get_design]{get_design()}} for e
 design from a sample.
 
 Other serialization:
-\code{\link[=as.list.sampling_design]{as.list.sampling_design()}},
 \code{\link[=design_json]{design_json()}},
 \code{\link[=replay_design]{replay_design()}}
 }

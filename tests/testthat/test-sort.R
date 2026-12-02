@@ -84,6 +84,12 @@ test_that("serp returns 1 for single row", {
 })
 
 
+test_that("serp takes variables spliced in from a list", {
+  vars <- list(c(1, 1, 2, 2), c(1, 2, 1, 2))
+  expect_identical(serp(!!!vars), serp(vars[[1]], vars[[2]]))
+  expect_identical(serp(!!!vars), c(1L, 2L, 4L, 3L))
+})
+
 test_that("serp errors with no variables", {
   expect_error(
     serp(),

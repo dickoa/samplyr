@@ -106,7 +106,7 @@ resolve_execute_stages <- function(
     }
     remaining <- setdiff(seq_len(n_stages), executed)
     if (length(remaining) == 0) {
-      cli_abort(
+      abort_samplyr(
         "All stages have been executed",
         call = call,
         class = "samplyr_error_stage_selector"
@@ -125,7 +125,7 @@ resolve_execute_stages <- function(
   if (continuation) {
     already_done <- intersect(stages, executed)
     if (length(already_done) > 0) {
-      cli_abort(
+      abort_samplyr(
         "Stage{?s} {already_done} already executed",
         call = call,
         class = "samplyr_error_stage_selector"
@@ -134,7 +134,7 @@ resolve_execute_stages <- function(
     next_expected <- max(executed) + 1L
     if (stages[1] != next_expected) {
       executed_str <- paste(executed, collapse = ", ")
-      cli_abort(
+      abort_samplyr(
         c(
           "{.arg stages} must continue from stage {next_expected}.",
           "i" = "Stage(s) {executed_str} already executed; next stage must be {next_expected}."
@@ -144,7 +144,7 @@ resolve_execute_stages <- function(
       )
     }
   } else if (stages[1] != 1L) {
-    cli_abort(
+    abort_samplyr(
       c(
         "{.arg stages} must start at stage 1 when executing from a design.",
         "i" = "To continue from a previous sample, pass the {.cls tbl_sample} instead of the design."
@@ -156,7 +156,7 @@ resolve_execute_stages <- function(
 
   expected <- seq.int(stages[1], stages[length(stages)])
   if (!identical(stages, expected)) {
-    cli_abort(
+    abort_samplyr(
       "{.arg stages} must be contiguous (no gaps)",
       call = call,
       class = "samplyr_error_stage_selector"
@@ -358,6 +358,7 @@ stage_required_vars <- function(stage_spec) {
   # Names let diagnostics state each required column's role.
   vars <- c(
     role(stage_spec$strata$vars, "stratification"),
+    role(stage_spec$strata$variance_strata, "variance strata"),
     role(stage_spec$clusters$vars, "cluster"),
     role(draw_spec$mos, "MOS"),
     role(draw_spec$prn, "PRN"),
@@ -376,11 +377,12 @@ role_bullets <- function(vars) {
   vapply(
     seq_along(vars),
     function(i) {
-      if (nzchar(roles[[i]])) {
+      line <- if (nzchar(roles[[i]])) {
         cli::format_inline("{.field {vars[[i]]}} is the {roles[[i]]} variable.")
       } else {
         cli::format_inline("{.field {vars[[i]]}} is required.")
       }
+      cli_literal(line)
     },
     character(1)
   )

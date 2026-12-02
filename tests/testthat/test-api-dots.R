@@ -14,10 +14,6 @@ test_that("reserved dots reject unexpected arguments", {
     class = "rlib_error_dots_nonempty"
   )
   expect_error(
-    as.list(design, unexpected = TRUE),
-    class = "rlib_error_dots_nonempty"
-  )
-  expect_error(
     summary(sample, unexpected = TRUE),
     class = "rlib_error_dots_nonempty"
   )

@@ -8,8 +8,9 @@
 #' @param .data A `sampling_design` object (piped from [sampling_design()],
 #'   [add_stage()], or [stratify_by()]), before the stage's [draw()].
 #' @param ... Clustering variable(s) specified as bare column names that
-#'   identify the sampling units. In most cases this is a single variable
-#'   (e.g., school_id, household_id).
+#'   identify the sampling units, or as `.data[[v]]` for a name held in a
+#'   variable. In most cases this is a single variable (e.g., school_id,
+#'   household_id).
 #' @param nest Whether cluster ids are read within the stage's strata. `TRUE`
 #'   (the default) makes town 1 of county A and town 1 of county B two
 #'   different units. `FALSE` declares the ids unique across the strata and
@@ -22,21 +23,21 @@
 #' `cluster_by()` is purely structural. It defines *what* to sample, not *how*.
 #' The selection method and sample size are specified in [draw()].
 #'
-#' ## Cluster vs. stratification
+#' # Cluster vs. stratification
 #'
 #' - **Stratification** ([stratify_by()]): Sample *within* each group. All
 #'   groups represented in the sample
 #' - **Clustering** (`cluster_by()`): Sample *groups as units*. Only selected
 #'   groups appear in sample
 #'
-#' ## Multi-stage designs
+#' # Multi-stage designs
 #'
 #' In multi-stage designs, each stage typically has its own clustering variable:
 #' - Stage 1: Select schools (`cluster_by(school_id)`)
 #' - Stage 2: Select classrooms within schools (`cluster_by(classroom_id)`)
 #' - Stage 3: Select students within classrooms (no clustering, sample individuals)
 #'
-#' ## Ids numbered within strata and parents
+#' # Ids numbered within strata and parents
 #'
 #' Many frames number units within the level above them: towns 1, 2, 3 in
 #' every county, households 1, 2, 3 in every enumeration area. A unit is
@@ -128,7 +129,7 @@ cluster_by <- function(.data, ..., nest = TRUE) {
     abort_frame_misplaced("cluster_by")
   }
   if (!is_sampling_design(.data)) {
-    cli_abort(
+    abort_samplyr(
       "{.arg .data} must be a {.cls sampling_design} object",
       class = "samplyr_error_design_expected"
     )
@@ -137,7 +138,7 @@ cluster_by <- function(.data, ..., nest = TRUE) {
 
   vars_quo <- enquos(...)
   if (length(vars_quo) == 0) {
-    cli_abort(
+    abort_samplyr(
       "At least one clustering variable must be specified",
       class = "samplyr_error_grouping_variables"
     )
@@ -156,15 +157,18 @@ cluster_by <- function(.data, ..., nest = TRUE) {
     )
   }
 
-  is_bare_name <- vapply(
+  vars <- unname(vapply(
     vars_quo,
-    function(q) is.symbol(quo_get_expr(q)),
-    logical(1)
-  )
-  if (any(!is_bare_name)) {
-    cli_abort(
+    function(q) {
+      column_term_name(quo_get_expr(q), quo_get_env(q)) %||% NA_character_
+    },
+    character(1)
+  ))
+  if (anyNA(vars)) {
+    abort_samplyr(
       c(
-        "{.fn cluster_by} variables must be bare column names.",
+        "{.fn cluster_by} variables must be column names: bare, or
+         {.code .data[[v]]} for a name held in a variable.",
         "x" = "Tidy-select helpers and expressions are not supported.",
         "i" = "Example: {.code cluster_by(ea_id)}"
       ),
@@ -172,19 +176,18 @@ cluster_by <- function(.data, ..., nest = TRUE) {
     )
   }
 
-  vars <- unname(vapply(vars_quo, as_label, character(1)))
   cluster_spec <- new_cluster_spec(vars = vars, nest = nest)
 
   current <- .data$current_stage
   if (current < 1 || current > length(.data$stages)) {
-    cli_abort(
+    abort_samplyr(
       "Invalid design state: no current stage",
       class = "samplyr_error_internal"
     )
   }
 
   if (!is_null(.data$stages[[current]]$clusters)) {
-    cli_abort(
+    abort_samplyr(
       "Clustering already defined for this stage. Use {.fn add_stage} to start a new stage.",
       class = "samplyr_error_stage_duplicate"
     )

@@ -306,6 +306,45 @@ test_that("overwriting internal design columns invalidates", {
   expect_s3_class(as_svydesign(extended), "survey.design")
 })
 
+test_that("a reserved column written after execution invalidates", {
+  skip_if_not_installed("survey")
+  # The exports read a variance group or a correction column by its name,
+  # so one written by hand would replace the engine's. One PSU per stratum
+  # gave SE 367.5 with a hand-made pairing, against 410.8 for the collapsed
+  # form, which drops the correction.
+  frame <- data.frame(
+    id = 1:40,
+    g = rep(letters[1:4], each = 10),
+    y = (1:40)^1.5
+  )
+  sample <- sampling_design() |>
+    stratify_by(g) |>
+    cluster_by(id) |>
+    draw(n = 1) |>
+    execute(frame, seed = 1)
+  added <- c(".variance_group_1", ".zone_1", ".fpc_2", ".certainty_1")
+  refused <- character(0)
+  for (col in added) {
+    edited <- sample
+    edited[[col]] <- rep(1:2, each = 2)
+    expect_identical(sample_modifications(edited), "columns")
+    err <- expect_error(
+      as_svydesign(edited),
+      class = "samplyr_error_modified_sample"
+    )
+    expect_match(conditionMessage(err), paste(col, "was added"), fixed = TRUE)
+    expect_no_match(conditionMessage(err), "overwritten", fixed = TRUE)
+    # A variance grouping written by hand is pointed to the declaration.
+    pointed <- grepl("variance_strata", conditionMessage(err), fixed = TRUE)
+    expect_identical(pointed, col == ".variance_group_1", label = col)
+    refused <- c(refused, col)
+  }
+  expect_setequal(refused, added)
+  # A name outside the reserved patterns is the user's.
+  sample$.group <- 1
+  expect_length(sample_modifications(sample), 0)
+})
+
 test_that("modification marks accumulate and survive round-trips", {
   both <- fix_srs |>
     dplyr::filter(y > 0) |>
@@ -959,4 +998,21 @@ test_that("negative integer64 values are sorted and fingerprinted by value", {
     frame_content_hash(frame),
     frame_content_hash(changed)
   ))
+})
+
+test_that("a preflight fallback reads a refusal as unknown, not an internal error", {
+  # The preflight tries a computation and lists a risk when samplyr refuses
+  # it. An internal error is a defect, and is raised again.
+  refusal <- tryCatch(
+    abort_samplyr("Refused.", class = "samplyr_error_frame_missing_vars"),
+    samplyr_error = null_unless_internal
+  )
+  expect_null(refusal)
+  expect_error(
+    tryCatch(
+      abort_samplyr("Should not happen.", class = "samplyr_error_internal"),
+      samplyr_error = null_unless_internal
+    ),
+    class = "samplyr_error_internal"
+  )
 })

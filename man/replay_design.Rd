@@ -67,36 +67,31 @@ execution-time RNG configuration and then the caller's RNG state. It
 warns when recorded R or package versions differ.
 
 When the design was saved with a frame fingerprint, \code{frame} is compared
-against it before replaying. A differing frame still yields a valid
-sample, but not the recorded one, so the default is to error. Several
-frames are compared one by one, and a mismatch names the register by
-position and recorded label. A wrong number of frames is
-\code{samplyr_error_replay_frame_count}. After replaying, the row count is
-checked against the receipt's \code{n_selected}.
+against it before replaying. A differing frame still yields a valid sample,
+but not the recorded one, so the default is to error. Several frames are
+compared one by one, and a mismatch names the register by position and
+recorded label. A wrong number of frames is refused. After replaying, the row
+count is checked against the receipt's \code{n_selected}.
 
-A \code{chained} sample, produced by several \code{\link[=execute]{execute()}} calls, is replayed
-call by call, each under its own seed, stages and RNG kind. The first
-call and each continuation read the frames given here, a new phase reads
-the phase replayed before it, and an occasion reads its replayed master.
-An occasion of a \code{\link[=rotation_program]{rotation_program()}} is rebuilt from the panels, visits
-and activation pools its receipt records, not from the selection's own
-schedule. A record whose panels and pools contradict each other, or an
-occasion recorded under a schedule other than its master's, is
-\code{samplyr_error_replay_occasion}.
-Inherited panels and replicates are carried rather than declared again.
-A call recorded with \code{replicate} keeps that replicate of its replayed
-stack before its settlement or the next call, and a replicate the call
-did not draw is \code{samplyr_error_replay_replicate}.
-The fingerprints cover every call's frames, and the row count is checked
-after each call. An earlier call run without a seed is
-\code{samplyr_error_receipt_no_seed}. When a new phase was drawn from a sample
-modified after its execution, the record starts at that phase, and its
-frame must be the modified sample as the \code{tbl_sample} it was
-(\code{samplyr_error_replay_phase_frame} otherwise).
+A \code{chained} sample, produced by several \code{\link[=execute]{execute()}} calls, is replayed call
+by call, each under its own seed, stages and RNG kind. The first call and
+each continuation read the frames given here, a new phase reads the phase
+replayed before it, and an occasion reads its replayed master. An occasion of
+a \code{\link[=rotation_program]{rotation_program()}} is rebuilt from the panels, visits and activation
+pools its receipt records, not from the selection's own schedule. A record
+whose panels and pools contradict each other, or an occasion recorded under a
+schedule other than its master's, is refused. Inherited panels and replicates
+are carried rather than declared again. A call recorded with \code{replicate}
+keeps that replicate of its replayed stack before its settlement or the next
+call, and a replicate the call did not draw is refused. The fingerprints
+cover every call's frames, and the row count is checked after each call. An
+earlier call run without a seed is refused. When a new phase was drawn from a
+sample modified after its execution, the record starts at that phase, and its
+frame must be the modified sample as the \code{tbl_sample} it was.
 
 A chained receipt that does not record its earlier calls (a continuation
 of a modified sample, or a file written before receipts recorded earlier
-calls) is refused with class \code{samplyr_error_receipt_chained}. The refusal
+calls) is refused. The refusal
 carries the final call's \code{seed} and \code{stages} as fields and gives the
 recipe. Rebuild the sample that call ran on by replaying its own receipt,
 or keep it when it was modified, since no receipt rebuilds a modified
@@ -130,9 +125,9 @@ from its environment can change behavior without changing its
 fingerprint.
 
 A panel assignment record naming an algorithm or schema version this
-samplyr does not know is \code{samplyr_error_panel_record_unsupported}. One
+samplyr does not know is refused. One
 that lacks what its stated version requires, or is not a set of named
-fields, is \code{samplyr_error_panel_record_malformed}. Neither is replayed
+fields, is refused. Neither is replayed
 under the current law or repaired, since the assignment stage decides the
 assignment units and filling in a missing one would replay a different
 assignment.
@@ -188,7 +183,6 @@ round trip, \code{\link[=validate_frame]{validate_frame()}} for checking a frame
 design before executing.
 
 Other serialization:
-\code{\link[=as.list.sampling_design]{as.list.sampling_design()}},
 \code{\link[=design_json]{design_json()}},
 \code{\link[=write_design]{write_design()}}
 }

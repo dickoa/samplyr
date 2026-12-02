@@ -2,7 +2,7 @@
 % Please edit documentation in R/exante-expectation.R
 \name{exante_expectation}
 \alias{exante_expectation}
-\title{Selection probabilities or expected hits of a register, without drawing}
+\title{Inclusion probabilities or expected hits without sampling}
 \usage{
 exante_expectation(design, frame, ..., key, allow_approximate = FALSE)
 }
@@ -13,14 +13,15 @@ exante_expectation(design, frame, ..., key, allow_approximate = FALSE)
 
 \item{...}{Must be empty. Arguments after it are matched by exact name.}
 
-\item{key}{The column of \code{frame} identifying the population unit, bare,
-or several with \code{c()} that together identify it, such as
-\code{c(region, ea_id)}. It must identify each row once, and no key column
-can be named \code{expectation}, \code{expectation_kind} or
+\item{key}{The column of \code{frame} identifying the population unit, bare
+or as \code{.data[[v]]}, or several with \code{c()} that together identify it,
+such as \code{c(region, ea_id)}. It must identify each row once, and no key
+column can be named \code{expectation}, \code{expectation_kind} or
 \code{expectation_quality}.}
 
 \item{allow_approximate}{Logical, default \code{FALSE}. Explicitly accept
-approximate probability targets, with the limitations described above.}
+approximate probability targets, with the limitations the section
+"Approximate probabilities" gives.}
 }
 \value{
 A tibble with the key columns, \code{expectation},
@@ -46,24 +47,23 @@ holds.
 By default, every stage must supply exact values. Approximate targets
 require \code{allow_approximate = TRUE} and are labeled in the result.
 
-The intended use is a survey covering one population through several
-registers, where the expected multiple-frame estimator needs a unit's
-chance in the frames it was \emph{not} selected from. See \code{\link[=exante_overlaps]{exante_overlaps()}},
-which resolves those chances for a whole \code{\link[=stack_frames]{stack_frames()}} collection.
-\code{\link[=compare_designs]{compare_designs()}} uses the same values to compare two designs unit by
-unit.
+The values check a design against its frame before fieldwork, give the
+weights a sample will carry, and let \code{\link[=compare_designs]{compare_designs()}} compare two
+designs unit by unit. A survey covering one population through several
+registers needs them too, since the expected multiple-frame estimator
+uses a unit's chance in the frames it was \emph{not} selected from, which
+\code{\link[=exante_overlaps]{exante_overlaps()}} resolves for a whole \code{\link[=stack_frames]{stack_frames()}} collection.
 }
 \details{
-The value is compounded across stages. For a two-stage design it is the
-chance the unit's cluster is selected times the chance the unit is
-selected within it. Expected hits compound the same way, because each hit
-of a cluster gets its own selection at the next stage. The value is
-therefore the expected number of rows the unit has in a sample, and the
-values sum to the expected number of rows. That is the sample size when
-the design fixes the number of rows. A design that fixes a number of
-clusters of unequal sizes does not: one cluster drawn from a cluster of
-one unit and a cluster of four gives values that sum to 2.5, and a sample
-of one row or of four.
+The value multiplies the chances of the stages. For a two-stage design it
+is the chance the unit's cluster is selected times its chance within the
+cluster. Expected hits multiply the same way, because each hit of a
+cluster gets its own selection at the next stage. The value is therefore
+the expected number of rows the unit has in a sample, and the values sum
+to the expected number of rows, which is the sample size only when the
+design fixes the number of rows. One cluster drawn from a cluster of one
+unit and a cluster of four gives values that sum to 2.5, and a sample of
+one row or of four.
 
 The stage-by-stage quantities come from the same allocation and chance
 resolvers execution uses, so the weights of an executed sample reproduce
@@ -74,32 +74,18 @@ It does not establish that approximate targets are the method's actual
 inclusion probabilities.
 
 A unit whose stage chances are all positive but whose product is too
-small to store as a number is refused, instead of reading as a chance of
+small to store as a number is refused, instead of passing as a chance of
 zero. \code{\link[=execute]{execute()}} refuses the weight of such a unit in the same way.
 
 Panels and occasions are assigned by \code{\link[=execute]{execute()}} and are not part of a
 design, so the value is that of the whole selection. The weights of an
 occasion also carry the activation of its panels, as \link{panel_assignment}
 describes, so they need not equal one over this value.
-\subsection{Approximate probabilities}{
 
-\code{pps_sps} and \code{pps_pareto}, and custom methods declaring approximate
-probabilities, are refused by default. With \code{allow_approximate = TRUE},
-their targets are returned and compounded across stages. The whole result
-is labeled \code{"approximate"} if any stage has this probability contract,
-including rows selected with certainty. Estimators using these targets
-need not be design-unbiased. Methods declaring \code{"unknown"} probabilities
-remain unsupported even with this opt-in.
-}
-
-\subsection{What it refuses}{
-
-A method whose registered probabilities are \code{"unknown"}. It also refuses a
-design given several registers, one per stage: the compounding runs along
-the rows of one register and there is no correspondence between the rows of
-two. A stage that sets \code{on_capped = "error"} in \code{\link[=draw]{draw()}} and has a candidate
-pool smaller than its take cannot be executed on the frame, so it is refused
-with \code{samplyr_error_size_capped}, as \code{\link[=execute]{execute()}} refuses it.
+A phase-1 sample given as the register is the frame of the second phase,
+so the value is the chance given that phase-1 sample. The weights of the
+second phase carry phase 1 too, so they need not equal one over this
+value.
 
 At a stage that sets \code{reserve} in \code{\link[=draw]{draw()}}, the value is the chance
 of the whole list, the take plus its reserve, as \code{.weight_k} records it.
@@ -110,7 +96,25 @@ the whole list.
 chances a design resolves, at whatever resolution the digest retained, and
 returns no unit rows at all where that was a quantile summary.
 }
+\section{Approximate probabilities}{
+\code{pps_sps} and \code{pps_pareto}, and custom methods declaring approximate
+probabilities, are refused by default. With \code{allow_approximate = TRUE},
+their targets are returned and compounded across stages. The whole result
+is labeled \code{"approximate"} if any stage has this probability contract,
+including rows selected with certainty. Estimators using these targets
+need not be design-unbiased. Methods declaring \code{"unknown"} probabilities
+remain unsupported even with this opt-in.
 }
+
+\section{What it refuses}{
+It refuses a method whose registered probabilities are \code{"unknown"}, and a
+design given several registers, one per stage, because the compounding runs
+along the rows of one register and the rows of two do not correspond. A stage
+that sets \code{on_capped = "error"} in \code{\link[=draw]{draw()}} and has a candidate pool smaller
+than its take cannot be executed on the frame, so it is refused, as
+\code{\link[=execute]{execute()}} refuses it.
+}
+
 \examples{
 register <- data.frame(
   person_id = 1:40,

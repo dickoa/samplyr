@@ -502,3 +502,26 @@ test_that("proportional allocation follows importance when it is given", {
     class = "samplyr_error_aux_missing_coverage"
   )
 })
+
+test_that("stratify_by() and cluster_by() take .data for a name held in a variable", {
+  v <- "region"
+  w <- "ea_id"
+  design <- sampling_design() |>
+    stratify_by(.data[[v]], .data$urban_rural) |>
+    cluster_by(.data[[w]]) |>
+    draw(n = 2)
+  expect_identical(design$stages[[1]]$strata$vars, c("region", "urban_rural"))
+  expect_identical(design$stages[[1]]$clusters$vars, "ea_id")
+  bare <- sampling_design() |>
+    stratify_by(region, urban_rural) |>
+    cluster_by(ea_id) |>
+    draw(n = 2)
+  via_data <- execute(design, bfa_eas, seed = 1)
+  via_bare <- execute(bare, bfa_eas, seed = 1)
+  expect_identical(via_data$ea_id, via_bare$ea_id)
+  expect_identical(via_data$.weight, via_bare$.weight)
+  expect_error(
+    sampling_design() |> stratify_by("region"),
+    class = "samplyr_error_grouping_variables"
+  )
+})

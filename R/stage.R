@@ -11,7 +11,7 @@
 #' @return A modified `sampling_design` object with a new stage context.
 #'
 #' @details
-#' ## Multi-stage design structure
+#' # Multi-stage design structure
 #'
 #' In multi-stage designs, sampling proceeds hierarchically:
 #'
@@ -24,7 +24,7 @@
 #' - Clustering ([cluster_by()])
 #' - Selection method and sample size ([draw()])
 #'
-#' ## Design patterns
+#' # Design patterns
 #'
 #' **Pattern 1: Single-stage (no explicit `add_stage()`):**
 #' ```r
@@ -46,7 +46,7 @@
 #'     draw(...)
 #' ```
 #'
-#' ## Validation rules
+#' # Validation rules
 #'
 #' - Each stage must end with [draw()] before the next `add_stage()` or [execute()]
 #' - [draw()] closes a stage. [stratify_by()], [cluster_by()], or a second
@@ -133,7 +133,7 @@ add_stage <- function(.data, label = NULL) {
     abort_frame_misplaced("add_stage")
   }
   if (!is_sampling_design(.data)) {
-    cli_abort(
+    abort_samplyr(
       "{.arg .data} must be a {.cls sampling_design} object",
       class = "samplyr_error_design_expected"
     )
@@ -141,13 +141,13 @@ add_stage <- function(.data, label = NULL) {
 
   if (!is_null(label)) {
     if (!is_character(label) || length(label) != 1) {
-      cli_abort(
+      abort_samplyr(
         "{.arg label} must be a single character string",
         class = "samplyr_error_design_argument"
       )
     }
     if (is.na(label) || !nzchar(label)) {
-      cli_abort(
+      abort_samplyr(
         c(
           "{.arg label} must not be missing or empty.",
           "i" = "Leave {.arg label} as {.code NULL} for a stage without one."
@@ -174,7 +174,7 @@ add_stage <- function(.data, label = NULL) {
 
     if (is_null(current_stage$draw_spec)) {
       stage_label <- current_stage$label %||% paste("Stage", current)
-      cli_abort(
+      abort_samplyr(
         c(
           "Cannot start new stage: {.val {stage_label}} has no {.fn draw}",
           "i" = "Each stage must end with {.fn draw} before starting a new stage"

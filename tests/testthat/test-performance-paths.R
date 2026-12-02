@@ -926,10 +926,11 @@ test_that("ex-ante and preflight cluster invariance checks agree with execute", 
     execute(d_ctrl, nan_frame, seed = 1),
     class = "samplyr_error_frame_cluster_invariant"
   )
+  # The preview raises the class execute() raises for the same frame.
   expect_error(
     frame_summary(d_ctrl, nan_frame),
     "ctrl",
-    class = "samplyr_error_exante_unsupported"
+    class = "samplyr_error_frame_cluster_invariant"
   )
   expect_error(
     validate_frame(d_ctrl, nan_frame),
@@ -968,7 +969,7 @@ test_that("ex-ante and preflight cluster invariance checks agree with execute", 
   expect_error(
     frame_summary(d_fac, fac_bad),
     "fac",
-    class = "samplyr_error_exante_unsupported"
+    class = "samplyr_error_frame_cluster_invariant"
   )
   expect_error(
     validate_frame(d_fac, fac_bad),

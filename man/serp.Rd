@@ -30,9 +30,7 @@ Serpentine sorting alternates direction at each hierarchy level:
 This provides implicit stratification when combined with systematic or sequential
 sampling, ensuring samples spread evenly across geographic/administrative hierarchies.
 }
-\details{
-\subsection{Algorithm}{
-
+\section{Algorithm}{
 The algorithm builds a composite sort key by:
 \enumerate{
 \item Converting each variable to integer ranks, with character values in
@@ -50,20 +48,18 @@ of values, and where they disagree the direction fails to reverse at a
 cell boundary, which is the contiguity the sort exists to provide.
 }
 
-\subsection{Use with systematic sampling}{
-
+\section{Use with systematic sampling}{
 Serpentine sorting is particularly effective with systematic sampling.
 By ordering the frame in a snake-like pattern, a systematic sample
 automatically spreads across all regions and sub-regions.
 }
 
-\subsection{Comparison with nested sorting}{
-
+\section{Comparison with nested sorting}{
 Standard sorting creates large "jumps" at hierarchy boundaries. Serpentine
 sorting minimizes these by reversing direction, so the last district of
 region 1 is adjacent to the last district of region 2.
 }
-}
+
 \examples{
 library(dplyr)
 

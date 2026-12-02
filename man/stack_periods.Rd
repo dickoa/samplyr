@@ -34,9 +34,7 @@ samples of \emph{different} masters stack without complaint. A sample edited
 after execution keeps a correct provenance record while its rows no longer
 match it. Both are refused here.
 }
-\details{
-\subsection{What it stacks}{
-
+\section{What it stacks}{
 The elements are all whole periods, as \code{execute(master, period = 2)}
 gives, for change between periods, or all single occasions, as
 \code{execute(master, period = 2, subround = 1)} gives, for change between
@@ -53,8 +51,7 @@ a \code{period} label would misdescribe. \code{\link[=execute]{execute()}} mater
 window on its own.
 }
 
-\subsection{What the columns mean}{
-
+\section{What the columns mean}{
 Six columns are generated, and their names are chosen to prevent the two
 substitutions that would quietly invalidate a downstream estimate:
 
@@ -90,14 +87,12 @@ internal columns are dropped, stage-specific quantities such as \code{.fpc_1}
 among them.
 }
 
-\subsection{Masters drawn one occasion at a time}{
-
+\section{Masters drawn one occasion at a time}{
 A master whose later stages are drawn one occasion at a time stacks too,
 as a master whose panels open several cohorts always is. A cohort keeps
 its units' \code{master_id} over its visits, and the next cohort of a panel
 takes new ones. Each element records the master's first stages and the
-draws its rows come from. The stack is refused
-(\code{samplyr_error_occasion_master_mismatch}) when two elements read
+draws its rows come from. The stack is refused when two elements read
 different draws of one cohort, as after drawing a period again with
 another seed, and when some elements come from the master once its draws
 were complete, since completing them numbers the units again. It is also
@@ -106,8 +101,7 @@ the master, each drawn from the same earlier master, since each copy
 numbers its new units from the same point.
 }
 
-\subsection{The variance of a change}{
-
+\section{The variance of a change}{
 The variance of a change between two periods is that of the window of
 both, exported by \code{\link[=as_svydesign]{as_svydesign()}}, which reads the activation's quota
 blocks and the periods each unit is active in as second-phase strata
@@ -129,8 +123,7 @@ applies, so it overstates too. The window, \code{execute(master, period = )}
 with \code{\link[=as_svydesign]{as_svydesign()}}, is the design for a change.
 }
 
-\subsection{What it does not do}{
-
+\section{What it does not do}{
 It does not compute a covariance, a correlation, or a variance of change.
 Those belong to the inference layer, and which estimator is appropriate
 depends on the overlap and the design. It does not reshape outcomes:
@@ -138,7 +131,7 @@ attach each element's measurement under a common name before stacking.
 It does not span the selections of a \code{\link[=rotation_program]{rotation_program()}}, because
 identity across frame vintages is not established.
 }
-}
+
 \examples{
 rotation <- data.frame(
   panel = rep(1:4, times = 4),
@@ -157,6 +150,13 @@ master <- sampling_design() |>
 
 stack_periods(execute(master, period = 1), execute(master, period = 2))
 
+}
+\references{
+Berger, Y. G. (2004). Variance estimation for measures of change in
+probability sampling. \emph{Canadian Journal of Statistics}, 32, 451-467.
+
+Tam, S. M. (1984). On covariances from overlapping samples. \emph{The
+American Statistician}, 38, 288-289.
 }
 \seealso{
 \code{\link[=execute]{execute()}} for materializing a period or an occasion,

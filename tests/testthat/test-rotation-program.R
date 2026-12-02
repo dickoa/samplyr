@@ -423,6 +423,15 @@ test_that("survey export refuses the collection by name", {
     as_svrepdesign(occasion_2),
     class = "samplyr_error_rotation_occasion_not_combinable"
   )
+  skip_if_not_installed("srvyr")
+  expect_error(
+    srvyr::as_survey_design(occasion_2),
+    class = "samplyr_error_rotation_occasion_not_combinable"
+  )
+  expect_error(
+    srvyr::as_survey_rep(occasion_2),
+    class = "samplyr_error_rotation_occasion_not_combinable"
+  )
 })
 
 test_that("programs and occasions print", {

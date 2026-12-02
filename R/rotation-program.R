@@ -11,7 +11,7 @@
 #' across all of them.
 #'
 #' @details
-#' ## Selections
+#' # Selections
 #'
 #' `selections` is a named list of executed samples, one per selection of
 #' units from a frame. A selection may be *partitioned*, drawn with `panels`
@@ -20,7 +20,7 @@
 #' covering all its rows. Activating it is not a subsample, so its weights
 #' are unchanged.
 #'
-#' ## Entry periods
+#' # Entry periods
 #'
 #' With a data-frame schedule, `entry_period` names the period at which each
 #' selection's vintage enters the program. It is declared rather than
@@ -29,7 +29,7 @@
 #' period, so it supplies this field and redundant `entry_period` input is
 #' refused.
 #'
-#' ## Schedule
+#' # Schedule
 #'
 #' `schedule` is a data frame with `selection` (a name from `selections`),
 #' integer `panel`, integer `period`, an optional integer `subround` and an
@@ -42,7 +42,7 @@
 #' known, because a selection's available panels come from its own receipt
 #' rather than from the schedule.
 #'
-#' ## Planning schedules
+#' # Planning schedules
 #'
 #' An `svyplan_schedule` registers the program as of `through`. Exactly the
 #' selections of `plan$selections` entering by then must be
@@ -59,10 +59,9 @@
 #' Each selection is drawn with the number of panels the plan gives it in
 #' `plan$selections$panels`. With
 #' `subrounds = 3`, a selection after the start-up has one panel per
-#' subround and is drawn with `panels = 3`. Drawn whole, it is refused
-#' (`samplyr_error_program_plan_panels`).
+#' subround and is drawn with `panels = 3`. Drawn whole, it is refused.
 #'
-#' ## What an occasion returns
+#' # What an occasion returns
 #'
 #' `execute(program, period = p, subround = s)` returns a collection of
 #' samples with separate receipts, one per live selection, each carrying its
@@ -74,7 +73,7 @@
 #' [write_design()] saves a component on its own and [replay_design()]
 #' rebuilds it from its selection's frame, without the program.
 #'
-#' ## Overlap between selections is unknown, not assumed absent
+#' # Overlap between selections is unknown, not assumed absent
 #'
 #' A program records when its selections are live. It does not record how
 #' they relate. Whether a unit could have been drawn into more than one
@@ -146,6 +145,11 @@
 #' program
 #'
 #' execute(program, period = 2)
+#'
+#' @references
+#' Smith, P., Lynn, P. and Elliot, D. (2009). Sample design for
+#' longitudinal surveys. In Lynn, P. (ed.), *Methodology of Longitudinal
+#' Surveys*, 21-33. Wiley.
 #'
 #' @seealso [execute()] for drawing a master and materializing an occasion,
 #'   [panel_assignment] for partitioning one execution into rotation groups.

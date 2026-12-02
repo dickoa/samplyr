@@ -1145,7 +1145,7 @@ test_that("summary() handles single-row sample without NA", {
   expect_false(grepl("NA", cv_line))
 })
 
-test_that("as.list() serializes min_n, max_n, certainty_size, and round", {
+test_that("draw() stores min_n, max_n, certainty_size, and round", {
   design <- sampling_design() |>
     stratify_by(region, alloc = "proportional") |>
     draw(
@@ -1158,15 +1158,14 @@ test_that("as.list() serializes min_n, max_n, certainty_size, and round", {
       round = "down"
     )
 
-  lst <- as.list(design)
-  draw_spec <- lst$stages[[1]]$draw
+  draw_spec <- design$stages[[1]]$draw_spec
   expect_equal(draw_spec$min_n, 5)
   expect_equal(draw_spec$max_n, 20)
   expect_equal(draw_spec$certainty_size, 500)
   expect_equal(draw_spec$round, "down")
 })
 
-test_that("as.list() serializes certainty_prop", {
+test_that("draw() stores certainty_prop", {
   design <- sampling_design() |>
     draw(
       n = 10,
@@ -1175,8 +1174,7 @@ test_that("as.list() serializes certainty_prop", {
       certainty_prop = 0.4
     )
 
-  lst <- as.list(design)
-  expect_equal(lst$stages[[1]]$draw$certainty_prop, 0.4)
+  expect_equal(design$stages[[1]]$draw_spec$certainty_prop, 0.4)
 })
 
 test_that(".certainty is tracked per-stage as .certainty_k", {

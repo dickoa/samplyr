@@ -40,9 +40,9 @@ marker_namespaces <- c("", "samplyr")
 
 #' Refuse a declarative marker called outside the argument it belongs to
 #'
-#' One class for all five. They are never evaluated in the position that
-#' makes them meaningful, so reaching the body always means the same mistake,
-#' and it was uncatchable except by message.
+#' One class for the four markers. They are never evaluated in the position
+#' that makes them meaningful, so reaching the body always means the same
+#' mistake, and it was uncatchable except by message.
 #' @noRd
 abort_marker_misused <- function(fn, inside, call = caller_env()) {
   abort_samplyr(

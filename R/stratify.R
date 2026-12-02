@@ -1,13 +1,24 @@
 #' Define stratification
 #'
+#' @description
 #' `stratify_by()` specifies stratification variables and an optional
 #' allocation method for a sampling design, so that every subgroup the
 #' variables define is represented. It applies to the current stage and comes
 #' before that stage's [draw()], which closes it.
 #'
+#' What a scalar `n` in [draw()] counts depends on `alloc`:
+#'
+#' | Stage | `n = 5` takes |
+#' |---|---|
+#' | No `stratify_by()` | 5 units |
+#' | `stratify_by()` without `alloc` | 5 units in each stratum |
+#' | `stratify_by(alloc = )` | 5 units in all, shared across the strata |
+#' | A later stage | The same, within each selected parent unit |
+#'
 #' @param .data A `sampling_design` object (piped from [sampling_design()],
 #'   [add_stage()], or [cluster_by()]), before the stage's [draw()].
-#' @param ... Stratification variables as bare column names. A name given
+#' @param ... Stratification variables as bare column names, or as
+#'   `.data[[v]]` for a name held in a variable. A name given
 #'   here is a label and does not rename the variable. A label resembling one
 #'   of the arguments below (`allocc`, `varianc`) is refused, because those
 #'   arguments follow `...` and are matched exactly.
@@ -20,7 +31,8 @@
 #'   - `"proportional"`: Proportional to the number of the stage's sampling
 #'     units in each stratum, or to `importance` when it is supplied
 #'   - `"neyman"`: Neyman optimal allocation (requires `variance`)
-#'   - `"optimal"`: Cost-variance optimal allocation (requires `variance` and `cost`)
+#'   - `"optimal"`: Cost-variance optimal allocation (requires `variance` and
+#'     `cost`)
 #'   - `"power"`: Power allocation (requires `cv` and `importance`)
 #'
 #'   Every method caps a stratum at its population and redistributes the
@@ -29,9 +41,8 @@
 #'   a message of class `samplyr_message_allocation_capped` (see
 #'   [execution_conditions]).
 #'
-#'   An input the method does not read is refused with class
-#'   `samplyr_error_alloc_unused_aux` rather than ignored: `variance`
-#'   next to `"proportional"`, `cost` next to `"neyman"`, or any of
+#'   An input the method does not read is refused rather than ignored:
+#'   `variance` next to `"proportional"`, `cost` next to `"neyman"`, or any of
 #'   `variance`, `cost`, `cv`, `importance`, `power` with no `alloc`.
 #' @param variance Stratum variances for Neyman or optimal allocation. Either
 #'   a data frame with every stratification column (the join keys) plus a
@@ -49,14 +60,22 @@
 #' @param power Power exponent \eqn{q} for power allocation.
 #'   Must satisfy \eqn{0 \le q \le 1}. With `alloc = "power"` and no
 #'   `power`, 0.5 is used.
+#' @param variance_strata Optional frame columns, bare or as `c(a, b)`,
+#'   whose values group the design strata into the strata of the variance
+#'   estimator, for a stage that draws too few units per stratum to give a
+#'   variance of its own. The selection, the weights and the allocation do
+#'   not change. Read at any stage drawn with fixed counts without
+#'   replacement, independently in each stratum, so not with the cube or a
+#'   registered method that draws all strata at once. The section "Variance strata" below gives the estimator,
+#'   its expectation and the checks.
 #'
 #' @return A modified `sampling_design` object with stratification specified.
 #'
 #' @details
-#' ## Equal allocation
+#' # Equal allocation
 #' Each stratum receives n/H units, where H is the number of strata.
 #'
-#' ## Proportional allocation
+#' # Proportional allocation
 #' Each stratum receives \eqn{n \times N_h/N}{n * N_h/N} units, where \eqn{N_h}
 #' is the number of the stage's sampling units in stratum h and N their total.
 #' At a clustered stage \eqn{N_h} counts PSUs, not the elements inside them,
@@ -70,26 +89,24 @@
 #' units, from [svyplan::n_alloc()] or [svyplan::n_alloc_joint()] with a
 #' cluster model, is passed to [draw()] directly.
 #'
-#' ## Neyman allocation
-#' Minimizes variance for a fixed sample size. Each stratum receives
-#' \eqn{n \times (N_h \times S_h) / \sum(N_h \times S_h)}{n * (N_h * S_h) / sum(N_h * S_h)}
-#' units, where S_h is the stratum standard deviation. At a clustered stage
-#' the units allocated are PSUs, so S_h is the standard deviation of PSU
-#' totals.
+#' # Neyman allocation Minimizes variance for a fixed sample size. Each stratum
+#' receives \eqn{n \times (N_h \times S_h) / \sum(N_h \times S_h)}{n * (N_h *
+#' S_h) / sum(N_h * S_h)} units, where S_h is the stratum standard deviation. At
+#' a clustered stage the units allocated are PSUs, so S_h is the standard
+#' deviation of PSU totals.
 #'
-#' ## Optimal allocation
-#' Minimizes variance for fixed cost (or cost for fixed variance). Each
-#' stratum receives
-#' \eqn{n \times (N_h \times S_h / \sqrt{C_h}) / \sum(N_h \times S_h / \sqrt{C_h})}{n * (N_h * S_h / sqrt(C_h)) / sum(N_h * S_h / sqrt(C_h))}
-#' units, where C_h is the per-unit cost in stratum h.
+#' # Optimal allocation Minimizes variance for fixed cost (or cost for fixed
+#' variance). Each stratum receives \eqn{n \times (N_h \times S_h / \sqrt{C_h})
+#' / \sum(N_h \times S_h / \sqrt{C_h})}{n * (N_h * S_h / sqrt(C_h)) / sum(N_h *
+#' S_h / sqrt(C_h))} units, where C_h is the per-unit cost in stratum h.
 #'
-#' ## Power allocation
+#' # Power allocation
 #' A compromise allocation (Bankier, 1988) with
 #' \eqn{n_h \propto C_h \times X_h^q}{n_h proportional to C_h * X_h^q}, where
 #' \eqn{C_h} is the stratum CV, \eqn{X_h} a stratum importance measure, and
 #' \eqn{q \in [0, 1]}{0 <= q <= 1}.
 #'
-#' ## Population bounds and redistribution
+#' # Population bounds and redistribution
 #'
 #' For an allocation method the realized sizes satisfy
 #' \eqn{\sum_h n_h = n}{sum(n_h) = n} and
@@ -113,22 +130,59 @@
 #' Requesting more than the frame holds allocates every unit rather than
 #' failing, and `execute()` warns with class `samplyr_warning_census`, or
 #' `samplyr_warning_nominal_cap` for a random-size method (see
-#' [execution_conditions]). Bounds that make the request impossible are
-#' errors of class `samplyr_error_alloc_min_infeasible` or
-#' `samplyr_error_alloc_max_infeasible`.
+#' [execution_conditions]). Bounds that make the request impossible are refused.
 #'
-#' With-replacement (`srswr`, `pps_multinomial`) and minimum-replacement
-#' (`pps_chromy`, `pps_systematic_mr`) methods can select a unit more than
-#' once, so the number of
-#' distinct units does not bound the draws, and only `min_n` and `max_n` bind.
+#' With-replacement (`srswr`, `pps_multinomial`, `cube_wr`) and
+#' minimum-replacement (`pps_chromy`, `pps_systematic_mr`) methods can select
+#' a unit more than once, so the number of distinct units does not bound the
+#' draws, and only `min_n` and `max_n` bind.
 #'
 #' Per-stratum sizes given directly, through a scalar or named `n`, a `frac`,
 #' or a data frame, are never redistributed. Selection caps an impossible one
 #' and reports it.
 #'
-#' ## Custom allocation
+#' # Custom allocation
 #' For sizes or rates chosen per stratum, pass [draw()] a data frame as `n`
 #' or `frac`, with every stratification column plus an `n` or `frac` column.
+#'
+#' # Variance strata
+#' A stratum that draws one unit has no variance estimate of its own. The
+#' collapsed strata estimator groups such strata and reads the units of each
+#' group as one stratum drawn with replacement (Wolter 2007, sec. 2.5).
+#' For a variance stratum \eqn{g} with \eqn{n_g} units drawn outside
+#' certainty and weighted unit totals \eqn{t_i}, the export computes
+#' \deqn{v_g = \frac{n_g}{n_g - 1} \sum_{i \in g} (t_i - \bar{t}_g)^2}{v_g = n_g / (n_g - 1) * sum_i (t_i - tbar_g)^2}
+#' and the variance is the sum of \eqn{v_g} over the variance strata.
+#'
+#' Let the design strata \eqn{h} of \eqn{g} draw fixed counts \eqn{n_h},
+#' with totals \eqn{Y_h} and \eqn{Y_g = \sum_h Y_h}. The expectation of
+#' \eqn{v_g} is then the true variance, plus the with-replacement excess of
+#' each design stratum, plus the between-strata term
+#' \deqn{\frac{n_g}{n_g - 1} \sum_{h \in g} n_h \left(\frac{Y_h}{n_h} - \frac{Y_g}{n_g}\right)^2,}{n_g / (n_g - 1) * sum_h n_h (Y_h / n_h - Y_g / n_g)^2,}
+#' which is nonnegative. With one draw per stratum the excess is zero, so
+#' the estimator overestimates the variance on average, by an amount that
+#' grows with the differences between the totals of the strata grouped
+#' together (Wolter 2007, Corollary 2.5.1). Strata expected to have similar
+#' totals make the better groups, judged from what the frame says of the
+#' strata and not from the units drawn (Valliant, Dever and Kreuter 2018,
+#' sec. 15.5.3).
+#'
+#' The grouping is read from the frame before any draw. [execute()],
+#' [validate_frame()] and [variance_estimators()] with a frame refuse the
+#' columns when they are missing where a stratum draws units outside
+#' certainty, when they vary within such a stratum, or when a variance
+#' stratum keeps fewer than two units drawn outside certainty. A stratum
+#' taken whole draws nothing and needs no value. A unit whose chance reaches one, by a
+#' certainty rule or by its size, counts as certain. Pooling a stratum that
+#' draws two units or more is allowed and reported with
+#' `samplyr_message_variance_strata_pooled`.
+#'
+#' At a later stage a label groups the strata of one parent unit, so the
+#' same label in two parents names two variance strata. The argument is
+#' refused with a random-size or with-replacement method, and beside a
+#' certainty plan with zones, which groups its zones itself.
+#' [variance_estimation] gives how each export reads the groups, units
+#' taken with certainty included.
 #'
 #' @examples
 #' # Simple stratification: 20 EAs per region
@@ -211,9 +265,22 @@
 #'   draw(n = 300, min_n = 2) |>
 #'   execute(bfa_eas, seed = 2025)
 #'
+#' # One EA per commune, the communes of each province grouped for the
+#' # variance
+#' sampling_design() |>
+#'   stratify_by(commune, variance_strata = province) |>
+#'   draw(n = 1) |>
+#'   execute(bfa_eas, seed = 5)
+#'
 #' @references
 #' Bankier, M.D. (1988). Power allocations: determining sample sizes for
 #' subnational areas. *The American Statistician*, 42(3), 174-177.
+#'
+#' Valliant, R., Dever, J.A. and Kreuter, F. (2018). *Practical Tools for
+#' Designing and Weighting Survey Samples*. 2nd edition. Springer.
+#'
+#' Wolter, K.M. (2007). *Introduction to Variance Estimation*. 2nd edition.
+#' Springer.
 #'
 #' @seealso
 #' [sampling_design()] for creating designs,
@@ -230,13 +297,14 @@ stratify_by <- function(
   cost = NULL,
   cv = NULL,
   importance = NULL,
-  power = NULL
+  power = NULL,
+  variance_strata = NULL
 ) {
   if (is.data.frame(.data)) {
     abort_frame_misplaced("stratify_by")
   }
   if (!is_sampling_design(.data)) {
-    cli_abort(
+    abort_samplyr(
       "{.arg .data} must be a {.cls sampling_design} object",
       class = "samplyr_error_design_expected"
     )
@@ -245,7 +313,7 @@ stratify_by <- function(
 
   vars_quo <- enquos(...)
   if (length(vars_quo) == 0) {
-    cli_abort(
+    abort_samplyr(
       "At least one stratification variable must be specified",
       class = "samplyr_error_grouping_variables"
     )
@@ -254,15 +322,18 @@ stratify_by <- function(
   check_grouping_dots(
     vars_quo,
     "stratify_by",
-    c("alloc", "variance", "cost", "cv", "importance", "power"),
+    stratify_reserved_args,
     "Stratification variables are passed as bare column names."
   )
 
-  is_bare_name <- vapply(
+  vars <- unname(vapply(
     vars_quo,
-    function(q) is.symbol(quo_get_expr(q)),
-    logical(1)
-  )
+    function(q) {
+      column_term_name(quo_get_expr(q), quo_get_env(q)) %||% NA_character_
+    },
+    character(1)
+  ))
+  is_bare_name <- !is.na(vars)
   if (any(!is_bare_name)) {
     # Suggest prefix matches only after the name is known to be invalid.
     offending <- (names(vars_quo) %||% rep("", length(vars_quo)))[!is_bare_name]
@@ -270,16 +341,17 @@ stratify_by <- function(
     for (nm in offending) {
       meant <- suggest_reserved_arg(
         nm,
-        c("alloc", "variance", "cost", "cv", "importance", "power"),
+        stratify_reserved_args,
         prefix = TRUE
       )
       if (!is_null(meant)) {
         break
       }
     }
-    cli_abort(
+    abort_samplyr(
       c(
-        "{.fn stratify_by} variables must be bare column names.",
+        "{.fn stratify_by} variables must be column names: bare, or
+         {.code .data[[v]]} for a name held in a variable.",
         "x" = "Tidy-select helpers and expressions are not supported.",
         if (!is_null(meant)) {
           c("i" = cli::format_inline("Did you mean {.arg {meant}}?"))
@@ -290,7 +362,7 @@ stratify_by <- function(
     )
   }
 
-  vars <- unname(vapply(vars_quo, as_label, character(1)))
+  variance_strata <- parse_variance_strata(enquo(variance_strata), vars)
 
   alloc <- check_alloc_method(alloc)
 
@@ -351,19 +423,20 @@ stratify_by <- function(
     cost = cost,
     cv = cv,
     importance = importance,
-    power = power
+    power = power,
+    variance_strata = variance_strata
   )
 
   current <- .data$current_stage
   if (current < 1 || current > length(.data$stages)) {
-    cli_abort(
+    abort_samplyr(
       "Invalid design state: no current stage",
       class = "samplyr_error_internal"
     )
   }
 
   if (!is_null(.data$stages[[current]]$strata)) {
-    cli_abort(
+    abort_samplyr(
       "Stratification already defined for this stage. Use {.fn add_stage} to start a new stage.",
       class = "samplyr_error_stage_duplicate"
     )
@@ -408,6 +481,78 @@ check_grouping_dots <- function(
   }
 
   invisible(vars_quo)
+}
+
+#' The named arguments of `stratify_by()` after its dots
+#' @noRd
+stratify_reserved_args <- c(
+  "alloc",
+  "variance",
+  "cost",
+  "cv",
+  "importance",
+  "power",
+  "variance_strata"
+)
+
+#' Read the columns of `variance_strata`
+#'
+#' Variance strata group whole design strata for the variance alone, so
+#' columns naming every stratification variable group nothing.
+#' @noRd
+parse_variance_strata <- function(quo, vars, call = caller_env()) {
+  cols <- parse_draw_variables(
+    quo,
+    "variance_strata",
+    class = "samplyr_error_variance_strata_argument"
+  )
+  check_variance_strata_spec(cols, vars, call = call)
+}
+
+#' The checks of declared variance strata every entry point runs
+#'
+#' The builder runs them on the arguments, and the design-file reader on
+#' the decoded stage, since a file does not pass through the builders.
+#' @noRd
+check_variance_strata_spec <- function(cols, vars, call = caller_env()) {
+  if (is_null(cols)) {
+    return(NULL)
+  }
+  # One of several stratification variables pools the strata of its values.
+  if (all(vars %in% cols)) {
+    abort_samplyr(
+      c(
+        "{.arg variance_strata} must group the strata, not repeat them.",
+        "x" = "It names every stratification variable, {.field {vars}}, so
+               each variance stratum would be one design stratum.",
+        "i" = "Name a frame column that is constant within each design
+               stratum and takes one value for the strata to pool."
+      ),
+      class = "samplyr_error_variance_strata_argument",
+      call = call
+    )
+  }
+  cols
+}
+
+#' Refuse variance strata beside a certainty plan with zones
+#'
+#' Such a plan fixes the variance groups of its zones itself.
+#' @noRd
+check_variance_strata_plan <- function(strata, plan, call = caller_env()) {
+  if (is_null(strata$variance_strata) || is_null(plan$n_psu_per_zone)) {
+    return(invisible(NULL))
+  }
+  abort_samplyr(
+    c(
+      "{.arg variance_strata} cannot be declared beside a certainty plan
+       with zones.",
+      "x" = "The plan groups its zones for the variance itself.",
+      "i" = "Remove {.arg variance_strata} from {.fn stratify_by}."
+    ),
+    class = "samplyr_error_variance_strata_unsupported",
+    call = call
+  )
 }
 
 #' The auxiliary inputs each allocation reads
@@ -510,7 +655,7 @@ validate_stratify_args <- function(
       alloc,
       neyman = {
         if (is_null(variance)) {
-          cli_abort(
+          abort_samplyr(
             "Neyman allocation requires {.arg variance} data frame",
             call = call,
             class = "samplyr_error_aux_required"
@@ -519,14 +664,14 @@ validate_stratify_args <- function(
       },
       optimal = {
         if (is_null(variance)) {
-          cli_abort(
+          abort_samplyr(
             "Optimal allocation requires {.arg variance} data frame",
             call = call,
             class = "samplyr_error_aux_required"
           )
         }
         if (is_null(cost)) {
-          cli_abort(
+          abort_samplyr(
             "Optimal allocation requires {.arg cost} data frame",
             call = call,
             class = "samplyr_error_aux_required"
@@ -535,14 +680,14 @@ validate_stratify_args <- function(
       },
       power = {
         if (is_null(cv)) {
-          cli_abort(
+          abort_samplyr(
             "Power allocation requires {.arg cv} data frame or named vector",
             call = call,
             class = "samplyr_error_aux_required"
           )
         }
         if (is_null(importance)) {
-          cli_abort(
+          abort_samplyr(
             "Power allocation requires {.arg importance} data frame or named vector",
             call = call,
             class = "samplyr_error_aux_required"
@@ -709,7 +854,7 @@ coerce_aux_input <- function(
 
   if (is.numeric(x) && !is_null(names(x))) {
     if (length(vars) != 1) {
-      cli_abort(
+      abort_samplyr(
         c(
           "{.arg {arg_name}} as a named vector is only supported with a single stratification variable.",
           "i" = "Current stratification variables: {.val {vars}}.",

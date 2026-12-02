@@ -24,7 +24,7 @@ frame_stack_columns <- c(".frame", ".domain")
 #' combined until here.
 #'
 #' @details
-#' ## Membership is declared, and it is logical
+#' # Membership is declared, and it is logical
 #'
 #' `membership` maps each frame's name to the column saying whether a unit
 #' belongs to that frame. Every component must carry all of the columns, not
@@ -36,16 +36,26 @@ frame_stack_columns <- c(".frame", ".domain")
 #' rather than read, because numeric overlap information is a different input
 #' on a different scale.
 #'
-#' ## Independence is assumed, and one violation of it is detectable
+#' # Independence is assumed, and two violations of it are detectable
 #'
-#' Two components carrying the same recorded seed warn with
-#' `samplyr_warning_frame_seed_reused`. Distinct seeds are not evidence of
-#' independence, and the warning detects one recorded common-random-number
-#' mistake and nothing more. A component executed with `seed = NULL` records
-#' no seed and never warns, so a deterministic take-all component is exempt
-#' unless it was given a seed it did not use.
+#' The variance of a stack adds the variances of its components, which holds
+#' only when the frames were sampled independently. Two components carrying
+#' the same recorded seed warn with `samplyr_warning_frame_seed_reused`. A
+#' component executed with `seed = NULL` records no seed and never warns, so
+#' a deterministic take-all component is exempt unless it was given a seed
+#' it did not use.
 #'
-#' ## What it does not do
+#' Two components drawn on the same permanent random numbers select together
+#' whatever their seeds. They count as such when more than half of the units
+#' they share, among the rows they selected outside certainty or, with
+#' [exante_overlaps()], in their registers, hold the same PRN value in both.
+#' A unit that ties by chance, as independent PRNs stored with few decimals
+#' can, does not couple them. The stack keeps its weights and point
+#' estimates, and its variance exports refuse it. Distinct seeds and distinct
+#' PRN columns are not evidence of independence: a PRN updated as `1 - prn`, for
+#' instance, couples two frames without a shared value.
+#'
+#' # What it does not do
 #'
 #' It does not composite the weights. Which compositing factor to use, and
 #' whether it should follow Hartley, the multiplicity estimator or
@@ -55,7 +65,12 @@ frame_stack_columns <- c(".frame", ".domain")
 #'
 #' It does not assert that the frames together cover the target population.
 #' That is an assumption about the registers, not something this call can
-#' establish, which is why the verb is not named after the union.
+#' establish, which is why the verb is not named after the union. The
+#' estimates are those of the units some frame can select, and a study
+#' variable must measure the same quantity whichever frame selected the
+#' unit. With [exante_overlaps()], the print counts the units of the
+#' registers whose chances sum to zero over the frames, which no estimate
+#' covers.
 #'
 #' @param ... Two or more named samples, one per frame, each an executed
 #'   `tbl_sample`. The names are the frame names and they appear in the
@@ -65,16 +80,15 @@ frame_stack_columns <- c(".frame", ".domain")
 #'   as `c(frame_name = "column_name")`. Every component must contain every
 #'   one of the columns. A unit selected in more than one component must
 #'   have the same membership in each, matched by `key`, or the stack is
-#'   refused with class `samplyr_error_stack_frames_membership_conflict`. The
+#'   refused. The
 #'   membership of a unit selected in one component only has nothing to be
 #'   compared with, so it is taken as given.
 #' @param key The column identifying the target-population unit, present in
-#'   every component, bare, or several with `c()` that together identify
-#'   it, such as `c(region, ea_id)`. The same unit may be selected from
-#'   several frames, so
-#'   the key repeats across components on purpose. Within a component it must
-#'   be unique, or unique per selection occurrence where the component
-#'   replicates rows with replacement.
+#'   every component, bare or as `.data[[v]]`, or several with `c()` that
+#'   together identify it, such as `c(region, ea_id)`. The same unit may be
+#'   selected from several frames, so the key repeats across components on
+#'   purpose. Within a component it must be unique, or unique per selection
+#'   occurrence where the component replicates rows with replacement.
 #' @param overlaps Optional. The probability, or the weight, each sampled unit
 #'   *would have had* in every frame, including the frames it was not selected
 #'   from. Name the columns holding them with [declared_overlaps()], which
@@ -153,6 +167,7 @@ stack_frames <- function(..., membership, key, overlaps = NULL) {
   membership <- parse_membership_map(membership, names(samples))
   key_col <- parse_frame_key(rlang::enquo(key))
   overlap_spec <- parse_overlap_spec(overlaps, names(samples))
+  raw_overlaps <- overlap_spec
 
   validate_frame_stack(samples, membership, key_col, overlap_spec)
   overlap_spec <- resolve_frame_overlaps(
@@ -162,22 +177,167 @@ stack_frames <- function(..., membership, key, overlaps = NULL) {
     key = key_col
   )
   warn_reused_frame_seeds(samples)
+  coupled <- stack_prn_coupling(samples, key_col, raw_overlaps)
 
-  new_frame_stack(
+  stack <- new_frame_stack(
     samples,
     membership = membership,
     key = key_col,
     overlaps = overlap_spec
+  )
+  attr(stack, "prn_coupled") <- coupled
+  stack
+}
+
+#' Pairs of components drawn on the same permanent random numbers
+#'
+#' PRNs are continuous uniforms, so two components holding the same value
+#' for a unit drew it from one copy. The values are those the sample
+#' recorded at execution, and the PRN column where no record holds them. Rows outside certainty are matched on
+#' the key, and with registers given to `exante_overlaps()` the registers
+#' are compared as well, which reaches units only one frame selected. A
+#' component that took every row with certainty drew nothing on its PRNs.
+#' @return A character vector of pairs, such as `"a and b"`.
+#' @noRd
+stack_prn_coupling <- function(samples, key, overlaps) {
+  prn_values <- lapply(samples, function(s) {
+    design <- get_design(s)
+    rows <- as.data.frame(s)
+    record <- sample_prn_record(s)
+    out <- list()
+    for (k in get_stages_executed(s)) {
+      prn <- design$stages[[k]]$draw_spec$prn
+      if (is_null(prn)) {
+        next
+      }
+      value <- recorded_prn_values(record, k, rows)
+      drawn <- !is.na(value)
+      if (is_null(value)) {
+        if (!is.numeric(rows[[prn]])) {
+          next
+        }
+        value <- rows[[prn]]
+        drawn <- !executed_certainty(design, k, rows)
+      }
+      out <- c(
+        out,
+        list(vctrs::new_data_frame(c(
+          .subset(vctrs::vec_slice(rows, drawn), key),
+          list(.prn = value[drawn])
+        )))
+      )
+    }
+    if (length(out) > 0L) vctrs::vec_unique(vctrs::vec_rbind(!!!out))
+  })
+  registers <- if (is_exante_overlap_spec(overlaps)) {
+    lapply(stats::setNames(names(samples), names(samples)), function(nm) {
+      register <- overlaps$frames[[nm]]
+      design <- get_design(samples[[nm]])
+      cols <- unique(unlist(lapply(design$stages, function(st) {
+        st$draw_spec$prn
+      })))
+      cols <- intersect(cols, names(register))
+      # A component that drew nothing on its PRNs is not coupled by them.
+      if (length(cols) == 0L || NROW(prn_values[[nm]]) == 0L) {
+        return(NULL)
+      }
+      keys <- stats::setNames(.subset(register, unname(overlaps$by)), key)
+      vctrs::vec_rbind(
+        !!!lapply(cols, function(col) {
+          vctrs::new_data_frame(c(keys, list(.prn = register[[col]])))
+        })
+      )
+    })
+  }
+  nms <- names(samples)
+  coupled <- character(0)
+  for (i in seq_along(nms)) {
+    for (j in seq_along(nms)) {
+      if (j <= i) {
+        next
+      }
+      pairs <- list(
+        list(prn_values[[i]], prn_values[[j]]),
+        list(registers[[i]], registers[[j]])
+      )
+      shared <- any(vapply(
+        pairs,
+        function(p) prn_mostly_shared(p[[1]], p[[2]]),
+        NA
+      ))
+      if (shared) {
+        coupled <- c(coupled, paste(nms[[i]], "and", nms[[j]]))
+      }
+    }
+  }
+  coupled
+}
+
+#' Do most units two frames hold carry the same PRN in both?
+#'
+#' Frames drawn on the same PRNs share them for nearly every unit they have
+#' in common. Independent PRNs stored with few decimals can still tie for a
+#' unit by chance, which a majority rule does not read as coupling.
+#' @param a,b Data frames of the key columns and `.prn`, or NULL.
+#' @noRd
+prn_mostly_shared <- function(a, b) {
+  if (NROW(a) == 0L || NROW(b) == 0L) {
+    return(FALSE)
+  }
+  key <- setdiff(names(a), ".prn")
+  units <- vctrs::vec_unique(a[key])
+  common <- sum(vctrs::vec_in(units, b[key]))
+  tied <- NROW(vctrs::vec_unique(a[vctrs::vec_in(a, b), key, drop = FALSE]))
+  common > 0L && 2L * tied > common
+}
+
+#' The PRN each row was selected on at a stage, from the sample's record
+#'
+#' The record keeps the values the draw used, so an edit of the PRN column
+#' afterwards does not change them. `NA` marks a row the stage took with
+#' certainty, and `NULL` a stage the record does not hold.
+#' @noRd
+recorded_prn_values <- function(record, stage_idx, rows) {
+  entry <- Find(function(e) isTRUE(e$stage == stage_idx), record)
+  if (is_null(entry) || !all(entry$key %in% names(rows))) {
+    return(NULL)
+  }
+  at <- vctrs::vec_match(
+    vctrs::new_data_frame(.subset(rows, entry$key)),
+    entry$table[entry$key]
+  )
+  entry$table[[entry$value]][at]
+}
+
+#' Refuse the variance of a stack whose frames share PRN draws
+#' @noRd
+check_stack_prn_coupling <- function(x, fn_name, call = caller_env()) {
+  coupled <- attr(x, "prn_coupled")
+  if (length(coupled) == 0L) {
+    return(invisible(NULL))
+  }
+  abort_samplyr(
+    c(
+      "{.fn {fn_name}} cannot read the frames of this stack as independent
+       samples.",
+      "x" = "Frames {coupled} hold the same permanent random numbers for a
+             unit, so they selected together, and the stack's variance would
+             add their variances as if they had not.",
+      "i" = "The weights and point estimates hold. For a variance, draw each
+             frame on permanent random numbers of its own."
+    ),
+    class = "samplyr_error_frame_stack_coupled",
+    call = call
   )
 }
 
 #' Declare the overlap values and the scale they are on
 #'
 #' @description
-#' A declarative marker for [stack_frames()]'s `overlaps` argument. It names,
-#' for every frame, the column holding the chance a unit would have been
-#' selected from that frame, including the frames it was not selected from,
-#' and states which scale those columns are on.
+#' Builds the overlap specification [stack_frames()] takes as `overlaps`. It
+#' names, for every frame, the column holding the chance a unit would have
+#' been selected from that frame, including the frames it was not selected
+#' from, and states which scale those columns are on.
 #'
 #' It is the declaring half of a pair. [exante_overlaps()] is the other:
 #' rather than naming columns that already hold the chances, it names the
@@ -206,13 +366,13 @@ stack_frames <- function(..., membership, key, overlaps = NULL) {
 #' executed, in every component that carries the column, so a partial sample
 #' whose stages with replacement are still to come is bounded at one.
 #'
-#' A member with no chance in another frame, such as a unit of size zero
-#' there, takes `0` on the `"probabilities"` scale and `Inf` on the
-#' `"weights"` scale. Any other weight must have a finite reciprocal, and a
-#' unit's values must sum to a finite number over the frames. A selected row's value in its own frame is the one its
-#' weight records, so it is never zero. Every row of a unit states the same
-#' value for each frame, whichever component selected it, in each of its
-#' hits, and whether or not that frame selected it.
+#' A member with no chance in another frame, such as a unit of size zero there,
+#' takes `0` on the `"probabilities"` scale and `Inf` on the `"weights"` scale.
+#' Any other weight must have a finite reciprocal, and a unit's values must sum
+#' to a finite number over the frames. A selected row's value in its own frame
+#' is the one its weight records, so it is never zero. Every row of a unit
+#' states the same value for each frame, whichever component selected it, in
+#' each of its hits, and whether or not that frame selected it.
 #'
 #' @param ... One named argument per frame, giving the column name as a
 #'   string: `declared_overlaps(area = "pi_area", list = "pi_list")`.
@@ -514,22 +674,24 @@ parse_frame_key <- function(
   } else {
     list(expr)
   }
-  if (
-    length(parts) == 0L ||
-      !all(vapply(parts, is.symbol, logical(1))) ||
-      !is_null(names(parts))
-  ) {
+  env <- rlang::quo_get_env(quo)
+  key <- vapply(
+    parts,
+    function(part) column_term_name(part, env) %||% NA_character_,
+    character(1)
+  )
+  if (length(parts) == 0L || anyNA(key) || !is_null(names(parts))) {
     abort_samplyr(
       c(
-        "{.arg key} must be a bare column name, or {.code c()} of bare column
-         names.",
+        "{.arg key} must be a column name, bare or {.code .data[[v]]}, or
+         {.code c()} of them.",
         "x" = "Got {.code {as_label(expr)}}."
       ),
       class = class,
       call = call
     )
   }
-  key <- vapply(parts, as_label, character(1))
+  key <- unname(key)
   if (anyDuplicated(key) > 0L) {
     abort_samplyr(
       c(
@@ -1406,7 +1568,7 @@ column_matrix <- function(values, n_rows, frames) {
 #'
 #' Built from the columns on demand, like the membership matrix, so the
 #' components stay the only place the values live. Normalizing here is what
-#' lets the two markers be interchangeable: a weight form and a probability
+#' lets the two scales be interchangeable: a weight form and a probability
 #' form of the same design produce the same matrix. Zero marks a frame the
 #' unit does not belong to, or one where it has no chance, and either adds
 #' nothing to the unit's sum.

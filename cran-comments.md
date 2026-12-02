@@ -24,6 +24,7 @@
 ## Test environments
 
 * Local: Arch Linux, R 4.6.2 Patched (2026-10-30 r90804)
+* GitLab CI: rocker/r-ver (R-release), rocker/r-devel (R-devel)
 * GitHub Actions: macOS-latest (R-release)
 * GitHub Actions: windows-latest (R-release)
 * GitHub Actions: ubuntu-latest (R-release, R-devel, R-oldrel-1)
@@ -31,8 +32,8 @@
 ## Dependencies
 
 `samplyr` imports `sondage` (selection algorithms) and `svyplan` (sample
-size and precision planning). This package requires `sondage (>= 0.15.0.9009)`
-and `svyplan (>= 0.26.2)`.
+size and precision planning). It requires `sondage (>= 0.17.0)` and
+`svyplan (>= 0.27.0)`.
 
 ## Downstream dependencies
 

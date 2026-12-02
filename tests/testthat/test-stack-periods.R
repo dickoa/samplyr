@@ -76,6 +76,15 @@ test_that("occasions stack into one row per observed unit-occasion", {
   expect_gt(sum(table(tab$master_id) == 2L), 0L)
 })
 
+test_that("occasions can be spliced in as a list", {
+  master <- stack_master()
+  occasions <- list(execute(master, period = 1), execute(master, period = 2))
+  expect_identical(
+    stack_periods(!!!occasions),
+    stack_periods(occasions[[1]], occasions[[2]])
+  )
+})
+
 test_that("internal columns are dropped and user columns are not", {
   master <- stack_master()
   w1 <- execute(master, period = 1)

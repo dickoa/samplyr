@@ -1162,3 +1162,139 @@ test_that("a declared chance of a frame with hits stays finite once normalized",
     fixed = TRUE
   )
 })
+
+## Registers checked against the frame each component was drawn from
+
+# Frame a holds ids 1 to 4 with sizes 1 to 4, frame b the same units. A
+# draw of two by size gives chances 0.2 to 0.8, and b is a census.
+register_check_stack <- function(
+  register_a,
+  method = "pps_brewer",
+  digest = "summary"
+) {
+  frame <- data.frame(id = 1:4, a = TRUE, b = TRUE, size = 1:4, y = 10^(0:3))
+  a <- suppressMessages(execute(
+    sampling_design() |> draw(n = 2, method = method, mos = size),
+    frame,
+    seed = 1,
+    frame_digest = digest
+  ))
+  b <- suppressMessages(execute(
+    sampling_design() |> draw(frac = 1),
+    frame,
+    seed = 2
+  ))
+  stack_frames(
+    a = a,
+    b = b,
+    membership = c(a = "a", b = "b"),
+    key = id,
+    overlaps = exante_overlaps(
+      list(a = register_a(frame, a), b = frame),
+      by = c(id = "id")
+    )
+  )
+}
+
+test_that("a register changed on unselected units is refused", {
+  # Sizes moved on the two units a did not select leave the weights of the
+  # selected ones intact, which the own-frame check reads, and change the
+  # chances the expected estimator reads for the others.
+  changed <- function(frame, a) {
+    frame$size[!frame$id %in% a$id] <- c(0.25, 1.75)
+    frame
+  }
+  expect_error(
+    register_check_stack(changed),
+    "selection chances differ",
+    class = "samplyr_error_register_mismatch"
+  )
+})
+
+test_that("a register in another row order or with more columns is accepted", {
+  # The expected estimator reads first-order chances, which the row order
+  # does not change, even for a systematic draw.
+  reference <- attr(register_check_stack(function(frame, a) frame), "overlaps")
+  reached <- character(0)
+  for (method in c("pps_brewer", "pps_systematic")) {
+    same <- register_check_stack(function(frame, a) frame, method)
+    for (edit in list(
+      function(frame, a) frame[c(3, 1, 4, 2), ],
+      function(frame, a) transform(frame, note = "extra")
+    )) {
+      stack <- register_check_stack(edit, method)
+      edited <- edit(data.frame(id = 1:4, size = 1:4), NULL)
+      if (nrow(edited) == 4L && !identical(edited$id, 1:4)) {
+        # The fingerprint moves with the order, so the pools decide.
+        expect_false(identical(
+          frame_content_hash(data.frame(size = 1:4)),
+          frame_content_hash(edited["size"])
+        ))
+      }
+      expect_equal(
+        attr(stack, "overlaps")$resolved,
+        attr(same, "overlaps")$resolved
+      )
+      reached <- c(reached, method)
+    }
+  }
+  expect_identical(reached, rep(c("pps_brewer", "pps_systematic"), each = 2))
+  expect_false(is.null(reference$resolved))
+})
+
+test_that("a component without a frame digest warns that its register is unchecked", {
+  expect_warning(
+    register_check_stack(function(frame, a) frame, digest = "none"),
+    class = "samplyr_warning_register_unverified"
+  )
+})
+
+test_that("register units no frame can select are counted and printed", {
+  # Unit 1 belongs to frame a only, with size zero there, so its chances sum
+  # to zero. Units 2 to 6 have a positive chance in some frame.
+  frame <- data.frame(
+    id = 1:6,
+    a = 1:6 <= 4,
+    b = 1:6 >= 3,
+    size = c(0, 1, 2, 1, 1, 1),
+    y = 1:6
+  )
+  register_a <- frame[frame$a, ]
+  register_b <- frame[frame$b, ]
+  stack_with <- function(reg_a) {
+    stack_frames(
+      a = suppressWarnings(suppressMessages(execute(
+        sampling_design() |> draw(n = 2, method = "pps_brewer", mos = size),
+        reg_a,
+        seed = 1
+      ))),
+      b = suppressMessages(execute(
+        sampling_design() |> draw(n = 2),
+        register_b,
+        seed = 2
+      )),
+      membership = c(a = "a", b = "b"),
+      key = id,
+      overlaps = exante_overlaps(
+        list(a = reg_a, b = register_b),
+        by = c(id = "id")
+      )
+    )
+  }
+  stack <- suppressWarnings(stack_with(register_a))
+  expect_identical(attr(stack, "overlaps")$n_uncovered, 1L)
+  expect_match(
+    paste(cli::ansi_strip(capture.output(print(stack))), collapse = "\n"),
+    "1 unit of the registers can be selected by no frame",
+    fixed = TRUE
+  )
+
+  covered <- transform(register_a, size = c(1, 1, 2, 1))
+  stack <- stack_with(covered)
+  expect_identical(attr(stack, "overlaps")$n_uncovered, 0L)
+  expect_no_match(
+    paste(cli::ansi_strip(capture.output(print(stack))), collapse = "\n"),
+    "selected by no frame",
+    fixed = TRUE
+  )
+})

@@ -25,9 +25,7 @@ whole period. For rotation groups, which can be active at several
 occasions, pass a count or a schedule to \code{panels} instead (see
 \link{panel_assignment}).
 }
-\details{
-\subsection{Subrounds and rotation groups}{
-
+\section{Subrounds and rotation groups}{
 \code{panels} takes three forms. A count, \code{panels = 12}, makes 12 rotation
 groups whose occasions a schedule or \code{\link[=rotation_program]{rotation_program()}} can declare
 later. A schedule makes rotation groups and declares their occasions. In
@@ -42,8 +40,7 @@ subround spreads over the stratum like the whole sample. The subrounds
 are recorded in the \code{.panel} column.
 }
 
-\subsection{Equal subrounds}{
-
+\section{Equal subrounds}{
 A stratum gets the same number of units in every subround when its
 sample size is a multiple of \code{k}. Survey programs that publish estimates
 by month allocate in such multiples, for example 24 EAs per district over
@@ -52,8 +49,7 @@ stratum with fewer than \code{k} units is refused, since some subround would
 hold none of its units and could not estimate it.
 }
 
-\subsection{Weights}{
-
+\section{Weights}{
 The full-sample \code{.weight} is valid for the combined sample, which is
 what \code{execute(sample, period = 1)} returns. A subround's own weights come
 from \code{execute(sample, period = 1, subround = s)}, which multiplies
@@ -71,25 +67,23 @@ probabilities also has a two-phase export, the activation as its second
 phase, with \code{as_svydesign(method = "full")}.
 }
 
-\subsection{Subrounds in a multi-stage design}{
-
+\section{Subrounds in a multi-stage design}{
 Subrounds assigned at the first stage of a multi-stage design give the
 field teams their work plan. \code{dplyr::filter(sample, .panel == s)} lists
 the primary units of subround \code{s}, which is what the listing teams need.
 That table is a work list, not a sample to continue. Its weights describe
 the whole period without the subround's activation factor, and
-\code{\link[=as_svydesign]{as_svydesign()}} refuses a stage drawn from it
-(\code{samplyr_error_modified_sample}).
+\code{\link[=as_svydesign]{as_svydesign()}} refuses a stage drawn from it.
 
 The later stages are drawn from the sample itself, either for one
 subround with that subround's listing,
 \code{sample <- execute(sample, listing, period = 1, subround = s)}, or for
 every subround at once, \code{execute(sample, listing)}. The section "Drawing
-the later stages occasion by occasion" of \code{\link[=execute]{execute()}} states the rules of the
-first form. \code{execute(sample, period = 1, subround = s)} gives a
+the later stages occasion by occasion" of \link{panel_assignment} states the
+rules of the first form. \code{execute(sample, period = 1, subround = s)} gives a
 subround's sample and weights once its later stages are drawn.
 }
-}
+
 \examples{
 # Spread 24 EAs per region over 12 months
 monthly <- sampling_design() |>

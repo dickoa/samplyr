@@ -39,7 +39,8 @@ by default). Bernoulli and PPS Poisson use an unrounded expected target.
 \code{prn} in the last column marks the methods that accept permanent random
 numbers for coordination, and it is always optional. \code{cube} takes \code{aux}
 optionally, whereas \code{lpm2} and \code{scps} require \code{spread}.
-\subsection{What each method does}{
+}
+\section{What each method does}{
 \itemize{
 \item \code{srswor}, the default, is simple random sampling.
 \item \code{srswr} allows a unit to be drawn more than once.
@@ -67,7 +68,13 @@ estimator.
 of SAS \code{PPS_SYS}. \code{pps_systematic} caps each chance at 1 and takes a
 large unit once, whereas \code{pps_systematic_mr} hits it once per sampling
 interval its size spans.
-\item \code{cube} is the cube method of Deville and \enc{Tillé}{Tille} (2004).
+\item \code{cube} is the cube method of Deville and \enc{Tillé}{Tille} (2004),
+which balances the sample on \code{aux} so that Horvitz-Thompson estimates
+of auxiliary totals match or nearly match population totals, with
+equal or unequal (\code{mos}) inclusion probabilities. Stratified, it uses
+the stratified cube algorithm (Chauvet 2009). \code{"balanced"} is a
+compatibility alias for it, and at most two stages of a design may use
+a balanced-family method.
 \item \code{cube_wr} is the cube method with replacement of Rubin and Chauvet
 (2026), for a sample balanced on \code{aux} whose units can be hit several
 times. A unit takes the whole part of its expected hits for sure, and
@@ -88,8 +95,7 @@ more often than its size warrants. When every \eqn{E} is below 1,
 seed.
 }
 
-\subsection{Choosing a PPS method}{
-
+\section{Choosing a PPS method}{
 When a protocol names the method, use that method.
 
 Otherwise a general fixed-size method is the usual choice. \code{pps_brewer},
@@ -115,8 +121,7 @@ stage is treated as drawn with replacement too (\link{variance_estimation}).
 for samples coordinated across occasions or surveys.
 }
 
-\subsection{Spreading the sample}{
-
+\section{Spreading the sample}{
 A protocol that sorts the frame by geography wants the sample spread over
 the areas it sorts by. samplyr reaches that spread in four ways, and each
 pays for it differently.
@@ -139,8 +144,7 @@ dominates the others, and the choice depends on the variance the analysis
 needs.
 }
 
-\subsection{Selection and inference}{
-
+\section{Selection and inference}{
 Every method above draws a sample when its inputs are met, but selection
 support and variance support are separate contracts. \link{variance_estimation}
 gives how each method's variance is estimated and how exact it is.
@@ -158,10 +162,9 @@ so an estimator built on the targets is less biased. For coordinated
 samples from small pools, prefer \code{pps_pareto}.
 }
 
-\subsection{Fixed vs random sample size}{
-
+\section{Fixed vs random sample size}{
 Where the table says \strong{Fixed}, \code{n} is the realized sample size. Where it
-says \strong{Random}, \code{n} is the \emph{expected} size: it is converted to
+says \strong{Random}, \code{n} is the \emph{expected} size. It is converted to
 \code{frac = n / N} (with \code{N} the stratum or frame size) and the realized count
 varies around it.
 
@@ -176,35 +179,34 @@ dominant units explicitly.
 
 Declaring certainty units does more than remove them. The remainder is
 re-resolved over the reduced target and the reduced MOS total, so the
-surviving chances can rise. The remaining expected take equals the reduced target
-only if no remaining probability needs clipping. See \code{\link[=draw]{draw()}} for the
+surviving chances can rise. The remaining expected take equals the reduced
+target only if no remaining probability needs clipping. See \code{\link[=draw]{draw()}} for the
 certainty-adjusted \code{n} and \code{frac} contract.
 
 This is not silent. \code{execute()} warns with class
 \code{samplyr_warning_poisson_shortfall} once per stage when a pool's resolved
 expectation falls more than 5\% below what that pool could reach, naming the
 pools affected and how many chances were clipped. The comparison is against
-the reachable target rather than the request: a pool asked for more units
-than it holds has already had its target reduced by the population, which
-\code{samplyr_warning_nominal_cap} reports, and only the further reduction that
-saturation caused is charged here. A design reduced both ways gets both
-warnings.
+the reachable target rather than the request, since a pool asked for more
+units than it holds has already had its target reduced by the population,
+which \code{samplyr_warning_nominal_cap} reports, and only the further
+reduction that saturation caused is charged here. A design reduced both
+ways gets both warnings.
 
 The shortfall is a gap between the nominal and realized design, not a bias.
 Horvitz-Thompson estimates from a saturated Poisson design remain unbiased,
 because the weights are the reciprocals of the resolved probabilities.
 
-When an allocation method is set in \code{\link[=stratify_by]{stratify_by()}} (\code{equal},
-\code{proportional}, \code{neyman}, \code{optimal}, \code{power}), specify total sample size via \code{n}.
-Combining \code{alloc} with \code{frac} is not supported.
+When an allocation method is set in \code{\link[=stratify_by]{stratify_by()}} (\code{equal}, \code{proportional},
+\code{neyman}, \code{optimal}, \code{power}), specify total sample size via \code{n}. Combining
+\code{alloc} with \code{frac} is not supported.
 }
 
-\subsection{Registered methods}{
-
+\section{Registered methods}{
 A method registered with \code{\link[sondage:register_method]{sondage::register_method()}} is named
 \code{"pps_<name>"} for \code{type = "wor"} or \code{type = "wr"}, and
 \code{"balanced_<name>"} for \code{type = "balanced_wor"}, where \code{mos} is
-optional. sondage still reads \code{type = "balanced"} as that type.
+optional. sondage still treats \code{type = "balanced"} as that type.
 \code{supports_aux = TRUE} permits ordinary balancing variables in \code{aux}, and
 \code{supports_spread = TRUE} requires coordinates in \code{spread}. To draw such
 a function without coordinates, register it again under another name,
@@ -217,18 +219,17 @@ and any other registered method draws each stratum on its own.
 Its weights are \code{1 / pik}, the inclusion expectation (target inclusion
 probabilities, or expected hits for \code{type = "wr"}) samplyr hands to the
 method. A selected unit whose \code{pik} is zero has no weight, and execution
-refuses it (\code{samplyr_error_zero_chance_selected}). The \code{probabilities} tier declared at registration is \code{"exact"}
-(the design's first-order inclusion probabilities, or expected hits,
-equal \code{pik}), \code{"approximate"} (to a documented approximation, as in
-Pareto sampling), or \code{"unknown"}, the default. \code{\link[=draw]{draw()}} refuses
-\code{"unknown"}, because \code{pik} is then a selection weight only and the
-weights would be systematically biased. The classic trap is
-\code{sample(prob = pik)}. With \code{replace = TRUE} its expected hits equal
-\code{pik}, a valid \code{type = "wr"} method, but its inclusion probabilities
-without replacement do not, so a \code{type = "wor"} wrapper's tier is
-unknown.
+refuses it (\code{samplyr_error_zero_chance_selected}). The \code{probabilities} tier
+declared at registration is \code{"exact"} (the design's first-order inclusion
+probabilities, or expected hits, equal \code{pik}), \code{"approximate"} (to a
+documented approximation, as in Pareto sampling), or \code{"unknown"}, the
+default. \code{\link[=draw]{draw()}} refuses \code{"unknown"}, because \code{pik} is then a selection
+weight only and the weights would be systematically biased. The classic trap
+is \code{sample(prob = pik)}. With \code{replace = TRUE} its expected hits equal \code{pik},
+a valid \code{type = "wr"} method, but its inclusion probabilities without
+replacement do not, so a \code{type = "wor"} wrapper's tier is unknown.
 }
-}
+
 \references{
 \code{srswor}, \code{srswr}, \code{systematic}, \code{bernoulli}, \code{pps_systematic},
 \code{pps_multinomial}:
@@ -238,10 +239,9 @@ Cochran, W.G. (1977). \emph{Sampling Techniques}, 3rd ed. Wiley.
 Brewer, K.R.W. (1975). A simple procedure for sampling
 \eqn{\pi}{pi}pswor. \emph{Australian Journal of Statistics}, 17(3), 166-172.
 
-\code{pps_cps}:
-\enc{Hájek}{Hajek}, J. (1964). Asymptotic theory of rejective sampling with varying
-probabilities from a finite population.
-\emph{Annals of Mathematical Statistics}, 35(4), 1491-1523.
+\code{pps_cps}: \enc{Hájek}{Hajek}, J. (1964). Asymptotic theory of rejective
+sampling with varying probabilities from a finite population. \emph{Annals of
+Mathematical Statistics}, 35(4), 1491-1523.
 
 Chen, X.-H., Dempster, A.P. and Liu, J.S. (1994). Weighted finite
 population sampling to maximize entropy. \emph{Biometrika}, 81(3), 457-469.

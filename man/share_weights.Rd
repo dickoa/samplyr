@@ -31,8 +31,7 @@ changes both the numerator and the denominator.}
 target register to \code{links}, in the same direction as a dplyr join:
 \code{c(local_column = "links_column")}. Each identifies the rows of its
 side, a unit drawn more than once being told apart by its draw number,
-since every sample row adds its weight to the targets it links to
-(\code{samplyr_error_share_weights_keys}).}
+since every sample row adds its weight to the targets it links to.}
 
 \item{within}{The target cluster, Lavallee's \eqn{i}. Never inferred. Give
 a bare column of \code{targets} for the ordinary clustered method, \code{NULL} to
@@ -98,9 +97,9 @@ the case where every link counts for one.
 
 A materialized occasion is refused. Its weights carry an activation factor
 whose randomization ran over the source units, and a target cluster can be
-reached from source units sitting in different panels, so there is no occasion
-the target unit belongs to and no factor to carry. Share weights from the
-master instead.
+reached from source units sitting in different panels, so there is no
+occasion the target unit belongs to and no factor to carry. Share weights
+from the master instead.
 
 A master carrying a panel assignment is accepted, and its assignment
 record does not carry into the result for the same reason: a panel is a
