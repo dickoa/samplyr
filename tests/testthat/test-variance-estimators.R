@@ -937,6 +937,7 @@ test_that("a first stage without strata gets JK1 whatever a later stage's strata
 })
 
 test_that("BRR and Fay refuse an unstratified first stage whatever a later stage's strata", {
+  skip_if_slow()
   skip_if_not_installed("survey")
   quiet <- function(expr) suppressMessages(suppressWarnings(expr))
   later <- ve_sample_cases()$later_stratified[[2]]

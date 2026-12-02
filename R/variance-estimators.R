@@ -3502,7 +3502,14 @@ genrep_twophase_findings <- function(
     whole <- nrow(unique(df1[c(strata1, clusters2)])) ==
       nrow(unique(df1[strata1]))
   }
-  coarser <- !is_null(clusters2) && is_null(final1) && !whole
+  # Phase 1 taken whole at every stage has no variance term to cut across.
+  census1 <- !is_null(df1) &&
+    all(vapply(
+      traits1,
+      function(t) !identical(t$kind, "wr") && spec_stage_census(df1, t$stage),
+      logical(1)
+    ))
+  coarser <- !is_null(clusters2) && is_null(final1) && !whole && !census1
   if (length(traits) != 1L) {
     out <- c(
       out,

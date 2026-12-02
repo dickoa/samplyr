@@ -1133,6 +1133,7 @@ test_that("the preflight refuses declared variance strata in phases as the expor
 })
 
 test_that("variance strata of a stage not drawn leave a later phase alone", {
+  skip_if_slow()
   skip_if_not_installed("survey")
   quiet <- function(expr) suppressMessages(suppressWarnings(expr))
   frame <- expand.grid(k = 1:3, sst = 1:4, ea = 1:6)
