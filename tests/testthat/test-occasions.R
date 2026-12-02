@@ -977,7 +977,7 @@ test_that("the two-phase occasion export refuses unequal master probabilities", 
     execute(frame, seed = 5, panels = rotation_2_2())
   expect_error(
     as_svydesign(execute(spatial, period = 1), method = "full"),
-    class = "samplyr_error_custom_random_wor_export"
+    class = "samplyr_error_variance_method_unsupported"
   )
   expect_s3_class(
     as_svydesign(execute(spatial, period = 1)),

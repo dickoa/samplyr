@@ -1671,7 +1671,7 @@ linearization_findings <- function(traits, facts) {
       out,
       list(finding(
         "refused",
-        "samplyr_error_custom_random_wor_export",
+        "samplyr_error_variance_method_unsupported",
         paste0(
           unsupported[[1]]$method,
           " at ",
@@ -2302,7 +2302,7 @@ generic_replicate_findings <- function(type, traits, facts, common) {
         } else {
           finding(
             "refused",
-            "samplyr_error_custom_random_wor_export",
+            "samplyr_error_variance_method_unsupported",
             paste0(
               unsupported[[1]]$method,
               " at ",
@@ -4014,7 +4014,7 @@ twophase_linearization_findings <- function(
     return(c(
       out,
       refuse(
-        "samplyr_error_custom_random_wor_export",
+        "samplyr_error_variance_method_unsupported",
         paste0(
           "Phase 1 was drawn with ",
           unsupported1[1],

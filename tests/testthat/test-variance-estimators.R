@@ -983,6 +983,28 @@ test_that("BRR and Fay refuse an unstratified first stage whatever a later stage
   }
 })
 
+test_that("a spatially balanced stage is refused as a method without variance form", {
+  skip_if_slow()
+  skip_if_not_installed("survey")
+  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
+  frame <- data.frame(id = 1:60, x = (1:60 %% 7) / 7, z = (1:60 %% 11) / 11)
+  frame$size <- 10 + frame$id %% 5
+  frame$y <- frame$size * 2
+  design <- sampling_design() |>
+    draw(n = 12, method = "scps", mos = size, spread = c(x, z))
+  s <- quiet(execute(design, frame, seed = 3))
+  class <- "samplyr_error_variance_method_unsupported"
+  calls <- c("as_svydesign(x)", 'as_svrepdesign(x, type = "JK1")')
+  for (report in list(
+    quiet(variance_estimators(s)),
+    quiet(variance_estimators(design, frame))
+  )) {
+    expect_identical(report$class[match(calls, report$call)], rep(class, 2L))
+  }
+  expect_error(quiet(as_svydesign(s)), class = class)
+  expect_error(quiet(as_svrepdesign(s, type = "JK1")), class = class)
+})
+
 test_that("a partial sample is reported for the stages it has drawn", {
   skip_if_not_installed("survey")
   quiet <- function(expr) suppressMessages(suppressWarnings(expr))

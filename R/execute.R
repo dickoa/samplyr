@@ -272,6 +272,7 @@
 #' | `samplyr_error_lonely_psu` | [as_svydesign()] | A phase-1 stratum of one unit under `method = "full"` |
 #' | `samplyr_error_pps_argument` | [as_svydesign()] | A `pps` value the export does not take |
 #' | `samplyr_error_pps_rows_per_psu` | [as_svydesign()] | A `pps` matrix with a sample holding several rows per stage-1 unit |
+#' | `samplyr_error_custom_random_wor_export` | [as_svydesign()] | A registered method of random size that is not declared as Poisson sampling |
 #' | `samplyr_error_twophase_bridge` | [as_svydesign()] | Phase identifiers that do not identify the phase-1 rows phase 2 reaches |
 #' | `samplyr_error_phase_cluster_spans_psu` | [as_svydesign()] | A phase-2 unit that spans several phase-1 primary units |
 #' | `samplyr_error_twophase_phase1_pps` | [as_svydesign()] | A two-phase sample whose phase 1 was drawn with unequal probabilities without replacement |
@@ -304,7 +305,7 @@
 #' | `samplyr_error_variance_sort_unavailable` | [as_svrepdesign()] | Successive differences on a sample without a frame digest |
 #' | `samplyr_error_variance_columns_missing` | [as_svrepdesign()] | `balanced = "deville_tille"` without the balancing columns |
 #' | `samplyr_error_variance_balanced_rank` | [as_svrepdesign()] | No more units than balancing constraints |
-#' | `samplyr_error_variance_method_unsupported` | [as_svrepdesign()] | `balanced = "landing"` outside a `cube` at the first stage of a single-phase sample |
+#' | `samplyr_error_variance_method_unsupported` | [as_svydesign()], [as_svrepdesign()] | A stage whose selection method or declared constraints have no variance form under the chosen export, such as `scps` or `lpm2` under linearization, or `balanced = "landing"` outside a `cube` |
 #' | `samplyr_error_variance_frame_mismatch` | [as_svrepdesign()] | A frame in `variance_options` that differs from the one recorded |
 #' | `samplyr_error_variance_joint_unavailable` | [as_svrepdesign()] | `pps_brewer = "syg"` or `minimum_replacement = "syg"` without the joint probabilities in the record |
 #' | `samplyr_error_variance_singleton` | [as_svrepdesign()] | `minimum_replacement = "syg"` on a stratum holding a single extra hit |

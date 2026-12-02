@@ -1547,7 +1547,7 @@ test_that("declared unsupported family refuses linearization, keeps bootstrap", 
 
   expect_error(
     as_svydesign(result),
-    class = "samplyr_error_custom_random_wor_export"
+    class = "samplyr_error_variance_method_unsupported"
   )
 
   # Replicate escape hatch stays open

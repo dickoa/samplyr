@@ -1326,7 +1326,7 @@ check_activation_phase1_supported <- function(
                {.code as_svrepdesign(type = \"subbootstrap\")} for a
                bootstrap approximation of its own variance."
       ),
-      class = "samplyr_error_custom_random_wor_export",
+      class = "samplyr_error_variance_method_unsupported",
       call = call
     )
   }
@@ -4933,7 +4933,7 @@ survey_resolve_pps <- function(
           "i" = "No linearization variance estimator is available for this method and its declared constraints.",
           "i" = "Use {.code as_svrepdesign(type = \"subbootstrap\")} for a bootstrap approximation."
         ),
-        class = "samplyr_error_custom_random_wor_export"
+        class = "samplyr_error_variance_method_unsupported"
       )
     }
     if (stages_executed[1] %in% unsupported_idx) {
@@ -5567,7 +5567,7 @@ twophase_svydesign_args <- function(
         "i" = "An ultimate-cluster approximation treats phase 1's units
                as drawn with replacement. See {.help as_svydesign}."
       ),
-      class = "samplyr_error_custom_random_wor_export",
+      class = "samplyr_error_variance_method_unsupported",
       call = call
     )
   }
@@ -6983,7 +6983,7 @@ check_stage_export_support <- function(
         "i" = "No linearization variance estimator is available for this method and its declared constraints.",
         "i" = "Use {.code as_svrepdesign(type = \"subbootstrap\")} for a bootstrap approximation."
       ),
-      class = "samplyr_error_custom_random_wor_export"
+      class = "samplyr_error_variance_method_unsupported"
     )
   }
   invisible(NULL)

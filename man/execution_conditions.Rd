@@ -271,6 +271,7 @@ Linearized exports:\tabular{lll}{
    \code{samplyr_error_lonely_psu} \tab \code{\link[=as_svydesign]{as_svydesign()}} \tab A phase-1 stratum of one unit under \code{method = "full"} \cr
    \code{samplyr_error_pps_argument} \tab \code{\link[=as_svydesign]{as_svydesign()}} \tab A \code{pps} value the export does not take \cr
    \code{samplyr_error_pps_rows_per_psu} \tab \code{\link[=as_svydesign]{as_svydesign()}} \tab A \code{pps} matrix with a sample holding several rows per stage-1 unit \cr
+   \code{samplyr_error_custom_random_wor_export} \tab \code{\link[=as_svydesign]{as_svydesign()}} \tab A registered method of random size that is not declared as Poisson sampling \cr
    \code{samplyr_error_twophase_bridge} \tab \code{\link[=as_svydesign]{as_svydesign()}} \tab Phase identifiers that do not identify the phase-1 rows phase 2 reaches \cr
    \code{samplyr_error_phase_cluster_spans_psu} \tab \code{\link[=as_svydesign]{as_svydesign()}} \tab A phase-2 unit that spans several phase-1 primary units \cr
    \code{samplyr_error_twophase_phase1_pps} \tab \code{\link[=as_svydesign]{as_svydesign()}} \tab A two-phase sample whose phase 1 was drawn with unequal probabilities without replacement \cr
@@ -303,7 +304,7 @@ Replicate exports:\tabular{lll}{
    \code{samplyr_error_variance_sort_unavailable} \tab \code{\link[=as_svrepdesign]{as_svrepdesign()}} \tab Successive differences on a sample without a frame digest \cr
    \code{samplyr_error_variance_columns_missing} \tab \code{\link[=as_svrepdesign]{as_svrepdesign()}} \tab \code{balanced = "deville_tille"} without the balancing columns \cr
    \code{samplyr_error_variance_balanced_rank} \tab \code{\link[=as_svrepdesign]{as_svrepdesign()}} \tab No more units than balancing constraints \cr
-   \code{samplyr_error_variance_method_unsupported} \tab \code{\link[=as_svrepdesign]{as_svrepdesign()}} \tab \code{balanced = "landing"} outside a \code{cube} at the first stage of a single-phase sample \cr
+   \code{samplyr_error_variance_method_unsupported} \tab \code{\link[=as_svydesign]{as_svydesign()}}, \code{\link[=as_svrepdesign]{as_svrepdesign()}} \tab A stage whose selection method or declared constraints have no variance form under the chosen export, such as \code{scps} or \code{lpm2} under linearization, or \code{balanced = "landing"} outside a \code{cube} \cr
    \code{samplyr_error_variance_frame_mismatch} \tab \code{\link[=as_svrepdesign]{as_svrepdesign()}} \tab A frame in \code{variance_options} that differs from the one recorded \cr
    \code{samplyr_error_variance_joint_unavailable} \tab \code{\link[=as_svrepdesign]{as_svrepdesign()}} \tab \code{pps_brewer = "syg"} or \code{minimum_replacement = "syg"} without the joint probabilities in the record \cr
    \code{samplyr_error_variance_singleton} \tab \code{\link[=as_svrepdesign]{as_svrepdesign()}} \tab \code{minimum_replacement = "syg"} on a stratum holding a single extra hit \cr

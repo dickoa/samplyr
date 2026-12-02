@@ -55,4 +55,4 @@ BugReports: https://gitlab.com/dickoa/samplyr/-/work_items
 Remotes:
     gitlab::dickoa/sondage,
     gitlab::dickoa/svyplan
-Config/roxygen2/version: 8.1.1
+Config/roxygen2/version: 8.1.2

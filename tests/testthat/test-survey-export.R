@@ -953,7 +953,7 @@ test_that("a spatial or bounded phase 1 is refused before the phases are linked"
   for (nm in names(phase1s)) {
     p2 <- execute(second, execute(phase1s[[nm]], pop, seed = 1), seed = 2)
     err <- tryCatch(as_svydesign(p2), error = identity)
-    expect_s3_class(err, "samplyr_error_custom_random_wor_export")
+    expect_s3_class(err, "samplyr_error_variance_method_unsupported")
     expect_match(
       conditionMessage(err),
       phase1s[[nm]]$stages[[1]]$draw_spec$method,
@@ -3575,11 +3575,11 @@ test_that("stages = 1 checks stage support and crosses strata below certainty PS
   )
   expect_error(
     as_svydesign(lpm_sample, stages = 1),
-    class = "samplyr_error_custom_random_wor_export"
+    class = "samplyr_error_variance_method_unsupported"
   )
   expect_error(
     as_svrepdesign(lpm_sample, stages = 1, type = "JKn"),
-    class = "samplyr_error_custom_random_wor_export"
+    class = "samplyr_error_variance_method_unsupported"
   )
   expect_s3_class(
     as_svrepdesign(
