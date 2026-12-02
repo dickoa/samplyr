@@ -118,6 +118,37 @@ test_that("the frame count error names the stages being executed", {
   )
 })
 
+test_that("a check before drawing words its frame errors as reading", {
+  design <- mf_design()
+  short <- list(mf_schools(), mf_classes())
+  expect_error(
+    execute(design, short, seed = 7),
+    "This call executes 3 stages",
+    class = "samplyr_error_frame_count"
+  )
+  for (check in list(variance_estimators, frame_summary, validate_frame)) {
+    expect_error(
+      check(design, short),
+      "This call reads 3 stages without drawing",
+      class = "samplyr_error_frame_count"
+    )
+  }
+  # Before a draw, the parents are every unit the stage above can select.
+  gap <- list(mf_schools(), mf_classes_without_s4(), mf_students())
+  for (check in list(variance_estimators, frame_summary)) {
+    expect_error(
+      check(design, gap),
+      "the previous stage can select",
+      class = "samplyr_error_frame_missing_parent"
+    )
+  }
+  expect_error(
+    suppressWarnings(execute(design, gap, seed = 1)),
+    "selected at the previous stage",
+    class = "samplyr_error_frame_missing_parent"
+  )
+})
+
 test_that("frame names are diagnostic and position controls the mapping", {
   design <- mf_design()
 

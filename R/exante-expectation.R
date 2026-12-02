@@ -325,6 +325,7 @@ resolve_exante_register <- function(
     supplied$frames,
     stages = NULL,
     executed = NULL,
+    draws = FALSE,
     call = call
   )
   check_reserve_order(design, schedule$stages, call = call)

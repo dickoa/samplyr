@@ -255,6 +255,9 @@ distinct_parent_units <- function(frame, parent_vars) {
 }
 
 #' Require every selected parent to have an eligible population
+#'
+#' `drawn` is FALSE when the parents are every unit the previous stage can
+#' select, as a check before drawing reads them.
 #' @noRd
 check_realized_parent_coverage <- function(
   frame,
@@ -264,6 +267,7 @@ check_realized_parent_coverage <- function(
   stage_idx,
   frame_index,
   frame_label,
+  drawn = TRUE,
   call = caller_env()
 ) {
   # Collapse WR multiplicity before checking population coverage.
@@ -301,17 +305,28 @@ check_realized_parent_coverage <- function(
   }
 
   preview <- format_key_preview(missing)
+  frame_name <- frame_token(frame_index, frame_label)
   abort_samplyr(
     c(
-      "{nrow(missing)} unit{?s} selected at the previous stage
-       {?has/have} no rows in {frame_token(frame_index, frame_label)}.",
+      if (drawn) {
+        "{nrow(missing)} unit{?s} selected at the previous stage
+         {?has/have} no rows in {frame_name}."
+      } else {
+        "{nrow(missing)} unit{?s} the previous stage can select
+         {?has/have} no rows in {frame_name}."
+      },
       "x" = "{stage_token(design, stage_idx)} cannot sample within
              {format_pool_sample(preview)}.",
       "i" = "Keyed on {.field {parent_vars}}.",
-      "i" = "Every selected unit needs an eligible population in the next
-             frame. Extra rows for unselected units are allowed and are
-             filtered out.",
-      "i" = "If a selected unit can have no eligible members, such as a
+      "i" = if (drawn) {
+        "Every selected unit needs an eligible population in the next
+         frame. Extra rows for unselected units are allowed and are
+         filtered out."
+      } else {
+        "Nothing is drawn yet, so every unit the previous stage can select
+         needs an eligible population in the next frame."
+      },
+      "i" = "If a unit can have no eligible members, such as a
              household with no eligible person, set {.code on_empty =
              \"warn\"} or {.code \"silent\"} in this stage's {.fn draw}.
              The unit then contributes zero."
@@ -719,6 +734,7 @@ link_stage_frame <- function(
   frame_label = NULL,
   phase_link_vars = character(0),
   check_coverage = TRUE,
+  parent_drawn = TRUE,
   call = caller_env()
 ) {
   parent_vars <- collect_ancestor_cluster_vars(design, stage_idx)
@@ -771,6 +787,7 @@ link_stage_frame <- function(
       stage_idx,
       frame_index,
       frame_label,
+      drawn = parent_drawn,
       call = call
     )
   }

@@ -1356,6 +1356,7 @@ resolve_exante_digest <- function(
     supplied$frames,
     stages = if (is_null(depth)) NULL else prefix,
     executed = NULL,
+    draws = FALSE,
     call = call
   )
   check_reserve_order(design, schedule$stages, call = call)

@@ -274,6 +274,7 @@ check_phase_frame_position <- function(frames, labels, call = caller_env()) {
 #' @param frames The captured `...`, in order.
 #' @param stages The stage indices this call executes, already resolved.
 #' @param executed Stages already executed, or `NULL` for a design start.
+#' @param draws Whether the call draws, or reads the frames without drawing.
 #' @return One entry per executed stage.
 #' @noRd
 build_frame_schedule <- function(
@@ -281,6 +282,7 @@ build_frame_schedule <- function(
   frames,
   stages,
   executed = NULL,
+  draws = TRUE,
   call = caller_env()
 ) {
   n_frames <- length(frames)
@@ -297,12 +299,23 @@ build_frame_schedule <- function(
       collapse = ", "
     )
     abort_samplyr(
-      c(
-        "This call executes {n_stages} stage{?s} but received
-         {n_frames} frame{?s}.",
-        "i" = "Supply one frame covering every stage, or one frame per stage.",
-        "i" = "Stages being executed: {stage_names}."
-      ),
+      if (draws) {
+        c(
+          "This call executes {n_stages} stage{?s} but received
+           {n_frames} frame{?s}.",
+          "i" = "Supply one frame covering every stage, or one frame per
+                 stage.",
+          "i" = "Stages being executed: {stage_names}."
+        )
+      } else {
+        c(
+          "This call reads {n_stages} stage{?s} without drawing but
+           received {n_frames} frame{?s}.",
+          "i" = "Supply one frame covering every stage, or one frame per
+                 stage.",
+          "i" = "Stages read: {stage_names}."
+        )
+      },
       class = "samplyr_error_frame_count",
       call = call
     )
@@ -476,6 +489,7 @@ stage_frame_schedule <- function(
   frames,
   stages,
   executed = NULL,
+  draws = TRUE,
   call = caller_env()
 ) {
   check_design_stage_constraints(design$stages, call = call)
@@ -498,6 +512,7 @@ stage_frame_schedule <- function(
     frames,
     stages,
     executed,
+    draws = draws,
     call = call
   )
   check_scheduled_frame_vars(design, schedule$entries, call = call)

@@ -315,6 +315,7 @@ effective_register_frames <- function(
         frame_label = entry$frame_label,
         phase_link_vars = phase_link_vars,
         check_coverage = !tolerate_gaps,
+        parent_drawn = !is_null(previous_sample) && i == 1L,
         call = call
       )$frame
     }
@@ -374,6 +375,7 @@ validate_frame_registers <- function(
     frames,
     stages,
     executed = executed,
+    draws = FALSE,
     call = call
   )
   check_reserve_order(design, schedule$stages, partial_sample, call = call)
