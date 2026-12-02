@@ -108,19 +108,33 @@
 #'
 #' where `s` is 1 when the pool stopped at its take and 0 otherwise.
 #' Leaving out the unit that stopped the pool makes the estimate of
-#' the eligible units unbiased over the release order. Giving each
+#' the eligible units unbiased over the release order when the eligibility
+#' of every worked unit is resolved. A unit of unknown eligibility (code 3)
+#' counts as eligible at the rate of the pool's resolved units, so with such
+#' units the count is unbiased only if they are eligible at that rate, which
+#' the release order does not ensure. Giving each
 #' respondent the pool's size over its respondents instead overstates the
 #' total whenever ineligible units were replaced.
 #'
 #' A unit released after the stop is dropped, together with its interview,
 #' so a pool worked past its take keeps the weight of the stop rule. A pool
 #' stopped early with reserve left is settled with the units it worked,
-#' which stays unbiased when the stop did not depend on the outcomes. A
-#' pool that its take covers lists every unit and is settled from its known
-#' count. Under `method = "srswor"` the weighted totals are unbiased. Under
-#' `"systematic"` the eligible count stays unbiased, but a total need not be.
-#' Its bias depends on the frame order and can be material under an
-#' unfavorable one.
+#' whose eligible count stays unbiased when the stop did not depend on the
+#' outcomes. A pool that its take covers lists every unit and is settled
+#' from its known count.
+#'
+#' Even when the eligible count is unbiased, a total of an outcome need not
+#' be. The respondents' weighted total estimates the eligible units'
+#' total only when, within each pool, the eligible units that did not
+#' respond are like those that did. Units that would never respond, in any
+#' release order, are replaced by others that would, so a nonresponse tied
+#' to the outcome biases the total by as much as it would without reserves.
+#' Where that assumption holds, the total is unbiased under
+#' `method = "srswor"`. Under `"systematic"` the eligible count stays
+#' unbiased but a total need not be, and its bias depends on the frame order.
+#' A weighting adjustment on auxiliary information, as the nonresponse
+#' section of `vignette("survey-analysis")` describes, is the usual way to
+#' reduce such a bias.
 #'
 #' These properties hold for the pools with a respondent. A pool without
 #' one keeps its weight in rows for its eligible units that did not

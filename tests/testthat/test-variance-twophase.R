@@ -792,7 +792,7 @@ test_that("an executed sample takes the pair form, by hand and by option", {
   )
 })
 
-test_that("elements inside first-phase clusters keep the stage-1 term's diagonal", {
+test_that("elements inside first-phase clusters take the generalized pair form", {
   skip_if_not_installed("survey")
   frame <- data.frame(
     id = 1:120,
@@ -811,7 +811,13 @@ test_that("elements inside first-phase clusters keep the stage-1 term's diagonal
   phase2 <- sampling_design() |> draw(n = 8) |> execute(phase1, seed = 4)
   expect_true(any(table(phase2$cluster) == 1))
   d <- suppressWarnings(as_svrepdesign(phase2, type = "fay_gen_rep"))
-  expect_identical(attr(d, "samplyr_replication")$twophase, "mixed")
+  expect_identical(attr(d, "samplyr_replication")$twophase, "syg")
+  ht <- suppressWarnings(as_svrepdesign(
+    phase2,
+    type = "fay_gen_rep",
+    variance_options = list(twophase = "ht")
+  ))
+  expect_identical(attr(ht, "samplyr_replication")$twophase, "ht")
   # A second phase of whole clusters takes pairs on the stage-1 term, and
   # the term inside the clusters is scaled, not paired.
   whole <- sampling_design() |>
@@ -822,12 +828,13 @@ test_that("elements inside first-phase clusters keep the stage-1 term's diagonal
   expect_identical(attr(d, "samplyr_replication")$twophase, "syg")
 })
 
-test_that("a form mixing the two diagonals is unbiased", {
+test_that("the generalized pair form is unbiased", {
   skip_if_slow()
   # Phase 1 takes two of three clusters and two of three elements in each.
   # Phase 2 takes two of the four elements. The stage-1 term is over
-  # clusters of two phase-2 units and keeps its diagonal, and the term
-  # inside the clusters takes pairs.
+  # clusters of two phase-2 units and takes the generalized pair form, and
+  # the term inside the clusters takes pairs; without the phase-2 units of
+  # phase 1's rows, both keep the Horvitz-Thompson type diagonal.
   cluster <- rep(1:3, each = 3)
   y9 <- c(4, 9, 1, 7, 3, 6, 2, 8, 5)
   first <- enum_two_stage(enum_srswor(3, 2), rep(list(enum_srswor(3, 2)), 3))
@@ -865,7 +872,7 @@ test_that("a form mixing the two diagonals is unbiased", {
     psd = "none",
     unit1 = 1:4
   )
-  expect_identical(attr(form, "twophase_terms"), c(syg = 1L, ht = 1L))
+  expect_identical(attr(form, "twophase_terms"), c(syg = 2L, ht = 0L))
   for (pairs in c(FALSE, TRUE)) {
     moments <- check_twophase(
       first,
@@ -939,4 +946,353 @@ test_that("a stratum is read on the phase-1 rows only when they hold its units",
     ),
     list(c(1L, 3L, 5L, 7L, 9L))
   )
+})
+
+## A second phase drawn in several stages
+
+## The two-phase estimator of a second phase of SRSWOR areas then SRSWOR
+## rows, written by hand: the Hidiroglou-Rao phase-1 term on pairs of
+## second-phase rows, with the SRS pair weight of an SRSWOR first phase and
+## each pair's probability in closed form, plus the two-stage SRS estimator
+## of the second phase on z = y / pi_1. With `ht = TRUE` the phase-1 term is
+## the Horvitz-Thompson type sum_{k,l} Sigma_1,kl z_k z_l / q_kl instead,
+## where Sigma_1 = c (I - J / n_1) and the pair weight w1 is c / n_1.
+twophase_two_stage_by_hand <- function(
+  z,
+  area,
+  big_m,
+  n_a,
+  big_n_a,
+  w1,
+  ht = FALSE,
+  n1 = NULL
+) {
+  m_i <- as.numeric(table(area)[as.character(area)])
+  q_a <- n_a / big_n_a
+  q_b <- m_i / big_m
+  phase1 <- 0
+  rows <- seq_along(z)
+  for (a in rows[-length(rows)]) {
+    for (b in rows[rows > a]) {
+      q_ab <- if (area[a] == area[b]) {
+        q_a * q_b[a] * (m_i[a] - 1) / (big_m[a] - 1)
+      } else {
+        q_a * (n_a - 1) / (big_n_a - 1) * q_b[a] * q_b[b]
+      }
+      phase1 <- phase1 +
+        if (ht) {
+          -2 * w1 * z[a] * z[b] / q_ab
+        } else {
+          w1 * (z[a] - z[b])^2 / q_ab
+        }
+    }
+  }
+  if (ht) {
+    # The diagonal Sigma_1,kk / q_k, with Sigma_1,kk = w1 (n_1 - 1).
+    phase1 <- phase1 + sum(w1 * (n1 - 1) * z^2 / (q_a * q_b))
+  }
+  totals <- tapply(z / q_b, area, sum)
+  stage_a <- big_n_a^2 * (1 - q_a) * stats::var(totals) / n_a
+  stage_b <- sum(vapply(
+    split(rows, area),
+    function(i) {
+      if (length(i) < 2L) {
+        return(0)
+      }
+      big_m[i[1]]^2 * (1 - q_b[i[1]]) * stats::var(z[i]) / length(i)
+    },
+    0
+  ))
+  phase1 + stage_a + big_n_a / n_a * stage_b
+}
+
+test_that("the two-stage second phase estimator by hand is unbiased", {
+  skip_if_slow()
+  # Oracle: enumeration (rung 2) of every phase-1 sample of 9 of 12 rows in
+  # four areas of three, and every second phase of 2 areas then 2 rows.
+  y <- c(3, 8, 1, 12, 7, 9, 2, 2, 15, 6, 4, 11)
+  area <- rep(1:4, each = 3)
+  n1 <- 9
+  w1 <- (1 - n1 / 12) / (n1 - 1)
+  prob <- totals <- values <- values_ht <- numeric(0)
+  for (s1 in utils::combn(12, n1, simplify = FALSE)) {
+    present <- unique(area[s1])
+    p1 <- 1 / choose(12, n1)
+    for (picked in utils::combn(length(present), 2L, simplify = FALSE)) {
+      areas <- present[picked]
+      pa <- 1 / choose(length(present), 2L)
+      within <- lapply(areas, function(a) {
+        rows <- s1[area[s1] == a]
+        take <- min(2L, length(rows))
+        lapply(utils::combn(length(rows), take, simplify = FALSE), function(j) {
+          list(rows = rows[j], prob = 1 / choose(length(rows), take))
+        })
+      })
+      for (left in within[[1]]) {
+        for (right in within[[2]]) {
+          s2 <- c(left$rows, right$rows)
+          big_m <- as.numeric(table(area[s1])[as.character(area[s2])])
+          z <- y[s2] * 12 / n1
+          q <- 2 /
+            length(present) *
+            (c(
+              rep(length(left$rows), length(left$rows)),
+              rep(length(right$rows), length(right$rows))
+            ) /
+              big_m)
+          prob <- c(prob, p1 * pa * left$prob * right$prob)
+          totals <- c(totals, sum(z / q))
+          values <- c(
+            values,
+            twophase_two_stage_by_hand(
+              z,
+              area[s2],
+              big_m,
+              2,
+              length(present),
+              w1
+            )
+          )
+          values_ht <- c(
+            values_ht,
+            twophase_two_stage_by_hand(
+              z,
+              area[s2],
+              big_m,
+              2,
+              length(present),
+              w1,
+              ht = TRUE,
+              n1 = n1
+            )
+          )
+        }
+      }
+    }
+  }
+  expect_equal(sum(prob), 1)
+  truth <- sum(prob * (totals - sum(prob * totals))^2)
+  expect_equal(sum(prob * totals), sum(y))
+  expect_equal(sum(prob * values), truth)
+  expect_equal(sum(prob * values_ht), truth)
+})
+
+test_that("a second phase of SRSWOR areas then rows exports the estimator by hand", {
+  skip_if_slow()
+  skip_if_not_installed("survey")
+  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
+  frame <- data.frame(
+    id = 1:240,
+    area = rep(1:48, each = 5),
+    y = 10 * sin(rep(1:48, each = 5)) + (1:240) %% 7
+  )
+  design2 <- sampling_design() |>
+    cluster_by(area) |>
+    draw(n = 8) |>
+    add_stage() |>
+    draw(n = 2)
+  for (seed in 1:3) {
+    s1 <- quiet(execute(sampling_design() |> draw(n = 120), frame, seed = seed))
+    s2 <- quiet(execute(design2, s1, seed = seed + 10))
+    # Oracle: the estimator by hand (rung 1), whose unbiasedness the
+    # enumeration above shows. Some areas hold a single phase-1 row and
+    # give it whole.
+    big_m <- as.numeric(table(s1$area)[as.character(s2$area)])
+    expected <- twophase_two_stage_by_hand(
+      s2$y * 2,
+      s2$area,
+      big_m,
+      8,
+      length(unique(s1$area)),
+      (1 - 120 / 240) / (120 - 1)
+    )
+    exported <- quiet(as_svrepdesign(
+      s2,
+      type = "gen_boot",
+      variance_options = list(exact_vcov = TRUE)
+    ))
+    expect_equal(
+      unname(stats::vcov(survey::svytotal(~y, exported))[1, 1]),
+      expected
+    )
+    expect_identical(
+      attr(exported, "samplyr_replication")$twophase,
+      "syg"
+    )
+  }
+})
+
+test_that("a second phase of several stages is taken or refused alike by report and export", {
+  skip_if_slow()
+  skip_if_not_installed("survey")
+  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
+  frame <- data.frame(
+    id = 1:240,
+    area = rep(1:48, each = 5),
+    psu = rep(1:24, each = 10),
+    h = rep(1:2, 120),
+    y = (1:240) %% 13
+  )
+  srs1 <- sampling_design() |> draw(n = 120)
+  areas <- function(...) {
+    sampling_design() |> cluster_by(area) |> draw(...)
+  }
+  cases <- list(
+    srs = list(srs1, areas(n = 8) |> add_stage() |> draw(n = 2), "supported"),
+    stratified = list(
+      srs1,
+      sampling_design() |>
+        stratify_by(h) |>
+        cluster_by(area) |>
+        draw(n = 4) |>
+        add_stage() |>
+        draw(n = 2),
+      "supported"
+    ),
+    systematic = list(
+      srs1,
+      areas(n = 8, method = "systematic") |> add_stage() |> draw(n = 2),
+      "refused"
+    ),
+    stratified_below = list(
+      srs1,
+      areas(n = 8) |> add_stage() |> stratify_by(h) |> draw(n = 1),
+      "refused"
+    ),
+    clusters_last = list(
+      srs1,
+      sampling_design() |>
+        cluster_by(psu) |>
+        draw(n = 6) |>
+        add_stage() |>
+        cluster_by(area) |>
+        draw(n = 1),
+      "refused"
+    ),
+    # Its stage-1 term takes the generalized pair form, and is projected.
+    clustered_phase1 = list(
+      sampling_design() |>
+        cluster_by(psu) |>
+        draw(n = 12) |>
+        add_stage() |>
+        draw(n = 6),
+      areas(n = 6) |> add_stage() |> draw(n = 2),
+      "approximate"
+    )
+  )
+  call <- 'as_svrepdesign(x, type = "fay_gen_rep")'
+  for (case in names(cases)) {
+    s1 <- quiet(execute(cases[[case]][[1]], frame, seed = 1))
+    s2 <- quiet(execute(cases[[case]][[2]], s1, seed = 2))
+    status <- cases[[case]][[3]]
+    for (report in list(
+      quiet(variance_estimators(s2)),
+      quiet(variance_estimators(cases[[case]][[2]], s1))
+    )) {
+      expect_identical(
+        report$status[report$call == call],
+        status,
+        info = case
+      )
+    }
+    if (status != "refused") {
+      expect_s3_class(
+        quiet(as_svrepdesign(s2, type = "fay_gen_rep")),
+        "svyrep.design"
+      )
+    } else {
+      expect_error(
+        quiet(as_svrepdesign(s2, type = "fay_gen_rep")),
+        class = "samplyr_error_genrep_unsupported",
+        info = case
+      )
+    }
+  }
+})
+
+## The linearization export handed survey the areas alone, so survey read a
+## second phase of whole areas and overstated by about 12 percent. It now
+## passes both stages and gives the Horvitz-Thompson type estimator.
+test_that("linearization of a second phase in two stages gives the estimator by hand", {
+  skip_if_slow()
+  skip_if_not_installed("survey")
+  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
+  frame <- data.frame(
+    id = 1:240,
+    area = rep(1:48, each = 5),
+    y = 10 * sin(rep(1:48, each = 5)) + (1:240) %% 7
+  )
+  design2 <- sampling_design() |>
+    cluster_by(area) |>
+    draw(n = 8) |>
+    add_stage() |>
+    draw(n = 2)
+  for (seed in 1:3) {
+    s1 <- quiet(execute(sampling_design() |> draw(n = 120), frame, seed = seed))
+    s2 <- quiet(execute(design2, s1, seed = seed + 10))
+    # Oracle: the Horvitz-Thompson type estimator by hand (rung 1), whose
+    # unbiasedness the enumeration above shows.
+    big_m <- as.numeric(table(s1$area)[as.character(s2$area)])
+    expected <- twophase_two_stage_by_hand(
+      s2$y * 2,
+      s2$area,
+      big_m,
+      8,
+      length(unique(s1$area)),
+      (1 - 120 / 240) / (120 - 1),
+      ht = TRUE,
+      n1 = 120
+    )
+    lin <- quiet(as_svydesign(s2))
+    expect_equal(
+      unname(stats::vcov(survey::svytotal(~y, lin))[1, 1]),
+      expected,
+      info = paste("seed", seed)
+    )
+  }
+})
+
+test_that("the generalized pair form is unbiased over clusters of unequal size", {
+  skip_if_slow()
+  # Oracle: enumeration (rung 2). Phase 1 takes two of three clusters of
+  # two, three and four rows whole; phase 2 takes three of its rows. The
+  # stage-1 term's row sums are not zero, since the clusters differ in size.
+  cluster <- rep(1:3, c(2, 3, 4))
+  y9 <- c(4, 9, 1, 7, 3, 6, 2, 8, 5)
+  first <- enum_two_stage(
+    enum_srswor(3, 2),
+    lapply(c(2, 3, 4), function(m) enum_srswor(m, m))
+  )
+  whole <- function(s1, joint1) {
+    taken <- match(cluster[s1], unique(cluster[s1]))
+    variance_form(
+      list(variance_term(
+        taken,
+        list(variance_kernel_srswor(2, 2 / 3)),
+        list(1:2),
+        n_units = 2
+      )),
+      length(s1)
+    )
+  }
+  second <- function(s1) enum_srswor(length(s1), 3)
+  form1 <- whole(1:5, NULL)
+  expect_true(any(
+    variance_term_row_sums(
+      form1$terms[[1]],
+      variance_term_units_held(form1$terms[[1]], 1:5)
+    ) !=
+      0
+  ))
+  moments <- check_twophase(
+    first,
+    second,
+    y9,
+    whole,
+    rep(1, 9),
+    "srswor",
+    psd = "none",
+    pairs = TRUE
+  )
+  expect_equal(moments$expectation, moments$truth, tolerance = 1e-10)
 })

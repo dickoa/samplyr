@@ -316,6 +316,7 @@ Multiple frames, panels and files:\tabular{lll}{
    \code{samplyr_error_stack_frames_membership_conflict} \tab \code{\link[=stack_frames]{stack_frames()}} \tab A unit with different memberships in two components \cr
    \code{samplyr_error_stack_frames_membership_missing} \tab \code{\link[=as_svrepdesign]{as_svrepdesign()}} \tab A settled reserve list without its membership columns \cr
    \code{samplyr_error_frame_stack_coupled} \tab \code{\link[=as_svydesign]{as_svydesign()}}, \code{\link[=as_svrepdesign]{as_svrepdesign()}} \tab A stack whose frames were drawn on the same permanent random numbers \cr
+   \code{samplyr_warning_frame_stack_prn_shared} \tab \code{\link[=as_svydesign]{as_svydesign()}}, \code{\link[=as_svrepdesign]{as_svrepdesign()}} \tab A stack whose frames share a permanent random number for some of their common units, fewer than most \cr
    \code{samplyr_error_survey_multiframe_sizes} \tab \code{\link[=as_svrepdesign]{as_svrepdesign()}} \tab A component without the frame size a multiple-frame export needs \cr
    \code{samplyr_error_survey_multiframe_stages} \tab \code{\link[=as_svydesign]{as_svydesign()}} \tab A component drawn in several stages \cr
    \code{samplyr_error_survey_multiframe_unsupported} \tab \code{\link[=as_svydesign]{as_svydesign()}} \tab A component exported as drawn with replacement \cr

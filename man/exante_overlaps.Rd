@@ -7,15 +7,17 @@
 exante_overlaps(frames, ..., by, allow_approximate = FALSE)
 }
 \arguments{
-\item{frames}{A named list of registers, one per frame, with the same names
-as the components of the stack. Each is the population the corresponding
-design would draw from. A unit a register lists is a member of that frame,
-even with a chance of zero there, and its membership column in the stack
-must say so. A register is checked against the frame digest its component
-recorded at execution: another row count, a missing design column, or pools
-and chances that moved are refused, and another row order is accepted. A
-component executed without a digest, or on several frames, cannot be
-checked, which \code{samplyr_warning_register_unverified} says.}
+\item{frames}{A named list of population registers, one per component of
+the stack, using the same names. Every unit listed in a register must
+be marked as a member of that frame, even if its chance there is zero.
+Supply the original frame in its original row order for full
+verification against the recorded fingerprint. A register with
+reordered rows or extra columns can pass the available checks and
+still raise \code{samplyr_warning_register_unverified}, because the digest
+cannot confirm which chance belongs to each key. The same warning is
+raised when no usable digest is available. If the checks detect a
+mismatch in row count, required design columns, pool sizes or
+selection chances, the register is refused.}
 
 \item{...}{Must be empty. Arguments after it are matched by exact name.}
 

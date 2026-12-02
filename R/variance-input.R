@@ -1359,9 +1359,11 @@ variance_stage_family <- function(
   } else {
     "brewer"
   }
-  # A stage both balanced and spread has no form of its own here.
-  spatial_family <- if (!isTRUE(stage$balanced_and_spread)) "local_mean"
-  family <- if (!is_null(declared)) {
+  spatial_family <- "local_mean"
+  # A stage both balanced and spread has no form here, whatever its family.
+  family <- if (isTRUE(stage$balanced_and_spread)) {
+    NULL
+  } else if (!is_null(declared)) {
     switch(
       declared,
       srs = "srs",
@@ -1403,7 +1405,7 @@ variance_stage_family <- function(
        pair of units to hold an extra hit together with a positive
        probability. A registered method declares nothing on its extra hits,
        so the form is built for {.val pps_chromy} only."
-    } else if (identical(declared, "spatial")) {
+    } else if (isTRUE(stage$balanced_and_spread)) {
       "A sample both balanced and spread has no variance form here yet."
     } else if (!is_null(declared)) {
       "Its registration declares no variance family these replicates can

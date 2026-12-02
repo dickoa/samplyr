@@ -3440,6 +3440,48 @@ genrep_findings <- function(
   )
 }
 
+#' A first-phase stage whose units each hold several second-phase units
+#'
+#' Its term is not written on pairs of second-phase units, so the two-phase
+#' form keeps the Horvitz-Thompson type diagonal there, which most samples
+#' leave indefinite and the export then projects. Read from phase 1's rows,
+#' as the export reads them. A stage taken whole and units taken with
+#' certainty have no term.
+#' @param units2 The columns naming a second-phase unit, or NULL for rows.
+#' @return The stage's export entry, or NULL.
+#' @noRd
+twophase_unpaired_stage <- function(design1, stages1, df1, units2) {
+  if (is_null(df1) || !all(units2 %in% names(df1))) {
+    return(NULL)
+  }
+  spec <- tryCatch(
+    export_stage_spec(df1, design1, stages1),
+    error = null_unless_internal
+  )
+  if (is_null(spec)) {
+    return(NULL)
+  }
+  unit2 <- if (is_null(units2)) {
+    seq_len(nrow(df1))
+  } else {
+    group_ids(df1, units2)
+  }
+  for (entry in spec$stage) {
+    certain <- entry$certainty %||% rep(FALSE, nrow(df1))
+    keep <- !(certain %in% TRUE) & !is.na(entry$unit$id)
+    if (isTRUE(entry$census) || !any(keep)) {
+      next
+    }
+    held <- tapply(unit2[keep], entry$unit$id[keep], function(u) {
+      length(unique(u))
+    })
+    if (any(held > 1L)) {
+      return(entry)
+    }
+  }
+  NULL
+}
+
 #' What the generalized replicates meet for a two-phase sample
 #'
 #' A second phase within phase 1's final pools exports as one phase, as the
@@ -3463,8 +3505,14 @@ genrep_twophase_findings <- function(
 ) {
   traits1 <- stage_variance_traits(design1, stages1)
   common1 <- common_stage_findings(traits1, NULL)
+  # Phase 1 takes the forms of a single phase, so its approximations hold.
+  # The systematic note is given once for both phases below.
   out <- Filter(
-    function(f) identical(f$effect, "refused"),
+    function(f) {
+      f$effect %in%
+        c("refused", "approximate") &&
+        !identical(f$class, "samplyr_warning_systematic_variance")
+    },
     genrep_findings(key, traits1, NULL, common1, list(), sample = phase1)
   )
   out <- lapply(out, function(f) {
@@ -3510,17 +3558,44 @@ genrep_twophase_findings <- function(
       logical(1)
     ))
   coarser <- !is_null(clusters2) && is_null(final1) && !whole && !census1
-  if (length(traits) != 1L) {
+  unpaired <- if (!coarser) {
+    units2 <- if (length(traits) == 1L && !is_null(clusters2)) {
+      c(design$stages[[traits[[1]]$stage]]$strata$vars, clusters2)
+    }
+    twophase_unpaired_stage(design1, stages1, df1, units2)
+  }
+  if (!is_null(unpaired)) {
     out <- c(
       out,
       list(finding(
-        "refused",
-        "samplyr_error_genrep_unsupported",
-        "The second phase has several stages, which no two-phase form here
-       carries",
-        phase = 2L
+        "approximate",
+        note = paste0(
+          "Each unit of ",
+          unpaired$name,
+          " holds several second-phase units, so its first-phase term",
+          " takes the generalized pair form, whose pairs inside one unit",
+          " weigh negatively; it is projected when indefinite, which raises",
+          " the variance"
+        ),
+        stage = unpaired$stage,
+        phase = 1L
       ))
     )
+  }
+  if (length(traits) != 1L) {
+    # The export's rule for a second phase drawn in several stages.
+    reason <- twophase_multistage_reason(design, traits)
+    if (!is_null(reason)) {
+      out <- c(
+        out,
+        list(finding(
+          "refused",
+          "samplyr_error_genrep_unsupported",
+          reason,
+          phase = 2L
+        ))
+      )
+    }
   } else if (coarser) {
     out <- c(
       out,
@@ -3529,6 +3604,34 @@ genrep_twophase_findings <- function(
         "samplyr_error_genrep_unsupported",
         "A second-phase cluster cuts across the pools of the first phase's
        units, which no two-phase form here carries",
+        stage = traits[[1]]$stage,
+        phase = 2L
+      ))
+    )
+  } else if (twophase_separate_family(traits[[1]]$draw)) {
+    # Phase 2's own form, as in one phase, and its pairs read as independent.
+    common2 <- common_stage_findings(traits, NULL)
+    own <- Filter(
+      function(f) {
+        f$effect %in%
+          c("refused", "approximate") &&
+          !identical(f$class, "samplyr_warning_systematic_variance")
+      },
+      genrep_findings(key, traits, NULL, common2, list(), sample = sample2)
+    )
+    out <- c(
+      out,
+      lapply(own, function(f) {
+        f$phase <- 2L
+        f
+      }),
+      list(finding(
+        "approximate",
+        note = paste0(
+          "The first-phase term reads the pairs of ",
+          traits[[1]]$name,
+          " of the second phase as drawn independently"
+        ),
         stage = traits[[1]]$stage,
         phase = 2L
       ))
@@ -3551,10 +3654,14 @@ genrep_twophase_findings <- function(
       ))
     )
   }
+  # Every phase 2 of the joint kind reads its pairs from the record.
   if (
     !is_null(sample2) &&
       length(traits) == 1L &&
-      traits[[1]]$method %in% variance_joint_methods
+      identical(
+        variance_twophase_kind(traits[[1]]$draw, traits[[1]]$kind),
+        "joint"
+      )
   ) {
     out <- c(
       out,
@@ -3865,6 +3972,10 @@ twophase_estimator_rows <- function(design, traits, phase1, sample2 = NULL) {
           sample2 = sample2
         )
       ),
+      rwyb = estimator_row(
+        entry,
+        rwyb_twophase_findings(design, traits, phase1, design1, stages1, df1)
+      ),
       estimator_row(
         entry,
         list(finding(
@@ -3876,6 +3987,146 @@ twophase_estimator_rows <- function(design, traits, phase1, sample2 = NULL) {
       )
     )
   })
+}
+
+#' What RWYB meets for a two-phase sample
+#'
+#' Phase 1 as a single-phase RWYB, then a second phase of one Bernoulli,
+#' Poisson or SRSWOR stage whose units do not hold whole phase-1 units. The
+#' part of the variance left to an SRSWOR phase 2 is positive semidefinite
+#' on most samples, which only the sample shows.
+#' @noRd
+rwyb_twophase_findings <- function(
+  design,
+  traits,
+  phase1,
+  design1,
+  stages1,
+  df1
+) {
+  traits1 <- stage_variance_traits(design1, stages1)
+  facts1 <- sample_variance_facts(phase1, design1, traits1)
+  common1 <- common_stage_findings(traits1, facts1)
+  # The second phase's part is read off the two-phase form, whose phase-1
+  # form refuses what the generalized replicates refuse there.
+  form1 <- Filter(
+    function(f) identical(f$effect, "refused"),
+    genrep_findings(
+      "gen_boot",
+      traits1,
+      NULL,
+      common_stage_findings(traits1, NULL),
+      list(),
+      sample = phase1
+    )
+  )
+  out <- lapply(
+    c(rwyb_findings(traits1, facts1, common1), form1),
+    function(f) {
+      f$phase <- 1L
+      f
+    }
+  )
+  refuse <- function(why, stage = NA_integer_) {
+    c(
+      out,
+      list(finding(
+        "refused",
+        "samplyr_error_svrep_twophase_unsupported",
+        why,
+        stage = stage,
+        phase = 2L
+      ))
+    )
+  }
+  if (length(traits) != 1L) {
+    return(refuse("RWYB carries a second phase of one stage"))
+  }
+  t <- traits[[1]]
+  kind2 <- variance_twophase_kind(t$draw, t$kind) %||% ""
+  if (!kind2 %in% c("poisson", "srswor")) {
+    return(refuse(
+      paste0(
+        "The second phase is drawn with ",
+        t$method,
+        ", and RWYB carries a Bernoulli, Poisson or SRSWOR second phase"
+      ),
+      stage = t$stage
+    ))
+  }
+  units2 <- if (t$clustered) {
+    c(
+      design$stages[[t$stage]]$strata$vars,
+      design$stages[[t$stage]]$clusters$vars
+    )
+  }
+  if (!is_null(twophase_unpaired_stage(design1, stages1, df1, units2))) {
+    return(refuse(
+      "Each unit of a first-phase stage holds several second-phase units,
+       which leaves the second phase a part that is not positive
+       semidefinite",
+      stage = t$stage
+    ))
+  }
+  if (twophase_holds_whole_units(design, t$stage, design1, stages1, df1)) {
+    return(refuse(
+      "A second-phase unit holds whole first-phase units, which the RWYB
+       construction does not carry",
+      stage = t$stage
+    ))
+  }
+  c(
+    out,
+    if (t$systematic) {
+      list(finding(
+        "approximate",
+        "samplyr_warning_systematic_variance",
+        "A systematic stage has no design-unbiased variance estimator, and
+       its variance is approximated",
+        stage = t$stage,
+        phase = 2L
+      ))
+    },
+    if (!identical(kind2, "poisson")) {
+      list(finding(
+        "risk",
+        "samplyr_error_svrep_twophase_unsupported",
+        "The part of the variance left to the second phase must be positive
+       semidefinite on the sample"
+      ))
+    }
+  )
+}
+
+#' Whether a second-phase unit holds several units of a first-phase stage,
+#' read on phase 1's rows
+#' @noRd
+twophase_holds_whole_units <- function(design, stage2, design1, stages1, df1) {
+  stage <- design$stages[[stage2]]
+  if (is_null(stage$clusters)) {
+    return(FALSE)
+  }
+  vars2 <- c(stage$strata$vars, stage$clusters$vars)
+  if (!all(vars2 %in% names(df1))) {
+    return(FALSE)
+  }
+  spec <- tryCatch(
+    export_stage_spec(df1, design1, stages1),
+    error = null_unless_internal
+  )
+  if (is_null(spec)) {
+    return(FALSE)
+  }
+  unit2 <- group_ids(df1, vars2)
+  any(vapply(
+    spec$stage,
+    function(entry) {
+      keep <- !is.na(entry$unit$id)
+      pairs <- unique(data.frame(k = unit2[keep], j = entry$unit$id[keep]))
+      anyDuplicated(pairs$k) > 0L
+    },
+    logical(1)
+  ))
 }
 
 #' Random groups of a later phase need phase 1 replicated with it
@@ -4420,7 +4671,12 @@ twophase_stage_probs_finding <- function(
     fpc1$scale,
     phase_wr_stages_certain(phase1, design1, stages1)
   )
-  ids2 <- Filter(function(t) t$clustered || is_multi_hit_method(t$draw), traits)
+  # As the export, every stage of a phase 2 of several stages has its ids.
+  ids2 <- if (length(traits) > 1L) {
+    traits
+  } else {
+    Filter(function(t) t$clustered || is_multi_hit_method(t$draw), traits)
+  }
   n_ids <- max(length(ids1$id_vars), length(ids2))
   covered2 <- length(ids2) == length(traits) || length(traits) == 1L
   if (covered2) {

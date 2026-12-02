@@ -83,11 +83,17 @@ Two components drawn on the same permanent random numbers select together
 whatever their seeds. They count as such when more than half of the units
 they share, among the rows they selected outside certainty or, with
 \code{\link[=exante_overlaps]{exante_overlaps()}}, in their registers, hold the same PRN value in both.
-A unit that ties by chance, as independent PRNs stored with few decimals
-can, does not couple them. The stack keeps its weights and point
-estimates, and its variance exports refuse it. Distinct seeds and distinct
-PRN columns are not evidence of independence: a PRN updated as \code{1 - prn}, for
-instance, couples two frames without a shared value.
+The stack keeps its weights and point estimates, and its variance exports
+refuse it. When fewer units share a PRN value, which independent PRNs
+stored with few decimals can do by chance, the exports warn
+(\code{samplyr_warning_frame_stack_prn_shared}): if those units were drawn on
+shared numbers, the variance leaves out the covariance of their
+selections, and a unit with a large value can carry most of the variance.
+None of these checks establishes independence. Distinct seeds and
+distinct PRN columns are not evidence of it: a PRN updated as \code{1 - prn},
+for instance, couples two frames without a shared value. A stack of
+coordinated frames needs a variance estimator that carries the covariance
+between them, which these exports do not.
 }
 
 \section{What it does not do}{

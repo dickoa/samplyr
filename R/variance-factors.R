@@ -113,9 +113,12 @@ variance_replicate_factors <- function(
 #' conditional part's. Within each phase-2 stratum not taken whole, their
 #' mean is replaced by the mean over the stratum's phase-1 units, which is
 #' zero for a stratum whose phase-1 count is fixed (`rows1` NULL).
+#' @param phase1 The phase-1 perturbations on the rows of `nested$form1`,
+#'   or NULL to draw them from that form, the conditional part then drawing
+#'   from `e` alone.
 #' @noRd
-variance_nested_perturb <- function(nested, e, replicates) {
-  if (is.function(e)) {
+variance_nested_perturb <- function(nested, e, replicates, phase1 = NULL) {
+  if (is.function(e) || !is_null(phase1)) {
     first <- e
     second <- e
   } else {
@@ -123,7 +126,7 @@ variance_nested_perturb <- function(nested, e, replicates) {
     first <- e[seq_len(r1), , drop = FALSE]
     second <- e[-seq_len(r1), , drop = FALSE]
   }
-  d1 <- variance_form_perturb(nested$form1, first, replicates)
+  d1 <- phase1 %||% variance_form_perturb(nested$form1, first, replicates)
   d <- d1[nested$phase1_row, , drop = FALSE]
   for (h in seq_along(nested$pools)) {
     k <- nested$pools[[h]]

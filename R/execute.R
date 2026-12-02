@@ -317,6 +317,7 @@
 #' | `samplyr_error_stack_frames_membership_conflict` | [stack_frames()] | A unit with different memberships in two components |
 #' | `samplyr_error_stack_frames_membership_missing` | [as_svrepdesign()] | A settled reserve list without its membership columns |
 #' | `samplyr_error_frame_stack_coupled` | [as_svydesign()], [as_svrepdesign()] | A stack whose frames were drawn on the same permanent random numbers |
+#' | `samplyr_warning_frame_stack_prn_shared` | [as_svydesign()], [as_svrepdesign()] | A stack whose frames share a permanent random number for some of their common units, fewer than most |
 #' | `samplyr_error_survey_multiframe_sizes` | [as_svrepdesign()] | A component without the frame size a multiple-frame export needs |
 #' | `samplyr_error_survey_multiframe_stages` | [as_svydesign()] | A component drawn in several stages |
 #' | `samplyr_error_survey_multiframe_unsupported` | [as_svydesign()] | A component exported as drawn with replacement |

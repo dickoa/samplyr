@@ -2369,3 +2369,54 @@ test_that("a design file executed with a re-registered method is refused too", {
     class = "samplyr_error_replay_method_mismatch"
   )
 })
+
+## A registered balanced method that also takes coordinates got the form
+## of its family with the spread ignored. No variance of a sample both
+## balanced and spread is derived, so every export with a form refuses it.
+test_that("a draw both balanced and spread is refused whatever its family", {
+  skip_if_slow()
+  skip_if_not_installed("survey")
+  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
+  sondage::register_method(
+    "test_balspread",
+    "balanced",
+    sample_fn = function(pik, aux = NULL, spread = NULL, ...) {
+      sondage::balanced_wor(pik, aux = aux)$sample
+    },
+    supports_spread = TRUE,
+    variance_family = "balanced",
+    probabilities = "exact"
+  )
+  on.exit(sondage::unregister_method("test_balspread"), add = TRUE)
+  design <- sampling_design() |>
+    draw(
+      n = 10,
+      method = "balanced_test_balspread",
+      aux = c(size),
+      spread = c(size, prn_col)
+    )
+  s <- quiet(execute(design, custom_frame, seed = 1))
+  class <- "samplyr_error_variance_method_unsupported"
+  expect_error(quiet(as_svydesign(s)), class = class)
+  for (type in c("gen_boot", "fay_gen_rep")) {
+    expect_error(quiet(as_svrepdesign(s, type = type)), class = class)
+  }
+  calls <- c(
+    "as_svydesign(x)",
+    'as_svrepdesign(x, type = "gen_boot")',
+    'as_svrepdesign(x, type = "fay_gen_rep")'
+  )
+  for (report in list(
+    quiet(variance_estimators(s)),
+    quiet(variance_estimators(design, custom_frame))
+  )) {
+    rows <- match(calls, report$call)
+    expect_identical(report$status[rows], rep("refused", 3L))
+    expect_identical(report$class[rows], rep(class, 3L))
+  }
+  # The generic bootstrap does not read the design's constraints.
+  expect_s3_class(
+    quiet(as_svrepdesign(s, type = "subbootstrap")),
+    "svyrep.design"
+  )
+})

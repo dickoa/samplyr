@@ -768,6 +768,51 @@ test_that("frames couple when most of their common units share a PRN", {
   expect_length(attr(stacked(1), "prn_coupled"), 0L)
   expect_length(attr(stacked(5), "prn_coupled"), 0L)
   expect_identical(attr(stacked(6), "prn_coupled"), "a and b")
+  # Fewer ties are named, with their counts, and the exports warn.
+  expect_identical(attr(stacked(1), "prn_tied"), "a and b (1 of 10 units)")
+  expect_identical(attr(stacked(5), "prn_tied"), "a and b (5 of 10 units)")
+  expect_length(attr(stacked(0), "prn_tied"), 0L)
+  skip_if_not_installed("survey")
+  for (k in c(1L, 5L)) {
+    expect_warning(
+      as_svydesign(stacked(k)),
+      class = "samplyr_warning_frame_stack_prn_shared"
+    )
+  }
+  expect_no_warning(
+    as_svydesign(stacked(0)),
+    class = "samplyr_warning_frame_stack_prn_shared"
+  )
+})
+
+## One unit of five shares its PRN and holds the whole outcome: its selection
+## is common to the frames, so adding their variances halves the variance.
+## A minority of ties was not reported at all.
+test_that("a minority of shared PRNs that carries the variance is reported", {
+  skip_if_not_installed("survey")
+  frame <- data.frame(id = 1:5, a = TRUE, b = TRUE, y = c(100, 0, 0, 0, 0))
+  frame_a <- transform(frame, u = c(.2, .11, .33, .71, .91))
+  frame_b <- transform(frame, u = c(.2, .12, .34, .72, .92))
+  design <- sampling_design() |> draw(frac = 0.5, method = "bernoulli", prn = u)
+  stack <- stack_frames(
+    a = execute(design, frame_a, seed = 1),
+    b = execute(design, frame_b, seed = 2),
+    key = id,
+    membership = c(a = "a", b = "b"),
+    overlaps = exante_overlaps(
+      list(a = frame_a, b = frame_b),
+      by = c(id = "id")
+    )
+  )
+  expect_identical(attr(stack, "prn_tied"), "a and b (1 of 5 units)")
+  expect_warning(
+    as_svydesign(stack),
+    class = "samplyr_warning_frame_stack_prn_shared"
+  )
+  expect_warning(
+    as_svrepdesign(stack, type = "rwyb", replicates = 20),
+    class = "samplyr_warning_frame_stack_prn_shared"
+  )
 })
 
 test_that("registers show PRNs shared by units only one frame selected", {

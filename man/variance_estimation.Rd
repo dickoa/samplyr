@@ -468,7 +468,11 @@ refused by linearization, leaving \code{type = "subbootstrap"}. The other
 families get the treatment of the built-in methods of their class:
 \code{"systematic"} that of \code{pps_systematic}, under \code{systematic_variance},
 \code{"balanced"} that of \code{cube}, \code{"spatial"} that of \code{lpm2}, and \code{"pmr"}
-that of \code{pps_chromy}. A random-size
+that of \code{pps_chromy}. A method drawn with both \code{aux} and \code{spread} is
+refused by linearization and by the generalized types whatever its
+family, since no variance of a sample both balanced and spread is
+derived here, and \code{type = "subbootstrap"} gives a generic bootstrap.
+A random-size
 method with no declaration is refused, since its selections are not known
 to be independent. A family this version of samplyr does not know is
 refused when the design is built or read from a file
@@ -545,8 +549,18 @@ Sen-Yates-Grundy form for the phase-2 term, which is non-negative when
 The high-entropy approximation can break that condition for a pair of
 units with large chances. The phase-1 term keeps survey's
 Horvitz-Thompson form, so the variance can still be negative in some
-samples. The generalized replicate types of \code{\link[=as_svrepdesign]{as_svrepdesign()}} estimate
-the same variance and are never negative.
+samples. The generalized replicate types of \code{\link[=as_svrepdesign]{as_svrepdesign()}} use the
+pair form for the phase-1 term by default, a different unbiased
+estimator whose value differs from the one linearization gives on a given
+sample. With \code{variance_options = list(twophase = "ht", psd = "refuse")},
+generalized replication targets the same variance form as linearization
+when both routes use the same phase-specific variance terms. For a
+positive semidefinite form, Fay's generalized replication and
+\code{"gen_boot"} with \code{exact_vcov = TRUE} reproduce the target variance
+for totals. Ordinary \code{"gen_boot"} approximates it with Monte Carlo error.
+With \code{psd = "refuse"}, an indefinite form stops the export. The default
+two-phase policy, \code{psd = "project"}, projects the form to a positive
+semidefinite one and can increase the variance.
 Systematic PPS stays refused, since its pair probabilities can
 be zero, which biases the variance estimator under any matrix, and the
 sampled matrix cannot show whether they are. So are a multi-stage phase 2
@@ -738,12 +752,34 @@ semidefinite whenever the pair weights are nonnegative. The two forms
 are the same estimator for SRSWOR at both phases. A term takes pairs
 when its kernel vanishes on constants and the second phase samples the
 term's own units, one to one. A stage-1 term over clusters, under a
-second phase of elements inside them, keeps the first form, and the
-sum is then projected when it is indefinite, unless \code{psd = "refuse"}.
-\code{attr(design, "samplyr_replication")$twophase} is \code{"syg"}, \code{"ht"} or
-\code{"mixed"} accordingly. A second-phase unit can hold whole units of a
+second phase of elements inside them, takes a generalized pair form: its
+pairs, each divided by \eqn{q_{kl}}{q_kl}, plus its row sums over the
+first phase, each divided by \eqn{q_k}{q_k}, which is unbiased and does
+not need the term to vanish on constants. Its pairs inside one cluster
+weigh negatively, so the sum can be indefinite, and it is then projected
+unless \code{psd = "refuse"}, which raises the variance a little; for that
+reason \code{\link[=variance_estimators]{variance_estimators()}} calls this shape approximate.
+\code{attr(design, "samplyr_replication")$twophase} is \code{"syg"} when every
+term takes pairs, \code{"ht"} when none does, as under \code{twophase = "ht"}, and
+\code{"mixed"} otherwise. A second-phase unit can hold whole units of a
 first-phase stage, whose term is then scaled by the unit's
 \eqn{q_k}{q_k}, since two of its rows are selected together.
+
+A second phase drawn in several stages takes the same first-phase part,
+read on pairs of its rows with each pair's probability in closed form,
+and adds the multistage form of the second phase alone, on the first
+phase's rows as its frame. Its stages are drawn by SRSWOR, or a method
+declaring the \code{"srs"} family, with strata at its first stage only and
+rows at its last.
+
+A spatially balanced or balanced second phase (\code{lpm2}, \code{scps}, \code{cube},
+or a method registered with the \code{"spatial"} or \code{"balanced"} family) has
+no known pairwise probabilities. Its first-phase part reads its pairs as
+drawn independently, and it adds its own form, built on the first
+phase's rows as for one phase: the local mean form, or Brewer's
+approximation or the Deville-\enc{Tillé}{Tille} form under \code{balanced}.
+It is approximate as that form is. A bounded \code{cube} second phase is
+refused.
 
 A materialized occasion takes this form with its master as the first
 phase. Given the quotas of its panel assignment, an occasion activates a
@@ -753,8 +789,8 @@ nothing. With \code{twophase = "ht"} the estimator is the one
 \code{as_svydesign(method = "full")} gives where that export exists, and it
 follows the master's own form for the methods that export refuses.
 
-A second phase of several stages, a second-phase unit that cuts across
-the units of a first-phase stage, three or more phases, a window of
+Any other second phase of several stages, a second-phase unit that cuts
+across the units of a first-phase stage, three or more phases, a window of
 several occasions and settled reserves are refused
 (\code{samplyr_error_genrep_unsupported},
 \code{samplyr_error_survey_multiphase_unsupported}). Shared weights replicate

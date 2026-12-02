@@ -1211,26 +1211,25 @@ test_that("a register changed on unselected units is refused", {
   )
 })
 
-test_that("a register in another row order or with more columns is accepted", {
+test_that("a register in another row order or with more columns warns and keeps its chances", {
   # The expected estimator reads first-order chances, which the row order
-  # does not change, even for a systematic draw.
+  # does not change, even for a systematic draw. Such a register cannot be
+  # tied to the recorded frame unit by unit, so it is said to be unverified.
   reference <- attr(register_check_stack(function(frame, a) frame), "overlaps")
   reached <- character(0)
   for (method in c("pps_brewer", "pps_systematic")) {
-    same <- register_check_stack(function(frame, a) frame, method)
+    same <- expect_no_warning(
+      register_check_stack(function(frame, a) frame, method),
+      class = "samplyr_warning_register_unverified"
+    )
     for (edit in list(
       function(frame, a) frame[c(3, 1, 4, 2), ],
       function(frame, a) transform(frame, note = "extra")
     )) {
-      stack <- register_check_stack(edit, method)
-      edited <- edit(data.frame(id = 1:4, size = 1:4), NULL)
-      if (nrow(edited) == 4L && !identical(edited$id, 1:4)) {
-        # The fingerprint moves with the order, so the pools decide.
-        expect_false(identical(
-          frame_content_hash(data.frame(size = 1:4)),
-          frame_content_hash(edited["size"])
-        ))
-      }
+      expect_warning(
+        stack <- register_check_stack(edit, method),
+        class = "samplyr_warning_register_unverified"
+      )
       expect_equal(
         attr(stack, "overlaps")$resolved,
         attr(same, "overlaps")$resolved
@@ -1240,6 +1239,48 @@ test_that("a register in another row order or with more columns is accepted", {
   }
   expect_identical(reached, rep(c("pps_brewer", "pps_systematic"), each = 2))
   expect_false(is.null(reference$resolved))
+})
+
+## Sizes or keys swapped between units a did not select keep the multiset of
+## sizes and the selected units' weights, and gave a wrong expected total
+## without a condition.
+test_that("a register whose sizes or keys moved between unselected units is unverified", {
+  skip_if_not_installed("survey")
+  quiet <- function(expr) suppressMessages(expr)
+  moved <- list(
+    sizes = function(frame, a) {
+      others <- !frame$id %in% a$id
+      frame$size[others] <- rev(frame$size[others])
+      frame
+    },
+    keys = function(frame, a) {
+      others <- !frame$id %in% a$id
+      frame$id[others] <- rev(frame$id[others])
+      frame
+    }
+  )
+  total <- function(stack) {
+    rep <- suppressWarnings(as_svrepdesign(
+      stack,
+      estimator = "expected",
+      type = "rwyb",
+      replicates = 30
+    ))
+    unname(coef(survey::svytotal(~y, rep)))
+  }
+  intact <- quiet(expect_no_warning(
+    register_check_stack(function(frame, a) frame),
+    class = "samplyr_warning_register_unverified"
+  ))
+  for (edit in names(moved)) {
+    expect_warning(
+      stack <- quiet(register_check_stack(moved[[edit]])),
+      class = "samplyr_warning_register_unverified",
+      label = edit
+    )
+    # The chances it ties to the keys differ from the frame's.
+    expect_false(isTRUE(all.equal(total(stack), total(intact))), label = edit)
+  }
 })
 
 test_that("a component without a frame digest warns that its register is unchecked", {

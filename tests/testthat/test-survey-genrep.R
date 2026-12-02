@@ -379,18 +379,45 @@ test_that("samples the form does not describe yet are refused by class", {
     as_svrepdesign(s, type = "gen_boot", stages = 1),
     class = "samplyr_error_genrep_unsupported"
   )
-  # A second phase of two stages has no two-phase form here.
+  # A second phase of two stages that draws one row per cluster leaves the
+  # variance within each cluster unestimated.
   clusters <- data.frame(cluster = rep(1:10, each = 3), id = 1:30, y = 1:30)
   phase1 <- sampling_design() |> draw(n = 20) |> execute(clusters, seed = 1)
-  phase2 <- sampling_design() |>
+  two_stage <- function(n) {
+    sampling_design() |>
+      add_stage() |>
+      cluster_by(cluster) |>
+      draw(n = 3) |>
+      add_stage() |>
+      draw(n = n)
+  }
+  expect_error(
+    as_svrepdesign(
+      execute(two_stage(1), phase1, seed = 2),
+      type = "fay_gen_rep"
+    ),
+    class = "samplyr_error_variance_singleton"
+  )
+  # With two rows per cluster it has its form, and a systematic stage has
+  # none.
+  expect_s3_class(
+    suppressWarnings(as_svrepdesign(
+      execute(two_stage(2), phase1, seed = 2),
+      type = "fay_gen_rep"
+    )),
+    "svyrep.design"
+  )
+  systematic <- sampling_design() |>
     add_stage() |>
     cluster_by(cluster) |>
-    draw(n = 3) |>
+    draw(n = 3, method = "systematic") |>
     add_stage() |>
-    draw(n = 1) |>
-    execute(phase1, seed = 2)
+    draw(n = 2)
   expect_error(
-    as_svrepdesign(phase2, type = "fay_gen_rep"),
+    suppressWarnings(as_svrepdesign(
+      execute(systematic, phase1, seed = 2),
+      type = "fay_gen_rep"
+    )),
     class = "samplyr_error_genrep_unsupported"
   )
 })

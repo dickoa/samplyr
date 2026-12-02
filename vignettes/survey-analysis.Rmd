@@ -415,14 +415,20 @@ says what each one assumes.
 
 ### Two phases and occasions
 
-A two-phase sample takes the generalized types when its second phase has
-one stage, with the forms of the two phases combined. With a `seed` in
-`variance_options`, the first phase exported with the same seed has
-matched columns where `attr(design, "samplyr_replication")$phase1_aligned`
-is `TRUE`. `?as_svrepdesign` gives the conditions.
+A two-phase sample takes the generalized types with the forms of the two
+phases combined, for a second phase of one stage, of several SRSWOR
+stages, or drawn by a spatially balanced or balanced method.
+`?variance_estimation` gives each form and its restrictions. With a `seed`
+in `variance_options`, `gen_boot` gives the first phase, exported with the
+same seed, matched columns where
+`attr(design, "samplyr_replication")$phase1_aligned` is `TRUE`.
+`?as_svrepdesign` gives the conditions. `type = "rwyb"` replicates a
+two-phase sample whose second phase is one Bernoulli, Poisson or SRSWOR
+stage: its first phase by RWYB, and the second phase by a draw of the
+covariance the two-phase form leaves to it.
 
-The other types replicate two shapes of two-phase sample, because they
-are one design: a second phase drawn by simple random or systematic
+The other types, RWYB aside, replicate two shapes of two-phase sample,
+because they are one design: a second phase drawn by simple random or systematic
 sampling within phase 1's final-stage pools, which exports as phase 1's
 design with a smaller final take, and a second phase of a phase 1 fixed in
 one primary unit (every stage taken for sure, which can be a census of its

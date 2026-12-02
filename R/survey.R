@@ -3383,10 +3383,12 @@ survey_stage_kind <- function(draw_spec) {
   if (isTRUE(draw_spec$export_wr)) {
     return("wr")
   }
-  # Controlled and spatially balanced methods lack a supported linearization.
+  # Controlled and spatially balanced methods lack a supported linearization,
+  # and so does a registered draw both balanced and spread.
   if (
     !is_null(draw_spec$bounds) ||
-      draw_spec$method %in% spatial_balanced_methods
+      draw_spec$method %in% spatial_balanced_methods ||
+      (!is_null(draw_spec$aux) && !is_null(draw_spec$spread))
   ) {
     return("unsupported")
   }
@@ -5639,7 +5641,7 @@ twophase_svydesign_args <- function(
   id_info2 <- spec_survey_ids(
     spec2,
     df2,
-    synthesize_unclustered = FALSE,
+    synthesize_unclustered = TRUE,
     prefix = "p2_",
     taken = names(df1),
     call = call
@@ -8235,7 +8237,15 @@ multiframe_overlaps <- function(x, designs = NULL) {
 #' a smaller final take, and a second phase of a phase 1 fixed in one primary
 #' unit (every stage taken for sure, which can be a census of its elements).
 #' Random groups, below, also replicate a two-phase design executed whole with
-#' `reps`. The others are refused.
+#' `reps`. `"rwyb"` replicates a two-phase sample whose second phase is one
+#' Bernoulli, Poisson or SRSWOR stage: its first phase by the
+#' Rao-Wu-Yue-Beaumont bootstrap, whose factors carry the first phase's
+#' variance, plus an independent normal draw with the covariance the
+#' two-phase form leaves to the second phase, so the replicate variance of a
+#' total estimates that form. It refuses a second phase whose units hold
+#' whole first-phase units, and a first-phase stage whose units each hold
+#' several second-phase units. The other types refuse the other two-phase
+#' samples.
 #'
 #' # The first stage under the generic types
 #'
@@ -8689,6 +8699,14 @@ as_svrepdesign.tbl_sample <- function(
   check_prev_phase_unmodified(x, "as_svrepdesign")
   x <- composed_subsample(x) %||% x
   occasion_route <- occasion_export_route(x, survey_phase_info(x))
+  if (
+    identical(type, "rwyb") &&
+      is_null(occasion_route) &&
+      isTRUE(survey_phase_info(x)$is_twophase)
+  ) {
+    check_no_export_stages(stages, "a two-phase sample")
+    return(build_rwyb_twophase_svrepdesign(x, systematic_variance, ...))
+  }
   phase_info <- survey_validate_phase_support(
     x,
     allow_twophase = !is_null(occasion_route),

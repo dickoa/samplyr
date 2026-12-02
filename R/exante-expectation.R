@@ -598,15 +598,17 @@ exante_parent_registry <- function(resolved) {
 #' Printing a stack identifies accepted approximate probabilities and names
 #' the frames resolved to expected hits.
 #'
-#' @param frames A named list of registers, one per frame, with the same names
-#'   as the components of the stack. Each is the population the corresponding
-#'   design would draw from. A unit a register lists is a member of that frame,
-#'   even with a chance of zero there, and its membership column in the stack
-#'   must say so. A register is checked against the frame digest its component
-#'   recorded at execution: another row count, a missing design column, or pools
-#'   and chances that moved are refused, and another row order is accepted. A
-#'   component executed without a digest, or on several frames, cannot be
-#'   checked, which `samplyr_warning_register_unverified` says.
+#' @param frames A named list of population registers, one per component of
+#'   the stack, using the same names. Every unit listed in a register must
+#'   be marked as a member of that frame, even if its chance there is zero.
+#'   Supply the original frame in its original row order for full
+#'   verification against the recorded fingerprint. A register with
+#'   reordered rows or extra columns can pass the available checks and
+#'   still raise `samplyr_warning_register_unverified`, because the digest
+#'   cannot confirm which chance belongs to each key. The same warning is
+#'   raised when no usable digest is available. If the checks detect a
+#'   mismatch in row count, required design columns, pool sizes or
+#'   selection chances, the register is refused.
 #' @param ... Must be empty. Arguments after it are matched by exact name.
 #' @param by Named strings matching the stack's key to the columns holding
 #'   it in the registers, in the same direction as a join:
@@ -768,9 +770,13 @@ resolve_exante_overlaps <- function(
   key_col <- names(spec$by)
   register_col <- unname(spec$by)
 
-  for (nm in frames) {
-    check_register_record(samples[[nm]], spec$frames[[nm]], nm, call)
-  }
+  unverified <- vapply(
+    frames,
+    function(nm) {
+      check_register_record(samples[[nm]], spec$frames[[nm]], nm, call)
+    },
+    logical(1)
+  )
   resolved <- lapply(frames, function(nm) {
     resolve_exante_expectation(
       executed_design(samples[[nm]]),
@@ -834,6 +840,25 @@ resolve_exante_overlaps <- function(
     check_exante_diagonal(samples[[nm]], matrices[[nm]][, nm], nm, call = call)
     check_overlap_totals(matrices[[nm]], nm, call = call)
   }
+  # Said once every check a register can fail has passed.
+  if (any(unverified)) {
+    cli_warn(
+      c(
+        "The register{?s} of {.val {frames[unverified]}} could not be checked
+         unit by unit against the frame its sample was drawn from.",
+        "x" = "{cli::qty(sum(unverified))}{?It differs/They differ} from the
+               recorded frame in columns
+               or row order, while pools and chances match. The frame digest
+               records no key, so it cannot tell a reordered or extended
+               register from one whose keys or design values moved between
+               units the sample did not select.",
+        "i" = "The expected estimator reads each unit's own chance. Pass the
+               frame {.fn execute} used to have it checked."
+      ),
+      class = "samplyr_warning_register_unverified",
+      call = call
+    )
+  }
 
   new_resolved_overlaps(
     matrices,
@@ -857,8 +882,10 @@ resolve_exante_overlaps <- function(
 #' select, which the component's weights cannot check. The component's frame
 #' digest is the reference: its design columns, row count and role
 #' fingerprint, then, when the fingerprint differs, its pools and chances.
-#' Those are all the expected estimator reads, so a register in another row
-#' order passes whatever the method.
+#' The frame execute() used, by its exact fingerprint, is checked whole. Any
+#' other register whose pools and chances match is returned as unverified,
+#' since pools and chances compared as sets cannot tie a key to its chance.
+#' @return TRUE when the register could not be checked unit by unit.
 #' @noRd
 check_register_record <- function(component, register, frame, call) {
   digest <- get_frame_digest(component)
@@ -878,12 +905,20 @@ check_register_record <- function(component, register, frame, call) {
       class = "samplyr_warning_register_unverified",
       call = call
     )
-    return(invisible(NULL))
+    return(FALSE)
   }
   design <- executed_design(component)
   stages <- get_stages_executed(component)
+  record <- digest$frames[[1]]
+  # The frame execute() used, every column and row: keys tied to chances.
+  if (
+    !is_null(record$fingerprint_exact) &&
+      identical(record$fingerprint_exact, frame_content_hash(register))
+  ) {
+    return(FALSE)
+  }
   problem <- frame_record_problem(
-    digest$frames[[1]],
+    record,
     register,
     differs = function() {
       joint_frame_difference(
@@ -911,7 +946,9 @@ check_register_record <- function(component, register, frame, call) {
       call = call
     )
   }
-  invisible(NULL)
+  # Pools and chances read as sets cannot tie a key to its chance. A frame
+  # whose chances read no column has nothing to tie.
+  !is_null(record$fingerprint_roles)
 }
 
 #' How many units of the registers no frame can select

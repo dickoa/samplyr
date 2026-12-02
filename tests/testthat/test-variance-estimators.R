@@ -114,6 +114,8 @@ ve_designs <- function() {
     cube = sampling_design() |> draw(n = 12, method = "cube", aux = c(x)),
     lpm2 = sampling_design() |>
       draw(n = 12, method = "lpm2", spread = c(lon, lat)),
+    scps = sampling_design() |>
+      draw(n = 12, method = "scps", mos = mos, spread = c(lon, lat)),
     singleton_stratum = sampling_design() |>
       stratify_by(stratum) |>
       draw(n = c(A = 1, B = 3, C = 3, D = 3)),
@@ -1398,6 +1400,197 @@ test_that("the report of a two-phase sample agrees with its exports at every dig
   expect_length(unique(checked), 16L)
 })
 
+## A Brewer, SPS or Pareto phase 2 reads its pairs from the record as cps
+## and Sampford do. The report checked the record for those two only.
+test_that("a second phase of the joint kind is refused from a summarized record", {
+  skip_if_slow()
+  skip_if_not_installed("survey")
+  skip_if_not_installed("svrep")
+  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
+  frame <- data.frame(id = 1:80, size = 1:80, y = sin(1:80)^2)
+  s1 <- quiet(execute(
+    sampling_design() |> draw(n = 40),
+    frame,
+    seed = 4,
+    frame_digest = "full"
+  ))
+  keys <- vapply(samplyr:::estimator_catalog(), `[[`, "", "key")
+  generalized <- keys %in% c("gen_boot", "fay_gen_rep")
+  problems <- character(0)
+  for (method in c("pps_brewer", "pps_sps", "pps_pareto")) {
+    design2 <- sampling_design() |> draw(n = 16, method = method, mos = size)
+    for (level in c("summary", "full")) {
+      s2 <- quiet(execute(design2, s1, seed = 6, frame_digest = level))
+      reports <- list(
+        sample = quiet(variance_estimators(s2)),
+        design = quiet(variance_estimators(design2, s1))
+      )
+      for (from in names(reports)) {
+        report <- reports[[from]]
+        for (i in which(generalized)) {
+          why <- ve_disagreement(
+            report[i, ],
+            ve_outcome(keys[i], s2, NULL, twophase = TRUE)
+          )
+          if (!is_null(why)) {
+            problems <- c(problems, paste(method, level, from, keys[i], why))
+          }
+        }
+        refused <- level == "summary" && from == "sample"
+        expect_identical(
+          report$status[generalized],
+          rep(if (refused) "refused" else "approximate", 2L),
+          info = paste(method, level, from)
+        )
+        if (refused) {
+          expect_identical(
+            report$class[generalized],
+            rep("samplyr_error_variance_joint_unavailable", 2L)
+          )
+        }
+      }
+    }
+  }
+  expect_identical(problems, character(0))
+})
+
+## Phase 1 of a two-phase export takes the forms of a single phase. The
+## report kept only its refusals, so an approximation there went unsaid.
+test_that("a first phase keeps its approximations in a two-phase report", {
+  skip_if_slow()
+  skip_if_not_installed("survey")
+  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
+  sondage::register_method(
+    "ve_spat",
+    "balanced",
+    sample_fn = function(pik, spread = NULL, ...) {
+      order(spread[, 1])[seq_len(round(sum(pik)))]
+    },
+    supports_aux = FALSE,
+    supports_spread = TRUE,
+    variance_family = "spatial",
+    probabilities = "exact"
+  )
+  withr::defer(sondage::unregister_method("ve_spat"))
+  frame <- data.frame(
+    id = 1:80,
+    x = (1:80 %% 9) / 9,
+    z = (1:80 %% 7) / 7,
+    size = 5 + 1:80 %% 6,
+    y = 1:80
+  )
+  generalized <- c(
+    'as_svrepdesign(x, type = "gen_boot")',
+    'as_svrepdesign(x, type = "fay_gen_rep")'
+  )
+  phase1 <- list(
+    scps = list(
+      sampling_design() |>
+        draw(n = 40, method = "scps", mos = size, spread = c(x, z)),
+      "local mean"
+    ),
+    registered = list(
+      sampling_design() |>
+        draw(n = 40, method = "balanced_ve_spat", spread = c(x, z)),
+      "local mean"
+    ),
+    brewer = list(
+      sampling_design() |> draw(n = 40, method = "pps_brewer", mos = size),
+      "Brewer's approximation"
+    )
+  )
+  for (case in names(phase1)) {
+    s1 <- quiet(execute(phase1[[case]][[1]], frame, seed = 1))
+    s2 <- quiet(execute(sampling_design() |> draw(n = 16), s1, seed = 2))
+    for (report in list(
+      quiet(variance_estimators(s2)),
+      quiet(variance_estimators(sampling_design() |> draw(n = 16), s1))
+    )) {
+      rows <- match(generalized, report$call)
+      expect_identical(report$status[rows], rep("approximate", 2L), info = case)
+      for (i in rows) {
+        expect_true(
+          any(grepl(phase1[[case]][[2]], unlist(report$note[i]), fixed = TRUE)),
+          info = case
+        )
+      }
+    }
+    # The export builds phase 1 with that form.
+    expect_s3_class(
+      quiet(as_svrepdesign(s2, type = "fay_gen_rep")),
+      "svyrep.design"
+    )
+  }
+})
+
+## A second phase of elements across the clusters of phase 1 leaves the
+## stage-1 term off the pair form; the sum is projected on most samples,
+## far above the design's variance. The report called it supported.
+test_that("elements sampled across first-phase clusters make the form approximate", {
+  skip_if_slow()
+  skip_if_not_installed("survey")
+  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
+  frame <- data.frame(
+    id = 1:240,
+    psu = rep(1:24, each = 10),
+    y = rep(10 * sin(1:24), each = 10) + (1:240) %% 7
+  )
+  srs <- function(n) sampling_design() |> draw(n = n)
+  two_stage <- sampling_design() |>
+    cluster_by(psu) |>
+    draw(n = 8) |>
+    add_stage() |>
+    draw(n = 4)
+  cases <- list(
+    one_stage = list(
+      sampling_design() |> cluster_by(psu) |> draw(n = 8),
+      srs(20),
+      "approximate"
+    ),
+    two_stage = list(two_stage, srs(12), "approximate"),
+    within = list(
+      two_stage,
+      sampling_design() |> stratify_by(psu) |> draw(n = 2),
+      "supported"
+    ),
+    whole_units = list(
+      sampling_design() |> cluster_by(psu) |> draw(n = 8),
+      sampling_design() |> cluster_by(psu) |> draw(n = 4),
+      "supported"
+    ),
+    elements = list(srs(80), srs(20), "supported")
+  )
+  call <- 'as_svrepdesign(x, type = "fay_gen_rep")'
+  projected <- 0L
+  for (case in names(cases)) {
+    s1 <- quiet(execute(cases[[case]][[1]], frame, seed = 1))
+    s2 <- quiet(execute(cases[[case]][[2]], s1, seed = 2))
+    for (report in list(
+      quiet(variance_estimators(s2)),
+      quiet(variance_estimators(cases[[case]][[2]], s1))
+    )) {
+      expect_identical(
+        report$status[report$call == call],
+        cases[[case]][[3]],
+        info = case
+      )
+    }
+    if (cases[[case]][[3]] == "approximate") {
+      # The export projects the indefinite sum on these samples.
+      expect_error(
+        quiet(as_svrepdesign(
+          s2,
+          type = "fay_gen_rep",
+          variance_options = list(psd = "refuse")
+        )),
+        class = "samplyr_error_variance_indefinite"
+      )
+      projected <- projected + 1L
+    }
+  }
+  expect_identical(projected, 2L)
+})
+
 test_that("every two-phase row agrees with what its export raises", {
   skip_if_slow()
   skip_if_not_installed("survey")
@@ -1526,6 +1719,15 @@ test_that("every two-phase row agrees with what its export raises", {
       sampling_design() |> cluster_by(cluster) |> draw(n = 8, method = "srswr"),
       sampling_design() |> cluster_by(id) |> draw(n = 10)
     ),
+    scps_phase1 = list(
+      sampling_design() |>
+        draw(n = 40, method = "scps", mos = mos, spread = c(lon, lat)),
+      sampling_design() |> draw(n = 10)
+    ),
+    lpm2_phase2 = list(
+      sampling_design() |> draw(n = 40),
+      sampling_design() |> draw(n = 10, method = "lpm2", spread = c(lon, lat))
+    ),
     # A subsample within each final-stage pool exports as phase 1's design.
     within_pools = list(
       sampling_design() |>
@@ -1633,6 +1835,7 @@ test_that("each design of the corpus gets the statuses its methods imply", {
       cube = "AARAAAAASRSAA",
       # The generalized replicates take the local mean form.
       lpm2 = "R-RRRRRAARSAA",
+      scps = "RRRRRRRARRSAA",
       singleton_stratum = "A-RRRRRRRRSRR",
       sps = "AARAAAAARRSAA",
       certainty = "ARRRRRRRRRSRR",

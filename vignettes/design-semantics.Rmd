@@ -230,11 +230,13 @@ The quantity of interest is the expected number of hits \(E(n_i) = n p_i = n \, 
 
 Chromy's sequential PPS [`pps_chromy`, @chromy1979] and systematic PPS with minimum replacement [`pps_systematic_mr`, @madow1949] are classified as *probability minimum replacement* (PMR): each unit receives \(\lfloor E(n_i) \rfloor\) or \(\lceil E(n_i) \rceil\) hits. Their occurrences are not independent WR draws. At survey export, samplyr uses the Hansen-Hurwitz approximation documented below. When all \(E(n_i) < 1\), the selection itself reduces to WOR.
 
-**Balanced and spatially balanced sampling** (`cube`, `lpm2`, `scps`):
+**Balanced and spatially balanced sampling** (`cube`, `cube_wr`, `lpm2`, `scps`):
 
 The cube method [@devilletille2004] selects a fixed-size sample that satisfies (or nearly satisfies) the balancing equations $\sum_{i \in S} a_{ij} / \pi_i = \sum_{i \in U} a_{ij}$ for auxiliary variables $a_j$ specified via `aux`. Without `mos`, $\pi_i = n/N$ and probabilities are equal. With `mos`, $\pi_i$ is computed by `sondage::inclusion_prob()`. A `bound()` marker adds hard adjacent-integer category-count constraints.
 
 When stratified, the stratified cube algorithm [@chauvet2009] runs flight phases per stratum, then a global flight phase, then per-stratum landing phases.
+
+`cube_wr` is the cube method with replacement: a unit takes the whole part of its expected hits for sure, and the hits beyond it are balanced on `aux`. Its strata are drawn apart, and the stages below it must take every unit. `?draw` gives its rules.
 
 LPM2 and SCPS instead use the coordinates supplied through `spread`. They do not accept cube auxiliaries or count bounds. At most 2 stages may use a balanced-family method. Certainty rules are not accepted by the cube method, LPM2 or SCPS, and of the last two only SCPS accepts a PRN.
 
@@ -349,12 +351,14 @@ The table describes one represented stage, or several without a PPS-WOR stage. `
 
 ## Independence across stages
 
-`samplyr` assumes that the stage-\(k\) selection mechanism depends on stage \(k - 1\) only through the **set** of selected clusters, not through
-the specific randomization that produced it. Formally:
+`samplyr` assumes that the stage-\(k\) selection mechanism depends on the earlier stages only through what they selected, not through
+the specific randomization that produced it. For a stage drawn without replacement that is the **set** of selected clusters. After a stage that can select a unit more than once, it is the selected occurrences, one per hit, and the draws below each hit are independent given the stage history. Formally:
 
 $$
-\Pr(S^{(k)} \mid S^{(k-1)}) \text{ depends on } S^{(k-1)} \text{ as a set.}
+\Pr(S^{(k)} \mid S^{(k-1)}) \text{ depends on } S^{(k-1)} \text{ only through the selected units or hits.}
 $$
+
+Below a stage with repeated hits, every hit draws on the same permanent random numbers unless the frame lists each hit apart, which breaks that independence. `?draw` (argument `prn`) gives the rule.
 
 This is the standard assumption in multi-stage sampling theory
 [@cochran1977, ch. 11; @sarndal1992, ch. 4.3].
@@ -366,9 +370,13 @@ stage to `survey::svydesign()`: one `ids` term, one `fpc` term, and (when the
 stage is stratified) one `strata` term per stage. A first-stage census, for
 example, correctly attributes all variance to the later stages.
 
-A stage that samples with replacement is handled differently: later stages
-nested in it contribute nothing beyond the between-draw variability, which the
-Hansen-Hurwitz estimator already captures.
+A stage whose draws are independent with replacement is handled differently:
+later stages nested in it contribute nothing beyond the between-draw
+variability, which the Hansen-Hurwitz estimator already captures. That holds
+for its stochastic draws only. A unit it takes with certainty carries the
+variance of the stages below it, and the generalized forms for minimum
+replacement keep a separate term for the lower stages, as
+`?variance_estimation` describes.
 
 Bounded cube, LPM2, and SCPS do not currently have supported linearization
 estimators. Their variance needs `as_svrepdesign(type = "subbootstrap")`, or

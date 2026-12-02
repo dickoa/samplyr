@@ -72,8 +72,10 @@ needed for weighting, replay, and export to the survey and srvyr packages.
 * `stratify_by(variance_strata = )` groups strata that draw one unit for the
   variance, the collapsed strata estimator, at any stage and within each
   parent unit, from a frame column checked before the draw. The sample and
-  its weights do not change, and every export and `variance_estimators()`
-  read the groups.
+  its weights do not change. Linearization and the replicate types that
+  can carry the groups read them; phases, shared weights, settled reserves
+  and frame stacks refuse them, and `variance_estimators()` reports which
+  route reads them.
 
 ## Panels and replication
 
@@ -99,9 +101,11 @@ needed for weighting, replay, and export to the survey and srvyr packages.
   finite population corrections for every stage.
 * Linearization and replicate weights (bootstrap, jackknife, BRR,
   Rao-Wu-Yue-Beaumont, random groups) cover multi-stage, PPS, certainty,
-  balanced and two-phase designs. `variance_estimators()` reports before
-  sampling which estimators a design supports, and on an executed sample
-  reads what the sample drew, so the frame is not needed to settle them.
+  balanced and two-phase designs; Rao-Wu-Yue-Beaumont replicates a
+  two-phase sample with a Bernoulli, Poisson or SRSWOR second phase.
+  `variance_estimators()` reports before sampling which estimators a design
+  supports, and on an executed sample reads what the sample drew, so the
+  frame is not needed to settle them.
 * The generalized bootstrap and Fay's generalized replication build
   replicate weights from the sample's own variance estimator, stage by
   stage, with exact joint probabilities for CPS and Sampford at every stage
@@ -112,11 +116,14 @@ needed for weighting, replay, and export to the survey and srvyr packages.
   stages, bounded ones included, with the landing phase's variance from
   redraws on the frame as a further option, minimum-replacement stages read
   on their extra hits, with Brewer's approximation or Chromy's exact joint
-  probabilities as options, and two-phase samples, Poisson second phases
-  included, in the pair form of Hidiroglou, Rao and Haziza, which needs no
-  projection. A `seed` makes the columns reproducible and matches the two
-  phases of a sample, so a calibration of the second phase on the first is
-  recomputed in every replicate.
+  probabilities as options, and two-phase samples in the pair form of
+  Hidiroglou, Rao and Haziza, generalized to a first-phase term over
+  clusters, with Poisson second phases, second phases drawn in several
+  SRSWOR stages, and spatially balanced or balanced second phases
+  included. A `seed` makes the columns reproducible. With it, `gen_boot`
+  also matches the two phases of a sample where the form allows, as the
+  `phase1_aligned` entry of its replication record says, so a calibration
+  of the second phase on the first is recomputed in every replicate.
 * `stages = 1` exports any single-phase sample by ultimate clusters, the
   variance many survey programs publish, with certainty units and strata
   taken whole moved down a stage, and `stages = 1:k` carries the stages

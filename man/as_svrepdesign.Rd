@@ -140,7 +140,15 @@ drawn within each final-stage pool of phase 1, which is phase 1's design with
 a smaller final take, and a second phase of a phase 1 fixed in one primary
 unit (every stage taken for sure, which can be a census of its elements).
 Random groups, below, also replicate a two-phase design executed whole with
-\code{reps}. The others are refused.
+\code{reps}. \code{"rwyb"} replicates a two-phase sample whose second phase is one
+Bernoulli, Poisson or SRSWOR stage: its first phase by the
+Rao-Wu-Yue-Beaumont bootstrap, whose factors carry the first phase's
+variance, plus an independent normal draw with the covariance the
+two-phase form leaves to the second phase, so the replicate variance of a
+total estimates that form. It refuses a second phase whose units hold
+whole first-phase units, and a first-phase stage whose units each hold
+several second-phase units. The other types refuse the other two-phase
+samples.
 }
 
 \section{The first stage under the generic types}{

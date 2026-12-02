@@ -112,6 +112,77 @@ test_that("a pool smaller than its neighborhoods uses the units it has", {
   expect_equal(exact_variance(s), expected)
 })
 
+test_that("a spatial stage within primary units takes one block per unit", {
+  skip_if_slow()
+  skip_if_not_installed("survey")
+  frame <- transform(balanced_frame(), psu = rep(1:20, each = 20))
+  s <- sampling_design() |>
+    cluster_by(psu) |>
+    draw(n = 6) |>
+    add_stage() |>
+    draw(n = 5, method = "lpm2", spread = c(lon, lat)) |>
+    execute(frame, seed = 4)
+  # Oracle: the two-stage estimator, N^2 (1 - f) s^2 / n on the estimated
+  # unit totals plus N / n times each unit's local mean on y / pi_2.
+  z2 <- s$y * s$.weight_2
+  units <- split(seq_len(nrow(s)), s$psu)
+  totals <- vapply(units, function(i) sum(z2[i]), 0)
+  within <- vapply(
+    units,
+    function(i) local_mean_by_hand(z2[i], cbind(s$lon, s$lat)[i, ], 3),
+    0
+  )
+  expected <- 20^2 *
+    (1 - 6 / 20) *
+    stats::var(totals) /
+    6 +
+    20 / 6 * sum(within)
+  expect_equal(exact_variance(s), expected)
+})
+
+test_that("a spatial first phase enters the two-phase form on pairs", {
+  skip_if_slow()
+  skip_if_not_installed("survey")
+  frame <- balanced_frame()
+  s1 <- sampling_design() |>
+    draw(n = 40, method = "lpm2", spread = c(lon, lat)) |>
+    execute(frame, seed = 1)
+  s2 <- execute(sampling_design() |> draw(n = 16), s1, seed = 2)
+  # Oracle: the Hidiroglou-Rao estimator by hand. The local mean form of
+  # phase 1 is z' A z with A vanishing on constants, so its phase-1 term is
+  # -1/2 sum over pairs of s2 of A_kl (z_k - z_l)^2 / q_kl, and phase 2 adds
+  # Sen-Yates-Grundy for SRSWOR.
+  coords <- cbind(s1$lon, s1$lat)
+  d <- as.matrix(stats::dist(coords))
+  n1 <- nrow(s1)
+  a <- matrix(0, n1, n1)
+  for (i in seq_len(n1)) {
+    others <- d[i, -i]
+    group <- c(i, seq_len(n1)[-i][others <= sort(others)[3]])
+    m <- length(group)
+    v <- -replace(numeric(n1), group, 1 / m)
+    v[i] <- v[i] + 1
+    a <- a + m / (m - 1) * tcrossprod(v)
+  }
+  z1 <- s1$y * s1$.weight
+  stopifnot(isTRUE(all.equal(
+    drop(crossprod(z1, a %*% z1)),
+    local_mean_by_hand(z1, coords, 3)
+  )))
+  k <- match(s2$id, s1$id)
+  q <- 16 / 40
+  q2 <- 16 * 15 / (40 * 39)
+  z <- z1[k]
+  pairs <- utils::combn(length(k), 2)
+  phase1 <- sum(
+    -a[cbind(k[pairs[1, ]], k[pairs[2, ]])] *
+      (z[pairs[1, ]] - z[pairs[2, ]])^2 /
+      q2
+  )
+  phase2 <- sum((q^2 - q2) / q2 * (z[pairs[1, ]] / q - z[pairs[2, ]] / q)^2)
+  expect_equal(exact_variance(s2), phase1 + phase2)
+})
+
 test_that("a cube stage keeps Brewer's approximation unless asked", {
   skip_if_not_installed("survey")
   s <- sampling_design() |>
@@ -778,4 +849,95 @@ test_that("the new options are checked and kept from the other types", {
     type = "fay_gen_rep",
     variance_options = list(balanced = "deville_tille", neighbors = 2)
   ))
+})
+
+## A spatial or balanced second phase
+
+test_that("a spatial or balanced second phase adds its own form to the first phase's", {
+  skip_if_slow()
+  skip_if_not_installed("survey")
+  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
+  sondage::register_method(
+    "phase2_spat",
+    "balanced",
+    sample_fn = function(pik, spread = NULL, ...) {
+      sondage::balanced_wor(pik, spread = spread, method = "lpm2")$sample
+    },
+    supports_aux = FALSE,
+    supports_spread = TRUE,
+    variance_family = "spatial",
+    probabilities = "exact"
+  )
+  withr::defer(sondage::unregister_method("phase2_spat"))
+  frame <- balanced_frame()
+  phase1 <- quiet(execute(sampling_design() |> draw(n = 120), frame, seed = 1))
+  w1 <- (1 - 120 / 400) / (120 - 1)
+  q <- 30 / 120
+  cases <- list(
+    lpm2 = list(
+      sampling_design() |> draw(n = 30, method = "lpm2", spread = c(lon, lat)),
+      "approximate"
+    ),
+    registered = list(
+      sampling_design() |>
+        draw(n = 30, method = "balanced_phase2_spat", spread = c(lon, lat)),
+      "approximate"
+    ),
+    cube = list(
+      sampling_design() |> draw(n = 30, method = "cube", aux = c(x1)),
+      "approximate"
+    ),
+    cube_dt = list(
+      sampling_design() |> draw(n = 30, method = "cube", aux = c(x1)),
+      "deville_tille"
+    )
+  )
+  for (case in names(cases)) {
+    s2 <- quiet(execute(cases[[case]][[1]], phase1, seed = 2))
+    z <- s2$y * 400 / 120
+    u <- z / q
+    # Oracle (rung 1): the phase-1 SRS term on pairs of second-phase rows,
+    # read as independent (q_kl = q^2), plus phase 2's own form on u.
+    pairs <- utils::combn(nrow(s2), 2)
+    phase1_term <- sum(w1 * (z[pairs[1, ]] - z[pairs[2, ]])^2 / q^2)
+    own <- switch(
+      case,
+      lpm2 = ,
+      registered = local_mean_by_hand(u, cbind(s2$lon, s2$lat), 3),
+      cube = brewer_by_hand(u, rep(q, nrow(s2))),
+      cube_dt = deville_tille_by_hand(u, rep(q, nrow(s2)), cbind(1, s2$x1))
+    )
+    balanced <- if (case == "cube_dt") "deville_tille" else "approximate"
+    expect_equal(
+      exact_variance(s2, balanced = balanced),
+      phase1_term + own,
+      info = case
+    )
+    for (report in list(
+      quiet(variance_estimators(s2)),
+      quiet(variance_estimators(cases[[case]][[1]], phase1))
+    )) {
+      row <- report$call == 'as_svrepdesign(x, type = "fay_gen_rep")'
+      expect_identical(report$status[row], "approximate", info = case)
+      expect_true(
+        any(grepl("as drawn independently", unlist(report$note[row]))),
+        info = case
+      )
+    }
+  }
+  # A bounded cube keeps no two-phase form.
+  frame$band <- cut(frame$x2, 3)
+  phase1 <- quiet(execute(sampling_design() |> draw(n = 120), frame, seed = 1))
+  bounded <- sampling_design() |>
+    draw(n = 30, method = "cube", aux = c(bound(band)))
+  s2 <- quiet(execute(bounded, phase1, seed = 2))
+  expect_error(
+    quiet(as_svrepdesign(s2, type = "fay_gen_rep")),
+    class = "samplyr_error_genrep_unsupported"
+  )
+  report <- quiet(variance_estimators(s2))
+  expect_identical(
+    report$status[report$call == 'as_svrepdesign(x, type = "fay_gen_rep")'],
+    "refused"
+  )
 })

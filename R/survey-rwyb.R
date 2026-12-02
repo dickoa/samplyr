@@ -410,3 +410,163 @@ rwyb_collapsed_methods <- function(methods, spec, design, call = caller_env()) {
   }
   methods
 }
+
+#' RWYB replicate weights for a two-phase sample
+#'
+#' Phase 1 is replicated by RWYB, whose factors reproduce the phase-1 form,
+#' and phase 2 adds a generalized draw of the covariance the two-phase form
+#' leaves to it: diag((1 - q)(1 - d1)) for a Bernoulli or Poisson phase 2,
+#' and the form less the phase-1 factors' share, centered within each
+#' phase-2 stratum, for SRSWOR. The phase-1 deviations restricted to phase
+#' 2's rows plus that draw have the two-phase form as covariance. Factors
+#' are scaled by tau when a draw would make one negative.
+#' @noRd
+build_rwyb_twophase_svrepdesign <- function(
+  x,
+  systematic_variance,
+  replicates = 500,
+  mse = TRUE,
+  compress = TRUE,
+  lonely.psu = "fail"
+) {
+  call <- caller_env()
+  refuse <- function(why) {
+    abort_samplyr(
+      c(
+        "{.fn as_svrepdesign} cannot build RWYB replicates for this
+         two-phase sample.",
+        "x" = why,
+        "i" = "{.code type = \"gen_boot\"} or {.code \"fay_gen_rep\"} carry
+               the two-phase form of more designs."
+      ),
+      class = "samplyr_error_svrep_twophase_unsupported",
+      call = call
+    )
+  }
+  x <- sample_in_draw_order(x)
+  phase1 <- sample_in_draw_order(get_prev_phase(x)$sample)
+  # Phase 1 first, as the report reads it: its own RWYB, on its rows in the
+  # order of its draw, then the phase-1 form the second phase's part reads.
+  rep1 <- build_rwyb_svrepdesign(
+    phase1,
+    systematic_variance,
+    replicates = replicates,
+    mse = mse,
+    compress = FALSE,
+    lonely.psu = lonely.psu
+  )
+  rows1 <- build_variance_input(phase1)$rows
+  design2 <- get_design(x)
+  stages2 <- get_stages_executed(x)
+  if (length(stages2) != 1L) {
+    refuse("Its second phase has several stages.")
+  }
+  draw2 <- design2$stages[[stages2]]$draw_spec
+  kind2 <- variance_twophase_kind(draw2, survey_stage_kind(draw2)) %||% ""
+  if (!kind2 %in% c("poisson", "srswor")) {
+    refuse(paste0(
+      "Its second phase is drawn with ",
+      draw2$method,
+      ". RWYB carries a Bernoulli, Poisson or SRSWOR second phase."
+    ))
+  }
+  clusters2 <- design2$stages[[stages2]]$clusters$vars
+  units2 <- if (!is_null(clusters2)) {
+    c(design2$stages[[stages2]]$strata$vars, clusters2)
+  }
+  if (
+    !is_null(twophase_unpaired_stage(
+      get_design(phase1),
+      get_stages_executed(phase1),
+      as.data.frame(phase1),
+      units2
+    ))
+  ) {
+    refuse(
+      "Each unit of a first-phase stage holds several second-phase units,
+       which leaves the second phase a part that is not positive
+       semidefinite."
+    )
+  }
+  check_systematic_variance(
+    systematic_approximated_stages(
+      design2,
+      stages2,
+      as.data.frame(x),
+      phase = 2L,
+      sample = x
+    ),
+    systematic_variance,
+    approximation = "srswor",
+    fn_name = "as_svrepdesign"
+  )
+  input <- build_twophase_variance_form(
+    x,
+    psd = "project",
+    twophase = "syg",
+    conditional_psd = "refuse",
+    call = call
+  )
+  form <- input$form
+  nested <- attr(form, "nested") %||% attr(form, "poisson_nested")
+  if (is_null(nested)) {
+    refuse(
+      "The part of its variance left to the second phase is not positive
+       semidefinite on this sample, or a second-phase unit holds whole
+       first-phase units."
+    )
+  }
+  factors1 <- as.matrix(rep1$repweights)
+  ids1 <- rep1$variables$.sample_id
+  if (
+    nrow(factors1) != nrow(rows1) ||
+      !identical(ids1, rows1$.sample_id)
+  ) {
+    abort_samplyr(
+      "The RWYB rows of phase 1 do not match its variance form's rows.",
+      class = "samplyr_error_internal",
+      call = call
+    )
+  }
+  scale <- if (mse) 1 / replicates else 1 / (replicates - 1)
+  # The conditional draws on RWYB's scale.
+  spread <- sqrt(1 / (scale * replicates))
+  d <- variance_nested_perturb(
+    nested,
+    function(rank) {
+      spread * matrix(stats::rnorm(rank * replicates), rank, replicates)
+    },
+    replicates,
+    phase1 = factors1 - 1
+  )
+  weights <- input$weight
+  tau <- variance_replicate_tau(d[weights > 0, , drop = FALSE], "auto", 0)
+  factors <- 1 + d / tau
+  degrees <- replicate_degrees(factors, weights)
+  result <- survey::svrepdesign(
+    variables = input$rows,
+    weights = weights,
+    repweights = factors,
+    combined.weights = FALSE,
+    type = "bootstrap",
+    mse = mse,
+    degf = if (degrees > 1L) as.integer(degrees) else NULL,
+    scale = scale * tau^2,
+    rscales = rep(1, replicates)
+  )
+  if (compress && attr(degrees, "distinct_rows") > 1L) {
+    result <- survey::compressWeights(result)
+  }
+  attr(result, "samplyr_replication") <- c(
+    attr(rep1, "samplyr_replication"),
+    list(twophase = "rwyb_generalized", tau = tau)
+  )
+  result$call <- call(
+    "as_svrepdesign",
+    x = quote(x),
+    type = "rwyb",
+    replicates = replicates,
+    mse = mse
+  )
+  result
+}

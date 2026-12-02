@@ -700,3 +700,100 @@ test_that("RWYB refuses a singleton before it warns of an approximation", {
     class = "samplyr_warning_rwyb_pps_approximation"
   )
 })
+
+## Two phases
+
+test_that("a two-phase RWYB reproduces the exact two-phase form", {
+  skip_if_slow()
+  skip_if_not_installed("survey")
+  skip_if_not_installed("svrep")
+  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
+  frame <- data.frame(
+    id = 1:240,
+    h = rep(c("a", "b"), each = 120),
+    y = 10 + rep(sin(1:24) * 4, each = 10) + (1:240) %% 7
+  )
+  phase1 <- quiet(execute(sampling_design() |> draw(n = 60), frame, seed = 1))
+  cases <- list(
+    bernoulli = sampling_design() |> draw(frac = 0.4, method = "bernoulli"),
+    srswor = sampling_design() |> draw(n = 20),
+    stratified = sampling_design() |> stratify_by(h) |> draw(n = 10)
+  )
+  variance <- function(d) unname(stats::vcov(survey::svytotal(~y, d))[1, 1])
+  for (case in names(cases)) {
+    s2 <- quiet(execute(cases[[case]], phase1, seed = 2))
+    exact <- variance(quiet(as_svrepdesign(
+      s2,
+      type = "gen_boot",
+      variance_options = list(exact_vcov = TRUE)
+    )))
+    # Oracle (rung 3): the bootstrap variance estimates the exact form; the
+    # band of 5 percent was fixed before the run, with 20,000 replicates.
+    rep <- withr::with_seed(
+      3,
+      quiet(as_svrepdesign(
+        s2,
+        type = "rwyb",
+        replicates = 20000
+      ))
+    )
+    expect_lt(abs(variance(rep) / exact - 1), 0.05, label = case)
+    expect_gte(min(stats::weights(rep, type = "analysis")), 0)
+  }
+})
+
+test_that("a two-phase RWYB is refused alike by the export and the report", {
+  skip_if_slow()
+  skip_if_not_installed("survey")
+  skip_if_not_installed("svrep")
+  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
+  frame <- data.frame(
+    id = 1:240,
+    psu = rep(1:24, each = 10),
+    size = 1 + (1:240) %% 5,
+    lon = (1:240 %% 17) / 17,
+    lat = (1:240 %% 13) / 13,
+    y = (1:240) %% 11
+  )
+  srs1 <- sampling_design() |> draw(n = 60)
+  cases <- list(
+    pps = list(
+      srs1,
+      sampling_design() |> draw(n = 20, method = "pps_brewer", mos = size)
+    ),
+    two_stage = list(
+      srs1,
+      sampling_design() |>
+        cluster_by(psu) |>
+        draw(n = 6) |>
+        add_stage() |>
+        draw(n = 2)
+    ),
+    rows_across_clusters = list(
+      sampling_design() |> cluster_by(psu) |> draw(n = 10),
+      sampling_design() |> draw(n = 30)
+    ),
+    spatial = list(
+      srs1,
+      sampling_design() |> draw(n = 20, method = "lpm2", spread = c(lon, lat))
+    )
+  )
+  class <- "samplyr_error_svrep_twophase_unsupported"
+  for (case in names(cases)) {
+    s1 <- quiet(execute(cases[[case]][[1]], frame, seed = 1))
+    s2 <- quiet(execute(cases[[case]][[2]], s1, seed = 2))
+    expect_error(
+      quiet(as_svrepdesign(s2, type = "rwyb", replicates = 50)),
+      class = class,
+      info = case
+    )
+    for (report in list(
+      quiet(variance_estimators(s2)),
+      quiet(variance_estimators(cases[[case]][[2]], s1))
+    )) {
+      row <- report$call == 'as_svrepdesign(x, type = "rwyb")'
+      expect_identical(report$status[row], "refused", info = case)
+      expect_identical(report$class[row], class, info = case)
+    }
+  }
+})

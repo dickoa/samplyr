@@ -49,11 +49,17 @@ frame_stack_columns <- c(".frame", ".domain")
 #' whatever their seeds. They count as such when more than half of the units
 #' they share, among the rows they selected outside certainty or, with
 #' [exante_overlaps()], in their registers, hold the same PRN value in both.
-#' A unit that ties by chance, as independent PRNs stored with few decimals
-#' can, does not couple them. The stack keeps its weights and point
-#' estimates, and its variance exports refuse it. Distinct seeds and distinct
-#' PRN columns are not evidence of independence: a PRN updated as `1 - prn`, for
-#' instance, couples two frames without a shared value.
+#' The stack keeps its weights and point estimates, and its variance exports
+#' refuse it. When fewer units share a PRN value, which independent PRNs
+#' stored with few decimals can do by chance, the exports warn
+#' (`samplyr_warning_frame_stack_prn_shared`): if those units were drawn on
+#' shared numbers, the variance leaves out the covariance of their
+#' selections, and a unit with a large value can carry most of the variance.
+#' None of these checks establishes independence. Distinct seeds and
+#' distinct PRN columns are not evidence of it: a PRN updated as `1 - prn`,
+#' for instance, couples two frames without a shared value. A stack of
+#' coordinated frames needs a variance estimator that carries the covariance
+#' between them, which these exports do not.
 #'
 #' # What it does not do
 #'
@@ -178,6 +184,8 @@ stack_frames <- function(..., membership, key, overlaps = NULL) {
   )
   warn_reused_frame_seeds(samples)
   coupled <- stack_prn_coupling(samples, key_col, raw_overlaps)
+  tied <- attr(coupled, "tied")
+  attributes(coupled) <- NULL
 
   stack <- new_frame_stack(
     samples,
@@ -186,6 +194,7 @@ stack_frames <- function(..., membership, key, overlaps = NULL) {
     overlaps = overlap_spec
   )
   attr(stack, "prn_coupled") <- coupled
+  attr(stack, "prn_tied") <- tied
   stack
 }
 
@@ -197,7 +206,9 @@ stack_frames <- function(..., membership, key, overlaps = NULL) {
 #' the key, and with registers given to `exante_overlaps()` the registers
 #' are compared as well, which reaches units only one frame selected. A
 #' component that took every row with certainty drew nothing on its PRNs.
-#' @return A character vector of pairs, such as `"a and b"`.
+#' @return A character vector of the coupled pairs, such as `"a and b"`,
+#'   with the attribute `tied` naming the pairs that share a PRN for some of
+#'   their common units but not most, as `"a and b (1 of 5 units)"`.
 #' @noRd
 stack_prn_coupling <- function(samples, key, overlaps) {
   prn_values <- lapply(samples, function(s) {
@@ -251,44 +262,55 @@ stack_prn_coupling <- function(samples, key, overlaps) {
   }
   nms <- names(samples)
   coupled <- character(0)
+  tied <- character(0)
   for (i in seq_along(nms)) {
     for (j in seq_along(nms)) {
       if (j <= i) {
         next
       }
-      pairs <- list(
-        list(prn_values[[i]], prn_values[[j]]),
-        list(registers[[i]], registers[[j]])
+      counts <- lapply(
+        list(
+          list(prn_values[[i]], prn_values[[j]]),
+          list(registers[[i]], registers[[j]])
+        ),
+        function(p) prn_shared_counts(p[[1]], p[[2]])
       )
-      shared <- any(vapply(
-        pairs,
-        function(p) prn_mostly_shared(p[[1]], p[[2]]),
-        NA
-      ))
-      if (shared) {
-        coupled <- c(coupled, paste(nms[[i]], "and", nms[[j]]))
+      pair <- paste(nms[[i]], "and", nms[[j]])
+      if (
+        any(vapply(counts, function(n) 2L * n[["tied"]] > n[["common"]], NA))
+      ) {
+        coupled <- c(coupled, pair)
+      } else if (any(vapply(counts, function(n) n[["tied"]] > 0L, NA))) {
+        # The source that compares more units speaks for the pair.
+        n <- counts[[which.max(vapply(counts, `[[`, 0L, "common"))]]
+        tied <- c(
+          tied,
+          sprintf("%s (%d of %d units)", pair, n[["tied"]], n[["common"]])
+        )
       }
     }
   }
-  coupled
+  structure(coupled, tied = tied)
 }
 
-#' Do most units two frames hold carry the same PRN in both?
+#' How many units two frames hold, and how many carry the same PRN in both
 #'
 #' Frames drawn on the same PRNs share them for nearly every unit they have
-#' in common. Independent PRNs stored with few decimals can still tie for a
-#' unit by chance, which a majority rule does not read as coupling.
+#' in common, which couples them. Independent PRNs stored with few decimals
+#' can also tie for a unit by chance, so a minority of ties is a warning.
 #' @param a,b Data frames of the key columns and `.prn`, or NULL.
+#' @return Integers `common` and `tied`.
 #' @noRd
-prn_mostly_shared <- function(a, b) {
+prn_shared_counts <- function(a, b) {
   if (NROW(a) == 0L || NROW(b) == 0L) {
-    return(FALSE)
+    return(c(common = 0L, tied = 0L))
   }
   key <- setdiff(names(a), ".prn")
   units <- vctrs::vec_unique(a[key])
-  common <- sum(vctrs::vec_in(units, b[key]))
-  tied <- NROW(vctrs::vec_unique(a[vctrs::vec_in(a, b), key, drop = FALSE]))
-  common > 0L && 2L * tied > common
+  c(
+    common = sum(vctrs::vec_in(units, b[key])),
+    tied = NROW(vctrs::vec_unique(a[vctrs::vec_in(a, b), key, drop = FALSE]))
+  )
 }
 
 #' The PRN each row was selected on at a stage, from the sample's record
@@ -313,6 +335,25 @@ recorded_prn_values <- function(record, stage_idx, rows) {
 #' @noRd
 check_stack_prn_coupling <- function(x, fn_name, call = caller_env()) {
   coupled <- attr(x, "prn_coupled")
+  tied <- attr(x, "prn_tied")
+  if (length(coupled) == 0L && length(tied) > 0L) {
+    cli_warn(
+      c(
+        "Frames {tied} hold the same permanent random number for some
+         units they share.",
+        "i" = "If those units were drawn on shared numbers, their selections
+               in the frames are dependent, and the variance, which adds the
+               frames' variances, leaves out that covariance. A unit with a
+               large value can carry most of it.",
+        "i" = "PRNs stored with few decimals also tie by chance. Draw each
+               frame on permanent random numbers of its own for a variance
+               the stack can carry."
+      ),
+      class = "samplyr_warning_frame_stack_prn_shared",
+      call = call
+    )
+    return(invisible(NULL))
+  }
   if (length(coupled) == 0L) {
     return(invisible(NULL))
   }
