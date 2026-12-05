@@ -763,14 +763,16 @@ test_that("a two-phase RWYB keeps the second phase's part under mse = FALSE", {
     type = "gen_boot",
     variance_options = list(exact_vcov = TRUE)
   )))
-  # Oracle (rung 3): the mean over 600 sets of 3 replicates estimates the
-  # exact form. The band of 12 percent, about three Monte Carlo standard
-  # errors, was fixed before the run; the second phase's part is most of
-  # the form, so a part shrunk by (R - 1) / R falls near 0.76.
+  # Oracle (rung 3): the mean over 2,000 sets of 3 replicates estimates the
+  # exact form. The draws follow the eigenvectors that the platform's LAPACK
+  # returns, so each platform sees its own realization of the seed. The
+  # band of 12 percent is about five Monte Carlo standard errors. The
+  # second phase's part is most of the form, so a part shrunk by
+  # (R - 1) / R falls near 0.77, five errors beyond the band.
   for (mse in c(TRUE, FALSE)) {
     v <- withr::with_seed(
       5,
-      replicate(600, {
+      replicate(2000, {
         variance(quiet(as_svrepdesign(
           s2,
           type = "rwyb",
