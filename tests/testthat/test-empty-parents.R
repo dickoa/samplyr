@@ -416,7 +416,7 @@ test_that("a continuation assigning panels counts a parent left empty", {
   stage1 <- execute(design, eas, stages = 1, seed = 1)
   # EA 6 lists no household.
   expect_true(6 %in% stage1$ea)
-  master <- execute(stage1, households, seed = 1, panels = schedule)
+  master <- execute(stage1, households, seed = 2, panels = schedule)
   record <- attr(master, "metadata")$panel_assignment
   expect_identical(record$pools[[1]]$size, 4L)
   empty <- attr(master, "metadata")$empty_parents[[1]]$rows

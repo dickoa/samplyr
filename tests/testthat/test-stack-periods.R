@@ -460,3 +460,31 @@ test_that("a period that reads a certainty unit at each subround stacks by occas
   stacked <- stack_periods(occasions[[1]], occasions[[2]])
   expect_false(anyDuplicated(stacked[c("period", "subround", "master_id")]) > 0)
 })
+
+test_that("the change multipliers of the help give the period contrast", {
+  skip_if_not_installed("survey")
+  # Oracle: closed form (rung 1). SRSWOR of 12 from 24 in three panels of 4
+  # gives each occasion weight 6. Period 1 is panel 1; period 2 averages
+  # panel 2 and panel 3, one per subround, so its total is 3 times theirs.
+  schedule <- data.frame(
+    panel = 1:3,
+    period = c(1L, 2L, 2L),
+    subround = c(1L, 1L, 2L)
+  )
+  frame <- data.frame(id = 1:24, y = (1:24) %% 5 + 1)
+  master <- sampling_design() |>
+    draw(n = 12) |>
+    execute(frame, seed = 7, panels = schedule)
+  truth <- 3 *
+    sum(master$y[master$.panel %in% 2:3]) -
+    6 * sum(master$y[master$.panel == 1])
+  both <- suppressWarnings(execute(master, period = 1:2))
+  both$change <- ifelse(both$.period == 2, 3 / 2, -3) * both$y
+  total <- survey::svytotal(~change, as_svydesign(both))
+  expect_equal(unname(stats::coef(total)), truth)
+  # Halving each period, right for periods of equal length, is not.
+  expect_false(isTRUE(all.equal(
+    sum(both$.weight * ifelse(both$.period == 2, 2, -2) * both$y),
+    truth
+  )))
+})

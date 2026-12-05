@@ -1770,3 +1770,105 @@ test_that("a single-stage pps object on a multistage sample warns", {
     class = "samplyr_warning_pps_single_stage"
   )
 })
+
+## The take-none hint of a cut-off design
+
+test_that("a zero take or an uncovered stratum points to filtering the frame", {
+  frame <- data.frame(
+    id = 1:30,
+    size = rep(c("small", "medium", "large"), each = 10)
+  )
+  strata <- c("small", "medium", "large")
+  text <- function(cnd) cli::ansi_strip(conditionMessage(cnd))
+  zero_hint <- "filter its units out of the frame and drop it from"
+  cover_hint <- "takes no units on purpose"
+  stratified <- sampling_design() |> stratify_by(size)
+
+  # A zero in a table or a named vector, for n and for frac.
+  zero_cases <- list(
+    n_table = list(
+      expr = quote(draw(
+        stratified,
+        n = data.frame(size = strata, n = c(0, 2, 10))
+      )),
+      arg = "n",
+      class = "samplyr_error_alloc_n_bounds"
+    ),
+    n_named = list(
+      expr = quote(draw(stratified, n = c(small = 0, medium = 2, large = 10))),
+      arg = "n",
+      class = "samplyr_error_alloc_n_bounds"
+    ),
+    frac_table = list(
+      expr = quote(draw(
+        stratified,
+        frac = data.frame(size = strata, frac = c(0, 0.2, 1))
+      )),
+      arg = "frac",
+      class = "samplyr_error_alloc_frac_bounds"
+    ),
+    frac_named = list(
+      expr = quote(draw(
+        stratified,
+        frac = c(small = 0, medium = 0.2, large = 1)
+      )),
+      arg = "frac",
+      class = "samplyr_error_alloc_frac_bounds"
+    )
+  )
+  checked <- character()
+  for (case in names(zero_cases)) {
+    z <- zero_cases[[case]]
+    cnd <- expect_error(eval(z$expr), class = z$class)
+    expect_match(text(cnd), paste0(zero_hint, " `", z$arg, "`"), fixed = TRUE)
+    checked <- c(checked, case)
+  }
+  expect_setequal(checked, names(zero_cases))
+
+  # A negative value or an unstratified zero is not a take-none stratum.
+  cnd <- expect_error(
+    draw(stratified, n = data.frame(size = strata, n = c(-1, 2, 10))),
+    class = "samplyr_error_alloc_n_bounds"
+  )
+  expect_no_match(text(cnd), zero_hint, fixed = TRUE)
+  cnd <- expect_error(
+    draw(sampling_design(), n = 0),
+    class = "samplyr_error_alloc_n_bounds"
+  )
+  expect_no_match(text(cnd), zero_hint, fixed = TRUE)
+
+  # An allocation that leaves a stratum out, as a table or a named vector.
+  cnd <- expect_error(
+    stratified |>
+      draw(n = data.frame(size = strata[-1], n = c(2, 10))) |>
+      execute(frame, seed = 1),
+    class = "samplyr_error_alloc_missing_coverage"
+  )
+  expect_match(text(cnd), cover_hint, fixed = TRUE)
+  cnd <- expect_error(
+    stratified |>
+      draw(frac = c(medium = 0.2, large = 1)) |>
+      execute(frame, seed = 1),
+    class = "samplyr_error_alloc_missing_coverage"
+  )
+  expect_match(text(cnd), cover_hint, fixed = TRUE)
+  # Both forms run once the take-none units leave the frame.
+  sample <- stratified |>
+    draw(n = data.frame(size = strata[-1], n = c(2, 10))) |>
+    execute(frame[frame$size != "small", ], seed = 1)
+  expect_setequal(unique(sample$size), c("medium", "large"))
+
+  # An auxiliary table that misses a stratum is not about the take.
+  cnd <- expect_error(
+    sampling_design() |>
+      stratify_by(
+        size,
+        alloc = "neyman",
+        variance = data.frame(size = strata[-1], var = c(1, 2))
+      ) |>
+      draw(n = 15) |>
+      execute(frame, seed = 1),
+    class = "samplyr_error_aux_missing_coverage"
+  )
+  expect_no_match(text(cnd), cover_hint, fixed = TRUE)
+})

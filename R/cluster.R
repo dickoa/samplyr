@@ -10,7 +10,8 @@
 #' @param ... Clustering variable(s) specified as bare column names that
 #'   identify the sampling units, or as `.data[[v]]` for a name held in a
 #'   variable. In most cases this is a single variable (e.g., school_id,
-#'   household_id).
+#'   household_id). Names held in a character vector `v` are spliced with
+#'   `!!!rlang::syms(v)`.
 #' @param nest Whether cluster ids are read within the stage's strata. `TRUE`
 #'   (the default) makes town 1 of county A and town 1 of county B two
 #'   different units. `FALSE` declares the ids unique across the strata and
@@ -170,7 +171,9 @@ cluster_by <- function(.data, ..., nest = TRUE) {
         "{.fn cluster_by} variables must be column names: bare, or
          {.code .data[[v]]} for a name held in a variable.",
         "x" = "Tidy-select helpers and expressions are not supported.",
-        "i" = "Example: {.code cluster_by(ea_id)}"
+        "i" = "Example: {.code cluster_by(ea_id)}",
+        "i" = "For names held in a character vector {.code v}, write
+               {.code cluster_by(!!!rlang::syms(v))}."
       ),
       class = "samplyr_error_grouping_variables"
     )

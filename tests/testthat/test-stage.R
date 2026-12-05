@@ -160,3 +160,32 @@ test_that("strata and clusters may be declared in either order", {
     draw(n = 2)
   expect_identical(one$stages, other$stages)
 })
+
+test_that("the leading add_stage() is optional, labeled or not", {
+  later <- function(design) {
+    design |>
+      stratify_by(region) |>
+      cluster_by(ea_id) |>
+      draw(n = 2, method = "pps_brewer", mos = households) |>
+      add_stage("Households") |>
+      draw(n = 5)
+  }
+  frame <- data.frame(
+    region = rep(c("A", "B"), each = 40),
+    ea_id = rep(1:16, each = 5),
+    households = rep(c(3, 8, 5, 12), each = 20),
+    hh = 1:80
+  )
+  implied <- later(sampling_design())
+  plain <- later(sampling_design() |> add_stage())
+  labeled <- later(sampling_design() |> add_stage("EAs"))
+  expect_length(implied$stages, 2L)
+  expect_identical(plain$stages, implied$stages)
+  expect_identical(labeled$stages[[1]]$label, "EAs")
+  rows <- function(design) {
+    s <- as.data.frame(execute(design, frame, seed = 7))
+    s[c("ea_id", "hh", ".weight")]
+  }
+  expect_identical(rows(plain), rows(implied))
+  expect_identical(rows(labeled), rows(implied))
+})

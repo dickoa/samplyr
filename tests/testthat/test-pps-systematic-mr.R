@@ -329,7 +329,7 @@ test_that("random groups repeat the selection and need no warning", {
   repeated <- execute(mr_design(), mr_frame(), seed = 1, reps = 6)
   rg <- expect_no_warning(as_svrepdesign(repeated, type = "random_groups"))
   expect_identical(ncol(rg$repweights), 6L)
-  report <- variance_estimators(execute(mr_design(), mr_frame(), seed = 1))
+  report <- variance_estimators(repeated)
   expect_identical(
     report$status[report$call == "as_svrepdesign(x, type = \"random_groups\")"],
     "supported"

@@ -137,10 +137,10 @@
 #' # block. A block can be hit more than once, so the values are expected
 #' # hits, and those of the large block exceed one.
 #' two_stage <- sampling_design() |>
-#'   add_stage() |>
+#'   add_stage("Blocks") |>
 #'   cluster_by(block) |>
 #'   draw(n = 4, method = "pps_multinomial", mos = block_pop) |>
-#'   add_stage() |>
+#'   add_stage("Persons") |>
 #'   draw(n = 2)
 #'
 #' hits <- exante_expectation(two_stage, register, key = person_id)

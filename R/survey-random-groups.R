@@ -20,53 +20,17 @@ build_random_groups_svrepdesign <- function(
       call = call
     )
   }
+  problem <- random_groups_input_problem(x)
+  if (!is_null(problem)) {
+    abort_samplyr(
+      problem$message,
+      class = problem$class,
+      call = call
+    )
+  }
   meta <- attr(x, "metadata")
   counts <- meta$replicate_rows
-  if (!".replicate" %in% names(x) || length(counts) < 2L) {
-    abort_samplyr(
-      c(
-        "Random groups need a sample with at least two replicates.",
-        "i" = "Execute the design with {.code execute(..., reps = R)}."
-      ),
-      class = "samplyr_error_random_groups_input",
-      call = call
-    )
-  }
-  present <- table(factor(as.character(x$.replicate), levels = names(counts)))
-  if (!identical(as.integer(present), as.integer(counts))) {
-    abort_samplyr(
-      c(
-        "Random groups need every replicate of the execution, complete.",
-        "x" = "This sample holds {sum(present > 0)} of the {length(counts)}
-               replicates, or not all of their rows."
-      ),
-      class = "samplyr_error_random_groups_input",
-      call = call
-    )
-  }
-  if (!isTRUE(meta$replicates_complete)) {
-    abort_samplyr(
-      c(
-        "The replicates of this sample share an earlier selection.",
-        "x" = "They continue one realized stage or phase, so they do not
-               vary with it, and random groups would leave its variance
-               out.",
-        "i" = "Execute the whole design with {.arg reps}, or replicate the
-               earlier stage or phase too and continue each replicate."
-      ),
-      class = "samplyr_error_random_groups_shared",
-      call = call
-    )
-  }
-
   df <- as.data.frame(x)
-  if (nrow(df) == 0L) {
-    abort_samplyr(
-      "Every replicate of this sample is empty.",
-      class = "samplyr_error_random_groups_input",
-      call = call
-    )
-  }
   n_groups <- length(counts)
   group <- match(as.character(df$.replicate), names(counts))
   repweights <- matrix(0, nrow(df), n_groups)
@@ -89,4 +53,60 @@ build_random_groups_svrepdesign <- function(
   )
   result$call <- call("as_svrepdesign", x = quote(x), type = "random_groups")
   result
+}
+
+#' What keeps a sample from random groups, in the order the export checks it
+#'
+#' Shared by the export and by `variance_estimators()`.
+#' @return NULL, or a list with the condition `class` and its `message`.
+#' @noRd
+random_groups_input_problem <- function(x) {
+  meta <- attr(x, "metadata")
+  counts <- meta$replicate_rows
+  input <- "samplyr_error_random_groups_input"
+  if (!".replicate" %in% names(x) || length(counts) < 2L) {
+    return(list(
+      class = input,
+      message = c(
+        "Random groups need a sample with at least two replicates.",
+        "i" = "Execute the design with {.code execute(..., reps = R)}."
+      )
+    ))
+  }
+  present <- table(factor(as.character(x$.replicate), levels = names(counts)))
+  if (!identical(as.integer(present), as.integer(counts))) {
+    return(list(
+      class = input,
+      message = c(
+        "Random groups need every replicate of the execution, complete.",
+        "x" = paste(
+          "This sample holds",
+          sum(present > 0),
+          "of the",
+          length(counts),
+          "replicates, or not all of their rows."
+        )
+      )
+    ))
+  }
+  if (!isTRUE(meta$replicates_complete)) {
+    return(list(
+      class = "samplyr_error_random_groups_shared",
+      message = c(
+        "The replicates of this sample share an earlier selection.",
+        "x" = "They continue one realized stage or phase, so they do not
+               vary with it, and random groups would leave its variance
+               out.",
+        "i" = "Execute the whole design with {.arg reps}, or replicate the
+               earlier stage or phase too and continue each replicate."
+      )
+    ))
+  }
+  if (nrow(x) == 0L) {
+    return(list(
+      class = input,
+      message = "Every replicate of this sample is empty."
+    ))
+  }
+  NULL
 }

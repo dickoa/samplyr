@@ -1994,9 +1994,9 @@ reconcile_certainty_register <- function(
 #'   y = rnorm(120) + rep(rnorm(24, sd = 0.5), each = 5)
 #' )
 #' sam <- sampling_design() |>
-#'   add_stage() |> cluster_by(cl) |>
+#'   add_stage("Clusters") |> cluster_by(cl) |>
 #'   draw(n = 12, method = "pps_brewer", mos = size) |>
-#'   add_stage() |> draw(n = 4) |>
+#'   add_stage("Units") |> draw(n = 4) |>
 #'   execute(frame, seed = 11)
 #'
 #' vc <- varcomp(sam, ~y)

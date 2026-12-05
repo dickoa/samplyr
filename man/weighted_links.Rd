@@ -27,13 +27,13 @@ of a target unit each link accounts for: a subsidiary's share of an
 enterprise's assets, a child's share of time with each parent.
 }
 \details{
-Lavallee section 4.5 generalizes the method to any such quantity with no
-loss of theory, subject to Constraint 4.1: the total over each target
-cluster must be strictly positive.
+\enc{Lavallée}{Lavallee} (2007, sec. 4.5) generalizes the method to any such
+quantity with no loss of theory, subject to Constraint 4.1: the total over
+each target cluster must be strictly positive.
 
-The argument is not called \code{theta}. Lavallee uses that name for normalized
-link constants and \code{survey::multiframe()} uses it for an unrelated
-frame-compositing factor, and a workflow can involve both.
+The argument is not called \code{theta}. \enc{Lavallée}{Lavallee} (2007) uses that
+name for normalized link constants and \code{survey::multiframe()} uses it for an
+unrelated frame-compositing factor, and a workflow can involve both.
 }
 \examples{
 # Used inside share_weights():
@@ -45,6 +45,9 @@ frame-compositing factor, and a workflow can involve both.
 #               multiplicity = weighted_links(asset_share,
 #                                             total = complete_links()))
 
+}
+\references{
+\enc{Lavallée}{Lavallee}, P. (2007). \emph{Indirect Sampling}. Springer.
 }
 \seealso{
 Other weight sharing:

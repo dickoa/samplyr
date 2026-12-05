@@ -669,6 +669,26 @@ test_that("a with-replacement component may repeat its key", {
   expect_identical(nrow(as.data.frame(frames)), 12L)
 })
 
+test_that("a second phase keeps the hits of its first phase apart", {
+  population <- frame_population()
+  rows <- population[population$in_a, , drop = FALSE]
+  wr <- sampling_design() |>
+    draw(n = 8, method = "srswr") |>
+    execute(rows, seed = 4)
+  # Phase 2 takes every row, so it holds each repeated unit once per hit.
+  phase2 <- execute(sampling_design() |> draw(frac = 1), wr, seed = 5)
+  expect_gt(sum(duplicated(phase2$id)), 0)
+  expect_false(".draw_1" %in% names(phase2))
+
+  frames <- stack_frames(
+    a = phase2,
+    b = frame_component("in_b", population),
+    membership = c(a = "in_a", b = "in_b"),
+    key = id
+  )
+  expect_identical(nrow(as.data.frame(frames)), 12L)
+})
+
 ## Independence
 
 # Frames a (ids 1 to 20) and b (ids 11 to 30) share the units 11 to 20.
@@ -813,6 +833,15 @@ test_that("a minority of shared PRNs that carries the variance is reported", {
     as_svrepdesign(stack, type = "rwyb", replicates = 20),
     class = "samplyr_warning_frame_stack_prn_shared"
   )
+})
+
+test_that("the tie count comes from a source that holds the ties", {
+  # The register compares more units but ties none of them, so the
+  # sample's count is reported.
+  counts <- list(c(common = 4L, tied = 1L), c(common = 9L, tied = 0L))
+  expect_identical(prn_tie_phrase("a and b", counts), "a and b (1 of 4 units)")
+  counts[[2]][["tied"]] <- 2L
+  expect_identical(prn_tie_phrase("a and b", counts), "a and b (2 of 9 units)")
 })
 
 test_that("registers show PRNs shared by units only one frame selected", {

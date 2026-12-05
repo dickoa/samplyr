@@ -31,19 +31,22 @@ weights.
 \item \code{.fpc_1}, \code{.fpc_2}, ...: Per-stage finite population correction
 values. The meaning depends on the method and context:
 \itemize{
-\item \strong{Equal-probability WOR} (\code{srswor}, \code{systematic}): \eqn{N_h} (stratum
-population size), or \eqn{N} if unstratified. The sampling fraction
-\eqn{f = n / N} is derived from this at variance-estimation time.
-\item \strong{PPS WOR} (\code{pps_brewer}, \code{pps_cps}, etc.): \eqn{N_h} (stratum
-population size), converted to \eqn{\pi_i = 1/w_i}{pi_i = 1/w_i}
-at survey export, because \code{survey::svydesign()} expects inclusion
-probabilities for unequal-probability stages.
-\item \strong{Clustered stages}: the number of clusters in the
-stratum/group, not the number of ultimate units.
-\item \strong{WR / PMR} (\code{srswr}, \code{pps_multinomial}, \code{pps_chromy},
-\code{pps_systematic_mr}): \eqn{\infty}{Inf}.
-These exports use no finite population correction and the
-Hansen-Hurwitz variance treatment. It is approximate for PMR.
+\item An equal-probability stage without replacement (\code{srswor},
+\code{systematic}) records \eqn{N_h}, the stratum population size, or
+\eqn{N} without strata. The sampling fraction \eqn{f = n / N} is
+derived from it when the variance is computed.
+\item A PPS stage without replacement (\code{pps_brewer}, \code{pps_cps} and the
+others) records \eqn{N_h} too. It is converted to
+\eqn{\pi_i = 1/w_i}{pi_i = 1/w_i} at survey export, because
+\code{survey::svydesign()} expects inclusion probabilities for
+unequal-probability stages.
+\item A clustered stage counts the clusters of the stratum or group, not
+the ultimate units.
+\item A stage drawn with replacement or minimum replacement (\code{srswr},
+\code{pps_multinomial}, \code{pps_chromy}, \code{pps_systematic_mr}, \code{cube_wr})
+records \eqn{\infty}{Inf}. Its exports use no finite population
+correction and the Hansen-Hurwitz variance treatment, which is
+approximate for minimum replacement and for \code{cube_wr}.
 }
 
 In a multi-stage design, each stage has its own \code{.fpc_k}. At survey
@@ -109,11 +112,14 @@ for a method without replacement, the expected hit count
 \eqn{E(K_i^{(k)})}{E(K_i(k))} for WR and PMR methods. The stage weight is
 \eqn{w_i^{(k)} = 1 / q_i^{(k)}}{w_i(k) = 1 / q_i(k)}:
 \itemize{
-\item \strong{SRS}: \eqn{w_i = N / n}{w = N/n}, constant for all units.
-\item \strong{Stratified SRS}: \eqn{w_i = N_h / n_h}{w = N_h/n_h} within stratum \eqn{h}.
-\item \strong{PPS WOR}: \eqn{w_i = 1 / \pi_i}{w_i = 1/pi_i}, with \eqn{\pi_i}{pi_i}
-from the measure of size by \code{sondage::inclusion_prob()}.
-\item \strong{WR / PMR}: \eqn{w_i = 1 / E(n_i)}{w_i = 1/E(n_i)} with
+\item Under SRS, \eqn{w_i = N / n}{w = N/n}, the same for all units.
+\item Under stratified SRS, \eqn{w_i = N_h / n_h}{w = N_h/n_h} within stratum
+\eqn{h}.
+\item Under PPS without replacement, \eqn{w_i = 1 / \pi_i}{w_i = 1/pi_i}, with
+\eqn{\pi_i}{pi_i} from the measure of size by
+\code{sondage::inclusion_prob()}.
+\item With replacement or minimum replacement,
+\eqn{w_i = 1 / E(n_i)}{w_i = 1/E(n_i)} with
 \eqn{E(n_i) = n \cdot p_i}{E(n_i) = n * p_i}. A unit selected \eqn{k}
 times appears \eqn{k} times, each with the same weight.
 }
@@ -139,9 +145,14 @@ selected EA give \eqn{(30/5) \times (50/12) = 25}{(30/5) * (50/12) = 25}.
 A new phase executed on an earlier phase's sample multiplies the phase-1
 weight by the conditional phase-2 weight,
 \eqn{w_i = w_i^{(1)} \times w_i^{(2 \mid 1)}}{w_i = w_i(1) * w_i(2 | 1)},
-which gives the Horvitz-Thompson estimator for WOR phases.
+which gives the double-expansion estimator, the \eqn{\pi^*}{pi*} estimator
+of \enc{Särndal}{Sarndal}, Swensson and Wretman (1992, sec. 9.3).
 }
 
+\references{
+\enc{Särndal}{Sarndal}, C.-E., Swensson, B. and Wretman, J. (1992). \emph{Model
+Assisted Survey Sampling}. Springer.
+}
 \seealso{
 \code{\link[=execute]{execute()}} which produces them, \code{\link[=frame_summary]{frame_summary()}} for the
 population structure behind them, \code{\link[=as_svydesign]{as_svydesign()}} for how they are

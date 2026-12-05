@@ -1423,6 +1423,52 @@ test_that("each hit of a unit drawn with replacement leaves out its own units", 
   expect_equal(sum(cohort_2$.weight), 12)
 })
 
+test_that("a cohort lists only the hits of the panels it opens", {
+  # Panel 1 is active in odd periods and panel 2 in even ones, and each
+  # opens a second cohort in periods 3 and 4.
+  schedule <- data.frame(period = rep(1:4, each = 2), panel = rep(1:2, 4))
+  schedule$active <- (schedule$period - schedule$panel) %% 2 == 0
+  schedule$visit <- ifelse(schedule$active, 1L, NA)
+  households <- data.frame(ea = rep(1:3, each = 6), hh = 1:18)
+  design <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 4, method = "srswr") |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 2)
+  master <- execute(
+    design,
+    data.frame(ea = 1:3),
+    stages = 1,
+    panels = schedule,
+    seed = 1
+  )
+  # EA 1 has a hit in each panel.
+  expect_setequal(master$.panel[master$ea == 1], 1:2)
+  for (t in 1:4) {
+    master <- execute(master, households, period = t, seed = 10 + t)
+  }
+  occasions <- lapply(1:4, function(t) {
+    as.data.frame(execute(master, period = t))
+  })
+  for (t in 3:4) {
+    now <- occasions[[t]]
+    before <- occasions[[t - 2L]]
+    for (hit in unique(now$.draw_1)) {
+      expect_length(
+        intersect(now$hh[now$.draw_1 == hit], before$hh[before$.draw_1 == hit]),
+        0L
+      )
+    }
+  }
+  # Each panel holds 2 of 4 hits, and each hit 2 of its EA's 6 households,
+  # so every occasion counts the 18 households exactly (closed form).
+  for (t in 1:4) {
+    expect_equal(sum(occasions[[t]]$.weight), 18, info = t)
+  }
+})
+
 test_that("a later cohort sizes its takes on the primary units it draws in", {
   schedule <- data.frame(
     period = c(1, 1, 2, 2),

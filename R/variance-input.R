@@ -131,7 +131,7 @@ build_variance_input <- function(
     # A balanced draw with replacement books the whole parts too, and its
     # extra hits can exceed one per unit.
     bwr <- wr && is_balanced_wr_draw(draw_spec)
-    pmr <- if (wr && (is_pmr_draw(draw_spec) || bwr)) {
+    pmr <- if (has_dependent_hits(draw_spec, entry$kind)) {
       variance_stage_hits(
         x,
         df,
@@ -260,7 +260,7 @@ build_variance_input <- function(
       },
       systematic_draw = is_systematic_draw(draw_spec),
       order = if (is_systematic_draw(draw_spec) && !all(collapsed[active])) {
-        variance_stage_order(x, df, design, stages, pos, unit, pool)
+        variance_stage_order(x, df, design, stages, pos, unit)
       }
     )
     # A unit taken with certainty passes its multiplier down unchanged, and
@@ -333,6 +333,16 @@ sample_in_draw_order <- function(x) {
 #' @noRd
 is_balanced_wr_draw <- function(draw_spec) {
   draw_spec$method %in% balanced_wr_methods
+}
+
+#' Whether a stage drawn with replacement has hits that depend on each other
+#'
+#' Minimum replacement and balanced draws with replacement. The variance
+#' input reads their hits unit by unit, and a two-phase form refuses them.
+#' @noRd
+has_dependent_hits <- function(draw_spec, kind) {
+  identical(kind, "wr") &&
+    (is_pmr_draw(draw_spec) || is_balanced_wr_draw(draw_spec))
 }
 
 #' Whether a stage's hits are the whole part of the expected hits or one more
@@ -493,12 +503,17 @@ variance_hit_element <- function(x, i) {
   if (is_null(selected) || is_null(selected$sample_row)) {
     return(NULL)
   }
+  offset <- replicate_sample_id_offset(x)
   function(d) {
     if (is_null(d$.sample_id)) {
       return(NULL)
     }
-    at <- match(d$.sample_id, selected$sample_row)
-    paste(selected$pool_id[at], selected$unit_id[at])
+    at <- match(d$.sample_id - offset, selected$sample_row)
+    ifelse(
+      is.na(at),
+      NA_character_,
+      paste(selected$pool_id[at], selected$unit_id[at])
+    )
   }
 }
 
@@ -1038,16 +1053,18 @@ variance_brewer_joint <- function(
 
 #' Each unit's position in the sampler's order at a systematic stage
 #'
-#' The frame digest records it (`selected$unit_id`, numbered across pools),
-#' linked to the sample's rows by `sample_row`, the `.sample_id` of the row,
-#' at an element stage and by the unit's key at a clustered one. The key is rebuilt on the input's rows
-#' with the digest's own function. Units placed nowhere, placed twice, or
-#' sharing a position within a pool leave the order unknown.
+#' The frame digest records it as `selected$unit_id`, unique within each of
+#' its pools, linked to the sample's rows by `sample_row`, the `.sample_id`
+#' of the row, at an element stage and by the unit's key at a clustered one.
+#' The key is rebuilt on the input's rows with the digest's own function.
+#' Units placed nowhere, placed twice, or sharing a position within a digest
+#' pool leave the order unknown. A variance stratum that merges design
+#' strata holds several digest pools.
 #' @return A list with `position`, per unit id (NA where unknown), and
 #'   `status`: "ok", "no_digest", "untraced" (a digest that keeps no
 #'   trace of the stage's selection) or "unmatched".
 #' @noRd
-variance_stage_order <- function(x, df, design, stages, pos, unit, pool) {
+variance_stage_order <- function(x, df, design, stages, pos, unit) {
   i <- stages[pos]
   digest <- get_frame_digest(x)
   if (is_null(digest) || identical(digest$status, "invalidated")) {
@@ -1059,12 +1076,13 @@ variance_stage_order <- function(x, df, design, stages, pos, unit, pool) {
     return(list(position = NULL, status = "untraced"))
   }
   cluster_vars <- design$stages[[i]]$clusters$vars
-  row_position <- if (is_null(cluster_vars)) {
+  at <- if (is_null(cluster_vars)) {
     # The sample's row identity, which a reordering of its rows keeps.
     if (is_null(selected$sample_row) || is_null(df$.sample_id)) {
       return(list(position = NULL, status = "unmatched"))
     }
-    selected$unit_id[match(df$.sample_id, selected$sample_row)]
+    ids <- df$.sample_id - replicate_sample_id_offset(x)
+    match(ids, selected$sample_row)
   } else {
     key_vars <- c(
       intersect(collect_ancestor_cluster_vars(design, i), names(df)),
@@ -1074,34 +1092,63 @@ variance_stage_order <- function(x, df, design, stages, pos, unit, pool) {
       return(list(position = NULL, status = "unmatched"))
     }
     keys <- digest_path_keys(df, seq_len(nrow(df)), key_vars)
-    selected$unit_id[match(keys, selected$key)]
+    own <- selected$key
+    if (anyDuplicated(own)) {
+      # Hits of one parent unit share keys; the digest names the hit.
+      occ <- stage[[1]]$pools$parent_occurrence
+      draw <- variance_parent_draw(df, i)
+      if (is_null(occ) || is_null(draw)) {
+        return(list(position = NULL, status = "unmatched"))
+      }
+      own <- paste(own, occ[match(selected$pool_id, stage[[1]]$pools$pool_id)])
+      keys <- paste(keys, df[[draw]])
+    }
+    match(keys, own)
   }
+  row_position <- selected$unit_id[at]
   first <- !duplicated(unit)
   position <- rep(NA_integer_, max(unit))
   position[unit[first]] <- as.integer(row_position[first])
-  # A unit's rows must agree, and units of one pool must not share one.
+  # A unit's rows must agree, and units of one digest pool must not share one.
   agrees <- tapply(row_position, unit, function(p) length(unique(p)) == 1L)
   placed <- !is.na(position[unit[first]])
   clash <- anyDuplicated(
-    paste(pool[first], position[unit[first]])[placed]
+    paste(selected$pool_id[at][first], position[unit[first]])[placed]
   ) >
     0L
-  if (!all(agrees) || clash) {
+  if (!all(agrees) || clash || !all(placed)) {
     return(list(position = NULL, status = "unmatched"))
   }
   list(position = position, status = "ok")
 }
 
+#' The hit column a stage's digest pools are qualified by, or NULL
+#'
+#' The digest names a pool's parent hit by the value of the latest earlier
+#' `.draw_k` column.
+#' @noRd
+variance_parent_draw <- function(df, i) {
+  draws <- grep("^\\.draw_[0-9]+$", names(df), value = TRUE)
+  k <- as.integer(sub("^\\.draw_", "", draws))
+  draws <- draws[k < i]
+  if (length(draws) == 0L) {
+    return(NULL)
+  }
+  draws[which.max(k[k < i])]
+}
+
 #' Values identifying each row's stage unit: strata and clusters of every
-#' stage down to this one, and the sample row for an element stage, or what
-#' `element` gives where a unit holds several rows
+#' stage down to this one with the hits of earlier stages, and the sample
+#' row for an element stage, or what `element` gives where a unit holds
+#' several rows
 #' @noRd
 variance_unit_key <- function(df, design, stages, pos, element = NULL) {
   vars <- unlist(lapply(stages[seq_len(pos)], function(k) {
     spec <- design$stages[[k]]
     c(spec$strata$vars, spec$clusters$vars)
   }))
-  parts <- as.list(df[unique(vars)])
+  draws <- intersect(paste0(".draw_", stages[seq_len(pos - 1L)]), names(df))
+  parts <- as.list(df[unique(c(vars, draws))])
   if (is_null(design$stages[[stages[pos]]]$clusters)) {
     parts$.sample_id <- if (is_null(element)) df$.sample_id else element(df)
   }

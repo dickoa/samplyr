@@ -137,11 +137,10 @@ each province to an integer adjacent to its expected count.
 }
 
 The last two keep exact first-order probabilities, but their joint
-probabilities are refused and their variance comes from \code{subbootstrap}
-replicates only, or \code{mrbbootstrap} ones when no size is given
-(\link{variance_estimation}). No method
-dominates the others, and the choice depends on the variance the analysis
-needs.
+probabilities and linearization are refused. Their variance comes from the
+generalized replicates, the generic \code{subbootstrap}, or \code{mrbbootstrap} when
+no size is given (\link{variance_estimation}). No method dominates the others,
+and the choice depends on the variance the analysis needs.
 }
 
 \section{Selection and inference}{
@@ -233,21 +232,21 @@ replacement do not, so a \code{type = "wor"} wrapper's tier is unknown.
 \references{
 \code{srswor}, \code{srswr}, \code{systematic}, \code{bernoulli}, \code{pps_systematic},
 \code{pps_multinomial}:
-Cochran, W.G. (1977). \emph{Sampling Techniques}, 3rd ed. Wiley.
+Cochran, W. G. (1977). \emph{Sampling Techniques}, 3rd ed. Wiley.
 
 \code{pps_brewer}:
-Brewer, K.R.W. (1975). A simple procedure for sampling
+Brewer, K. R. W. (1975). A simple procedure for sampling
 \eqn{\pi}{pi}pswor. \emph{Australian Journal of Statistics}, 17(3), 166-172.
 
 \code{pps_cps}: \enc{Hájek}{Hajek}, J. (1964). Asymptotic theory of rejective
 sampling with varying probabilities from a finite population. \emph{Annals of
 Mathematical Statistics}, 35(4), 1491-1523.
 
-Chen, X.-H., Dempster, A.P. and Liu, J.S. (1994). Weighted finite
+Chen, X.-H., Dempster, A. P. and Liu, J. S. (1994). Weighted finite
 population sampling to maximize entropy. \emph{Biometrika}, 81(3), 457-469.
 
 \code{pps_sampford}:
-Sampford, M.R. (1967). On sampling without replacement with unequal
+Sampford, M. R. (1967). On sampling without replacement with unequal
 probabilities of selection. \emph{Biometrika}, 54(3/4), 499-513.
 
 \code{pps_poisson}:
@@ -262,16 +261,16 @@ Ohlsson, E. (1998). Sequential Poisson sampling.
 \emph{Journal of Statistical Planning and Inference}, 62(2), 135-158.
 
 \code{pps_multinomial}, \code{srswr}:
-Hansen, M.H. and Hurwitz, W.N. (1943). On the theory of sampling from
+Hansen, M. H. and Hurwitz, W. N. (1943). On the theory of sampling from
 finite populations. \emph{Annals of Mathematical Statistics}, 14(4), 333-362.
 \doi{10.1214/aoms/1177731356}
 
 \code{pps_chromy}:
-Chromy, J.R. (1979). Sequential sample selection methods.
+Chromy, J. R. (1979). Sequential sample selection methods.
 \emph{Proceedings of the Survey Research Methods Section, ASA}, 401-406.
 
 \code{pps_systematic}, \code{pps_systematic_mr}:
-Madow, W.G. (1949). On the theory of systematic sampling, II.
+Madow, W. G. (1949). On the theory of systematic sampling, II.
 \emph{Annals of Mathematical Statistics}, 20(3), 333-354.
 \doi{10.1214/aoms/1177729988}
 
@@ -284,10 +283,11 @@ Chauvet, G. (2009). Stratified balanced sampling.
 
 \code{cube_wr}:
 Rubin, J. and Chauvet, G. (2026). With-replacement balanced sampling.
-\emph{Scandinavian Journal of Statistics}. \doi{10.1111/sjos.70091}
+\emph{Scandinavian Journal of Statistics}, 53(4), 1461-1470.
+\doi{10.1111/sjos.70091}
 
 \code{lpm2}:
-\enc{Grafström}{Grafstrom}, A., \enc{Lundström}{Lundstrom}, N.L.P. and
+\enc{Grafström}{Grafstrom}, A., \enc{Lundström}{Lundstrom}, N. L. P. and
 Schelin, L. (2012). Spatially balanced sampling through the pivotal method.
 \emph{Biometrics}, 68(2), 514-520. \doi{10.1111/j.1541-0420.2011.01699.x}
 
@@ -299,7 +299,7 @@ sampling. \emph{Journal of Statistical Planning and Inference}, 142(1),
 \enc{Grafström}{Grafstrom}, A. and Matei, A. (2018). Coordination of
 spatially balanced samples. \emph{Survey Methodology}, 44(2), 215-238.
 
-Matei, A., Smith, P.A., Smeets, M.J.E. and Klingwort, J. (2023).
+Matei, A., Smith, P. A., Smeets, M. J. E. and Klingwort, J. (2023).
 Targetted double control of burden in multiple surveys. \emph{Survey
 Methodology}, 49(2), 363-384.
 }

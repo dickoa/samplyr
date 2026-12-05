@@ -26,14 +26,18 @@
 #'
 #' # Design patterns
 #'
-#' **Pattern 1: Single-stage (no explicit `add_stage()`):**
+#' A single-stage design needs no `add_stage()`:
 #' ```r
 #' sampling_design() |>
 #'   stratify_by(...) |>
 #'   draw(...)
 #' ```
 #'
-#' **Pattern 2: Multi-stage (explicit stages):**
+#' A design with more than one stage opens every stage with a labeled
+#' `add_stage()`, the first included. The leading call is optional, since
+#' [sampling_design()] opens stage 1 and a design written without it selects
+#' the same units with the same weights, but it shows where the first stage
+#' starts and names it.
 #' ```r
 #' sampling_design() |>
 #'   add_stage(label = "Stage 1") |>

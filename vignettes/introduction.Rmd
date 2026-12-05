@@ -60,7 +60,7 @@ Six functions cover the ordinary workflow.
 | `stratify_by()` | Divide a stage into sampling strata |
 | `cluster_by()` | Name the units selected as clusters |
 | `draw()` | Choose the size and selection method |
-| `add_stage()` | Start another sampling stage |
+| `add_stage()` | Label the first stage or start the next stage |
 | `execute()` | Run the design against its frame or frames |
 
 Column names are stored in the design and resolved when a frame is supplied.
@@ -84,11 +84,34 @@ method it states how `n` was shared across the strata.
 Stratification samples independently within groups. Here `n = 260` is a total
 allocated across regions in proportion to their frame sizes.
 
+Two calls show what the design will do on this frame before anything is
+drawn. `frame_summary()` gives the take of each region, and
+`variance_estimators()` lists the variance estimators the sample will reach.
+
+```{r preflight-stratified}
+frame_summary(stratified_design, bfa_eas, detail = "pool") |>
+  select(region, N, n_target) |>
+  head(4)
+
+variance_estimators(stratified_design, bfa_eas) |>
+  filter(status == "supported") |>
+  pull(estimator)
+```
+
 ```{r}
 stratified_sample <- execute(stratified_design, bfa_eas, seed = 25)
 
 stratified_sample |>
   count(region, name = "n_sampled")
+```
+
+Each selected EA weighs the number of EAs in its region over the number
+selected there, so the weights add up to the number of EAs in the frame. The
+sample goes to survey as it is.
+
+```{r export-stratified, eval = requireNamespace("survey", quietly = TRUE)}
+sum(stratified_sample$.weight)
+as_svydesign(stratified_sample)
 ```
 
 If `stratify_by()` has no allocation rule, a scalar `n` is interpreted per
@@ -212,6 +235,10 @@ list are labels, not a join specification.
 
 ### Declare all three stages
 
+Each stage opens with a labeled `add_stage()`, the first included. The first
+call is optional, since `sampling_design()` opens stage 1, but it shows where
+the stage starts and gives it the name the printed design uses.
+
 ```{r design}
 household_design <- sampling_design("Three-stage household survey") |>
   add_stage("Communes") |>
@@ -231,6 +258,21 @@ The takes are four communes **per region**, three EAs **per selected
 commune**, and twelve households **per selected EA**. The first stage has no
 allocation rule, so `n = 4` is per stratum. A take that differs by EA is a
 table keyed by `ea_id`, described under `n` in `?draw`.
+
+The two area stages can be previewed on their registers before any
+selection. The household stage waits for the listing.
+
+```{r preflight-areas}
+frame_summary(
+  household_design,
+  list(commune_register, ea_register),
+  stages = 1:2
+) |>
+  select(stage, n_pools, N, n_target, n_certainty)
+```
+
+`n_certainty` counts the units large enough to be taken with certainty.
+Execution names them again when it draws.
 
 ### Select areas, then continue from the listing
 
@@ -299,9 +341,64 @@ survey::svymean(~consumption, as_svydesign(observed))
 ```
 
 This export uses Brewer's variance approximation for the PPS stages.
-`?variance_estimation` gives the alternatives, including RWYB replicates, and
-`vignette("survey-analysis")` continues with outcome joins, domains and
-nonresponse.
+`variance_estimators()` lists the estimators this sample reaches and how exact
+each one is.
+
+```{r estimators-households}
+variance_estimators(observed) |>
+  filter(status != "refused") |>
+  select(estimator, status)
+```
+
+`?variance_estimation` gives the reasons, and `vignette("survey-analysis")`
+continues with outcome joins, domains and nonresponse.
+
+## A validation subsample of a cohort
+
+A health study often measures a costly outcome on a subsample of a known
+cohort, every case and a random share of the controls. The cohort is the first
+phase, taken whole here, and the subsample is a second phase drawn from its
+rows.
+
+```{r cohort}
+cohort <- data.frame(
+  person_id = 1:600,
+  case = rep(c(FALSE, TRUE), times = c(540, 60))
+)
+
+enrolled <- sampling_design(title = "Cohort") |>
+  draw(frac = 1) |>
+  execute(cohort, seed = 7)
+
+validation <- sampling_design(title = "Validation substudy") |>
+  stratify_by(case) |>
+  draw(n = c("FALSE" = 60, "TRUE" = 60))
+
+validate_frame(validation, enrolled)
+variance_estimators(validation, enrolled) |>
+  filter(status == "supported") |>
+  pull(estimator)
+```
+
+```{r cohort-weights}
+subsample <- execute(validation, enrolled, seed = 8)
+
+subsample |>
+  as.data.frame() |>
+  count(case, .weight)
+```
+
+Every case keeps a weight of one, and each control stands for nine. The export
+is a two-phase design. The whole cohort is the first phase, so all of the
+variance comes from the subsample.
+
+```{r cohort-export, eval = requireNamespace("survey", quietly = TRUE)}
+set.seed(95)
+measured <- subsample |>
+  mutate(biomarker = rnorm(n(), mean = 5 + case))
+
+survey::svymean(~biomarker, as_svydesign(measured))
+```
 
 ## Fractions, replacement, and ordering
 
@@ -389,8 +486,9 @@ design afterwards. See `vignette("survey-analysis")` for that workflow.
 
 ## Choose your next step
 
-This article covered the design grammar, a first sample, and a three-stage
-household sample followed from area registers to households and observations.
+This article covered the design grammar, a first sample, a three-stage
+household sample followed from area registers to households and observations,
+and a validation subsample of a cohort, each checked before it was drawn.
 The next step on the main path is to analyze the sample:
 `vignette("survey-analysis")` covers outcome joins, domain estimates and
 variance choices.

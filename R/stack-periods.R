@@ -87,15 +87,19 @@
 #' # The variance of a change
 #'
 #' The variance of a change between two periods is that of the window of
-#' both, exported by [as_svydesign()], which reads the activation's quota
-#' blocks and the periods each unit is active in as second-phase strata
-#' ([panel_assignment]). Each period enters the window at half its weight,
-#' so the change is the window's total of the outcome times 2 in the later
-#' period and -2 in the earlier:
+#' both, exported by [as_svydesign()] by ultimate clusters, the
+#' approximation it uses for every occasion. The export reads the
+#' activation's quota blocks and the periods each unit is active in as
+#' second-phase strata ([panel_assignment]). The window averages its `M`
+#' occasions, so a period of `m` occasions enters it at `m / M` of its
+#' total. The change is the window's total of the outcome times `M / m2` in
+#' the later period and `-M / m1` in the earlier, for `m1` and `m2` the
+#' occasions of each. Periods of equal length give 2 and -2. With one
+#' occasion in period 1 and two in period 2:
 #'
 #' ```r
 #' both <- execute(master, period = c(1, 2))
-#' both$change <- ifelse(both$.period == 2, 2, -2) * both$y
+#' both$change <- ifelse(both$.period == 2, 3 / 2, -3) * both$y
 #' survey::svytotal(~change, as_svydesign(both))
 #' ```
 #'
@@ -148,7 +152,7 @@
 #'
 #' @references
 #' Berger, Y. G. (2004). Variance estimation for measures of change in
-#' probability sampling. *Canadian Journal of Statistics*, 32, 451-467.
+#' probability sampling. *Canadian Journal of Statistics*, 32(4), 451-467.
 #'
 #' Tam, S. M. (1984). On covariances from overlapping samples. *The
 #' American Statistician*, 38, 288-289.

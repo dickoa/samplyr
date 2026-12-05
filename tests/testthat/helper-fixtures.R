@@ -180,3 +180,14 @@ quiet_joint_approximation <- function(expr) {
     }
   )
 }
+
+## A linked call that reuses its input's seed where the test reads nothing
+## the restarted stream changes, such as one draw pinned by its seed.
+reused_seed <- function(expr) {
+  withCallingHandlers(
+    expr,
+    samplyr_warning_stage_seed_reused = function(w) {
+      invokeRestart("muffleWarning")
+    }
+  )
+}

@@ -93,10 +93,15 @@
 #' entered the population since the previous vintage. No unit can appear on
 #' both frames, so the selections are disjoint by construction, each unit
 #' belongs to exactly one, and the component weights are already the right
-#' ones for the combined live set. A refresher drawn from the *whole*
+#' ones for the combined live set. When the selections are also drawn
+#' independently, a total over the live set is the sum of the component
+#' totals and its variance the sum of their variances. Export each component
+#' with [as_svydesign()] and add them, as the example does. A mean or a ratio
+#' over the combined set needs the linearized combination of those totals,
+#' which is left to the analyst. A refresher drawn from the *whole*
 #' population at a later vintage is the other case: a unit present at both
 #' times had two chances of selection, and combining then needs a union
-#' probability, which is a multi-frame problem rather than a scheduling one.
+#' probability, which is a multiple-frame problem rather than a scheduling one.
 #'
 #' @param selections A named list of executed `tbl_sample` objects, one per
 #'   selection. Each must be complete, unmodified and a single replicate.
@@ -144,7 +149,20 @@
 #' )
 #' program
 #'
-#' execute(program, period = 2)
+#' occasion <- execute(program, period = 2)
+#' occasion
+#'
+#' # The two selections are disjoint and drawn independently, so their totals
+#' # and variances add over the live set.
+#' if (requireNamespace("survey", quietly = TRUE)) {
+#'   totals <- lapply(occasion, function(s) {
+#'     survey::svytotal(~value, as_svydesign(s))
+#'   })
+#'   c(
+#'     total = sum(vapply(totals, coef, numeric(1))),
+#'     se = sqrt(sum(vapply(totals, vcov, numeric(1))))
+#'   )
+#' }
 #'
 #' @references
 #' Smith, P., Lynn, P. and Elliot, D. (2009). Sample design for
@@ -895,6 +913,29 @@ new_rotation_occasion <- function(selections, occasion, program) {
 #'   weights.
 #' @seealso [rotation_program()], and [execute()] with `period`, which
 #'   returns the occasion.
+#' @examples
+#' frame <- data.frame(id = 1:100, value = rnorm(100))
+#' startup <- sampling_design() |>
+#'   draw(n = 20) |>
+#'   execute(frame, seed = 1, panels = 2)
+#' entrants <- data.frame(id = 101:130, value = rnorm(30))
+#' refresh <- sampling_design() |>
+#'   draw(n = 6) |>
+#'   execute(entrants, seed = 2)
+#' program <- rotation_program(
+#'   selections = list(startup = startup, refresh = refresh),
+#'   entry_period = c(startup = 1, refresh = 2),
+#'   schedule = data.frame(
+#'     selection = rep(c("startup", "startup", "refresh"), times = 2),
+#'     panel = rep(c(1, 2, 1), times = 2),
+#'     period = rep(1:2, each = 3),
+#'     active = c(TRUE, TRUE, FALSE, FALSE, TRUE, TRUE)
+#'   )
+#' )
+#'
+#' # The units to visit at period 2, one row per selection that drew them
+#' visits <- as.data.frame(execute(program, period = 2))
+#' table(visits$.selection)
 #' @export
 as.data.frame.rotation_occasion <- function(x, ...) {
   rlang::check_dots_empty()

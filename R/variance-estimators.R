@@ -146,7 +146,7 @@
 #' Preston, J. (2009). Rescaled bootstrap for stratified multistage
 #' sampling. *Survey Methodology*, 35(2), 227-234.
 #'
-#' Rao, J.N.K., Wu, C.F.J. and Yue, K. (1992). Some recent work on
+#' Rao, J. N. K., Wu, C. F. J. and Yue, K. (1992). Some recent work on
 #' resampling methods for complex surveys. *Survey Methodology*, 18(2),
 #' 209-217.
 #'
@@ -305,6 +305,7 @@ variance_estimators <- function(x, frame = NULL) {
     rows <- lapply(rows, declared_variance_row, declared)
   }
   if (is_tbl_sample(x)) {
+    rows <- lapply(rows, random_groups_sample_row, sample = x)
     rows <- lapply(rows, empty_sample_row, sample = x)
   }
   # Both exports refuse the route before an empty sample.
@@ -330,6 +331,9 @@ variance_estimators <- function(x, frame = NULL) {
       }
       row
     })
+  }
+  if (is_tbl_sample(x)) {
+    rows <- lapply(rows, replicated_sample_row, sample = x)
   }
   tibble::tibble(
     estimator = vapply(rows, `[[`, "", "estimator"),
@@ -1301,7 +1305,8 @@ singlephase_estimator_rows <- function(
           brewer_findings(traits, facts, common$certain),
           common$collapsed,
           common$risks,
-          lonely_findings(traits, facts)
+          # survey's Poisson design reads no stratum's spread.
+          if (!single_stage_poisson(traits)) lonely_findings(traits, facts)
         )
       ),
       joint = joint_estimator_row(entry, traits, facts, common),
@@ -1467,6 +1472,20 @@ one_unit_findings <- function(traits, facts) {
   note <- "Stage 1 holds a single primary unit not recorded as taken with
     certainty, which has no variance estimate"
   fact <- stage_fact(facts, first$stage)
+  if (isTRUE(fact$realized) && !fact$fixed) {
+    if (fact$n_units == 1L && fact$n_certainty == 0) {
+      return(list(finding(
+        "refused",
+        "samplyr_error_export_one_unit",
+        "Stage 1 drew a single primary unit, which survey's design cannot
+          take. `as_svrepdesign(type = \"fay_gen_rep\")` gives the variance
+          of a random-size draw from one unit",
+        stage = first$stage,
+        decided_by = "sample"
+      )))
+    }
+    return(list())
+  }
   if (!is_null(fact)) {
     drawn <- sum(fact$takes[!fact$pool_census])
     if (
@@ -1804,6 +1823,12 @@ brewer_findings <- function(traits, facts = NULL, certain = integer(0)) {
     }
   }
   out
+}
+
+#' Is the design one Poisson stage, exported with survey's Poisson design?
+#' @noRd
+single_stage_poisson <- function(traits) {
+  length(traits) == 1L && identical(traits[[1]]$kind, "rs_poisson")
 }
 
 #' Strata left with one sampled unit, which survey stops on by default
@@ -3240,6 +3265,56 @@ empty_sample_row <- function(row, sample) {
   row
 }
 
+#' Random groups read a sample's replicates after its emptiness
+#' @noRd
+random_groups_sample_row <- function(row, sample) {
+  if (!identical(row$estimator, "Random groups")) {
+    return(row)
+  }
+  problem <- random_groups_input_problem(sample)
+  if (is_null(problem)) {
+    row$sample_risk <- NA_character_
+    return(row)
+  }
+  refused_by_sample(
+    row,
+    problem$class,
+    cli::format_inline(problem$message[[1]])
+  )
+}
+
+#' Every export but random groups reads a sample's replicates first
+#' @noRd
+replicated_sample_row <- function(row, sample) {
+  if (
+    identical(row$status, "not applicable") ||
+      identical(row$estimator, "Random groups") ||
+      !".replicate" %in% names(sample) ||
+      !(anyNA(sample$.replicate) || has_multiple_replicates(sample))
+  ) {
+    return(row)
+  }
+  refused_by_sample(
+    row,
+    "samplyr_error_replicated_sample_unsupported",
+    "The sample holds several replicates. Filter one first, with
+      `filter(.replicate == r)`"
+  )
+}
+
+#' Refuse a row on what the sample itself shows
+#' @noRd
+refused_by_sample <- function(row, class, note) {
+  row$status <- "refused"
+  row$decided_by <- "sample"
+  row$class <- class
+  row$note <- note
+  row$sample_risk <- NA_character_
+  row$phase <- NA_integer_
+  row$stage <- NA_integer_
+  row
+}
+
 #' What the generalized replicates meet, in the order the export meets it
 #'
 #' The stage's variance form is chosen by the export's own routing
@@ -3515,6 +3590,23 @@ genrep_twophase_findings <- function(
     },
     genrep_findings(key, traits1, NULL, common1, list(), sample = phase1)
   )
+  # The export refuses these before it builds phase 1's form.
+  dependent1 <- Filter(function(t) has_dependent_hits(t$draw, t$kind), traits1)
+  if (length(dependent1) > 0L) {
+    out <- c(
+      list(finding(
+        "refused",
+        "samplyr_error_genrep_unsupported",
+        paste0(
+          dependent1[[1]]$name,
+          " of the first phase is drawn with minimum replacement or",
+          " balanced with replacement, which has no two-phase form here"
+        ),
+        stage = dependent1[[1]]$stage
+      )),
+      out
+    )
+  }
   out <- lapply(out, function(f) {
     f$phase <- 1L
     f
@@ -3964,21 +4056,10 @@ twophase_estimator_rows <- function(design, traits, phase1, sample2 = NULL) {
       ),
       joint = estimator_row(
         entry,
-        c(
-          twophase_linearization_findings(
-            design,
-            traits,
-            phase1,
-            design1,
-            stages1,
-            df1,
-            user_pps = TRUE,
-            sample2 = sample2
-          ),
-          phase1_one_unit_findings(design1, stages1, df1),
-          phase1_lonely_findings(phase1, design1, stages1),
-          phase2_one_unit_findings(design, design1, stages1, df1, sample2),
-          twophase_phase2_lonely_findings(sample2, design, traits, phase1)
+        list(),
+        not_applicable = paste(
+          "A two-phase export takes no `pps`. It supplies the phase-2 joint",
+          "probabilities itself where it can, see Taylor linearization"
         )
       ),
       random_groups = estimator_row(
@@ -4210,7 +4291,6 @@ twophase_linearization_findings <- function(
   design1,
   stages1,
   df1,
-  user_pps = FALSE,
   sample2 = NULL
 ) {
   prev <- list(design = design1, stages = stages1, sample = phase1)
@@ -4403,19 +4483,14 @@ twophase_linearization_findings <- function(
       )
     ))
   }
-  if (user_pps) {
-    return(c(
-      out,
-      refuse(
-        "samplyr_error_twophase_phase2_pps",
-        "A two-phase export takes no `pps`. It supplies the phase-2 joint
-       probabilities itself where it can, see Taylor linearization"
-      )
-    ))
-  }
   spec2 <- list(stage = traits)
+  multirow <- twophase_phase2_multirow(
+    phase1,
+    design,
+    vapply(traits, `[[`, integer(1), "stage")
+  )
   joint <- tryCatch(
-    check_twophase_phase2_family(spec2, NULL, NULL),
+    check_twophase_phase2_family(spec2, NULL, NULL, multirow = multirow),
     samplyr_error_twophase_phase2_pps = function(e) e,
     samplyr_error_twophase_phase2_wr = function(e) e
   )
@@ -4436,6 +4511,21 @@ twophase_linearization_findings <- function(
       function(t) t$method,
       ""
     ))
+    if (length(traits) == 1L && multirow) {
+      return(c(
+        out,
+        refuse(
+          "samplyr_error_twophase_phase2_pps",
+          paste0(
+            "Phase 2 draws clusters of several rows with ",
+            paste(methods, collapse = ", "),
+            ", and survey's two-phase estimator reads their joint",
+            " probabilities row by row"
+          ),
+          phase = 2L
+        )
+      ))
+    }
     return(c(
       out,
       refuse(
@@ -4524,7 +4614,7 @@ twophase_linearization_findings <- function(
       ))
     )
   }
-  if (length(vanished) > 0L && !user_pps) {
+  if (length(vanished) > 0L) {
     out <- c(out, twophase_empty_unit_findings(sample2))
   }
   out

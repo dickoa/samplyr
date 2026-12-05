@@ -529,12 +529,11 @@ build_rwyb_twophase_svrepdesign <- function(
     )
   }
   scale <- if (mse) 1 / replicates else 1 / (replicates - 1)
-  # The conditional draws on RWYB's scale.
-  spread <- sqrt(1 / (scale * replicates))
+  # Unit-variance draws, like each phase-1 deviation under either `mse`.
   d <- variance_nested_perturb(
     nested,
     function(rank) {
-      spread * matrix(stats::rnorm(rank * replicates), rank, replicates)
+      matrix(stats::rnorm(rank * replicates), rank, replicates)
     },
     replicates,
     phase1 = factors1 - 1

@@ -1587,6 +1587,15 @@ phase_row_column <- function(x) {
   paste0(".phase", sample_phase_index(x), "_row")
 }
 
+#' The columns telling apart the hits of one unit
+#'
+#' `.draw_k` of this phase's stages, and `.phase<j>_draw_k` carried from an
+#' earlier phase.
+#' @noRd
+hit_columns <- function(nms) {
+  grep("^\\.(phase[0-9]+_)?draw_[0-9]+$", nms, value = TRUE)
+}
+
 #' The hit numbers of a sample, under the names a later phase reads them by
 #'
 #' `.draw_k` numbers the hits of a stage that can take a unit more than

@@ -175,7 +175,7 @@ One consequence is worth stating plainly: a named rule can be departed from when
 
 The constrained real-valued targets are then rounded with largest-remainder (Hare-Niemeyer) rounding that preserves \(\sum n_h = n\) and stays inside every bound.
 
-With-replacement (`srswr`, `pps_multinomial`) and minimum-replacement (`pps_chromy`, `pps_systematic_mr`) designs can select a unit more than once, so \(N_h\) is not a bound on the number of draws and only `min_n` and `max_n` apply. Per-stratum sizes supplied directly, rather than through `alloc`, are instructions and are never redistributed.
+With-replacement (`srswr`, `pps_multinomial`, `cube_wr`) and minimum-replacement (`pps_chromy`, `pps_systematic_mr`) designs can select a unit more than once, so \(N_h\) is not a bound on the number of draws and only `min_n` and `max_n` apply. Per-stratum sizes supplied directly, rather than through `alloc`, are instructions and are never redistributed.
 
 ### `cluster_by()`: define the sampling unit
 
@@ -236,7 +236,7 @@ The cube method [@devilletille2004] selects a fixed-size sample that satisfies (
 
 When stratified, the stratified cube algorithm [@chauvet2009] runs flight phases per stratum, then a global flight phase, then per-stratum landing phases.
 
-`cube_wr` is the cube method with replacement: a unit takes the whole part of its expected hits for sure, and the hits beyond it are balanced on `aux`. Its strata are drawn apart, and the stages below it must take every unit. `?draw` gives its rules.
+`cube_wr` is the cube method with replacement [@rubin2026]: a unit takes the whole part of its expected hits for sure, and the hits beyond it are balanced on `aux`. Its strata are drawn apart, and the stages below it must take every unit. `?selection_methods` gives its rules.
 
 LPM2 and SCPS instead use the coordinates supplied through `spread`. They do not accept cube auxiliaries or count bounds. At most 2 stages may use a balanced-family method. Certainty rules are not accepted by the cube method, LPM2 or SCPS, and of the last two only SCPS accepts a PRN.
 
@@ -381,9 +381,10 @@ replacement keep a separate term for the lower stages, as
 `?variance_estimation` describes.
 
 Bounded cube, LPM2, and SCPS do not currently have supported linearization
-estimators. Their variance needs `as_svrepdesign(type = "subbootstrap")`, or
-`"mrbbootstrap"` when no size is given, which `?variance_estimation`
-describes.
+estimators. Their variance comes from the generalized replicates
+(`as_svrepdesign(type = "gen_boot")` or `"fay_gen_rep"`), the generic
+`"subbootstrap"`, or `"mrbbootstrap"` when no size is given, which
+`?variance_estimation` describes.
 
 ## Weights for a population other than the one sampled
 

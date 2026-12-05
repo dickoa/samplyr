@@ -158,7 +158,7 @@ Methods}, American Statistical Association.
 Preston, J. (2009). Rescaled bootstrap for stratified multistage
 sampling. \emph{Survey Methodology}, 35(2), 227-234.
 
-Rao, J.N.K., Wu, C.F.J. and Yue, K. (1992). Some recent work on
+Rao, J. N. K., Wu, C. F. J. and Yue, K. (1992). Some recent work on
 resampling methods for complex surveys. \emph{Survey Methodology}, 18(2),
 209-217.
 

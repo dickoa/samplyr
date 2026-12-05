@@ -51,7 +51,12 @@ the next unexecuted stage.}
 \code{.Machine$integer.max}. A given seed leaves the session's random number
 stream untouched. With \code{seed = NULL}, selection draws from the session
 stream and advances it, and \code{\link[=replay_design]{replay_design()}} refuses the resulting
-sample because its receipt cannot reproduce it.}
+sample because its receipt cannot reproduce it. A call that continues a
+sample, or draws a new phase from one, with the seed that sample
+recorded restarts its stream, so the two selections are not
+independent. It warns with \code{samplyr_warning_stage_seed_reused} when
+both calls draw at random, that is outside permanent random numbers and
+stages that take every unit.}
 
 \item{panels}{Rotation groups (panels) to partition the sample into, as an
 integer count, a rotation schedule (a data frame with integer \code{panel}
@@ -363,9 +368,9 @@ nrow(sample)  # 12 households in each selected EA
 
 ## Later stages drawn one subround at a time
 monthly <- sampling_design() |>
-  add_stage() |> stratify_by(region) |> cluster_by(ea_id) |>
+  add_stage("EAs") |> stratify_by(region) |> cluster_by(ea_id) |>
     draw(n = 12, method = "pps_systematic", mos = households) |>
-  add_stage() |> draw(n = 5) |>
+  add_stage("Households") |> draw(n = 5) |>
   execute(bfa_eas, stages = 1, seed = 1, panels = subrounds(12))
 # The EAs of month 3 go to the listing team
 month_3 <- dplyr::filter(as.data.frame(monthly), .panel == 3)

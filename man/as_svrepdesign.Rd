@@ -31,7 +31,10 @@ strata and use nothing below them. The last five use more of the
 design.
 \itemize{
 \item \code{"auto"} (default): survey's choice, \code{"JKn"} for a stratified first
-stage and \code{"JK1"} otherwise.
+stage and \code{"JK1"} otherwise. A first stage drawn with probabilities
+proportional to size without replacement, or one holding units taken
+with probability 1 above a later stage, is stratified in the replicate
+design, so \code{"auto"} takes \code{"JKn"} for it and \code{"JK1"} is refused.
 \item \code{"JK1"} and \code{"JKn"}: the delete-one jackknife of an unstratified
 first stage, and its stratified form (Wolter 2007, ch. 4). They keep
 the finite population correction of an equal-probability first stage.
@@ -354,6 +357,48 @@ registered method, and for a stratum holding a single extra hit.
 }
 }
 
+\section{Matched replicates of two phases}{
+With a \code{seed} in \code{variance_options}, the \code{"gen_boot"} factors of a two-phase
+sample are built on those of its first phase. A second-phase row takes the
+factor of its first-phase row plus an independent part for the second phase.
+In a second-phase stratum of fixed size, the mean of those first-phase
+factors over the stratum's second-phase units is replaced by their mean over
+all its first-phase units. Such a stratum estimates its count as the first
+phase does, and the replicates then do too. The variance of a second-phase
+total is unchanged unless a part is projected, as below, and the first phase
+exported with the same seed, \code{replicates} and options has matched columns, so
+a calibration of the second phase on first-phase estimates can be recomputed
+in every replicate, for instance by \code{svrep::calibrate_to_sample()} with
+\code{control_col_matches = seq_len(replicates)}. The two exports can take
+different \code{tau}, so their columns match in their deviations times the square
+root of each design's \code{scale}, which \code{svrep} accounts for. Replicating the
+first phase alone and restricting it to the second-phase rows understates the
+variance of such an estimator as the first-phase fraction grows (Kim and Yu
+2011).
+
+The construction exists for a Bernoulli or Poisson second phase and for
+an SRSWOR second phase. The independent part has the covariance of the
+two-phase form, which the section "Generalized replicates" of
+\link{variance_estimation} gives, less the mapped first-phase form. That difference is
+positive semidefinite for a second phase stratified as the first or not
+at all, whose strata have fixed first-phase counts. It can be indefinite
+when the second-phase strata cut across the strata of the first phase,
+and for a first phase by Poisson sampling or with unequal
+probabilities. It then follows \code{psd}. By default it is projected to the
+nearest positive semidefinite matrix, with a warning
+(\code{samplyr_warning_psd_projected}): the columns stay matched, and the
+variance of a second-phase total is at or above the form's, where the
+unseeded export gives the form's. With \code{psd = "refuse"} the export has
+no such construction and keeps the form's variance. The form must also
+stay within \code{max_pool}, and with \code{exact_vcov} the construction needs
+more replicates than the two phases' ranks together.
+
+\code{attr(design, "samplyr_replication")$phase1_aligned} says whether the
+construction was used, and \code{phase1_projected} whether its independent
+part was projected. When \code{phase1_aligned} is \code{FALSE} the columns are not
+matched with the first phase's.
+}
+
 \section{Variance by selection method}{
 The generic types are refused for Poisson sampling, which needs
 \code{"rwyb"}, \code{"gen_boot"} or \code{"fay_gen_rep"}. LPM2 and SCPS take the local
@@ -386,6 +431,9 @@ survey::SE(survey::svytotal(~households, boot))
 \dontshow{\}) # examplesIf}
 }
 \references{
+Ash, S. (2014). Using successive difference replication for estimating
+variances. \emph{Survey Methodology}, 40(1), 47-59.
+
 Beaumont, J.-F. and \enc{Émond}{Emond}, N. (2022). A bootstrap variance
 estimation method for multistage sampling and two-phase sampling when
 Poisson sampling is used at the second phase. \emph{Stats}, 5(2), 339-357.
@@ -399,9 +447,6 @@ Bertail, P. and Combris, P. (1997). Bootstrap \enc{généralisé}{generalise}
 d'un sondage. \emph{Annales \enc{d'Économie}{d'Economie} et de Statistique}, 46.
 \doi{10.2307/20076068}
 
-Ash, S. (2014). Using successive difference replication for estimating
-variances. \emph{Survey Methodology}, 40(1), 47-59.
-
 Breidt, F. J. and Chauvet, G. (2011). Improved variance estimation for
 balanced samples drawn via the cube method. \emph{Journal of Statistical
 Planning and Inference}, 141(1), 479-487.
@@ -411,7 +456,7 @@ Brewer, K. R. W. (1975). A simple procedure for sampling
 \eqn{\pi}{pi}pswor. \emph{Australian Journal of Statistics}, 17(3), 166-172.
 
 Canty, A. J. and Davison, A. C. (1999). Resampling-based variance
-estimation for labour force surveys. \emph{The Statistician}, 48, 379-391.
+estimation for labour force surveys. \emph{The Statistician}, 48(3), 379-391.
 
 Chauvet, G. (2021). A note on Chromy's sampling procedure. \emph{Journal of
 Survey Statistics and Methodology}, 9(5), 1050-1061.
@@ -433,10 +478,13 @@ Higham, N. J. (1988). Computing a nearest symmetric positive
 semidefinite matrix. \emph{Linear Algebra and its Applications}, 103,
 103-118.
 
+Kim, J. K. and Yu, C. L. (2011). Replication variance estimation under
+two-phase sampling. \emph{Survey Methodology}, 37(1), 67-74.
+
 Preston, J. (2009). Rescaled bootstrap for stratified multistage
 sampling. \emph{Survey Methodology}, 35(2), 227-234.
 
-Rao, J.N.K., Wu, C.F.J. and Yue, K. (1992). Some recent work on
+Rao, J. N. K., Wu, C. F. J. and Yue, K. (1992). Some recent work on
 resampling methods for complex surveys. \emph{Survey Methodology}, 18(2),
 209-217.
 

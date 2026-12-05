@@ -752,3 +752,60 @@ test_that("new replicates drawn from one replicate keep the whole of it", {
     )
   }
 })
+
+## The variance of one replicate beyond the first
+
+test_that("a replicate beyond the first finds its rows in the digest", {
+  skip_if_not_installed("survey")
+  # The extracted replicate's digest numbers its rows from 1, and its
+  # `.sample_id` continues the stack's numbering.
+  vcov_total <- function(sample, options) {
+    svy <- suppressWarnings(as_svrepdesign(
+      sample,
+      type = "fay_gen_rep",
+      variance_options = options
+    ))
+    unname(stats::vcov(survey::svytotal(~y, svy))[1])
+  }
+  # Units 1 and 2 expect more than one hit, read through the digest.
+  frame <- data.frame(id = 1:30, m = c(40, 25, rep(1:4, 7)), y = 1:30 %% 7)
+  pmr <- sampling_design() |> draw(n = 8, method = "pps_chromy", mos = m)
+  ordered <- sampling_design() |>
+    stratify_by(st) |>
+    draw(n = 4, method = "systematic", control = m)
+  frame$st <- rep(c("a", "b"), each = 15)
+  cases <- list(
+    list(pmr, list()),
+    list(pmr, list(minimum_replacement = "syg")),
+    list(ordered, list(systematic = "sd1"))
+  )
+  for (case in cases) {
+    stack <- suppressWarnings(execute(
+      case[[1]],
+      frame,
+      seed = 1,
+      reps = 3,
+      frame_digest = "full"
+    ))
+    for (r in 2:3) {
+      one <- dplyr::filter(stack, .replicate == r)
+      expect_gt(min(one$.sample_id), 1L)
+      alone <- suppressWarnings(execute(
+        case[[1]],
+        frame,
+        seed = attr(stack, "metadata")$replicate_seeds[[r]],
+        frame_digest = "full"
+      ))
+      expect_identical(sort(one$id), sort(alone$id))
+      info <- paste(case[[1]]$stages[[1]]$draw_spec$method, r)
+      if (identical(case[[1]], pmr)) {
+        expect_true(anyDuplicated(one$id) > 0L, info = info)
+      }
+      expect_equal(
+        vcov_total(one, case[[2]]),
+        vcov_total(alone, case[[2]]),
+        info = info
+      )
+    }
+  }
+})

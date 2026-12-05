@@ -74,7 +74,7 @@ needed for weighting, replay, and export to the survey and srvyr packages.
   variance, the collapsed strata estimator, at any stage and within each
   parent unit, from a frame column checked before the draw. The sample and
   its weights do not change. Linearization and the replicate types that
-  can carry the groups read them; phases, shared weights, settled reserves
+  can carry the groups read them. Phases, shared weights, settled reserves
   and frame stacks refuse them, and `variance_estimators()` reports which
   route reads them.
 
@@ -102,7 +102,7 @@ needed for weighting, replay, and export to the survey and srvyr packages.
   finite population corrections for every stage.
 * Linearization and replicate weights (bootstrap, jackknife, BRR,
   Rao-Wu-Yue-Beaumont, random groups) cover multi-stage, PPS, certainty,
-  balanced and two-phase designs; Rao-Wu-Yue-Beaumont replicates a
+  balanced and two-phase designs. Rao-Wu-Yue-Beaumont replicates a
   two-phase sample with a Bernoulli, Poisson or SRSWOR second phase.
   `variance_estimators()` reports before sampling which estimators a design
   supports, and on an executed sample reads what the sample drew, so the

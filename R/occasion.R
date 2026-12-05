@@ -171,6 +171,9 @@ build_window_sample <- function(
   blocks <- window_blocks(occasions, schedule)
 
   # A master drawn one occasion at a time gives each occasion its own rows.
+  if (length(remaining) > 0L) {
+    check_lone_occasions_active(record, active_at, blocks, occasions, call)
+  }
   sources <- lapply(occasions, function(t) {
     if (length(remaining) == 0L) {
       master
@@ -1115,6 +1118,41 @@ locate_pool_rows <- function(keys, pools) {
     i <- by_pool[[p]]
     list(rows = rows[i], at = hit[i] - offset[p])
   })
+}
+
+#' Refuse an occasion read alone that leaves blocks of a pool without a unit
+#'
+#' A master drawn one occasion at a time is checked on its record before its
+#' draws are read, as an executed sample is on its rows.
+#' @noRd
+check_lone_occasions_active <- function(
+  record,
+  active_at,
+  blocks,
+  window = NULL,
+  call
+) {
+  for (block in Filter(function(b) length(b) == 1L, blocks)) {
+    for (pool in record$pools) {
+      if (identical(pool$activation, "permanent")) {
+        next
+      }
+      take <- pool_take(pool, active_at[[block]])
+      if (any(take == 0L)) {
+        abort_inactive_pool(
+          pool,
+          take,
+          record,
+          window,
+          window[block],
+          at = window[block],
+          reason = "alone",
+          call = call
+        )
+      }
+    }
+  }
+  invisible(NULL)
 }
 
 #' Refuse an activation that leaves blocks of a pool without a unit

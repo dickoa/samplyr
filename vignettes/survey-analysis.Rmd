@@ -270,7 +270,7 @@ svymean(~consumption_per_capita, urban_svy)
 Filtering the `tbl_sample` first treats the observed domain sample as fixed.
 The point estimate can agree, but the variance estimate is generally wrong and
 is often too small because domain membership is random under the design
-[@sarndal1992, ch. 5.8].
+[@sarndal1992, sec. 5.8].
 
 ```{r, error = TRUE}
 urban_rows <- sample_with_data |>

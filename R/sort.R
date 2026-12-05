@@ -30,7 +30,7 @@
 #'    values last
 #' 2. For variable i, numbering the cells of variables 1..(i-1) in the order
 #'    the traversal visits them
-#' 3. Flipping variable i's ranks (descending) in every odd-numbered cell
+#' 3. Flipping variable i's ranks (descending) in every even-numbered cell
 #' 4. Using multi-column ordering to produce final sort positions
 #'
 #' Step 2 is the cell's position along the snake, not a count of the ranks

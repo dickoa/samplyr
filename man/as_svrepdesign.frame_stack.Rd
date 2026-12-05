@@ -98,23 +98,35 @@ the blocks together.
 
 \section{Pseudo-maximum likelihood}{
 \code{estimator = "pml"} is the estimator of Skinner and Rao (1996) for two
-frames of known sizes \eqn{N_A}{N_A} and \eqn{N_B}{N_B}. With
-\eqn{\hat N_a}{N_a} and \eqn{\hat N_{ab}^A}{N_ab^A} the estimated counts
-of the first frame's sample outside and inside the overlap, and
-\eqn{\hat N_b}{N_b} and \eqn{\hat N_{ab}^B}{N_ab^B} those of the second,
-the size of the overlap is estimated by the smaller root
+frames of known sizes \eqn{N_A}{N_A} and \eqn{N_B}{N_B}. Each frame's
+weights are first scaled to sum to its size, the ratio weights
+\eqn{w_i' = N_A w_i / \sum_{s_A} w_j}{w'_i = N_A w_i / sum(w_j over s_A)}
+of Skinner and Rao (1996, sec. 3), which leave weights that already sum
+to the frame's size unchanged. With \eqn{\hat N_a}{N_a} and
+\eqn{\hat N_{ab}^A}{N_ab^A} the counts these weights give for the first
+frame's sample outside and inside the overlap, and \eqn{\hat N_b}{N_b}
+and \eqn{\hat N_{ab}^B}{N_ab^B} those of the second, the size of the
+overlap is estimated by the smaller root
 \eqn{\hat N_{ab}}{N_ab} of
 \deqn{\left(\frac{\theta}{N_B} + \frac{1 - \theta}{N_A}\right) x^2 - \left(1 + \frac{\theta \hat N_{ab}^A}{N_B} + \frac{(1 - \theta) \hat N_{ab}^B}{N_A}\right) x + \theta \hat N_{ab}^A + (1 - \theta) \hat N_{ab}^B = 0,}{(theta / N_B + (1 - theta) / N_A) x^2 - (1 + theta N_ab^A / N_B + (1 - theta) N_ab^B / N_A) x + theta N_ab^A + (1 - theta) N_ab^B = 0,}
-and the weights of the first frame are multiplied by \eqn{(N_A - \hat N_{ab})
+and the ratio weights of the first frame are multiplied by \eqn{(N_A - \hat N_{ab})
 / \hat N_a}{(N_A - N_ab) / N_a} outside the overlap and by \eqn{\theta \hat
 N_{ab} / (\theta \hat N_{ab}^A + (1 - \theta) \hat N_{ab}^B)}{theta N_ab /
 (theta N_ab^A + (1 - theta) N_ab^B)} inside it, with \eqn{N_B}{N_B},
 \eqn{\hat N_b}{N_b} and \eqn{1 - \theta}{1 - theta} for the second (Lohr
-2009, eq. 6). One set of weights serves every variable, and the weights of
-each frame's units sum to that frame's size.
+2009, eq. 6). For \eqn{\theta}{theta} strictly between 0 and 1 the root
+lies strictly between zero and the smaller frame size, so every weight
+outside the overlap is positive. At \eqn{\theta = 0}{theta = 0} the root
+is the smaller of \eqn{N_A}{N_A} and \eqn{\hat N_{ab}^B}{N_ab^B}, which
+gives the first frame's units outside the overlap a weight of zero when
+the second frame's estimate reaches \eqn{N_A}{N_A}, and likewise at
+\eqn{\theta = 1}{theta = 1}. A sample in that case, in full or in a
+replicate, is refused. One set of weights serves every
+variable, and the weights of each frame's units sum to that frame's size.
 
-Every replicate recomputes the counts, the root and the weights from its own
-weights, so the variance carries the estimation of the overlap. With \code{theta = NULL} the factor is the one that minimizes the variance of the estimated
+Every replicate recomputes the ratio weights, the counts, the root and the
+weights from its own weights, so the variance carries the estimation of the
+overlap. With \code{theta = NULL} the factor is the one that minimizes the variance of the estimated
 overlap size, \eqn{\hat N_a N_B v_B / (\hat N_a N_B v_B + \hat N_b N_A
 v_A)}{N_a N_B v_B / (N_a N_B v_B + N_b N_A v_A)} for \eqn{v_A}{v_A} and
 \eqn{v_B}{v_B} the replicate variances of \eqn{\hat N_{ab}^A}{N_ab^A} and
@@ -125,6 +137,10 @@ across the replicates, and the design records it with the frame sizes in its
 The estimator is design-consistent and not unbiased (Skinner and Rao
 1996). Its bias falls as the samples grow, and it can be large in small
 samples drawn with unequal probabilities, with or without replacement.
+Because one set of weights serves every variable, a variable close to
+proportional to the size measure of a frame drawn with unequal
+probabilities can be estimated more precisely with \code{estimator = "constant"}, which keeps that frame's inverse-probability weights within
+each domain.
 
 The frame sizes are the unit counts each component's frame digest
 records, so every component must be drawn in one stage of elements with
@@ -165,6 +181,9 @@ survey::svytotal(~spend, rep_svy)
 \dontshow{\}) # examplesIf}
 }
 \references{
+Hartley, H. O. (1962). Multiple frame surveys. \emph{Proceedings of the Social
+Statistics Section, American Statistical Association}, 203-206.
+
 Kalton, G. and Anderson, D. W. (1986). Sampling rare populations.
 \emph{Journal of the Royal Statistical Society, Series A}, 149(1), 65-82.
 
@@ -184,7 +203,7 @@ surveys. \emph{Journal of Official Statistics}, 27(4), 633-650.
 
 Skinner, C. J. and Rao, J. N. K. (1996). Estimation in dual frame
 surveys with complex designs. \emph{Journal of the American Statistical
-Association}, 91, 349-356.
+Association}, 91(433), 349-356.
 }
 \seealso{
 \code{\link[=as_svydesign.frame_stack]{as_svydesign.frame_stack()}} for the linearized route,

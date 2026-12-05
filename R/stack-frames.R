@@ -281,16 +281,21 @@ stack_prn_coupling <- function(samples, key, overlaps) {
       ) {
         coupled <- c(coupled, pair)
       } else if (any(vapply(counts, function(n) n[["tied"]] > 0L, NA))) {
-        # The source that compares more units speaks for the pair.
-        n <- counts[[which.max(vapply(counts, `[[`, 0L, "common"))]]
-        tied <- c(
-          tied,
-          sprintf("%s (%d of %d units)", pair, n[["tied"]], n[["common"]])
-        )
+        tied <- c(tied, prn_tie_phrase(pair, counts))
       }
     }
   }
   structure(coupled, tied = tied)
+}
+
+#' A pair's PRN ties, as the source holding ties that compares more units
+#' counts them
+#' @param counts A list of `prn_shared_counts()` results, one per source.
+#' @noRd
+prn_tie_phrase <- function(pair, counts) {
+  counts <- Filter(function(n) n[["tied"]] > 0L, counts)
+  n <- counts[[which.max(vapply(counts, `[[`, 0L, "common"))]]
+  sprintf("%s (%d of %d units)", pair, n[["tied"]], n[["common"]])
 }
 
 #' How many units two frames hold, and how many carry the same PRN in both
@@ -1500,8 +1505,9 @@ check_frame_key_columns <- function(samples, key, call = caller_env()) {
       }
     }
 
-    # WR uniqueness applies to selection occurrences.
-    occurrence <- grep("^\\.draw_", names(samples[[nm]]), value = TRUE)
+    # A unit drawn with replacement has a row per hit, in this phase or one
+    # before.
+    occurrence <- hit_columns(names(samples[[nm]]))
     columns <- c(key, occurrence)
     frame <- as.data.frame(samples[[nm]])[columns]
     if (anyDuplicated(frame) > 0) {

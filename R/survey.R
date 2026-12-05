@@ -7,14 +7,14 @@
 #' @param x A `tbl_sample` object produced by [execute()].
 #' @param ... Additional arguments passed to [survey::svydesign()], or to
 #'   [survey::twophase()] for a sample exported as two phases. In
-#'   particular, you can pass `pps = survey::ppsmat(joint_matrix)` to
-#'   supply exact joint inclusion probabilities instead of the default
-#'   Brewer approximation (see Details). Every argument must be named, with
-#'   a name the receiving function accepts, and `nest` and `method` are
-#'   matched by exact name. The design arguments
+#'   particular, you can pass `pps = survey::ppsmat(joint_matrix)` to supply
+#'   exact joint inclusion probabilities instead of the default Brewer
+#'   approximation (see the section "Variance by selection method"). Every
+#'   argument must be named, with a name the receiving function accepts, and
+#'   `nest` and `method` are matched by exact name. The design arguments
 #'   themselves (`ids`, `strata`, `weights`, `probs`, `fpc`, `data`, and
-#'   `subset` for a two-phase sample) are derived from the sample and cannot
-#'   be given here.
+#'   `subset` for a two-phase sample) are derived from the sample and cannot be
+#'   given here.
 #' @param nest If `TRUE` (the default), relabel cluster ids to enforce
 #'   nesting within strata, which suits most complex survey designs. Passed
 #'   to [survey::svydesign()]. It has no effect on a sample exported with
@@ -60,8 +60,8 @@
 #' @details
 #' Every executed stage contributes one `ids` term, one `fpc` term and, when
 #' stratified, one `strata` term, so [survey::svydesign()] represents the
-#' multi-stage structure in its linearization (Sarndal et al. 1992, ch.
-#' 4.3):
+#' multi-stage structure in its linearization (\enc{Särndal}{Sarndal} et al.
+#' 1992, sec. 4.4):
 #'
 #' - **Cluster ids** (`ids`): the `cluster_by()` variable of a clustered
 #'   stage. A stage clustered by several variables, which execution treats
@@ -329,10 +329,10 @@
 #' than the one that was selected, so it is exported as its source-target
 #' contributions: one row per link, weighted by the recorded coefficient
 #' times the source unit's design weight. This gives the generalized weight
-#' share total exactly for any link structure (Lavallee 2007). The result
-#' has more rows than the transformation returned, but no estimate changes.
-#' A selected source unit linked to no target is kept as a zero row, with
-#' weight 0 and `NA` in the target variables, so estimates need
+#' share total exactly for any link structure (\enc{Lavallée}{Lavallee} 2007).
+#' The result has more rows than the transformation returned, but no estimate
+#' changes. A selected source unit linked to no target is kept as a zero row,
+#' with weight 0 and `NA` in the target variables, so estimates need
 #' `na.rm = TRUE` (`samplyr_warning_export_empty_parent`). An
 #' unequal-probability or random-size source design is refused here, and
 #' `as_svrepdesign()` replicates it, applying the sharing inside every
@@ -362,11 +362,11 @@
 #'
 #' # Two-stage sample: PPS selection of EAs, then households from a listing
 #' selected <- sampling_design() |>
-#'   add_stage() |>
+#'   add_stage("EAs") |>
 #'     stratify_by(region) |>
 #'     cluster_by(ea_id) |>
 #'     draw(n = 5, method = "pps_brewer", mos = households) |>
-#'   add_stage() |>
+#'   add_stage("Households") |>
 #'     draw(n = 8) |>
 #'   execute(bfa_eas, stages = 1, seed = 2025)
 #' listing <- selected |>
@@ -2625,10 +2625,12 @@ occasion_export_route <- function(x, phase_info, method = NULL) {
 #' CPS and Brewer in a small pool, the high-entropy approximation otherwise.
 #' Systematic PPS is left out, since its pairs can have zero joint
 #' probability, which leaves the variance estimator biased whatever the
-#' matrix.
+#' matrix. So are units of several rows, since survey reads the matrix by
+#' rows.
 #' Anything else unequal, and a `pps` argument, is refused.
 #' @param spec2 The phase-2 description, or NULL for an activation phase,
 #'   which is equal-probability by construction.
+#' @param multirow Whether a phase-2 unit holds several phase-1 rows.
 #' @return TRUE when phase 2 takes the joint-matrix route, FALSE when it
 #'   needs no `pps`.
 #' @noRd
@@ -2636,6 +2638,7 @@ check_twophase_phase2_family <- function(
   spec2,
   user_pps,
   method = NULL,
+  multirow = FALSE,
   call = caller_env()
 ) {
   if (!is_null(user_pps)) {
@@ -2687,6 +2690,22 @@ check_twophase_phase2_family <- function(
   joint_route <- length(spec2$stage) == 1L &&
     identical(entry$kind, "pps_wor") &&
     entry$method %in% twophase_joint_methods
+  if (joint_route && multirow) {
+    abort_samplyr(
+      c(
+        "Two-phase export does not support clusters of several rows drawn
+         with {.val {methods}} at phase 2.",
+        "x" = "{.fn survey::twophase} reads phase 2's joint probabilities row
+               by row, which does not give the variance of a selection of
+               clusters.",
+        "i" = "The weights are valid for point estimates. Draw the clusters
+               with equal probabilities, or phase 2 by elements, for a
+               two-phase variance."
+      ),
+      class = "samplyr_error_twophase_phase2_pps",
+      call = call
+    )
+  }
   if (joint_route && !is_null(method) && !identical(method, "full")) {
     abort_samplyr(
       c(
@@ -2729,6 +2748,21 @@ twophase_joint_methods <- c(
   "pps_pareto"
 )
 
+#' Whether a unit of phase 2's first stage holds several rows of its frame,
+#' the phase-1 sample
+#' @noRd
+twophase_phase2_multirow <- function(phase1, design2, stages2) {
+  stage <- design2$stages[[stages2[1]]]
+  if (is_null(stage$clusters)) {
+    return(FALSE)
+  }
+  vars <- stage$clusters$vars
+  if (!isFALSE(stage$clusters$nest)) {
+    vars <- c(stage$strata$vars, vars)
+  }
+  vctrs::vec_duplicate_any(as.data.frame(phase1)[unique(vars)])
+}
+
 #' Phase 2's joint inclusion probabilities, over its rows in order
 #'
 #' Computed on the phase-1 sample, which is the frame phase 2 was drawn
@@ -2744,12 +2778,22 @@ twophase_phase2_joint <- function(
   stages_executed,
   entry
 ) {
+  frame <- as.data.frame(prev_phase$sample)
+  rows <- as.data.frame(df)
+  row_col <- phase_row_column(prev_phase$sample)
+  if (row_col %in% names(rows) && !anyNA(rows[[row_col]])) {
+    # Two hits of one phase-1 unit share every column but their position.
+    key <- free_name(c(names(frame), names(rows)), "phase_row")
+    frame[[key]] <- seq_len(nrow(frame))
+    rows[[key]] <- rows[[row_col]]
+  }
   drop_joint_first_moments(compute_stage_jip(
     df,
-    as.data.frame(prev_phase$sample),
+    frame,
     design,
     entry$stage,
-    stages_executed
+    stages_executed,
+    rows = rows
   ))
 }
 
@@ -5762,6 +5806,7 @@ twophase_svydesign_args <- function(
     spec2,
     dots[["pps"]],
     method,
+    multirow = twophase_phase2_multirow(phase1, design2, stages_executed),
     call = call
   )
 
@@ -6945,7 +6990,8 @@ build_singlephase_svydesign <- function(
     dots
   )
   result <- survey_svydesign(args)
-  if (check_lonely) {
+  # A covariance over all units, as for Poisson, reads no stratum's spread.
+  if (check_lonely && !inherits(pps_arg, "ppsdcheck")) {
     warn_lonely_strata(
       spec,
       design,
@@ -8280,7 +8326,10 @@ multiframe_overlaps <- function(x, designs = NULL) {
 #'   strata and use nothing below them. The last five use more of the
 #'   design.
 #'   - `"auto"` (default): survey's choice, `"JKn"` for a stratified first
-#'     stage and `"JK1"` otherwise.
+#'     stage and `"JK1"` otherwise. A first stage drawn with probabilities
+#'     proportional to size without replacement, or one holding units taken
+#'     with probability 1 above a later stage, is stratified in the replicate
+#'     design, so `"auto"` takes `"JKn"` for it and `"JK1"` is refused.
 #'   - `"JK1"` and `"JKn"`: the delete-one jackknife of an unstratified
 #'     first stage, and its stratified form (Wolter 2007, ch. 4). They keep
 #'     the finite population correction of an equal-probability first stage.
@@ -8584,6 +8633,48 @@ multiframe_overlaps <- function(x, designs = NULL) {
 #'   `pps_systematic_mr`, whose walk never selects some pairs together, for a
 #'   registered method, and for a stratum holding a single extra hit.
 #'
+#' # Matched replicates of two phases
+#'
+#' With a `seed` in `variance_options`, the `"gen_boot"` factors of a two-phase
+#' sample are built on those of its first phase. A second-phase row takes the
+#' factor of its first-phase row plus an independent part for the second phase.
+#' In a second-phase stratum of fixed size, the mean of those first-phase
+#' factors over the stratum's second-phase units is replaced by their mean over
+#' all its first-phase units. Such a stratum estimates its count as the first
+#' phase does, and the replicates then do too. The variance of a second-phase
+#' total is unchanged unless a part is projected, as below, and the first phase
+#' exported with the same seed, `replicates` and options has matched columns, so
+#' a calibration of the second phase on first-phase estimates can be recomputed
+#' in every replicate, for instance by `svrep::calibrate_to_sample()` with
+#' `control_col_matches = seq_len(replicates)`. The two exports can take
+#' different `tau`, so their columns match in their deviations times the square
+#' root of each design's `scale`, which `svrep` accounts for. Replicating the
+#' first phase alone and restricting it to the second-phase rows understates the
+#' variance of such an estimator as the first-phase fraction grows (Kim and Yu
+#' 2011).
+#'
+#' The construction exists for a Bernoulli or Poisson second phase and for
+#' an SRSWOR second phase. The independent part has the covariance of the
+#' two-phase form, which the section "Generalized replicates" of
+#' [variance_estimation] gives, less the mapped first-phase form. That difference is
+#' positive semidefinite for a second phase stratified as the first or not
+#' at all, whose strata have fixed first-phase counts. It can be indefinite
+#' when the second-phase strata cut across the strata of the first phase,
+#' and for a first phase by Poisson sampling or with unequal
+#' probabilities. It then follows `psd`. By default it is projected to the
+#' nearest positive semidefinite matrix, with a warning
+#' (`samplyr_warning_psd_projected`): the columns stay matched, and the
+#' variance of a second-phase total is at or above the form's, where the
+#' unseeded export gives the form's. With `psd = "refuse"` the export has
+#' no such construction and keeps the form's variance. The form must also
+#' stay within `max_pool`, and with `exact_vcov` the construction needs
+#' more replicates than the two phases' ranks together.
+#'
+#' `attr(design, "samplyr_replication")$phase1_aligned` says whether the
+#' construction was used, and `phase1_projected` whether its independent
+#' part was projected. When `phase1_aligned` is `FALSE` the columns are not
+#' matched with the first phase's.
+#'
 #' # Variance by selection method
 #'
 #' The generic types are refused for Poisson sampling, which needs
@@ -8614,6 +8705,9 @@ multiframe_overlaps <- function(x, designs = NULL) {
 #' survey::SE(survey::svytotal(~households, boot))
 #'
 #' @references
+#' Ash, S. (2014). Using successive difference replication for estimating
+#' variances. *Survey Methodology*, 40(1), 47-59.
+#'
 #' Beaumont, J.-F. and \enc{Émond}{Emond}, N. (2022). A bootstrap variance
 #' estimation method for multistage sampling and two-phase sampling when
 #' Poisson sampling is used at the second phase. *Stats*, 5(2), 339-357.
@@ -8627,9 +8721,6 @@ multiframe_overlaps <- function(x, designs = NULL) {
 #' d'un sondage. *Annales \enc{d'Économie}{d'Economie} et de Statistique*, 46.
 #' \doi{10.2307/20076068}
 #'
-#' Ash, S. (2014). Using successive difference replication for estimating
-#' variances. *Survey Methodology*, 40(1), 47-59.
-#'
 #' Breidt, F. J. and Chauvet, G. (2011). Improved variance estimation for
 #' balanced samples drawn via the cube method. *Journal of Statistical
 #' Planning and Inference*, 141(1), 479-487.
@@ -8639,7 +8730,7 @@ multiframe_overlaps <- function(x, designs = NULL) {
 #' \eqn{\pi}{pi}pswor. *Australian Journal of Statistics*, 17(3), 166-172.
 #'
 #' Canty, A. J. and Davison, A. C. (1999). Resampling-based variance
-#' estimation for labour force surveys. *The Statistician*, 48, 379-391.
+#' estimation for labour force surveys. *The Statistician*, 48(3), 379-391.
 #'
 #' Chauvet, G. (2021). A note on Chromy's sampling procedure. *Journal of
 #' Survey Statistics and Methodology*, 9(5), 1050-1061.
@@ -8661,10 +8752,13 @@ multiframe_overlaps <- function(x, designs = NULL) {
 #' semidefinite matrix. *Linear Algebra and its Applications*, 103,
 #' 103-118.
 #'
+#' Kim, J. K. and Yu, C. L. (2011). Replication variance estimation under
+#' two-phase sampling. *Survey Methodology*, 37(1), 67-74.
+#'
 #' Preston, J. (2009). Rescaled bootstrap for stratified multistage
 #' sampling. *Survey Methodology*, 35(2), 227-234.
 #'
-#' Rao, J.N.K., Wu, C.F.J. and Yue, K. (1992). Some recent work on
+#' Rao, J. N. K., Wu, C. F. J. and Yue, K. (1992). Some recent work on
 #' resampling methods for complex surveys. *Survey Methodology*, 18(2),
 #' 209-217.
 #'
@@ -10278,23 +10372,35 @@ share_source_rows <- function(
 #' # Pseudo-maximum likelihood
 #'
 #' `estimator = "pml"` is the estimator of Skinner and Rao (1996) for two
-#' frames of known sizes \eqn{N_A}{N_A} and \eqn{N_B}{N_B}. With
-#' \eqn{\hat N_a}{N_a} and \eqn{\hat N_{ab}^A}{N_ab^A} the estimated counts
-#' of the first frame's sample outside and inside the overlap, and
-#' \eqn{\hat N_b}{N_b} and \eqn{\hat N_{ab}^B}{N_ab^B} those of the second,
-#' the size of the overlap is estimated by the smaller root
+#' frames of known sizes \eqn{N_A}{N_A} and \eqn{N_B}{N_B}. Each frame's
+#' weights are first scaled to sum to its size, the ratio weights
+#' \eqn{w_i' = N_A w_i / \sum_{s_A} w_j}{w'_i = N_A w_i / sum(w_j over s_A)}
+#' of Skinner and Rao (1996, sec. 3), which leave weights that already sum
+#' to the frame's size unchanged. With \eqn{\hat N_a}{N_a} and
+#' \eqn{\hat N_{ab}^A}{N_ab^A} the counts these weights give for the first
+#' frame's sample outside and inside the overlap, and \eqn{\hat N_b}{N_b}
+#' and \eqn{\hat N_{ab}^B}{N_ab^B} those of the second, the size of the
+#' overlap is estimated by the smaller root
 #' \eqn{\hat N_{ab}}{N_ab} of
 #' \deqn{\left(\frac{\theta}{N_B} + \frac{1 - \theta}{N_A}\right) x^2 - \left(1 + \frac{\theta \hat N_{ab}^A}{N_B} + \frac{(1 - \theta) \hat N_{ab}^B}{N_A}\right) x + \theta \hat N_{ab}^A + (1 - \theta) \hat N_{ab}^B = 0,}{(theta / N_B + (1 - theta) / N_A) x^2 - (1 + theta N_ab^A / N_B + (1 - theta) N_ab^B / N_A) x + theta N_ab^A + (1 - theta) N_ab^B = 0,}
-#' and the weights of the first frame are multiplied by \eqn{(N_A - \hat N_{ab})
+#' and the ratio weights of the first frame are multiplied by \eqn{(N_A - \hat N_{ab})
 #' / \hat N_a}{(N_A - N_ab) / N_a} outside the overlap and by \eqn{\theta \hat
 #' N_{ab} / (\theta \hat N_{ab}^A + (1 - \theta) \hat N_{ab}^B)}{theta N_ab /
 #' (theta N_ab^A + (1 - theta) N_ab^B)} inside it, with \eqn{N_B}{N_B},
 #' \eqn{\hat N_b}{N_b} and \eqn{1 - \theta}{1 - theta} for the second (Lohr
-#' 2009, eq. 6). One set of weights serves every variable, and the weights of
-#' each frame's units sum to that frame's size.
+#' 2009, eq. 6). For \eqn{\theta}{theta} strictly between 0 and 1 the root
+#' lies strictly between zero and the smaller frame size, so every weight
+#' outside the overlap is positive. At \eqn{\theta = 0}{theta = 0} the root
+#' is the smaller of \eqn{N_A}{N_A} and \eqn{\hat N_{ab}^B}{N_ab^B}, which
+#' gives the first frame's units outside the overlap a weight of zero when
+#' the second frame's estimate reaches \eqn{N_A}{N_A}, and likewise at
+#' \eqn{\theta = 1}{theta = 1}. A sample in that case, in full or in a
+#' replicate, is refused. One set of weights serves every
+#' variable, and the weights of each frame's units sum to that frame's size.
 #'
-#' Every replicate recomputes the counts, the root and the weights from its own
-#' weights, so the variance carries the estimation of the overlap. With `theta =
+#' Every replicate recomputes the ratio weights, the counts, the root and the
+#' weights from its own weights, so the variance carries the estimation of the
+#' overlap. With `theta =
 #' NULL` the factor is the one that minimizes the variance of the estimated
 #' overlap size, \eqn{\hat N_a N_B v_B / (\hat N_a N_B v_B + \hat N_b N_A
 #' v_A)}{N_a N_B v_B / (N_a N_B v_B + N_b N_A v_A)} for \eqn{v_A}{v_A} and
@@ -10306,6 +10412,11 @@ share_source_rows <- function(
 #' The estimator is design-consistent and not unbiased (Skinner and Rao
 #' 1996). Its bias falls as the samples grow, and it can be large in small
 #' samples drawn with unequal probabilities, with or without replacement.
+#' Because one set of weights serves every variable, a variable close to
+#' proportional to the size measure of a frame drawn with unequal
+#' probabilities can be estimated more precisely with `estimator =
+#' "constant"`, which keeps that frame's inverse-probability weights within
+#' each domain.
 #'
 #' The frame sizes are the unit counts each component's frame digest
 #' records, so every component must be drawn in one stage of elements with
@@ -10349,6 +10460,9 @@ share_source_rows <- function(
 #' @return A `svyrep.design` object from the survey package.
 #'
 #' @references
+#' Hartley, H. O. (1962). Multiple frame surveys. *Proceedings of the Social
+#' Statistics Section, American Statistical Association*, 203-206.
+#'
 #' Kalton, G. and Anderson, D. W. (1986). Sampling rare populations.
 #' *Journal of the Royal Statistical Society, Series A*, 149(1), 65-82.
 #'
@@ -10368,7 +10482,7 @@ share_source_rows <- function(
 #'
 #' Skinner, C. J. and Rao, J. N. K. (1996). Estimation in dual frame
 #' surveys with complex designs. *Journal of the American Statistical
-#' Association*, 91, 349-356.
+#' Association*, 91(433), 349-356.
 #'
 #' @examplesIf requireNamespace("survey", quietly = TRUE)
 #' population <- data.frame(
@@ -10811,43 +10925,124 @@ multiframe_frame_size <- function(component, nm, call = caller_env()) {
 
 #' Pseudo-maximum-likelihood weights, column by column
 #'
-#' With the estimated domain sizes of a column, N_a and N_ab^A from frame A
-#' and N_b and N_ab^B from frame B, the overlap size is the smaller root x
-#' of
+#' Each frame's weights are first scaled to sum to the frame's size, the
+#' ratio weights w'_i = N_A w_i / sum_{s_A} w_j of Skinner and Rao (1996,
+#' sec. 3). With the domain sizes these give in a column, N_a and N_ab^A
+#' from frame A and N_b and N_ab^B from frame B, the overlap size is the
+#' smaller root x of
 #'   (theta / N_B + (1 - theta) / N_A) x^2
 #'     - (1 + theta N_ab^A / N_B + (1 - theta) N_ab^B / N_A) x
 #'     + theta N_ab^A + (1 - theta) N_ab^B = 0,
-#' and the weights are scaled by (N_A - x) / N_a outside the overlap and by
-#' x theta / (theta N_ab^A + (1 - theta) N_ab^B) inside it in frame A, with
-#' N_B, N_b and 1 - theta in frame B (Skinner and Rao 1996; Lohr 2009,
-#' eq. 6).
+#' and the ratio weights are scaled by (N_A - x) / N_a outside the overlap
+#' and by x theta / (theta N_ab^A + (1 - theta) N_ab^B) inside it in frame
+#' A, with N_B, N_b and 1 - theta in frame B (Lohr 2009, eq. 6). Since N_ab^A
+#' < N_A and N_ab^B < N_B, the root lies strictly below both frame sizes for
+#' theta inside (0, 1). At theta = 0 it is min(N_A, N_ab^B), and at theta = 1
+#' min(N_B, N_ab^A).
 #' @param w Weights, one row per stacked row and one column per replicate.
 #' @param frame,overlap The frame (1 or 2) and the overlap flag of each row.
 #' @param sizes The two frame sizes.
 #' @noRd
 multiframe_pml_weights <- function(w, frame, overlap, sizes, theta) {
+  parts <- multiframe_pml_factors(w, frame, overlap, sizes, theta)
+  for (part in names(parts$rows)) {
+    r <- which(parts$rows[[part]])
+    w[r, ] <- w[r, , drop = FALSE] * rep(parts$factor[[part]], each = length(r))
+  }
+  w
+}
+
+#' The rows of each domain and its size in each column, on ratio weights
+#'
+#' `scale` holds, for each frame, the factor of each column that brings the
+#' frame's weights to its size. A column whose frame weights total zero
+#' keeps zero sizes, which the domain check refuses.
+#' @noRd
+multiframe_pml_counts <- function(w, frame, overlap, sizes) {
   rows <- list(
     a = frame == 1L & !overlap,
     ab_a = frame == 1L & overlap,
     b = frame == 2L & !overlap,
     ab_b = frame == 2L & overlap
   )
-  n <- lapply(rows, function(r) colSums(w[r, , drop = FALSE]))
+  raw <- lapply(rows, function(r) colSums(w[r, , drop = FALSE]))
+  to_size <- function(size, total) ifelse(total > 0, size / total, 0)
+  scale <- list(
+    to_size(sizes[[1]], raw$a + raw$ab_a),
+    to_size(sizes[[2]], raw$b + raw$ab_b)
+  )
+  n <- list(
+    a = raw$a * scale[[1]],
+    ab_a = raw$ab_a * scale[[1]],
+    b = raw$b * scale[[2]],
+    ab_b = raw$ab_b * scale[[2]]
+  )
+  list(rows = rows, n = n, scale = scale)
+}
+
+#' The rows of each domain and the factor of each column for its weights
+#'
+#' The factors apply to the weights as given, so each carries its frame's
+#' scale to the ratio weights.
+#' @noRd
+multiframe_pml_factors <- function(w, frame, overlap, sizes, theta) {
+  counts <- multiframe_pml_counts(w, frame, overlap, sizes)
+  n <- counts$n
+  scale <- counts$scale
   quad <- theta / sizes[[2]] + (1 - theta) / sizes[[1]]
   linear <- 1 + theta * n$ab_a / sizes[[2]] + (1 - theta) * n$ab_b / sizes[[1]]
   mixed <- theta * n$ab_a + (1 - theta) * n$ab_b
   x <- (linear - sqrt(pmax(linear^2 - 4 * quad * mixed, 0))) / (2 * quad)
   factor <- list(
-    a = (sizes[[1]] - x) / n$a,
-    ab_a = x * theta / mixed,
-    b = (sizes[[2]] - x) / n$b,
-    ab_b = x * (1 - theta) / mixed
+    a = scale[[1]] * (sizes[[1]] - x) / n$a,
+    ab_a = scale[[1]] * x * theta / mixed,
+    b = scale[[2]] * (sizes[[2]] - x) / n$b,
+    ab_b = scale[[2]] * x * (1 - theta) / mixed
   )
-  for (part in names(rows)) {
-    r <- which(rows[[part]])
-    w[r, ] <- w[r, , drop = FALSE] * rep(factor[[part]], each = length(r))
+  list(rows = counts$rows, factor = factor)
+}
+
+#' Refuse a sample whose pseudo-ML weights are not all positive
+#'
+#' On ratio weights the root stays below both frame sizes for theta inside
+#' (0, 1). At theta = 0 it can equal N_A, which leaves the units of frame A
+#' alone with no weight, and at theta = 1 likewise for frame B.
+#' @noRd
+check_pml_positive <- function(
+  weights,
+  repweights,
+  frame,
+  overlap,
+  sizes,
+  theta,
+  call = caller_env()
+) {
+  alone <- function(w) {
+    f <- multiframe_pml_factors(w, frame, overlap, sizes, theta)$factor
+    !(is.finite(f$a) & f$a > 0 & is.finite(f$b) & f$b > 0)
   }
-  w
+  full <- any(alone(matrix(weights, ncol = 1L)))
+  n_cols <- sum(alone(repweights))
+  if (!full && n_cols == 0L) {
+    return(invisible(NULL))
+  }
+  where <- if (full) {
+    "the full sample"
+  } else {
+    cli::format_inline("{n_cols} replicate{?s}")
+  }
+  abort_samplyr(
+    c(
+      "{.code estimator = \"pml\"} gives weights at or below zero on this
+       sample.",
+      "x" = "In {where}, the estimated overlap reaches the size of a frame,
+             which a {.arg theta} of 0 or 1 allows.",
+      "i" = "{.code estimator = \"constant\"} composites the weights without
+             estimating the overlap size."
+    ),
+    class = "samplyr_error_survey_multiframe_unsupported",
+    call = call
+  )
 }
 
 #' Refuse replicates that leave a domain of the pseudo-ML estimator empty
@@ -10901,9 +11096,10 @@ check_pml_replicate_domains <- function(
 #' The factor that minimizes the variance of the estimated overlap size
 #'
 #' theta_P = N_a N_B v(N_ab^B) / (N_a N_B v(N_ab^B) + N_b N_A v(N_ab^A))
-#' (Skinner and Rao 1996; Lohr 2009, eq. 7), with the variances from each
-#' frame's own replicate columns. Two frames that estimate their overlap
-#' without variance share it equally.
+#' (Skinner and Rao 1996; Lohr 2009, eq. 7), with the domain sizes from the
+#' ratio weights and their variances from each frame's own replicate
+#' columns. Two frames that estimate their overlap without variance share it
+#' equally.
 #' @noRd
 multiframe_pml_theta <- function(
   repweights,
@@ -10914,25 +11110,28 @@ multiframe_pml_theta <- function(
   rscales,
   column_frame
 ) {
+  full <- multiframe_pml_counts(
+    matrix(weights, ncol = 1L),
+    frame,
+    overlap,
+    sizes
+  )$n
   variance <- vapply(
     1:2,
     function(q) {
-      rows <- frame == q & overlap
       cols <- column_frame == q
-      sum(
-        rscales[cols] *
-          (colSums(repweights[rows, cols, drop = FALSE]) - sum(weights[rows]))^2
-      )
+      domain <- c("ab_a", "ab_b")[[q]]
+      counts <- multiframe_pml_counts(
+        repweights[, cols, drop = FALSE],
+        frame,
+        overlap,
+        sizes
+      )$n
+      sum(rscales[cols] * (counts[[domain]] - full[[domain]])^2)
     },
     numeric(1)
   )
-  alone <- vapply(
-    1:2,
-    function(q) {
-      sum(weights[frame == q & !overlap])
-    },
-    numeric(1)
-  )
+  alone <- c(full$a, full$b)
   a_part <- alone[[1]] * sizes[[2]] * variance[[2]]
   b_part <- alone[[2]] * sizes[[1]] * variance[[1]]
   if (a_part + b_part <= 0) 0.5 else a_part / (a_part + b_part)
@@ -11032,6 +11231,15 @@ combine_frame_replicates <- function(
       theta,
       frames,
       pml$type,
+      call = call
+    )
+    check_pml_positive(
+      weights_vec,
+      repweights,
+      frame,
+      overlap,
+      pml$sizes,
+      theta,
       call = call
     )
     repweights <- multiframe_pml_weights(

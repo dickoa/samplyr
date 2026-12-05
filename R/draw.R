@@ -130,11 +130,10 @@
 #' - `method = "lpm2"` or `"scps"` with `spread` spreads the sample in space.
 #'
 #' The last two keep exact first-order probabilities, but their joint
-#' probabilities are refused and their variance comes from `subbootstrap`
-#' replicates only, or `mrbbootstrap` ones when no size is given
-#' ([variance_estimation]). No method
-#' dominates the others, and the choice depends on the variance the analysis
-#' needs.
+#' probabilities and linearization are refused. Their variance comes from the
+#' generalized replicates, the generic `subbootstrap`, or `mrbbootstrap` when
+#' no size is given ([variance_estimation]). No method dominates the others,
+#' and the choice depends on the variance the analysis needs.
 #'
 #' # Selection and inference
 #'
@@ -226,21 +225,21 @@
 #' @references
 #' `srswor`, `srswr`, `systematic`, `bernoulli`, `pps_systematic`,
 #' `pps_multinomial`:
-#' Cochran, W.G. (1977). *Sampling Techniques*, 3rd ed. Wiley.
+#' Cochran, W. G. (1977). *Sampling Techniques*, 3rd ed. Wiley.
 #'
 #' `pps_brewer`:
-#' Brewer, K.R.W. (1975). A simple procedure for sampling
+#' Brewer, K. R. W. (1975). A simple procedure for sampling
 #' \eqn{\pi}{pi}pswor. *Australian Journal of Statistics*, 17(3), 166-172.
 #'
 #' `pps_cps`: \enc{Hájek}{Hajek}, J. (1964). Asymptotic theory of rejective
 #' sampling with varying probabilities from a finite population. *Annals of
 #' Mathematical Statistics*, 35(4), 1491-1523.
 #'
-#' Chen, X.-H., Dempster, A.P. and Liu, J.S. (1994). Weighted finite
+#' Chen, X.-H., Dempster, A. P. and Liu, J. S. (1994). Weighted finite
 #' population sampling to maximize entropy. *Biometrika*, 81(3), 457-469.
 #'
 #' `pps_sampford`:
-#' Sampford, M.R. (1967). On sampling without replacement with unequal
+#' Sampford, M. R. (1967). On sampling without replacement with unequal
 #' probabilities of selection. *Biometrika*, 54(3/4), 499-513.
 #'
 #' `pps_poisson`:
@@ -255,16 +254,16 @@
 #' *Journal of Statistical Planning and Inference*, 62(2), 135-158.
 #'
 #' `pps_multinomial`, `srswr`:
-#' Hansen, M.H. and Hurwitz, W.N. (1943). On the theory of sampling from
+#' Hansen, M. H. and Hurwitz, W. N. (1943). On the theory of sampling from
 #' finite populations. *Annals of Mathematical Statistics*, 14(4), 333-362.
 #' \doi{10.1214/aoms/1177731356}
 #'
 #' `pps_chromy`:
-#' Chromy, J.R. (1979). Sequential sample selection methods.
+#' Chromy, J. R. (1979). Sequential sample selection methods.
 #' *Proceedings of the Survey Research Methods Section, ASA*, 401-406.
 #'
 #' `pps_systematic`, `pps_systematic_mr`:
-#' Madow, W.G. (1949). On the theory of systematic sampling, II.
+#' Madow, W. G. (1949). On the theory of systematic sampling, II.
 #' *Annals of Mathematical Statistics*, 20(3), 333-354.
 #' \doi{10.1214/aoms/1177729988}
 #'
@@ -277,10 +276,11 @@
 #'
 #' `cube_wr`:
 #' Rubin, J. and Chauvet, G. (2026). With-replacement balanced sampling.
-#' *Scandinavian Journal of Statistics*. \doi{10.1111/sjos.70091}
+#' *Scandinavian Journal of Statistics*, 53(4), 1461-1470.
+#' \doi{10.1111/sjos.70091}
 #'
 #' `lpm2`:
-#' \enc{Grafström}{Grafstrom}, A., \enc{Lundström}{Lundstrom}, N.L.P. and
+#' \enc{Grafström}{Grafstrom}, A., \enc{Lundström}{Lundstrom}, N. L. P. and
 #' Schelin, L. (2012). Spatially balanced sampling through the pivotal method.
 #' *Biometrics*, 68(2), 514-520. \doi{10.1111/j.1541-0420.2011.01699.x}
 #'
@@ -292,7 +292,7 @@
 #' \enc{Grafström}{Grafstrom}, A. and Matei, A. (2018). Coordination of
 #' spatially balanced samples. *Survey Methodology*, 44(2), 215-238.
 #'
-#' Matei, A., Smith, P.A., Smeets, M.J.E. and Klingwort, J. (2023).
+#' Matei, A., Smith, P. A., Smeets, M. J. E. and Klingwort, J. (2023).
 #' Targetted double control of burden in multiple surveys. *Survey
 #' Methodology*, 49(2), 363-384.
 #'
@@ -349,8 +349,8 @@ NULL
 #'     matches no selected parent passes unnoticed.
 #'   - A svyplan size or plan object, a certainty-aware
 #'     [svyplan::n_alloc_joint()] plan with a `psu` register included. Each
-#'     stage takes its own size from the plan, as "Sizes from svyplan" in
-#'     Details describes, and a precision assessment or an
+#'     stage takes its own size from the plan, as the section "Sizes from
+#'     svyplan" describes, and a precision assessment or an
 #'     [svyplan::n_panel()] plan is refused.
 #'
 #'   Fixed-size methods and allocation methods need whole units. For
@@ -764,12 +764,12 @@ NULL
 #' sampling. *Journal of Statistical Planning and Inference*, 142(1),
 #' 139-147. \doi{10.1016/j.jspi.2011.07.003}
 #'
-#' \enc{Grafström}{Grafstrom}, A., \enc{Lundström}{Lundstrom}, N.L.P. and
+#' \enc{Grafström}{Grafstrom}, A., \enc{Lundström}{Lundstrom}, N. L. P. and
 #' Schelin, L. (2012). Spatially balanced sampling through the pivotal method.
 #' *Biometrics*, 68(2), 514-520. \doi{10.1111/j.1541-0420.2011.01699.x}
 #'
 #' Ohlsson, E. (1995). Coordination of samples using permanent random
-#' numbers. In Cox, B.G. et al. (eds.), *Business Survey Methods*, 153-169.
+#' numbers. In Cox, B. G. et al. (eds.), *Business Survey Methods*, 153-169.
 #' Wiley. \doi{10.1002/9781118150504.ch9}
 #'
 #' Williams, R. L. and Chromy, J. R. (1980). SAS sample selection MACROS.
@@ -1541,7 +1541,7 @@ validate_draw_df <- function(
   if (value_col == "n") {
     if (any(values <= 0)) {
       abort_samplyr(
-        "{.arg n} values must be positive",
+        c("{.arg n} values must be positive", take_none_hint("n", values)),
         class = "samplyr_error_alloc_n_bounds",
         call = call
       )
@@ -1559,7 +1559,10 @@ validate_draw_df <- function(
   if (value_col == "frac") {
     if (any(values <= 0)) {
       abort_samplyr(
-        "{.arg frac} values must be positive",
+        c(
+          "{.arg frac} values must be positive",
+          take_none_hint("frac", values)
+        ),
         class = "samplyr_error_alloc_frac_bounds",
         call = call
       )
@@ -2170,7 +2173,10 @@ validate_draw_args <- function(
     }
     if (any(n <= 0)) {
       abort_samplyr(
-        "{.arg n} must be positive",
+        c(
+          "{.arg n} must be positive",
+          if (!is_null(names(n))) take_none_hint("n", n)
+        ),
         class = "samplyr_error_alloc_n_bounds",
         call = call
       )
@@ -2223,7 +2229,10 @@ validate_draw_args <- function(
     }
     if (any(frac <= 0)) {
       abort_samplyr(
-        "{.arg frac} must be positive",
+        c(
+          "{.arg frac} must be positive",
+          if (!is_null(names(frac))) take_none_hint("frac", frac)
+        ),
         class = "samplyr_error_alloc_frac_bounds",
         call = call
       )
@@ -2479,4 +2488,30 @@ sondage_srs_takes_prn <- function() {
     error = function(e) NULL
   )
   isTRUE(spec$supports_prn)
+}
+
+#' The hint for a stratum meant to take no units, as in cut-off sampling
+#'
+#' With `values`, the hint is given only when one of them is zero. Without,
+#' it is the form for a stratum the allocation leaves out.
+#' @noRd
+take_none_hint <- function(arg, values = NULL) {
+  if (is_null(values)) {
+    return(c(
+      "i" = "If a stratum takes no units on purpose, such as the take-none
+             class of a cut-off design, filter its units out of the frame."
+    ))
+  }
+  if (!any(values == 0)) {
+    return(NULL)
+  }
+  c(
+    "i" = paste0(
+      "To leave out a stratum that takes no units, such as the take-none ",
+      "class of a cut-off design, filter its units out of the frame and ",
+      "drop it from {.arg ",
+      arg,
+      "}."
+    )
+  )
 }

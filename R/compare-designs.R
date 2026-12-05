@@ -184,7 +184,7 @@
 #' unlink(path)
 #'
 #' @references
-#' Hansen, M.H. and Hurwitz, W.N. (1943). On the theory of sampling from
+#' Hansen, M. H. and Hurwitz, W. N. (1943). On the theory of sampling from
 #' finite populations. *Annals of Mathematical Statistics*, 14(4), 333-362.
 #' \doi{10.1214/aoms/1177731356}
 #'

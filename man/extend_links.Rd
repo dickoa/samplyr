@@ -17,9 +17,9 @@ expressed without one.}
 }
 \description{
 A declarative marker for \code{\link[=share_weights]{share_weights()}}'s \code{within} argument. It requests
-Lavallee section 5.3: a source unit linked to any member of a cluster is
-treated as linked to all of them, and target units are then treated as
-their own clusters.
+\enc{Lavallée}{Lavallee} (2007, sec. 5.3): a source unit linked to any member
+of a cluster is treated as linked to all of them, and target units are then
+treated as their own clusters.
 }
 \details{
 This is not a simplification of the clustered method. It produces a
@@ -32,6 +32,9 @@ reaching a cluster where the clustered form counts links into it.
 #               within = extend_links(household),
 #               multiplicity = complete_links())
 
+}
+\references{
+\enc{Lavallée}{Lavallee}, P. (2007). \emph{Indirect Sampling}. Springer.
 }
 \seealso{
 Other weight sharing:

@@ -349,13 +349,14 @@ cohort_exclusion <- function(
   hit_cols <- setdiff(
     intersect(
       grep("^\\.draw_[0-9]+$", record$key_vars, value = TRUE),
-      names(master)
+      names(view)
     ),
     names(listing)
   )
   hit_by <- intersect(setdiff(record$key_vars, hit_cols), names(listing))
   if (length(hit_cols) > 0L && length(hit_by) > 0L) {
-    hits <- vctrs::vec_unique(as.data.frame(master)[c(hit_by, hit_cols)])
+    # Only the hits of the panels this occasion opens.
+    hits <- vctrs::vec_unique(as.data.frame(view)[c(hit_by, hit_cols)])
     listing <- dplyr::left_join(
       listing,
       hits,
@@ -373,7 +374,7 @@ cohort_exclusion <- function(
   # Clusters lie within strata, so the strata name the same units and keep
   # apart ids numbered within each stratum.
   unit_vars <- unique(c(psu_vars, strata_vars, spec$clusters$vars))
-  pool_vars <- c(psu_vars, strata_vars)
+  pool_vars <- unique(c(psu_vars, strata_vars))
   earlier <- dplyr::bind_rows(lapply(draws, `[[`, "rows"))
   # A listing without them is refused by the draw itself.
   if (length(psu_vars) == 0L || !all(unit_vars %in% names(listing))) {
@@ -508,7 +509,7 @@ cohort_listing_takes <- function(units, spec, stage, psu_vars, strata_vars) {
       )
       out <- pool[
         vapply(groups, `[[`, integer(1), 1L),
-        c(psu_vars, strata_vars),
+        unique(c(psu_vars, strata_vars)),
         drop = FALSE
       ]
       out$n <- info$.n_h
@@ -1011,6 +1012,7 @@ materialize_drawn_occasion <- function(
   execution_environment,
   call = caller_env()
 ) {
+  check_lone_occasions_active(record, list(active), list(1L), call = call)
   source <- occasion_draw_source(
     master,
     record,

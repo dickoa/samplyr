@@ -33,10 +33,10 @@ target register to \code{links}, in the same direction as a dplyr join:
 side, a unit drawn more than once being told apart by its draw number,
 since every sample row adds its weight to the targets it links to.}
 
-\item{within}{The target cluster, Lavallee's \eqn{i}. Never inferred. Give
-a bare column of \code{targets} for the ordinary clustered method, \code{NULL} to
-make every target unit its own cluster, or \code{\link[=extend_links]{extend_links()}} to eliminate
-clusters by extending the links across them.}
+\item{within}{The target cluster, \enc{Lavallée}{Lavallee}'s \eqn{i}. Never
+inferred. Give a bare column of \code{targets} for the ordinary clustered
+method, \code{NULL} to make every target unit its own cluster, or
+\code{\link[=extend_links]{extend_links()}} to eliminate clusters by extending the links across them.}
 
 \item{...}{Must be empty. Arguments after it are matched by exact name.}
 
@@ -60,10 +60,10 @@ importance scale. Only the pair belonging to the scale in use is emitted.
 The recorded design still describes selection from the source population.
 }
 \description{
-\code{share_weights()} applies the generalized weight share method (Lavallee
-2007): it turns a sample of one population into a weighted sample of a
-second population linked to it. The rows of the result are units of the
-target population, not the units that were selected.
+\code{share_weights()} applies the generalized weight share method
+(\enc{Lavallée}{Lavallee} 2007): it turns a sample of one population into a
+weighted sample of a second population linked to it. The rows of the result
+are units of the target population, not the units that were selected.
 }
 \section{The weight}{
 
@@ -88,9 +88,9 @@ either name a column of \code{targets} holding the population multiplicity, or
 state the assertion with \code{\link[=complete_links]{complete_links()}}.
 
 Links need not be counted. \code{\link[=weighted_links]{weighted_links()}} replaces the 0/1 indicator
-with a non-negative importance, which Lavallee section 4.5 shows costs no
-theory as long as each target cluster totals more than zero. Counting is
-the case where every link counts for one.
+with a non-negative importance, which \enc{Lavallée}{Lavallee} section 4.5
+shows costs no theory as long as each target cluster totals more than zero.
+Counting is the case where every link counts for one.
 }
 
 \section{Panels and occasions}{
@@ -118,9 +118,9 @@ between occasions. The second example shows it.
 
 A target cluster with no link to the source population can never be
 reached, and the estimator understates totals by exactly its share. That is
-Lavallee's Constraint 2.1, and it is detectable only when \code{targets}
-enumerates the population, so it is recorded rather than warned about here
-and reported at the analysis boundary.
+\enc{Lavallée}{Lavallee}'s Constraint 2.1, and it is detectable only when
+\code{targets} enumerates the population, so it is recorded rather than warned
+about here and reported at the analysis boundary.
 
 A target unit inside a reached cluster with no link of its own is a
 different thing and is correct: it receives its cluster's weight. Producing

@@ -1296,3 +1296,87 @@ test_that("the generalized pair form is unbiased over clusters of unequal size",
   )
   expect_equal(moments$expectation, moments$truth, tolerance = 1e-10)
 })
+
+test_that("a phase-1 parent left empty holds no phase-2 unit in the pair form", {
+  skip_if_slow()
+  # Oracle: closed forms (rung 1) for both parts given phase 1, with every
+  # phase-2 sample enumerated. Phase 1 takes 4 of 8 PSUs, then Bernoulli
+  # rows; seed 19 leaves one PSU empty, kept as a zero-weight row.
+  N <- 8
+  n <- 4
+  p <- .5
+  frame <- data.frame(psu = rep(1:N, each = 3), hh = 1:24)
+  frame$y <- c(5, 9, 2, 14, 3, 8, 1, 7, 12, 6, 4, 10) |> rep(2)
+  s1 <- sampling_design() |>
+    add_stage(label = "psu") |>
+    cluster_by(psu) |>
+    draw(n = n) |>
+    add_stage(label = "hh") |>
+    draw(frac = p, method = "bernoulli", on_empty = "silent") |>
+    execute(frame, seed = 19)
+  drawn <- execute(
+    sampling_design() |> cluster_by(psu) |> draw(n = n),
+    frame,
+    seed = 19
+  )
+  expect_length(setdiff(drawn$psu, s1$psu), 1L)
+  t_psu <- vapply(unique(drawn$psu), function(i) sum(s1$y[s1$psu == i]) / p, 0)
+  v1 <- N^2 *
+    (1 - n / N) *
+    stats::var(t_psu) /
+    n +
+    (N / n) * sum((1 - p) * s1$y^2 / p^2)
+  z <- s1$.weight * s1$y
+  # Mean of the estimator over every phase-2 sample, which SRSWOR draws
+  # with equal chances.
+  enumerate <- function(design2, count, twophase) {
+    seen <- list()
+    terms <- NULL
+    for (seed in 101:1100) {
+      s2 <- execute(design2, s1, seed = seed)
+      key <- paste(sort(s2$hh), collapse = ",")
+      if (!is.null(seen[[key]])) {
+        next
+      }
+      built <- build_twophase_variance_form(
+        s2,
+        psd = "none",
+        twophase = twophase
+      )
+      terms <- attr(built$form, "twophase_terms")
+      u <- built$weight * built$rows$y
+      seen[[key]] <- variance_form_quad(built$form, u)[1, 1]
+      if (length(seen) == count) break
+    }
+    expect_length(seen, count)
+    list(mean = mean(unlist(seen)), terms = terms)
+  }
+  n1 <- nrow(s1)
+  totals <- tapply(z, s1$psu, sum)
+  m1 <- length(totals)
+  cases <- list(
+    rows = list(
+      design = sampling_design() |> draw(n = 3),
+      count = choose(n1, 3),
+      truth = v1 + n1^2 * (1 - 3 / n1) * stats::var(z) / 3
+    ),
+    psus = list(
+      design = sampling_design() |> cluster_by(psu) |> draw(n = 2),
+      count = choose(m1, 2),
+      truth = v1 + m1^2 * (1 - 2 / m1) * stats::var(totals) / 2
+    )
+  )
+  for (name in names(cases)) {
+    case <- cases[[name]]
+    for (twophase in c("syg", "ht")) {
+      got <- enumerate(case$design, case$count, twophase)
+      expect_equal(got$mean, case$truth, info = paste(name, twophase))
+    }
+    # The stage-1 term takes the generalized pair form.
+    expect_identical(
+      enumerate(case$design, case$count, "syg")$terms[["syg"]],
+      1L,
+      info = name
+    )
+  }
+})

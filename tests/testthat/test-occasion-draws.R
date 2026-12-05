@@ -333,7 +333,7 @@ test_that("an occasion is drawn once, under subrounds, with every unit listed", 
     occasion_listing(listing, master, 3),
     period = 1,
     subround = 3,
-    seed = 1
+    seed = 11
   )
 
   expect_error(
@@ -364,7 +364,7 @@ test_that("an occasion is drawn once, under subrounds, with every unit listed", 
     period = 1,
     subround = 1,
     stages = 2,
-    seed = 1
+    seed = 12
   ))
   expect_error(
     execute(master, listing, period = 1, subround = 1, reps = 2),
@@ -628,4 +628,45 @@ test_that("receipts replay every occasion's call, before and after the last", {
     lapply(as.data.frame(replayed), identity),
     lapply(as.data.frame(month), identity)
   )
+})
+
+## An occasion no unit is active at
+
+test_that("a subround with no unit is refused before or after any draw", {
+  design <- sampling_design() |>
+    add_stage() |>
+    stratify_by(region) |>
+    cluster_by(ea_id) |>
+    draw(n = 1, method = "pps_systematic", mos = households) |>
+    add_stage() |>
+    draw(n = 5)
+  # 13 EAs over 20 subrounds: each region is covered by the period only.
+  schedule <- expand.grid(panel = 1:20, period = 1:2)
+  schedule$subround <- schedule$panel
+  schedule$active <- TRUE
+  master <- suppressMessages(execute(
+    design,
+    bfa_eas,
+    stages = 1,
+    seed = 1,
+    panels = schedule
+  ))
+  listing <- occasion_draw_listing(master)
+  empty <- setdiff(1:20, master$.panel)[1]
+  drawn <- sort(unique(master$.panel))
+  refused <- function(sample) {
+    expect_error(
+      execute(sample, period = 1, subround = empty),
+      class = "samplyr_error_panel_small_pool"
+    )
+  }
+  refused(master)
+  partial <- execute(master, listing, period = 1, subround = drawn[1], seed = 2)
+  refused(partial)
+  for (s in drawn[-1]) {
+    partial <- execute(partial, listing, period = 1, subround = s, seed = 2 + s)
+  }
+  refused(partial)
+  expect_identical(nrow(execute(partial, period = 1)), 5L * nrow(master))
+  refused(suppressMessages(execute(master, listing, seed = 3)))
 })

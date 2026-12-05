@@ -25,6 +25,30 @@ once per selection that drew it, and whether the selections overlap at all is
 something the program does not know. Being a plain data frame is what
 stops it reaching \code{\link[=as_svydesign]{as_svydesign()}} as though it were one sample.
 }
+\examples{
+frame <- data.frame(id = 1:100, value = rnorm(100))
+startup <- sampling_design() |>
+  draw(n = 20) |>
+  execute(frame, seed = 1, panels = 2)
+entrants <- data.frame(id = 101:130, value = rnorm(30))
+refresh <- sampling_design() |>
+  draw(n = 6) |>
+  execute(entrants, seed = 2)
+program <- rotation_program(
+  selections = list(startup = startup, refresh = refresh),
+  entry_period = c(startup = 1, refresh = 2),
+  schedule = data.frame(
+    selection = rep(c("startup", "startup", "refresh"), times = 2),
+    panel = rep(c(1, 2, 1), times = 2),
+    period = rep(1:2, each = 3),
+    active = c(TRUE, TRUE, FALSE, FALSE, TRUE, TRUE)
+  )
+)
+
+# The units to visit at period 2, one row per selection that drew them
+visits <- as.data.frame(execute(program, period = 2))
+table(visits$.selection)
+}
 \seealso{
 \code{\link[=rotation_program]{rotation_program()}}, and \code{\link[=execute]{execute()}} with \code{period}, which
 returns the occasion.

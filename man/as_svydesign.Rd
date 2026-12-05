@@ -21,14 +21,14 @@ as_svydesign(x, ...)
 
 \item{...}{Additional arguments passed to \code{\link[survey:svydesign]{survey::svydesign()}}, or to
 \code{\link[survey:twophase]{survey::twophase()}} for a sample exported as two phases. In
-particular, you can pass \code{pps = survey::ppsmat(joint_matrix)} to
-supply exact joint inclusion probabilities instead of the default
-Brewer approximation (see Details). Every argument must be named, with
-a name the receiving function accepts, and \code{nest} and \code{method} are
-matched by exact name. The design arguments
+particular, you can pass \code{pps = survey::ppsmat(joint_matrix)} to supply
+exact joint inclusion probabilities instead of the default Brewer
+approximation (see the section "Variance by selection method"). Every
+argument must be named, with a name the receiving function accepts, and
+\code{nest} and \code{method} are matched by exact name. The design arguments
 themselves (\code{ids}, \code{strata}, \code{weights}, \code{probs}, \code{fpc}, \code{data}, and
-\code{subset} for a two-phase sample) are derived from the sample and cannot
-be given here.}
+\code{subset} for a two-phase sample) are derived from the sample and cannot be
+given here.}
 
 \item{nest}{If \code{TRUE} (the default), relabel cluster ids to enforce
 nesting within strata, which suits most complex survey designs. Passed
@@ -84,8 +84,8 @@ finite population corrections) captured during \code{\link[=execute]{execute()}}
 \details{
 Every executed stage contributes one \code{ids} term, one \code{fpc} term and, when
 stratified, one \code{strata} term, so \code{\link[survey:svydesign]{survey::svydesign()}} represents the
-multi-stage structure in its linearization (Sarndal et al. 1992, ch.
-4.3):
+multi-stage structure in its linearization (\enc{Särndal}{Sarndal} et al.
+1992, sec. 4.4):
 \itemize{
 \item \strong{Cluster ids} (\code{ids}): the \code{cluster_by()} variable of a clustered
 stage. A stage clustered by several variables, which execution treats
@@ -352,10 +352,10 @@ A sample from \code{\link[=share_weights]{share_weights()}} carries weights for 
 than the one that was selected, so it is exported as its source-target
 contributions: one row per link, weighted by the recorded coefficient
 times the source unit's design weight. This gives the generalized weight
-share total exactly for any link structure (Lavallee 2007). The result
-has more rows than the transformation returned, but no estimate changes.
-A selected source unit linked to no target is kept as a zero row, with
-weight 0 and \code{NA} in the target variables, so estimates need
+share total exactly for any link structure (\enc{Lavallée}{Lavallee} 2007).
+The result has more rows than the transformation returned, but no estimate
+changes. A selected source unit linked to no target is kept as a zero row,
+with weight 0 and \code{NA} in the target variables, so estimates need
 \code{na.rm = TRUE} (\code{samplyr_warning_export_empty_parent}). An
 unequal-probability or random-size source design is refused here, and
 \code{as_svrepdesign()} replicates it, applying the sharing inside every
@@ -375,11 +375,11 @@ survey::svymean(~households, svy)
 
 # Two-stage sample: PPS selection of EAs, then households from a listing
 selected <- sampling_design() |>
-  add_stage() |>
+  add_stage("EAs") |>
     stratify_by(region) |>
     cluster_by(ea_id) |>
     draw(n = 5, method = "pps_brewer", mos = households) |>
-  add_stage() |>
+  add_stage("Households") |>
     draw(n = 8) |>
   execute(bfa_eas, stages = 1, seed = 2025)
 listing <- selected |>

@@ -18,8 +18,11 @@
 #' compares the selection methods, [frame_input_grammar] says how frames
 #' and stage registers are passed, [sample_columns] lists the columns a
 #' sample carries and how its weights are computed, [reserve_lists] how
-#' units that fail in the field are replaced, and [variance_estimation] how
-#' each method's variance is estimated.
+#' units that fail in the field are replaced, [panel_assignment] how one
+#' execution is split into rotation groups or subrounds,
+#' [execution_conditions] what [execute()] signals when a design cannot be
+#' realized as written, and [variance_estimation] how each method's variance
+#' is estimated.
 #'
 #' @examples
 #' # 300 EAs allocated proportionally across the 13 regions

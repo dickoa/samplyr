@@ -377,7 +377,8 @@ join_aux_to_strata <- function(
     abort_samplyr(
       c(
         coverage_msg,
-        "x" = "Missing {missing_label} for: {format_pool_sample(missing_labels)}"
+        "x" = "Missing {missing_label} for: {format_pool_sample(missing_labels)}",
+        if (class_prefix == "alloc") take_none_hint(arg_name)
       ),
       class = paste0("samplyr_error_", class_prefix, "_missing_coverage"),
       call = call
@@ -620,7 +621,7 @@ allocate_strata <- function(
     }
     if (any(n_values <= 0)) {
       abort_samplyr(
-        "{.arg n} values must be positive",
+        c("{.arg n} values must be positive", take_none_hint("n", n_values)),
         class = "samplyr_error_alloc_n_bounds"
       )
     }
@@ -655,7 +656,10 @@ allocate_strata <- function(
     }
     if (any(frac_values <= 0)) {
       abort_samplyr(
-        "{.arg frac} values must be positive",
+        c(
+          "{.arg frac} values must be positive",
+          take_none_hint("frac", frac_values)
+        ),
         class = "samplyr_error_alloc_frac_bounds"
       )
     }
@@ -693,7 +697,8 @@ allocate_strata <- function(
           abort_samplyr(
             c(
               "Named {.arg n} does not cover all strata in the frame.",
-              "x" = "Missing allocation for: {format_pool_sample(missing)}"
+              "x" = "Missing allocation for: {format_pool_sample(missing)}",
+              take_none_hint("n")
             ),
             class = "samplyr_error_alloc_missing_coverage",
             call = NULL
@@ -728,7 +733,8 @@ allocate_strata <- function(
           abort_samplyr(
             c(
               "Named {.arg frac} does not cover all strata in the frame.",
-              "x" = "Missing allocation for: {format_pool_sample(missing)}"
+              "x" = "Missing allocation for: {format_pool_sample(missing)}",
+              take_none_hint("frac")
             ),
             class = "samplyr_error_alloc_missing_coverage",
             call = NULL

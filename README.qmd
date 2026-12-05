@@ -86,15 +86,15 @@ In `samplyr`, this three-stage stratified cluster design translates directly int
 
 ```{r}
 design <- sampling_design(title = "Gambia bed nets") |>
-  add_stage() |>
+  add_stage(label = "Districts") |>
     stratify_by(region) |>
     cluster_by(district) |>
     draw(n = 5, method = "pps_brewer", mos = district_population) |>
-  add_stage() |>
+  add_stage(label = "Villages") |>
     stratify_by(phc) |>
     cluster_by(village) |>
     draw(n = 2, method = "pps_brewer", mos = village_population) |>
-  add_stage() |>
+  add_stage(label = "Compounds") |>
     draw(n = 6)
 design
 ```
@@ -126,14 +126,14 @@ pak::pkg_install("gitlab::dickoa/samplyr")
 
 `samplyr` uses 5 verbs and 1 modifier:
 
-| Function            | Purpose                               |
-|---------------------|---------------------------------------|
-| `sampling_design()` | Create a new sampling design          |
-| `stratify_by()`     | Define stratification and allocation  |
-| `cluster_by()`      | Define cluster/PSU variable           |
-| `draw()`            | Specify sample size and method        |
-| `execute()`         | Run the design on a frame             |
-| `add_stage()`       | Delimit stages in multi-stage designs |
+| Function            | Purpose                                       |
+|---------------------|-----------------------------------------------|
+| `sampling_design()` | Create a new sampling design                  |
+| `stratify_by()`     | Define stratification and allocation          |
+| `cluster_by()`      | Define cluster/PSU variable                   |
+| `draw()`            | Specify sample size and method                |
+| `execute()`         | Run the design on a frame                     |
+| `add_stage()`       | Label the first stage or start the next stage |
 
 ### Frame-independent design
 
@@ -256,14 +256,13 @@ call is supported as a new sampling phase, but it is not stage continuation.
 
 ## Selection methods
 
-Eighteen methods ship in three families:
-
-- **Equal probability**: `srswor` (the default), `srswr`, `systematic`,
-  `bernoulli`
-- **PPS**, all requiring a measure of size: `pps_brewer`, `pps_systematic`,
-  `pps_cps`, `pps_sampford`, `pps_poisson`, `pps_sps`, `pps_pareto`,
-  `pps_multinomial`, `pps_chromy`, `pps_systematic_mr`
-- **Balanced**: `cube`, `cube_wr`, plus the spatial `lpm2` and `scps`
+Eighteen methods ship in three families. The four equal-probability
+methods are `srswor` (the default), `srswr`, `systematic` and
+`bernoulli`. The ten PPS methods, which all require a measure of size,
+are `pps_brewer`, `pps_systematic`, `pps_cps`, `pps_sampford`,
+`pps_poisson`, `pps_sps`, `pps_pareto`, `pps_multinomial`, `pps_chromy`
+and `pps_systematic_mr`. The four balanced methods are `cube`,
+`cube_wr`, and the spatial `lpm2` and `scps`.
 
 `?selection_methods` is the reference: which take `n` or `frac`, which need
 `mos`, `aux` or `spread`, which have a random rather than fixed sample size,
@@ -391,6 +390,9 @@ compromise <- sampling_design() |>
   execute(bfa_eas, seed = 5)
 table(compromise$region)
 ```
+
+*Bankier, M. D. (1988). Power allocations: determining sample sizes for
+subnational areas. The American Statistician, 42(3), 174-177.*
 
 ## Beyond the basics
 
@@ -538,10 +540,10 @@ with replacement.
 ```{r}
 #| label: check-compare
 requirement <- sampling_design() |>
-  add_stage() |>
+  add_stage(label = "Village") |>
     cluster_by(village) |>
     draw(n = 2) |>
-  add_stage() |>
+  add_stage(label = "Household") |>
     draw(n = 5)
 
 compare_designs(requirement, plan, villages, key = household)

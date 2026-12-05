@@ -37,14 +37,18 @@ Each stage can have its own:
 }
 
 \section{Design patterns}{
-\strong{Pattern 1: Single-stage (no explicit \code{add_stage()}):}
+A single-stage design needs no \code{add_stage()}:
 
 \if{html}{\out{<div class="sourceCode r">}}\preformatted{sampling_design() |>
   stratify_by(...) |>
   draw(...)
 }\if{html}{\out{</div>}}
 
-\strong{Pattern 2: Multi-stage (explicit stages):}
+A design with more than one stage opens every stage with a labeled
+\code{add_stage()}, the first included. The leading call is optional, since
+\code{\link[=sampling_design]{sampling_design()}} opens stage 1 and a design written without it selects
+the same units with the same weights, but it shows where the first stage
+starts and names it.
 
 \if{html}{\out{<div class="sourceCode r">}}\preformatted{sampling_design() |>
   add_stage(label = "Stage 1") |>

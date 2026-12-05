@@ -179,6 +179,44 @@ test_that("a column name in a variable is read through .data[[v]]", {
   expect_match(conditionMessage(err), ".data[[v]]", fixed = TRUE)
 })
 
+test_that("names held in a character vector are spliced with rlang::syms()", {
+  v <- c("region", "urban_rural")
+  sizes <- c("households", "population")
+  bare <- sampling_design() |>
+    stratify_by(region, urban_rural) |>
+    cluster_by(region, urban_rural) |>
+    draw(n = 2, method = "systematic", control = c(region, urban_rural))
+  spliced <- sampling_design() |>
+    stratify_by(!!!rlang::syms(v)) |>
+    cluster_by(!!!rlang::syms(v)) |>
+    draw(n = 2, method = "systematic", control = c(!!!rlang::syms(v)))
+  expect_identical(spliced$stages[[1]]$strata$vars, v)
+  expect_identical(spliced$stages[[1]]$clusters$vars, v)
+  expect_identical(spliced$stages, bare$stages)
+  cube <- sampling_design() |>
+    draw(n = 5, method = "cube", aux = c(!!!rlang::syms(sizes)))
+  expect_identical(cube$stages[[1]]$draw_spec$aux, sizes)
+  expect_identical(
+    cube$stages,
+    (sampling_design() |>
+      draw(n = 5, method = "cube", aux = c(households, population)))$stages
+  )
+
+  # A wrapper passes its own vector through.
+  wrap <- function(vars) sampling_design() |> stratify_by(!!!rlang::syms(vars))
+  expect_identical(wrap(v)$stages[[1]]$strata$vars, v)
+
+  for (attempt in list(
+    function() sampling_design() |> stratify_by(!!!v),
+    function() sampling_design() |> stratify_by(all_of(v)),
+    function() sampling_design() |> cluster_by(!!!v)
+  )) {
+    err <- tryCatch(attempt(), error = identity)
+    expect_s3_class(err, "samplyr_error_grouping_variables")
+    expect_match(conditionMessage(err), "!!!rlang::syms(v)", fixed = TRUE)
+  }
+})
+
 ## Listing rows under units the sample did not select
 
 test_that("validate_frame() counts the listing rows execute() sets aside", {

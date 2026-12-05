@@ -120,10 +120,15 @@ drawn from an \strong{entrant register}, a frame holding only units that
 entered the population since the previous vintage. No unit can appear on
 both frames, so the selections are disjoint by construction, each unit
 belongs to exactly one, and the component weights are already the right
-ones for the combined live set. A refresher drawn from the \emph{whole}
+ones for the combined live set. When the selections are also drawn
+independently, a total over the live set is the sum of the component
+totals and its variance the sum of their variances. Export each component
+with \code{\link[=as_svydesign]{as_svydesign()}} and add them, as the example does. A mean or a ratio
+over the combined set needs the linearized combination of those totals,
+which is left to the analyst. A refresher drawn from the \emph{whole}
 population at a later vintage is the other case: a unit present at both
 times had two chances of selection, and combining then needs a union
-probability, which is a multi-frame problem rather than a scheduling one.
+probability, which is a multiple-frame problem rather than a scheduling one.
 }
 
 \examples{
@@ -157,7 +162,20 @@ program <- rotation_program(
 )
 program
 
-execute(program, period = 2)
+occasion <- execute(program, period = 2)
+occasion
+
+# The two selections are disjoint and drawn independently, so their totals
+# and variances add over the live set.
+if (requireNamespace("survey", quietly = TRUE)) {
+  totals <- lapply(occasion, function(s) {
+    survey::svytotal(~value, as_svydesign(s))
+  })
+  c(
+    total = sum(vapply(totals, coef, numeric(1))),
+    se = sqrt(sum(vapply(totals, vcov, numeric(1))))
+  )
+}
 
 }
 \references{

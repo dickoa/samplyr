@@ -121,13 +121,13 @@ variance_twophase_form <- function(
   } else {
     rep(FALSE, length(form1$terms))
   }
-  # A term whose units hold several phase-2 units among phase 1's rows takes
-  # the generalized pair form: its pairs, plus its row sums on the diagonal.
+  # A term whose units hold several phase-2 units, or none as an empty
+  # parent does, takes the generalized pair form: pairs plus row sums.
   held <- lapply(form1$terms, variance_term_units_held, unit1 = unit1)
   generalized <- identical(twophase, "syg") &
     !identical(kind, "poisson") &
     !paired &
-    vapply(held, function(m) any(m > 1L), NA)
+    vapply(held, function(m) any(m > 1L) || (any(m == 0L) && any(m > 0L)), NA)
   row_sums <- lapply(seq_along(form1$terms), function(t) {
     if (generalized[t]) variance_term_row_sums(form1$terms[[t]], held[[t]])
   })
@@ -351,7 +351,8 @@ variance_twophase_form <- function(
 #' no variance under the phase-1 form, as a phase-1 stratum has, gets NULL:
 #' the mean of the phase-1 factors over its units is zero.
 #' @return A list along `pools`, or NULL when the strata cannot be read on
-#'   the phase-1 rows or do not hold the units the phase-2 fractions imply.
+#'   the phase-1 rows, hold a parent left empty, or do not hold the units
+#'   the phase-2 fractions imply.
 #' @noRd
 variance_twophase_pool_rows <- function(
   form1,
@@ -372,6 +373,9 @@ variance_twophase_pool_rows <- function(
   out <- vector("list", length(pools))
   for (h in seq_along(pools)) {
     rows <- which(as.character(pool1) == names(pools)[h])
+    if (anyNA(unit1[rows])) {
+      return(NULL)
+    }
     rows <- rows[!duplicated(unit1[rows])]
     if (length(rows) != round(length(pools[[h]]) / q[pools[[h]][1L]])) {
       return(NULL)
@@ -1133,8 +1137,8 @@ build_twophase_variance_form <- function(
   input1 <- build_variance_input(phase1, pps_brewer = pps_brewer, call = call)
   if (any(vapply(input1$stages, function(s) !is_null(s$pmr), logical(1)))) {
     refuse(
-      "Its first phase has a stage drawn with minimum replacement,
-      which has no two-phase form here."
+      "Its first phase has a stage drawn with minimum replacement or
+      balanced with replacement, which has no two-phase form here."
     )
   }
   form1 <- build_variance_form(
@@ -1233,6 +1237,7 @@ build_twophase_variance_form <- function(
   } else if (all(unit_vars %in% names(rows1))) {
     group_ids(rows1, unit_vars)
   }
+  unit1 <- twophase_mask_placeholders(unit1, input1)
   # The phase-2 stratum of every phase-1 row, coded as the phase-2 rows'.
   pool1 <- if (length(entry$strata$user) == 0L) {
     rep(1L, nrow(rows1))
@@ -1593,7 +1598,7 @@ build_twophase_multistage_form <- function(
     q_joint = q_joint,
     psd = psd,
     max_pool = max_pool,
-    unit1 = seq_len(nrow(rows1)),
+    unit1 = twophase_mask_placeholders(seq_len(nrow(rows1)), input1),
     twophase = twophase,
     pool1 = pool1,
     conditional_psd = conditional_psd,
@@ -1601,6 +1606,17 @@ build_twophase_multistage_form <- function(
     call = call
   )
   list(form = form, rows = df2, weight = df2$.weight)
+}
+
+#' The phase-2 unit of every phase-1 row, NA on the zero-weight rows of
+#' parents left empty, which phase 2 can never select
+#' @noRd
+twophase_mask_placeholders <- function(unit1, input1) {
+  if (is_null(unit1) || is_null(input1$zero_from)) {
+    return(unit1)
+  }
+  unit1[!is.na(input1$zero_from)] <- NA_integer_
+  unit1
 }
 
 ## A second phase whose own form is given apart

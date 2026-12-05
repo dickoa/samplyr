@@ -742,6 +742,47 @@ test_that("a two-phase RWYB reproduces the exact two-phase form", {
   }
 })
 
+test_that("a two-phase RWYB keeps the second phase's part under mse = FALSE", {
+  skip_if_slow()
+  skip_if_not_installed("survey")
+  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
+  frame <- data.frame(
+    id = 1:24,
+    h = rep(c("a", "b"), each = 12),
+    y = c(3, 8, 1, 9, 4, 12, 7, 2, 6, 10, 5, 11) + rep(c(0, 2), each = 12)
+  )
+  phase1 <- quiet(execute(sampling_design() |> draw(n = 18), frame, seed = 1))
+  s2 <- quiet(execute(
+    sampling_design() |> stratify_by(h) |> draw(n = 4),
+    phase1,
+    seed = 2
+  ))
+  variance <- function(d) unname(stats::vcov(survey::svytotal(~y, d))[1, 1])
+  exact <- variance(quiet(as_svrepdesign(
+    s2,
+    type = "gen_boot",
+    variance_options = list(exact_vcov = TRUE)
+  )))
+  # Oracle (rung 3): the mean over 600 sets of 3 replicates estimates the
+  # exact form. The band of 12 percent, about three Monte Carlo standard
+  # errors, was fixed before the run; the second phase's part is most of
+  # the form, so a part shrunk by (R - 1) / R falls near 0.76.
+  for (mse in c(TRUE, FALSE)) {
+    v <- withr::with_seed(
+      5,
+      replicate(600, {
+        variance(quiet(as_svrepdesign(
+          s2,
+          type = "rwyb",
+          replicates = 3,
+          mse = mse
+        )))
+      })
+    )
+    expect_lt(abs(mean(v) / exact - 1), 0.12, label = paste("mse", mse))
+  }
+})
+
 test_that("a two-phase RWYB is refused alike by the export and the report", {
   skip_if_slow()
   skip_if_not_installed("survey")

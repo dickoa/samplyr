@@ -4236,9 +4236,14 @@ test_that("phase 2 of a one-unit population phase 1 is a sample of it", {
     survey::SE(survey::svytotal(~y, as_svydesign(phase2))),
     survey::SE(survey::svytotal(~y, as_svydesign(direct)))
   )
+  # Random groups need a replicated execution, which only the sample shows.
+  from_sample <- variance_estimators(phase2)
+  from_frame <- variance_estimators(sampford, frame)
+  other <- from_sample$estimator != "Random groups"
+  expect_identical(from_sample$status[other], from_frame$status[other])
   expect_identical(
-    variance_estimators(phase2)$status,
-    variance_estimators(sampford, frame)$status
+    from_sample$class[!other],
+    "samplyr_error_random_groups_input"
   )
   expect_identical(
     variance_estimators(sampford, phase1)$status,
@@ -4387,7 +4392,7 @@ test_that("a phase 1 changed after execution proves no unit certain", {
     stratify_by(psu) |>
     draw(n = 2, method = "pps_sampford", mos = m)
   refused <- function(phase1, info) {
-    phase2 <- suppressWarnings(execute(within, phase1, seed = 1))
+    phase2 <- suppressWarnings(execute(within, phase1, seed = 2))
     expect_error(
       as_svydesign(phase2),
       class = "samplyr_error_modified_sample",
@@ -4421,7 +4426,7 @@ test_that("a phase 1 changed after execution proves no unit certain", {
     phase2 <- refused(phase1[phase1$.certainty_1, ], method)
     # Unmodified, the same phase 2 is refused for its random hits.
     expect_error(
-      as_svydesign(execute(within, phase1, seed = 1)),
+      as_svydesign(execute(within, phase1, seed = 2)),
       class = "samplyr_error_twophase_wr_subsample"
     )
   }
@@ -4558,7 +4563,7 @@ test_that("a random-size stratum that drew nothing keeps phase 1 random", {
       for (digest in c("summary", "full", "none")) {
         args$frame_digest <- digest
         phase1 <- run(args)
-        phase2 <- execute(design2, phase1, seed = 1)
+        phase2 <- execute(design2, phase1, seed = 100)
         info <- paste(name, seed, digest)
         expect_error(
           as_svydesign(phase2),
@@ -4613,7 +4618,7 @@ test_that("a random-size stratum that drew nothing keeps phase 1 random", {
           frame_digest = digest
         )
       )
-      phase2 <- execute(design2, phase1, seed = 1)
+      phase2 <- execute(design2, phase1, seed = 2)
       expect_census(as_svydesign(phase2), 7, info = paste(name, digest))
       expect_false(
         identical(variance_estimators(phase2)$status[1], "refused"),
@@ -4630,7 +4635,7 @@ test_that("a random-size stratum that drew nothing keeps phase 1 random", {
       sampling_design() |>
         draw(n = 2, method = "pps_sampford", mos = m),
       phase1,
-      seed = 1
+      seed = 2
     )
     est <- survey::svytotal(~y, as_svydesign(phase2))
     expect_equal(unname(coef(est)), 2.5 * sum(phase2$y), info = info)
@@ -4645,7 +4650,7 @@ test_that("a random-size stratum that drew nothing keeps phase 1 random", {
     )
   }
   refused <- function(phase1, info) {
-    phase2 <- execute(design2, phase1, seed = 1)
+    phase2 <- execute(design2, phase1, seed = 100)
     expect_error(
       as_svydesign(phase2),
       class = "samplyr_error_twophase_poisson",
@@ -4721,7 +4726,7 @@ test_that("a random-size stratum that drew nothing keeps phase 1 random", {
       sampling_design() |>
         draw(n = 2, method = "pps_sampford", mos = m),
       phase1,
-      seed = 1
+      seed = 2
     )
     est <- survey::svytotal(~y, as_svydesign(phase2))
     expect_equal(unname(coef(est)), 2.5 * sum(phase2$y), info = digest)
@@ -4762,7 +4767,7 @@ test_that("a unit an empty stage emptied still counts against a fixed phase 1", 
         seed = seed,
         frame_digest = digest
       )
-      phase2 <- execute(census2, phase1, seed = 1)
+      phase2 <- execute(census2, phase1, seed = 2)
       info <- paste(digest, seed)
       expect_error(
         as_svydesign(phase2),
@@ -4788,7 +4793,7 @@ test_that("a unit an empty stage emptied still counts against a fixed phase 1", 
       draw(frac = 1, on_empty = "silent")
     for (seed in c(1, 4)) {
       phase1 <- execute(design1, psus, households, seed = seed)
-      phase2 <- execute(census2, phase1, seed = 1)
+      phase2 <- execute(census2, phase1, seed = 2)
       # Their correction states no probability, so "full" is refused.
       expect_error(
         suppressWarnings(as_svydesign(
@@ -4818,7 +4823,7 @@ test_that("a unit an empty stage emptied still counts against a fixed phase 1", 
     add_stage() |>
     draw(frac = 1)
   phase1 <- execute(design1, psus, all_households, seed = 1)
-  phase2 <- execute(sampling_design() |> draw(n = 4), phase1, seed = 1)
+  phase2 <- execute(sampling_design() |> draw(n = 4), phase1, seed = 2)
   expect_error(
     as_svydesign(phase2),
     class = "samplyr_error_twophase_stage_probs"
@@ -4846,7 +4851,7 @@ test_that("a unit an empty stage emptied still counts against a fixed phase 1", 
     draw(frac = 1, on_empty = "silent")
   phase1 <- execute(nested, data.frame(psu = 1L), ssus, inner, seed = 2)
   expect_identical(unique(phase1$ssu), 3L)
-  phase2 <- execute(census2, phase1, seed = 1)
+  phase2 <- execute(census2, phase1, seed = 2)
   expect_false(inherits(
     tryCatch(suppressWarnings(as_svydesign(phase2)), error = identity),
     "survey.design2"
@@ -4867,7 +4872,7 @@ test_that("a unit an empty stage emptied still counts against a fixed phase 1", 
       frame_digest = digest
     )
     expect_census(
-      as_svydesign(execute(census2, phase1, seed = 1)),
+      as_svydesign(execute(census2, phase1, seed = 2)),
       7,
       info = digest
     )
@@ -4881,7 +4886,7 @@ test_that("a unit an empty stage emptied still counts against a fixed phase 1", 
     add_stage() |>
     draw(frac = 1, on_empty = "silent")
   phase1 <- execute(every, data.frame(psu = 1L), ssus, inner, seed = 1)
-  expect_census(as_svydesign(execute(census2, phase1, seed = 1)), 33)
+  expect_census(as_svydesign(execute(census2, phase1, seed = 2)), 33)
 })
 
 test_that("a stage drawn with replacement that took only certain units states its probabilities", {
@@ -4916,7 +4921,7 @@ test_that("a stage drawn with replacement that took only certain units states it
       draw(n = 4) |>
       execute(frame, seed = 1)
     expect_true(all(phase1$.certainty_1))
-    phase2 <- execute(design2, phase1, seed = 1)
+    phase2 <- execute(design2, phase1, seed = 2)
     design <- suppressWarnings(as_svydesign(
       phase2,
       systematic_variance = "approximate"
@@ -4952,7 +4957,7 @@ test_that("a stage drawn with replacement that took only certain units states it
     add_stage() |>
     draw(n = 4) |>
     execute(frame, seed = 1)
-  phase2 <- execute(design2, phase1, seed = 1)
+  phase2 <- execute(design2, phase1, seed = 2)
   expect_error(
     as_svydesign(phase2),
     class = "samplyr_error_twophase_stage_probs"
@@ -4997,7 +5002,7 @@ test_that("a stage drawn with replacement that took only certain units states it
         next
       }
       reached <- c(reached, method)
-      phase2 <- execute(design2, phase1, seed = 1)
+      phase2 <- execute(design2, phase1, seed = 2)
       expect_error(
         suppressWarnings(as_svydesign(
           phase2,
@@ -5029,7 +5034,7 @@ test_that("a stage drawn with replacement that took only certain units states it
       draw(frac = 1, on_empty = "silent")
     phase1 <- execute(design1, regions, areas, households, seed = 1)
     expect_identical(nrow(phase1), nrow(households))
-    phase2 <- execute(design2, phase1, seed = 1)
+    phase2 <- execute(design2, phase1, seed = 2)
     est <- survey::svytotal(
       ~y,
       suppressWarnings(as_svydesign(
@@ -5201,7 +5206,7 @@ test_that("phase 2 inside clusters phase 1 drew with replacement is refused", {
     sampling_design() |> stratify_by(.phase1_draw_1) |> draw(n = 2),
     sampling_design() |> draw(n = 3)
   )) {
-    phase2 <- execute(design2, phase1, seed = 1)
+    phase2 <- execute(design2, phase1, seed = 2)
     for (method in list(NULL, "full")) {
       expect_error(
         as_svydesign(phase2, method = method),
@@ -5267,7 +5272,7 @@ test_that("phase 2 inside clusters phase 1 drew with replacement is refused", {
   phase2 <- sampling_design() |>
     stratify_by(region, psu, .phase1_draw_1) |>
     draw(n = 2) |>
-    execute(phase1, seed = 1)
+    execute(phase1, seed = 2)
   expect_error(
     as_svydesign(phase2),
     class = "samplyr_error_twophase_wr_subsample"
@@ -5287,7 +5292,7 @@ test_that("phase 2 inside clusters phase 1 drew with replacement is refused", {
   phase2 <- sampling_design() |>
     stratify_by(ssu, .phase1_draw_2) |>
     draw(n = 2) |>
-    execute(phase1, seed = 1)
+    execute(phase1, seed = 2)
   expect_error(
     as_svydesign(phase2),
     class = "samplyr_error_twophase_wr_subsample"
@@ -5308,7 +5313,7 @@ test_that("phase 2 inside clusters phase 1 drew with replacement is refused", {
   phase2 <- sampling_design() |>
     stratify_by(psu, .phase1_draw_1) |>
     draw(n = 2) |>
-    execute(phase1, seed = 1)
+    execute(phase1, seed = 2)
   est <- survey::svytotal(~y, as_svydesign(phase2))
   totals <- tapply(phase2$y * 3 / 2, phase2$.phase1_draw_1, sum)
   expect_equal(unname(coef(est)), mean(2 * totals))

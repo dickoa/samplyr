@@ -103,32 +103,32 @@ directly into code:
 
 ``` r
 design <- sampling_design(title = "Gambia bed nets") |>
-  add_stage() |>
+  add_stage(label = "Districts") |>
     stratify_by(region) |>
     cluster_by(district) |>
     draw(n = 5, method = "pps_brewer", mos = district_population) |>
-  add_stage() |>
+  add_stage(label = "Villages") |>
     stratify_by(phc) |>
     cluster_by(village) |>
     draw(n = 2, method = "pps_brewer", mos = village_population) |>
-  add_stage() |>
+  add_stage(label = "Compounds") |>
     draw(n = 6)
 design
 #> ── Sampling Design: Gambia bed nets ─────────────────────────────
 #> 
 #> ℹ 3 stages
 #> 
-#> ── Stage 1 ──────────────────────────────────────────────────────
+#> ── Stage 1: Districts ───────────────────────────────────────────
 #> • Strata: region
 #> • Cluster: district
 #> • Draw: n = 5 (per stratum), method = pps_brewer, mos = district_population
 #> 
-#> ── Stage 2 ──────────────────────────────────────────────────────
+#> ── Stage 2: Villages ────────────────────────────────────────────
 #> • Strata: phc
 #> • Cluster: village
 #> • Draw: n = 2 (per stratum, per district), method = pps_brewer, mos = village_population
 #> 
-#> ── Stage 3 ──────────────────────────────────────────────────────
+#> ── Stage 3: Compounds ───────────────────────────────────────────
 #> • Draw: n = 6 (per village), method = srswor
 ```
 
@@ -160,14 +160,14 @@ pak::pkg_install("gitlab::dickoa/samplyr")
 
 `samplyr` uses 5 verbs and 1 modifier:
 
-| Function            | Purpose                               |
-|---------------------|---------------------------------------|
-| `sampling_design()` | Create a new sampling design          |
-| `stratify_by()`     | Define stratification and allocation  |
-| `cluster_by()`      | Define cluster/PSU variable           |
-| `draw()`            | Specify sample size and method        |
-| `execute()`         | Run the design on a frame             |
-| `add_stage()`       | Delimit stages in multi-stage designs |
+| Function            | Purpose                                       |
+|---------------------|-----------------------------------------------|
+| `sampling_design()` | Create a new sampling design                  |
+| `stratify_by()`     | Define stratification and allocation          |
+| `cluster_by()`      | Define cluster/PSU variable                   |
+| `draw()`            | Specify sample size and method                |
+| `execute()`         | Run the design on a frame                     |
+| `add_stage()`       | Label the first stage or start the next stage |
 
 ### Frame-independent design
 
@@ -186,7 +186,7 @@ sample <- execute(design, bfa_eas, seed = 2)
 sample
 #> # A tbl_sample: 300 × 18
 #> # Sampling:     1 stage | 300 units
-#> # Weights:      148.57 [146.5, 151.22]
+#> # Weights:      149 [146, 151]
 #>    ea_id region           province commune urban_rural population
 #>  * <int> <fct>            <fct>    <fct>   <fct>            <int>
 #>  1 29513 Boucle du Mouho… Bale     Bana    Rural              181
@@ -221,7 +221,7 @@ srs_smpl <- sampling_design() |>
 srs_smpl
 #> # A tbl_sample: 100 × 18
 #> # Sampling:     1 stage | 100/44,570 units
-#> # Weights:      445.7 [445.7, 445.7]
+#> # Weights:      446 [446, 446]
 #>    ea_id region           province commune urban_rural population
 #>  * <int> <fct>            <fct>    <fct>   <fct>            <int>
 #>  1  5168 Centre-Nord      Sanmate… Kaya    Urban              794
@@ -250,7 +250,7 @@ strata_smpl <- sampling_design() |>
 strata_smpl
 #> # A tbl_sample: 300 × 18
 #> # Sampling:     1 stage | 300/44,570 units
-#> # Weights:      148.57 [146.5, 151.22]
+#> # Weights:      149 [146, 151]
 #>    ea_id region           province commune urban_rural population
 #>  * <int> <fct>            <fct>    <fct>   <fct>            <int>
 #>  1 31987 Boucle du Mouho… Sourou   Kiemba… Rural               24
@@ -279,7 +279,7 @@ cluster_smpl <- sampling_design() |>
 cluster_smpl
 #> # A tbl_sample: 50 × 19
 #> # Sampling:     1 stage | 50 units
-#> # Weights:      779.3 [188.64, 2999.41]
+#> # Weights:      779 [189, 3000]
 #>    ea_id region           province commune urban_rural population
 #>  * <int> <fct>            <fct>    <fct>   <fct>            <int>
 #>  1 23944 Boucle du Mouho… Banwa    Solenzo Rural              758
@@ -332,7 +332,7 @@ sample <- sampling_design() |>
 sample
 #> # A tbl_sample: 50 × 21
 #> # Sampling:     2 stages | 50/107,250 units
-#> # Weights:      2514.13 [784.4, 4121.21]
+#> # Weights:      2510 [784, 4120]
 #>    ea_id province   district    ward_pcode urban_rural population
 #>  * <int> <fct>      <fct>       <chr>      <fct>            <int>
 #>  1 88821 Harare     Harare      ZW192102   Urban              197
@@ -377,7 +377,7 @@ selected_eas
 #> # A tbl_sample: 20 × 18
 #> # Stages:       1/2
 #> # Sampling:     1 stage | 20 units
-#> # Weights:      4121.95 [168.15, 13526.55]
+#> # Weights:      4120 [168, 13500]
 #>     ea_id province     district ward_pcode urban_rural population
 #>  *  <int> <fct>        <fct>    <chr>      <fct>            <int>
 #>  1  20129 Bulawayo     Bulawayo ZW102114   Urban              449
@@ -418,7 +418,7 @@ final_sample <- selected_eas |>
 final_sample
 #> # A tbl_sample: 100 × 21
 #> # Sampling:     2 stages | 100 units
-#> # Weights:      38147.25 [35714.84, 40579.66]
+#> # Weights:      38100 [35700, 40600]
 #>    ea_id province district    ward_pcode urban_rural population
 #>  * <int> <fct>    <fct>       <chr>      <fct>            <int>
 #>  1 20129 Bulawayo Bulawayo    ZW102114   Urban              449
@@ -456,14 +456,13 @@ sampling phase, but it is not stage continuation.
 
 ## Selection methods
 
-Eighteen methods ship in three families:
-
-- **Equal probability**: `srswor` (the default), `srswr`, `systematic`,
-  `bernoulli`
-- **PPS**, all requiring a measure of size: `pps_brewer`,
-  `pps_systematic`, `pps_cps`, `pps_sampford`, `pps_poisson`, `pps_sps`,
-  `pps_pareto`, `pps_multinomial`, `pps_chromy`, `pps_systematic_mr`
-- **Balanced**: `cube`, `cube_wr`, plus the spatial `lpm2` and `scps`
+Eighteen methods ship in three families. The four equal-probability
+methods are `srswor` (the default), `srswr`, `systematic` and
+`bernoulli`. The ten PPS methods, which all require a measure of size,
+are `pps_brewer`, `pps_systematic`, `pps_cps`, `pps_sampford`,
+`pps_poisson`, `pps_sps`, `pps_pareto`, `pps_multinomial`, `pps_chromy`
+and `pps_systematic_mr`. The four balanced methods are `cube`,
+`cube_wr`, and the spatial `lpm2` and `scps`.
 
 `?selection_methods` is the reference: which take `n` or `frac`, which
 need `mos`, `aux` or `spread`, which have a random rather than fixed
@@ -560,7 +559,7 @@ sampling_design() |>
   execute(bfa_eas, seed = 321)
 #> # A tbl_sample: 300 × 18
 #> # Sampling:     1 stage | 300/44,570 units
-#> # Weights:      148.57 [142.32, 162]
+#> # Weights:      149 [142, 162]
 #>    ea_id region           province commune urban_rural population
 #>  * <int> <fct>            <fct>    <fct>   <fct>            <int>
 #>  1 11643 Boucle du Mouho… Nayala   Yaba    Rural              396
@@ -615,7 +614,7 @@ sample <- sampling_design() |>
 sample
 #> # A tbl_sample: 300 × 18
 #> # Sampling:     1 stage | 300/44,570 units
-#> # Weights:      148.57 [142.32, 162]
+#> # Weights:      149 [142, 162]
 #>    ea_id region           province commune urban_rural population
 #>  * <int> <fct>            <fct>    <fct>   <fct>            <int>
 #>  1 21517 Boucle du Mouho… Kossi    Doumba… Rural              354
@@ -663,6 +662,9 @@ table(compromise$region)
 #>         Sud-Ouest 
 #>                20
 ```
+
+*Bankier, M. D. (1988). Power allocations: determining sample sizes for
+subnational areas. The American Statistician, 42(3), 174-177.*
 
 ## Beyond the basics
 
@@ -744,10 +746,10 @@ summary(strata_smpl)
 #> 
 #> ── Stage 1 ──────────────────────────────────────────────────────
 #> • srswor, by region (proportional)
-#> • 13 strata: N_h 1,612-5,505, n_h 11-37, f_h 0.0066-0.0068
+#> • 13 strata: N_h 1,612 to 5,505, n_h 11 to 37, f_h 0.0066 to 0.0068
 #> 
 #> ── Weights ──────────────────────────────────────────────────────
-#> • Mean 148.57 [146.5, 151.22] | CV 0.01 | Kish DEFF 1 | n_eff 300
+#> • Mean 149 [146, 151] | CV 0.01 | Kish DEFF 1 | n_eff 300
 ```
 
 By default, each execution records a summary frame digest: a compact
@@ -838,10 +840,10 @@ with replacement.
 
 ``` r
 requirement <- sampling_design() |>
-  add_stage() |>
+  add_stage(label = "Village") |>
     cluster_by(village) |>
     draw(n = 2) |>
-  add_stage() |>
+  add_stage(label = "Household") |>
     draw(n = 5)
 
 compare_designs(requirement, plan, villages, key = household)

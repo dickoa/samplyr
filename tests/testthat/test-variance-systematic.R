@@ -345,3 +345,35 @@ test_that("the warning names the form, and the option is checked", {
     class = "samplyr_error_variance_options"
   )
 })
+
+## Merged variance strata
+
+test_that("design strata merged for the variance keep their own positions", {
+  frame <- data.frame(
+    h = rep(c("a", "b", "c"), c(5, 5, 12)),
+    g = rep(c(1L, 1L, 2L), c(5, 5, 12))
+  )
+  frame$y <- (seq_len(nrow(frame)) * 7) %% 11 + 1
+  frame$at <- stats::ave(seq_along(frame$h), frame$h, FUN = seq_along)
+  design <- sampling_design() |>
+    stratify_by(h, variance_strata = g) |>
+    draw(n = c(a = 1L, b = 1L, c = 4L), method = "systematic")
+  same <- 0L
+  for (seed in 1:12) {
+    s <- suppressMessages(execute(design, frame, seed = seed))
+    # The digest numbers units within each design stratum.
+    same <- same + (s$at[s$h == "a"] == s$at[s$h == "b"])
+    d <- suppressWarnings(as_svrepdesign(
+      s,
+      type = "fay_gen_rep",
+      variance_options = list(systematic = "sd1")
+    ))
+    # Strata a and b, merged, are read with replacement.
+    z <- s$.weight * s$y
+    c_rows <- s[s$h == "c", ]
+    want <- diff(z[s$h != "c"])^2 +
+      sd1_by_hand(3 * c_rows$y[order(c_rows$at)], 1 - 4 / 12)
+    expect_equal(sd_total_vcov(d), want, info = seed)
+  }
+  expect_gt(same, 0L)
+})

@@ -32,17 +32,16 @@ consumed: every pool carries chance_status \code{"design_resolved"},
 scope \code{"universe"} and \code{n_realized} 0, with no selected trace.
 }
 \details{
-Refuses designs
-whose pool structure depends on the realization: a stage under a
-with-replacement parent (the occurrence count of each parent is
-random) or under an element-level stage (no unit registry to nest
-pools in).
-
 This is an extension API for packages that build on the digest
 (such as samplens, which draws the ex-ante sampling card from it).
 The list structure of the returned digest is internal and
 versioned: it may change between samplyr releases, so extension
 packages should pin a minimum samplyr version.
+
+A design whose pool structure depends on the realization is refused: a
+stage under a with-replacement parent (the occurrence count of each
+parent is random) or under an element-level stage (no unit registry to
+nest pools in).
 }
 \examples{
 design <- sampling_design() |>

@@ -4,10 +4,10 @@
 
 #' Share design weights with a linked target population
 #'
-#' `share_weights()` applies the generalized weight share method (Lavallee
-#' 2007): it turns a sample of one population into a weighted sample of a
-#' second population linked to it. The rows of the result are units of the
-#' target population, not the units that were selected.
+#' `share_weights()` applies the generalized weight share method
+#' (\enc{Lavallée}{Lavallee} 2007): it turns a sample of one population into a
+#' weighted sample of a second population linked to it. The rows of the result
+#' are units of the target population, not the units that were selected.
 #'
 #' @section The weight:
 #' Every target unit in a target cluster reached by the sample receives the
@@ -29,9 +29,9 @@
 #' state the assertion with [complete_links()].
 #'
 #' Links need not be counted. [weighted_links()] replaces the 0/1 indicator
-#' with a non-negative importance, which Lavallee section 4.5 shows costs no
-#' theory as long as each target cluster totals more than zero. Counting is
-#' the case where every link counts for one.
+#' with a non-negative importance, which \enc{Lavallée}{Lavallee} section 4.5
+#' shows costs no theory as long as each target cluster totals more than zero.
+#' Counting is the case where every link counts for one.
 #'
 #' @section Panels and occasions:
 #' A materialized occasion is refused. Its weights carry an activation factor
@@ -55,9 +55,9 @@
 #' @section Coverage:
 #' A target cluster with no link to the source population can never be
 #' reached, and the estimator understates totals by exactly its share. That is
-#' Lavallee's Constraint 2.1, and it is detectable only when `targets`
-#' enumerates the population, so it is recorded rather than warned about here
-#' and reported at the analysis boundary.
+#' \enc{Lavallée}{Lavallee}'s Constraint 2.1, and it is detectable only when
+#' `targets` enumerates the population, so it is recorded rather than warned
+#' about here and reported at the analysis boundary.
 #'
 #' A target unit inside a reached cluster with no link of its own is a
 #' different thing and is correct: it receives its cluster's weight. Producing
@@ -75,10 +75,10 @@
 #'   `c(local_column = "links_column")`. Each identifies the rows of its
 #'   side, a unit drawn more than once being told apart by its draw number,
 #'   since every sample row adds its weight to the targets it links to.
-#' @param within The target cluster, Lavallee's \eqn{i}. Never inferred. Give
-#'   a bare column of `targets` for the ordinary clustered method, `NULL` to
-#'   make every target unit its own cluster, or [extend_links()] to eliminate
-#'   clusters by extending the links across them.
+#' @param within The target cluster, \enc{Lavallée}{Lavallee}'s \eqn{i}. Never
+#'   inferred. Give a bare column of `targets` for the ordinary clustered
+#'   method, `NULL` to make every target unit its own cluster, or
+#'   [extend_links()] to eliminate clusters by extending the links across them.
 #' @param ... Must be empty. Arguments after it are matched by exact name.
 #' @param multiplicity The population multiplicity \eqn{L_{ik}}{L_ik}: a bare column
 #'   of `targets`, or [complete_links()] to assert that `links` is the
@@ -320,13 +320,13 @@ complete_links <- function() {
 #' of a target unit each link accounts for: a subsidiary's share of an
 #' enterprise's assets, a child's share of time with each parent.
 #'
-#' Lavallee section 4.5 generalizes the method to any such quantity with no
-#' loss of theory, subject to Constraint 4.1: the total over each target
-#' cluster must be strictly positive.
+#' \enc{Lavallée}{Lavallee} (2007, sec. 4.5) generalizes the method to any such
+#' quantity with no loss of theory, subject to Constraint 4.1: the total over
+#' each target cluster must be strictly positive.
 #'
-#' The argument is not called `theta`. Lavallee uses that name for normalized
-#' link constants and `survey::multiframe()` uses it for an unrelated
-#' frame-compositing factor, and a workflow can involve both.
+#' The argument is not called `theta`. \enc{Lavallée}{Lavallee} (2007) uses that
+#' name for normalized link constants and `survey::multiframe()` uses it for an
+#' unrelated frame-compositing factor, and a workflow can involve both.
 #'
 #' @param x A single non-negative column of `links` holding the importance of
 #'   each link.
@@ -338,6 +338,9 @@ complete_links <- function() {
 #'
 #' @return `weighted_links()` is only meaningful inside
 #'   `share_weights(multiplicity = )` and otherwise throws an error.
+#'
+#' @references
+#' \enc{Lavallée}{Lavallee}, P. (2007). *Indirect Sampling*. Springer.
 #'
 #' @examples
 #' # Used inside share_weights():
@@ -361,9 +364,9 @@ weighted_links <- function(x, total) {
 #' Eliminate target clusters by extending links across them
 #'
 #' A declarative marker for [share_weights()]'s `within` argument. It requests
-#' Lavallee section 5.3: a source unit linked to any member of a cluster is
-#' treated as linked to all of them, and target units are then treated as
-#' their own clusters.
+#' \enc{Lavallée}{Lavallee} (2007, sec. 5.3): a source unit linked to any member
+#' of a cluster is treated as linked to all of them, and target units are then
+#' treated as their own clusters.
 #'
 #' This is not a simplification of the clustered method. It produces a
 #' different weight, because the extended structure counts source units
@@ -375,6 +378,9 @@ weighted_links <- function(x, total) {
 #'
 #' @return `extend_links()` is only meaningful inside
 #'   `share_weights(within = )` and otherwise throws an error.
+#'
+#' @references
+#' \enc{Lavallée}{Lavallee}, P. (2007). *Indirect Sampling*. Springer.
 #'
 #' @examples
 #' # Used inside share_weights():
@@ -761,7 +767,7 @@ validate_share_inputs <- function(
 
   # A unit drawn more than once has a row per hit, told apart by its draw,
   # of this phase or, carried by a later one, of an earlier phase.
-  draws <- grep("^\\.(phase[0-9]+_)?draw_[0-9]+$", names(x), value = TRUE)
+  draws <- hit_columns(names(x))
   src_keys <- make_group_key(as.data.frame(x), c(names(by), draws))
   if (anyDuplicated(src_keys) > 0L) {
     abort_samplyr(

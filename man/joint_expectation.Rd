@@ -203,18 +203,18 @@ computes them exactly on a pool small enough to enumerate: any take among 20
 units or fewer, and up to five draws among about 55. \code{\link[sondage:method_spec]{sondage::method_spec()}}
 states the rule. A larger pool takes the high-entropy approximation, which is
 \eqn{O(N^2)}{O(N^2)}. It assumes the design is close to the maximum-entropy
-design with the same marginal \eqn{\pi_i}{pi_i} (Hajek 1964; Brewer and
-Donadio 2003), which strong ordering, balancing or extreme probabilities can
-break, so validate variance and interval coverage for the intended design and
-population. SPS and Pareto also enter it with approximate first-order
-targets. Under a fixed size a unit's joint probabilities with the others sum
-to \eqn{(n - 1)\pi_k}{(n - 1) pi_k}. Where the approximate matrix of a
-selection pool misses that beyond sondage's tolerance, the stage is reported
-in one warning (\code{samplyr_warning_joint_approximation}). The check uses row
-sums, so a matrix that passes it can still be far off for some pairs. The
-approximation can give two units of large chance a joint probability above
-\eqn{\pi_k \pi_l}{pi_k pi_l}, so a Sen-Yates-Grundy variance built on it can
-be negative.
+design with the same marginal \eqn{\pi_i}{pi_i} (\enc{Hájek}{Hajek} 1964;
+Brewer and Donadio 2003), which strong ordering, balancing or extreme
+probabilities can break, so validate variance and interval coverage for the
+intended design and population. SPS and Pareto also enter it with approximate
+first-order targets. Under a fixed size a unit's joint probabilities with the
+others sum to \eqn{(n - 1)\pi_k}{(n - 1) pi_k}. Where the approximate matrix
+of a selection pool misses that beyond sondage's tolerance, the stage is
+reported in one warning (\code{samplyr_warning_joint_approximation}). The check
+uses row sums, so a matrix that passes it can still be far off for some
+pairs. The approximation can give two units of large chance a joint
+probability above \eqn{\pi_k \pi_l}{pi_k pi_l}, so a Sen-Yates-Grundy
+variance built on it can be negative.
 
 Bounded cube, LPM2, and SCPS designs are refused, because count
 constraints and spatial spreading alter pairwise selection beyond the
@@ -232,7 +232,7 @@ plan drawing one PSU per zone is refused. Two PSUs of one zone are never
 drawn together, so no unbiased variance estimator can use its matrix.
 }
 
-\section{Joint expected hits of methods with or minimum replacement}{
+\section{Joint expected hits of methods with replacement or minimum replacement}{
 The matrices come from \code{sondage::joint_expected_hits()}.\tabular{ll}{
    Method \tab Quality \cr
    \code{pps_multinomial} \tab \strong{Exact}, analytic \cr
@@ -333,10 +333,10 @@ survey::svytotal(~population, svy)
 # per stage passes the registers as a list
 regions <- dplyr::distinct(bfa_eas, region, .keep_all = TRUE)
 registers <- sampling_design() |>
-  add_stage() |>
+  add_stage("Regions") |>
     cluster_by(region) |>
     draw(n = 3, method = "pps_cps", mos = households) |>
-  add_stage() |>
+  add_stage("EAs") |>
     draw(n = 12) |>
   execute(regions, bfa_eas, seed = 2025)
 
@@ -372,7 +372,7 @@ High-entropy approximation:
 varying probabilities from a finite population.
 \emph{Annals of Mathematical Statistics}, 35(4), 1491-1523.
 
-Brewer, K.R.W. and Donadio, M.E. (2003). The high entropy variance of the
+Brewer, K. R. W. and Donadio, M. E. (2003). The high entropy variance of the
 Horvitz-Thompson estimator. \emph{Survey Methodology}, 29(2), 189-196.
 
 Exact conditional Poisson (CPS) joint probabilities:
@@ -387,7 +387,7 @@ Chauvet, G. (2021). A note on Chromy's sampling procedure.
 \doi{10.1093/jssam/smaa025}
 
 Exact Brewer joint probabilities:
-Brewer, K.R.W. (1975). A simple procedure for sampling
+Brewer, K. R. W. (1975). A simple procedure for sampling
 \eqn{\pi}{pi}pswor. \emph{Australian Journal of Statistics}, 17(3),
 166-172.
 
@@ -396,7 +396,7 @@ Occasions of a repeated survey:
 Populations}. Wiley, sec. 8.2.
 
 The variance estimator these underlie:
-Berger, Y.G. (2004). A simple variance estimator for unequal probability
+Berger, Y. G. (2004). A simple variance estimator for unequal probability
 sampling without replacement. \emph{Journal of Applied Statistics},
 31(3), 305-315.
 }

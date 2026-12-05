@@ -102,8 +102,8 @@
 #' ([joint_expectation()] gives the sizes). The exact joint probabilities
 #' of Brewer's method have a cost that grows combinatorially with the
 #' sample size (Brewer 1975, sec. 3), so Brewer in a larger pool, SPS,
-#' Pareto and unconstrained cube use the high-entropy approximation (Hajek
-#' 1964; Brewer and Donadio 2003).
+#' Pareto and unconstrained cube use the high-entropy approximation
+#' (\enc{Hájek}{Hajek} 1964; Brewer and Donadio 2003).
 #'
 #' `survey` applies a matrix to one stage and matches it by row, so the sample
 #' needs one row per stage-1 unit. On a fixed-size stage drawn with unequal
@@ -169,15 +169,15 @@
 #' supplies is exempt as well.
 #'
 #' The generalized replicate types of [as_svrepdesign()] can use successive
-#' differences in the sampler's order instead (`variance_options =
-#' list(systematic = "sd1")` or `"sd2"`), which follow a smooth order more
-#' closely than the SRS approximation but can understate the variance of a
-#' frame ordered along a trend. For an outcome linear in the position, the
-#' expectation of SD1 is
-#' \eqn{6 (1 - f) k^2 / ((k^2 - 1) n)}{6 (1 - f) k^2 / ((k^2 - 1) n)}
-#' of the true variance for an interval \eqn{k}{k}, so it underestimates
-#' once \eqn{n}{n} exceeds about six. Periodicity stays undetectable, and
-#' the warning stays.
+#' differences in the sampler's order instead (Wolter 2007, ch. 8; Ash 2014),
+#' with `variance_options = list(systematic = "sd1")` or `"sd2"`. These
+#' follow a smooth order more closely than the SRS approximation but can
+#' understate the variance of a frame ordered along a trend. For an outcome
+#' linear in the position, the expectation of SD1 is
+#' \eqn{6 (1 - f) k^2 / ((k^2 - 1) n)}{6 (1 - f) k^2 / ((k^2 - 1) n)} of the
+#' true variance for an interval \eqn{k}{k}, so it underestimates once
+#' \eqn{n}{n} exceeds about six.
+#' Periodicity stays undetectable, and the warning stays.
 #'
 #' `pps_systematic_mr` stages are exported with replacement, with no FPC,
 #' and warn the same way. The direction of the error again depends on the
@@ -202,9 +202,9 @@
 #' exported with Brewer's treatment form a take-all stratum within the
 #' stage's own strata and parents, however they reached probability one,
 #' balanced designs included. As a census, the stratum contributes no
-#' variance and no degrees of freedom (Cochran 1977, sec. 5.8; Sarndal
-#' et al. 1992, sec. 3.7). Random-size designs keep the Poisson treatment.
-#' RWYB gives a certainty unit the factor one.
+#' variance and no degrees of freedom (Cochran 1977, sec. 5.8;
+#' \enc{Särndal}{Sarndal} et al. 1992, sec. 3.7). Random-size designs keep the
+#' Poisson treatment. RWYB gives a certainty unit the factor one.
 #'
 #' The generic replicate types make a certainty PSU its own stratum and
 #' resample the stage-2 units of each of its strata \eqn{h}{h} as drawn
@@ -372,10 +372,10 @@
 #' size is random and Brewer's approximation would understate the variance. A
 #' single-stage design, or one with one row per sampled cluster, is exported
 #' with `survey::poisson_sampling()`, the Horvitz-Thompson Poisson variance
-#' (Sarndal et al. 1992, sec. 2.8). A multi-stage design with a Poisson stage,
-#' or a clustered one with several rows per cluster, needs `type = "rwyb"`.
-#' Linearization and the generic replicate types refuse it, since they can
-#' lose the variance of the random size.
+#' (\enc{Särndal}{Sarndal} et al. 1992, sec. 3.5). A multi-stage design with a
+#' Poisson stage, or a clustered one with several rows per cluster, needs
+#' `type = "rwyb"`. Linearization and the generic replicate types refuse it,
+#' since they can lose the variance of the random size.
 #'
 #' # Minimum replacement
 #'
@@ -554,7 +554,7 @@
 #' sample. With `variance_options = list(twophase = "ht", psd = "refuse")`,
 #' generalized replication targets the same variance form as linearization
 #' when both routes use the same phase-specific variance terms. For a
-#' positive semidefinite form, Fay's generalized replication and
+#' positive semidefinite form, Fay's generalized replication (Fay 1989) and
 #' `"gen_boot"` with `exact_vcov = TRUE` reproduce the target variance
 #' for totals. Ordinary `"gen_boot"` approximates it with Monte Carlo error.
 #' With `psd = "refuse"`, an indefinite form stops the export. The default
@@ -626,7 +626,8 @@
 #' In the successive differences, \eqn{c_k = 1 - (\pi_k + \pi_{k-1})/2}{c_k = 1 - (pi_k + pi_{k-1})/2},
 #' which is \eqn{1 - f}{1 - f} at equal probabilities.
 #'
-#' In the Deville-\enc{Tillé}{Tille} form, \eqn{x_k}{x_k} holds the
+#' In the Deville-\enc{Tillé}{Tille} form (Deville and \enc{Tillé}{Tille}
+#' 2005), \eqn{x_k}{x_k} holds the
 #' balancing variables with the unit's probability as the size constraint,
 #' \eqn{c_k = (1 - \pi_k)\, n / (n - q)}{c_k = (1 - pi_k) n / (n - q)} for
 #' \eqn{q}{q} independent constraints, and \eqn{\hat b}{b} is the
@@ -765,7 +766,7 @@
 #' first phase, each divided by \eqn{q_k}{q_k}, which is unbiased and does
 #' not need the term to vanish on constants. Its pairs inside one cluster
 #' weigh negatively, so the sum can be indefinite, and it is then projected
-#' unless `psd = "refuse"`, which raises the variance a little; for that
+#' unless `psd = "refuse"`, which raises the variance a little. For that
 #' reason [variance_estimators()] calls this shape approximate.
 #' `attr(design, "samplyr_replication")$twophase` is `"syg"` when every
 #' term takes pairs, `"ht"` when none does, as under `twophase = "ht"`, and
@@ -775,7 +776,7 @@
 #'
 #' A second phase drawn in several stages takes the same first-phase part,
 #' read on pairs of its rows with each pair's probability in closed form,
-#' and adds the multistage form of the second phase alone, on the first
+#' and adds the multi-stage form of the second phase alone, on the first
 #' phase's rows as its frame. Its stages are drawn by SRSWOR, or a method
 #' declaring the `"srs"` family, with strata at its first stage only and
 #' rows at its last.
@@ -806,54 +807,19 @@
 #' through the share operator.
 #'
 #' With a `seed` in `variance_options`, the `"gen_boot"` factors of a
-#' two-phase sample are built
-#' on those of its first phase. A second-phase row takes the factor of its
-#' first-phase row plus an independent part for the second phase. In a
-#' second-phase stratum of fixed size, the mean of those first-phase
-#' factors over the stratum's second-phase units is replaced by their mean
-#' over all its first-phase units. Such a stratum estimates its count as
-#' the first phase does, and the replicates then do too. The variance of a
-#' second-phase total is unchanged unless a part is projected, as below,
-#' and the first phase exported with the
-#' same seed, `replicates` and options has matched columns, so a
-#' calibration of the second phase on first-phase estimates can be
-#' recomputed in every replicate, for instance by
-#' `svrep::calibrate_to_sample()` with
-#' `control_col_matches = seq_len(replicates)`. The two exports can take
-#' different `tau`, so their columns match in their deviations times the
-#' square root of each design's `scale`, which `svrep` accounts for.
-#' Replicating the first phase alone and restricting it to the
-#' second-phase rows understates the variance of such an estimator as the
-#' first-phase fraction grows (Kim and Yu 2011).
-#'
-#' The construction exists for a Bernoulli or Poisson second phase and for
-#' an SRSWOR second phase. The independent part has the covariance of the
-#' two-phase form less the mapped first-phase form. That difference is
-#' positive semidefinite for a second phase stratified as the first or not
-#' at all, whose strata have fixed first-phase counts. It can be indefinite
-#' when the second-phase strata cut across the strata of the first phase,
-#' and for a first phase by Poisson sampling or with unequal
-#' probabilities. It then follows `psd`. By default it is projected to the
-#' nearest positive semidefinite matrix, with a warning
-#' (`samplyr_warning_psd_projected`): the columns stay matched, and the
-#' variance of a second-phase total is at or above the form's, where the
-#' unseeded export gives the form's. With `psd = "refuse"` the export has
-#' no such construction and keeps the form's variance. The form must also
-#' stay within `max_pool`, and with `exact_vcov` the construction needs
-#' more replicates than the two phases' ranks together.
-#'
-#' `attr(design, "samplyr_replication")$phase1_aligned` says whether the
-#' construction was used, and `phase1_projected` whether its independent
-#' part was projected. When `phase1_aligned` is `FALSE` the columns are not
-#' matched with the first phase's.
+#' two-phase sample can continue those of its first phase, as the section
+#' "Matched replicates of two phases" of [as_svrepdesign()] describes.
 #'
 #' @references
+#' Ash, S. (2014). Using successive difference replication for estimating
+#' variances. *Survey Methodology*, 40(1), 47-59.
+#'
 #' Beaumont, J.-F. and Patak, Z. (2012). On the generalized bootstrap for
 #' sample surveys with special attention to Poisson sampling.
 #' *International Statistical Review*, 80(1), 127-148.
 #'
-#' Berger, Y.G. (2004). A simple variance estimator for unequal probability
-#' sampling without replacement. *Journal of Applied Statistics*, 31,
+#' Berger, Y. G. (2004). A simple variance estimator for unequal probability
+#' sampling without replacement. *Journal of Applied Statistics*, 31(3),
 #' 305-315.
 #'
 #' Breidt, F. J. and Chauvet, G. (2011). Improved variance estimation for
@@ -861,10 +827,10 @@
 #' Planning and Inference*, 141(1), 479-487.
 #' \doi{10.1016/j.jspi.2010.06.022}
 #'
-#' Brewer, K.R.W. (1975). A simple procedure for sampling
+#' Brewer, K. R. W. (1975). A simple procedure for sampling
 #' \eqn{\pi}{pi}pswor. *Australian Journal of Statistics*, 17(3), 166-172.
 #'
-#' Brewer, K.R.W. and Donadio, M.E. (2003). The high entropy variance of the
+#' Brewer, K. R. W. and Donadio, M. E. (2003). The high entropy variance of the
 #' Horvitz-Thompson estimator. *Survey Methodology*, 29(2), 189-196.
 #'
 #' Chauvet, G. (2009). Stratified balanced sampling. *Survey Methodology*,
@@ -874,21 +840,29 @@
 #' Survey Statistics and Methodology*, 9(5), 1050-1061.
 #' \doi{10.1093/jssam/smaa025}
 #'
-#' Chromy, J.R. (2009). Some generalizations of the Horvitz-Thompson
+#' Chromy, J. R. (2009). Some generalizations of the Horvitz-Thompson
 #' estimator. *Proceedings of the Survey Research Methods Section, American
 #' Statistical Association*, 217-227.
 #'
-#' Chromy, J.R. (2010). Horvitz-Thompson variance weights: exact vs.
+#' Chromy, J. R. (2010). Horvitz-Thompson variance weights: exact vs.
 #' approximate. *Proceedings of the Survey Research Methods Section,
 #' American Statistical Association*, 4808-4816.
 #'
-#' Cochran, W.G. (1977). *Sampling Techniques*. 3rd edition. Wiley.
+#' Cochran, W. G. (1977). *Sampling Techniques*. 3rd edition. Wiley.
+#'
+#' Deville, J.-C. and \enc{Tillé}{Tille}, Y. (2005). Variance approximation
+#' under balanced sampling. *Journal of Statistical Planning and
+#' Inference*, 128(2), 569-591.
+#'
+#' Fay, R. E. (1989). Theory and application of replicate weighting for
+#' variance calculations. *Proceedings of the Section on Survey Research
+#' Methods*, American Statistical Association.
 #'
 #' \enc{Grafström}{Grafstrom}, A. and Schelin, L. (2014). How to select
 #' representative samples. *Scandinavian Journal of Statistics*, 41(2),
 #' 277-290.
 #'
-#' Hansen, M.H. and Hurwitz, W.N. (1943). On the theory of sampling from
+#' Hansen, M. H. and Hurwitz, W. N. (1943). On the theory of sampling from
 #' finite populations. *Annals of Mathematical Statistics*, 14(4), 333-362.
 #' \doi{10.1214/aoms/1177731356}
 #'
@@ -900,16 +874,13 @@
 #' estimation in two-phase sampling. *Australian & New Zealand Journal of
 #' Statistics*, 51(2), 127-141. \doi{10.1111/j.1467-842X.2008.00532.x}
 #'
-#' Kim, J. K. and Yu, C. L. (2011). Replication variance estimation under
-#' two-phase sampling. *Survey Methodology*, 37(1), 67-74.
-#'
 #' \enc{Särndal}{Sarndal}, C.-E., Swensson, B. and Wretman, J. (1992). *Model Assisted
 #' Survey Sampling*. Springer.
 #'
-#' Valliant, R., Dever, J.A. and Kreuter, F. (2018). *Practical Tools for
+#' Valliant, R., Dever, J. A. and Kreuter, F. (2018). *Practical Tools for
 #' Designing and Weighting Survey Samples*. 2nd edition. Springer.
 #'
-#' Wolter, K.M. (2007). *Introduction to Variance Estimation*. 2nd edition.
+#' Wolter, K. M. (2007). *Introduction to Variance Estimation*. 2nd edition.
 #' Springer.
 #'
 #' @seealso [as_svydesign()], [as_svrepdesign()], [joint_expectation()],

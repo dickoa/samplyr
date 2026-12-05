@@ -38,7 +38,7 @@ byte order (the C locale) whatever the session locale, and missing
 values last
 \item For variable i, numbering the cells of variables 1..(i-1) in the order
 the traversal visits them
-\item Flipping variable i's ranks (descending) in every odd-numbered cell
+\item Flipping variable i's ranks (descending) in every even-numbered cell
 \item Using multi-column ordering to produce final sort positions
 }
 

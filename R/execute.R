@@ -59,7 +59,7 @@
 #' [validate_frame()] and [exante_expectation()] refuse the same designs,
 #' while [frame_summary()] still reports their short pools.
 #'
-#' Five more are reported the same way, once per stage with a `payload`,
+#' Six more are reported the same way, once per stage with a `payload`,
 #' although nothing was capped. `samplyr_message_singleton_pool` names the
 #' strata of a fixed-size design without replacement that draw a single unit
 #' outside certainty. Such a stratum gives no variance estimate of its own:
@@ -317,7 +317,6 @@
 #' | `samplyr_error_stack_frames_membership_conflict` | [stack_frames()] | A unit with different memberships in two components |
 #' | `samplyr_error_stack_frames_membership_missing` | [as_svrepdesign()] | A settled reserve list without its membership columns |
 #' | `samplyr_error_frame_stack_coupled` | [as_svydesign()], [as_svrepdesign()] | A stack whose frames were drawn on the same permanent random numbers |
-#' | `samplyr_warning_frame_stack_prn_shared` | [as_svydesign()], [as_svrepdesign()] | A stack whose frames share a permanent random number for some of their common units, fewer than most |
 #' | `samplyr_error_survey_multiframe_sizes` | [as_svrepdesign()] | A component without the frame size a multiple-frame export needs |
 #' | `samplyr_error_survey_multiframe_stages` | [as_svydesign()] | A component drawn in several stages |
 #' | `samplyr_error_survey_multiframe_unsupported` | [as_svydesign()] | A component exported as drawn with replacement |
@@ -334,6 +333,10 @@
 #' | `samplyr_error_replay_replicate` | [replay_design()] | A recorded replicate that the call did not draw |
 #' | `samplyr_error_panel_record_unsupported` | [replay_design()] | A panel record of an algorithm or version this samplyr does not know |
 #' | `samplyr_error_panel_record_malformed` | [replay_design()] | A panel record that lacks what its version requires |
+#'
+#' A stack whose frames share a permanent random number for some of their
+#' common units, fewer than most, is not refused. Its exports warn with
+#' `samplyr_warning_frame_stack_prn_shared` (see [stack_frames()]).
 #'
 #' @name execution_conditions
 #' @family execution
@@ -375,7 +378,12 @@ NULL
 #'   `.Machine$integer.max`. A given seed leaves the session's random number
 #'   stream untouched. With `seed = NULL`, selection draws from the session
 #'   stream and advances it, and [replay_design()] refuses the resulting
-#'   sample because its receipt cannot reproduce it.
+#'   sample because its receipt cannot reproduce it. A call that continues a
+#'   sample, or draws a new phase from one, with the seed that sample
+#'   recorded restarts its stream, so the two selections are not
+#'   independent. It warns with `samplyr_warning_stage_seed_reused` when
+#'   both calls draw at random, that is outside permanent random numbers and
+#'   stages that take every unit.
 #' @param panels Rotation groups (panels) to partition the sample into, as an
 #'   integer count, a rotation schedule (a data frame with integer `panel`
 #'   and `period` columns, an optional integer `subround` column that splits
@@ -672,9 +680,9 @@ NULL
 #'
 #' ## Later stages drawn one subround at a time
 #' monthly <- sampling_design() |>
-#'   add_stage() |> stratify_by(region) |> cluster_by(ea_id) |>
+#'   add_stage("EAs") |> stratify_by(region) |> cluster_by(ea_id) |>
 #'     draw(n = 12, method = "pps_systematic", mos = households) |>
-#'   add_stage() |> draw(n = 5) |>
+#'   add_stage("Households") |> draw(n = 5) |>
 #'   execute(bfa_eas, stages = 1, seed = 1, panels = subrounds(12))
 #' # The EAs of month 3 go to the listing team
 #' month_3 <- dplyr::filter(as.data.frame(monthly), .panel == 3)
@@ -1202,7 +1210,7 @@ execute <- function(
   }
 
   # Emit one report per execution.
-  report_selection_events(
+  result <- report_selection_events(
     if (!is_null(seed) && is_null(reps)) {
       withr::with_seed(seed, run_execution())
     } else {
@@ -1211,6 +1219,16 @@ execute <- function(
     later_phase = is_sampling_design(.data) &&
       any(vapply(frames, is_tbl_sample, logical(1)))
   )
+  if (is_null(reps)) {
+    warn_reused_stage_seed(
+      result,
+      seed,
+      linked = c(list(.data), frames),
+      stages = schedule$stages,
+      call = user_call
+    )
+  }
+  result
 }
 
 #' Report a stray argument that landed in execute()'s dots as a frame
@@ -2383,6 +2401,73 @@ replicate_seed_values <- function(seed, reps) {
     return(NULL)
   }
   withr::with_seed(seed, sample.int(.Machine$integer.max, reps))
+}
+
+#' A linked draw restarted from the seed of the draw it extends
+#'
+#' A continuation or a new phase run with the seed its input sample recorded
+#' starts the random stream where that draw started, so the two selections
+#' are not independent. Only draws that read the stream count, in both
+#' calls: a stage on permanent random numbers, or one whose units all have
+#' weight 1, reads none. Replicated runs compare too, since both calls draw
+#' their replicate seeds from the same `seed`.
+#' @noRd
+warn_reused_stage_seed <- function(result, seed, linked, stages, call) {
+  if (is_null(seed) || nrow(result) == 0L) {
+    return(invisible(NULL))
+  }
+  earlier <- Filter(
+    function(s) {
+      identical(attr(s, "seed"), as.integer(seed)) &&
+        any(stages_read_stream(s, sample_last_call_stages(s)))
+    },
+    Filter(is_tbl_sample, linked)
+  )
+  if (length(earlier) == 0L || !any(stages_read_stream(result, stages))) {
+    return(invisible(NULL))
+  }
+  cli_warn(
+    c(
+      "This draw restarts the random stream of the sample it extends.",
+      "x" = "Seed {.val {seed}} is the seed that sample recorded, so the two
+             selections are not independent and the chances in the weights
+             may not be the chances of the draw.",
+      "i" = "Give each call its own seed. Distinct seeds are not evidence of
+             independence. This check detects one recorded mistake and
+             nothing more."
+    ),
+    class = "samplyr_warning_stage_seed_reused",
+    call = call
+  )
+  invisible(NULL)
+}
+
+#' The stages a sample's own execute() call ran, without those of the
+#' sample it continued
+#' @noRd
+sample_last_call_stages <- function(sample) {
+  setdiff(
+    get_stages_executed(sample),
+    attr(sample, "metadata")$continued_from$stages_executed
+  )
+}
+
+#' Whether each stage drew from the random stream: not on permanent random
+#' numbers, and with a unit of weight other than 1 in the sample
+#' @noRd
+stages_read_stream <- function(sample, stages) {
+  df <- as.data.frame(sample)
+  design <- get_design(sample)
+  vapply(
+    stages,
+    function(k) {
+      w <- df[[paste0(".weight_", k)]]
+      is_null(design$stages[[k]]$draw_spec$prn) &&
+        !is_null(w) &&
+        any(abs(w - 1) > sqrt(.Machine$double.eps), na.rm = TRUE)
+    },
+    logical(1)
+  )
 }
 
 #' Do replicates that share an earlier phase still vary with every selection?

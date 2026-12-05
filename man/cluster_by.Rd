@@ -13,7 +13,8 @@ cluster_by(.data, ..., nest = TRUE)
 \item{...}{Clustering variable(s) specified as bare column names that
 identify the sampling units, or as \code{.data[[v]]} for a name held in a
 variable. In most cases this is a single variable (e.g., school_id,
-household_id).}
+household_id). Names held in a character vector \code{v} are spliced with
+\code{!!!rlang::syms(v)}.}
 
 \item{nest}{Whether cluster ids are read within the stage's strata. \code{TRUE}
 (the default) makes town 1 of county A and town 1 of county B two

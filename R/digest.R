@@ -1589,10 +1589,10 @@ scope_digest_to_replicate <- function(digest, r) {
 #'   household = 1:17
 #' )
 #' two_stage <- sampling_design() |>
-#'   add_stage() |>
+#'   add_stage("Villages") |>
 #'   cluster_by(village) |>
 #'   draw(n = 2) |>
-#'   add_stage() |>
+#'   add_stage("Households") |>
 #'   draw(n = 4)
 #' frame_summary(two_stage, villages)[c("stage", "n_pools", "n_capped")]
 #' short <- frame_summary(two_stage, villages, detail = "pool")

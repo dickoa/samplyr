@@ -526,7 +526,12 @@ test_that("a recorded unit with no rows left still counts in its block", {
   pool <- attr(parent, "metadata")$panel_assignment$pools[[1L]]
   expect_identical(as.integer(pool$blocks), 6L)
   expect_identical(unname(pool$quotas[1L, ]), c(3L, 3L))
-  master <- suppressMessages(execute(parent, frame, seed = 1, stages = 2))
+  master <- reused_seed(suppressMessages(execute(
+    parent,
+    frame,
+    seed = 1,
+    stages = 2
+  )))
   # One primary unit drew no rows, and another drew two.
   expect_length(setdiff(pool$keys, as.character(master$psu)), 1L)
   expect_true(any(duplicated(master$psu)))

@@ -1530,7 +1530,7 @@ test_that("a phase-2 stratum of one unit drawn from several overstates the varia
       draw(n = c(a = n_h, b = n_h))
     needed <- prod(choose(as.vector(pools), n_h))
     seen <- list()
-    for (seed in 1:2000) {
+    for (seed in 101:2100) {
       if (length(seen) == needed) {
         break
       }
@@ -2506,12 +2506,15 @@ test_that("a PPS phase 2 reads phase 1's probabilities as the other routes do", 
       draw(n = 12)
   )
   # A with-replacement stage has no correction, so phase 1's weight is
-  # passed. Seed 3 hits two villages twice.
-  total_of(
-    sampling_design() |>
-      cluster_by(village) |>
-      draw(n = 15, method = "srswr"),
-    seed = 3
+  # passed. Seed 13 hits no village twice. Seed 3 hits two villages twice,
+  # which makes a village of two rows, a cluster survey cannot carry.
+  wr <- sampling_design() |>
+    cluster_by(village) |>
+    draw(n = 15, method = "srswr")
+  total_of(wr, seed = 13)
+  expect_error(
+    total_of(wr, seed = 3),
+    class = "samplyr_error_twophase_phase2_pps"
   )
   # Two identifier stages and no correction to read them from.
   expect_error(
@@ -2580,6 +2583,45 @@ test_that("a phase 2 without an exported joint route is refused", {
     execute(phase1, seed = 2)
   expect_no_error(as_svydesign(srs_phase2))
   refused(srs_phase2, pps = "brewer")
+})
+
+test_that("a phase 2 of clusters of several rows is refused on the joint route", {
+  skip_if_not_installed("survey")
+  # survey reads a phase-2 joint matrix by rows; repeating a cluster's
+  # probabilities over its rows gives neither the Horvitz-Thompson nor the
+  # Sen-Yates-Grundy variance of the clusters.
+  frame <- pps_fixture()
+  phase1 <- sampling_design() |>
+    draw(n = 80) |>
+    execute(frame, seed = 1)
+  for (method in twophase_joint_methods) {
+    phase2 <- suppressWarnings(
+      sampling_design() |>
+        cluster_by(psu) |>
+        draw(n = 6, method = method, mos = x) |>
+        execute(phase1, seed = 2)
+    )
+    for (how in c("full", "approx")) {
+      expect_error(
+        as_svydesign(phase2, method = how),
+        class = "samplyr_error_twophase_phase2_pps",
+        info = paste(method, how)
+      )
+    }
+    taylor <- variance_estimators(phase2)[1, ]
+    expect_identical(taylor$status, "refused", info = method)
+    expect_identical(
+      taylor$class,
+      "samplyr_error_twophase_phase2_pps",
+      info = method
+    )
+  }
+  # Equal probabilities need no matrix, so the clusters export.
+  srs <- sampling_design() |>
+    cluster_by(psu) |>
+    draw(n = 6) |>
+    execute(phase1, seed = 2)
+  expect_s3_class(as_svydesign(srs), "twophase2")
 })
 
 test_that("a two-phase object survey lays out otherwise is refused", {

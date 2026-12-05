@@ -1248,17 +1248,16 @@ digest_quantile_bins <- function(chance_by_pool, pool_ids, pool_sizes) {
 #' consumed: every pool carries chance_status `"design_resolved"`,
 #' scope `"universe"` and `n_realized` 0, with no selected trace.
 #'
-#' Refuses designs
-#' whose pool structure depends on the realization: a stage under a
-#' with-replacement parent (the occurrence count of each parent is
-#' random) or under an element-level stage (no unit registry to nest
-#' pools in).
-#'
 #' This is an extension API for packages that build on the digest
 #' (such as samplens, which draws the ex-ante sampling card from it).
 #' The list structure of the returned digest is internal and
 #' versioned: it may change between samplyr releases, so extension
 #' packages should pin a minimum samplyr version.
+#'
+#' A design whose pool structure depends on the realization is refused: a
+#' stage under a with-replacement parent (the occurrence count of each
+#' parent is random) or under an element-level stage (no unit registry to
+#' nest pools in).
 #'
 #' @param design A complete `sampling_design` (a `draw()` at every
 #'   stage).

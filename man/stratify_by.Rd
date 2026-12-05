@@ -21,8 +21,9 @@ stratify_by(
 \code{\link[=add_stage]{add_stage()}}, or \code{\link[=cluster_by]{cluster_by()}}), before the stage's \code{\link[=draw]{draw()}}.}
 
 \item{...}{Stratification variables as bare column names, or as
-\code{.data[[v]]} for a name held in a variable. A name given
-here is a label and does not rename the variable. A label resembling one
+\code{.data[[v]]} for a name held in a variable. Names held in a character
+vector \code{v} are spliced with \code{!!!rlang::syms(v)}. A name given here is a
+label and does not rename the variable. A label resembling one
 of the arguments below (\code{allocc}, \code{varianc}) is refused, because those
 arguments follow \code{...} and are matched exactly.}
 
@@ -117,17 +118,19 @@ units, from \code{\link[svyplan:n_alloc]{svyplan::n_alloc()}} or \code{\link[svy
 cluster model, is passed to \code{\link[=draw]{draw()}} directly.
 }
 
-\section{Neyman allocation Minimizes variance for a fixed sample size. Each stratum}{
-receives \eqn{n \times (N_h \times S_h) / \sum(N_h \times S_h)}{n * (N_h *
-S_h) / sum(N_h * S_h)} units, where S_h is the stratum standard deviation. At
-a clustered stage the units allocated are PSUs, so S_h is the standard
+\section{Neyman allocation}{
+Minimizes variance for a fixed sample size. Each stratum receives
+\eqn{n \times (N_h \times S_h) / \sum(N_h \times S_h)}{n * (N_h * S_h) /
+sum(N_h * S_h)} units, where S_h is the stratum standard deviation. At a
+clustered stage the units allocated are PSUs, so S_h is the standard
 deviation of PSU totals.
 }
 
-\section{Optimal allocation Minimizes variance for fixed cost (or cost for fixed}{
-variance). Each stratum receives \eqn{n \times (N_h \times S_h / \sqrt{C_h})
-/ \sum(N_h \times S_h / \sqrt{C_h})}{n * (N_h * S_h / sqrt(C_h)) / sum(N_h *
-S_h / sqrt(C_h))} units, where C_h is the per-unit cost in stratum h.
+\section{Optimal allocation}{
+Minimizes variance for fixed cost (or cost for fixed variance). Each
+stratum receives \eqn{n \times (N_h \times S_h / \sqrt{C_h}) / \sum(N_h
+\times S_h / \sqrt{C_h})}{n * (N_h * S_h / sqrt(C_h)) / sum(N_h * S_h /
+sqrt(C_h))} units, where C_h is the per-unit cost in stratum h.
 }
 
 \section{Power allocation}{
@@ -307,13 +310,13 @@ sampling_design() |>
 
 }
 \references{
-Bankier, M.D. (1988). Power allocations: determining sample sizes for
+Bankier, M. D. (1988). Power allocations: determining sample sizes for
 subnational areas. \emph{The American Statistician}, 42(3), 174-177.
 
-Valliant, R., Dever, J.A. and Kreuter, F. (2018). \emph{Practical Tools for
+Valliant, R., Dever, J. A. and Kreuter, F. (2018). \emph{Practical Tools for
 Designing and Weighting Survey Samples}. 2nd edition. Springer.
 
-Wolter, K.M. (2007). \emph{Introduction to Variance Estimation}. 2nd edition.
+Wolter, K. M. (2007). \emph{Introduction to Variance Estimation}. 2nd edition.
 Springer.
 }
 \seealso{

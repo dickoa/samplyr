@@ -18,8 +18,9 @@
 #' @param .data A `sampling_design` object (piped from [sampling_design()],
 #'   [add_stage()], or [cluster_by()]), before the stage's [draw()].
 #' @param ... Stratification variables as bare column names, or as
-#'   `.data[[v]]` for a name held in a variable. A name given
-#'   here is a label and does not rename the variable. A label resembling one
+#'   `.data[[v]]` for a name held in a variable. Names held in a character
+#'   vector `v` are spliced with `!!!rlang::syms(v)`. A name given here is a
+#'   label and does not rename the variable. A label resembling one
 #'   of the arguments below (`allocc`, `varianc`) is refused, because those
 #'   arguments follow `...` and are matched exactly.
 #' @param alloc Character string naming the allocation method. With a method,
@@ -89,16 +90,18 @@
 #' units, from [svyplan::n_alloc()] or [svyplan::n_alloc_joint()] with a
 #' cluster model, is passed to [draw()] directly.
 #'
-#' # Neyman allocation Minimizes variance for a fixed sample size. Each stratum
-#' receives \eqn{n \times (N_h \times S_h) / \sum(N_h \times S_h)}{n * (N_h *
-#' S_h) / sum(N_h * S_h)} units, where S_h is the stratum standard deviation. At
-#' a clustered stage the units allocated are PSUs, so S_h is the standard
+#' # Neyman allocation
+#' Minimizes variance for a fixed sample size. Each stratum receives
+#' \eqn{n \times (N_h \times S_h) / \sum(N_h \times S_h)}{n * (N_h * S_h) /
+#' sum(N_h * S_h)} units, where S_h is the stratum standard deviation. At a
+#' clustered stage the units allocated are PSUs, so S_h is the standard
 #' deviation of PSU totals.
 #'
-#' # Optimal allocation Minimizes variance for fixed cost (or cost for fixed
-#' variance). Each stratum receives \eqn{n \times (N_h \times S_h / \sqrt{C_h})
-#' / \sum(N_h \times S_h / \sqrt{C_h})}{n * (N_h * S_h / sqrt(C_h)) / sum(N_h *
-#' S_h / sqrt(C_h))} units, where C_h is the per-unit cost in stratum h.
+#' # Optimal allocation
+#' Minimizes variance for fixed cost (or cost for fixed variance). Each
+#' stratum receives \eqn{n \times (N_h \times S_h / \sqrt{C_h}) / \sum(N_h
+#' \times S_h / \sqrt{C_h})}{n * (N_h * S_h / sqrt(C_h)) / sum(N_h * S_h /
+#' sqrt(C_h))} units, where C_h is the per-unit cost in stratum h.
 #'
 #' # Power allocation
 #' A compromise allocation (Bankier, 1988) with
@@ -273,13 +276,13 @@
 #'   execute(bfa_eas, seed = 5)
 #'
 #' @references
-#' Bankier, M.D. (1988). Power allocations: determining sample sizes for
+#' Bankier, M. D. (1988). Power allocations: determining sample sizes for
 #' subnational areas. *The American Statistician*, 42(3), 174-177.
 #'
-#' Valliant, R., Dever, J.A. and Kreuter, F. (2018). *Practical Tools for
+#' Valliant, R., Dever, J. A. and Kreuter, F. (2018). *Practical Tools for
 #' Designing and Weighting Survey Samples*. 2nd edition. Springer.
 #'
-#' Wolter, K.M. (2007). *Introduction to Variance Estimation*. 2nd edition.
+#' Wolter, K. M. (2007). *Introduction to Variance Estimation*. 2nd edition.
 #' Springer.
 #'
 #' @seealso
@@ -356,7 +359,9 @@ stratify_by <- function(
         if (!is_null(meant)) {
           c("i" = cli::format_inline("Did you mean {.arg {meant}}?"))
         },
-        "i" = "Example: {.code stratify_by(region, strata)}"
+        "i" = "Example: {.code stratify_by(region, strata)}",
+        "i" = "For names held in a character vector {.code v}, write
+               {.code stratify_by(!!!rlang::syms(v))}."
       ),
       class = "samplyr_error_grouping_variables"
     )

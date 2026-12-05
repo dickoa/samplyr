@@ -430,11 +430,11 @@ test_that("every entry point reads nested ids like the explicit key", {
 
   partial <- execute(nested, frame, seed = 4, stages = 1)
   expect_identical(
-    as.data.frame(execute(partial, frame, seed = 4))[cols],
+    as.data.frame(execute(partial, frame, seed = 5))[cols],
     as.data.frame(execute(
       execute(explicit, frame, seed = 4, stages = 1),
       frame,
-      seed = 4
+      seed = 5
     ))[cols]
   )
 
@@ -623,7 +623,7 @@ test_that("only rows a stage can reach decide whether its key gains strata", {
   expect_true(validate_frame(design(TRUE), frames))
   expect_no_error(frame_summary(design(TRUE), frames))
   partial <- execute(design(TRUE), psus, seed = 1, stages = 1)
-  expect_no_error(suppressMessages(execute(partial, frames[2:3], seed = 1)))
+  expect_no_error(suppressMessages(execute(partial, frames[2:3], seed = 2)))
 
   # The same rows decide the refusal under nest = FALSE.
   expect_no_error(suppressMessages(execute(design(FALSE), frames, seed = 1)))

@@ -103,14 +103,18 @@ numbers its new units from the same point.
 
 \section{The variance of a change}{
 The variance of a change between two periods is that of the window of
-both, exported by \code{\link[=as_svydesign]{as_svydesign()}}, which reads the activation's quota
-blocks and the periods each unit is active in as second-phase strata
-(\link{panel_assignment}). Each period enters the window at half its weight,
-so the change is the window's total of the outcome times 2 in the later
-period and -2 in the earlier:
+both, exported by \code{\link[=as_svydesign]{as_svydesign()}} by ultimate clusters, the
+approximation it uses for every occasion. The export reads the
+activation's quota blocks and the periods each unit is active in as
+second-phase strata (\link{panel_assignment}). The window averages its \code{M}
+occasions, so a period of \code{m} occasions enters it at \code{m / M} of its
+total. The change is the window's total of the outcome times \code{M / m2} in
+the later period and \code{-M / m1} in the earlier, for \code{m1} and \code{m2} the
+occasions of each. Periods of equal length give 2 and -2. With one
+occasion in period 1 and two in period 2:
 
 \if{html}{\out{<div class="sourceCode r">}}\preformatted{both <- execute(master, period = c(1, 2))
-both$change <- ifelse(both$.period == 2, 2, -2) * both$y
+both$change <- ifelse(both$.period == 2, 3 / 2, -3) * both$y
 survey::svytotal(~change, as_svydesign(both))
 }\if{html}{\out{</div>}}
 
@@ -153,7 +157,7 @@ stack_periods(execute(master, period = 1), execute(master, period = 2))
 }
 \references{
 Berger, Y. G. (2004). Variance estimation for measures of change in
-probability sampling. \emph{Canadian Journal of Statistics}, 32, 451-467.
+probability sampling. \emph{Canadian Journal of Statistics}, 32(4), 451-467.
 
 Tam, S. M. (1984). On covariances from overlapping samples. \emph{The
 American Statistician}, 38, 288-289.

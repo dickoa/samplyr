@@ -1028,3 +1028,82 @@ test_that("plain data frame as frame does not trigger multiphase", {
 
   expect_null(attr(result, "metadata")$prev_phase)
 })
+
+## Seeds reused across linked calls
+
+test_that("a linked call restarting the recorded seed warns", {
+  areas <- data.frame(area = 1:2)
+  listing <- data.frame(
+    area = rep(1:2, each = 2),
+    household = rep(1:2, 2),
+    y = c(1, 100, 100, 1)
+  )
+  linked <- sampling_design() |>
+    add_stage(label = "Areas") |>
+    cluster_by(area) |>
+    draw(n = 1, method = "systematic") |>
+    add_stage(label = "Households") |>
+    draw(n = 1, method = "systematic")
+  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
+  pick <- function(seed1, seed2) {
+    first <- execute(linked, areas, stages = 1, seed = seed1)
+    s <- quiet(execute(first, listing, seed = seed2))
+    paste(s$area, s$household)
+  }
+  # Oracle: enumeration (rung 2). Each systematic start picks one of two
+  # units, so distinct starts give each household chance 1/4. A reused seed
+  # repeats the start, so households 1 1 and 2 2 have chance 1/2 each.
+  reused <- vapply(1:40, function(s) pick(s, s), "")
+  expect_setequal(unique(reused), c("1 1", "2 2"))
+  distinct <- vapply(1:40, function(s) pick(s, s + 1000L), "")
+  expect_setequal(unique(distinct), c("1 1", "1 2", "2 1", "2 2"))
+
+  first <- execute(linked, areas, stages = 1, seed = 3)
+  expect_warning(
+    execute(first, listing, seed = 3),
+    class = "samplyr_warning_stage_seed_reused"
+  )
+  expect_no_warning(execute(first, listing, seed = 4))
+  # A new phase drawn from a sample with that sample's seed.
+  phase1 <- execute(sampling_design() |> draw(n = 3), listing, seed = 9)
+  expect_warning(
+    execute(sampling_design() |> draw(n = 2), phase1, seed = 9),
+    class = "samplyr_warning_stage_seed_reused"
+  )
+  # Stages that read no stream, in either call: take-all, permanent
+  # random numbers.
+  expect_no_warning(
+    execute(sampling_design() |> draw(frac = 1), phase1, seed = 9)
+  )
+  census <- execute(sampling_design() |> draw(frac = 1), listing, seed = 9)
+  expect_no_warning(
+    execute(sampling_design() |> draw(n = 2), census, seed = 9)
+  )
+  numbered <- transform(listing, u = c(.1, .6, .3, .8))
+  on_prn <- sampling_design() |>
+    add_stage(label = "Areas") |>
+    cluster_by(area) |>
+    draw(n = 1, method = "systematic") |>
+    add_stage(label = "Households") |>
+    draw(n = 1, prn = u)
+  expect_no_warning(execute(
+    execute(on_prn, areas, stages = 1, seed = 3),
+    numbered,
+    seed = 3
+  ))
+  unseeded <- execute(linked, areas, stages = 1)
+  expect_no_warning(execute(unseeded, listing))
+  # Replicates draw their seeds from the same seed in both calls.
+  replicated <- execute(linked, areas, stages = 1, seed = 3, reps = 3)
+  expect_warning(
+    execute(replicated, listing, seed = 3),
+    class = "samplyr_warning_stage_seed_reused"
+  )
+  # A replay reruns the same calls, so it warns and returns the same rows.
+  sample <- quiet(execute(first, listing, seed = 3))
+  expect_warning(
+    replayed <- replay_design(sample, list(areas, listing)),
+    class = "samplyr_warning_stage_seed_reused"
+  )
+  expect_identical(replayed$household, sample$household)
+})

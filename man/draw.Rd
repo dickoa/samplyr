@@ -54,8 +54,8 @@ sample did not select are not checked, so a mistyped identifier that
 matches no selected parent passes unnoticed.
 \item A svyplan size or plan object, a certainty-aware
 \code{\link[svyplan:n_alloc_joint]{svyplan::n_alloc_joint()}} plan with a \code{psu} register included. Each
-stage takes its own size from the plan, as "Sizes from svyplan" in
-Details describes, and a precision assessment or an
+stage takes its own size from the plan, as the section "Sizes from
+svyplan" describes, and a precision assessment or an
 \code{\link[svyplan:n_panel]{svyplan::n_panel()}} plan is refused.
 }
 
@@ -506,12 +506,12 @@ sampling: the cube method. \emph{Biometrika}, 91(4), 893-912.
 sampling. \emph{Journal of Statistical Planning and Inference}, 142(1),
 139-147. \doi{10.1016/j.jspi.2011.07.003}
 
-\enc{Grafström}{Grafstrom}, A., \enc{Lundström}{Lundstrom}, N.L.P. and
+\enc{Grafström}{Grafstrom}, A., \enc{Lundström}{Lundstrom}, N. L. P. and
 Schelin, L. (2012). Spatially balanced sampling through the pivotal method.
 \emph{Biometrics}, 68(2), 514-520. \doi{10.1111/j.1541-0420.2011.01699.x}
 
 Ohlsson, E. (1995). Coordination of samples using permanent random
-numbers. In Cox, B.G. et al. (eds.), \emph{Business Survey Methods}, 153-169.
+numbers. In Cox, B. G. et al. (eds.), \emph{Business Survey Methods}, 153-169.
 Wiley. \doi{10.1002/9781118150504.ch9}
 
 Williams, R. L. and Chromy, J. R. (1980). SAS sample selection MACROS.
