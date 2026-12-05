@@ -1207,7 +1207,9 @@ execute <- function(
       withr::with_seed(seed, run_execution())
     } else {
       run_execution()
-    }
+    },
+    later_phase = is_sampling_design(.data) &&
+      any(vapply(frames, is_tbl_sample, logical(1)))
   )
 }
 

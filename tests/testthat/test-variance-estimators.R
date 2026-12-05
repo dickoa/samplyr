@@ -1749,6 +1749,55 @@ test_that("every two-phase row agrees with what its export raises", {
   expect_identical(problems, character(0))
 })
 
+test_that("a drawn phase 2 settles the generalized replicates' one-unit refusal", {
+  skip_if_slow()
+  skip_if_not_installed("survey")
+  skip_if_not_installed("svrep")
+  phase1 <- execute(
+    sampling_design() |> cluster_by(id) |> draw(n = 20),
+    data.frame(id = 1:40, y = 1:40),
+    seed = 3
+  )
+  # Pools of 1 to 5 units, the pool of one taken whole.
+  phase1$g <- rep(1:6, times = c(1, 2, 3, 4, 5, 5))
+  draw2 <- function(n) {
+    execute(
+      sampling_design() |>
+        stratify_by(g) |>
+        cluster_by(id) |>
+        draw(n = stats::setNames(n, 1:6)),
+      phase1,
+      seed = 4
+    )
+  }
+  one <- draw2(rep(1, 6))
+  two <- draw2(c(1, 2, 2, 2, 2, 2))
+  checked <- character()
+  for (type in c("gen_boot", "fay_gen_rep")) {
+    rows <- variance_estimators(one)
+    row <- rows[
+      rows$call == paste0("as_svrepdesign(x, type = \"", type, "\")"),
+    ]
+    expect_identical(row$status, "refused")
+    expect_identical(row$class, "samplyr_error_variance_singleton")
+    expect_match(row$note, "^5 second-phase strata")
+    expect_error(
+      suppressWarnings(as_svrepdesign(one, type = type)),
+      class = "samplyr_error_variance_singleton"
+    )
+    rows <- variance_estimators(two)
+    row <- rows[
+      rows$call == paste0("as_svrepdesign(x, type = \"", type, "\")"),
+    ]
+    expect_false(grepl("variance_singleton", paste(row$class, row$sample_risk)))
+    expect_no_error(suppressWarnings(
+      as_svrepdesign(two, type = type)
+    ))
+    checked <- c(checked, type)
+  }
+  expect_setequal(checked, c("gen_boot", "fay_gen_rep"))
+})
+
 test_that("random groups are reported as the replicated execution allows", {
   skip_if_not_installed("survey")
   frame <- ve_frame()
@@ -1931,17 +1980,27 @@ test_that("a later-phase sample is assessed with its earlier phase", {
   phase2 <- execute(design2, phase1, seed = 2)
   from_sample <- variance_estimators(phase2)
   from_design <- variance_estimators(design2, phase1)
-  # The sample's own record settles what the design report lists as a risk
-  # for the joint probabilities of phase 2, and nothing else differs.
+  # The sample's own record settles the design report's risks for the joint
+  # probabilities and the strata of phase 2, and nothing else differs.
   joint_risk <- paste(
     ". A PPS stage's exact joint probabilities need the",
     "record to keep them (samplyr_error_variance_joint_unavailable)"
   )
+  single_risk <- paste(
+    " A second-phase stratum left with one sampled unit is refused",
+    "(samplyr_error_variance_singleton)."
+  )
   expect_identical(
     from_sample$sample_risk,
-    sub(joint_risk, "", from_design$sample_risk, fixed = TRUE)
+    sub(
+      single_risk,
+      "",
+      sub(joint_risk, "", from_design$sample_risk, fixed = TRUE),
+      fixed = TRUE
+    )
   )
   expect_true(any(grepl(joint_risk, from_design$sample_risk, fixed = TRUE)))
+  expect_true(any(grepl(single_risk, from_design$sample_risk, fixed = TRUE)))
   from_sample$sample_risk <- NULL
   from_design$sample_risk <- NULL
   expect_identical(from_sample, from_design)

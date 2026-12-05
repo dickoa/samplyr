@@ -76,7 +76,7 @@ test_that("PRN with pps_pareto gives deterministic fixed-size selection", {
 test_that("PRN rejects incompatible methods", {
   expect_error(
     sampling_design() |>
-      draw(n = 10, method = "srswor", prn = u),
+      draw(n = 10, method = "systematic", prn = u),
     "prn.*only supported"
   )
   expect_error(
@@ -1053,6 +1053,7 @@ prn_repeated_design <- function(method = "bernoulli", parent = "srswr") {
   design <- add_stage(design)
   switch(
     method,
+    srswor = draw(design, n = 2, prn = u),
     bernoulli = draw(design, frac = 0.5, method = method, prn = u),
     pps_poisson = draw(design, frac = 0.5, method = method, mos = m, prn = u),
     draw(design, n = 2, method = method, mos = m, prn = u)
@@ -1129,7 +1130,13 @@ test_that("every PRN method below every repeating parent is refused", {
   frame <- prn_repeated_frame()
   reached <- character(0)
   for (parent in c("srswr", "pps_multinomial", "pps_chromy")) {
-    for (method in c("bernoulli", "pps_poisson", "pps_sps", "pps_pareto")) {
+    for (method in c(
+      "srswor",
+      "bernoulli",
+      "pps_poisson",
+      "pps_sps",
+      "pps_pareto"
+    )) {
       s <- suppressMessages(execute(
         prn_repeated_design(method, parent),
         frame,
@@ -1142,7 +1149,7 @@ test_that("every PRN method below every repeating parent is refused", {
       reached <- c(reached, paste(parent, method))
     }
   }
-  expect_length(unique(reached), 12L)
+  expect_length(unique(reached), 15L)
 
   # A parent drawn without replacement leaves each unit one draw of its own.
   once <- sampling_design() |>
@@ -1565,4 +1572,251 @@ test_that("PRNs at a stage that takes every unit are accepted", {
     suppressWarnings(as_svydesign(s)),
     class = "samplyr_error_prn_repeated_parent"
   )
+})
+
+## Simple random sampling on permanent random numbers
+
+# Oracle: the ids of the n rows with the smallest PRNs of each pool, ties
+# going to the earlier row, written out with order().
+smallest_ids <- function(frame, n, pool = rep(1L, nrow(frame))) {
+  n <- rep_len(n, length(unique(pool)))
+  names(n) <- unique(pool)
+  unlist(
+    lapply(split(seq_len(nrow(frame)), pool), function(rows) {
+      k <- n[[as.character(pool[rows[1]])]]
+      frame$id[rows[order(frame$u[rows])[seq_len(k)]]]
+    }),
+    use.names = FALSE
+  )
+}
+
+srs_prn_frame <- function() {
+  set.seed(11)
+  data.frame(
+    id = 1:60,
+    psu = rep(1:12, each = 5),
+    g = rep(c("a", "b", "c"), each = 20),
+    x = 60:1,
+    u = runif(60),
+    y = rnorm(60, 50, 10)
+  )
+}
+
+test_that("srswor on PRNs takes the smallest PRNs of each pool on every path", {
+  frame <- srs_prn_frame()
+  seen <- character(0)
+  compact <- draw_srswor_compact
+  by_group <- sample_srswor_by_group_indices
+  generic <- draw_sample
+  local_mocked_bindings(
+    draw_srswor_compact = function(...) {
+      seen <<- c(seen, "compact")
+      compact(...)
+    },
+    sample_srswor_by_group_indices = function(...) {
+      seen <<- c(seen, "by_group")
+      by_group(...)
+    },
+    draw_sample = function(data, n, draw_spec, ...) {
+      if (identical(draw_spec$method, "srswor")) {
+        seen <<- c(seen, "generic")
+      }
+      generic(data, n, draw_spec, ...)
+    }
+  )
+  path <- function(design, expected, oracle) {
+    seen <<- character(0)
+    s <- execute(design, frame, seed = 1)
+    expect_identical(unique(seen), expected)
+    expect_setequal(s$id, oracle)
+    s
+  }
+
+  path(
+    sampling_design() |> draw(n = 7, prn = u),
+    "compact",
+    smallest_ids(frame, 7)
+  )
+  path(
+    sampling_design() |> stratify_by(g) |> draw(n = 4, prn = u),
+    "by_group",
+    smallest_ids(frame, 4, frame$g)
+  )
+  path(
+    sampling_design() |>
+      stratify_by(g) |>
+      draw(n = c(a = 2, b = 5, c = 3), prn = u),
+    "by_group",
+    smallest_ids(frame, c(2, 5, 3), frame$g)
+  )
+  # The control order changes the rows' order, not the PRNs they carry.
+  path(
+    sampling_design() |> draw(n = 7, control = x, prn = u),
+    "generic",
+    smallest_ids(frame, 7)
+  )
+
+  # A second stage drawn within each selected PSU.
+  seen <- character(0)
+  two <- sampling_design() |>
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 4) |>
+    add_stage() |>
+    draw(n = 2, prn = u)
+  s <- execute(two, frame, seed = 1)
+  expect_true("by_group" %in% seen)
+  drawn <- frame[frame$psu %in% s$psu, ]
+  expect_setequal(s$id, smallest_ids(drawn, 2, drawn$psu))
+})
+
+test_that("tied PRNs at the boundary go to the earlier row", {
+  frame <- data.frame(id = 1:5, u = c(0.5, 0.2, 0.5, 0.5, 0.1))
+  s <- execute(sampling_design() |> draw(n = 3, prn = u), frame, seed = 1)
+  expect_setequal(s$id, c(1L, 2L, 5L))
+  s <- execute(sampling_design() |> draw(n = 4, prn = u), frame, seed = 1)
+  expect_setequal(s$id, c(1L, 2L, 3L, 5L))
+})
+
+test_that("srswor on the same PRNs is nested in the size and ignores the seed", {
+  frame <- srs_prn_frame()
+  design <- function(n) {
+    sampling_design() |> stratify_by(g) |> draw(n = n, prn = u)
+  }
+  small <- execute(design(3), frame, seed = 1)
+  large <- execute(design(8), frame, seed = 2)
+  expect_true(all(small$id %in% large$id))
+  expect_setequal(execute(design(3), frame, seed = 99)$id, small$id)
+  frac <- execute(
+    sampling_design() |> stratify_by(g) |> draw(frac = 0.4, prn = u),
+    frame,
+    seed = 3
+  )
+  expect_true(all(small$id %in% frac$id))
+
+  # Reversed PRNs keep two samples apart when their sizes fit in the pool.
+  reversed <- execute(
+    sampling_design() |> stratify_by(g) |> draw(n = 10, prn = v),
+    transform(frame, v = 1 - u),
+    seed = 1
+  )
+  expect_length(intersect(reversed$id, large$id), 0L)
+})
+
+test_that("a reserve on PRNs releases in PRN order", {
+  frame <- srs_prn_frame()
+  plain <- execute(
+    sampling_design() |> stratify_by(g) |> draw(n = 3, prn = u),
+    frame,
+    seed = 1
+  )
+  listed <- execute(
+    sampling_design() |> stratify_by(g) |> draw(n = 3, reserve = 4, prn = u),
+    frame,
+    seed = 2
+  )
+  expect_setequal(listed$id[listed$.reserve_1 == 0L], plain$id)
+  for (h in c("a", "b", "c")) {
+    pool <- frame[frame$g == h, ]
+    order_ids <- pool$id[order(pool$u)][1:7]
+    rows <- listed[listed$g == h, ]
+    expect_identical(
+      rows$.reserve_1[match(order_ids, rows$id)],
+      c(0L, 0L, 0L, 1:4)
+    )
+  }
+
+  # Tied PRNs across the take and the reserve go earlier row first.
+  tied <- data.frame(id = 1:6, u = c(0.3, 0.1, 0.3, 0.9, 0.3, 0.8))
+  s <- execute(
+    sampling_design() |> draw(n = 2, reserve = 2, prn = u),
+    tied,
+    seed = 1
+  )
+  expect_identical(
+    s$.reserve_1[match(c(2L, 1L, 3L, 5L), s$id)],
+    c(0L, 0L, 1L, 2L)
+  )
+})
+
+test_that("srswor on PRNs exports as a simple random sample", {
+  skip_if_not_installed("survey")
+  frame <- srs_prn_frame()
+  s <- execute(
+    sampling_design() |> stratify_by(g) |> draw(n = 6, prn = u),
+    frame,
+    seed = 1
+  )
+  hand <- sum(vapply(
+    c("a", "b", "c"),
+    function(h) 20^2 * (1 - 6 / 20) * stats::var(s$y[s$g == h]) / 6,
+    numeric(1)
+  ))
+  est <- survey::svytotal(~y, as_svydesign(s))
+  expect_equal(as.numeric(survey::SE(est))^2, hand)
+})
+
+test_that("a PRN srswor phase 2 within phase 1's pools exports as one phase", {
+  skip_if_not_installed("survey")
+  frame <- srs_prn_frame()
+  phase1 <- execute(
+    sampling_design() |> stratify_by(g) |> draw(n = 12),
+    frame,
+    seed = 1
+  )
+  phase1$v <- stats::runif(nrow(phase1))
+  phase2 <- execute(
+    sampling_design() |> stratify_by(g) |> draw(n = 5, prn = v),
+    phase1,
+    seed = 2
+  )
+  for (h in c("a", "b", "c")) {
+    pool <- phase1[phase1$g == h, ]
+    expect_setequal(phase2$id[phase2$g == h], pool$id[order(pool$v)][1:5])
+  }
+  d <- as_svydesign(phase2)
+  expect_s3_class(d, "survey.design2")
+  hand <- sum(vapply(
+    c("a", "b", "c"),
+    function(h) 20^2 * (1 - 5 / 20) * stats::var(phase2$y[phase2$g == h]) / 5,
+    numeric(1)
+  ))
+  expect_equal(as.numeric(survey::SE(survey::svytotal(~y, d)))^2, hand)
+})
+
+test_that("srswor shares the PRN guards of the other PRN methods", {
+  frame <- srs_prn_frame()
+  frame$upsu <- stats::runif(12)[frame$psu]
+  shared <- sampling_design() |>
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 4, prn = upsu) |>
+    add_stage() |>
+    draw(n = 2, prn = upsu)
+  expect_error(
+    execute(shared, frame, seed = 1),
+    class = "samplyr_error_prn_shared"
+  )
+  # A stage that takes every PSU draws nothing on its PRNs.
+  census <- sampling_design() |>
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(frac = 1, prn = upsu) |>
+    add_stage() |>
+    draw(n = 2, prn = upsu)
+  expect_no_error(execute(census, frame, seed = 1))
+  expect_error(
+    execute(sampling_design() |> draw(n = 5, prn = u), frame, reps = 2),
+    class = "samplyr_error_execute_argument"
+  )
+})
+
+test_that("srswor refuses PRNs when the installed sondage cannot draw on them", {
+  local_mocked_bindings(sondage_srs_takes_prn = function() FALSE)
+  expect_error(
+    sampling_design() |> draw(n = 5, prn = u),
+    "needs a sondage",
+    class = "samplyr_error_draw_method_argument"
+  )
+  expect_no_error(sampling_design() |> draw(n = 5))
 })

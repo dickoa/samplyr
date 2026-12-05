@@ -36,7 +36,14 @@ pps_methods <- c(pps_wor_methods, pps_wr_methods)
 # One random start walks the frame order, so pairs can have zero joint
 # chance and the frame order can bias the variance approximation.
 systematic_methods <- c("systematic", "pps_systematic", "pps_systematic_mr")
-prn_methods <- c("bernoulli", "pps_poisson", "pps_sps", "pps_pareto", "scps")
+prn_methods <- c(
+  "srswor",
+  "bernoulli",
+  "pps_poisson",
+  "pps_sps",
+  "pps_pareto",
+  "scps"
+)
 spatial_balanced_methods <- c("lpm2", "scps")
 balanced_methods <- c("cube", spatial_balanced_methods)
 builtin_methods <- c(
@@ -824,7 +831,7 @@ qualify_pool_events <- function(expr, parent_key) {
 
 #' Collect every selection event of an execution and report each once
 #' @noRd
-report_selection_events <- function(expr) {
+report_selection_events <- function(expr, later_phase = FALSE) {
   events <- list()
   result <- withCallingHandlers(
     expr,
@@ -877,7 +884,8 @@ report_selection_events <- function(expr) {
       report_selection_outcome(
         outcome,
         first$stage,
-        merge_replicate_aggregates(per_replicate[outcome_of == outcome])
+        merge_replicate_aggregates(per_replicate[outcome_of == outcome]),
+        later_phase = later_phase
       )
     }
   }
@@ -898,14 +906,14 @@ selection_event_outcome <- function(operation, x) {
 }
 
 #' @noRd
-report_selection_outcome <- function(outcome, stage, x) {
+report_selection_outcome <- function(outcome, stage, x, later_phase = FALSE) {
   switch(
     outcome,
     census = warn_census(stage, x),
     size_capped = warn_size_capped(stage, x),
     nominal_cap = warn_nominal_capped(stage, x),
     poisson_shortfall = warn_poisson_shortfall(stage, x),
-    singleton_pool = inform_singleton_strata(stage, x),
+    singleton_pool = inform_singleton_strata(stage, x, later_phase),
     certainty_selected = inform_certainty_selected(stage, x),
     absent_strata = inform_absent_strata(stage, x),
     empty_parent = warn_empty_parents(stage, x),
@@ -1208,9 +1216,10 @@ inform_certainty_selected <- function(stage, x) {
 #' Report strata whose draw outside certainty is a single unit
 #'
 #' A message, since one unit per stratum can be the design. Counted per
-#' parent, which is the number of lonely strata survey will find.
+#' parent, which is the number of lonely strata survey will find. A later
+#' phase refuses declared variance strata, so its advice leaves them out.
 #' @noRd
-inform_singleton_strata <- function(stage, x) {
+inform_singleton_strata <- function(stage, x, later_phase = FALSE) {
   pools <- format_pool_sample(x$pool_keys)
   by_alloc <- !is_null(x$alloc) && !is.na(x$alloc)
   header <- paste0(
@@ -1224,9 +1233,15 @@ inform_singleton_strata <- function(stage, x) {
     c(
       header,
       if (isTRUE(x$varied)) pool_lines(x, "Strata with one unit"),
-      "i" = "Allocate at least two units outside certainty to each, or
-             group such strata for the variance with
-             {.code stratify_by(variance_strata = )}."
+      "i" = if (later_phase) {
+        "Allocate at least two units outside certainty to each, with
+         {.code min_n = 2} in {.fn draw}. A second phase cannot group
+         strata for the variance."
+      } else {
+        "Allocate at least two units outside certainty to each, or
+         group such strata for the variance with
+         {.code stratify_by(variance_strata = )}."
+      }
     ),
     class = "samplyr_message_singleton_pool",
     stage = stage,

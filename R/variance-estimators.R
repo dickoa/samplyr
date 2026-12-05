@@ -3701,28 +3701,55 @@ genrep_twophase_findings <- function(
       ))
     )
   }
+  # Once phase 2 is drawn, its strata settle the SRSWOR form's refusal.
+  n_single <- if (!is_null(sample2)) {
+    tryCatch(twophase_srs_singletons(sample2), samplyr_error = function(e) NULL)
+  }
+  singleton2 <- if (is_null(n_single)) {
+    finding(
+      "risk",
+      "samplyr_error_variance_singleton",
+      "A second-phase stratum left with one sampled unit is refused"
+    )
+  } else if (n_single > 0L) {
+    finding(
+      "refused",
+      "samplyr_error_variance_singleton",
+      paste0(
+        n_single,
+        if (n_single > 1L) {
+          " second-phase strata hold"
+        } else {
+          " second-phase stratum holds"
+        },
+        " one sampled unit not taken with certainty, which has no variance.",
+        " Draw at least two units in each"
+      ),
+      phase = 2L,
+      decided_by = "frame"
+    )
+  }
   c(
     out,
-    list(
-      finding(
-        "risk",
-        "samplyr_warning_psd_projected",
-        "A first-phase term the second phase does not sample unit for unit,
+    Filter(
+      Negate(is.null),
+      list(
+        finding(
+          "risk",
+          "samplyr_warning_psd_projected",
+          "A first-phase term the second phase does not sample unit for unit,
        or one that compares no units, keeps the Horvitz-Thompson type
        form, which is projected to the nearest positive semidefinite form
        when the sample makes it indefinite. Projection raises the
        variance"
-      ),
-      finding(
-        "risk",
-        "samplyr_error_variance_singleton",
-        "A second-phase stratum left with one sampled unit is refused"
-      ),
-      finding(
-        "risk",
-        "samplyr_error_variance_pool_too_large",
-        "A two-phase component larger than `max_pool` that needs projection
+        ),
+        singleton2,
+        finding(
+          "risk",
+          "samplyr_error_variance_pool_too_large",
+          "A two-phase component larger than `max_pool` that needs projection
        or a dense block is refused"
+        )
       )
     ),
     if (is_null(sample2)) {
@@ -3931,7 +3958,8 @@ twophase_estimator_rows <- function(design, traits, phase1, sample2 = NULL) {
           ),
           phase1_one_unit_findings(design1, stages1, df1),
           phase1_lonely_findings(phase1, design1, stages1),
-          phase2_one_unit_findings(design, design1, stages1, df1, sample2)
+          phase2_one_unit_findings(design, design1, stages1, df1, sample2),
+          twophase_phase2_lonely_findings(sample2, design, traits, phase1)
         )
       ),
       joint = estimator_row(
@@ -3949,7 +3977,8 @@ twophase_estimator_rows <- function(design, traits, phase1, sample2 = NULL) {
           ),
           phase1_one_unit_findings(design1, stages1, df1),
           phase1_lonely_findings(phase1, design1, stages1),
-          phase2_one_unit_findings(design, design1, stages1, df1, sample2)
+          phase2_one_unit_findings(design, design1, stages1, df1, sample2),
+          twophase_phase2_lonely_findings(sample2, design, traits, phase1)
         )
       ),
       random_groups = estimator_row(
@@ -4468,8 +4497,10 @@ twophase_linearization_findings <- function(
       list(finding(
         "approximate",
         "samplyr_warning_twophase_across_units",
-        "Phase 2 is drawn across the units phase 1 selected, so its variance is
-       unstable. Draw it within each phase-1 unit",
+        "Phase 2 is drawn across the units phase 1 selected, so the variance
+       of a total can be unstable. Estimate a total as the known population
+       size times the mean, or draw phase 2 within each phase-1 unit with
+       at least two units in each stratum",
         phase = 2L,
         decided_by = "frame"
       ))
@@ -4520,20 +4551,7 @@ twophase_empty_unit_findings <- function(sample2) {
       phase = 1L
     )))
   }
-  design2 <- get_design(sample2)
-  stages2 <- get_stages_executed(sample2)
-  # A refusal of another class is reported by its own finding.
-  prepared <- tryCatch(
-    suppressMessages(suppressWarnings(twophase_svydesign_args(
-      export_rows(sample2, design2, stages2, notify = FALSE),
-      design2,
-      stages2,
-      attr(sample2, "metadata")$prev_phase,
-      method = NULL,
-      dots = list()
-    ))),
-    samplyr_error = null_unless_internal
-  )
+  prepared <- twophase_sample_args(sample2)
   if (is_null(prepared)) {
     return(list())
   }
@@ -4551,6 +4569,99 @@ twophase_empty_unit_findings <- function(sample2) {
     "survey's two-phase design cannot represent the zero row of the empty
      phase-1 unit with the rows phase 2 drew",
     phase = 1L,
+    decided_by = "frame"
+  ))
+}
+
+#' The arguments the two-phase export builds for a drawn phase 2
+#'
+#' Built as the export builds them, without calling survey. `NULL` when the
+#' export refuses the sample, since that refusal has its own finding.
+#' @noRd
+twophase_sample_args <- function(sample2) {
+  design2 <- get_design(sample2)
+  stages2 <- get_stages_executed(sample2)
+  tryCatch(
+    suppressMessages(suppressWarnings(twophase_svydesign_args(
+      export_rows(sample2, design2, stages2, notify = FALSE),
+      design2,
+      stages2,
+      attr(sample2, "metadata")$prev_phase,
+      method = NULL,
+      dots = list()
+    ))),
+    samplyr_error = null_unless_internal
+  )
+}
+
+#' Phase-2 strata of one unit drawn from several
+#'
+#' Decided as the export decides: the joint-probability route applies
+#' `survey.lonely.psu` and refuses under `"fail"`, the other route warns.
+#' Before phase 2 is drawn, read from its design resolved on the phase-1
+#' rows.
+#' @noRd
+twophase_phase2_lonely_findings <- function(sample2, design, traits, phase1) {
+  joint <- isTRUE(traits[[1]]$unequal)
+  if (
+    joint &&
+      getOption("survey.lonely.psu", "fail") %in%
+        c("adjust", "certainty", "remove")
+  ) {
+    return(list())
+  }
+  class <- if (joint) {
+    "samplyr_error_lonely_psu"
+  } else {
+    "samplyr_warning_lonely_psu"
+  }
+  effect <- if (joint) "refused" else "approximate"
+  note <- if (joint) {
+    "A phase-2 stratum holds a single unit not taken with certainty, which
+     the Sen-Yates-Grundy form cannot compare. Set
+     `options(survey.lonely.psu = \"adjust\")`, or draw at least two units
+     in each phase-2 stratum"
+  } else {
+    "A phase-2 stratum holds a single unit drawn from several, and survey's
+     two-phase variance has no pair to compare there, which overstates the
+     variance of an outcome of one sign. Draw at least two units in each
+     phase-2 stratum"
+  }
+  if (is_null(sample2)) {
+    facts2 <- twophase_phase2_facts(design, traits, phase1)
+    if (is_null(facts2)) {
+      return(list(finding("risk", class, note, phase = 2L)))
+    }
+    found <- singleton_findings(
+      traits[1],
+      facts2,
+      class = class,
+      effect = effect,
+      advice = "Draw at least two units in each phase-2 stratum"
+    )
+    return(lapply(found, function(f) {
+      f$phase <- 2L
+      f
+    }))
+  }
+  prepared <- twophase_sample_args(sample2)
+  if (is_null(prepared)) {
+    return(list())
+  }
+  lonely2 <- twophase_phase2_lonely(
+    prepared$spec2,
+    prepared$design2,
+    prepared$row2
+  )
+  if (length(lonely2) == 0L) {
+    return(list())
+  }
+  list(finding(
+    effect,
+    class,
+    note,
+    stage = 1L,
+    phase = 2L,
     decided_by = "frame"
   ))
 }

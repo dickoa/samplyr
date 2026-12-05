@@ -240,10 +240,12 @@ When stratified, the stratified cube algorithm [@chauvet2009] runs flight phases
 
 LPM2 and SCPS instead use the coordinates supplied through `spread`. They do not accept cube auxiliaries or count bounds. At most 2 stages may use a balanced-family method. Certainty rules are not accepted by the cube method, LPM2 or SCPS, and of the last two only SCPS accepts a PRN.
 
-**PRN-compatible methods** (`bernoulli`, `pps_poisson`, `pps_sps`, `pps_pareto`, `scps`):
+**PRN-compatible methods** (`srswor`, `bernoulli`, `pps_poisson`, `pps_sps`, `pps_pareto`, `scps`):
 
 When `prn` is specified, the permanent random numbers are passed through to `sondage`. Selection becomes deterministic given the PRN values, so the
 `seed` argument to `execute()` has no effect on the selection outcome. For `scps` it is also fixed by the order in which the pool's units are visited.
+
+With `srswor`, each pool takes the \(n\) units with the smallest PRNs, which is a simple random sample when the PRNs are independent uniforms, the sequential simple random sampling of business registers [@ohlsson1995]. Draws on the same PRNs are nested: a larger \(n\) keeps every unit of a smaller one, and the units it adds are a simple random sample of the units not yet drawn. A phase-2 sample can thus grow in waves, each wave executing the same design with the cumulative sizes. A reserve list is released in PRN order, so its take is the sample drawn without a reserve.
 
 ### `add_stage()`: delimit stages
 
@@ -503,7 +505,7 @@ and small pools.
 
 ## PRN and sample coordination semantics
 
-`samplyr` passes permanent random numbers through to `sondage` without transformation. PRN-compatible methods (`bernoulli`, `pps_poisson`, `pps_sps`, `pps_pareto`, `scps`) produce a deterministic selection given the PRN values, and for `scps` the visiting order. When PRN is supplied, the `seed` argument to `execute()` does not affect selection.
+`samplyr` passes permanent random numbers through to `sondage` without transformation. PRN-compatible methods (`srswor`, `bernoulli`, `pps_poisson`, `pps_sps`, `pps_pareto`, `scps`) produce a deterministic selection given the PRN values, and for `scps` the visiting order. When PRN is supplied, the `seed` argument to `execute()` does not affect selection.
 
 Each stage of a design needs PRNs of its own, because the chance of a unit
 is the product of its stage chances only when each stage draws independently
@@ -554,6 +556,9 @@ selected unit at the top of the scale. On `bfa_eas`, two `pps_sps` surveys
 stratified by region, of 40 and 20 EAs per region, shared 6 EAs on average
 with independent PRNs, 32 after the shift by \(\pi\), and none after the
 reversal. `scps` is coordinated by the reversal as well [@grafstrom2018].
+`srswor` takes the \(n\) smallest PRNs of each pool, so the reversal keeps
+two of its samples apart whenever their sizes add up to no more than the
+pool.
 
 Reversing twice gives back the original PRNs, so a series of surveys under
 sequential Poisson sampling shifts each unit by its selection threshold,

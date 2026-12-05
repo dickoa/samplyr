@@ -596,7 +596,7 @@ test_that("an n_twophase() plan drives a two-phase design by subsampling fractio
     unit_cost = c(2, 5, 1)
   )
   plan <- svyplan::n_twophase(
-    frame,
+    transform(frame, share = N / sum(N), N = NULL),
     phase1_cost = 1,
     budget = 20000,
     N = sum(frame$N)

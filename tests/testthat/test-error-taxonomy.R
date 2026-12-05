@@ -1478,7 +1478,7 @@ test_that("draw() arguments are classed by what is wrong with them", {
     class = "samplyr_error_draw_method_argument"
   )
   expect_error(
-    base |> draw(n = 2, method = "srswor", prn = u),
+    base |> draw(n = 2, method = "systematic", prn = u),
     class = "samplyr_error_draw_method_argument"
   )
   expect_error(

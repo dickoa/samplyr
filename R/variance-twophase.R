@@ -1184,20 +1184,13 @@ build_twophase_variance_form <- function(
       ", which has no two-phase form here."
     ))
   }
-  strata <- if (length(entry$strata$user)) {
-    group_ids(df2, entry$strata$user)
-  } else {
-    rep(1L, nrow(df2))
-  }
-  unit_row <- group_ids(
-    data.frame(pool = strata, unit = entry$unit$id),
-    c("pool", "unit")
-  )
-  first <- !duplicated(unit_row)
-  ids <- unit_row[first]
-  unit2 <- match(unit_row, ids)
-  pool2 <- strata[first][order(ids)]
-  q <- entry$prob[first][order(ids)]
+  units <- twophase_phase2_units(df2, entry)
+  strata <- units$strata
+  unit_row <- units$unit_row
+  ids <- units$ids
+  unit2 <- units$unit2
+  pool2 <- units$pool2
+  q <- units$q
   q_joint <- NULL
   conditional_terms <- list()
   if (identical(kind, "separate")) {
@@ -1362,6 +1355,59 @@ build_occasion_variance_form <- function(
     weight = input1$weight[link] / prob[link],
     stages = input1$stages
   )
+}
+
+#' The phase-2 strata, units and unit probabilities of a drawn phase 2
+#'
+#' One pool and one probability per unit, in the order of the units' ids,
+#' as the two-phase form reads them.
+#' @noRd
+twophase_phase2_units <- function(df2, entry) {
+  strata <- if (length(entry$strata$user)) {
+    group_ids(df2, entry$strata$user)
+  } else {
+    rep(1L, nrow(df2))
+  }
+  unit_row <- group_ids(
+    data.frame(pool = strata, unit = entry$unit$id),
+    c("pool", "unit")
+  )
+  first <- !duplicated(unit_row)
+  ids <- unit_row[first]
+  list(
+    strata = strata,
+    unit_row = unit_row,
+    ids = ids,
+    unit2 = match(unit_row, ids),
+    pool2 = strata[first][order(ids)],
+    q = entry$prob[first][order(ids)]
+  )
+}
+
+#' The phase-2 pools of one unit not taken with certainty, by SRSWOR
+#'
+#' The ones the SRSWOR two-phase form refuses. `NULL` when the phase 2 is
+#' not a single SRSWOR stage, whose form decides otherwise.
+#' @noRd
+twophase_srs_singletons <- function(sample2) {
+  design2 <- get_design(sample2)
+  stages2 <- get_stages_executed(sample2)
+  if (length(stages2) != 1L) {
+    return(NULL)
+  }
+  df2 <- as.data.frame(sample2)
+  entry <- export_stage_spec(df2, design2, stages2, phase = 2L)$stage[[1]]
+  kind <- variance_twophase_kind(
+    design2$stages[[stages2]]$draw_spec,
+    entry$kind
+  )
+  if (!identical(kind, "srswor")) {
+    return(NULL)
+  }
+  units <- twophase_phase2_units(df2, entry)
+  sizes <- tabulate(units$pool2)
+  q_pool <- units$q[match(seq_along(sizes), units$pool2)]
+  sum(sizes == 1L & !is_certainty_probability(q_pool))
 }
 
 #' The phase-2 kind a stage's method gives, or NULL

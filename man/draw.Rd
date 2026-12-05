@@ -148,14 +148,17 @@ refused.}
 
 \item{prn}{Permanent random numbers for sample coordination, a bare
 numeric column with values in the open interval (0, 1) and no missing
-values. Supported by \code{"bernoulli"}, \code{"pps_poisson"}, \code{"pps_sps"},
-\code{"pps_pareto"}, and \code{"scps"}. The sample is then deterministic for a
-given set of PRN values, which coordinates samples across survey occasions.
+values. Supported by \code{"srswor"}, \code{"bernoulli"}, \code{"pps_poisson"},
+\code{"pps_sps"}, \code{"pps_pareto"}, and \code{"scps"}. The sample is then
+deterministic for a given set of PRN values, which coordinates samples
+across survey occasions. With \code{"srswor"} each pool takes the units with
+the smallest PRNs, ties going to the earlier row, so draws on the same
+PRNs are nested in \code{n} and a reserve is released in PRN order.
 With \code{"scps"} it is also fixed by the order the pool's units are
 visited in, the frame's row order or the \code{control} order, so
 coordinated draws need the same order. Keeping two samples apart
 needs an update of the PRNs that depends on the method, \code{1 - prn} for
-\code{"pps_sps"}, \code{"pps_pareto"} and \code{"scps"}. \code{vignette("design-semantics")}
+\code{"srswor"}, \code{"pps_sps"}, \code{"pps_pareto"} and \code{"scps"}. \code{vignette("design-semantics")}
 gives the rules. PRNs are continuous uniforms. The chances of the
 stages of a design multiply only when each stage draws independently
 of the stages above it, so each stage needs PRNs of its own. A stage

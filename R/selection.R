@@ -285,7 +285,8 @@ sample_within_clusters <- function(
         indices_list,
         rep.int(as.integer(round(draw_spec$n)), length(indices_list)),
         trace_mode = trace_mode,
-        pool_keys = parent_labels
+        pool_keys = parent_labels,
+        prn = draw_spec$prn
       )
     }
     result <- res$sample
@@ -461,7 +462,7 @@ sample_equal_by_group_indices <- function(
     idx <- if (systematic) {
       sondage::equal_prob_wor(N, m, method = "systematic")$sample
     } else {
-      sondage::equal_prob_wor(N, m)$sample
+      srswor_rows(N, m)
     }
     pik <- rep(m / N, N)
     rows[[i]] <- indices_list[[i]][idx]
@@ -511,8 +512,10 @@ sample_srswor_by_group_indices <- function(
   indices_list,
   n_per_group,
   trace_mode = "full",
-  pool_keys = NULL
+  pool_keys = NULL,
+  prn = NULL
 ) {
+  prn_vals <- if (!is_null(prn)) frame[[prn]]
   group_sizes <- lengths(indices_list)
   n_actual <- pmin(as.integer(n_per_group), group_sizes)
   n_actual[is.na(n_actual) | n_actual <= 0L] <- 0L
@@ -564,7 +567,7 @@ sample_srswor_by_group_indices <- function(
       next
     }
 
-    local_idx <- sample.int(N_i, n_i)
+    local_idx <- srswor_rows(N_i, n_i, prn_vals[idxs])
     out <- seq.int(starts[[i]], ends[[i]])
     selected_rows[out] <- idxs[local_idx]
     weights[out] <- N_i / n_i
@@ -868,7 +871,8 @@ sample_stratified_impl <- function(
         frame,
         groups$indices,
         as.integer(stratum_info$.n_h),
-        trace_mode = trace_mode
+        trace_mode = trace_mode,
+        prn = draw_spec$prn
       )
     }
     result <- res$sample
@@ -1688,7 +1692,12 @@ sample_unstratified <- function(frame, draw_spec, trace_mode = "full") {
   }
 
   res <- if (is_simple_srswor_draw(draw_spec) && N > 0L) {
-    draw_srswor_compact(frame, n, trace_mode = trace_mode)
+    draw_srswor_compact(
+      frame,
+      n,
+      trace_mode = trace_mode,
+      prn = draw_spec$prn
+    )
   } else {
     draw_sample(frame, n, draw_spec, trace_mode = trace_mode)
   }
@@ -1705,18 +1714,34 @@ sample_unstratified <- function(frame, draw_spec, trace_mode = "full") {
   list(sample = result, trace = res$trace)
 }
 
+#' The rows of one SRSWOR pool
+#'
+#' Without PRNs, one `sample.int()` call, which is what
+#' `sondage::equal_prob_wor()` makes, so the random stream is the same. With
+#' PRNs, sondage takes the `n` units with the smallest values, ties toward
+#' the smallest index, in index order. Every SRSWOR draw goes through here.
+#' @noRd
+srswor_rows <- function(N, n, prn = NULL) {
+  if (n == 0L) {
+    return(integer(0))
+  }
+  if (is_null(prn)) {
+    return(sample.int(N, n))
+  }
+  sondage::equal_prob_wor(N, n, method = "srs", prn = prn)$sample
+}
+
 #' Simple SRS of a whole frame without a chance vector per unit
 #'
-#' Draws as `sondage::equal_prob_wor()` does, with one `sample.int()` call,
-#' so the random stream and the sample are the same. The chance stays a
-#' scalar unless a full trace records it per unit, which matters on very
-#' large frames. The stratified and clustered paths draw SRS the same way.
+#' Draws through `srswor_rows()`. The chance stays a scalar unless a full
+#' trace records it per unit, which matters on very large frames. The
+#' stratified and clustered paths draw SRS the same way.
 #' @noRd
-draw_srswor_compact <- function(data, n, trace_mode = "full") {
+draw_srswor_compact <- function(data, n, trace_mode = "full", prn = NULL) {
   N <- nrow(data)
   n_target <- as.double(n)
   n <- min(n, N)
-  idx <- if (n == 0L) integer(0) else sample.int(N, n)
+  idx <- srswor_rows(N, n, if (!is_null(prn)) data[[prn]])
   result <- data[idx, , drop = FALSE]
   result$.pik <- rep.int(n / N, length(idx))
   list(
@@ -1810,8 +1835,9 @@ check_reserve_take <- function(n, N, call = caller_env()) {
 #' The list of the take plus `reserve` units is drawn by the stage's method,
 #' so its chance is the list's. A separate permutation, drawn after the
 #' selection, gives the release order: the first `n` units of it form the
-#' take, and `.reserve` ranks the others from 1. A pool too small for the
-#' whole list lists every unit it has.
+#' take, and `.reserve` ranks the others from 1. With PRNs the release
+#' follows them instead, so the take is the draw of `n` without a reserve.
+#' A pool too small for the whole list lists every unit it has.
 #' @noRd
 draw_reserve_list <- function(data, n, draw_spec, trace_mode = "full") {
   N <- nrow(data)
@@ -1827,7 +1853,10 @@ draw_reserve_list <- function(data, n, draw_spec, trace_mode = "full") {
   m <- nrow(res$sample)
   take <- min(n, m)
   release <- integer(m)
-  if (m > 0L) {
+  if (m > 0L && !is_null(draw_spec$prn)) {
+    # order() is stable, so ties go to the earlier row, as in the draw.
+    release[order(res$sample[[draw_spec$prn]])] <- seq_len(m)
+  } else if (m > 0L) {
     release[sample.int(m)] <- seq_len(m)
   }
   res$sample$.reserve <- pmax(release - as.integer(take), 0L)
@@ -1961,7 +1990,8 @@ draw_sample <- function(data, n, draw_spec, trace_mode = "full") {
     switch(
       method,
       srswor = {
-        idx <- sondage::equal_prob_wor(N, n)$sample
+        prn_vals <- if (!is_null(draw_spec$prn)) data[[draw_spec$prn]] else NULL
+        idx <- srswor_rows(N, n, prn_vals)
         pik <- rep(n / N, N)
       },
       srswr = {

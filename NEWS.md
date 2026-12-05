@@ -56,8 +56,9 @@ needed for weighting, replay, and export to the survey and srvyr packages.
   which then take it once. Units a fixed-size PPS draw takes with
   certainty by their size are reported, and `frame_summary()` counts them
   before drawing.
-* Permanent random numbers coordinate samples across surveys and rounds.
-  Within one survey, each stage and each phase needs numbers of its own,
+* Permanent random numbers coordinate samples across surveys and rounds,
+  for simple random sampling too, whose draws on the same numbers are
+  nested in the sample size. Within one survey, each stage and each phase needs numbers of its own,
   and a stage that reuses those its units were selected on is refused,
   since its chances would no longer multiply.
 * Custom methods registered with `sondage::register_method()` work

@@ -567,13 +567,22 @@
 #' which drop the matrix, and any other unequal-probability, balanced or
 #' spatial phase 2 (`samplyr_error_twophase_phase2_pps`).
 #'
-#' A clustered phase 1 with an equal-probability first stage does export,
-#' but its variance is stable only when phase 2 is drawn inside each phase-1
-#' unit, with `stratify_by(<unit>)` or by taking whole phase-1 units before
-#' sampling inside them. Drawn across them, the two-phase variance is
-#' unbiased over repeated samples but unstable in one, and can be negative,
-#' and the export warns (`samplyr_warning_twophase_across_units`). The
-#' weights are exact either way.
+#' A clustered phase 1 with an equal-probability first stage does export.
+#' A phase 2 drawn across the phase-1 units by class, as a plan of phase-2
+#' rates describes, keeps the plan's size. Its linearized variance of a
+#' total is unbiased over repeated samples but can be unstable in one, and
+#' negative, the more so as the outcome's mean is large next to its spread,
+#' and the export warns (`samplyr_warning_twophase_across_units`). A mean, a
+#' ratio or a proportion is linearized on residuals from the estimate, which
+#' removes the outcome's level, so estimate a total as the known population
+#' size times the mean. Phase 2 drawn inside each phase-1 unit, with
+#' `stratify_by(<unit>)` or by taking whole phase-1 units before sampling
+#' inside them, does not have this instability, but each class of each unit
+#' then rounds its own take. A phase-2 stratum holding one unit drawn from
+#' several has no pair to compare, and survey's two-phase variance
+#' overstates the variance of an outcome of one sign there
+#' (`samplyr_warning_lonely_psu`), so draw at least two units in each. The
+#' weights are exact in every case.
 #'
 #' The export computes the phase-1 part of the variance with each phase-1
 #' stratum's own sample size, also when phase 2 keeps unequal shares of the

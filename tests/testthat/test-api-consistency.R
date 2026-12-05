@@ -378,7 +378,8 @@ test_that("stored designs retain the draw validation contract", {
   allocated$stages[[1]]$draw_spec$n <- NULL
   allocated$stages[[1]]$draw_spec$frac <- 0.2
 
-  prn <- sampling_design() |> draw(n = 4)
+  # srswor takes PRNs, systematic does not.
+  prn <- sampling_design() |> draw(n = 4, method = "systematic")
   prn$stages[[1]]$draw_spec$prn <- "prn"
 
   certainty <- sampling_design() |> draw(n = 4)

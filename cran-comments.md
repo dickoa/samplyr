@@ -33,7 +33,7 @@
 
 `samplyr` imports `sondage` (selection algorithms) and `svyplan` (sample
 size and precision planning). It requires `sondage (>= 0.17.0)` and
-`svyplan (>= 0.27.0)`.
+`svyplan (>= 0.30.0)`.
 
 ## Downstream dependencies
 

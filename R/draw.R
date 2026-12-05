@@ -9,7 +9,7 @@
 #'
 #' | Method              | Replacement | Size   | `mos`    | Also takes      |
 #' |---------------------|-------------|--------|----------|-----------------|
-#' | `srswor`            | Without     | Fixed  | -        | -               |
+#' | `srswor`            | Without     | Fixed  | -        | `prn`           |
 #' | `srswr`             | With        | Fixed  | -        | -               |
 #' | `systematic`        | Without     | Fixed  | -        | -               |
 #' | `bernoulli`         | Without     | Random | -        | `prn`           |
@@ -435,14 +435,17 @@ NULL
 #'   refused.
 #' @param prn Permanent random numbers for sample coordination, a bare
 #'   numeric column with values in the open interval (0, 1) and no missing
-#'   values. Supported by `"bernoulli"`, `"pps_poisson"`, `"pps_sps"`,
-#'   `"pps_pareto"`, and `"scps"`. The sample is then deterministic for a
-#'   given set of PRN values, which coordinates samples across survey occasions.
+#'   values. Supported by `"srswor"`, `"bernoulli"`, `"pps_poisson"`,
+#'   `"pps_sps"`, `"pps_pareto"`, and `"scps"`. The sample is then
+#'   deterministic for a given set of PRN values, which coordinates samples
+#'   across survey occasions. With `"srswor"` each pool takes the units with
+#'   the smallest PRNs, ties going to the earlier row, so draws on the same
+#'   PRNs are nested in `n` and a reserve is released in PRN order.
 #'   With `"scps"` it is also fixed by the order the pool's units are
 #'   visited in, the frame's row order or the `control` order, so
 #'   coordinated draws need the same order. Keeping two samples apart
 #'   needs an update of the PRNs that depends on the method, `1 - prn` for
-#'   `"pps_sps"`, `"pps_pareto"` and `"scps"`. `vignette("design-semantics")`
+#'   `"srswor"`, `"pps_sps"`, `"pps_pareto"` and `"scps"`. `vignette("design-semantics")`
 #'   gives the rules. PRNs are continuous uniforms. The chances of the
 #'   stages of a design multiply only when each stage draws independently
 #'   of the stages above it, so each stage needs PRNs of its own. A stage
@@ -2453,5 +2456,27 @@ validate_prn <- function(
       class = "samplyr_error_draw_method_argument"
     )
   }
+  if (identical(method, "srswor") && !sondage_srs_takes_prn()) {
+    abort_samplyr(
+      c(
+        "{.arg prn} with {.code method = \"srswor\"} needs a sondage that
+         draws simple random samples on permanent random numbers.",
+        "x" = "The installed sondage refuses them.",
+        "i" = "Install a current sondage, or draw without {.arg prn}."
+      ),
+      call = call,
+      class = "samplyr_error_draw_method_argument"
+    )
+  }
   invisible(NULL)
+}
+
+#' Whether the installed sondage draws SRSWOR on PRNs
+#' @noRd
+sondage_srs_takes_prn <- function() {
+  spec <- tryCatch(
+    sondage::method_spec("srs", dispatcher = "equal_prob_wor"),
+    error = function(e) NULL
+  )
+  isTRUE(spec$supports_prn)
 }

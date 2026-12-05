@@ -1692,7 +1692,13 @@ build_activation_twophase <- function(
   if (length(carried) > 0) {
     at <- match(df1$.sample_id, x$.sample_id)
     for (nm in carried) {
-      df1[[nm]] <- as.data.frame(x)[[nm]][at]
+      value <- as.data.frame(x)[[nm]][at]
+      # Master rows outside the occasion keep their own values.
+      df1[[nm]] <- if (nm %in% names(df1)) {
+        fill_outside_phase2(value, df1[[nm]], is.na(at))
+      } else {
+        value
+      }
     }
   }
 
@@ -2750,12 +2756,13 @@ twophase_phase2_joint <- function(
 #' Is phase 2 drawn across the units phase 1 selected?
 #'
 #' When phase 1 selects clusters and phase 2 selects smaller units without
-#' staying inside each of them, [survey::twophase()]'s variance is unbiased
-#' over repeated samples but unstable in any one: in a simulation it was
-#' negative in 26 % to 51 % of samples and 1.4 to 5 times the true variance
-#' otherwise. Phase 2 drawn within each phase-1 unit, or taking whole
-#' phase-1 units, was right. Read on the phase-1 rows, which carry the
-#' phase-2 design's variables because they were its frame.
+#' staying inside each of them, [survey::twophase()]'s variance of a total
+#' is unbiased over repeated samples but unstable in any one, the more so as
+#' the outcome's level is large next to its spread. A mean or a ratio is
+#' linearized on residuals, which removes the level. Phase 2 drawn within
+#' each phase-1 unit, or taking whole phase-1 units, is stable. Read on the
+#' phase-1 rows, which carry the phase-2 design's variables because they
+#' were its frame.
 #' @noRd
 twophase_across_units <- function(df1, spec1, design2, stages2) {
   psu1 <- spec1$stage[[1]]$unit$id
@@ -2914,17 +2921,21 @@ warn_twophase_across_units <- function(design1, stages1, call = caller_env()) {
   }
   cli_warn(
     c(
-      "Phase 2 was drawn across the units phase 1 selected, so its variance
-       is unstable.",
-      "x" = "{.fn survey::twophase} gives a variance that is right over
-             repeated samples but not in one: in a simulation it was
-             negative (a {.code NaN} standard error) in 26% to 51% of
-             samples and 1.4 to 5 times the true variance otherwise.",
-      "i" = "The weights in {.field .weight} are exact, so totals and means
-             are unaffected.",
+      "Phase 2 was drawn across the units phase 1 selected, so the variance
+       of a total can be unstable.",
+      "x" = "{.fn survey::twophase} gives the variance of a total that is
+             right over repeated samples but can be negative (a
+             {.code NaN} standard error) or far off in one sample, the more
+             so as the outcome's mean is large next to its spread.",
+      "i" = "A mean, a ratio or a proportion is linearized on residuals
+             from the estimate, which removes the outcome's level. Estimate
+             a total as the known population size times the mean.",
+      "i" = "The weights in {.field .weight} are exact, so the estimates
+             themselves are unaffected.",
       "i" = "Phase 2 drawn within each phase-1 unit, with
-             {.code stratify_by({paste(units, collapse = ', ')})}, has a
-             stable variance. See {.help as_svydesign}."
+             {.code stratify_by({paste(units, collapse = ', ')})} and at
+             least two units in each stratum, avoids it. See
+             {.help as_svydesign}."
     ),
     class = "samplyr_warning_twophase_across_units",
     call = call
@@ -2948,7 +2959,6 @@ within_pool_subsample_vars <- function(design2, stages2, phase1) {
   equal_wor_elements <- function(spec) {
     is_null(spec$clusters) &&
       spec$draw_spec$method %in% c("srswor", "systematic") &&
-      is_null(spec$draw_spec$prn) &&
       is_null(spec$draw_spec$method_type)
   }
   if (
@@ -5507,20 +5517,81 @@ build_twophase_svydesign <- function(
       )
     }
   }
+  lonely2 <- twophase_phase2_lonely(
+    prepared$spec2,
+    prepared$design2,
+    prepared$row2
+  )
   if (prepared$joint_route) {
-    lonely2 <- twophase_phase2_lonely(
-      prepared$spec2,
-      prepared$design2,
-      prepared$row2
-    )
     result <- twophase_phase2_syg(
       result,
       prepared$n2,
       lonely = lonely2,
       call = call
     )
+  } else if (length(lonely2) > 0L) {
+    warn_twophase_phase2_lonely(
+      twophase_lonely_strata(prepared, lonely2),
+      prepared$use_weights,
+      call = call
+    )
   }
   result
+}
+
+#' The number of phase-2 strata the lonely rows fall in
+#' @noRd
+twophase_lonely_strata <- function(prepared, lonely2) {
+  stratum <- prepared$spec2$stage[[1]]$strata$id
+  if (is_null(stratum)) {
+    return(1L)
+  }
+  vctrs::vec_unique_count(stratum[prepared$row2][lonely2])
+}
+
+#' Warn about a phase-2 stratum of one unit drawn from several
+#'
+#' With `method = "full"`, `survey::twophase()` gives such a unit a
+#' variance term with no pair to compare and does not read
+#' `survey.lonely.psu`. The expected estimate then adds the products of the
+#' outcome over the pairs never drawn together, so it overstates the
+#' variance of an outcome of one sign. The approximate methods compute
+#' phase 2 by survey's one-phase code, which reads the option.
+#' @noRd
+warn_twophase_phase2_lonely <- function(
+  n_lonely,
+  use_weights,
+  call = caller_env()
+) {
+  failing <- identical(getOption("survey.lonely.psu", "fail"), "fail")
+  if (use_weights && !failing) {
+    return(invisible(NULL))
+  }
+  effect <- if (use_weights) {
+    "{.pkg survey} computes phase 2's variance by its one-phase code,
+     which under its default {.code survey.lonely.psu = \"fail\"} stops
+     when a standard error is requested."
+  } else {
+    "{.fn survey::twophase} gives such a unit a variance term with no pair
+     to compare and does not read {.code survey.lonely.psu}, so the variance
+     of an outcome of one sign is overstated, the more so as its level is
+     large."
+  }
+  cli_warn(
+    c(
+      "In phase 2, {n_lonely} strat{?um/a} hold{?s/} a single sampled unit
+       drawn from several.",
+      "i" = effect,
+      "i" = "Draw at least two units outside certainty in each phase-2
+             stratum ({.code min_n = 2} in {.fn draw}), or merge such strata
+             before drawing phase 2."
+    ),
+    class = "samplyr_warning_lonely_psu",
+    stage = 1L,
+    phase = 2L,
+    n_strata = n_lonely,
+    call = call
+  )
 }
 
 #' The arguments of survey::twophase() for a two-phase sample
@@ -5724,8 +5795,11 @@ twophase_svydesign_args <- function(
       bridge_vars
     ))
   )
-  # Drop stale phase-1 measurements before joining current phase-2 values.
-  df1[intersect(analysis_cols, names(df1))] <- NULL
+  # Phase 2's values win on its rows, phase 1's are kept on the others.
+  shared1 <- df1[intersect(analysis_cols, names(df1))]
+  df1[names(shared1)] <- NULL
+  row1_col <- free_name(c(names(df1), names(df2)), ".row_phase1")
+  df1[[row1_col]] <- seq_len(nrow(df1))
   phase2_cols_needed <- unique(
     c(
       bridge_vars,
@@ -5774,6 +5848,13 @@ twophase_svydesign_args <- function(
   }
   row2 <- df_combined[[row2_col]][in_phase2]
   df_combined[[row2_col]] <- NULL
+  df_combined <- keep_phase1_values(
+    df_combined,
+    shared1,
+    df_combined[[row1_col]],
+    in_phase2
+  )
+  df_combined[[row1_col]] <- NULL
   df_combined <- complete_phase2_strata(df_combined, strata2)
   cond_col <- free_name(names(df_combined), ".weight_phase2_cond")
   df_combined[[cond_col]] <- ifelse(
@@ -5954,6 +6035,62 @@ twophase_svydesign_args <- function(
     lonely1 = spec_singletons(spec1, id_info1$stage_indices),
     design1 = design1,
     use_weights = use_weights
+  )
+}
+
+#' Put phase-1 values back on the phase-1 rows phase 2 did not reach
+#'
+#' The export joins phase 2's columns onto every phase-1 row, which leaves a
+#' column both phases hold empty outside phase 2. survey's phase-1 design,
+#' and so `calibrate(phase = 2)`, reads those rows. Phase 2's value stays on
+#' its own rows.
+#' @param shared The phase-1 columns phase 2 also holds, in phase-1 row order.
+#' @param row1 The phase-1 row of each combined row.
+#' @noRd
+keep_phase1_values <- function(df_combined, shared, row1, in_phase2) {
+  outside <- !in_phase2
+  for (col in names(shared)) {
+    value1 <- shared[[col]][row1]
+    if (!col %in% names(df_combined)) {
+      df_combined[[col]] <- value1
+      next
+    }
+    df_combined[[col]] <- fill_outside_phase2(
+      df_combined[[col]],
+      value1,
+      outside
+    )
+  }
+  df_combined
+}
+
+#' Fill the rows outside phase 2, keeping phase 2's type where it can
+#'
+#' A factor gains the levels of the phase-1 values. Types with no common
+#' type are both read as character.
+#' @noRd
+fill_outside_phase2 <- function(value2, value1, outside) {
+  if (is.factor(value2) && (is.factor(value1) || is.character(value1))) {
+    extra <- setdiff(
+      unique(as.character(value1[outside])),
+      c(levels(value2), NA)
+    )
+    out <- factor(as.character(value2), levels = c(levels(value2), extra))
+    out[outside] <- as.character(value1[outside])
+    return(out)
+  }
+  ptype <- tryCatch(
+    vctrs::vec_ptype2(value2, value1),
+    vctrs_error_incompatible_type = function(e) character()
+  )
+  if (is.character(ptype)) {
+    value2 <- as.character(value2)
+    value1 <- as.character(value1)
+  }
+  vctrs::vec_assign(
+    vctrs::vec_cast(value2, ptype),
+    outside,
+    vctrs::vec_cast(value1[outside], ptype)
   )
 }
 

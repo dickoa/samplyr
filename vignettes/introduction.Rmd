@@ -345,8 +345,8 @@ for a systematic stage need not be conservative. "Spreading the sample" in
 A permanent random number (PRN) is a uniform value stored with each unit in
 the register. Methods that accept one select deterministically from it, so a
 later draw that reuses the PRNs selects the same units, and a draw on shifted
-PRNs avoids them. `bernoulli`, `pps_poisson`, `pps_sps`, `pps_pareto` and
-`scps` accept a `prn` column.
+PRNs avoids them. `srswor`, `bernoulli`, `pps_poisson`, `pps_sps`,
+`pps_pareto` and `scps` accept a `prn` column.
 
 ```{r prn}
 set.seed(30)

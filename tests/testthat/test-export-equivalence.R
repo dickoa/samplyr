@@ -1240,8 +1240,8 @@ test_that("a with-replacement phase 1 passes its own probabilities", {
 test_that("a phase 2 drawn across the phase-1 units warns at export", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  # Measured: across the units survey's variance was negative in 26% to 51%
-  # of samples. Within each unit, or taking whole units, it was right.
+  # Across the units survey's variance of a total can be negative in one
+  # sample. Within each unit, or taking whole units, it is stable.
   pop <- expand.grid(person = 1:20, psu = 1:60)
   pop$id <- seq_len(nrow(pop))
   pop$y <- stats::rnorm(nrow(pop))
@@ -1284,6 +1284,282 @@ test_that("a phase 2 drawn across the phase-1 units warns at export", {
     export(by_element, across),
     class = "samplyr_warning_twophase_across_units"
   )
+})
+
+test_that("across the phase-1 units the outcome's level enters a total's variance only", {
+  skip_if_slow()
+  skip_if_not_installed("survey")
+  # Oracle: invariance. With equal PSUs a shift of y leaves every true
+  # variance unchanged, so an estimator free of the level does too.
+  pop <- expand.grid(person = 1:20, psu = 1:60)
+  pop$id <- seq_len(nrow(pop))
+  set.seed(5)
+  pop$y <- stats::rnorm(60, 0, 3)[pop$psu] + stats::rnorm(nrow(pop))
+  pop$y100 <- pop$y + 100
+  phase1 <- execute(
+    sampling_design() |> cluster_by(psu) |> draw(n = 12),
+    pop,
+    seed = 1
+  )
+  routes <- list(
+    across = sampling_design() |> cluster_by(id) |> draw(n = 40),
+    within = sampling_design() |>
+      stratify_by(psu) |>
+      cluster_by(id) |>
+      draw(n = 3)
+  )
+  checked <- character()
+  for (route in names(routes)) {
+    for (seed in 2:4) {
+      des <- suppressWarnings(as_svydesign(
+        execute(routes[[route]], phase1, seed = seed)
+      ))
+      v_mean <- diag(vcov(survey::svymean(~ y + y100, des)))
+      v_total <- diag(vcov(survey::svytotal(~ y + y100, des)))
+      expect_equal(v_mean[[2]], v_mean[[1]], tolerance = 1e-9)
+      if (route == "within") {
+        expect_equal(v_total[[2]], v_total[[1]], tolerance = 1e-9)
+      } else {
+        expect_gt(abs(v_total[[2]] / v_total[[1]] - 1), 1)
+      }
+      checked <- c(checked, paste(route, seed))
+    }
+  }
+  expect_setequal(checked, paste(rep(names(routes), each = 3), 2:4))
+})
+
+test_that("phase-1 values reach survey on the phase-1 rows outside phase 2", {
+  skip_if_not_installed("survey")
+  # Oracle: the phase-1 sample itself, its totals by hand, and raking of the
+  # phase-2 weights to those totals on a one-phase design.
+  pop <- data.frame(id = 1:400, ea = rep(1:40, each = 10))
+  pop$g <- ifelse(pop$id %% 3 == 0, "b", "a")
+  pop$x <- (pop$id * 7) %% 13 + 1
+  pop$y <- 2 * pop$x + pop$id %% 5
+  shapes <- list(
+    element = list(
+      sampling_design() |> cluster_by(id) |> draw(n = 120),
+      sampling_design() |>
+        stratify_by(g) |>
+        cluster_by(id) |>
+        draw(n = c(a = 12, b = 10))
+    ),
+    clustered = list(
+      sampling_design() |> cluster_by(ea) |> draw(n = 12),
+      sampling_design() |> stratify_by(ea) |> cluster_by(id) |> draw(n = 3)
+    )
+  )
+  checked <- character()
+  for (shape in names(shapes)) {
+    phase1 <- execute(shapes[[shape]][[1]], pop, seed = 1)
+    # A column added after execution, as a classification is.
+    phase1$z <- phase1$x^2
+    phase2 <- execute(shapes[[shape]][[2]], phase1, seed = 2)
+    df1 <- as.data.frame(phase1)
+    df2 <- as.data.frame(phase2)
+    totals <- c(
+      `(Intercept)` = sum(df1$.weight),
+      x = sum(df1$.weight * df1$x),
+      gb = sum(df1$.weight[df1$g == "b"])
+    )
+    reference <- survey::calibrate(
+      survey::svydesign(ids = ~1, weights = ~.weight, data = df2),
+      ~ x + g,
+      population = totals,
+      calfun = "raking"
+    )
+    for (method in c("full", "approx", "simple")) {
+      des <- suppressWarnings(as_svydesign(phase2, method = method))
+      p1 <- des$phase1$full
+      at <- match(df1$id, p1$variables$id)
+      expect_identical(p1$variables$x[at], df1$x)
+      expect_identical(p1$variables$z[at], df1$z)
+      expect_equal(
+        unname(coef(survey::svytotal(~x, p1))),
+        sum(df1$.weight * df1$x),
+        tolerance = 1e-12
+      )
+      raked <- survey::calibrate(des, ~ x + g, phase = 2, calfun = "raking")
+      expect_equal(
+        coef(survey::svymean(~y, raked)),
+        coef(survey::svymean(~y, reference)),
+        tolerance = 1e-10
+      )
+      checked <- c(checked, paste(shape, method))
+    }
+  }
+  expect_setequal(
+    checked,
+    paste(rep(names(shapes), each = 3), c("full", "approx", "simple"))
+  )
+
+  # A value changed on a phase-2 row is the one survey sees there.
+  phase2$x[1] <- -1
+  p1 <- suppressWarnings(as_svydesign(phase2))$phase1$full$variables
+  expect_identical(p1$x[p1$id == phase2$id[1]], -1)
+  expect_false(anyNA(p1$x))
+})
+
+test_that("a phase-2 stratum of one unit drawn from several warns, and the preflight agrees", {
+  skip_if_slow()
+  skip_if_not_installed("survey")
+  pop <- data.frame(id = 1:40)
+  pop$y <- 10 + pop$id %% 7
+  phase1 <- execute(
+    sampling_design() |> cluster_by(id) |> draw(n = 20),
+    pop,
+    seed = 3
+  )
+  # Phase-2 pools of 1 to 5 units, classified on the phase-1 sample.
+  phase1$g <- rep(1:6, times = c(1, 2, 3, 4, 5, 5))
+  pools <- table(phase1$g)
+  design2 <- function(n) {
+    sampling_design() |> stratify_by(g) |> cluster_by(id) |> draw(n = n)
+  }
+  n_one <- stats::setNames(rep(1, length(pools)), names(pools))
+  n_two <- stats::setNames(pmin(2, as.vector(pools)), names(pools))
+  one <- execute(design2(n_one), phase1, seed = 4)
+  two <- execute(design2(n_two), phase1, seed = 4)
+
+  w <- tryCatch(as_svydesign(one), samplyr_warning_lonely_psu = function(w) w)
+  expect_s3_class(w, "samplyr_warning_lonely_psu")
+  expect_identical(w$phase, 2L)
+  expect_identical(w$n_strata, sum(pools >= 2))
+  expect_no_warning(as_svydesign(two), class = "samplyr_warning_lonely_psu")
+
+  # The approximate methods leave it to survey.lonely.psu.
+  expect_warning(
+    suppressWarnings(
+      as_svydesign(one, method = "approx"),
+      classes = "samplyr_warning_twophase_approx"
+    ),
+    class = "samplyr_warning_lonely_psu"
+  )
+  withr::local_options(survey.lonely.psu = "adjust")
+  expect_no_warning(
+    suppressWarnings(
+      as_svydesign(one, method = "approx"),
+      classes = "samplyr_warning_twophase_approx"
+    ),
+    class = "samplyr_warning_lonely_psu"
+  )
+  withr::local_options(survey.lonely.psu = "fail")
+
+  lin <- function(x) {
+    ve <- variance_estimators(x)
+    ve$class[ve$estimator == "Taylor linearization"]
+  }
+  expect_true(grepl("samplyr_warning_lonely_psu", lin(one), fixed = TRUE))
+  expect_false(grepl("samplyr_warning_lonely_psu", lin(two), fixed = TRUE))
+  # Before phase 2 is drawn, its design resolved on the phase-1 rows says so.
+  planned <- function(n) {
+    ve <- variance_estimators(design2(n), phase1)
+    row <- ve[ve$estimator == "Taylor linearization", ]
+    paste(row$class, row$sample_risk)
+  }
+  expect_true(grepl("samplyr_warning_lonely_psu", planned(n_one), fixed = TRUE))
+  expect_false(grepl(
+    "samplyr_warning_lonely_psu",
+    planned(n_two),
+    fixed = TRUE
+  ))
+})
+
+test_that("the preflight refuses a PPS phase 2 with a one-unit stratum, as the export does", {
+  skip_if_slow()
+  skip_if_not_installed("survey")
+  pop <- data.frame(id = 1:40, size = rep(1:4, 10))
+  pop$y <- 10 + pop$id %% 7
+  phase1 <- execute(
+    sampling_design() |> cluster_by(id) |> draw(n = 20),
+    pop,
+    seed = 3
+  )
+  phase1$g <- rep(1:4, times = c(2, 4, 6, 8))
+  phase2 <- function(n) {
+    suppressMessages(execute(
+      sampling_design() |>
+        stratify_by(g) |>
+        cluster_by(id) |>
+        draw(n = n, method = "pps_brewer", mos = size),
+      phase1,
+      seed = 4
+    ))
+  }
+  one <- phase2(c(`1` = 1, `2` = 2, `3` = 2, `4` = 2))
+  two <- phase2(c(`1` = 2, `2` = 2, `3` = 2, `4` = 2))
+  lin <- function(x) {
+    ve <- variance_estimators(x)
+    ve[ve$estimator == "Taylor linearization", c("status", "class")]
+  }
+
+  expect_error(as_svydesign(one), class = "samplyr_error_lonely_psu")
+  expect_identical(
+    unlist(lin(one), use.names = FALSE),
+    c("refused", "samplyr_error_lonely_psu")
+  )
+  expect_no_error(suppressWarnings(as_svydesign(two)))
+  expect_false(identical(lin(two)$status, "refused"))
+  withr::local_options(survey.lonely.psu = "adjust")
+  expect_no_error(suppressWarnings(as_svydesign(one)))
+  expect_false(identical(lin(one)$status, "refused"))
+})
+
+test_that("a phase-2 stratum of one unit drawn from several overstates the variance", {
+  skip_if_slow()
+  skip_if_not_installed("survey")
+  # Oracle: enumeration of every phase-2 sample given phase 1. The target is
+  # the phase-1 variance estimate plus the phase-2 variance, when pairs exist.
+  pop <- data.frame(id = 1:12, g = rep(c("a", "b"), each = 6))
+  pop$y <- c(3, 7, 4, 9, 5, 8, 2, 6, 11, 4, 9, 7)
+  pop$y100 <- pop$y + 100
+  phase1 <- execute(
+    sampling_design() |> cluster_by(id) |> draw(n = 8),
+    pop,
+    seed = 2
+  )
+  pools <- table(phase1$g)
+  expect_true(all(pools >= 3))
+  v1 <- diag(vcov(survey::svytotal(~ y + y100, as_svydesign(phase1))))
+  t1 <- colSums(as.data.frame(phase1)[c("y", "y100")] * phase1$.weight)
+
+  enumerate <- function(n_h) {
+    design <- sampling_design() |>
+      stratify_by(g) |>
+      cluster_by(id) |>
+      draw(n = c(a = n_h, b = n_h))
+    needed <- prod(choose(as.vector(pools), n_h))
+    seen <- list()
+    for (seed in 1:2000) {
+      if (length(seen) == needed) {
+        break
+      }
+      s <- execute(design, phase1, seed = seed)
+      key <- paste(sort(s$id), collapse = " ")
+      if (!is_null(seen[[key]])) {
+        next
+      }
+      des <- suppressWarnings(as_svydesign(s))
+      t <- survey::svytotal(~ y + y100, des)
+      seen[[key]] <- c(coef(t), diag(vcov(t)))
+    }
+    expect_length(seen, needed)
+    do.call(rbind, seen)
+  }
+  for (n_h in 1:2) {
+    r <- enumerate(n_h)
+    # Every phase-2 sample is equally likely under stratified SRS.
+    expect_equal(colMeans(r[, 1:2]), t1, tolerance = 1e-9)
+    v2 <- colMeans(sweep(r[, 1:2], 2, t1)^2)
+    target <- v1 + v2
+    got <- colMeans(r[, 3:4])
+    if (n_h == 2) {
+      expect_equal(unname(got), unname(target), tolerance = 1e-9)
+    } else {
+      expect_true(all(got > target))
+      expect_gt(got[[2]] - target[[2]], got[[1]] - target[[1]])
+    }
+  }
 })
 
 test_that("approx and simple warn when phase 2 subsamples inside phase-1 units", {

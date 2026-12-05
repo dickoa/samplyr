@@ -12,7 +12,7 @@ its \code{method} argument.
 Eighteen methods are built in, in three families: equal probability, PPS
 (probability proportional to size, all requiring \code{mos}), and balanced.\tabular{lllll}{
    Method \tab Replacement \tab Size \tab \code{mos} \tab Also takes \cr
-   \code{srswor} \tab Without \tab Fixed \tab - \tab - \cr
+   \code{srswor} \tab Without \tab Fixed \tab - \tab \code{prn} \cr
    \code{srswr} \tab With \tab Fixed \tab - \tab - \cr
    \code{systematic} \tab Without \tab Fixed \tab - \tab - \cr
    \code{bernoulli} \tab Without \tab Random \tab - \tab \code{prn} \cr

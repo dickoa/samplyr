@@ -96,9 +96,20 @@ test_that("occasion and phase exports use current observations including missing
     out <- fit$phase1$sample$variables
     at <- match(out$id, s$id)
     expect_equal(out$y, s$y[at])
-    expect_equal(out$label, s$label[at])
+    # The phase-2 factor keeps its values and gains the phase-1 levels.
+    expect_s3_class(out$label, "factor")
+    expect_identical(as.character(out$label), as.character(s$label[at]))
     expect_equal(out$new_measure, s$new_measure[at])
     expect_equal(out$.active, s$.active[at])
+    # Phase-1 rows outside phase 2 keep their phase-1 values.
+    full <- fit$phase1$full$variables
+    outside <- !full$id %in% s$id
+    expect_true(any(outside))
+    expect_identical(
+      as.character(full$label[outside]),
+      rep("old", sum(outside))
+    )
+    expect_identical(full$y[outside], rep(1, sum(outside)))
     expect_equal(
       unname(coef(suppressWarnings(survey::svytotal(~y, fit, na.rm = TRUE)))),
       sum(s$.weight * s$y, na.rm = TRUE)

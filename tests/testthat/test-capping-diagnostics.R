@@ -1324,6 +1324,22 @@ test_that("strata taking one unit are named once per stage", {
   expect_length(found, 1L)
 })
 
+test_that("a second phase is not advised to declare variance strata", {
+  frame <- data.frame(id = 1:40, g = rep(c("a", "b"), each = 20))
+  design <- sampling_design() |> stratify_by(g) |> draw(n = c(a = 1, b = 5))
+  advice <- function(found) {
+    expect_length(found, 1L)
+    cli::ansi_strip(conditionMessage(found[[1]]))
+  }
+  one_phase <- advice(capture_singletons(execute(design, frame, seed = 1)))
+  expect_match(one_phase, "variance_strata", fixed = TRUE)
+
+  phase1 <- execute(sampling_design() |> draw(n = 30), frame, seed = 1)
+  two_phase <- advice(capture_singletons(execute(design, phase1, seed = 2)))
+  expect_no_match(two_phase, "variance_strata", fixed = TRUE)
+  expect_match(two_phase, "min_n = 2", fixed = TRUE)
+})
+
 test_that("certainty units do not count as the stratum's selections", {
   # a: one selection besides certainty. b: nothing to estimate. c: two drawn.
   frame <- data.frame(
