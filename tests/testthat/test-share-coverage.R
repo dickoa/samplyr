@@ -349,16 +349,20 @@ test_that("summary states the union finding it has", {
     coverage_component(4:12, seed = 12)
   )
   output <- capture.output(summary(reachable))
-  expect_true(any(grepl("^. 0 target clusters cannot be reached", output)))
+  expect_identical(
+    output[which(output == "Coverage") + 1L],
+    "  status  known, every target cluster is reached"
+  )
 
   orphaned <- coverage_stack(
     coverage_component(1:10, seed = 11),
     coverage_component(1:10, seed = 12)
   )
-  expect_true(any(grepl(
-    "2 target clusters cannot be reached from any frame",
-    capture.output(summary(orphaned))
-  )))
+  output <- capture.output(summary(orphaned))
+  expect_identical(
+    output[which(output == "Coverage") + 1L],
+    "  status  known, 2 target clusters reached by no frame"
+  )
   expect_identical(
     summary(orphaned)$coverage,
     list(status = "known", orphan_clusters = c("h11", "h12"))

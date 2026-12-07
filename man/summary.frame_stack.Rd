@@ -2,10 +2,13 @@
 % Please edit documentation in R/summary.R
 \name{summary.frame_stack}
 \alias{summary.frame_stack}
+\alias{format.summary_frame_stack}
 \alias{print.summary_frame_stack}
 \title{Summarize a frame stack}
 \usage{
 \method{summary}{frame_stack}(object, ...)
+
+\method{format}{summary_frame_stack}(x, ...)
 
 \method{print}{summary_frame_stack}(x, ...)
 }
@@ -17,8 +20,8 @@
 \item{x}{A \code{summary_frame_stack} object.}
 }
 \value{
-A \code{summary_frame_stack} object, which prints the summary below.
-Its fields hold the figures the print shows: \code{n_frames}, \code{n_rows}, \code{key}
+A \code{summary_frame_stack} object, which prints the summary below
+and returns it invisibly. \code{format()} returns the printed lines. Its fields hold the figures the print shows: \code{n_frames}, \code{n_rows}, \code{key}
 (the key columns), \code{frames} (a tibble with one row per component, its
 \code{frame} name, \code{rows}, \code{membership} column and \code{seed}, \code{NA} when the
 component has none), \code{domains} (a tibble with the \code{rows} of each

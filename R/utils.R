@@ -2138,6 +2138,23 @@ sample_modifications <- function(x) {
   status
 }
 
+#' Modifications a print or a summary reports
+#'
+#' A whole replicate kept with `filter(.replicate == r)` is no edit. Once it
+#' records `extracted_from`, a later edit shows as on any sample.
+#' @noRd
+displayed_modifications <- function(x) {
+  mods <- sample_modifications(x)
+  if (
+    identical(mods, "rows") &&
+      is_null(attr(x, "metadata")$extracted_from) &&
+      !is_null(extracted_replicate_id(x))
+  ) {
+    return(character(0))
+  }
+  mods
+}
+
 #' Test whether a row-modified sample is exactly one complete replicate
 #'
 #' Exempts `filter(.replicate == 1)` from the modified-rows check when the rows

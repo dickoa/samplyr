@@ -2282,5 +2282,9 @@ test_that("a supplied multiplicity is named when a shared design prints", {
   )
   path <- withr::local_tempfile(fileext = ".json")
   write_design(supplied, path, frame = shared_source_register())
-  expect_output(print(read_design(path)), "supplied per target", fixed = TRUE)
+  expect_output(
+    print(read_design(path)),
+    "\nmultiplicity  supplied per target in population_links\n",
+    fixed = TRUE
+  )
 })

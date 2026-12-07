@@ -4,9 +4,8 @@
 
 test_that("a later stage's n and frac are printed per parent unit", {
   draw_lines <- function(design) {
-    lines <- cli::ansi_strip(utils::capture.output(print(design)))
-    # The bullet glyph depends on the terminal, the text does not.
-    sub("^.*Draw: ", "Draw: ", grep("Draw:", lines, value = TRUE))
+    lines <- format(design)
+    lines[startsWith(lines, "  draw  ")]
   }
   design <- sampling_design() |>
     add_stage() |>
@@ -21,9 +20,9 @@ test_that("a later stage's n and frac are printed per parent unit", {
   expect_identical(
     draw_lines(design),
     c(
-      "Draw: n = 10, method = srswor",
-      "Draw: n = 3 (per stratum, per ea_id), method = srswor",
-      "Draw: n = 6 (total, per ea_id), method = srswor"
+      "  draw      srswor, n = 10",
+      "  draw      srswor, n = 3 (per stratum, per ea_id)",
+      "  draw      srswor, n = 6 (total, per ea_id)"
     )
   )
 
@@ -35,7 +34,7 @@ test_that("a later stage's n and frac are printed per parent unit", {
     draw(frac = 0.1)
   expect_identical(
     draw_lines(two_keys)[2],
-    "Draw: frac = 0.1 (per region/province), method = srswor"
+    "  draw      srswor, frac = 0.1 (per region/province)"
   )
 })
 

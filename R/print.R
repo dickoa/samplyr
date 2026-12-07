@@ -1,97 +1,384 @@
 #' Print methods for samplyr objects
 #'
+#' Designs, comparisons, frame stacks, rotation programs and the
+#' specifications they take print as plain text, wrapped to
+#' `getOption("width")`. Each class has a `format()` method that returns the
+#' lines `print()` writes, so the output can be captured or written to a
+#' file.
+#'
+#' A design prints one block per stage, headed `Stage k` or
+#' `Stage k: label`, with one line for each of `stratify`, `cluster` and
+#' `draw` that the stage sets. A stage with no draw yet shows
+#' `draw  (not set)`. A design read back with [read_design()] adds a
+#' `Receipt` block with the seed and the rows of its execution, and says
+#' when no frame fingerprint was saved.
+#'
+#' The header of a `tbl_sample` keeps the layout of a tibble. Its `Sampling`
+#' line counts the units of the last stage, named as units, clusters or
+#' draws, over the units of the frame when the frame digest records them.
+#' Its `Weights` line gives the mean and range of `.weight`, or the one
+#' value when every weight is equal. [summary.tbl_sample()] gives the
+#' figures of each stage.
+#'
 #' @name print.samplyr
 #' @family helpers
 #' @param x Object to print
 #' @param ... Must be empty.
-#' @return For `print()` methods, `x` invisibly.
+#' @return For `print()` methods, `x` invisibly. For `format()` methods, a
+#'   character vector with one element per printed line.
 NULL
+
+#' @rdname print.samplyr
+#' @export
+format.sampling_design <- function(x, ...) {
+  rlang::check_dots_empty()
+  width <- fmt_width()
+  title <- x$title %||% "Sampling design"
+  n_stages <- length(x$stages)
+  if (design_is_blank(x)) {
+    return(fmt_anchor(title, "empty", width))
+  }
+  out <- fmt_anchor(
+    title,
+    paste(n_stages, if (n_stages == 1L) "stage" else "stages"),
+    width
+  )
+  for (i in seq_len(n_stages)) {
+    out <- c(
+      out,
+      "",
+      stage_heading_lines(x$stages[[i]]$label, i, width),
+      fmt_kv_block(
+        design_stage_entries(x, i),
+        label_width = design_verb_width,
+        width = width
+      )
+    )
+  }
+  receipt <- format_receipt(x, width)
+  if (length(receipt) > 0L) {
+    out <- c(out, "", receipt)
+  }
+  out
+}
 
 #' @rdname print.samplyr
 #' @export
 print.sampling_design <- function(x, ...) {
   rlang::check_dots_empty()
-  if (!is_null(x$title)) {
-    cli::cat_rule(paste0("Sampling Design: ", x$title))
-  } else {
-    cli::cat_rule("Sampling Design")
-  }
-
-  n_stages <- length(x$stages)
-  stage_label <- if (n_stages == 1) "stage" else "stages"
-  cat("\n")
-  cli::cat_bullet(
-    paste(n_stages, stage_label),
-    bullet = "info"
-  )
-
-  for (i in seq_along(x$stages)) {
-    print_stage(x$stages[[i]], i, x)
-  }
-  cat("\n")
-  invisible(x)
+  print_formatted(x)
 }
 
+#' The value column of the verb lines, after the widest verb, `stratify`
 #' @noRd
-print_stage <- function(stage, num, design = NULL) {
-  cat("\n")
-  if (!is_null(stage$label)) {
-    cli::cat_rule(left = paste0("Stage ", num, ": ", stage$label))
-  } else {
-    cli::cat_rule(left = paste("Stage", num))
-  }
+design_verb_width <- 10L
 
+#' A design of one stage with nothing declared
+#' @noRd
+design_is_blank <- function(design) {
+  stage <- design$stages[[1L]]
+  length(design$stages) == 1L &&
+    is_null(stage$label) &&
+    is_null(stage$strata) &&
+    is_null(stage$clusters) &&
+    is_null(stage$draw_spec)
+}
+
+#' `Stage k: Label`, or `Stage k` when the stage has no label of its own
+#' @noRd
+stage_heading <- function(label, k, prefix = "Stage") {
+  head <- paste(prefix, k)
+  if (is_null(label) || identical(label, paste("Stage", k))) {
+    head
+  } else {
+    paste0(head, ": ", label)
+  }
+}
+
+#' A stage heading wrapped to the line, its label continued under its start
+#'
+#' `meta` is a state shown in parentheses after the label, as in
+#' `fmt_anchor()`.
+#' @noRd
+stage_heading_lines <- function(
+  label,
+  k,
+  width,
+  prefix = "Stage",
+  meta = NULL
+) {
+  heading <- stage_heading(label, k, prefix)
+  head <- paste0(prefix, " ", k, ": ")
+  exdent <- if (startsWith(heading, head)) {
+    min(fmt_display_width(head), width %/% 2L)
+  } else {
+    2L
+  }
+  fmt_anchor(heading, meta, width, exdent)
+}
+
+#' The `stratify`, `cluster` and `draw` lines of one stage, as label
+#' entries for `fmt_kv_block()`
+#'
+#' With `sizes = FALSE` the draw line leaves out the requested sizes and the
+#' inputs of the allocation, and qualifies the method, as the summary of a
+#' sample shows it.
+#' @noRd
+design_stage_entries <- function(design, k, sizes = TRUE) {
+  stage <- design$stages[[k]]
+  entries <- list()
   if (!is_null(stage$strata)) {
-    strata <- stage$strata
-    vars_str <- paste(strata$vars, collapse = ", ")
-    alloc_str <- if (
-      identical(strata$alloc, "proportional") &&
-        !is_null(strata$importance)
-    ) {
-      " (proportional to importance)"
-    } else if (!is_null(strata$alloc)) {
-      paste0(" (", strata$alloc, ")")
-    } else {
-      ""
-    }
-    cli::cat_bullet(
-      paste0("Strata: ", vars_str, alloc_str),
-      bullet = "bullet"
+    entries <- c(
+      entries,
+      list(list(
+        label = "stratify",
+        items = strata_items(stage$strata, sizes = sizes)
+      ))
     )
-    if (!is_null(strata$variance_strata)) {
-      cli::cat_bullet(
-        paste0(
-          "Variance strata: ",
-          paste(strata$variance_strata, collapse = ", ")
-        ),
-        bullet = "bullet"
-      )
-    }
   }
-
   if (!is_null(stage$clusters)) {
-    cli::cat_bullet(
-      paste0("Cluster: ", format_cluster_vars(stage$clusters)),
-      bullet = "bullet"
+    entries <- c(
+      entries,
+      list(list(label = "cluster", items = cluster_items(stage$clusters)))
+    )
+  }
+  draw_items <- if (is_null(stage$draw_spec)) {
+    "(not set)"
+  } else {
+    draw_items(
+      stage$draw_spec,
+      has_strata = !is_null(stage$strata),
+      alloc = stage$strata$alloc,
+      parent = nearest_parent_units(design, k),
+      sizes = sizes
+    )
+  }
+  c(entries, list(list(label = "draw", items = draw_items)))
+}
+
+#' The items of a `stratify` line: the variables with the allocation rule,
+#' then the inputs that drive the allocation and the variance strata
+#' @noRd
+strata_items <- function(strata, sizes = TRUE) {
+  vars <- strata$vars
+  if (!is_null(strata$alloc)) {
+    last <- length(vars)
+    vars[[last]] <- paste0(vars[[last]], " (", strata$alloc, ")")
+  }
+  inputs <- if (sizes) {
+    tables <- c(
+      variance = "variance",
+      cost = "cost",
+      cv = "cv",
+      importance = "importance"
+    )
+    c(
+      unlist(lapply(names(tables), function(arg) {
+        value <- strata[[tables[[arg]]]]
+        if (!is_null(value)) {
+          n <- NROW(value)
+          paste0(arg, " = <", n, if (n == 1L) " stratum>" else " strata>")
+        }
+      })),
+      if (!is_null(strata$power) && !identical(strata$power, 0.5)) {
+        paste0("power = ", strata$power)
+      }
+    )
+  }
+  variance_strata <- if (!is_null(strata$variance_strata)) {
+    paste0(
+      "variance_strata = ",
+      paste(strata$variance_strata, collapse = ", ")
+    )
+  }
+  c(vars, inputs, variance_strata)
+}
+
+#' The items of a `cluster` line
+#' @noRd
+cluster_items <- function(clusters) {
+  vars <- declared_cluster_vars(clusters)
+  if (length(clusters$within) > 0L) {
+    last <- length(vars)
+    vars[[last]] <- paste0(
+      vars[[last]],
+      " (within ",
+      paste(clusters$within, collapse = ", "),
+      ")"
+    )
+  }
+  c(vars, if (isFALSE(clusters$nest)) "nest = FALSE")
+}
+
+#' The items of a `draw` line: the method, then every argument the user set
+#'
+#' A scalar `n` or `frac` carries its scope: `(total)` under an allocation,
+#' `(per stratum)` without one, and `(per <id>)` below a clustered stage.
+#' A named vector keeps its key, or gives its length when it is long.
+#' @noRd
+draw_items <- function(
+  draw,
+  has_strata = FALSE,
+  alloc = NULL,
+  parent = NULL,
+  sizes = TRUE
+) {
+  per_parent <- if (length(parent) > 0L) {
+    paste0("per ", paste(parent, collapse = "/"))
+  }
+  scoped <- function(value_name, value) {
+    if (is.data.frame(value)) {
+      return(paste0(
+        value_name,
+        " = <data frame, ",
+        paste(c("per stratum", per_parent), collapse = ", "),
+        ">"
+      ))
+    }
+    keys <- names(value)
+    if (length(value) > 1L && !is_null(keys)) {
+      return(paste0(
+        value_name,
+        " = <",
+        length(value),
+        " named values, ",
+        paste(c("per stratum", per_parent), collapse = ", "),
+        ">"
+      ))
+    }
+    stratum <- if (!is_null(keys)) {
+      keys
+    } else if (has_strata) {
+      if (is_null(alloc)) "per stratum" else "total"
+    }
+    tags <- c(stratum, per_parent)
+    paste0(
+      value_name,
+      " = ",
+      value,
+      if (length(tags) > 0L) paste0(" (", paste(tags, collapse = ", "), ")")
     )
   }
 
-  if (!is_null(stage$draw_spec)) {
-    has_strata <- !is_null(stage$strata)
-    alloc <- stage$strata$alloc
-    draw_desc <- format_draw_spec(
-      stage$draw_spec,
-      has_strata = has_strata,
-      alloc = alloc,
-      parent = nearest_parent_units(design, num)
-    )
-    cli::cat_bullet(paste0("Draw: ", draw_desc), bullet = "bullet")
-  } else {
-    cli::cat_bullet(
-      "Incomplete: no draw specification",
-      bullet = "warning"
+  size_items <- if (sizes) {
+    c(
+      if (!is_null(draw$certainty_plan)) {
+        paste0("n = ", format_certainty_plan(draw$certainty_plan))
+      } else if (!is_null(draw$n)) {
+        scoped("n", draw$n)
+      },
+      if (!is_null(draw$frac)) scoped("frac", draw$frac),
+      if (!is_null(draw$min_n)) paste0("min_n = ", draw$min_n),
+      if (!is_null(draw$max_n)) paste0("max_n = ", draw$max_n)
     )
   }
+  certainty_items <- if (sizes) {
+    unlist(lapply(c("certainty_size", "certainty_prop"), function(arg) {
+      value <- draw[[arg]]
+      if (is.data.frame(value)) {
+        paste0(arg, " = <data frame, per stratum>")
+      } else if (!is_null(value)) {
+        paste0(arg, " = ", value)
+      }
+    }))
+  }
+  non_default <- c(
+    certainty_overflow = "error",
+    on_empty = "error",
+    round = "up"
+  )
+  if (!sizes) {
+    non_default <- non_default["on_empty"]
+  }
+  setting_items <- unlist(lapply(names(non_default), function(arg) {
+    value <- draw[[arg]]
+    if (!is_null(value) && !identical(value, non_default[[arg]])) {
+      paste0(arg, " = ", value)
+    }
+  }))
+  aux <- c(
+    draw$aux,
+    if (!is_null(draw$bounds)) paste0("bound(", draw$bounds, ")")
+  )
+
+  method <- draw$method
+  if (!sizes) {
+    method <- paste0(
+      method,
+      if (method %in% pmr_methods) {
+        " (minimum replacement)"
+      } else if (is_multi_hit_method(draw)) {
+        " (with replacement)"
+      },
+      if (identical(draw$method_probabilities, "approximate")) {
+        " (approximate probabilities)"
+      }
+    )
+  }
+  c(
+    method,
+    size_items,
+    if (!is_null(draw$mos)) paste0("mos = ", draw$mos),
+    certainty_items,
+    setting_items,
+    if (!is_null(draw$prn)) paste0("prn = ", draw$prn),
+    if (length(aux) > 0L) paste0("aux = ", paste(aux, collapse = ", ")),
+    if (!is_null(draw$spread)) {
+      paste0("spread = ", paste(draw$spread, collapse = ", "))
+    },
+    if (!is_null(draw$control)) {
+      paste0(
+        "control = ",
+        paste(vapply(draw$control, rlang::as_label, ""), collapse = ", ")
+      )
+    },
+    if (sizes && identical(draw$on_capped, "error")) "on_capped = error",
+    if (sizes && !is_null(draw$reserve)) paste0("reserve = ", draw$reserve)
+  )
+}
+
+#' The receipt of a design read from a file with its execution record
+#'
+#' The `fingerprint` line appears only when no frame fingerprint was saved.
+#' @noRd
+format_receipt <- function(x, width = fmt_width()) {
+  receipt <- attr(x, "execution")
+  if (is_null(receipt)) {
+    return(character(0))
+  }
+  executed <- as.integer(unlist(receipt$stages_executed))
+  n_total <- length(x$stages)
+  info <- attr(x, "frame_info")
+  entries <- list(list(
+    label = "executed",
+    items = c(
+      if (length(executed) < n_total) {
+        paste0(
+          if (length(executed) == 1L) "stage " else "stages ",
+          length(executed),
+          "/",
+          n_total
+        )
+      },
+      if (is_null(receipt$seed)) "no seed" else paste("seed", receipt$seed),
+      if (!is_null(receipt$n_selected)) {
+        paste(
+          fmt_count(receipt$n_selected),
+          if (receipt$n_selected == 1) "row" else "rows"
+        )
+      }
+    )
+  ))
+  if (is_null(info$fingerprint) && is_null(info$fingerprints)) {
+    entries <- c(
+      entries,
+      list(list(
+        label = "fingerprint",
+        items = "none (frame not verified on replay)"
+      ))
+    )
+  }
+  c("Receipt", fmt_kv_block(entries, width = width))
 }
 
 #' The sizes a certainty-aware svyplan plan gives its stage
@@ -128,146 +415,6 @@ format_certainty_plan <- function(plan) {
     ),
     ">"
   )
-}
-
-#' Qualify a scalar n/frac with its scope when the stage is stratified
-#'
-#' Without stratification, `n = 300` is unambiguous.
-#' With stratification and no `alloc`, it is per stratum.
-#' With stratification and `alloc`, it is the total.
-#' Named vectors and data frames are already explicit per-stratum.
-#' @noRd
-format_draw_spec <- function(
-  draw,
-  has_strata = FALSE,
-  alloc = NULL,
-  parent = NULL
-) {
-  parts <- c()
-  # A later stage runs once in every unit its parent stage selected.
-  per_parent <- if (length(parent) > 0L) {
-    paste0("per ", paste(parent, collapse = "/"))
-  }
-
-  scope_tag <- function(value, has_strata, alloc) {
-    stratum <- if (!has_strata) {
-      NULL
-    } else if (length(value) > 1 && !is_null(names(value))) {
-      "per stratum"
-    } else if (length(value) == 1) {
-      if (is_null(alloc)) "per stratum" else "total"
-    }
-    tags <- c(stratum, per_parent)
-    if (length(tags) == 0L) {
-      ""
-    } else {
-      paste0(" (", paste(tags, collapse = ", "), ")")
-    }
-  }
-
-  format_scalar <- function(value_name, value, has_strata, alloc) {
-    if (length(value) > 1 && !is_null(names(value))) {
-      return(paste0(
-        value_name,
-        " = <",
-        length(value),
-        " values, ",
-        paste(c("per stratum", per_parent), collapse = ", "),
-        ">"
-      ))
-    }
-    paste0(value_name, " = ", value, scope_tag(value, has_strata, alloc))
-  }
-
-  table_form <- paste0(
-    "<custom data frame, ",
-    paste(c("per stratum", per_parent), collapse = ", "),
-    ">"
-  )
-  if (!is_null(draw$certainty_plan)) {
-    parts <- c(
-      parts,
-      paste0("n = ", format_certainty_plan(draw$certainty_plan))
-    )
-  } else if (!is_null(draw$n)) {
-    if (is.data.frame(draw$n)) {
-      parts <- c(parts, paste0("n = ", table_form))
-    } else {
-      parts <- c(parts, format_scalar("n", draw$n, has_strata, alloc))
-    }
-  }
-  if (!is_null(draw$frac)) {
-    if (is.data.frame(draw$frac)) {
-      parts <- c(parts, paste0("frac = ", table_form))
-    } else {
-      parts <- c(parts, format_scalar("frac", draw$frac, has_strata, alloc))
-    }
-  }
-  if (!is_null(draw$min_n)) {
-    parts <- c(parts, paste0("min_n = ", draw$min_n))
-  }
-  if (!is_null(draw$max_n)) {
-    parts <- c(parts, paste0("max_n = ", draw$max_n))
-  }
-
-  parts <- c(parts, paste0("method = ", draw$method))
-
-  if (!is_null(draw$mos)) {
-    parts <- c(parts, paste0("mos = ", draw$mos))
-  }
-
-  # Settings that change the draw print when they differ from the default.
-  for (arg in c("certainty_size", "certainty_prop")) {
-    value <- draw[[arg]]
-    if (is.data.frame(value)) {
-      parts <- c(parts, paste0(arg, " = ", table_form))
-    } else if (!is_null(value)) {
-      parts <- c(parts, paste0(arg, " = ", value))
-    }
-  }
-  non_default <- c(
-    certainty_overflow = "error",
-    on_empty = "error",
-    round = "up"
-  )
-  for (arg in names(non_default)) {
-    value <- draw[[arg]]
-    if (!is_null(value) && !identical(value, non_default[[arg]])) {
-      parts <- c(parts, paste0(arg, " = ", value))
-    }
-  }
-
-  if (!is_null(draw$prn)) {
-    parts <- c(parts, paste0("prn = ", draw$prn))
-  }
-
-  if (!is_null(draw$aux)) {
-    parts <- c(parts, paste0("aux = ", paste(draw$aux, collapse = ", ")))
-  }
-
-  if (!is_null(draw$bounds)) {
-    bound_text <- paste0("bound(", draw$bounds, ")", collapse = ", ")
-    parts <- c(parts, paste0("count bounds = ", bound_text))
-  }
-
-  if (!is_null(draw$spread)) {
-    parts <- c(parts, paste0("spread = ", paste(draw$spread, collapse = ", ")))
-  }
-
-  if (!is_null(draw$control)) {
-    control_str <- format_control_quos(draw$control)
-    parts <- c(parts, paste0("control = ", control_str))
-  }
-
-  if (identical(draw$on_capped, "error")) {
-    parts <- c(parts, "on_capped = error")
-  }
-
-  if (!is_null(draw$reserve)) {
-    parts <- c(parts, paste0("reserve = ", draw$reserve))
-  }
-
-  paste(parts, collapse = ", ")
 }
 
 #' @noRd
@@ -315,79 +462,104 @@ digest_path_has_expected_hits <- function(digest, stage_ids) {
   ))
 }
 
-#' Digest-backed coverage line for the tbl_sample header
+#' The `Sampling` line of the tbl_sample header
 #'
-#' At most one line: the stage count and the ultimate-unit coverage,
-#' "3 stages \u00b7 360/19,344 units". It appears only when the digest
-#' supports a complete universe denominator (a universe-scope first
-#' stage with complete descendant counts, or a single element stage
-#' over the universe) and the realized count is not replicate-varying.
-#' The per-stage detail lives in summary() and frame_summary().
+#' The stage count and the units of the last stage, named `units`,
+#' `clusters` or `draws`, over their universe when the digest records it
+#' (see `digest_header_total()`), as in "1 stage | 130/44,570 clusters".
+#' There is no line without a digest, or when the realized count varies
+#' between replicates.
 #' @noRd
 digest_coverage_line <- function(x) {
   digest <- get_frame_digest(x)
   if (is_null(digest) || identical(digest$status, "invalidated")) {
     return(character(0))
   }
-  fmt <- function(v) format(v, big.mark = ",", trim = TRUE)
-
   stages <- digest$stages
   k <- length(stages)
-  stages_executed <- get_stages_executed(x)
   # Partial replicated digests cannot state sample coverage.
-  if (k < length(stages_executed)) {
+  if (k < length(get_stages_executed(x))) {
     return(character(0))
   }
   last <- stages[[k]]
-
-  # Ultimate units are counted at the element level of the last stage.
-  if (anyNA(last$pools$n_realized)) {
+  if (!is_null(attr(x, "metadata")[["occasion"]])) {
+    realized <- occasion_realized_units(x)
+  } else if (!anyNA(last$pools$n_realized)) {
+    realized <- sum(last$pools$n_realized)
+  } else {
+    realized <- NA_real_
+  }
+  if (is.na(realized)) {
     return(character(0))
   }
-  realized <- sum(last$pools$n_realized)
-
-  if (digest_path_has_expected_hits(digest, stages_executed)) {
-    noun <- if (identical(last$chance_kind, "expected_hits")) {
-      " draws"
-    } else {
-      " units"
-    }
-    return(c(
-      "Sampling" = paste0(
-        k,
-        if (k == 1L) " stage" else " stages",
-        " | ",
-        fmt(realized),
-        noun
-      )
-    ))
+  noun <- if (identical(last$chance_kind, "expected_hits")) {
+    "draws"
+  } else if (identical(last$unit_level, "cluster")) {
+    "clusters"
+  } else {
+    "units"
   }
-
-  total <- digest_universe_units(digest)
-  if (is.na(total)) {
-    # No denominator the digest can vouch for: the count stands alone.
-    return(c(
-      "Sampling" = paste0(
-        k,
-        if (k == 1L) " stage" else " stages",
-        " | ",
-        fmt(realized),
-        " units"
-      )
-    ))
+  total <- digest_header_total(digest, get_stages_executed(x))
+  count <- if (is.na(total)) {
+    fmt_count(realized)
+  } else {
+    paste0(fmt_count(realized), "/", fmt_count(total))
   }
-
   c(
     "Sampling" = paste0(
       k,
       if (k == 1L) " stage" else " stages",
       " | ",
-      fmt(realized),
-      "/",
-      fmt(total),
-      " units"
+      count,
+      " ",
+      noun
     )
   )
+}
+
+#' The units of the last stage a materialized occasion holds
+#'
+#' The digest of an occasion records the master's draw, so the count is read
+#' from the stage record `summary()` stores, and the header and the summary
+#' give the same number. `NA` when that stage has no figures.
+#' @noRd
+occasion_realized_units <- function(x) {
+  stages <- get_stages_executed(x)
+  replicated <- has_multiple_replicates(x) && !anyNA(x$.replicate)
+  records <- summary_stages(x, get_design(x), stages, replicated)
+  r <- records[[max(stages)]]$realization
+  if (!isTRUE(r$available %||% TRUE) || isTRUE(r$varies)) {
+    return(NA_real_)
+  }
+  if (identical(r$source, "fpc") && r$is_wr) {
+    return(r$n_selected)
+  }
+  sum(r$n) + sum(r$n_reserve %||% 0)
+}
+
+#' The universe the header divides the realized count by, or `NA`
+#'
+#' The ultimate units of the frame for an element-level last stage, and the
+#' clusters of the frame for a single clustered stage over the universe.
+#' None when the executed path has a with-replacement stage.
+#' @noRd
+digest_header_total <- function(digest, stages_executed) {
+  if (digest_path_has_expected_hits(digest, stages_executed)) {
+    return(NA_real_)
+  }
+  stages <- digest$stages
+  last <- stages[[length(stages)]]
+  if (identical(last$unit_level, "cluster")) {
+    if (
+      length(stages) == 1L &&
+        identical(last$scope, "universe") &&
+        !anyNA(last$pools$N)
+    ) {
+      return(sum(last$pools$N))
+    }
+    return(NA_real_)
+  }
+  digest_universe_units(digest)
 }
 
 #' Complete ultimate-unit universe denominator of a digest, or NA
@@ -439,6 +611,9 @@ format_weight_range <- function(w) {
 
 #' @noRd
 format_weight_summary <- function(mean, min, max) {
+  if (weights_equal(min, max)) {
+    return(fmt_sig3(mean))
+  }
   fmt <- function(v) {
     v <- signif(v, 3)
     fixed <- is.finite(v) && (v == 0 || (abs(v) >= 1e-4 && abs(v) < 1e7))
@@ -491,18 +666,7 @@ tbl_sum.tbl_sample <- function(x, ...) {
     )
   }
 
-  mods <- sample_modifications(x)
-  # One complete replicate kept with filter(.replicate == r) is no edit.
-  # The log keeps its row change, which the replicate counters read. Once
-  # the replicate records `extracted_from`, its log is cleared and its
-  # integrity record rebuilt, so a later edit shows as on any sample.
-  if (
-    identical(mods, "rows") &&
-      is_null(attr(x, "metadata")$extracted_from) &&
-      !is_null(extracted_replicate_id(x))
-  ) {
-    mods <- character(0)
-  }
+  mods <- displayed_modifications(x)
   if (length(mods) > 0) {
     result <- c(result, "Modified" = paste(mods, collapse = ", "))
   }
@@ -657,294 +821,434 @@ occasion_label <- function(occasion, schedule) {
 
 #' @rdname print.samplyr
 #' @export
-print.rotation_program <- function(x, ...) {
+format.frame_stack <- function(x, ...) {
   rlang::check_dots_empty()
-  cli::cat_rule("Rotation Program")
-
-  n_selections <- length(x$selections)
-  n_periods <- length(unique(x$occasions$period))
-  cat("\n")
-  cli::cat_bullet(
-    paste0(
-      n_selections,
-      plural_suffix(n_selections, " selection"),
-      " over ",
-      n_periods,
-      plural_suffix(n_periods, " period"),
-      if (any(x$occasions$subround > 1L)) {
-        paste0(", ", nrow(x$occasions), " subrounds")
-      }
-    ),
-    bullet = "info"
-  )
-
-  schedule <- x$schedule
-  for (nm in names(x$selections)) {
-    rows <- schedule[schedule$selection == nm & schedule$active, , drop = FALSE]
-    live <- sort(unique(rows$period))
-    n_panels <- x$panels[[nm]]
-    cli::cat_bullet(
-      paste0(
-        nm,
-        ": ",
-        nrow(x$selections[[nm]]),
-        " rows, ",
-        n_panels,
-        plural_suffix(n_panels, " panel"),
-        ", enters at period ",
-        x$entry_period[[nm]],
-        ", live in ",
-        plural_suffix(length(live), "period"),
-        " ",
-        occasion_span(live)
+  width <- fmt_width()
+  frames <- stack_frame_table(x, rows = TRUE)
+  c(
+    stack_title(x, width),
+    "",
+    fmt_table(frames, indent = 0L, align = stack_align(frames), width = width),
+    "",
+    fmt_kv_block(
+      c(
+        list(list(label = "overlap", items = stack_overlap_text(x))),
+        stack_overlap_entries(attr(x, "overlaps"))
       ),
-      bullet = "bullet"
+      indent = 0L,
+      width = width
     )
-  }
-  cat("\n")
-  invisible(x)
-}
-
-#' @rdname print.samplyr
-#' @export
-print.rotation_occasion <- function(x, ...) {
-  rlang::check_dots_empty()
-  sub <- attr(x, "subround")
-  # A program with subrounds names subround 1 too.
-  cli::cat_rule(paste0(
-    "Rotation Occasion: period ",
-    attr(x, "period"),
-    if (!is_null(sub) && (sub > 1L || isTRUE(attr(x, "n_subrounds") > 1L))) {
-      paste0(", subround ", sub)
-    }
-  ))
-  cat("\n")
-
-  if (length(x) == 0) {
-    cli::cat_bullet("No selection is live at this occasion.", bullet = "info")
-    cat("\n")
-    return(invisible(x))
-  }
-
-  for (nm in names(x)) {
-    panels <- attr(x[[nm]], "metadata")$occasion$active_panels
-    cli::cat_bullet(
-      paste0(
-        nm,
-        ": ",
-        nrow(x[[nm]]),
-        " rows, ",
-        plural_suffix(length(panels), "panel"),
-        " ",
-        paste(panels, collapse = ", ")
-      ),
-      bullet = "bullet"
-    )
-  }
-  # Row-bound components are not yet a combined sample.
-  cli::cat_bullet(
-    "Weights are valid within a selection and are not combined.",
-    bullet = "info"
   )
-  cat("\n")
-  invisible(x)
 }
 
 #' @rdname print.samplyr
 #' @export
 print.frame_stack <- function(x, ...) {
-  rlang::check_dots_empty()
-  cli::cat_rule("Frame Stack")
-  cat("\n")
-
-  membership <- attr(x, "membership")
-  cli::cat_bullet(
-    cli::format_inline(paste0(
-      "{length(x)} frames over key {.field {attr(x, 'key')}}"
-    )),
-    bullet = "info"
-  )
-
-  for (nm in names(x)) {
-    seed <- attr(x[[nm]], "seed")
-    cli::cat_bullet(
-      cli::format_inline(paste0(
-        nm,
-        ": {nrow(x[[nm]])} rows, {.field {membership[[nm]]}}",
-        if (is_null(seed)) ", no seed" else ", seed {seed}"
-      )),
-      bullet = "bullet"
-    )
-  }
-  overlaps <- attr(x, "overlaps")
-  if (!is_null(overlaps)) {
-    cli::cat_bullet(
-      cli::format_inline(
-        if (is_resolved_overlaps(overlaps)) {
-          if (any(overlaps$expectation_quality == "approximate")) {
-            "Overlap targets resolved from the registers (approximate probabilities accepted)"
-          } else {
-            "Overlap {overlaps$scale} resolved from the registers"
-          }
-        } else {
-          "Overlaps declared as {overlaps$scale}: {.field {overlaps$cols}}"
-        }
-      ),
-      bullet = "info"
-    )
-    n_uncovered <- overlaps$n_uncovered %||% 0L
-    if (n_uncovered > 0L) {
-      cli::cat_bullet(
-        cli::format_inline(paste0(
-          "{n_uncovered} unit{?s} of the registers can be selected by no ",
-          "frame, and the estimates leave {?it/them} out"
-        )),
-        bullet = "info"
-      )
-    }
-    hits <- names(which(overlaps$expectation_kind == "expected_hits"))
-    if (length(hits) > 0L) {
-      cli::cat_bullet(
-        cli::format_inline(paste0(
-          "{cli::qty(length(hits))}Frame{?s} {.val {hits}} can select a ",
-          "unit more than once, so {?its/their} overlaps are expected hits"
-        )),
-        bullet = "info"
-      )
-    }
-  }
-  # Duplicate-frame units need an estimation-time compositing choice.
-  cli::cat_bullet(
-    "Weights are each frame's own and are not composited here.",
-    bullet = "info"
-  )
-  cat("\n")
-  invisible(x)
+  print_formatted(x, ...)
 }
 
 #' @rdname print.samplyr
 #' @export
-print.shared_sample_design <- function(x, ...) {
+format.frame_stack_design <- function(x, ...) {
   rlang::check_dots_empty()
-  cli::cat_rule("Shared Weight Design")
-  cat("\n")
-
-  spec <- attr(x, "transformation")
-  # Keep each source message on one line.
-  cli::cat_bullet(
-    cli::format_inline(paste0(
-      "Source keyed by {.field {names(spec$by)}}, ",
-      "targets keyed by {.field {names(spec$to)}}"
-    )),
-    bullet = "info"
+  width <- fmt_width()
+  frames <- stack_frame_table(x, rows = FALSE)
+  overlap <- stack_overlap_entries(attr(x, "overlaps"))
+  if (length(overlap) > 0L) {
+    # No row count heads the block here, so the chances carry its label.
+    overlap[[1L]]$label <- "overlap"
+  }
+  unverified <- names(x)[vapply(
+    x,
+    function(component) {
+      info <- attr(component, "frame_info")
+      is_null(info$fingerprint) && is_null(info$fingerprints)
+    },
+    logical(1)
+  )]
+  c(
+    stack_title(x, width),
+    "",
+    fmt_table(frames, indent = 0L, align = stack_align(frames), width = width),
+    if (length(overlap) > 0L) {
+      c("", fmt_kv_block(overlap, indent = 0L, width = width))
+    },
+    if (length(unverified) > 0L) {
+      c(
+        "",
+        "Receipt",
+        fmt_kv_block(
+          list(list(
+            label = "fingerprint",
+            items = if (length(unverified) == length(x)) {
+              "none (frames not verified on replay)"
+            } else {
+              paste0(
+                "none for ",
+                paste(unverified, collapse = ", "),
+                " (not verified on replay)"
+              )
+            }
+          )),
+          width = width
+        )
+      )
+    }
   )
-  cli::cat_bullet(
-    cli::format_inline(switch(
-      spec$within$mode,
-      cluster = "Links grouped within {.field {spec$within$col}}",
-      extended = "Links extended across {.field {spec$within$col}}",
-      singleton = "Each target unit its own cluster"
-    )),
-    bullet = "bullet"
-  )
-  cli::cat_bullet(
-    cli::format_inline(switch(
-      spec$multiplicity$mode,
-      complete_links = "Denominator counted from the supplied links",
-      weighted_links = paste0(
-        "Denominator {.field {spec$multiplicity$col}} ",
-        "over {.field {spec$multiplicity$total_col}}"
-      ),
-      complete_weighted_links = paste0(
-        "Denominator {.field {spec$multiplicity$col}}, ",
-        "summed over the supplied links"
-      ),
-      supplied = "Denominator {.field {spec$multiplicity$col}} supplied per target"
-    )),
-    bullet = "bullet"
-  )
-  # State what this object still needs to become a sample.
-  cli::cat_bullet(
-    paste0(
-      "Replay with the source register, the links and the targets ",
-      "to rebuild the sample."
-    ),
-    bullet = "info"
-  )
-  cat("\n")
-  invisible(x)
 }
 
 #' @rdname print.samplyr
 #' @export
 print.frame_stack_design <- function(x, ...) {
-  rlang::check_dots_empty()
-  cli::cat_rule("Frame Stack Design")
-  cat("\n")
+  print_formatted(x, ...)
+}
 
-  membership <- attr(x, "membership")
-  cli::cat_bullet(
-    cli::format_inline(paste0(
-      "{length(x)} frames over key {.field {attr(x, 'key')}}"
-    )),
-    bullet = "info"
-  )
-
-  for (nm in names(x)) {
-    receipt <- attr(x[[nm]], "execution")
-    seed <- receipt$seed
-    cli::cat_bullet(
-      cli::format_inline(paste0(
-        nm,
-        ": {.field {membership[[nm]]}}",
-        if (is_null(seed)) ", no seed" else ", seed {seed}"
-      )),
-      bullet = "bullet"
-    )
-  }
-  overlaps <- attr(x, "overlaps")
-  if (!is_null(overlaps)) {
-    cli::cat_bullet(
-      cli::format_inline(
-        "Overlaps declared as {overlaps$scale}: {.field {overlaps$cols}}"
+#' The title line of a frame stack, with its frames and key
+#' @noRd
+stack_title <- function(x, width, rows = NULL) {
+  n <- length(x)
+  fmt_anchor(
+    "Frame stack",
+    paste(
+      c(
+        paste(n, if (n == 1L) "frame" else "frames"),
+        if (!is_null(rows)) paste(fmt_count(rows), "rows"),
+        paste("key", stack_key_text(attr(x, "key")))
       ),
-      bullet = "info"
+      collapse = ", "
+    ),
+    width
+  )
+}
+
+#' The key columns of a stack, joined so the title reads unambiguously
+#' @noRd
+stack_key_text <- function(key) {
+  if (length(key) < 2L) {
+    return(key)
+  }
+  paste(
+    paste(utils::head(key, -1L), collapse = ", "),
+    "and",
+    utils::tail(key, 1L)
+  )
+}
+
+#' One row per frame: its name, rows, membership column and seed
+#'
+#' A saved design has no rows, and its seed is read from the receipt.
+#' @noRd
+stack_frame_table <- function(x, rows = TRUE) {
+  membership <- attr(x, "membership")
+  seeds <- vapply(
+    x,
+    function(component) {
+      seed <- if (rows) {
+        attr(component, "seed")
+      } else {
+        attr(component, "execution")$seed
+      }
+      if (is_null(seed)) "none" else as.character(seed)
+    },
+    character(1),
+    USE.NAMES = FALSE
+  )
+  out <- data.frame(frame = names(x), stringsAsFactors = FALSE)
+  if (rows) {
+    out$rows <- fmt_count(vapply(x, nrow, integer(1), USE.NAMES = FALSE))
+  }
+  out$membership <- unname(as.character(membership[names(x)]))
+  out$seed <- seeds
+  out
+}
+
+#' Left-aligned names, right-aligned numbers
+#' @noRd
+stack_align <- function(frames) {
+  ifelse(names(frames) %in% c("rows", "seed"), "right", "left")
+}
+
+#' The sampled rows a membership column places in more than one frame
+#' @noRd
+stack_overlap_text <- function(x) {
+  membership <- attr(x, "membership")
+  n_rows <- sum(vapply(x, nrow, integer(1)))
+  n_overlap <- sum(vapply(
+    x,
+    function(component) {
+      m <- frame_component_membership(component, membership)
+      sum(rowSums(m, na.rm = TRUE) > 1L)
+    },
+    integer(1)
+  ))
+  if (n_overlap == 0L) {
+    paste("none among the", fmt_count(n_rows), "sampled rows")
+  } else {
+    paste0(
+      fmt_count(n_overlap),
+      "/",
+      fmt_count(n_rows),
+      " rows in more than one frame"
     )
   }
-  # State how to materialize a stack with no rows.
-  cli::cat_bullet(
-    "Replay each component against its register to rebuild the collection.",
-    bullet = "info"
+}
+
+#' The lines of the overlap block that describe declared or resolved chances
+#' @noRd
+stack_overlap_entries <- function(overlaps) {
+  if (is_null(overlaps)) {
+    return(list())
+  }
+  chances <- if (is_resolved_overlaps(overlaps)) {
+    if (any(overlaps$expectation_quality == "approximate")) {
+      "targets resolved from the registers, approximate probabilities accepted"
+    } else {
+      paste(overlaps$scale, "resolved from the registers")
+    }
+  } else {
+    paste(overlaps$scale, "declared in", paste(overlaps$cols, collapse = ", "))
+  }
+  n_uncovered <- overlaps$n_uncovered %||% 0L
+  hits <- names(which(overlaps$expectation_kind == "expected_hits"))
+  c(
+    list(list(label = "", items = chances)),
+    if (n_uncovered > 0L) {
+      list(list(
+        label = "uncovered",
+        items = paste(
+          fmt_count(n_uncovered),
+          if (n_uncovered == 1) "register unit" else "register units",
+          "no frame can select, left out of the estimates"
+        )
+      ))
+    },
+    if (length(hits) > 0L) {
+      list(list(
+        label = "hits",
+        items = paste(
+          paste(hits, collapse = ", "),
+          if (length(hits) == 1L) "can" else "can each",
+          "select a unit more than once, so the overlaps are expected hits"
+        )
+      ))
+    }
   )
-  cat("\n")
-  invisible(x)
+}
+
+#' @rdname print.samplyr
+#' @export
+format.rotation_program <- function(x, ...) {
+  rlang::check_dots_empty()
+  width <- fmt_width()
+  n_selections <- length(x$selections)
+  n_periods <- length(unique(x$occasions$period))
+  meta <- paste(
+    c(
+      paste(n_selections, plural_suffix(n_selections, "selection")),
+      paste(n_periods, plural_suffix(n_periods, "period")),
+      if (any(x$occasions$subround > 1L)) {
+        paste(nrow(x$occasions), "subrounds")
+      }
+    ),
+    collapse = ", "
+  )
+  schedule <- x$schedule
+  nms <- names(x$selections)
+  table <- data.frame(
+    selection = nms,
+    rows = fmt_count(vapply(x$selections, nrow, integer(1), USE.NAMES = FALSE)),
+    panels = vapply(nms, function(nm) as.character(x$panels[[nm]]), ""),
+    entry = vapply(nms, function(nm) as.character(x$entry_period[[nm]]), ""),
+    active = vapply(
+      nms,
+      function(nm) {
+        live <- schedule$period[schedule$selection == nm & schedule$active]
+        if (length(live) == 0L) "none" else occasion_span(unique(live))
+      },
+      ""
+    ),
+    stringsAsFactors = FALSE
+  )
+  c(
+    fmt_anchor("Rotation program", meta, width),
+    "",
+    fmt_table(
+      table,
+      indent = 0L,
+      align = c("left", "right", "right", "right", "left"),
+      width = width
+    )
+  )
+}
+
+#' @rdname print.samplyr
+#' @export
+print.rotation_program <- function(x, ...) {
+  print_formatted(x, ...)
+}
+
+#' @rdname print.samplyr
+#' @export
+format.rotation_occasion <- function(x, ...) {
+  rlang::check_dots_empty()
+  width <- fmt_width()
+  sub <- attr(x, "subround")
+  # A program with subrounds names subround 1 too.
+  meta <- paste0(
+    "period ",
+    attr(x, "period"),
+    if (!is_null(sub) && (sub > 1L || isTRUE(attr(x, "n_subrounds") > 1L))) {
+      paste0(", subround ", sub)
+    }
+  )
+  title <- fmt_anchor("Rotation occasion", meta, width)
+  if (length(x) == 0L) {
+    return(c(title, "", "No selection is live at this occasion."))
+  }
+  table <- data.frame(
+    selection = names(x),
+    rows = fmt_count(vapply(x, nrow, integer(1), USE.NAMES = FALSE)),
+    panels = vapply(
+      x,
+      function(s) {
+        paste(attr(s, "metadata")$occasion$active_panels, collapse = ", ")
+      },
+      "",
+      USE.NAMES = FALSE
+    ),
+    stringsAsFactors = FALSE
+  )
+  c(
+    title,
+    "",
+    fmt_table(
+      table,
+      indent = 0L,
+      align = c("left", "right", "left"),
+      width = width
+    )
+  )
+}
+
+#' @rdname print.samplyr
+#' @export
+print.rotation_occasion <- function(x, ...) {
+  print_formatted(x, ...)
+}
+
+#' @rdname print.samplyr
+#' @export
+format.shared_sample_design <- function(x, ...) {
+  rlang::check_dots_empty()
+  width <- fmt_width()
+  spec <- attr(x, "transformation")
+  within <- switch(
+    spec$within$mode,
+    cluster = spec$within$col,
+    extended = paste(spec$within$col, "(extended)"),
+    singleton = "none, each target unit is its own cluster"
+  )
+  multiplicity <- spec$multiplicity
+  denominator <- switch(
+    multiplicity$mode,
+    complete_links = "complete links",
+    weighted_links = paste0(
+      "weighted links, ",
+      multiplicity$col,
+      " over ",
+      multiplicity$total_col
+    ),
+    complete_weighted_links = paste0(
+      "complete weighted links, ",
+      multiplicity$col
+    ),
+    supplied = paste("supplied per target in", multiplicity$col)
+  )
+  receipt <- format_receipt(x, width)
+  c(
+    "Shared weight design",
+    "",
+    fmt_kv_block(
+      list(
+        list(label = "source", items = key_pairs(spec$by)),
+        list(label = "targets", items = key_pairs(spec$to)),
+        list(label = "within", items = within),
+        list(label = "multiplicity", items = denominator)
+      ),
+      indent = 0L,
+      width = width
+    ),
+    if (length(receipt) > 0L) c("", receipt)
+  )
+}
+
+#' @rdname print.samplyr
+#' @export
+print.shared_sample_design <- function(x, ...) {
+  print_formatted(x, ...)
+}
+
+#' Key columns as a join writes them, `a = b` when the names differ
+#' @noRd
+key_pairs <- function(by) {
+  left <- names(by) %||% unname(by)
+  left[!nzchar(left)] <- unname(by)[!nzchar(left)]
+  ifelse(left == unname(by), left, paste(left, "=", unname(by)))
+}
+
+#' @rdname print.samplyr
+#' @export
+format.samplyr_overlap_spec <- function(x, ...) {
+  rlang::check_dots_empty()
+  width <- fmt_width()
+  c(
+    paste0("Declared overlaps (", x$scale, ")"),
+    "",
+    fmt_kv_block(
+      lapply(names(x$cols), function(nm) {
+        list(label = nm, items = unname(x$cols[[nm]]))
+      }),
+      indent = 0L,
+      width = width
+    )
+  )
 }
 
 #' @rdname print.samplyr
 #' @export
 print.samplyr_overlap_spec <- function(x, ...) {
+  print_formatted(x, ...)
+}
+
+#' @rdname print.samplyr
+#' @export
+format.samplyr_exante_overlap_spec <- function(x, ...) {
   rlang::check_dots_empty()
-  cli::cat_bullet(
-    cli::format_inline(
-      "Overlap {x$scale}, by frame: {.field {x$cols}}"
-    ),
-    bullet = "info"
+  width <- fmt_width()
+  n <- length(x$frames)
+  c(
+    paste0("Ex-ante overlaps (", n, " ", plural_suffix(n, "register"), ")"),
+    "",
+    fmt_kv_block(
+      c(
+        list(
+          list(label = "frames", items = names(x$frames)),
+          list(label = "by", items = key_pairs(x$by))
+        ),
+        if (isTRUE(x$allow_approximate)) {
+          list(list(label = "approximation", items = "allowed"))
+        }
+      ),
+      indent = 0L,
+      width = width
+    )
   )
-  invisible(x)
 }
 
 #' @rdname print.samplyr
 #' @export
 print.samplyr_exante_overlap_spec <- function(x, ...) {
-  rlang::check_dots_empty()
-  # Keep the formatted note on one line.
-  cli::cat_bullet(
-    cli::format_inline(
-      "Overlap {x$scale} to resolve from {length(x$frames)} register{?s}, keyed by {.field {unname(x$by)}}"
-    ),
-    bullet = "info"
-  )
-  invisible(x)
+  print_formatted(x, ...)
 }
 
 #' Append a plural "s" to a word, optionally after a count
@@ -972,16 +1276,72 @@ nearest_parent_units <- function(design, stage_idx) {
   NULL
 }
 
-#' A stage's cluster variables as declared, with the strata frame
-#' resolution nested them in and the opt-out
-#' @noRd
-format_cluster_vars <- function(spec) {
-  out <- paste(declared_cluster_vars(spec), collapse = ", ")
-  if (length(spec$within) > 0L) {
-    out <- paste0(out, " (within ", paste(spec$within, collapse = ", "), ")")
+#' @rdname print.samplyr
+#' @export
+format.samplyr_design_comparison <- function(x, ...) {
+  rlang::check_dots_empty()
+  width <- fmt_width()
+  approximate <- identical(x$expectation_quality, "approximate")
+  kind <- x$expectation_kind
+  what <- comparison_subject(x$level, kind, approximate)
+  verdict <- switch(
+    x$verdict,
+    agree = paste(what, "agree on this frame."),
+    differ = paste(what, "differ on this frame."),
+    unresolved = paste(what, "could not be compared in full on this frame.")
+  )
+  out <- c("Design comparison", fmt_wrap_prose(verdict, width = width))
+  if (approximate) {
+    out <- c(
+      out,
+      fmt_wrap_prose(
+        "Both designs use methods that meet these targets only approximately.",
+        width = width
+      )
+    )
   }
-  if (isFALSE(spec$nest)) {
-    out <- paste0(out, ", nest = FALSE")
+  spec <- comparison_spec_rows(
+    x$specification,
+    kind = if (!anyNA(kind) && kind[["x"]] != kind[["y"]]) kind
+  )
+  checks <- x$checks
+  staged <- checks[!is.na(checks$stage), , drop = FALSE]
+  whole <- checks[is.na(checks$stage), , drop = FALSE]
+  cols <- comparison_columns(
+    if (identical(x$level, "expectations")) staged else checks,
+    spec,
+    width
+  )
+  if (identical(x$level, "expectations")) {
+    out <- c(out, "", format_expectation_checks(x, whole, width))
+  } else if (nrow(whole) > 0L) {
+    out <- c(
+      out,
+      "",
+      comparison_header("Design", cols),
+      format_comparison_rows(whole, cols, width)
+    )
+  }
+  for (k in unique(staged$stage)) {
+    rows <- staged[staged$stage == k, , drop = FALSE]
+    rows$note <- lapply(
+      seq_len(nrow(rows)),
+      function(i) comparison_note(rows[i, ], x$pools, spec)
+    )
+    out <- c(
+      out,
+      "",
+      comparison_header(paste("Stage", k), cols),
+      format_comparison_rows(rows, cols, width)
+    )
+  }
+  if (nrow(spec) > 0L) {
+    out <- c(
+      out,
+      "",
+      "Outside the verdict",
+      format_comparison_rows(spec, cols, width)
+    )
   }
   out
 }
@@ -989,11 +1349,13 @@ format_cluster_vars <- function(spec) {
 #' @rdname print.samplyr
 #' @export
 print.samplyr_design_comparison <- function(x, ...) {
-  rlang::check_dots_empty()
-  cli::cat_rule("Design comparison")
-  approximate <- identical(x$expectation_quality, "approximate")
-  kind <- x$expectation_kind
-  what <- if (identical(x$level, "allocation")) {
+  print_formatted(x, ...)
+}
+
+#' What the verdict of a comparison is about
+#' @noRd
+comparison_subject <- function(level, kind, approximate) {
+  if (identical(level, "allocation")) {
     "Allocations"
   } else if (all(kind == "inclusion_probability")) {
     if (approximate) {
@@ -1008,41 +1370,309 @@ print.samplyr_design_comparison <- function(x, ...) {
   } else {
     "First-order expectations"
   }
-  cli::cat_line(switch(
-    x$verdict,
-    agree = paste(what, "agree on this frame."),
-    differ = paste(what, "differ on this frame."),
-    unresolved = paste(what, "could not be compared in full on this frame.")
+}
+
+#' The widths of the label, `x` and `y` columns, shared by the stage
+#' tables and the block outside the verdict
+#'
+#' `fits` is `FALSE` when the columns do not fit the width, and each row then
+#' prints its two values on lines of their own.
+#' @noRd
+comparison_columns <- function(staged, spec, width) {
+  labels <- c(
+    sprintf("Stage %d", stats::na.omit(staged$stage)),
+    paste0("  ", c(staged$check, spec$check))
+  )
+  value <- function(v) ifelse(is.na(v), "", v)
+  label_w <- max(fmt_display_width(c(
+    labels,
+    if (anyNA(staged$stage)) "Design"
+  )))
+  x_w <- max(fmt_display_width(c("x", value(staged$x), value(spec$x))))
+  y_w <- max(fmt_display_width(c("y", value(staged$y), value(spec$y))))
+  status_w <- max(c(0L, fmt_display_width(staged$status)))
+  list(
+    label = label_w,
+    x = x_w,
+    y = y_w,
+    fits = label_w + x_w + y_w + status_w + 6L <= width
+  )
+}
+
+#' The heading row of a stage table
+#' @noRd
+comparison_header <- function(title, cols) {
+  if (!cols$fits) {
+    return(title)
+  }
+  fmt_trim_right(paste0(
+    fmt_pad_right(title, cols$label),
+    "  ",
+    fmt_pad_right("x", cols$x),
+    "  y"
   ))
-  if (approximate) {
-    cli::cat_line(
-      "Both designs use methods that meet these targets only approximately."
+}
+
+#' Rows of label, `x`, `y` and status, each followed by its note
+#'
+#' A row with no values, such as a check that did not run or a check of the
+#' whole design, prints its status in the value columns.
+#' @noRd
+format_comparison_rows <- function(rows, cols, width) {
+  value <- function(v) if (is.na(v)) "" else fmt_escape_text(v)
+  note_indent <- cols$label + 2L
+  out <- character(0)
+  for (i in seq_len(nrow(rows))) {
+    label <- paste0("  ", rows$check[[i]])
+    status <- rows$status[[i]] %||% NA_character_
+    x <- value(rows$x[[i]])
+    y <- value(rows$y[[i]])
+    no_values <- !nzchar(x) && !nzchar(y) && !is.na(status)
+    if (no_values) {
+      line <- paste0(fmt_pad_right(label, cols$label), "  ", status)
+    } else if (cols$fits) {
+      line <- paste0(
+        fmt_pad_right(label, cols$label),
+        "  ",
+        fmt_pad_right(x, cols$x),
+        "  ",
+        if (is.na(status)) y else paste0(fmt_pad_right(y, cols$y), "  ", status)
+      )
+    } else {
+      line <- c(
+        if (is.na(status)) label else paste0(label, "  ", status),
+        fmt_kv_block(
+          list(list(label = "x", items = x), list(label = "y", items = y)),
+          indent = 4L,
+          width = width
+        )
+      )
+      note_indent <- 4L
+    }
+    note <- if ("note" %in% names(rows)) rows$note[[i]] else character(0)
+    if (identical(status, "unresolved") && "detail" %in% names(rows)) {
+      note <- rows$detail[[i]]
+    }
+    note <- note[!is.na(note) & nzchar(note)]
+    out <- c(
+      out,
+      fmt_trim_right(line),
+      unlist(lapply(
+        fmt_escape_text(note),
+        fmt_wrap_prose,
+        indent = note_indent,
+        width = width
+      ))
     )
   }
-  cli::cat_line()
-  checks <- x$checks
-  for (i in seq_len(nrow(checks))) {
-    where <- if (is.na(checks$stage[[i]])) {
-      check <- gsub("_", " ", checks$check[[i]], fixed = TRUE)
-      paste0(toupper(substr(check, 1, 1)), substring(check, 2))
-    } else {
-      paste0("Stage ", checks$stage[[i]], " ", checks$check[[i]])
+  out
+}
+
+#' The lines under a check row that say where two designs part
+#'
+#' A row that agrees, or did not run, has none.
+#' @noRd
+comparison_note <- function(row, pools, spec) {
+  if (!identical(row$status, "differ")) {
+    return(character(0))
+  }
+  switch(
+    row$check,
+    units = "formed from different rows",
+    pools = {
+      split <- sub(
+        "^x forms [0-9,]+ pools? and y forms [0-9,]+[.] *",
+        "",
+        row$detail
+      )
+      split <- sub("[.] (x|y) splits ", ", \\1 splits ", split)
+      sub("[.]$", "", split)
+    },
+    targets = {
+      stage_pools <- pools[pools$stage == row$stage, , drop = FALSE]
+      differ <- !stage_pools$agree
+      same_take <- (stage_pools$n_target_x == stage_pools$n_target_y) %in% TRUE
+      labels <- stage_pools$pool_key[differ]
+      labels <- labels[!is.na(labels)]
+      where <- if (length(differ) > 1L) {
+        paste0(
+          fmt_count(sum(differ)),
+          "/",
+          fmt_count(length(differ)),
+          " pools differ",
+          if (length(labels) > 0L) paste0(": ", format_label_sample(labels))
+        )
+      }
+      why <- if (all(same_take[differ])) {
+        listed <- any(spec$stage == row$stage & spec$aspect == "reserve")
+        if (row$stage == 1L) {
+          paste(
+            "the takes agree, but x",
+            if (listed) "lists" else "expects",
+            fmt_count(round(sum(stage_pools$n_expected_x), 2)),
+            "units in all and y",
+            fmt_count(round(sum(stage_pools$n_expected_y), 2))
+          )
+        } else if (listed) {
+          "the takes agree, but the lists differ"
+        } else {
+          "the takes agree, but the expected sizes differ"
+        }
+      }
+      c(where, why)
+    },
+    character(0)
+  )
+}
+
+#' The checks of the expectation level, from the stored unit table
+#' @noRd
+format_expectation_checks <- function(x, checks, width) {
+  units <- x$units
+  failed <- checks[checks$status %in% c("unresolved", "not_run"), ]
+  if (nrow(failed) > 0L || is_null(units) || nrow(units) == 0L) {
+    rows <- checks
+    rows$x <- NA_character_
+    rows$y <- NA_character_
+    cols <- list(label = max(fmt_display_width(paste0("  ", rows$check))))
+    return(c("Expectations", format_comparison_rows(rows, cols, width)))
+  }
+  e_x <- units$expectation_x
+  e_y <- units$expectation_y
+  uncovered <- (e_x > 0) != (e_y > 0)
+  compared <- !uncovered
+  differ <- sum(!units$agree[compared])
+  positive <- e_x > 0 & e_y > 0
+  largest <- paste0(
+    format(max(c(0, units$abs_diff[compared])), digits = 3),
+    " absolute",
+    if (any(positive)) {
+      paste0(
+        ", ",
+        format(max(units$rel_diff, na.rm = TRUE), digits = 3),
+        " relative"
+      )
     }
-    cli::cat_bullet(
-      paste0(where, ": ", checks$status[[i]], ". ", checks$detail[[i]]),
-      bullet = switch(
-        checks$status[[i]],
-        agree = "tick",
-        differ = "cross",
-        "info"
+  )
+  coverage_label <- setdiff(checks$check, "expectations")
+  labels <- character(0)
+  coverage <- if (!any(uncovered)) {
+    "agree"
+  } else {
+    key_cols <- setdiff(
+      names(units),
+      c("expectation_x", "expectation_y", "abs_diff", "rel_diff", "agree")
+    )
+    labels <- key_labels(units[uncovered, , drop = FALSE], key_cols)
+    c(
+      paste(
+        fmt_count(sum(uncovered)),
+        if (sum(uncovered) == 1) "unit" else "units",
+        "zero in one design only"
+      ),
+      paste(
+        fmt_count(sum(uncovered & e_x <= 0)),
+        "in x and",
+        fmt_count(sum(uncovered & e_y <= 0)),
+        "in y"
       )
     )
   }
-  print_specification(
-    x$specification,
-    kind = if (!anyNA(kind) && kind[["x"]] != kind[["y"]]) kind
+  label_w <- max(fmt_display_width(c("differ", "largest", coverage_label)))
+  c(
+    "Expectations",
+    fmt_kv_block(
+      list(
+        list(
+          label = "differ",
+          items = paste0(
+            fmt_count(differ),
+            "/",
+            fmt_count(sum(compared)),
+            " units"
+          )
+        ),
+        list(label = "largest", items = largest),
+        list(label = coverage_label, items = coverage)
+      ),
+      label_width = label_w + 2L,
+      width = width
+    ),
+    if (length(labels) > 0L) {
+      fmt_wrap_prose(
+        fmt_escape_text(format_label_sample(labels)),
+        indent = label_w + 4L,
+        width = width
+      )
+    }
   )
-  invisible(x)
+}
+
+#' The settings outside the verdict that differ, one row each
+#'
+#' Rows hold `check` (the aspect, with its stage when the designs have
+#' several), `x`, `y` and a `note`. An unset value reads `none`, and a
+#' vector loses its `c()`. `kind` adds the kinds of expectation when they
+#' differ.
+#' @noRd
+comparison_spec_rows <- function(spec, kind = NULL) {
+  empty <- tibble::tibble(
+    stage = integer(),
+    aspect = character(),
+    check = character(),
+    x = character(),
+    y = character(),
+    status = character(),
+    note = character()
+  )
+  if (is_null(spec) || nrow(spec) == 0L) {
+    spec <- empty[c("stage", "aspect", "x", "y", "status")]
+  }
+  notes <- vapply(
+    seq_len(nrow(spec)),
+    function(i) {
+      if (identical(spec$status[[i]], "proportional")) {
+        "proportional on this frame"
+      } else if (identical(spec$aspect[[i]], "control")) {
+        unspread_sort_note(spec, i)
+      } else {
+        ""
+      }
+    },
+    character(1)
+  )
+  several <- length(unique(spec$stage)) > 1L
+  as_shown <- function(v) {
+    v <- ifelse(is.na(v), "none", v)
+    sub("^c\\((.*)\\)$", "\\1", v)
+  }
+  keep <- spec$status != "same"
+  rows <- tibble::tibble(
+    stage = spec$stage[keep],
+    aspect = spec$aspect[keep],
+    check = if (several) {
+      paste("stage", spec$stage[keep], spec$aspect[keep])
+    } else {
+      spec$aspect[keep]
+    },
+    x = as_shown(spec$x[keep]),
+    y = as_shown(spec$y[keep]),
+    status = rep(NA_character_, sum(keep)),
+    note = notes[keep]
+  )
+  if (!is_null(kind)) {
+    rows <- tibble::add_row(
+      rows,
+      stage = NA_integer_,
+      aspect = "kind",
+      check = "kind",
+      x = kind[["x"]],
+      y = kind[["y"]],
+      status = NA_character_,
+      note = ""
+    )
+  }
+  rows
 }
 
 #' A note naming the methods of a stage that a sort does not spread
@@ -1065,87 +1695,8 @@ unspread_sort_note <- function(spec, i) {
     return("")
   }
   paste0(
-    " The sort does not spread a ",
+    "the sort does not spread a ",
     paste(methods, collapse = " or "),
-    " sample."
+    " sample"
   )
-}
-
-#' The side-by-side methods, measures of size and reserves, outside the
-#' verdict
-#'
-#' `kind` is the pair of expectation kinds when they differ, and `NULL`
-#' otherwise, since the heading of the print already names a shared kind.
-#' @noRd
-print_specification <- function(spec, kind = NULL) {
-  # A stage without a measure of size in either design has nothing to show.
-  shown <- !(spec$aspect == "mos" & is.na(spec$x) & is.na(spec$y))
-  spec <- spec[shown, , drop = FALSE]
-  if (nrow(spec) == 0L) {
-    return(invisible(NULL))
-  }
-  cli::cat_line()
-  extra <- setdiff(spec$aspect, c("method", "mos"))
-  cli::cat_line(
-    if (!is_null(kind)) {
-      "Specification, outside the verdict:"
-    } else if (length(extra) == 0L) {
-      "Methods and measures of size, outside the verdict:"
-    } else if (identical(extra, "reserve")) {
-      "Methods, measures of size and reserves, outside the verdict:"
-    } else {
-      "Specification, outside the verdict:"
-    }
-  )
-  for (i in seq_len(nrow(spec))) {
-    what <- switch(
-      spec$aspect[[i]],
-      method = "method",
-      mos = "measure of size",
-      variance_strata = "variance strata",
-      reserve = "reserve",
-      control = "control sort",
-      aux = "balancing",
-      spread = "spatial spread",
-      prn = "permanent random numbers"
-    )
-    value <- function(v) if (is.na(v)) "none" else v
-    text <- switch(
-      spec$status[[i]],
-      same = paste0(value(spec$x[[i]]), " in both"),
-      proportional = paste0(
-        spec$x[[i]],
-        " in x, ",
-        spec$y[[i]],
-        " in y, proportional on this frame"
-      ),
-      paste0(value(spec$x[[i]]), " in x, ", value(spec$y[[i]]), " in y")
-    )
-    if (spec$aspect[[i]] == "control") {
-      text <- paste0(text, ".", unspread_sort_note(spec, i))
-    } else {
-      text <- paste0(text, ".")
-    }
-    cli::cat_bullet(
-      paste0("Stage ", spec$stage[[i]], " ", what, ": ", text),
-      bullet = if (spec$status[[i]] == "differ") "info" else "tick"
-    )
-  }
-  if (!is_null(kind)) {
-    label <- c(
-      inclusion_probability = "inclusion probability",
-      expected_hits = "expected hits"
-    )[kind]
-    cli::cat_bullet(
-      paste0(
-        "Kind of expectation: ",
-        label[[1]],
-        " in x, ",
-        label[[2]],
-        " in y."
-      ),
-      bullet = "info"
-    )
-  }
-  invisible(NULL)
 }

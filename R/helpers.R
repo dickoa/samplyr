@@ -21,7 +21,7 @@
 #' @family helpers
 #' @export
 bound <- function(x) {
-  abort_marker_misused("bound", "{.code draw(aux = ...)}")
+  abort_marker_misused("bound", "draw(aux = ...)")
 }
 
 #' Namespaces a declarative marker may be written under
@@ -45,9 +45,11 @@ marker_namespaces <- c("", "samplyr")
 #' mistake, and it was uncatchable except by message.
 #' @noRd
 abort_marker_misused <- function(fn, inside, call = caller_env()) {
+  inside <- cli::cli_vec(inside, style = list("vec-sep2" = " or "))
   abort_samplyr(
     c(
-      "{.fn {fn}} is a declarative marker and must be used inside {inside}.",
+      "{.fn {fn}} is a declarative marker and must be used inside
+       {.code {inside}}.",
       "i" = "It is read where it is written and never evaluated, so calling
              it on its own has nothing to describe."
     ),

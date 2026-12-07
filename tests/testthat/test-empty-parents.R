@@ -246,12 +246,8 @@ test_that("summary() counts the parents a stage found empty", {
     seed = 4
   )
   n_empty <- attr(s, "metadata")$empty_parents[[1]]$n
-  out <- cli::ansi_strip(utils::capture.output(summary(s)))
-  expect_true(any(grepl(
-    paste0(n_empty, " selected parents with nothing to sample"),
-    out,
-    fixed = TRUE
-  )))
+  out <- utils::capture.output(summary(s))
+  expect_true(paste0("  on_empty  ", n_empty, " empty parents") %in% out)
 })
 
 test_that("replicates and continuations keep their own records", {

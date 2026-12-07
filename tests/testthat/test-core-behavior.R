@@ -280,7 +280,7 @@ test_that("print works with data-frame n", {
     draw(n = alloc_df)
 
   output <- capture.output(print(design))
-  expect_true(any(grepl("custom data frame", output)))
+  expect_true("  draw      srswor, n = <data frame, per stratum>" %in% output)
 })
 
 test_that("print works with data-frame frac", {
@@ -294,7 +294,9 @@ test_that("print works with data-frame frac", {
     draw(frac = alloc_df)
 
   output <- capture.output(print(design))
-  expect_true(any(grepl("custom data frame", output)))
+  expect_true(
+    "  draw      srswor, frac = <data frame, per stratum>" %in% output
+  )
 })
 
 test_that("print works with scalar n", {
@@ -330,7 +332,9 @@ test_that("print shows per-stratum tag for named-vector n", {
     draw(n = c(a = 10, b = 20, c = 30))
 
   output <- capture.output(print(design))
-  expect_true(any(grepl("<3 values, per stratum>", output)))
+  expect_true(
+    "  draw      srswor, n = <3 named values, per stratum>" %in% output
+  )
 })
 
 test_that("print qualifies scalar frac as per-stratum when stratified", {
@@ -392,7 +396,7 @@ test_that("sample_stratified gives correct results (implicit group_modify test)"
 
   expect_true(all(result$.weight > 0))
 
-  expect_equal(sum(result$.weight), nrow(frame), tolerance = 1)
+  expect_equal(sum(result$.weight), nrow(frame))
 })
 
 test_that("sample_within_clusters (split+lapply) gives correct results", {
@@ -424,7 +428,7 @@ test_that("stratified and within-clusters both produce correct weights", {
     draw(n = 25) |>
     execute(frame, seed = 42)
 
-  expect_equal(sum(strat_result$.weight), nrow(frame), tolerance = 1)
+  expect_equal(sum(strat_result$.weight), nrow(frame))
 
   twostage_result <- sampling_design() |>
     add_stage() |>
@@ -434,7 +438,7 @@ test_that("stratified and within-clusters both produce correct weights", {
     draw(n = 5) |>
     execute(frame, seed = 42)
 
-  expect_equal(sum(twostage_result$.weight), nrow(frame), tolerance = 50)
+  expect_equal(sum(twostage_result$.weight), nrow(frame))
 })
 
 test_that("stratified systematic selection with control reproduces by seed", {
@@ -517,7 +521,7 @@ test_that("weights print to three significant digits", {
   wr <- sampling_design() |>
     draw(n = 1000, method = "srswr") |>
     execute(data.frame(id = 1:2), seed = 1)
-  expect_identical(pillar::tbl_sum(wr)[["Weights"]], "0.002 [0.002, 0.002]")
+  expect_identical(pillar::tbl_sum(wr)[["Weights"]], "0.002")
   # Mean 1967.81, minimum 3.746, maximum 2622.5.
   frame <- data.frame(
     id = 1:5000,
@@ -529,13 +533,13 @@ test_that("weights print to three significant digits", {
       execute(frame, seed = 3)
   )
   expect_identical(pillar::tbl_sum(pps)[["Weights"]], "1970 [3.75, 2620]")
-  printed <- cli::ansi_strip(capture.output(print(summary(wr))))
-  expect_true(any(grepl("Mean 0.002 [0.002, 0.002]", printed, fixed = TRUE)))
+  printed <- capture.output(print(summary(wr)))
+  expect_identical(printed[which(printed == "Weights") + 1L], "  0.002")
   # One draw from 200,000 units weighs 200,000, printed in fixed notation.
   one <- sampling_design() |>
     draw(n = 1) |>
     execute(data.frame(id = 1:2e5), seed = 1)
-  expect_identical(pillar::tbl_sum(one)[["Weights"]], "200000 [200000, 200000]")
+  expect_identical(pillar::tbl_sum(one)[["Weights"]], "200000")
   # Fixed notation from 1e-4 to below 1e7, scientific outside.
   expect_identical(
     format_weight_summary(9999999, 1e-4, 0),

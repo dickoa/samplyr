@@ -15,7 +15,11 @@ verification against the recorded fingerprint. A register with
 reordered rows or extra columns can pass the available checks and
 still raise \code{samplyr_warning_register_unverified}, because the digest
 cannot confirm which chance belongs to each key. The same warning is
-raised when no usable digest is available. If the checks detect a
+raised when no usable digest is available. The survey exports then
+refuse \code{estimator = "expected"} on the stack
+(\code{samplyr_error_register_unverified}), since that estimator reads the
+chance of every unit, selected or not. A register whose chances read
+no design column is not affected. If the checks detect a
 mismatch in row count, required design columns, pool sizes or
 selection chances, the register is refused.}
 

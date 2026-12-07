@@ -307,7 +307,7 @@ test_that("weights are correct when bounds applied", {
     expected_weight <- N_h / n_h
 
     expect_equal(length(unique(stratum_data$.weight)), 1)
-    expect_equal(stratum_data$.weight[1], expected_weight, tolerance = 0.001)
+    expect_equal(stratum_data$.weight[1], expected_weight)
   }
 })
 
@@ -1136,7 +1136,7 @@ test_that("printed designs show min_n and max_n", {
     draw(frac = 0.1, min_n = 3, max_n = 5)
   expect_match(
     paste(cli::ansi_strip(capture.output(print(design))), collapse = "\n"),
-    "frac = 0.1 (per stratum), min_n = 3, max_n = 5, method = srswor",
+    "srswor, frac = 0.1 (per stratum), min_n = 3, max_n = 5",
     fixed = TRUE
   )
 })

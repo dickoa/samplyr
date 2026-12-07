@@ -62,7 +62,7 @@ test_that("Simple random sample workflow", {
   expect_true(".weight" %in% names(result))
 
   # Weights should average to population/sample
-  expect_equal(mean(result$.weight), nrow(frame) / 500, tolerance = 0.01)
+  expect_equal(mean(result$.weight), nrow(frame) / 500)
 })
 
 test_that("Stratified proportional allocation workflow", {
@@ -296,8 +296,7 @@ test_that("Print methods work", {
     cluster_by(school_id) |>
     draw(n = 100)
 
-  expect_output(print(design), "Sampling Design")
-  expect_output(print(design), "Test Survey")
+  expect_output(print(design), "^Test Survey \\(")
 })
 
 test_that("Weights are mathematically correct", {

@@ -1089,18 +1089,17 @@ test_that("a later cohort's digest records the units left out", {
     pool_rows$N[at] /
     (pool_rows$N[at] + pool_rows$n_excluded[at])
   expect_equal(unique(listed), unique(1 / occasion$.weight_2))
-  printed <- cli::ansi_strip(capture.output(print(summary(occasion))))
-  expect_true(any(grepl(
-    "N_h 8 of 10 listed, n_h 2, f_h 0.2500 of eligible, 0.2000 of listed",
-    printed,
-    fixed = TRUE
-  )))
+  printed <- format(summary(occasion))
+  expect_true("  N_h    8 of 10 listed" %in% printed)
+  expect_true("  f_h    0.2500 of eligible, 0.2000 of listed" %in% printed)
   # The digest's first stage is the master's draw, and the occasion holds two of
   # the four EAs of each region.
-  expect_true("* 2 strata: N_h 6, n_h 2, f_h 0.3333" %in% printed)
-  printed <- cli::ansi_strip(capture.output(print(summary(
-    execute(master, period = 1)
-  ))))
+  stage_1 <- printed[which(printed == "Stage 1") + 4:7]
+  expect_identical(
+    stage_1,
+    c("  4/12 clusters in 2 strata", "  N_h  6", "  n_h  2", "  f_h  0.3333")
+  )
+  printed <- format(summary(execute(master, period = 1)))
   expect_false(any(grepl("listed", printed, fixed = TRUE)))
 
   path <- withr::local_tempfile(fileext = ".json")

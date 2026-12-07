@@ -678,11 +678,12 @@ test_that("print and summary say the weights are shared and the design is not", 
   expect_match(header, "shared")
   expect_match(header, "Shared from")
 
-  txt <- paste(capture.output(summary(r)), collapse = "\n")
-  expect_match(txt, "not these rows")
-  expect_match(txt, "clustered on hh")
-  expect_match(txt, "no link of")
-  expect_match(txt, "cannot be reached")
+  txt <- capture.output(summary(r))
+  block <- txt[which(txt == "Weight share") + 1:3]
+  expect_match(block[1], "^  links     hh, [0-9]+/[0-9]+ clusters reached$")
+  expect_match(block[2], "^  coverage  [0-9]+/[0-9]+ clusters reachable$")
+  expect_match(block[3], "^  unlinked  [0-9]+ units? carr")
+  expect_true(any(startsWith(txt, "Source stage 1")))
 })
 
 test_that("a reached-scope summary states that coverage is not established", {
@@ -691,8 +692,8 @@ test_that("a reached-scope summary states that coverage is not established", {
   r <- gwsm_share(s, "cluster")
 
   txt <- paste(capture.output(summary(r)), collapse = "\n")
-  expect_match(txt, "not established")
-  expect_no_match(txt, "cannot be reached")
+  expect_match(txt, "\n  coverage  not established\n", fixed = TRUE)
+  expect_no_match(txt, "reachable")
 })
 
 test_that("a shared summary describes its stages from the source sample", {
@@ -714,8 +715,10 @@ test_that("a shared summary describes its stages from the source sample", {
     add_stage() |>
     draw(n = 2)
   stage_lines <- function(x) {
-    txt <- cli::ansi_strip(capture.output(summary(x)))
-    txt[seq(grep("Stage 1", txt), grep("Weights [^[:alnum:]]", txt) - 1L)]
+    # The heading says whether the stage describes a source sample.
+    txt <- capture.output(summary(x))
+    txt <- txt[seq(grep("tage 1$", txt), which(txt == "Weights") - 1L)]
+    txt[!grepl("tage [0-9]+$", txt)]
   }
 
   lines <- list()
@@ -896,14 +899,32 @@ test_that("share_weights accepts .data[[col]] in within and multiplicity", {
 })
 
 test_that("every declarative marker refuses the same way", {
-  for (call in list(
-    function() complete_links(),
-    function() weighted_links(a, total = b),
-    function() extend_links(a),
-    function() bound(a)
-  )) {
-    expect_error(call(), class = "samplyr_error_marker_misused")
-    expect_error(call(), class = "samplyr_error")
+  withr::local_options(cli.num_colors = 1L, cli.unicode = FALSE)
+  owners <- list(
+    complete_links = c(
+      "`share_weights(multiplicity = ...)`",
+      "`weighted_links(total = ...)`"
+    ),
+    weighted_links = "`share_weights(multiplicity = ...)`",
+    extend_links = "`share_weights(within = ...)`",
+    bound = "`draw(aux = ...)`"
+  )
+  calls <- list(
+    complete_links = function() complete_links(),
+    weighted_links = function() weighted_links(a, total = b),
+    extend_links = function() extend_links(a),
+    bound = function() bound(a)
+  )
+  for (fn in names(calls)) {
+    expect_error(calls[[fn]](), class = "samplyr_error_marker_misused")
+    expect_error(calls[[fn]](), class = "samplyr_error")
+    msg <- conditionMessage(rlang::catch_cnd(calls[[fn]]()))
+    msg <- gsub("\\s+", " ", msg)
+    expect_false(grepl("{.", msg, fixed = TRUE), label = fn)
+    expect_true(grepl(paste0("`", fn, "()`"), msg, fixed = TRUE), label = fn)
+    for (owner in owners[[fn]]) {
+      expect_true(grepl(owner, msg, fixed = TRUE), label = fn)
+    }
   }
 })
 
@@ -1001,4 +1022,50 @@ test_that("by must identify the sample's rows", {
     shared$.weight[match(names(by_hand), shared$t)],
     as.vector(by_hand)
   )
+})
+
+test_that("a saved shared design prints its keys, links and receipt", {
+  dwellings <- data.frame(dwelling_id = 1:20)
+  s <- sampling_design() |> draw(n = 8) |> execute(dwellings, seed = 1)
+  people <- data.frame(person_id = 1:40, total = 2)
+  links <- data.frame(
+    src = rep(1:20, each = 2),
+    person_id = 1:40,
+    importance = 1
+  )
+  shared <- share_weights(
+    s,
+    targets = people,
+    links = links,
+    by = c(dwelling_id = "src"),
+    to = c(person_id = "person_id"),
+    within = NULL,
+    multiplicity = weighted_links(importance, total = total)
+  )
+  path <- withr::local_tempfile(fileext = ".json")
+  write_design(shared, path, frame = dwellings)
+  design <- read_design(path)
+  expect_identical(
+    capture.output(print(design)),
+    c(
+      "Shared weight design",
+      "",
+      "source        dwelling_id = src",
+      "targets       person_id",
+      "within        none, each target unit is its own cluster",
+      "multiplicity  weighted links, importance over total",
+      "",
+      "Receipt",
+      "  executed  seed 1, 8 rows"
+    )
+  )
+})
+
+test_that("a receipt counts a single selected row in the singular", {
+  frame <- data.frame(id = 1:10)
+  one <- sampling_design() |> draw(n = 1) |> execute(frame, seed = 1)
+  path <- withr::local_tempfile(fileext = ".json")
+  write_design(one, path, frame = frame)
+  printed <- format(read_design(path))
+  expect_identical(printed[length(printed)], "  executed  seed 1, 1 row")
 })

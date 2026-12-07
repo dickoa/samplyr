@@ -46,15 +46,27 @@ frame_stack_columns <- c(".frame", ".domain")
 #' it did not use.
 #'
 #' Two components drawn on the same permanent random numbers select together
-#' whatever their seeds. They count as such when more than half of the units
-#' they share, among the rows they selected outside certainty or, with
-#' [exante_overlaps()], in their registers, hold the same PRN value in both.
-#' The stack keeps its weights and point estimates, and its variance exports
-#' refuse it. When fewer units share a PRN value, which independent PRNs
-#' stored with few decimals can do by chance, the exports warn
-#' (`samplyr_warning_frame_stack_prn_shared`): if those units were drawn on
-#' shared numbers, the variance leaves out the covariance of their
-#' selections, and a unit with a large value can carry most of the variance.
+#' whatever their seeds. They count as such when a unit they share holds the
+#' same PRN value in both and that value has more than six decimals, a tie
+#' that independent PRNs at full precision give with negligible probability.
+#' The units compared are the rows they selected outside certainty and, with
+#' [exante_overlaps()], the register units that faced a random selection at
+#' a stage the component executed. A certainty, a unit of size zero or a
+#' stage that did not run draws nothing on a PRN. An expected hit count of
+#' one is not a certainty. They also count as such when more than half of
+#' the units they share hold the same value. The stack keeps its weights and
+#' point estimates, and its variance exports refuse it. A register other
+#' than the frame [execute()] used cannot show which PRN the draw read, so a
+#' tie found only in such a register warns instead, as does a single tie on
+#' the PRN column of a sample that does not hold the values its draw used.
+#' A PRN one component
+#' recorded at selection is compared with the other component's register
+#' when that register is the frame [execute()] used. When fewer units share
+#' a value of six decimals or fewer, which independent PRNs stored with few decimals can do
+#' by chance, the exports warn (`samplyr_warning_frame_stack_prn_shared`): if
+#' those units were drawn on shared numbers, the variance leaves out the
+#' covariance of their selections, and a unit with a large value can carry
+#' most of the variance.
 #' None of these checks establishes independence. Distinct seeds and
 #' distinct PRN columns are not evidence of it: a PRN updated as `1 - prn`,
 #' for instance, couples two frames without a shared value. A stack of
@@ -173,7 +185,6 @@ stack_frames <- function(..., membership, key, overlaps = NULL) {
   membership <- parse_membership_map(membership, names(samples))
   key_col <- parse_frame_key(rlang::enquo(key))
   overlap_spec <- parse_overlap_spec(overlaps, names(samples))
-  raw_overlaps <- overlap_spec
 
   validate_frame_stack(samples, membership, key_col, overlap_spec)
   overlap_spec <- resolve_frame_overlaps(
@@ -182,8 +193,10 @@ stack_frames <- function(..., membership, key, overlaps = NULL) {
     overlap_spec,
     key = key_col
   )
+  prn_registers <- attr(overlap_spec, "prn_registers")
+  attr(overlap_spec, "prn_registers") <- NULL
   warn_reused_frame_seeds(samples)
-  coupled <- stack_prn_coupling(samples, key_col, raw_overlaps)
+  coupled <- stack_prn_coupling(samples, key_col, prn_registers)
   tied <- attr(coupled, "tied")
   attributes(coupled) <- NULL
 
@@ -202,65 +215,58 @@ stack_frames <- function(..., membership, key, overlaps = NULL) {
 #'
 #' PRNs are continuous uniforms, so two components holding the same value
 #' for a unit drew it from one copy. The values are those the sample
-#' recorded at execution, and the PRN column where no record holds them. Rows outside certainty are matched on
-#' the key, and with registers given to `exante_overlaps()` the registers
-#' are compared as well, which reaches units only one frame selected. A
-#' component that took every row with certainty drew nothing on its PRNs.
+#' recorded at execution, and the PRN column where no record holds them.
+#' Rows outside certainty are matched on the key. With registers given to
+#' `exante_overlaps()`, the register PRNs of the units each component drew
+#' on, from `register_stage_prns()`, are compared as well, which reaches
+#' units only one frame selected. A register other than the frame execute()
+#' used cannot vouch for its PRNs, so its ties only warn. The PRNs one frame
+#' recorded are also compared with the other frame's exact register, where a
+#' full-precision tie couples the pair even when the first register is not
+#' exact. That comparison often holds a single unit, so no majority is read.
+#' A PRN column read where no record exists can have been edited after the
+#' draw. When the frame's register is exact, its values replace the
+#' column's. Otherwise one full-precision tie on a column value only warns,
+#' and the majority rule still couples, since one edit cannot make most of
+#' the common units tie.
+#' @param registers NULL, or a list of `prns`, the `register_stage_prns()`
+#'   results named by component, and `exact`, a named logical marking the
+#'   registers that are the frame their component was drawn from.
 #' @return A character vector of the coupled pairs, such as `"a and b"`,
-#'   with the attribute `tied` naming the pairs that share a PRN for some of
-#'   their common units but not most, as `"a and b (1 of 5 units)"`.
+#'   with the attribute `tied` naming the pairs that share a coarse PRN for
+#'   some of their common units but not most, as `"a and b (1 of 5 units)"`.
 #' @noRd
-stack_prn_coupling <- function(samples, key, overlaps) {
-  prn_values <- lapply(samples, function(s) {
-    design <- get_design(s)
-    rows <- as.data.frame(s)
-    record <- sample_prn_record(s)
-    out <- list()
-    for (k in get_stages_executed(s)) {
-      prn <- design$stages[[k]]$draw_spec$prn
-      if (is_null(prn)) {
-        next
+stack_prn_coupling <- function(samples, key, registers = NULL) {
+  exact <- registers$exact
+  sources <- lapply(
+    stats::setNames(names(samples), names(samples)),
+    function(nm) {
+      src <- sample_stage_prns(samples[[nm]], key)
+      if (isTRUE(exact[[nm]])) {
+        src <- prns_from_exact_register(src, registers$prns[[nm]], key)
       }
-      value <- recorded_prn_values(record, k, rows)
-      drawn <- !is.na(value)
-      if (is_null(value)) {
-        if (!is.numeric(rows[[prn]])) {
-          next
-        }
-        value <- rows[[prn]]
-        drawn <- !executed_certainty(design, k, rows)
-      }
-      out <- c(
-        out,
-        list(vctrs::new_data_frame(c(
-          .subset(vctrs::vec_slice(rows, drawn), key),
-          list(.prn = value[drawn])
-        )))
-      )
+      src
     }
-    if (length(out) > 0L) vctrs::vec_unique(vctrs::vec_rbind(!!!out))
-  })
-  registers <- if (is_exante_overlap_spec(overlaps)) {
-    lapply(stats::setNames(names(samples), names(samples)), function(nm) {
-      register <- overlaps$frames[[nm]]
-      design <- get_design(samples[[nm]])
-      cols <- unique(unlist(lapply(design$stages, function(st) {
-        st$draw_spec$prn
-      })))
-      cols <- intersect(cols, names(register))
-      # A component that drew nothing on its PRNs is not coupled by them.
-      if (length(cols) == 0L || NROW(prn_values[[nm]]) == 0L) {
-        return(NULL)
-      }
-      keys <- stats::setNames(.subset(register, unname(overlaps$by)), key)
-      vctrs::vec_rbind(
-        !!!lapply(cols, function(col) {
-          vctrs::new_data_frame(c(keys, list(.prn = register[[col]])))
-        })
-      )
-    })
+  )
+  union_of <- function(src) {
+    found <- Filter(Negate(is_null), src)
+    if (length(found) > 0L) vctrs::vec_unique(vctrs::vec_rbind(!!!found))
   }
+  prn_values <- lapply(sources, union_of)
   nms <- names(samples)
+  fine <- function(n) n[["fine"]] > 0L
+  most <- function(n) 2L * n[["tied"]] > n[["common"]]
+  # Frame `from`'s own PRNs against the exact register of frame `to`.
+  against_register <- function(from, to) {
+    if (!isTRUE(exact[[to]])) {
+      return(list())
+    }
+    to_prns <- registers$prns[[to]]
+    list(
+      recorded = prn_shared_counts(sources[[from]]$recorded, to_prns),
+      column = prn_shared_counts(sources[[from]]$column, to_prns)
+    )
+  }
   coupled <- character(0)
   tied <- character(0)
   for (i in seq_along(nms)) {
@@ -268,16 +274,22 @@ stack_prn_coupling <- function(samples, key, overlaps) {
       if (j <= i) {
         next
       }
-      counts <- lapply(
-        list(
-          list(prn_values[[i]], prn_values[[j]]),
-          list(registers[[i]], registers[[j]])
-        ),
-        function(p) prn_shared_counts(p[[1]], p[[2]])
+      recorded <- prn_shared_counts(
+        sources[[i]]$recorded,
+        sources[[j]]$recorded
       )
+      drawn <- prn_shared_counts(prn_values[[i]], prn_values[[j]])
+      listed <- prn_shared_counts(registers$prns[[i]], registers$prns[[j]])
+      mixed <- c(against_register(i, j), against_register(j, i))
+      counts <- c(list(drawn, listed), mixed)
       pair <- paste(nms[[i]], "and", nms[[j]])
       if (
-        any(vapply(counts, function(n) 2L * n[["tied"]] > n[["common"]], NA))
+        fine(recorded) ||
+          most(drawn) ||
+          (isTRUE(exact[[i]]) &&
+            isTRUE(exact[[j]]) &&
+            (fine(listed) || most(listed))) ||
+          any(vapply(mixed[names(mixed) == "recorded"], fine, NA))
       ) {
         coupled <- c(coupled, pair)
       } else if (any(vapply(counts, function(n) n[["tied"]] > 0L, NA))) {
@@ -286,6 +298,71 @@ stack_prn_coupling <- function(samples, key, overlaps) {
     }
   }
   structure(coupled, tied = tied)
+}
+
+#' Read a frame's column PRNs from its exact register instead
+#'
+#' The frame execute() used holds the values the draw read, which an edit of
+#' the sample's PRN column after the draw does not change. A unit the
+#' register shows facing no random selection is dropped.
+#' @param src A `sample_stage_prns()` result.
+#' @param register The frame's `register_stage_prns()` result.
+#' @noRd
+prns_from_exact_register <- function(src, register, key) {
+  if (is_null(src$column)) {
+    return(src)
+  }
+  drawn <- if (!is_null(register)) {
+    register[vctrs::vec_in(register[key], src$column[key]), , drop = FALSE]
+  }
+  found <- Filter(Negate(is_null), list(src$recorded, drawn))
+  list(
+    recorded = if (length(found) > 0L) {
+      vctrs::vec_unique(vctrs::vec_rbind(!!!found))
+    },
+    column = NULL
+  )
+}
+
+#' The PRNs a sample's rows were drawn on, by where they were read
+#'
+#' Rows taken with certainty at a stage are left out of it.
+#' @return A list of `recorded`, the values from the sample's record, and
+#'   `column`, those read from the PRN column of a stage the record does not
+#'   hold. Each is a data frame of the key columns and `.prn`, or NULL.
+#' @noRd
+sample_stage_prns <- function(sample, key) {
+  design <- get_design(sample)
+  rows <- as.data.frame(sample)
+  record <- sample_prn_record(sample)
+  out <- list(recorded = list(), column = list())
+  for (k in get_stages_executed(sample)) {
+    prn <- design$stages[[k]]$draw_spec$prn
+    if (is_null(prn)) {
+      next
+    }
+    value <- recorded_prn_values(record, k, rows)
+    source <- "recorded"
+    drawn <- !is.na(value)
+    if (is_null(value)) {
+      if (!is.numeric(rows[[prn]])) {
+        next
+      }
+      value <- rows[[prn]]
+      source <- "column"
+      drawn <- !executed_certainty(design, k, rows)
+    }
+    out[[source]] <- c(
+      out[[source]],
+      list(vctrs::new_data_frame(c(
+        .subset(vctrs::vec_slice(rows, drawn), key),
+        list(.prn = value[drawn])
+      )))
+    )
+  }
+  lapply(out, function(parts) {
+    if (length(parts) > 0L) vctrs::vec_unique(vctrs::vec_rbind(!!!parts))
+  })
 }
 
 #' A pair's PRN ties, as the source holding ties that compares more units
@@ -301,20 +378,27 @@ prn_tie_phrase <- function(pair, counts) {
 #' How many units two frames hold, and how many carry the same PRN in both
 #'
 #' Frames drawn on the same PRNs share them for nearly every unit they have
-#' in common, which couples them. Independent PRNs stored with few decimals
-#' can also tie for a unit by chance, so a minority of ties is a warning.
+#' in common, which couples them. A tie on a value with more than six
+#' decimals cannot come from independent PRNs, so it couples them too.
+#' Independent PRNs stored with few decimals can tie for a unit by chance,
+#' so a minority of such ties is a warning.
 #' @param a,b Data frames of the key columns and `.prn`, or NULL.
-#' @return Integers `common` and `tied`.
+#' @return Integers `common`, `tied` and `fine`, the tied units whose value
+#'   has more than six decimals.
 #' @noRd
 prn_shared_counts <- function(a, b) {
   if (NROW(a) == 0L || NROW(b) == 0L) {
-    return(c(common = 0L, tied = 0L))
+    return(c(common = 0L, tied = 0L, fine = 0L))
   }
   key <- setdiff(names(a), ".prn")
   units <- vctrs::vec_unique(a[key])
+  ties <- a[vctrs::vec_in(a, b), , drop = FALSE]
+  scaled <- ties$.prn * 1e6
+  fine <- !is.na(scaled) & abs(scaled - round(scaled)) > 1e-6
   c(
     common = sum(vctrs::vec_in(units, b[key])),
-    tied = NROW(vctrs::vec_unique(a[vctrs::vec_in(a, b), key, drop = FALSE]))
+    tied = NROW(vctrs::vec_unique(ties[key])),
+    fine = NROW(vctrs::vec_unique(ties[fine, key, drop = FALSE]))
   )
 }
 

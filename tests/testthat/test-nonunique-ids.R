@@ -156,7 +156,11 @@ test_that("summary: clustered stage shows cluster counts not row counts", {
   # n_h counts clusters, not rows, so no f_h exceeds 1.
   expect_true(all(fh_values <= 1))
 
-  expect_true(any(grepl("N_h 4, n_h 2, f_h 0.5", output, fixed = TRUE)))
+  stage_1 <- output[which(output == "Stage 1") + 4:7]
+  expect_identical(
+    stage_1,
+    c("  6/12 clusters in 3 strata", "  N_h  4", "  n_h  2", "  f_h  0.5000")
+  )
 })
 
 test_that("summary: unstratified clustered stage with non-unique IDs", {
@@ -186,7 +190,7 @@ test_that("summary: unstratified clustered stage with non-unique IDs", {
 
   # Each district is its own pool of 3 EAs, not a merged N = 3, n = 2.
   expect_true(any(grepl(
-    "2 pools: N_h 3, n_h 1, f_h 0.3333",
+    "2/6 clusters in 2 pools",
     output,
     fixed = TRUE
   )))

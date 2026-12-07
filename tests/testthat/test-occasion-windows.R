@@ -496,8 +496,8 @@ test_that("a window prints the occasions it pools", {
 
 test_that("summary() of an occasion describes the occasion, with or without a digest", {
   stage_lines <- function(x) {
-    out <- cli::ansi_strip(capture.output(print(summary(x))))
-    out[startsWith(out, "i Occasion") | grepl("strata: N_h", out, fixed = TRUE)]
+    out <- format(summary(x))
+    out[startsWith(out, "  units ") | grepl("^  [nf]_h ", out)]
   }
   draw_master <- function(frame_digest) {
     sampling_design() |>
@@ -522,21 +522,35 @@ test_that("summary() of an occasion describes the occasion, with or without a di
       length(unique(id))
     }))
     expect_length(n_h, 1L)
+    n_units <- length(unique(occasion$.sample_id))
     expect_identical(
-      lines[[2]],
-      sprintf(
-        "* 3 strata: N_h 200, n_h %d, f_h %.4f",
-        n_h,
-        n_h / 200
+      lines,
+      c(
+        sprintf(
+          "  units%s%d/60 master units",
+          strrep(" ", if (length(occasions) > 1L) 6L else 5L),
+          n_units
+        ),
+        sprintf("  n_h  %d", n_h),
+        sprintf("  f_h  %.4f", n_h / 200)
       )
     )
+    head <- format(summary(occasion))[1:6]
     expect_identical(
-      lines[[1]],
-      sprintf(
-        "i %s: %s. It holds %d of the master's 60 units.",
+      head[c(2, 4, 5)],
+      c(
+        # A window's rows are visits, so they are not divided by the frame.
+        if (length(occasions) > 1L) {
+          sprintf("%d rows, seed 2", nrow(occasion))
+        } else {
+          sprintf("%d/600 rows, seed 2", nrow(occasion))
+        },
         if (length(occasions) > 1L) "Occasions" else "Occasion",
-        if (length(occasions) > 1L) "periods 1 and 2" else "period 2",
-        length(unique(occasion$.sample_id))
+        if (length(occasions) > 1L) {
+          "  occasions  periods 1 and 2"
+        } else {
+          "  occasion  period 2"
+        }
       )
     )
   }

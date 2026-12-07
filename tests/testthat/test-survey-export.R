@@ -67,10 +67,10 @@ test_that(".fpc_k is preserved through dplyr operations", {
 test_that("summary.tbl_sample returns a summary that prints", {
   x <- summary(fix_strat_prop)
   expect_s3_class(x, "summary_tbl_sample")
-  expect_output(print(x), "Sample Summary")
-  expect_output(print(x), "Stage 1")
-  expect_output(print(x), "stages =")
-  expect_output(print(x), "Weights")
+  expect_output(print(x), "^Sample summary\n40/120 rows, seed 42\n")
+  expect_output(print(x), "\nStage 1\n", fixed = TRUE)
+  expect_output(print(x), "\nWeights\n", fixed = TRUE)
+  expect_identical(capture.output(print(x)), format(x))
   utils::capture.output(shown <- withVisible(print(x)))
   expect_false(shown$visible)
   expect_identical(shown$value, x)
@@ -78,32 +78,31 @@ test_that("summary.tbl_sample returns a summary that prints", {
 
 test_that("summary.tbl_sample shows stratum allocation ranges", {
   output <- capture.output(summary(fix_strat_prop))
-  expect_true(any(grepl("N_h", output)))
-  expect_true(any(grepl("n_h", output)))
-  expect_true(any(grepl("f_h", output)))
-  expect_true(any(grepl(
-    "4 strata: N_h 30, n_h 10, f_h 0.3333",
-    output,
-    fixed = TRUE
-  )))
+  at <- which(output == "  40/120 units in 4 strata")
+  expect_identical(
+    output[at + 1:3],
+    c("  N_h  30", "  n_h  10", "  f_h  0.3333")
+  )
 })
 
 test_that("summary.tbl_sample shows allocation with stratum name", {
   output <- capture.output(summary(fix_strat_prop))
-  expect_true(any(grepl("by stratum", output)))
+  expect_true("  stratify  stratum (proportional)" %in% output)
 })
 
 test_that("summary.tbl_sample works for unstratified design", {
   output <- capture.output(summary(fix_srs))
-  expect_true(any(grepl("N =", output)))
-  expect_true(any(grepl("n =", output)))
+  expect_true(any(grepl("^  [0-9]+/[0-9]+ units$", output)))
+  expect_false(any(grepl("N_h", output, fixed = TRUE)))
 })
 
 test_that("summary.tbl_sample shows weight diagnostics", {
-  output <- capture.output(summary(fix_strat_prop))
-  expect_true(any(grepl("DEFF", output)))
-  expect_true(any(grepl("n_eff", output)))
-  expect_true(any(grepl("CV", output)))
+  # Unequal weights print the full table.
+  output <- capture.output(summary(fix_strat_pps))
+  expect_identical(
+    strsplit(trimws(output[which(output == "Weights") + 1L]), " +")[[1]],
+    c("mean", "min", "max", "CV", "Kish", "DEFF", "n_eff")
+  )
 })
 
 test_that("as_svydesign produces valid survey object", {

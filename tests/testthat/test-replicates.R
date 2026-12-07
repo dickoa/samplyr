@@ -586,10 +586,9 @@ test_that("summary reports replicate count and omits weight diagnostics", {
   output <- capture.output(summary(result))
   output_text <- paste(output, collapse = "\n")
 
-  expect_match(output_text, "reps = 3")
-  expect_match(output_text, "n/rep")
-  expect_match(output_text, "per replicate")
-  expect_match(output_text, "omitted")
+  expect_identical(output[2], "120 rows, 3 replicates, seed 1")
+  expect_true("  40/120 units in 4 strata (per replicate)" %in% output)
+  expect_match(output_text, "not computed for stacked replicates")
 })
 
 test_that("summary shows full weight diagnostics for single replicate", {
@@ -600,8 +599,9 @@ test_that("summary shows full weight diagnostics for single replicate", {
   output <- capture.output(summary(result))
   output_text <- paste(output, collapse = "\n")
 
-  expect_match(output_text, "DEFF")
-  expect_no_match(output_text, "omitted")
+  # Equal weights print as their one value.
+  expect_identical(output[which(output == "Weights") + 1L], "  6")
+  expect_no_match(output_text, "stacked replicates")
 })
 
 ## Replicated multi-phase execution
@@ -747,8 +747,9 @@ test_that("summary handles NA in .replicate gracefully", {
 
   output <- capture.output(summary(result))
   output_text <- paste(output, collapse = "\n")
-  # Falls back to the non-replicated display, which shows DEFF.
-  expect_match(output_text, "DEFF")
+  # Falls back to the display of one sample, which computes the weights.
+  expect_identical(output[which(output == "Weights") + 1L], "  6")
+  expect_no_match(output_text, "stacked replicates")
 })
 
 test_that("tbl_sum omits replicate line when .replicate has NA", {

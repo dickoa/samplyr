@@ -96,6 +96,9 @@ then one over the sum of those chances, and it owes nothing to the design
 weight, which cancels. A frame drawn with replacement, whose chances are
 expected hits, is refused by this export as said above, and
 \code{\link[=as_svrepdesign]{as_svrepdesign()}} takes it.
+With chances resolved by \code{\link[=exante_overlaps]{exante_overlaps()}}, both exports refuse it
+when a register could not be checked unit by unit against the frame its
+component was drawn from (\code{samplyr_error_register_unverified}).
 
 The estimator of Bankier (1986), often named with this one, is another.
 It keeps each unit once and weights it by one over its probability of

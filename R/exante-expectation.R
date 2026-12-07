@@ -228,8 +228,15 @@ resolve_exante_expectation <- function(
   n_rows <- nrow(walked$register)
   expectation <- rep(1, n_rows)
   log_sum <- numeric(n_rows)
-  for (resolved in walked$stages) {
-    chance <- exante_stage_chances(resolved, n_rows)
+  stage_chances <- lapply(walked$stages, exante_stage_chances, n_rows = n_rows)
+  stage_certain <- lapply(seq_along(walked$stages), function(k) {
+    exante_stage_certainty(
+      walked$stages[[k]],
+      walked$design$stages[[k]]$draw_spec,
+      n_rows
+    )
+  })
+  for (chance in stage_chances) {
     expectation <- expectation * chance
     log_sum <- log_sum + log(chance)
   }
@@ -257,6 +264,9 @@ resolve_exante_expectation <- function(
   list(
     keys = walked$keys,
     expectation = expectation,
+    stage_chances = stage_chances,
+    stage_certain = stage_certain,
+    register = walked$register,
     expectation_kind = design_expectation_kind(design),
     expectation_quality = quality
   )
@@ -548,6 +558,32 @@ exante_stage_chances <- function(resolved, n_rows) {
   chances
 }
 
+#' Which rows of a register a stage takes with certainty
+#'
+#' By the rule the digest applies: an inclusion probability of one is
+#' certainty, and an expected hit count of one is not, so a stage drawn with
+#' replacement takes with certainty only the units its declared rule names.
+#' @noRd
+exante_stage_certainty <- function(resolved, draw_spec, n_rows) {
+  flags <- rep(FALSE, n_rows)
+  kind <- if (is_multi_hit_method(draw_spec)) {
+    "expected_hits"
+  } else {
+    "inclusion_probability"
+  }
+  for (pool in resolved$pools) {
+    certain <- unit_certainty_flags(
+      kind,
+      pool$chance,
+      draw_spec,
+      list(pool$certain),
+      length(pool$chance)
+    )
+    flags[pool$rows] <- certain[pool$row_units] %in% TRUE
+  }
+  flags
+}
+
 #' The parent identity the next stage groups by
 #'
 #' `resolve_exante_pools()` maps a row to its parent through the ancestry key
@@ -606,7 +642,11 @@ exante_parent_registry <- function(resolved) {
 #'   reordered rows or extra columns can pass the available checks and
 #'   still raise `samplyr_warning_register_unverified`, because the digest
 #'   cannot confirm which chance belongs to each key. The same warning is
-#'   raised when no usable digest is available. If the checks detect a
+#'   raised when no usable digest is available. The survey exports then
+#'   refuse `estimator = "expected"` on the stack
+#'   (`samplyr_error_register_unverified`), since that estimator reads the
+#'   chance of every unit, selected or not. A register whose chances read
+#'   no design column is not affected. If the checks detect a
 #'   mismatch in row count, required design columns, pool sizes or
 #'   selection chances, the register is refused.
 #' @param ... Must be empty. Arguments after it are matched by exact name.
@@ -770,13 +810,14 @@ resolve_exante_overlaps <- function(
   key_col <- names(spec$by)
   register_col <- unname(spec$by)
 
-  unverified <- vapply(
+  status <- vapply(
     frames,
     function(nm) {
       check_register_record(samples[[nm]], spec$frames[[nm]], nm, call)
     },
-    logical(1)
+    character(1)
   )
+  unverified <- status == "unverified"
   resolved <- lapply(frames, function(nm) {
     resolve_exante_expectation(
       executed_design(samples[[nm]]),
@@ -852,17 +893,19 @@ resolve_exante_overlaps <- function(
                records no key, so it cannot tell a reordered or extended
                register from one whose keys or design values moved between
                units the sample did not select.",
-        "i" = "The expected estimator reads each unit's own chance. Pass the
-               frame {.fn execute} used to have it checked."
+        "i" = "The expected estimator reads each unit's own chance, so the
+               survey exports refuse it on this stack. Pass the frame
+               {.fn execute} used to have it checked."
       ),
       class = "samplyr_warning_register_unverified",
       call = call
     )
   }
 
-  new_resolved_overlaps(
+  out <- new_resolved_overlaps(
     matrices,
     n_uncovered = register_uncovered_count(resolved, register_col),
+    register_status = status,
     expectation_quality = vapply(
       resolved,
       function(x) x$expectation_quality,
@@ -874,6 +917,47 @@ resolve_exante_overlaps <- function(
       character(1)
     )
   )
+  attr(out, "prn_registers") <- list(
+    prns = lapply(stats::setNames(frames, frames), function(nm) {
+      register_stage_prns(samples[[nm]], resolved[[nm]], register_col, key_col)
+    }),
+    exact = stats::setNames(status == "exact", frames)
+  )
+  out
+}
+
+#' The PRN each register unit faced a random selection on
+#'
+#' A unit is drawn on a stage's PRN only when the component executed that
+#' stage and the unit faced a random selection there: a positive chance and
+#' no certainty, read by `exante_stage_certainty()`. A certainty or a unit
+#' of size zero is not drawn on it.
+#' @return A data frame of the key columns, named `key_col`, and `.prn`, or
+#'   NULL when no such unit exists.
+#' @noRd
+register_stage_prns <- function(sample, resolved, register_col, key_col) {
+  design <- get_design(sample)
+  keys <- vctrs::new_data_frame(
+    stats::setNames(.subset(resolved$keys, register_col), key_col)
+  )
+  out <- list()
+  for (k in get_stages_executed(sample)) {
+    col <- design$stages[[k]]$draw_spec$prn
+    value <- if (!is_null(col)) resolved$register[[col]]
+    chance <- resolved$stage_chances[[k]]
+    if (!is.numeric(value) || is_null(chance)) {
+      next
+    }
+    drawn <- !is.na(chance) & chance > 0 & !resolved$stage_certain[[k]]
+    out <- c(
+      out,
+      list(vctrs::new_data_frame(c(
+        vctrs::vec_slice(keys, drawn),
+        list(.prn = value[drawn])
+      )))
+    )
+  }
+  if (length(out) > 0L) vctrs::vec_unique(vctrs::vec_rbind(!!!out))
 }
 
 #' Refuse a register that is not the frame its component was drawn from
@@ -885,7 +969,11 @@ resolve_exante_overlaps <- function(
 #' The frame execute() used, by its exact fingerprint, is checked whole. Any
 #' other register whose pools and chances match is returned as unverified,
 #' since pools and chances compared as sets cannot tie a key to its chance.
-#' @return TRUE when the register could not be checked unit by unit.
+#' @return `"exact"` for the frame execute() used, `"unverified"` when the
+#'   register could not be checked unit by unit, `"chances"` when its chances
+#'   read no column, and `"unchecked"` without a usable digest. Only an exact
+#'   register vouches for the values of columns the chances do not read,
+#'   such as a PRN.
 #' @noRd
 check_register_record <- function(component, register, frame, call) {
   digest <- get_frame_digest(component)
@@ -905,7 +993,7 @@ check_register_record <- function(component, register, frame, call) {
       class = "samplyr_warning_register_unverified",
       call = call
     )
-    return(FALSE)
+    return("unchecked")
   }
   design <- executed_design(component)
   stages <- get_stages_executed(component)
@@ -915,7 +1003,7 @@ check_register_record <- function(component, register, frame, call) {
     !is_null(record$fingerprint_exact) &&
       identical(record$fingerprint_exact, frame_content_hash(register))
   ) {
-    return(FALSE)
+    return("exact")
   }
   problem <- frame_record_problem(
     record,
@@ -948,7 +1036,7 @@ check_register_record <- function(component, register, frame, call) {
   }
   # Pools and chances read as sets cannot tie a key to its chance. A frame
   # whose chances read no column has nothing to tie.
-  !is_null(record$fingerprint_roles)
+  if (is_null(record$fingerprint_roles)) "chances" else "unverified"
 }
 
 #' How many units of the registers no frame can select
@@ -1032,7 +1120,8 @@ new_resolved_overlaps <- function(
   matrices,
   expectation_quality = NULL,
   expectation_kind = NULL,
-  n_uncovered = 0L
+  n_uncovered = 0L,
+  register_status = NULL
 ) {
   structure(
     list(
@@ -1041,7 +1130,8 @@ new_resolved_overlaps <- function(
       resolved = matrices,
       n_uncovered = as.integer(n_uncovered),
       expectation_quality = expectation_quality,
-      expectation_kind = expectation_kind
+      expectation_kind = expectation_kind,
+      register_status = register_status
     ),
     class = "samplyr_resolved_overlaps"
   )

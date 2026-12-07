@@ -1352,7 +1352,7 @@ test_that("the design and the comparison show the declaration", {
     cli::ansi_strip(capture.output(print(design))),
     collapse = "\n"
   )
-  expect_match(printed, "Variance strata: pair", fixed = TRUE)
+  expect_match(printed, "variance_strata = pair", fixed = TRUE)
   plain <- sampling_design() |> stratify_by(region) |> draw(n = 1)
   result <- compare_designs(design, plain, vs_frame())
   row <- result$specification[
@@ -1383,12 +1383,10 @@ test_that("the summary counts the declared variance strata", {
       n_strata_pooled = 4L
     )
   )
-  printed <- cli::ansi_strip(capture.output(print(summary(s))))
-  expect_true(any(grepl(
-    "Variance strata: pair, 4 strata pooled in 2 groups, 2 groups of one stratum",
-    printed,
-    fixed = TRUE
-  )))
+  printed <- capture.output(print(summary(s)))
+  expect_true("  stratify  region, variance_strata = pair" %in% printed)
+  expect_true("  pooled    4 strata in 2 groups" %in% printed)
+  expect_true("  unpooled  2 strata" %in% printed)
   # A stratum taken whole holds no drawn unit, so its group is not counted.
   frame <- data.frame(
     id = 1:23,

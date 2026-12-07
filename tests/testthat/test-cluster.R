@@ -556,14 +556,9 @@ test_that("nesting is resolved at execution and written as declared", {
   expect_null(design$stages[[1]]$clusters$within)
 
   s <- execute(design, frame, seed = 1)
-  printed <- cli::ansi_strip(capture.output(print(get_design(s))))
-  expect_true(any(grepl(
-    "Cluster: town (within county)",
-    printed,
-    fixed = TRUE
-  )))
-  printed <- cli::ansi_strip(capture.output(print(design)))
-  expect_true(any(grepl("Cluster: town$", printed)))
+  printed <- format(get_design(s))
+  expect_true("  cluster   town (within county)" %in% printed)
+  expect_true("  cluster   town" %in% format(design))
 
   # The file carries the declaration, not a resolution of one frame.
   path <- withr::local_tempfile(fileext = ".json")

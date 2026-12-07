@@ -835,6 +835,199 @@ test_that("a minority of shared PRNs that carries the variance is reported", {
   )
 })
 
+## The same unit at full precision: a value of 53 random bits cannot tie by
+## chance, so one tie couples the frames and the variance is refused.
+test_that("one shared PRN at full precision couples the frames", {
+  skip_if_not_installed("survey")
+  set.seed(11)
+  frame <- data.frame(id = 1:20, a = TRUE, b = TRUE, y = c(100, rep(0, 19)))
+  frame_a <- transform(frame, u = stats::runif(20))
+  frame_b <- transform(frame, u = c(frame_a$u[1], stats::runif(19)))
+  expect_false(any(frame_a$u[-1] %in% frame_b$u[-1]))
+  design <- sampling_design() |> draw(frac = 0.5, method = "bernoulli", prn = u)
+  frames <- list(a = frame_a, b = frame_b)
+  stack <- stack_frames(
+    a = execute(design, frame_a, seed = 1),
+    b = execute(design, frame_b, seed = 2),
+    key = id,
+    membership = c(a = "a", b = "b"),
+    overlaps = exante_overlaps(frames, by = c(id = "id"))
+  )
+  expect_identical(attr(stack, "prn_coupled"), "a and b")
+  expect_error(
+    as_svydesign(stack, estimator = "expected"),
+    class = "samplyr_error_frame_stack_coupled"
+  )
+  expect_error(
+    as_svrepdesign(stack, type = "rwyb", replicates = 20),
+    class = "samplyr_error_frame_stack_coupled"
+  )
+  # The same tie rounded to six decimals is one chance can give.
+  frames <- lapply(frames, function(f) transform(f, u = round(u, 6)))
+  rounded <- stack_frames(
+    a = execute(design, frames$a, seed = 1),
+    b = execute(design, frames$b, seed = 2),
+    key = id,
+    membership = c(a = "a", b = "b"),
+    overlaps = exante_overlaps(frames, by = c(id = "id"))
+  )
+  expect_length(attr(rounded, "prn_coupled"), 0L)
+  expect_identical(attr(rounded, "prn_tied"), "a and b (1 of 20 units)")
+})
+
+## A register tie couples frames only where both drew on the PRN. The tie on
+## a certainty, and the tie on the PRN of a stage that did not run, refused
+## the variance of frames drawn independently.
+test_that("register ties on units no frame drew on its PRN couple nothing", {
+  skip_if_not_installed("survey")
+  set.seed(3)
+  frame <- data.frame(
+    id = 1:20,
+    a = TRUE,
+    b = TRUE,
+    size = c(1000, rep(10, 19))
+  )
+  frame_a <- transform(frame, u = stats::runif(20))
+  frame_b <- transform(frame, u = c(frame_a$u[1], stats::runif(19)))
+  design <- sampling_design() |>
+    draw(
+      n = 8,
+      method = "pps_poisson",
+      mos = size,
+      prn = u,
+      certainty_size = 500
+    )
+  a <- execute(design, frame_a, seed = 1)
+  expect_true(a$.certainty_1[a$id == 1])
+  stack <- stack_frames(
+    a = a,
+    b = execute(design, frame_b, seed = 2),
+    key = id,
+    membership = c(a = "a", b = "b"),
+    overlaps = exante_overlaps(
+      list(a = frame_a, b = frame_b),
+      by = c(id = "id")
+    )
+  )
+  expect_length(attr(stack, "prn_coupled"), 0L)
+  expect_length(attr(stack, "prn_tied"), 0L)
+  expect_s3_class(as_svydesign(stack, estimator = "expected"), "multiframe")
+
+  # The tie is on the PRN of the second stage, and both ran the first only.
+  frame <- data.frame(id = 1:40, psu = rep(1:10, each = 4), a = TRUE, b = TRUE)
+  frame_a <- transform(
+    frame,
+    p1 = rep(stats::runif(10), each = 4),
+    p2 = stats::runif(40)
+  )
+  frame_b <- transform(
+    frame,
+    p1 = rep(stats::runif(10), each = 4),
+    p2 = c(frame_a$p2[1], stats::runif(39))
+  )
+  design <- sampling_design() |>
+    add_stage("psu") |>
+    cluster_by(psu) |>
+    draw(frac = 0.5, method = "bernoulli", prn = p1) |>
+    add_stage("hh") |>
+    draw(frac = 0.5, method = "bernoulli", prn = p2)
+  stacked <- function(stages) {
+    stack_frames(
+      a = execute(design, frame_a, stages = stages, seed = 1),
+      b = execute(design, frame_b, stages = stages, seed = 2),
+      key = id,
+      membership = c(a = "a", b = "b"),
+      overlaps = exante_overlaps(
+        list(a = frame_a, b = frame_b),
+        by = c(id = "id")
+      )
+    )
+  }
+  expect_length(attr(stacked(1), "prn_coupled"), 0L)
+  # Once the stage runs, the unit is drawn on the shared PRN in both.
+  expect_identical(attr(stacked(1:2), "prn_coupled"), "a and b")
+})
+
+## A unit with one expected hit under a stage drawn with replacement can be
+## hit zero, one or more times, so its shared PRN couples the frames. It was
+## read as a certainty and the tie dropped.
+test_that("a shared PRN at one expected hit couples frames drawn with replacement", {
+  on.exit(sondage::unregister_method("stack_wr_prn"), add = TRUE)
+  sondage::register_method(
+    "stack_wr_prn",
+    "wr",
+    sample_fn = function(hits, n = NULL, prn = NULL, ...) {
+      rep(order(prn)[seq_len(min(n, length(hits)))], length.out = n)
+    },
+    supports_prn = TRUE,
+    probabilities = "exact"
+  )
+  set.seed(5)
+  frame <- data.frame(id = 1:10, a = TRUE, b = TRUE, size = c(5, rep(5 / 9, 9)))
+  frame_a <- transform(frame, u = c(0.987654321, stats::runif(9, 0, 0.9)))
+  frame_b <- transform(frame, u = c(0.987654321, stats::runif(9, 0, 0.9)))
+  design <- sampling_design() |>
+    draw(n = 2, method = "pps_stack_wr_prn", mos = size, prn = u)
+  a <- execute(design, frame_a, seed = 1)
+  b <- execute(design, frame_b, seed = 2)
+  # Neither frame selected the unit, so only the registers hold the tie.
+  expect_false(1L %in% c(a$id, b$id))
+  stack <- stack_frames(
+    a = a,
+    b = b,
+    key = id,
+    membership = c(a = "a", b = "b"),
+    overlaps = exante_overlaps(
+      list(a = frame_a, b = frame_b),
+      by = c(id = "id")
+    )
+  )
+  expect_identical(attr(stack, "prn_coupled"), "a and b")
+})
+
+## A register edited after the draw is not evidence of what the draw read.
+## One unsampled PRN set equal to the other frame's refused the variance of
+## frames drawn on distinct PRNs.
+test_that("a tie found only in an unverified register warns", {
+  skip_if_not_installed("survey")
+  set.seed(11)
+  frame <- data.frame(id = 1:20, a = TRUE, b = TRUE, y = c(100, rep(0, 19)))
+  frame_a <- transform(frame, u = stats::runif(20))
+  frame_b <- transform(frame, u = stats::runif(20))
+  design <- sampling_design() |> draw(frac = 0.5, method = "bernoulli", prn = u)
+  a <- execute(design, frame_a, seed = 1)
+  b <- execute(design, frame_b, seed = 2)
+  out <- setdiff(1:20, c(a$id, b$id))[[1L]]
+  register_b <- frame_b
+  register_b$u[out] <- frame_a$u[out]
+  stacked <- function(register) {
+    stack_frames(
+      a = a,
+      b = b,
+      key = id,
+      membership = c(a = "a", b = "b"),
+      overlaps = exante_overlaps(
+        list(a = frame_a, b = register),
+        by = c(id = "id")
+      )
+    )
+  }
+  expect_warning(
+    stack <- stacked(register_b),
+    class = "samplyr_warning_register_unverified"
+  )
+  expect_length(attr(stack, "prn_coupled"), 0L)
+  expect_identical(attr(stack, "prn_tied"), "a and b (1 of 20 units)")
+  expect_warning(
+    as_svydesign(stack),
+    class = "samplyr_warning_frame_stack_prn_shared"
+  )
+  # The frames as drawn hold no tie.
+  stack <- stacked(frame_b)
+  expect_length(attr(stack, "prn_coupled"), 0L)
+  expect_length(attr(stack, "prn_tied"), 0L)
+})
+
 test_that("the tie count comes from a source that holds the ties", {
   # The register compares more units but ties none of them, so the
   # sample's count is reported.
@@ -842,6 +1035,209 @@ test_that("the tie count comes from a source that holds the ties", {
   expect_identical(prn_tie_phrase("a and b", counts), "a and b (1 of 4 units)")
   counts[[2]][["tied"]] <- 2L
   expect_identical(prn_tie_phrase("a and b", counts), "a and b (2 of 9 units)")
+})
+
+## Frame a selected a unit on a PRN that frame b, which did not select it,
+## held at full precision in the frame it was drawn from. An extra column in
+## a's register made the register comparison inconclusive, and the tie only
+## warned.
+test_that("a recorded PRN tied to the other frame's exact register couples them", {
+  skip_if_not_installed("survey")
+  set.seed(23)
+  frame <- data.frame(id = 1:20, a = TRUE, b = TRUE, y = c(100, rep(0, 19)))
+  frame_a <- transform(frame, u = stats::runif(20))
+  frame_b <- transform(frame, u = stats::runif(20))
+  frame_a$u[1] <- frame_b$u[1] <- 0.311111111
+  a <- execute(
+    sampling_design() |> draw(frac = 0.5, method = "bernoulli", prn = u),
+    frame_a,
+    seed = 1
+  )
+  b <- execute(
+    sampling_design() |> draw(frac = 0.2, method = "bernoulli", prn = u),
+    frame_b,
+    seed = 2
+  )
+  # Only a selected the unit, and no other unit shares a PRN.
+  expect_true(1L %in% a$id)
+  expect_false(1L %in% b$id)
+  expect_identical(intersect(frame_a$u, frame_b$u), 0.311111111)
+  stacked <- function(register_a, register_b) {
+    stack_frames(
+      a = a,
+      b = b,
+      key = id,
+      membership = c(a = "a", b = "b"),
+      overlaps = exante_overlaps(
+        list(a = register_a, b = register_b),
+        by = c(id = "id")
+      )
+    )
+  }
+  noted <- transform(frame_a, note = "extra")
+  expect_warning(
+    stack <- stacked(noted, frame_b),
+    class = "samplyr_warning_register_unverified"
+  )
+  expect_identical(attr(stack, "prn_coupled"), "a and b")
+  for (export in list(
+    function(x) as_svydesign(x),
+    function(x) as_svrepdesign(x, type = "rwyb", replicates = 10)
+  )) {
+    expect_error(export(stack), class = "samplyr_error_frame_stack_coupled")
+  }
+  # Both registers exact, the case that already coupled.
+  expect_identical(attr(stacked(frame_a, frame_b), "prn_coupled"), "a and b")
+  # b's register is not exact: the tie is evidence of nothing it drew.
+  expect_warning(
+    stack <- stacked(frame_a, transform(frame_b, note = "extra")),
+    class = "samplyr_warning_register_unverified"
+  )
+  expect_length(attr(stack, "prn_coupled"), 0L)
+  expect_identical(attr(stack, "prn_tied"), "a and b (1 of 20 units)")
+})
+
+## A sample without a PRN record falls back on its PRN column, which can be
+## edited after the draw. Compared with the other frame's exact register, an
+## edited value refused the variance of frames whose exact registers held
+## distinct PRNs.
+test_that("a PRN column read without a record is not a recorded draw", {
+  skip_if_not_installed("survey")
+  set.seed(11)
+  frame <- data.frame(id = 1:20, a = TRUE, b = TRUE, y = c(100, rep(0, 19)))
+  frame_a <- transform(frame, u = stats::runif(20))
+  frame_b <- transform(frame, u = stats::runif(20))
+  design <- sampling_design() |> draw(frac = 0.5, method = "bernoulli", prn = u)
+  a <- execute(design, frame_a, seed = 1)
+  b <- execute(design, frame_b, seed = 2)
+  unit <- setdiff(a$id, b$id)[[1L]]
+  metadata <- attr(a, "metadata")
+  metadata$prn_record <- NULL
+  attr(a, "metadata") <- metadata
+  a$u[a$id == unit] <- frame_b$u[unit]
+  stacked <- function(register_a) {
+    stack_frames(
+      a = a,
+      b = b,
+      key = id,
+      membership = c(a = "a", b = "b"),
+      overlaps = exante_overlaps(
+        list(a = register_a, b = frame_b),
+        by = c(id = "id")
+      )
+    )
+  }
+  # Both registers exact: they hold the values drawn on, which differ.
+  stack <- stacked(frame_a)
+  expect_length(attr(stack, "prn_coupled"), 0L)
+  expect_length(attr(stack, "prn_tied"), 0L)
+  expect_no_warning(
+    as_svydesign(stack),
+    class = "samplyr_warning_frame_stack_prn_shared"
+  )
+  # Without an exact register for a, the column's tie is only reported.
+  expect_warning(
+    stack <- stacked(transform(frame_a, note = "extra")),
+    class = "samplyr_warning_register_unverified"
+  )
+  expect_length(attr(stack, "prn_coupled"), 0L)
+  # Counted over a's selected rows, all of which b's register lists.
+  expect_identical(
+    attr(stack, "prn_tied"),
+    sprintf("a and b (1 of %d units)", nrow(a))
+  )
+  expect_warning(
+    as_svydesign(stack),
+    class = "samplyr_warning_frame_stack_prn_shared"
+  )
+})
+
+## Both frames selected a unit, one sample had no PRN record, and its PRN
+## column, edited after the draw, matched the other frame's value. The tie
+## refused the variance even when the exact registers held distinct PRNs.
+test_that("an edited PRN column on a unit both frames selected is not a shared draw", {
+  skip_if_not_installed("survey")
+  set.seed(11)
+  frame <- data.frame(id = 1:40, a = TRUE, b = TRUE, y = c(100, rep(0, 39)))
+  frame_a <- transform(frame, u = stats::runif(40))
+  frame_b <- transform(frame, u = stats::runif(40))
+  design <- sampling_design() |> draw(frac = 0.5, method = "bernoulli", prn = u)
+  a <- execute(design, frame_a, seed = 1)
+  b <- execute(design, frame_b, seed = 2)
+  common <- intersect(a$id, b$id)
+  expect_gt(length(common), 2L)
+  unit <- common[[1L]]
+  metadata <- attr(a, "metadata")
+  metadata$prn_record <- NULL
+  attr(a, "metadata") <- metadata
+  a$u[a$id == unit] <- b$u[b$id == unit]
+  stacked <- function(...) {
+    stack_frames(
+      a = a,
+      b = b,
+      key = id,
+      membership = c(a = "a", b = "b"),
+      ...
+    )
+  }
+  # The exact registers hold the values drawn on, which differ.
+  stack <- stacked(
+    overlaps = exante_overlaps(
+      list(a = frame_a, b = frame_b),
+      by = c(id = "id")
+    )
+  )
+  expect_length(attr(stack, "prn_coupled"), 0L)
+  expect_length(attr(stack, "prn_tied"), 0L)
+  for (export in list(
+    function(x) as_svydesign(x),
+    function(x) as_svrepdesign(x, type = "rwyb", replicates = 10)
+  )) {
+    expect_no_warning(
+      export(stack),
+      class = "samplyr_warning_frame_stack_prn_shared"
+    )
+  }
+  # Without registers, one tie on a column value is only reported.
+  stack <- stacked()
+  expect_length(attr(stack, "prn_coupled"), 0L)
+  expect_identical(
+    attr(stack, "prn_tied"),
+    sprintf("a and b (1 of %d units)", length(common))
+  )
+  expect_warning(
+    as_svydesign(stack),
+    class = "samplyr_warning_frame_stack_prn_shared"
+  )
+})
+
+test_that("samples without a PRN record drawn on one PRN set still couple", {
+  set.seed(12)
+  frame <- data.frame(id = 1:40, a = TRUE, b = TRUE, u = stats::runif(40))
+  strip <- function(s) {
+    metadata <- attr(s, "metadata")
+    metadata$prn_record <- NULL
+    attr(s, "metadata") <- metadata
+    s
+  }
+  a <- strip(execute(
+    sampling_design() |> draw(frac = 0.5, method = "bernoulli", prn = u),
+    frame,
+    seed = 1
+  ))
+  b <- strip(execute(
+    sampling_design() |> draw(frac = 0.3, method = "bernoulli", prn = u),
+    frame,
+    seed = 2
+  ))
+  expect_null(attr(a, "metadata")$prn_record)
+  stack <- stack_frames(
+    a = a,
+    b = b,
+    key = id,
+    membership = c(a = "a", b = "b")
+  )
+  expect_identical(attr(stack, "prn_coupled"), "a and b")
 })
 
 test_that("registers show PRNs shared by units only one frame selected", {
@@ -1021,24 +1417,71 @@ test_that("print reports the frames, the key and what is not combined", {
   frames <- frame_fixture()
   output <- capture.output(print(frames))
 
-  expect_true(any(grepl("Frame Stack", output)))
-  expect_true(any(grepl("2 frames over key id", output)))
-  expect_true(any(grepl("a: 4 rows, in_a, no seed", output)))
-  expect_true(any(grepl("b: 4 rows, in_b, no seed", output)))
-  expect_true(any(grepl("not composited here", output)))
+  # Units 3 and 4 are in both frames, and each frame took them.
+  expect_identical(
+    output,
+    c(
+      "Frame stack (2 frames, key id)",
+      "",
+      "frame  rows  membership  seed",
+      "a         4  in_a        none",
+      "b         4  in_b        none",
+      "",
+      "overlap  4/8 rows in more than one frame"
+    )
+  )
+  expect_identical(output, format(frames))
 })
 
 test_that("summary reports the domains in canonical order", {
   frames <- frame_fixture()
   output <- capture.output(summary(frames))
 
-  expect_true(any(grepl("2 frames \\| 8 rows \\| key id", output)))
-  # Domain lines end in a row count, frame lines in a seed.
-  domains <- grep(" rows$", output, value = TRUE)
+  expect_identical(output[1], "Frame stack (2 frames, 8 rows, key id)")
+  domains <- output[seq(
+    which(output == "Domains (sample rows)") + 1L,
+    length(output)
+  )]
   expect_identical(
-    sub("^. ", "", domains),
-    c("a: 2 rows", "a+b: 4 rows", "b: 2 rows")
+    domains,
+    c("  domain  rows", "  a          2", "  a+b        4", "  b          2")
   )
+  expect_identical(output, format(summary(frames)))
+})
+
+## A key of four columns gave a 77-column heading at width 60 in print()
+## and an 85-column one in summary().
+test_that("a long key wraps in the heading with every column named", {
+  withr::local_options(width = 60L)
+  frame <- data.frame(
+    region_code = rep(1:2, each = 10),
+    province_code = 1L,
+    commune_code = 1L,
+    household_number = 1:20,
+    a = TRUE,
+    b = TRUE
+  )
+  design <- sampling_design() |> draw(n = 4)
+  frames <- stack_frames(
+    a = execute(design, frame, seed = 1),
+    b = execute(design, frame, seed = 2),
+    key = c(region_code, province_code, commune_code, household_number),
+    membership = c(a = "a", b = "b")
+  )
+  for (out in list(format(frames), format(summary(frames)))) {
+    expect_true(all(fmt_display_width(out) <= 60L))
+    heading <- paste(
+      trimws(out[seq_len(which(out == "")[[1L]] - 1L)]),
+      collapse = " "
+    )
+    expect_match(
+      heading,
+      "key region_code, province_code, commune_code and household_number)",
+      fixed = TRUE
+    )
+  }
+  expect_identical(capture.output(print(frames)), format(frames))
+  expect_identical(capture.output(summary(frames)), format(summary(frames)))
 })
 
 test_that("print returns its input invisibly", {
@@ -1077,6 +1520,26 @@ test_that("summary returns the figures it prints", {
     capture.output(print(summary(frames)))
   )
   expect_identical(returned, summarized)
+})
+
+test_that("summary prints each seed as the whole number given", {
+  seeded <- function(seed_a, seed_b) {
+    stack_frames(
+      a = frame_component("in_a", seed = seed_a),
+      b = frame_component("in_b", seed = seed_b),
+      membership = c(a = "in_a", b = "in_b"),
+      key = id
+    )
+  }
+  seed_column <- function(stack) {
+    lines <- format(summary(stack))
+    rows <- lines[match("Frames", lines) + 1L + 1:2]
+    vapply(strsplit(trimws(rows), " +"), function(f) f[length(f)], "")
+  }
+  # A seed of 1 next to one of 100000 printed as 1e+00 and 1e+05.
+  expect_identical(seed_column(seeded(1, 100000)), c("1", "100000"))
+  expect_identical(seed_column(seeded(100000, NULL)), c("100000", "none"))
+  expect_identical(seed_column(seeded(123456789, 7)), c("123456789", "7"))
 })
 
 ## Compositions with the longitudinal feature
@@ -1232,5 +1695,60 @@ test_that("the key can name its column through .data", {
       key = "id"
     ),
     class = "samplyr_error_stack_frames_key"
+  )
+})
+
+test_that("a frame name with braces prints as written", {
+  population <- frame_population()
+  frames <- stack_frames(
+    `a{1}` = frame_component("in_a", population),
+    b = frame_component("in_b", population),
+    membership = c(`a{1}` = "in_a", b = "in_b"),
+    key = id
+  )
+  printed <- capture.output(print(frames))
+  expect_identical(printed[4], "a{1}      4  in_a        none")
+  summarized <- capture.output(print(summary(frames)))
+  expect_true("  a{1}+b     4" %in% summarized)
+})
+
+test_that("the overlap line counts rows in more than one frame", {
+  # Disjoint registers give no overlap among the sampled rows.
+  population <- data.frame(id = 1:6, in_a = rep(c(TRUE, FALSE), each = 3))
+  population$in_b <- !population$in_a
+  frames <- stack_frames(
+    a = frame_component("in_a", population),
+    b = frame_component("in_b", population),
+    membership = c(a = "in_a", b = "in_b"),
+    key = id
+  )
+  expect_identical(
+    format(frames)[7],
+    "overlap  none among the 6 sampled rows"
+  )
+})
+
+test_that("a saved stack prints its frames and the receipt it lacks", {
+  frames <- stack_frames(
+    a = frame_component("in_a", seed = 1),
+    b = frame_component("in_b", seed = 2),
+    membership = c(a = "in_a", b = "in_b"),
+    key = id
+  )
+  path <- withr::local_tempfile(fileext = ".json")
+  suppressWarnings(write_design(frames, path))
+  printed <- capture.output(print(read_design(path)))
+  expect_identical(
+    printed,
+    c(
+      "Frame stack (2 frames, key id)",
+      "",
+      "frame  membership  seed",
+      "a      in_a           1",
+      "b      in_b           2",
+      "",
+      "Receipt",
+      "  fingerprint  none (frames not verified on replay)"
+    )
   )
 })

@@ -1140,9 +1140,9 @@ test_that("summary() handles single-row sample without NA", {
     execute(frame, seed = 1)
 
   output <- capture.output(summary(sample))
-  # CV is 0, not NA.
-  cv_line <- output[grepl("CV", output)]
-  expect_false(grepl("NA", cv_line))
+  # One weight prints as its value, with no CV of NA.
+  expect_identical(output[which(output == "Weights") + 1L], "  100")
+  expect_false(any(grepl("NA", output, fixed = TRUE)))
 })
 
 test_that("draw() stores min_n, max_n, certainty_size, and round", {

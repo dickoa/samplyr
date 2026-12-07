@@ -1568,10 +1568,14 @@ check_panel_record_schedule <- function(
   refuse <- function(requirement, stated) {
     abort_panel_record_malformed(requirement, stated, what = what, call = call)
   }
-  # A JSON null, empty array or empty object states no schedule.
+  # A saved sample states no schedule as NULL, a JSON receipt also as an
+  # empty array or object.
   if (
     is_null(schedule) ||
-      (is.list(schedule) && !is.data.frame(schedule) && length(schedule) == 0L)
+      (receipt &&
+        is.list(schedule) &&
+        !is.data.frame(schedule) &&
+        length(schedule) == 0L)
   ) {
     if (receipt && length(checksum) > 0L) {
       refuse(
@@ -1618,7 +1622,8 @@ check_panel_record_schedule <- function(
     has <- function(name) name %in% names(schedule)
     cells <- function(name) as.list(schedule[[name]])
   } else if (
-    !is.data.frame(schedule) &&
+    receipt &&
+      !is.data.frame(schedule) &&
       is.list(schedule) &&
       all(vapply(
         schedule,
@@ -2049,6 +2054,35 @@ check_panel_record_fields <- function(record, what, call = caller_env()) {
       "must list {.field pool_vars} as distinct column names, or none at all
        for a single pool",
       record$pool_vars,
+      what = what,
+      call = call
+    )
+  }
+
+  policy <- record$small_pool_policy
+  if (
+    !(length(policy) == 1L &&
+      is.character(policy) &&
+      policy %in% c("error", "permanent"))
+  ) {
+    abort_panel_record_malformed(
+      "must state {.field small_pool_policy} as {.val error} or
+       {.val permanent}",
+      policy,
+      what = what,
+      call = call
+    )
+  }
+  schedule <- record[["schedule"]]
+  # Only a schedule declared at the master draw can make a pool permanent.
+  if (
+    identical(policy, "permanent") &&
+      (identical(record$certainty, "assigned") || length(schedule) == 0L)
+  ) {
+    abort_panel_record_malformed(
+      "must state {.field small_pool_policy} as {.val error} unless the
+       master declared a schedule of its own",
+      policy,
       what = what,
       call = call
     )

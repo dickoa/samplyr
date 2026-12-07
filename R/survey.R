@@ -7657,6 +7657,9 @@ survey_export_call <- function(fn, args) {
 #' weight, which cancels. A frame drawn with replacement, whose chances are
 #' expected hits, is refused by this export as said above, and
 #' [as_svrepdesign()] takes it.
+#' With chances resolved by [exante_overlaps()], both exports refuse it
+#' when a register could not be checked unit by unit against the frame its
+#' component was drawn from (`samplyr_error_register_unverified`).
 #'
 #' The estimator of Bankier (1986), often named with this one, is another.
 #' It keeps each unit once and weights it by one over its probability of
@@ -8199,6 +8202,8 @@ check_multiframe_estimator <- function(
     )
   }
 
+  check_register_status(attr(x, "overlaps"), names(x), call = call)
+
   if (!is_null(theta)) {
     abort_samplyr(
       c(
@@ -8213,6 +8218,80 @@ check_multiframe_estimator <- function(
     )
   }
   invisible(NULL)
+}
+
+#' Refuse expected weights read from a register not checked unit by unit
+#'
+#' The status of each frame is the result of `check_register_record()`,
+#' kept by `exante_overlaps()`. Only an exact register ties every key to its
+#' chance, and a register whose chances read no column has nothing to tie.
+#' Resolved overlaps without a status for a frame, as a stack built before
+#' it was kept, are refused too.
+#' @noRd
+check_register_status <- function(overlaps, frames, call = caller_env()) {
+  if (!is_resolved_overlaps(overlaps)) {
+    return(invisible(NULL))
+  }
+  status <- overlaps$register_status
+  status <- if (is.character(status)) unname(status[frames]) else NULL
+  status <- status %||% rep(NA_character_, length(frames))
+  unverified <- frames[status %in% "unverified"]
+  unchecked <- frames[status %in% "unchecked"]
+  unrecorded <- frames[
+    !status %in% c("exact", "chances", "unverified", "unchecked")
+  ]
+  if (length(unverified) + length(unchecked) + length(unrecorded) == 0L) {
+    return(invisible(NULL))
+  }
+  abort_samplyr(
+    c(
+      "{.code estimator = \"expected\"} needs registers checked unit by unit
+       against the frames the samples were drawn from.",
+      if (length(unverified) > 0L) {
+        c(
+          "x" = "The register{?s} of {.val {unverified}} {?is/are} not the frame
+                 {.fn execute} used, row for row and column for column."
+        )
+      },
+      if (length(unchecked) > 0L) {
+        c(
+          "x" = "{.val {unchecked}} record{?s/} no usable frame digest to check
+                 {cli::qty(length(unchecked))}{?its/their} register against."
+        )
+      },
+      if (length(unrecorded) > 0L) {
+        c(
+          "x" = "The stack holds no record of the register check for
+                 {.val {unrecorded}}."
+        )
+      },
+      "i" = "The estimator reads the chance of every unit, selected or not.
+             Weights and chances that match as sets cannot show that two
+             unselected units did not trade chances, which changes the
+             estimate.",
+      if (length(unverified) > 0L) {
+        c(
+          "i" = "Pass the frame {.fn execute} used for {.val {unverified}} to
+                 {.fn exante_overlaps}, unchanged, and stack the components
+                 again."
+        )
+      },
+      if (length(unchecked) > 0L) {
+        c(
+          "i" = "For {.val {unchecked}}, declare the chances with
+                 {.fn declared_overlaps}."
+        )
+      },
+      if (length(unrecorded) > 0L) {
+        c(
+          "i" = "Stack the components again with {.fn exante_overlaps}, which
+                 records it."
+        )
+      }
+    ),
+    class = "samplyr_error_register_unverified",
+    call = call
+  )
 }
 
 #' The row of its stack component behind each row a component exports

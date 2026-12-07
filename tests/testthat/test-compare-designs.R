@@ -1,3 +1,9 @@
+## The printed comparison, wide enough that no line wraps
+comparison_lines <- function(x) {
+  withr::with_options(list(width = 200L), format(x))
+}
+comparison_text <- function(x) paste(comparison_lines(x), collapse = "\n")
+
 ## compare_designs(): allocations and probabilities of two designs on one frame
 
 # Three regions of four districts. Each district has two PHC and two non-PHC
@@ -478,21 +484,20 @@ test_that("the comparison prints its verdict and each check", {
     compare_frame(),
     key = compound
   )
-  text <- paste(capture.output(print(result)), collapse = "\n")
-  expect_match(text, "Allocations agree on this frame.", fixed = TRUE)
-  expect_match(text, "Stage 3 targets: agree.", fixed = TRUE)
-  expect_match(
-    text,
-    "Stage 1 method: srswor in x, pps_brewer in y.",
-    fixed = TRUE
-  )
-  expect_match(
-    text,
-    "Stage 1 measure of size: none in x, district_pop in y.",
-    fixed = TRUE
-  )
+  lines <- comparison_lines(result)
+  expect_identical(capture.output(print(result)), format(result))
+  expect_identical(lines[2], "Allocations agree on this frame.")
+  stage_3 <- lines[which(startsWith(lines, "Stage 3 ")) + 0:3]
+  expect_match(stage_3[1], "^Stage 3 +x +y$")
+  expect_match(stage_3[2:4], "  (units|pools|targets) .* agree$")
+  outside <- lines[seq(
+    which(lines == "Outside the verdict") + 1L,
+    length(lines)
+  )]
+  expect_match(outside[1], "^  stage 1 method +srswor +pps_brewer$")
+  expect_match(outside[2], "^  stage 1 mos +none +district_pop$")
   # Stage 3 has no measure of size in either design.
-  expect_no_match(text, "Stage 3 measure of size", fixed = TRUE)
+  expect_false(any(grepl("stage 3 mos", lines, fixed = TRUE)))
 })
 
 test_that("a stage of one pool and a reserve are named in plain words", {
@@ -507,36 +512,32 @@ test_that("a stage of one pool and a reserve are named in plain words", {
   }
   plain <- sampling_design() |> draw(n = 8)
   text <- printed(plain, sampling_design() |> draw(n = 8, reserve = 4))
-  expect_match(
-    text,
-    "Methods, measures of size and reserves, outside the verdict:",
-    fixed = TRUE
-  )
-  expect_match(text, "Stage 1 reserve: none in x, 4 in y.", fixed = TRUE)
-  expect_no_match(text, "measure of size: none in x, 4", fixed = TRUE)
+  expect_match(text, "\nOutside the verdict\n  reserve  none  4$")
+  expect_no_match(text, "mos", fixed = TRUE)
   # The reserve lengthens the list, so the targets differ although the takes
   # agree, and the check says which.
   expect_match(
     text,
-    "The takes agree, but x lists 8 units in all and y 12.",
+    paste0(
+      "\n  targets  8     8   differ\n",
+      "           the takes agree, but x lists 8 units in all and y 12\n"
+    ),
     fixed = TRUE
   )
-  expect_no_match(text, "x takes 8 units in all, y 8", fixed = TRUE)
 
+  # One pool needs no line naming it: the takes are in the columns.
   text <- printed(plain, sampling_design() |> draw(n = 6))
-  expect_match(text, "Stage 1 targets: differ. The pool differs.", fixed = TRUE)
-  expect_match(
-    text,
-    "Methods and measures of size, outside the verdict:",
-    fixed = TRUE
-  )
+  expect_match(text, "\n  targets  8   6   differ$")
+  # Both are srswor without a measure of size, so nothing differs outside.
+  expect_no_match(text, "Outside the verdict", fixed = TRUE)
 
   text <- printed(plain, sampling_design() |> stratify_by(st) |> draw(n = 4))
   expect_match(
     text,
-    "x forms 1 pool and y forms 2. y splits the pool of x.",
+    "\n  pools    1   2   differ\n           y splits the pool of x\n",
     fixed = TRUE
   )
+  expect_match(text, "\n  targets  not_run$")
   expect_no_match(text, "NA", fixed = TRUE)
 })
 
@@ -566,15 +567,18 @@ test_that("methods and measures of size are listed outside the verdict", {
   expect_identical(spec$x[1:2], c("pps_brewer", "district_pop"))
   expect_identical(spec$y[1:2], c("pps_systematic", "district_hh"))
   expect_identical(spec$x[6], NA_character_)
-  text <- paste(capture.output(print(result)), collapse = "\n")
+  text <- comparison_text(result)
   expect_match(
     text,
-    "Stage 1 method: pps_brewer in x, pps_systematic in y.",
+    "\n  stage 1 method  pps_brewer    pps_systematic\n",
     fixed = TRUE
   )
   expect_match(
     text,
-    "district_pop in x, district_hh in y, proportional on this frame.",
+    paste0(
+      "\n  stage 1 mos     district_pop  district_hh\n",
+      "                  proportional on this frame"
+    ),
     fixed = TRUE
   )
 
@@ -663,8 +667,8 @@ test_that("approximate probabilities are compared as targets", {
   expect_identical(result$verdict, "agree")
   expect_identical(result$expectation_quality, "approximate")
   expect_identical(result$checks$check, c("expectations", "target_coverage"))
-  text <- paste(capture.output(print(result)), collapse = "\n")
-  expect_match(text, "Target coverage: agree.", fixed = TRUE)
+  text <- comparison_text(result)
+  expect_match(text, "\n  target_coverage  agree", fixed = TRUE)
   expect_match(
     text,
     "First-order inclusion probability targets agree on this frame.",
@@ -718,12 +722,10 @@ test_that("a control sort is listed although the probabilities agree", {
   expect_identical(spec$x[[3]], "c(province, commune)")
   expect_identical(spec$y[[3]], NA_character_)
   expect_identical(spec$status[[3]], "differ")
-  text <- paste(capture.output(print(result)), collapse = "\n")
-  expect_match(text, "Specification, outside the verdict:", fixed = TRUE)
+  text <- comparison_text(result)
   expect_match(
     text,
-    "Stage 1 control sort: c(province, commune) in x, none in y.",
-    fixed = TRUE
+    "\nOutside the verdict\n  control  province, commune  none$"
   )
   expect_no_match(text, "does not spread", fixed = TRUE)
 })
@@ -768,11 +770,13 @@ test_that("a sort that cannot spread the sample is named in print", {
     result$specification$status,
     c("same", "same", "differ")
   )
-  text <- paste(capture.output(print(result)), collapse = "\n")
+  text <- comparison_text(result)
   expect_match(
     text,
-    "c(province, commune) in x, none in y. The sort does not spread a pps_brewer sample.",
-    fixed = TRUE
+    paste0(
+      "\n  control  province, commune  none\n",
+      "           the sort does not spread a pps_brewer sample$"
+    )
   )
 })
 
@@ -822,8 +826,6 @@ compare_hits_frame <- function() {
   data.frame(id = 1:6, size = c(1, 1, 2, 4, 8, 16))
 }
 
-comparison_text <- function(x) paste(capture.output(print(x)), collapse = "\n")
-
 test_that("two designs with repeated hits are compared on expected hits", {
   frame <- compare_hits_frame()
   expect_identical(sum(frame$size), 32)
@@ -850,11 +852,10 @@ test_that("two designs with repeated hits are compared on expected hits", {
   text <- comparison_text(same)
   expect_match(text, "Expected hits agree on this frame.", fixed = TRUE)
   # A shared kind is named by the heading alone.
-  expect_no_match(text, "Kind of expectation", fixed = TRUE)
+  expect_no_match(text, "kind", fixed = TRUE)
   expect_match(
     text,
-    "Methods and measures of size, outside the verdict:",
-    fixed = TRUE
+    "\nOutside the verdict\n  method  pps_multinomial  pps_chromy$"
   )
 
   # Half the take halves every value.
@@ -900,6 +901,8 @@ test_that("the kind of expectation stays outside the verdict", {
       stage = c(NA_integer_, NA_integer_),
       check = c("expectations", "coverage"),
       status = c("agree", "agree"),
+      x = c(NA_character_, NA_character_),
+      y = c(NA_character_, NA_character_),
       detail = c(
         paste(
           "6 units, 0 differ. Largest absolute difference 0,",
@@ -924,10 +927,8 @@ test_that("the kind of expectation stays outside the verdict", {
   )
   expect_match(
     text,
-    "Kind of expectation: expected hits in x, inclusion probability in y.",
-    fixed = TRUE
+    "\n  kind    expected_hits  inclusion_probability$"
   )
-  expect_match(text, "Specification, outside the verdict:", fixed = TRUE)
 
   swapped <- compare_designs(
     without,
@@ -942,8 +943,7 @@ test_that("the kind of expectation stays outside the verdict", {
   )
   expect_match(
     comparison_text(swapped),
-    "Kind of expectation: inclusion probability in x, expected hits in y.",
-    fixed = TRUE
+    "\n  kind    inclusion_probability  expected_hits$"
   )
 
   # Two designs without replacement keep their heading, which names the kind.
@@ -1317,5 +1317,87 @@ test_that("refusals that depend on the frame leave a comparison unresolved", {
     exante_expectation(over, full, key = id),
     "execution refuses too",
     class = "samplyr_error_exante_unsupported"
+  )
+})
+
+## The checks store each design's figures, and the print shows them
+
+test_that("each check holds the counts and takes of both designs", {
+  frame <- compare_frame()
+  two_stage <- function(n1, n2, reserve = NULL) {
+    sampling_design() |>
+      add_stage() |>
+      stratify_by(region) |>
+      cluster_by(district) |>
+      draw(n = n1) |>
+      add_stage() |>
+      draw(n = n2, reserve = reserve)
+  }
+  result <- compare_designs(
+    two_stage(2, 3),
+    two_stage(2, 4),
+    frame,
+    key = compound
+  )
+  checks <- result$checks
+  n_districts <- as.character(dplyr::n_distinct(frame$district))
+  n_regions <- as.character(dplyr::n_distinct(frame$region))
+  expect_identical(
+    checks$x[checks$stage == 1L],
+    c(
+      n_districts,
+      n_regions,
+      as.character(2L * dplyr::n_distinct(frame$region))
+    )
+  )
+  expect_identical(checks$y[checks$stage == 1L], checks$x[checks$stage == 1L])
+  # A later stage gives its take per pool, as the pools table holds it.
+  pools_2 <- result$pools[result$pools$stage == 2L, ]
+  expect_identical(
+    checks[checks$stage == 2L & checks$check == "targets", c("x", "y")],
+    tibble::tibble(
+      x = format(unique(pools_2$n_target_x)),
+      y = format(unique(pools_2$n_target_y))
+    )
+  )
+  expect_identical(
+    checks$status[checks$check == "targets"],
+    c("agree", "differ")
+  )
+})
+
+test_that("format() is what print() shows, at every width", {
+  result <- compare_designs(
+    sampling_design() |> stratify_by(region) |> draw(n = 20),
+    sampling_design() |>
+      stratify_by(region) |>
+      draw(
+        n = 20,
+        method = "lpm2",
+        mos = households,
+        spread = c(longitude, latitude)
+      ),
+    bfa_eas,
+    key = ea_id
+  )
+  set.seed(3)
+  before <- .Random.seed
+  shown <- withVisible(printed <- capture.output(print(result)))
+  expect_identical(.Random.seed, before)
+  expect_identical(printed, format(result))
+  for (w in c(40L, 60L, 80L)) {
+    lines <- withr::with_options(list(width = w), format(result))
+    expect_true(all(nchar(lines) <= w), label = w)
+    # Narrow or wide, both designs' values reach the print.
+    expect_true(any(grepl("longitude, latitude", lines, fixed = TRUE)))
+  }
+  expect_identical(
+    withr::with_options(list(width = 60L), format(result))[9:12],
+    c(
+      "Outside the verdict",
+      "  method   srswor  lpm2",
+      "  mos      none    households",
+      "  spread   none    longitude, latitude"
+    )
   )
 })

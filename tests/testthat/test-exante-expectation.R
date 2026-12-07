@@ -1739,7 +1739,7 @@ test_that("a stack resolves a frame with repeated hits to expected hits", {
   output <- paste(capture.output(print(stack)), collapse = "\n")
   expect_match(
     output,
-    "Frame \"b\" can select a unit more than once, so its overlaps are expected hits",
+    "\nhits     b can select a unit more than once, so the overlaps are expected hits",
     fixed = TRUE
   )
   plain <- paste(capture.output(print(exante_stack())), collapse = "\n")

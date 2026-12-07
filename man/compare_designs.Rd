@@ -61,7 +61,11 @@ or \code{"expected_hits"} (see \code{\link[=exante_expectation]{exante_expectati
 otherwise. It does not enter the verdict.
 \item \code{checks}: a tibble with one row per check, with \code{stage} (\code{NA} for a
 check of the whole design), \code{check}, \code{status} (\code{"agree"}, \code{"differ"},
-\code{"unresolved"} or \code{"not_run"}) and \code{detail}.
+\code{"unresolved"} or \code{"not_run"}), \code{x} and \code{y} and \code{detail}. \code{x} and \code{y}
+hold each design's count of units or pools, or its take: the total at
+the first stage and the range per pool at a later one, which is \code{NA}
+for a random size. They are \code{NA} for a check that did not run and at
+the expectation level.
 \item \code{pools}: at the allocation level, one row per pool the two designs
 share, with \code{stage}, \code{pool_key}, \code{N}, \code{n_target_x}, \code{n_target_y},
 \code{n_expected_x}, \code{n_expected_y} and \code{agree}.
@@ -101,16 +105,18 @@ proportional to size. The expectation level compares the designs as they
 would select.
 
 At either level, the method and the measure of size of each stage are
-listed side by side, outside the verdict. Two designs can agree on their
-probabilities with different methods, and a requirement written with the
-default method differs from the design that meets it by construction, so
-the list describes the two specifications without judging them.
+set side by side in \code{specification}, outside the verdict, and the print
+lists those that differ under \verb{Outside the verdict}. Two designs can
+agree on their probabilities with different methods, and a requirement
+written with the default method differs from the design that meets it by
+construction, so the list describes the two specifications without
+judging them.
 
-The list also shows a control sort, balancing variables, spatial
+The list also holds a control sort, balancing variables, spatial
 coordinates and permanent random numbers when either design sets them.
 They leave the first-order probabilities unchanged, so neither level can
 see them, although a sort changes which samples are possible and how the
-sample spreads. The printed line for a sort says when the method of the
+sample spreads. The printed row for a sort says when the method of the
 stage does not spread the sample over the sorted variables.
 }
 \section{Allocation}{
@@ -155,7 +161,7 @@ A design drawn with replacement or with minimum replacement is compared
 on its expected hits. Such a design and one drawn without replacement
 agree when their values agree, since equal values give equal weights.
 The kind of each design does not enter the verdict. When the two kinds
-differ, the print lists them outside the verdict, with the methods.
+differ, the print lists them outside the verdict, as \code{kind}.
 }
 
 \section{What is not compared}{

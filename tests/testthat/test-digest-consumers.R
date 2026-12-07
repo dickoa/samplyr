@@ -73,18 +73,33 @@ test_that("summary reports balance and bound diagnostics", {
   s <- sampling_design() |>
     draw(n = 20, method = "cube", mos = mos, aux = c(y, bound(stratum))) |>
     execute(test_frame, seed = 62)
-  out <- paste(capture.output(summary(s)), collapse = "\n")
-  expect_match(out, "Balance on y: target ", fixed = TRUE)
-  expect_match(out, "HT estimate", fixed = TRUE)
-  expect_match(out, "Count bounds satisfied: 4/4 levels.", fixed = TRUE)
+  out <- capture.output(summary(s))
+  expect_true("  bounds  4/4 levels satisfied" %in% out)
+  at <- which(startsWith(out, "  balance "))
+  expect_match(out[at], "^  balance +target +HT estimate +residual$")
+  expect_match(out[at + 1L], "^  y +-?[0-9]")
+})
+
+test_that("each balance figure prints with its own digits", {
+  agg <- data.frame(
+    term = c("x", "z"),
+    target = c(0.5, 10000),
+    realized = c(0.5, 1234567.891),
+    residual = c(0, 0.01)
+  )
+  # One format() over the column printed 10000 as 10000.0.
+  out <- format_balance_table(agg, 80L)
+  cells <- strsplit(trimws(out[3:4]), " +")
+  expect_identical(cells[[1]], c("x", "0.5", "0.5", "+0"))
+  expect_identical(cells[[2]], c("z", "10000", "1234570", "+0.01"))
 })
 
 test_that("summary reports certainty selections from the registry", {
   s <- sampling_design() |>
     draw(n = 12, method = "pps_brewer", mos = mos, certainty_size = 180) |>
     execute(test_frame, seed = 4, frame_digest = "full")
-  out <- paste(capture.output(summary(s)), collapse = "\n")
-  expect_match(out, "5 certainty selections", fixed = TRUE)
+  out <- capture.output(summary(s))
+  expect_true("  certainty  5 units" %in% out)
 })
 
 test_that("summary falls back to the sample-based report without a digest", {
@@ -92,8 +107,9 @@ test_that("summary falls back to the sample-based report without a digest", {
     stratify_by(stratum, alloc = "proportional") |>
     draw(n = 40) |>
     execute(test_frame, seed = 2, frame_digest = "none")
-  out <- paste(capture.output(summary(s)), collapse = "\n")
-  expect_match(out, "4 strata: N_h 30, n_h 10, f_h 0.3333", fixed = TRUE)
+  out <- capture.output(summary(s))
+  at <- which(out == "  40/120 units in 4 strata")
+  expect_identical(out[at + 1:3], c("  N_h  30", "  n_h  10", "  f_h  0.3333"))
 })
 
 test_that("pools under different parents keep distinct lines", {
@@ -115,11 +131,16 @@ test_that("pools under different parents keep distinct lines", {
     execute(frame, seed = 2)
   out <- capture.output(summary(s))
   # A merged display would show N 6, n 2, f 0.6667.
-  expect_true(any(grepl(
-    "2 pools: N_h 3, n_h 1, f_h 0.3333",
-    out,
-    fixed = TRUE
-  )))
+  at <- which(out == "Stage 2")
+  expect_identical(
+    out[at + 4:7],
+    c(
+      "  2/6 clusters in 2 pools",
+      "  N_h    3",
+      "  n_h    1",
+      "  f_h    0.3333"
+    )
+  )
   expect_false(any(grepl("0.6667", out, fixed = TRUE)))
   fs <- frame_summary(s, stages = 2, detail = "pool")
   expect_identical(nrow(fs), 2L)

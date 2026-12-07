@@ -2152,8 +2152,11 @@
           "minimum": 1
         },
         "unit": {
-          "type": "string",
-          "minLength": 1
+          "enum": [
+            "cluster",
+            "occurrence",
+            "element"
+          ]
         },
         "key_vars": {
           "type": "array",
@@ -2175,12 +2178,16 @@
           "type": "boolean"
         },
         "certainty": {
-          "type": "string",
-          "minLength": 1
+          "enum": [
+            "permanent",
+            "assigned"
+          ]
         },
         "small_pool_policy": {
-          "type": "string",
-          "minLength": 1
+          "enum": [
+            "error",
+            "permanent"
+          ]
         },
         "pools": {
           "type": "array",

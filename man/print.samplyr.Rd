@@ -2,38 +2,65 @@
 % Please edit documentation in R/print.R
 \name{print.samplyr}
 \alias{print.samplyr}
+\alias{format.sampling_design}
 \alias{print.sampling_design}
 \alias{tbl_sum.tbl_sample}
 \alias{tbl_format_footer.tbl_sample}
-\alias{print.rotation_program}
-\alias{print.rotation_occasion}
+\alias{format.frame_stack}
 \alias{print.frame_stack}
-\alias{print.shared_sample_design}
+\alias{format.frame_stack_design}
 \alias{print.frame_stack_design}
+\alias{format.rotation_program}
+\alias{print.rotation_program}
+\alias{format.rotation_occasion}
+\alias{print.rotation_occasion}
+\alias{format.shared_sample_design}
+\alias{print.shared_sample_design}
+\alias{format.samplyr_overlap_spec}
 \alias{print.samplyr_overlap_spec}
+\alias{format.samplyr_exante_overlap_spec}
 \alias{print.samplyr_exante_overlap_spec}
+\alias{format.samplyr_design_comparison}
 \alias{print.samplyr_design_comparison}
 \title{Print methods for samplyr objects}
 \usage{
+\method{format}{sampling_design}(x, ...)
+
 \method{print}{sampling_design}(x, ...)
 
 \method{tbl_sum}{tbl_sample}(x, ...)
 
 \method{tbl_format_footer}{tbl_sample}(x, setup, ...)
 
-\method{print}{rotation_program}(x, ...)
-
-\method{print}{rotation_occasion}(x, ...)
+\method{format}{frame_stack}(x, ...)
 
 \method{print}{frame_stack}(x, ...)
 
-\method{print}{shared_sample_design}(x, ...)
+\method{format}{frame_stack_design}(x, ...)
 
 \method{print}{frame_stack_design}(x, ...)
 
+\method{format}{rotation_program}(x, ...)
+
+\method{print}{rotation_program}(x, ...)
+
+\method{format}{rotation_occasion}(x, ...)
+
+\method{print}{rotation_occasion}(x, ...)
+
+\method{format}{shared_sample_design}(x, ...)
+
+\method{print}{shared_sample_design}(x, ...)
+
+\method{format}{samplyr_overlap_spec}(x, ...)
+
 \method{print}{samplyr_overlap_spec}(x, ...)
 
+\method{format}{samplyr_exante_overlap_spec}(x, ...)
+
 \method{print}{samplyr_exante_overlap_spec}(x, ...)
+
+\method{format}{samplyr_design_comparison}(x, ...)
 
 \method{print}{samplyr_design_comparison}(x, ...)
 }
@@ -45,14 +72,34 @@
 \item{setup}{The setup object pillar passes to its footer method.}
 }
 \value{
-For \code{print()} methods, \code{x} invisibly.
+For \code{print()} methods, \code{x} invisibly. For \code{format()} methods, a
+character vector with one element per printed line.
 
 For \code{tbl_sum()}, a named character vector of header lines.
 
 For \code{tbl_format_footer()}, a character vector of footer lines.
 }
 \description{
-Print methods for samplyr objects
+Designs, comparisons, frame stacks, rotation programs and the
+specifications they take print as plain text, wrapped to
+\code{getOption("width")}. Each class has a \code{format()} method that returns the
+lines \code{print()} writes, so the output can be captured or written to a
+file.
+}
+\details{
+A design prints one block per stage, headed \verb{Stage k} or
+\verb{Stage k: label}, with one line for each of \code{stratify}, \code{cluster} and
+\code{draw} that the stage sets. A stage with no draw yet shows
+\verb{draw  (not set)}. A design read back with \code{\link[=read_design]{read_design()}} adds a
+\code{Receipt} block with the seed and the rows of its execution, and says
+when no frame fingerprint was saved.
+
+The header of a \code{tbl_sample} keeps the layout of a tibble. Its \code{Sampling}
+line counts the units of the last stage, named as units, clusters or
+draws, over the units of the frame when the frame digest records them.
+Its \code{Weights} line gives the mean and range of \code{.weight}, or the one
+value when every weight is equal. \code{\link[=summary.tbl_sample]{summary.tbl_sample()}} gives the
+figures of each stage.
 }
 \seealso{
 Other helpers:

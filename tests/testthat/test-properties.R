@@ -16,7 +16,7 @@ test_that("weight sum = N for stratified SRSWOR", {
     draw(n = 40) |>
     execute(frame, seed = 4)
 
-  expect_equal(sum(result$.weight), nrow(frame), tolerance = 1)
+  expect_equal(sum(result$.weight), nrow(frame))
 })
 
 test_that("within-stratum weight sum = N_h for stratified designs", {

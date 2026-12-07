@@ -1,3 +1,9 @@
+## The summary as one string, wide enough that no line wraps
+summary_text <- function(x) {
+  lines <- withr::with_options(list(width = 200L), format(summary(x)))
+  paste(lines, collapse = "\n")
+}
+
 test_that("summary distinguishes sample fractions from inclusion probabilities", {
   set.seed(42)
   frame <- data.frame(
@@ -9,22 +15,19 @@ test_that("summary distinguishes sample fractions from inclusion probabilities",
   equal_sample <- sampling_design() |>
     draw(n = 20, method = "cube", aux = x) |>
     execute(frame, seed = 1)
-  equal_txt <- paste(capture.output(summary(equal_sample)), collapse = "\n")
+  equal_txt <- summary_text(equal_sample)
 
-  expect_match(equal_txt, "N = 100, n = 20, f = 0.2000", fixed = TRUE)
+  expect_match(equal_txt, "\n  20/100 units\n", fixed = TRUE)
   expect_false(grepl("mean f", equal_txt, fixed = TRUE))
   expect_false(grepl("unit-specific", equal_txt, fixed = TRUE))
 
   unequal_sample <- sampling_design() |>
     draw(n = 20, method = "cube", mos = size, aux = x) |>
     execute(frame, seed = 1)
-  unequal_txt <- paste(
-    capture.output(summary(unequal_sample)),
-    collapse = "\n"
-  )
+  unequal_txt <- summary_text(unequal_sample)
 
-  expect_match(unequal_txt, "N = 100, n = 20, f = 0.2000", fixed = TRUE)
-  expect_match(unequal_txt, "MOS size", fixed = TRUE)
+  expect_match(unequal_txt, "\n  20/100 units\n", fixed = TRUE)
+  expect_match(unequal_txt, "draw      cube, mos = size, aux = x", fixed = TRUE)
   expect_false(grepl("mean inclusion fraction", unequal_txt, fixed = TRUE))
 })
 
@@ -34,9 +37,9 @@ test_that("summary uses concise with-replacement wording", {
     draw(n = 5, method = "srswr") |>
     execute(frame, seed = 1)
 
-  txt <- paste(capture.output(summary(sample)), collapse = "\n")
+  txt <- summary_text(sample)
   expect_match(txt, "srswr (with replacement)", fixed = TRUE)
-  expect_match(txt, "n = 5 draws (no FPC)", fixed = TRUE)
+  expect_match(txt, "\n  5 draws (no FPC)", fixed = TRUE)
   expect_false(grepl(";", txt, fixed = TRUE))
 })
 
@@ -46,9 +49,9 @@ test_that("summary labels PMR without calling it with replacement", {
     draw(n = 8, method = "pps_chromy", mos = size) |>
     execute(frame, seed = 3)
 
-  txt <- paste(capture.output(summary(sample)), collapse = "\n")
+  txt <- summary_text(sample)
   expect_match(txt, "pps_chromy (minimum replacement)", fixed = TRUE)
-  expect_match(txt, "n = 8 draws (no FPC)", fixed = TRUE)
+  expect_match(txt, "\n  8 draws (no FPC)", fixed = TRUE)
   expect_false(grepl("pps_chromy (with replacement)", txt, fixed = TRUE))
 })
 
@@ -72,23 +75,17 @@ test_that("summary omits fractions when pool N is unknown", {
     diagnostics = NULL
   )
 
-  single_txt <- paste(
-    capture.output(samplyr:::summary_stage_realization(stage, FALSE)),
-    collapse = "\n"
-  )
-  expect_match(single_txt, "N = NA, n = 2", fixed = TRUE)
-  expect_false(grepl(", f =", single_txt, fixed = TRUE))
+  single <- summary_digest_realization(stage, FALSE)
+  expect_identical(summary_count_line(single), "2 units")
+  expect_null(single$f)
 
   stage$pools <- rbind(
     stage$pools,
     transform(stage$pools, pool_id = 2L, N = 10L)
   )
-  multi_txt <- paste(
-    capture.output(samplyr:::summary_stage_realization(stage, FALSE)),
-    collapse = "\n"
-  )
-  expect_match(multi_txt, "N_h", fixed = TRUE)
-  expect_false(grepl("f_h", multi_txt, fixed = TRUE))
+  multi <- summary_digest_realization(stage, FALSE)
+  labels <- vapply(summary_figures(multi), `[[`, "", "label")
+  expect_identical(labels, c("N_h", "n_h"))
 })
 
 test_that("WR summary omits an invalid universe denominator", {
@@ -97,10 +94,10 @@ test_that("WR summary omits an invalid universe denominator", {
     draw(n = 60000, method = "srswr") |>
     execute(frame, seed = 2)
 
-  txt <- paste(capture.output(summary(sample)), collapse = "\n")
-  expect_match(txt, "n = 60,000 | stages = 1/1", fixed = TRUE)
-  expect_match(txt, "n = 60,000 draws (no FPC)", fixed = TRUE)
-  expect_false(grepl("60,000 of 44,570", txt, fixed = TRUE))
+  txt <- summary_text(sample)
+  expect_match(txt, "\n60,000 rows, seed 2\n", fixed = TRUE)
+  expect_match(txt, "\n  60,000 draws (no FPC)", fixed = TRUE)
+  expect_false(grepl("44,570", txt, fixed = TRUE))
   expect_identical(
     unname(tbl_sum(sample)["Sampling"]),
     "1 stage | 60,000 draws"
@@ -113,8 +110,8 @@ test_that("WOR summary retains its universe denominator", {
     draw(n = 5) |>
     execute(frame, seed = 2)
 
-  txt <- paste(capture.output(summary(sample)), collapse = "\n")
-  expect_match(txt, "n = 5 of 20", fixed = TRUE)
+  txt <- summary_text(sample)
+  expect_match(txt, "\n5/20 rows, seed 2\n", fixed = TRUE)
   expect_identical(
     unname(tbl_sum(sample)["Sampling"]),
     "1 stage | 5/20 units"
@@ -134,38 +131,27 @@ test_that("WR fallback counts clustered draw occurrences", {
   expect_identical(dplyr::n_distinct(sample$.draw_1), 5L)
   expect_gt(nrow(sample), 5L)
   expect_lt(dplyr::n_distinct(sample$cluster), 5L)
-  txt <- paste(capture.output(summary(sample)), collapse = "\n")
-  expect_match(txt, "n = 5 draws (no FPC)", fixed = TRUE)
-  expect_false(grepl(
-    paste0("n = ", nrow(sample), " draws"),
-    txt,
-    fixed = TRUE
-  ))
+  txt <- summary_text(sample)
+  expect_match(txt, "\n  5 draws (no FPC)", fixed = TRUE)
+  expect_false(grepl(paste(nrow(sample), "draws"), txt, fixed = TRUE))
 
   sample$.draw_1 <- NULL
-  fallback_txt <- paste(capture.output(summary(sample)), collapse = "\n")
+  fallback_txt <- summary_text(sample)
   n_clusters <- dplyr::n_distinct(sample$cluster)
   expect_match(
     fallback_txt,
-    paste0("n = ", n_clusters, " selected clusters (no FPC)"),
+    paste0("\n  ", n_clusters, " clusters (no FPC)"),
     fixed = TRUE
   )
-  expect_false(grepl("n = 5 draws", fallback_txt, fixed = TRUE))
+  expect_false(grepl("5 draws", fallback_txt, fixed = TRUE))
 
   element_sample <- sampling_design() |>
     draw(n = 5, method = "srswr") |>
     execute(data.frame(id = seq_len(10)), seed = 6, frame_digest = "none")
   element_sample$.draw_1 <- NULL
-  element_txt <- paste(
-    capture.output(summary(element_sample)),
-    collapse = "\n"
-  )
-  expect_match(
-    element_txt,
-    "n = 5 selected units (no FPC)",
-    fixed = TRUE
-  )
-  expect_false(grepl("n = 5 draws", element_txt, fixed = TRUE))
+  element_txt <- summary_text(element_sample)
+  expect_match(element_txt, "\n  5 units (no FPC)", fixed = TRUE)
+  expect_false(grepl("5 draws", element_txt, fixed = TRUE))
 })
 
 test_that("WR fallback qualifies restarted draw indices by ancestry", {
@@ -191,8 +177,7 @@ test_that("WR fallback qualifies restarted draw indices by ancestry", {
   )
   expect_identical(nrow(occurrences), 6L)
   expect_gt(nrow(sample), nrow(occurrences))
-  txt <- paste(capture.output(summary(sample)), collapse = "\n")
-  expect_match(txt, "n = 6 draws (no FPC)", fixed = TRUE)
+  expect_match(summary_text(sample), "\n  6 draws (no FPC)", fixed = TRUE)
 })
 
 test_that("WOR fallback counts later stages in pools of parent units", {
@@ -208,10 +193,16 @@ test_that("WOR fallback counts later stages in pools of parent units", {
     sample <- suppressMessages(
       execute(design, frame, seed = 3, frame_digest = digest)
     )
-    txt <- cli::ansi_strip(capture.output(summary(sample)))
-    lines <- txt[grepl("N_h|N = ", txt)]
-    # Only a digest knows the universe pools and the scope they cover.
-    sub(" [|] .*$", "", sub("^(. [0-9]+)/[0-9]+ ", "\\1 ", lines))
+    # Only a digest knows the universe pools, so the counts are compared.
+    lapply(summary(sample)$stages_summary, function(st) {
+      r <- st$realization
+      c(
+        pools = r$n_pools,
+        N = summary_range(r$N),
+        n = summary_range(r$n),
+        f = summary_range(r$f, fmt_rate)
+      )
+    })
   }
 
   stratified <- sampling_design() |>
@@ -230,12 +221,12 @@ test_that("WOR fallback counts later stages in pools of parent units", {
     add_stage() |>
     draw(n = 2)
   expect_identical(
-    realization(stratified, "none")[2],
-    "* 12 pools: N_h 3, n_h 1, f_h 0.3333"
+    realization(stratified, "none")[[2]],
+    c(pools = "12", N = "3", n = "1", f = "0.3333")
   )
   expect_identical(
-    realization(plain, "none")[2],
-    "* 6 pools: N_h 6, n_h 2, f_h 0.3333"
+    realization(plain, "none")[[2]],
+    c(pools = "6", N = "6", n = "2", f = "0.3333")
   )
   expect_identical(
     realization(stratified, "none"),
@@ -255,12 +246,12 @@ test_that("WOR fallback counts later stages in pools of parent units", {
   )
   expect_lt(nrow(dplyr::distinct(as.data.frame(sample), h, ea)), 4L)
   expect_identical(
-    realization(repeated, "none")[1],
-    "* 4 pools: N_h 6, n_h 2, f_h 0.3333"
+    realization(repeated, "none")[[2]],
+    c(pools = "4", N = "6", n = "2", f = "0.3333")
   )
   expect_identical(
-    realization(repeated, "none"),
-    realization(repeated, "summary")
+    realization(repeated, "none")[[2]],
+    realization(repeated, "summary")[[2]]
   )
 })
 
@@ -286,16 +277,10 @@ test_that("replicated WR ranges place draws before the qualifier", {
     diagnostics = NULL
   )
 
-  txt <- paste(
-    capture.output(samplyr:::summary_stage_realization(stage, TRUE)),
-    collapse = "\n"
+  expect_identical(
+    summary_count_line(summary_digest_realization(stage, TRUE)),
+    "5 to 7 draws across replicates (no FPC)"
   )
-  expect_match(
-    txt,
-    "n = 5 to 7 draws across replicates (no FPC)",
-    fixed = TRUE
-  )
-  expect_false(grepl("across replicates draws", txt, fixed = TRUE))
 })
 
 test_that("realization ranges use fixed decimals for small fractions", {
@@ -308,9 +293,10 @@ test_that("realization ranges use fixed decimals for small fractions", {
     draw(n = 1) |>
     execute(frame, seed = 7)
 
-  txt <- paste(capture.output(summary(sample)), collapse = "\n")
-  expect_match(txt, "N_h 10,000 to 30,000", fixed = TRUE)
-  expect_match(txt, "f_h 0.0000 to 0.0001", fixed = TRUE)
+  txt <- summary_text(sample)
+  expect_match(txt, "N_h  10,000 to 30,000", fixed = TRUE)
+  # 1 / 30,000 is positive, so it never prints as zero.
+  expect_match(txt, "f_h  <0.0001 to 0.0001", fixed = TRUE)
   expect_false(grepl("e-", txt, fixed = TRUE))
 })
 
@@ -328,7 +314,7 @@ test_that("large reached and universe pool counts use separators", {
     class = "samplyr_warning_census"
   )
 
-  txt <- paste(capture.output(summary(sample)), collapse = "\n")
+  txt <- summary_text(sample)
   expect_match(txt, "1,200/2,000 pools", fixed = TRUE)
   expect_false(grepl("1200/2000 pools", txt, fixed = TRUE))
 })
@@ -339,10 +325,10 @@ test_that("missing replicate warning renders its field markup", {
     execute(data.frame(id = seq_len(20)), seed = 9, reps = 2)
   sample$.replicate[[1]] <- NA_integer_
 
-  txt <- paste(capture.output(summary(sample)), collapse = "\n")
+  txt <- summary_text(sample)
   expect_match(
     txt,
-    ".replicate contains missing values. Replicate reporting disabled.",
+    ".replicate has missing values, so the rows are read as one sample",
     fixed = TRUE
   )
   expect_false(grepl("{.field .replicate}", txt, fixed = TRUE))
@@ -411,13 +397,9 @@ test_that("pools of one unit are counted apart from certainty selections", {
     c(stage_1 = 0L, stage_2 = 8L, stage_3 = 0L)
   )
 
-  printed <- cli::ansi_strip(utils::capture.output(print(x)))
-  expect_true(any(grepl(
-    "8 pools of one unit taken whole",
-    printed,
-    fixed = TRUE
-  )))
-  expect_false(any(grepl("certainty selection", printed, fixed = TRUE)))
+  printed <- utils::capture.output(print(x))
+  expect_true(any(grepl("^  single_unit_pools  8 pools$", printed)))
+  expect_false(any(grepl("^  certainty ", printed)))
 })
 
 test_that("a stage with both reports both counts", {
@@ -437,12 +419,9 @@ test_that("a stage with both reports both counts", {
   expect_identical(sum(s$.certainty_1), 2L)
   expect_identical(x$certainty, c(stage_1 = 1L))
   expect_identical(x$single_unit_pools, c(stage_1 = 1L))
-  printed <- cli::ansi_strip(utils::capture.output(print(x)))
-  expect_true(any(grepl(
-    "1 certainty selection | 1 pool of one unit taken whole",
-    printed,
-    fixed = TRUE
-  )))
+  printed <- utils::capture.output(print(x))
+  expect_true("  certainty          1 unit" %in% printed)
+  expect_true("  single_unit_pools  1 pool" %in% printed)
 })
 
 test_that("the summary prints the figures it computed", {
@@ -454,7 +433,237 @@ test_that("the summary prints the figures it computed", {
   # A changed field changes the print, so the print reads the fields.
   summarized$weights$cv <- 9.87
   summarized$effective_n <- 1234
-  printed <- cli::ansi_strip(capture.output(print(summarized)))
-  expect_true(any(grepl("CV 9.87", printed, fixed = TRUE)))
-  expect_true(any(grepl("n_eff 1,234", printed, fixed = TRUE)))
+  printed <- capture.output(print(summarized))
+  row <- printed[which(printed == "Weights") + 2L]
+  expect_match(row, " 9.87 ", fixed = TRUE)
+  expect_match(row, " 1,234$")
+})
+
+test_that("the weights keep their labels on a narrow console", {
+  sample <- sampling_design() |>
+    stratify_by(region, alloc = "proportional") |>
+    draw(n = 60) |>
+    execute(bfa_eas, seed = 3)
+  wide <- format(summary(sample))
+  narrow <- withr::with_options(list(width = 36), format(summary(sample)))
+  figures <- strsplit(trimws(wide[which(wide == "Weights") + 2L]), " +")[[1]]
+  block <- narrow[which(narrow == "Weights") + seq_along(figures)]
+  expect_identical(
+    sub("^  (.*\\S)  +(\\S+)$", "\\1", block),
+    c("mean", "min", "max", "CV", "Kish DEFF", "n_eff")
+  )
+  expect_identical(sub("^.* ", "", block), figures)
+  expect_true(all(nchar(narrow) <= 36L))
+})
+
+test_that("summary stores the figures of each stage of the design", {
+  frame <- data.frame(
+    region = rep(c("north", "south"), each = 15),
+    ea_id = rep(1:6, each = 5),
+    id = 1:30
+  )
+  design <- sampling_design(title = "Rural household survey") |>
+    add_stage(label = "Areas") |>
+    stratify_by(region, alloc = "proportional") |>
+    cluster_by(ea_id) |>
+    draw(n = 4) |>
+    add_stage(label = "Households") |>
+    draw(n = 2)
+  s <- summary(execute(design, frame, stages = 1, seed = 42))
+
+  expect_identical(s$title, "Rural household survey")
+  expect_identical(s$n_stages_total, 2L)
+  expect_identical(s$weights_status, "available")
+  expect_null(s$replicates)
+  expect_false(s$replicate_ids_missing)
+  expect_length(s$stages_summary, 2L)
+
+  st <- s$stages_summary[[1L]]
+  expect_identical(st$state, "drawn")
+  expect_identical(st$label, "Areas")
+  r <- st$realization
+  expect_identical(r$source, "digest")
+  # Two strata of three EAs each, two EAs drawn in each.
+  expect_identical(r$n_pools, 2L)
+  expect_identical(r$noun, "strata")
+  expect_equal(r$N, c(3, 3))
+  expect_equal(r$n, c(2, 2))
+  expect_equal(r$f, c(2 / 3, 2 / 3))
+  expect_null(r$n_reserve)
+  expect_identical(
+    s$stages_summary[[2L]],
+    list(stage = 2L, label = "Households", state = "not_drawn")
+  )
+})
+
+test_that("summary stores reserve counts on both realization routes", {
+  design <- sampling_design() |>
+    stratify_by(region, alloc = "proportional") |>
+    draw(n = 200, reserve = 20)
+  # Oracle: the frame's stratum sizes and the sample's own rows, as
+  # (N, taken, reserve) triples per stratum.
+  oracle <- function(sample) {
+    reserve <- sample$.reserve_1 > 0L
+    regions <- sort(unique(as.character(bfa_eas$region)))
+    N <- as.vector(table(factor(bfa_eas$region, regions)))
+    taken <- as.vector(table(factor(sample$region[!reserve], regions)))
+    held <- as.vector(table(factor(sample$region[reserve], regions)))
+    sort(paste(N, taken, held))
+  }
+  for (digest in c("summary", "none")) {
+    sample <- execute(design, bfa_eas, seed = 2, frame_digest = digest)
+    r <- summary(sample)$stages_summary[[1L]]$realization
+    expect_identical(
+      r$source,
+      if (digest == "none") "fpc" else "digest",
+      label = digest
+    )
+    expect_identical(sort(paste(r$N, r$n, r$n_reserve)), oracle(sample))
+    expect_equal(r$f, (r$n + r$n_reserve) / r$N, label = digest)
+  }
+})
+
+test_that("a random-size stage counts each replicate's total", {
+  frame <- data.frame(id = 1:120, stratum = rep(letters[1:4], each = 30))
+  design <- sampling_design() |>
+    stratify_by(stratum) |>
+    draw(frac = 0.1, method = "bernoulli", on_empty = "silent")
+  r <- execute(design, frame, seed = 3, reps = 3)
+  totals <- range(table(r$.replicate))
+  expect_false(totals[1] == totals[2])
+  # The range is over replicate totals, not over the strata of one replicate.
+  expect_true(
+    sprintf(
+      "  %d to %d units across replicates in 4 strata",
+      totals[1],
+      totals[2]
+    ) %in%
+      format(summary(r))
+  )
+  # Without a digest the figures come from one replicate, which is named.
+  none <- execute(design, frame, seed = 3, reps = 3, frame_digest = "none")
+  first <- sum(none$.replicate == 1L)
+  expect_true(
+    sprintf("  %d/120 units in 4 strata (replicate 1)", first) %in%
+      format(summary(none))
+  )
+  expect_false(any(grepl("per replicate", format(summary(none)), fixed = TRUE)))
+})
+
+## A replicate with no selection leaves no row and no digest selection, and
+## its zero was left out of the range.
+test_that("an empty replicate counts zero in the range", {
+  frame <- data.frame(id = 1:6)
+  design <- sampling_design() |>
+    draw(frac = 0.3, method = "bernoulli", on_empty = "silent")
+  r <- execute(design, frame, seed = 3, reps = 4)
+  rows <- attr(r, "metadata")$replicate_rows
+  expect_identical(unname(rows), c(1L, 2L, 5L, 0L))
+  expect_identical(
+    summary(r)$stages_summary[[1L]]$realization$n_by_replicate,
+    c(1L, 2L, 5L, 0L)
+  )
+  expect_true("  0 to 5 units across replicates" %in% format(summary(r)))
+  # One replicate taken out of the stack counts its own rows.
+  one <- dplyr::filter(r, .replicate == 2)
+  expect_true("  2/6 units" %in% format(summary(one)))
+})
+
+## A whole replicate kept with filter() is no edit. The header said so, and
+## the summary said its rows were edited.
+test_that("one whole replicate is not an edited sample in the summary", {
+  frame <- data.frame(id = 1:6)
+  stack <- execute(sampling_design() |> draw(n = 2), frame, seed = 3, reps = 3)
+  edited <- "rows were edited after selection"
+  for (one in list(
+    dplyr::filter(stack, .replicate == 2),
+    stack[stack$.replicate == 2, ]
+  )) {
+    out <- format(summary(one))
+    expect_false(edited %in% out)
+    expect_false("Modified" %in% names(tbl_sum(one)))
+    expect_true("  2/6 units" %in% out)
+  }
+  # Part of a replicate, or a replicate edited afterwards, is an edit.
+  part <- dplyr::filter(stack, .replicate == 2, .sample_id == min(.sample_id))
+  expect_true(edited %in% format(summary(part)))
+  one <- dplyr::filter(stack, .replicate == 2)
+  one <- one[1L, ]
+  expect_true(edited %in% format(summary(one)))
+})
+
+## The header and the summary agree
+
+test_that("the header and the summary give the same count", {
+  frame <- data.frame(
+    region = rep(c("north", "south"), each = 15),
+    ea_id = rep(1:6, each = 5),
+    id = 1:30
+  )
+  design <- sampling_design() |>
+    add_stage() |>
+    stratify_by(region, alloc = "proportional") |>
+    cluster_by(ea_id) |>
+    draw(n = 4) |>
+    add_stage() |>
+    draw(n = 2)
+  monthly <- suppressMessages(
+    sampling_design() |>
+      stratify_by(region) |>
+      draw(n = 24, method = "pps_systematic", mos = households) |>
+      execute(bfa_eas, seed = 1, panels = subrounds(12))
+  )
+  samples <- list(
+    partial = execute(design, frame, stages = 1, seed = 42),
+    full = execute(design, frame, seed = 42),
+    wr = sampling_design() |>
+      stratify_by(region) |>
+      cluster_by(ea_id) |>
+      draw(n = 8, method = "pps_multinomial", mos = households) |>
+      execute(bfa_eas, seed = 1),
+    reps = sampling_design() |>
+      stratify_by(region) |>
+      draw(n = 5) |>
+      execute(bfa_eas, seed = 1, reps = 3),
+    occasion = suppressMessages(execute(monthly, period = 1, subround = 3))
+  )
+  count_of <- function(line) {
+    sub("^([0-9,]+)(/[0-9,]+)? (\\w+).*$", "\\1 \\3", line)
+  }
+  for (nm in names(samples)) {
+    s <- samples[[nm]]
+    header <- unname(tbl_sum(s)["Sampling"])
+    printed <- format(summary(s))
+    counts <- printed[grepl(
+      "^  [0-9,]+(/[0-9,]+)? (units|clusters|draws)",
+      printed
+    )]
+    expect_identical(
+      count_of(sub("^.* [|] ", "", header)),
+      count_of(trimws(counts[length(counts)])),
+      label = nm
+    )
+  }
+})
+
+test_that("format() is what print() shows, and printing draws nothing", {
+  s <- sampling_design(title = "Survey {2024}") |>
+    stratify_by(region) |>
+    draw(n = 10, method = "pps_brewer", mos = households) |>
+    execute(bfa_eas, seed = 5)
+  x <- summary(s)
+  set.seed(11)
+  before <- .Random.seed
+  first <- capture.output(shown <- withVisible(print(x)))
+  expect_identical(.Random.seed, before)
+  expect_identical(first, format(x))
+  expect_identical(capture.output(print(x)), first)
+  expect_false(shown$visible)
+  expect_identical(shown$value, x)
+  expect_identical(first[1], "Survey {2024}")
+  # Every line fits the width it was formatted for.
+  for (w in c(40L, 60L, 80L)) {
+    lines <- withr::with_options(list(width = w), format(x))
+    expect_true(all(nchar(lines) <= w), label = w)
+  }
 })

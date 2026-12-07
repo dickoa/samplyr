@@ -37,6 +37,11 @@ needed for weighting, replay, and export to the survey and srvyr packages.
   by the first-order inclusion probability or expected number of hits of
   every unit. A protocol requirement written as a design can be checked
   this way without a reference implementation.
+* Designs, samples, summaries, design comparisons, frame stacks and rotation
+  programs print as plain text, and each has a `format()` method that
+  returns the printed lines. A design prints the verbs of each stage under
+  its heading, and `summary()` gives the counts and figures of each stage
+  under the same headings.
 * `exante_expectation()` returns the inclusion probability a design gives
   each unit of a register, or its expected number of hits under a design
   drawn with or minimum replacement, without drawing.

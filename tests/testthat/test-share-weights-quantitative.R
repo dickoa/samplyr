@@ -566,9 +566,12 @@ test_that("the summary reports the quantitative mode", {
   skip_if_slow()
   r <- wl_share(wl_all_samples()[["ab"]])
 
-  txt <- paste(capture.output(summary(r)), collapse = "\n")
-  expect_match(txt, "clustered on hh")
-  expect_match(txt, "not these rows")
+  txt <- capture.output(summary(r))
+  expect_match(
+    txt[which(txt == "Weight share") + 1L],
+    "^  links     hh, [0-9]+/[0-9]+ clusters reached$"
+  )
+  expect_true(any(startsWith(txt, "Source stage 1")))
 })
 
 test_that("a weighted total below the sampled importances is refused", {

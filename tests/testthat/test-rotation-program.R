@@ -437,12 +437,29 @@ test_that("survey export refuses the collection by name", {
 test_that("programs and occasions print", {
   program <- two_selection_program()
 
-  expect_output(print(program), "Rotation Program")
-  expect_output(print(program), "startup")
-  expect_output(
-    print(execute(program, period = 2)),
-    "Rotation Occasion: period 2"
+  # Startup's panels are live at periods 1 to 3, intake_2 enters at 2.
+  expect_identical(
+    capture.output(print(program)),
+    c(
+      "Rotation program (2 selections, 3 periods)",
+      "",
+      "selection  rows  panels  entry  active",
+      "startup      40       2      1  1 to 3",
+      "intake_2     12       1      2  2 and 3"
+    )
   )
+  occasion <- execute(program, period = 2)
+  expect_identical(
+    capture.output(print(occasion)),
+    c(
+      "Rotation occasion (period 2)",
+      "",
+      "selection  rows  panels",
+      "startup      20  1",
+      "intake_2     12  1"
+    )
+  )
+  expect_identical(capture.output(print(occasion)), format(occasion))
   expect_error(print(program, nope = 1), class = "rlib_error_dots_nonempty")
 })
 

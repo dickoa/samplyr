@@ -308,8 +308,7 @@ share_weights <- function(
 complete_links <- function() {
   abort_marker_misused(
     "complete_links",
-    "{.code share_weights(multiplicity = ...)} or
-     {.code weighted_links(total = ...)}"
+    c("share_weights(multiplicity = ...)", "weighted_links(total = ...)")
   )
 }
 
@@ -357,7 +356,7 @@ complete_links <- function() {
 weighted_links <- function(x, total) {
   abort_marker_misused(
     "weighted_links",
-    "{.code share_weights(multiplicity = ...)}"
+    "share_weights(multiplicity = ...)"
   )
 }
 
@@ -391,7 +390,7 @@ weighted_links <- function(x, total) {
 #' @family weight sharing
 #' @export
 extend_links <- function(x) {
-  abort_marker_misused("extend_links", "{.code share_weights(within = ...)}")
+  abort_marker_misused("extend_links", "share_weights(within = ...)")
 }
 
 ## Argument parsing

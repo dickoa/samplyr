@@ -82,7 +82,7 @@ test_that("execute() weights sum to population", {
     draw(n = 100) |>
     execute(frame, seed = 42)
 
-  expect_equal(sum(result$.weight), N, tolerance = 0.01)
+  expect_equal(sum(result$.weight), N)
 })
 
 test_that("execute() requires at least one frame", {
@@ -846,7 +846,8 @@ test_that("stratified phase 1 -> SRS phase 2: heterogeneous weights compound", {
     expect_equal(phase2$.weight[i], expected_w)
   }
 
-  expect_equal(sum(phase2$.weight), 200, tolerance = 1)
+  # The phase 2 total is random. Its mean over draws is the phase 1 total.
+  expect_equal(sum(phase1$.weight), 200)
 })
 
 test_that("phase 1 -> stratified phase 2", {
@@ -903,7 +904,7 @@ test_that("phase 1 -> multi-stage phase 2: three-level compounding", {
     phase2$.weight,
     phase2$.weight_1 * phase2$.weight_2 * phase1_weight
   )
-  expect_equal(sum(phase2$.weight), 1000, tolerance = 50)
+  expect_equal(sum(phase2$.weight), 1000)
 })
 
 test_that("clustered phase 1 -> phase 2: heterogeneous cluster weights compound", {

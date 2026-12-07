@@ -521,6 +521,67 @@ test_that("an in-memory record is read under the same rule", {
   )
 })
 
+## The small-pool policy a record states
+
+# A policy outside the two the assignment knows passed the reader, and replay
+# then ignored it on an unscheduled receipt. A permanent policy needs the
+# schedule of the master's own draw.
+
+test_that("a small-pool policy the record cannot carry is refused", {
+  unscheduled <- prv_master()
+  scheduled <- prv_master(prv_schedule())
+  expect_identical(prv_record(unscheduled)$small_pool_policy, "error")
+  expect_identical(prv_record(scheduled)$small_pool_policy, "error")
+
+  cases <- list(
+    list(master = unscheduled, policy = "bogus"),
+    list(master = scheduled, policy = "bogus"),
+    list(master = scheduled, policy = "Error"),
+    list(master = unscheduled, policy = "permanent")
+  )
+  checked <- character(0)
+  for (case in cases) {
+    path <- prv_file(case$master)
+    record <- within_record(
+      prv_stored_record(path),
+      "small_pool_policy",
+      case$policy
+    )
+    label <- paste(case$policy, length(prv_record(case$master)$schedule))
+    expect_error(
+      read_design(prv_rewrite_record(path, record)),
+      class = "samplyr_error_panel_record_malformed",
+      info = label
+    )
+    checked <- c(checked, label)
+  }
+  expect_length(unique(checked), 4L)
+
+  broken <- scheduled
+  attr(broken, "metadata")$panel_assignment$small_pool_policy <- "bogus"
+  expect_error(
+    execute(broken, period = 1),
+    class = "samplyr_error_panel_record_malformed"
+  )
+  split <- execute(prv_design(), prv_frame(), seed = 31, panels = subrounds(2))
+  expect_identical(prv_record(split)$certainty, "assigned")
+  attr(split, "metadata")$panel_assignment$small_pool_policy <- "permanent"
+  expect_error(
+    execute(split, period = 1),
+    class = "samplyr_error_panel_record_malformed"
+  )
+})
+
+test_that("a scheduled receipt with a permanent policy replays as drawn", {
+  master <- prv_master(prv_schedule(), small_pool = "permanent")
+  expect_identical(prv_record(master)$small_pool_policy, "permanent")
+  replayed <- suppressMessages(
+    replay_design(read_design(prv_file(master)), prv_frame())
+  )
+  expect_identical(prv_record(replayed)$small_pool_policy, "permanent")
+  expect_identical(replayed$.panel, master$.panel)
+})
+
 ## Every path that reads a record reads its version, and so does the writer
 
 # In-memory rather than through a file, because these are the paths that read
@@ -1341,6 +1402,10 @@ prv_schedule_damages <- list(
     s
   },
   "not a table" = function(s) 1L,
+  "a list of rows, as only a receipt holds" = function(s) {
+    lapply(seq_len(nrow(s)), function(i) as.list(s[i, , drop = FALSE]))
+  },
+  "an empty list, as only a receipt holds" = function(s) list(),
   "fractional period" = function(s) {
     s$period[1L] <- 1.5
     s

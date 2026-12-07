@@ -32,17 +32,23 @@ test_that("print describes a named per-stratum n vector", {
   expect_match(txt, "per stratum")
 })
 
+design_lines <- function(design, width = 80L) {
+  withr::with_options(list(width = width), format(design))
+}
+
+## The draw line of a stage, with its continuation lines joined
+draw_text <- function(design) {
+  out <- design_lines(design, width = 200L)
+  out[startsWith(out, "  draw  ")]
+}
+
 test_that("print shows certainty and empty-sample settings unless default", {
-  draw_line <- function(design) {
-    out <- cli::ansi_strip(capture.output(print(design)))
-    out[grepl("Draw:", out, fixed = TRUE)]
-  }
   plain <- sampling_design() |>
     draw(n = 10, method = "pps_brewer", mos = households)
   # Nothing follows the measure of size when every setting is the default.
-  expect_match(
-    draw_line(plain),
-    "Draw: n = 10, method = pps_brewer, mos = households$"
+  expect_identical(
+    draw_text(plain),
+    "  draw      pps_brewer, n = 10, mos = households"
   )
 
   set <- sampling_design() |>
@@ -55,17 +61,14 @@ test_that("print shows certainty and empty-sample settings unless default", {
       on_empty = "warn",
       round = "nearest"
     )
-  line <- draw_line(set)
-  for (part in c(
-    "certainty_size = 800",
-    "certainty_overflow = allow",
-    "on_empty = warn",
-    "round = nearest"
-  )) {
-    expect_match(line, part, fixed = TRUE)
-  }
-  # Designs differing only in these settings no longer print alike.
-  expect_false(identical(draw_line(set), draw_line(plain)))
+  expect_identical(
+    draw_text(set),
+    paste(
+      "  draw      pps_brewer, frac = 0.1, mos = households,",
+      "certainty_size = 800, certainty_overflow = allow, on_empty = warn,",
+      "round = nearest"
+    )
+  )
 
   thresholds <- data.frame(stratum = c("A", "B"), certainty_prop = 0.2)
   by_stratum <- sampling_design() |>
@@ -76,20 +79,130 @@ test_that("print shows certainty and empty-sample settings unless default", {
       mos = households,
       certainty_prop = thresholds
     )
-  expect_match(
-    draw_line(by_stratum),
-    "certainty_prop = <custom data frame, per stratum>",
-    fixed = TRUE
+  expect_identical(
+    draw_text(by_stratum),
+    paste(
+      "  draw      pps_brewer, n = 5 (per stratum), mos = households,",
+      "certainty_prop = <data frame, per stratum>"
+    )
   )
 })
 
-test_that("print flags a stage with no draw specification", {
+test_that("print says when a stage has no draw", {
   design <- sampling_design() |>
     add_stage(label = "Incomplete")
+  expect_identical(
+    design_lines(design),
+    c(
+      "Sampling design (1 stage)",
+      "",
+      "Stage 1: Incomplete",
+      "  draw      (not set)"
+    )
+  )
+})
 
-  txt <- paste(capture.output(print(design)), collapse = "\n")
-  expect_match(txt, "Incomplete: no draw specification", fixed = TRUE)
-  expect_false(grepl("\u2014", txt, fixed = TRUE))
+test_that("print writes the agreed design layout", {
+  design <- sampling_design(title = "Burkina household survey") |>
+    add_stage(label = "EAs") |>
+    stratify_by(region, urban_rural, alloc = "proportional") |>
+    cluster_by(ea_id) |>
+    draw(
+      n = 300,
+      method = "pps_brewer",
+      mos = households,
+      certainty_size = 800
+    ) |>
+    add_stage(label = "Households") |>
+    draw(n = 12, reserve = 3)
+  expect_identical(
+    design_lines(design, width = 60L),
+    c(
+      "Burkina household survey (2 stages)",
+      "",
+      "Stage 1: EAs",
+      "  stratify  region, urban_rural (proportional)",
+      "  cluster   ea_id",
+      "  draw      pps_brewer, n = 300 (total), mos = households,",
+      "            certainty_size = 800",
+      "",
+      "Stage 2: Households",
+      "  draw      srswor, n = 12 (per ea_id), reserve = 3"
+    )
+  )
+  expect_identical(
+    design_lines(design, width = 80L)[6],
+    "  draw      pps_brewer, n = 300 (total), mos = households, certainty_size = 800"
+  )
+  expect_identical(design_lines(sampling_design()), "Sampling design (empty)")
+  expect_identical(
+    design_lines(sampling_design(title = "2024 DHS")),
+    "2024 DHS (empty)"
+  )
+  expect_output(out <- withVisible(print(design)))
+  expect_identical(out$value, design)
+  expect_false(out$visible)
+  expect_identical(capture.output(print(design)), format(design))
+})
+
+test_that("print writes user labels literally on one line", {
+  design <- sampling_design(title = "Survey {2024}\nwave 2") |>
+    add_stage(label = "Zone {A}\tB") |>
+    draw(n = 2)
+  expect_identical(
+    design_lines(design)[c(1, 3)],
+    c("Survey {2024}\\nwave 2 (1 stage)", "Stage 1: Zone {A}\\tB")
+  )
+})
+
+test_that("print wraps a long title and stage labels under the label", {
+  design <- sampling_design(
+    title = "Burkina Faso household budget and living conditions survey 2026"
+  ) |>
+    add_stage(
+      "Enumeration areas drawn with probability proportional to size"
+    ) |>
+    cluster_by(ea_id) |>
+    draw(n = 2, method = "pps_brewer", mos = households) |>
+    add_stage("Households drawn by simple random sampling in each area") |>
+    draw(n = 3)
+  out <- design_lines(design, width = 60L)
+  expect_identical(
+    out[c(1:2, 4:5, 9:10)],
+    c(
+      "Burkina Faso household budget and living conditions survey",
+      "2026 (2 stages)",
+      "Stage 1: Enumeration areas drawn with probability",
+      "         proportional to size",
+      "Stage 2: Households drawn by simple random sampling in each",
+      "         area"
+    )
+  )
+  expect_true(all(fmt_display_width(out) <= 60L))
+  withr::local_options(width = 60L)
+  expect_identical(capture.output(print(design)), format(design))
+  sample <- execute(design, bfa_eas, seed = 1, stages = 1)
+  out <- format(summary(sample))
+  expect_true(all(fmt_display_width(out) <= 60L))
+  expect_identical(capture.output(print(summary(sample))), out)
+  at <- match(
+    "Stage 2: Households drawn by simple random sampling in each",
+    out
+  )
+  expect_identical(
+    out[at + 0:1],
+    c(
+      "Stage 2: Households drawn by simple random sampling in each",
+      "         area (not drawn)"
+    )
+  )
+})
+
+test_that("print keeps the key of a named n", {
+  one <- sampling_design() |>
+    stratify_by(region) |>
+    draw(n = c(north = 2))
+  expect_identical(draw_text(one), "  draw      srswor, n = 2 (north)")
 })
 
 test_that("print shows a single control variable without c() wrapping", {
@@ -117,9 +230,9 @@ test_that("compact coverage omits the universe after a WR ancestor", {
   expect_identical(unname(header["Sampling"]), "2 stages | 6 units")
   expect_false(grepl("/10 units", unname(header["Sampling"]), fixed = TRUE))
 
-  txt <- paste(capture.output(summary(sample)), collapse = "\n")
-  expect_match(txt, "n = 6 | stages = 2/2", fixed = TRUE)
-  expect_false(grepl("n = 6 of 10", txt, fixed = TRUE))
+  printed <- format(summary(sample))
+  expect_identical(printed[2], "6 rows, seed 3")
+  expect_false(any(grepl("/10", printed, fixed = TRUE)))
 })
 
 test_that("print shows balanced and spatial declarations compactly", {
@@ -130,17 +243,17 @@ test_that("print shows balanced and spatial declarations compactly", {
       mos = size,
       aux = c(x, bound(group))
     )
-  cube_txt <- paste(capture.output(print(cube)), collapse = "\n")
-  expect_match(cube_txt, "method = cube", fixed = TRUE)
-  expect_match(cube_txt, "mos = size", fixed = TRUE)
-  expect_match(cube_txt, "aux = x", fixed = TRUE)
-  expect_match(cube_txt, "count bounds = bound(group)", fixed = TRUE)
+  expect_identical(
+    draw_text(cube),
+    "  draw      cube, n = 10, mos = size, aux = x, bound(group)"
+  )
 
   spatial <- sampling_design() |>
     draw(n = 10, method = "lpm2", spread = c(longitude, latitude))
-  spatial_txt <- paste(capture.output(print(spatial)), collapse = "\n")
-  expect_match(spatial_txt, "method = lpm2", fixed = TRUE)
-  expect_match(spatial_txt, "spread = longitude, latitude", fixed = TRUE)
+  expect_identical(
+    draw_text(spatial),
+    "  draw      lpm2, n = 10, spread = longitude, latitude"
+  )
 })
 
 ## The coverage line counts units of one frame
@@ -171,11 +284,10 @@ test_that("one shared frame gives units selected out of its rows", {
     sampling_line(s),
     paste0("# Sampling:     2 stages | 10/", nrow(fx$frame), " units")
   )
-  expect_true(any(grepl(
-    paste0("n = 10 of ", nrow(fx$frame)),
-    cli::ansi_strip(utils::capture.output(summary(s))),
-    fixed = TRUE
-  )))
+  expect_identical(
+    format(summary(s))[2],
+    paste0("10/", nrow(fx$frame), " rows, seed 1")
+  )
 })
 
 test_that("separate registers and a continuation give the count alone", {
@@ -186,8 +298,7 @@ test_that("separate registers and a continuation give the count alone", {
     sampling_line(registers),
     "# Sampling:     2 stages | 10 units"
   )
-  summary_lines <- cli::ansi_strip(utils::capture.output(summary(registers)))
-  expect_true(any(grepl("n = 10 | stages", summary_lines, fixed = TRUE)))
+  expect_identical(format(summary(registers))[2], "10 rows, seed 1")
 
   first <- execute(fx$design, fx$frame, stages = 1, seed = 1)
   listing <- fx$frame[fx$frame$psu %in% first$psu, ]
@@ -221,13 +332,9 @@ test_that("the summary object's figures are the package's own", {
     expect_equal(x$effective_n, effective_n(s))
     expect_identical(x$certainty, c(stage_1 = sum(s$.certainty_1)))
     # The certainty count reaches the print under every digest mode.
-    printed <- cli::ansi_strip(utils::capture.output(print(x)))
+    printed <- utils::capture.output(print(x))
     expect_true(
-      any(grepl(
-        paste(sum(s$.certainty_1), "certainty selections"),
-        printed,
-        fixed = TRUE
-      )),
+      paste0("  certainty  ", sum(s$.certainty_1), " units") %in% printed,
       label = digest
     )
   }

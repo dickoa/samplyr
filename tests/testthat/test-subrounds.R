@@ -122,6 +122,7 @@ test_that("subrounds() takes one whole number of at least 2", {
   expect_identical(subrounds(.Machine$integer.max)$k, .Machine$integer.max)
   expect_identical(subrounds(12)$k, 12L)
   expect_output(print(subrounds(12)), "<subrounds: 12>", fixed = TRUE)
+  expect_error(format(subrounds(12), width = 20), class = "rlib_error_dots")
 })
 
 test_that("a rotation program refuses a selection split into subrounds", {
@@ -361,6 +362,16 @@ test_that("subrounds, schedules and samples without certainty stay silent", {
 
 ## summary() reports how evenly each stratum fills the subrounds
 
+subrounds_block <- function(x) {
+  out <- withr::with_options(list(width = 80L), format(summary(x)))
+  start <- which(out == "Subrounds")
+  if (!length(start)) {
+    return(character(0))
+  }
+  end <- start + which(out[-seq_len(start)] == "")[1L]
+  out[(start + 1L):(end - 1L)]
+}
+
 subrounds_by_region <- function(n) {
   sampling_design() |>
     stratify_by(region) |>
@@ -369,13 +380,10 @@ subrounds_by_region <- function(n) {
 }
 
 test_that("an allocation in multiples of k is even everywhere", {
-  out <- cli::ansi_strip(capture.output(summary(subrounds_by_region(24))))
-  expect_true(any(
-    out ==
-      paste0(
-        "i Subrounds: 12, even in all 13 strata (2 units per subround)."
-      )
-  ))
+  expect_identical(
+    subrounds_block(subrounds_by_region(24)),
+    c("  k      12", "  even   13/13 strata", "  units  2 per subround")
+  )
   periods <- summary(subrounds_by_region(24))$subrounds
   expect_identical(periods$k, 12L)
   expect_identical(periods$pools$min, rep(2L, 13))
@@ -387,31 +395,31 @@ test_that("uneven strata are named with their range", {
     region = levels(bfa_eas$region),
     n = c(24, 26, 24, 24, 38, rep(24, 7), 25)
   )
-  out <- cli::ansi_strip(capture.output(summary(subrounds_by_region(n))))
-  expect_true(any(out == "i Subrounds: 12, even in 10 of 13 strata."))
-  expect_true(any(
-    out ==
-      paste0(
-        "  Uneven: Cascades (2 to 3 per subround), Centre-Nord (3 to 4), ",
-        "Sud-Ouest (2 to 3)."
-      )
-  ))
+  expect_identical(
+    subrounds_block(subrounds_by_region(n)),
+    c(
+      "  k       12",
+      "  even    10/13 strata",
+      "  uneven  Cascades 2 to 3, Centre-Nord 3 to 4, Sud-Ouest 2 to 3"
+    )
+  )
 })
 
 test_that("many uneven strata are cut short", {
-  out <- cli::ansi_strip(capture.output(summary(subrounds_by_region(25))))
-  expect_true(any(out == "i Subrounds: 12, even in 0 of 13 strata."))
-  uneven <- out[startsWith(out, "  Uneven: ")]
-  expect_length(uneven, 1L)
-  expect_match(uneven, ", 8 more.$")
+  block <- subrounds_block(subrounds_by_region(25))
+  expect_identical(block[2], "  even    0/13 strata")
+  expect_match(block[3], "^  uneven  Boucle du Mouhoun 2 to 3, ")
+  expect_match(block[length(block)], ", 8 more$")
 })
 
 test_that("a single pool and samples without periods print no strata", {
   sample <- suppressMessages(
     execute(pps_12(), poura_urban(), seed = 1, panels = subrounds(12))
   )
-  out <- cli::ansi_strip(capture.output(summary(sample)))
-  expect_true(any(out == "i Subrounds: 12, 1 unit per subround."))
+  expect_identical(
+    subrounds_block(sample),
+    c("  k      12", "  units  1 per subround")
+  )
   plain <- suppressMessages(execute(pps_12(), poura_urban(), seed = 1))
   expect_false(any(grepl("Subrounds", capture.output(summary(plain)))))
   expect_null(summary(plain)$subrounds)

@@ -468,7 +468,7 @@ test_that("proportional allocation follows importance when it is given", {
 
   expect_match(
     paste(utils::capture.output(print(by_size)), collapse = "\n"),
-    "region (proportional to importance)",
+    "  stratify  region (proportional), importance = <3 strata>",
     fixed = TRUE
   )
 

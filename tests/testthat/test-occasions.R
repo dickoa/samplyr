@@ -471,10 +471,25 @@ test_that("only a scheduled, complete, unmaterialized master carries an occasion
   unpanelled <- sampling_design() |>
     draw(n = 40) |>
     execute(occasion_frame(), seed = 1)
-  expect_error(
+  err <- expect_error(
     execute(unpanelled, period = 1),
     class = "samplyr_error_occasion_no_schedule"
   )
+
+  # A schedule with the columns the hint names is one execute() accepts.
+  hint <- gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err)))
+  named <- regmatches(hint, regexec("data frame with ([a-z, ]+)>", hint))
+  columns <- strsplit(named[[1L]][2L], ", | and ")[[1L]]
+  expect_setequal(columns, c("panel", "period", "active"))
+  schedule <- data.frame(
+    panel = rep(1:2, times = 2),
+    period = rep(1:2, each = 2),
+    active = TRUE
+  )
+  hinted <- sampling_design() |>
+    draw(n = 40) |>
+    execute(occasion_frame(), seed = 1, panels = schedule[columns])
+  expect_s3_class(execute(hinted, period = 1), "tbl_sample")
 
   master <- master_2_2()
   expect_error(

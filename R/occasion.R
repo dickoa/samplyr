@@ -667,7 +667,7 @@ check_occasion_call <- function(
         "This sample carries no rotation schedule.",
         "i" = "A schedule is declared at the master draw:
                {.code execute(design, frame, panels = <data frame with
-               panel, occasion and active>)}.",
+               panel, period and active>)}.",
         if (!is_null(record)) {
           c(
             "i" = "{.code panels = {record$panels}} partitions the sample but

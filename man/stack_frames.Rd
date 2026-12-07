@@ -80,15 +80,27 @@ a deterministic take-all component is exempt unless it was given a seed
 it did not use.
 
 Two components drawn on the same permanent random numbers select together
-whatever their seeds. They count as such when more than half of the units
-they share, among the rows they selected outside certainty or, with
-\code{\link[=exante_overlaps]{exante_overlaps()}}, in their registers, hold the same PRN value in both.
-The stack keeps its weights and point estimates, and its variance exports
-refuse it. When fewer units share a PRN value, which independent PRNs
-stored with few decimals can do by chance, the exports warn
-(\code{samplyr_warning_frame_stack_prn_shared}): if those units were drawn on
-shared numbers, the variance leaves out the covariance of their
-selections, and a unit with a large value can carry most of the variance.
+whatever their seeds. They count as such when a unit they share holds the
+same PRN value in both and that value has more than six decimals, a tie
+that independent PRNs at full precision give with negligible probability.
+The units compared are the rows they selected outside certainty and, with
+\code{\link[=exante_overlaps]{exante_overlaps()}}, the register units that faced a random selection at
+a stage the component executed. A certainty, a unit of size zero or a
+stage that did not run draws nothing on a PRN. An expected hit count of
+one is not a certainty. They also count as such when more than half of
+the units they share hold the same value. The stack keeps its weights and
+point estimates, and its variance exports refuse it. A register other
+than the frame \code{\link[=execute]{execute()}} used cannot show which PRN the draw read, so a
+tie found only in such a register warns instead, as does a single tie on
+the PRN column of a sample that does not hold the values its draw used.
+A PRN one component
+recorded at selection is compared with the other component's register
+when that register is the frame \code{\link[=execute]{execute()}} used. When fewer units share
+a value of six decimals or fewer, which independent PRNs stored with few decimals can do
+by chance, the exports warn (\code{samplyr_warning_frame_stack_prn_shared}): if
+those units were drawn on shared numbers, the variance leaves out the
+covariance of their selections, and a unit with a large value can carry
+most of the variance.
 None of these checks establishes independence. Distinct seeds and
 distinct PRN columns are not evidence of it: a PRN updated as \code{1 - prn},
 for instance, couples two frames without a shared value. A stack of

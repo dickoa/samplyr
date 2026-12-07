@@ -123,6 +123,7 @@ subrounds <- function(k) {
 
 #' @export
 format.samplyr_subrounds <- function(x, ...) {
+  rlang::check_dots_empty()
   paste0("<subrounds: ", x$k, ">")
 }
 

@@ -16,16 +16,18 @@
 #' would select.
 #'
 #' At either level, the method and the measure of size of each stage are
-#' listed side by side, outside the verdict. Two designs can agree on their
-#' probabilities with different methods, and a requirement written with the
-#' default method differs from the design that meets it by construction, so
-#' the list describes the two specifications without judging them.
+#' set side by side in `specification`, outside the verdict, and the print
+#' lists those that differ under `Outside the verdict`. Two designs can
+#' agree on their probabilities with different methods, and a requirement
+#' written with the default method differs from the design that meets it by
+#' construction, so the list describes the two specifications without
+#' judging them.
 #'
-#' The list also shows a control sort, balancing variables, spatial
+#' The list also holds a control sort, balancing variables, spatial
 #' coordinates and permanent random numbers when either design sets them.
 #' They leave the first-order probabilities unchanged, so neither level can
 #' see them, although a sort changes which samples are possible and how the
-#' sample spreads. The printed line for a sort says when the method of the
+#' sample spreads. The printed row for a sort says when the method of the
 #' stage does not spread the sample over the sorted variables.
 #'
 #' @param x,y Two `sampling_design` objects, each with a complete [draw()] on
@@ -64,7 +66,11 @@
 #'     otherwise. It does not enter the verdict.
 #'   - `checks`: a tibble with one row per check, with `stage` (`NA` for a
 #'     check of the whole design), `check`, `status` (`"agree"`, `"differ"`,
-#'     `"unresolved"` or `"not_run"`) and `detail`.
+#'     `"unresolved"` or `"not_run"`), `x` and `y` and `detail`. `x` and `y`
+#'     hold each design's count of units or pools, or its take: the total at
+#'     the first stage and the range per pool at a later one, which is `NA`
+#'     for a random size. They are `NA` for a check that did not run and at
+#'     the expectation level.
 #'   - `pools`: at the allocation level, one row per pool the two designs
 #'     share, with `stage`, `pool_key`, `N`, `n_target_x`, `n_target_y`,
 #'     `n_expected_x`, `n_expected_y` and `agree`.
@@ -129,7 +135,7 @@
 #' on its expected hits. Such a design and one drawn without replacement
 #' agree when their values agree, since equal values give equal weights.
 #' The kind of each design does not enter the verdict. When the two kinds
-#' differ, the print lists them outside the verdict, with the methods.
+#' differ, the print lists them outside the verdict, as `kind`.
 #'
 #' # What is not compared
 #'
@@ -507,11 +513,20 @@ try_resolve <- function(expr) {
 }
 
 #' @noRd
-comparison_check <- function(stage, check, status, detail) {
+comparison_check <- function(
+  stage,
+  check,
+  status,
+  detail,
+  x = NA_character_,
+  y = NA_character_
+) {
   tibble::tibble(
     stage = as.integer(stage),
     check = check,
     status = status,
+    x = as.character(x),
+    y = as.character(y),
     detail = detail
   )
 }
@@ -592,10 +607,13 @@ compare_allocations <- function(x, y, frame, key_col, atol, rtol, call) {
         "stages",
         "unresolved",
         sprintf(
-          "x has %d stages and y has %d, so no stage can be matched.",
+          "x has %d %s and y has %d, so no stage can be matched.",
           length(x$stages),
+          plural_suffix(length(x$stages), "stage"),
           length(y$stages)
-        )
+        ),
+        x = length(x$stages),
+        y = length(y$stages)
       ),
       pools = no_pools
     ))
@@ -649,6 +667,8 @@ compare_allocations <- function(x, y, frame, key_col, atol, rtol, call) {
     ry <- wy$stages[[k]]
     px <- stage_row_partition(rx, n_rows)
     py <- stage_row_partition(ry, n_rows)
+    n_units_x <- length(unique(stats::na.omit(px$unit)))
+    n_units_y <- length(unique(stats::na.omit(py$unit)))
     labels_x <- resolved_pool_labels(wx, k)
     labels_y <- resolved_pool_labels(wy, k)
 
@@ -662,9 +682,11 @@ compare_allocations <- function(x, y, frame, key_col, atol, rtol, call) {
             "differ",
             sprintf(
               "x forms %d units and y forms %d, from different rows.",
-              length(unique(stats::na.omit(px$unit))),
-              length(unique(stats::na.omit(py$unit)))
-            )
+              n_units_x,
+              n_units_y
+            ),
+            x = fmt_count(n_units_x),
+            y = fmt_count(n_units_y)
           ),
           comparison_check(k, "pools", "not_run", "The units differ."),
           comparison_check(k, "targets", "not_run", "The units differ.")
@@ -678,7 +700,9 @@ compare_allocations <- function(x, y, frame, key_col, atol, rtol, call) {
         k,
         "units",
         "agree",
-        count_text(length(unique(stats::na.omit(px$unit))), "unit")
+        count_text(n_units_x, "unit"),
+        x = fmt_count(n_units_x),
+        y = fmt_count(n_units_y)
       ))
     )
 
@@ -700,7 +724,14 @@ compare_allocations <- function(x, y, frame, key_col, atol, rtol, call) {
       checks <- c(
         checks,
         list(
-          comparison_check(k, "pools", "differ", detail),
+          comparison_check(
+            k,
+            "pools",
+            "differ",
+            detail,
+            x = fmt_count(length(rx$pools)),
+            y = fmt_count(length(ry$pools))
+          ),
           comparison_check(k, "targets", "not_run", "The pools differ.")
         )
       )
@@ -712,7 +743,9 @@ compare_allocations <- function(x, y, frame, key_col, atol, rtol, call) {
         k,
         "pools",
         "agree",
-        count_text(length(rx$pools), "pool")
+        count_text(length(rx$pools), "pool"),
+        x = fmt_count(length(rx$pools)),
+        y = fmt_count(length(ry$pools))
       ))
     )
 
@@ -770,12 +803,24 @@ compare_allocations <- function(x, y, frame, key_col, atol, rtol, call) {
     } else {
       ""
     }
+    # The take of the stage: its total at stage 1, per pool afterwards.
+    take <- function(v) {
+      if (anyNA(v)) {
+        NA_character_
+      } else if (k == 1L) {
+        fmt_count(sum(v))
+      } else {
+        summary_range(v, fmt_count)
+      }
+    }
     checks <- c(
       checks,
       list(comparison_check(
         k,
         "targets",
         if (all(agree)) "agree" else "differ",
+        x = take(target_x),
+        y = take(target_y),
         if (all(agree)) {
           paste0("Every pool takes the same.", totals)
         } else {

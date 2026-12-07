@@ -111,9 +111,7 @@ test_that("an occasion's summary shows the seeds of the draws behind its rows", 
   skip_if_slow()
   master <- occasion_draw_master()
   listing <- occasion_draw_listing(master)
-  header <- function(x) {
-    grep("stages = ", capture.output(summary(x)), value = TRUE)
-  }
+  header <- function(x) format(summary(x))[2]
 
   partial <- execute(
     master,
@@ -129,18 +127,18 @@ test_that("an occasion's summary shows the seeds of the draws behind its rows", 
 
   complete <- draw_every_occasion(master, listing, order = c(3, 1, 12, 2, 4:11))
   expect_identical(summary(complete)$seed, 101:112)
-  expect_match(header(complete), "seeds = 101 to 112", fixed = TRUE)
+  expect_match(header(complete), ", seeds 101 to 112$")
   expect_identical(
     summary(execute(complete, period = 1, subround = 3))$seed,
     103L
   )
   expect_match(
     header(execute(complete, period = 1, subround = 3)),
-    "| seed = 103$"
+    ", seed 103$"
   )
   window <- execute(complete, period = 1, subround = 2:3)
   expect_identical(summary(window)$seed, 102:103)
-  expect_match(header(window), "seeds = 102, 103", fixed = TRUE)
+  expect_match(header(window), ", seeds 102, 103$")
 
   # A master completed in one call keeps the seed of that call.
   oneshot <- execute(master, listing, seed = 2)
@@ -530,10 +528,8 @@ test_that("print and summary say how far the occasions are drawn", {
     cli::ansi_strip(format(master)),
     fixed = TRUE
   )))
-  expect_match(
-    paste(cli::ansi_strip(capture.output(summary(partial))), collapse = "\n"),
-    "Drawn: stage 2 in 2 of 12 subrounds (2, 5).",
-    fixed = TRUE
+  expect_true(
+    "  drawn  stage 2 in 2 of 12 subrounds (2, 5)" %in% format(summary(partial))
   )
   expect_true(any(grepl(
     "Subround: +2 of 12, provisional",

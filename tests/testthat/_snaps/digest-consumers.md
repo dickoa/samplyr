@@ -11,36 +11,46 @@
     Code
       summary(s)
     Output
-      -- Sample Summary --------------------------------------------------------------
+      Sample summary
+      24/120 rows, seed 8
       
-      i n = 24 of 120 | stages = 2/2 | seed = 8
+      Stage 1: Clusters
+        stratify  stratum
+        cluster   cluster
+        draw      pps_brewer, mos = mos
+        8/24 clusters in 4 strata
+        N_h  6
+        n_h  2
+        f_h  0.3333
       
-      -- Stage 1: Clusters -----------------------------------------------------------
-      * pps_brewer, MOS mos, cluster cluster, by stratum
-      * 4 strata: N_h 6, n_h 2, f_h 0.3333
+      Stage 2: Units
+        draw      srswor
+        24/40 units in 8/24 pools
+        N_h  5
+        n_h  3
+        f_h  0.6000
       
-      -- Stage 2: Units --------------------------------------------------------------
-      * srswor
-      * 8/24 pools: N_h 5, n_h 3, f_h 0.6000
-      
-      -- Weights ---------------------------------------------------------------------
-      * Mean 4.46 [3.1, 6.39] | CV 0.27 | Kish DEFF 1.07 | n_eff 22
-      
+      Weights
+        mean  min   max    CV  Kish DEFF  n_eff
+        4.46  3.1  6.39  0.27       1.07     22
 
 # summary shows replicate ranges for random-size designs
 
     Code
       summary(r)
     Output
-      -- Sample Summary --------------------------------------------------------------
+      Sample summary
+      40 rows, 3 replicates, seed 3
       
-      i n = 40 of 120 | stages = 1/1 | seed = 3 | reps = 3 | n/rep ~ 13
+      Stage 1
+        stratify    stratum
+        draw        bernoulli, on_empty = silent
+        12 to 15 units across replicates in 4 strata
+        N_h         30
+        n_h         1 to 8 across replicates
+        n_expected  12
       
-      -- Stage 1 ---------------------------------------------------------------------
-      * bernoulli, by stratum
-      * 4 strata: N_h 30, n_h 1 to 8 across replicates, n_expected 12
-      
-      -- Weights ---------------------------------------------------------------------
-      i Weight diagnostics omitted for stacked replicates. Filter to one first: x |> filter(.replicate == 1)
-      
+      Weights
+        not computed for stacked replicates, filter to one with
+        filter(.replicate == 1)
 

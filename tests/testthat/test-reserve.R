@@ -15,7 +15,7 @@ test_that("draw() stores a reserve as an integer and prints it", {
   expect_null(design$stages[[1]]$draw_spec$reserve)
   expect_output(
     print(design),
-    "n = 4 (per ea_id), method = srswor, reserve = 2",
+    "srswor, n = 4 (per ea_id), reserve = 2",
     fixed = TRUE
   )
   expect_identical(
@@ -688,8 +688,24 @@ test_that("summary() and the frame digest report the reserve per pool", {
     stratify_by(region) |>
     draw(n = 4, reserve = 3) |>
     execute(bfa_eas, seed = 20)
-  txt <- paste(capture.output(summary(sample)), collapse = "\n")
-  expect_match(txt, "n_h 4, n_reserve 3", fixed = TRUE)
+  txt <- capture.output(summary(sample))
+  expect_true(
+    paste0(
+      "  52/",
+      fmt_count(nrow(bfa_eas)),
+      " units and 39 reserves in 13 strata"
+    ) %in%
+      txt
+  )
+  # One pool printed its take and reserve without the frame size.
+  single <- sampling_design() |>
+    draw(n = 10, reserve = 5) |>
+    execute(data.frame(id = 1:100), seed = 1)
+  expect_true("  10/100 units and 5 reserves" %in% format(summary(single)))
+  expect_identical(
+    txt[which(txt == "  n_h        4") + 1L],
+    "  n_reserve  3"
+  )
   digest <- get_frame_digest(sample)
   expect_identical(digest$version, 4L)
   pools <- frame_summary(sample, detail = "pool")
@@ -925,31 +941,42 @@ test_that("a settled sample keeps the respondents at their exact weights", {
   expect_identical(pools$no_respondent, c(FALSE, FALSE, TRUE, FALSE, FALSE))
   expect_equal(pools$eligible[3], 10 * 2 / 4)
   expect_identical(pools$eligible_rule, rep("resolved", 5))
-  expect_output(
-    print(summary(settled)),
-    paste(
-      "Of 5 pools, 2 ran out, 1 stopped early, 1 released too many,",
-      "1 ended with no respondent. Units released after the stop and",
-      "dropped: 1."
-    ),
-    fixed = TRUE
-  )
+  printed <- format(summary(settled))
+  expect_true(all(
+    c(
+      "  ran out                   2/5 pools",
+      "  stopped early             1/5 pools",
+      "  released too many         1/5 pools",
+      "  ended with no respondent  1/5 pools",
+      "  dropped                   1 unit released after the stop"
+    ) %in%
+      printed
+  ))
   # One pool reads in the singular.
   one <- record
   one$pools <- one$pools[1, , drop = FALSE]
-  expect_output(
-    summary_reserve_settlement(one, 2L),
-    "Of 1 pool, ",
-    fixed = TRUE
-  )
+  one_lines <- format_settlement(summary_settlement(one, 2L), 80L)
+  expect_true(any(grepl("/1 pool$", one_lines)))
+  expect_false(any(grepl("/1 pools", one_lines, fixed = TRUE)))
   # 14 eligible, 4 ineligible and 5 unknown among 23 units, 10 respondents.
-  expect_output(
-    print(summary(settled)),
-    paste(
-      "Realized eligibility_rate 0.778, resp_rate 0.559,",
-      "respondents per worked unit 0.435, sd between pools 0.047"
-    ),
-    fixed = TRUE
+  rates_at <- which(startsWith(printed, "  eligibility_rate "))
+  expect_identical(
+    printed[rates_at + 0:1],
+    c(
+      "  eligibility_rate  resp_rate  completes  completes_sd",
+      "             0.778      0.559      0.435         0.047"
+    )
+  )
+  narrow <- withr::with_options(list(width = 40), format(summary(settled)))
+  rates_at <- which(startsWith(narrow, "  eligibility_rate "))
+  expect_identical(
+    narrow[rates_at + 0:3],
+    c(
+      "  eligibility_rate  0.778",
+      "  resp_rate         0.559",
+      "  completes         0.435",
+      "  completes_sd      0.047"
+    )
   )
   rates <- reserve_realized_rates(pools)
   expect_equal(
@@ -1570,13 +1597,14 @@ test_that("a pool of unknowns takes the resolved rate of its strata", {
   # North resolved units: 3 of 4 eligible in pool 1, and 2 of 2 in pool 2
   # once the unit that stopped it is left out.
   expect_equal(pools$eligible[3], 10 * (3 + 2) / (4 + 2))
-  expect_output(
-    print(summary(settled)),
-    paste(
-      "Assumed eligible counts: 1 pool from the rate of its strata,",
-      "0 from the pool size."
-    ),
-    fixed = TRUE
+  printed <- format(summary(settled))
+  at <- which(startsWith(printed, "  assumed "))
+  expect_identical(
+    printed[at + 0:1],
+    c(
+      "  assumed                   1 pool from the rate of its strata,",
+      "                            0 from the pool size"
+    )
   )
   clean <- capture.output(print(summary(settled_sample())))
   expect_false(any(grepl("Assumed eligible", clean, fixed = TRUE)))

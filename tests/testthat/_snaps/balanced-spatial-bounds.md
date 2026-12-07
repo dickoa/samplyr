@@ -3,11 +3,8 @@
     Code
       print(spatial)
     Output
-      -- Sampling Design -------------------------------------------------------------
+      Sampling design (1 stage)
       
-      i 1 stage
-      
-      -- Stage 1 ---------------------------------------------------------------------
-      * Draw: n = 20, method = lpm2, spread = lon, lat
-      
+      Stage 1
+        draw      lpm2, n = 20, spread = lon, lat
 
