@@ -114,22 +114,22 @@ design <- sampling_design(title = "Gambia bed nets") |>
   add_stage(label = "Compounds") |>
     draw(n = 6)
 design
-#> ── Sampling Design: Gambia bed nets ─────────────────────────────
+#> Gambia bed nets (3 stages)
 #> 
-#> ℹ 3 stages
+#> Stage 1: Districts
+#>   stratify  region
+#>   cluster   district
+#>   draw      pps_brewer, n = 5 (per stratum),
+#>             mos = district_population
 #> 
-#> ── Stage 1: Districts ───────────────────────────────────────────
-#> • Strata: region
-#> • Cluster: district
-#> • Draw: n = 5 (per stratum), method = pps_brewer, mos = district_population
+#> Stage 2: Villages
+#>   stratify  phc
+#>   cluster   village
+#>   draw      pps_brewer, n = 2 (per stratum, per district),
+#>             mos = village_population
 #> 
-#> ── Stage 2: Villages ────────────────────────────────────────────
-#> • Strata: phc
-#> • Cluster: village
-#> • Draw: n = 2 (per stratum, per district), method = pps_brewer, mos = village_population
-#> 
-#> ── Stage 3: Compounds ───────────────────────────────────────────
-#> • Draw: n = 6 (per village), method = srswor
+#> Stage 3: Compounds
+#>   draw      srswor, n = 6 (per village)
 ```
 
 The two MOS names distinguish district totals from village totals. This
@@ -185,7 +185,7 @@ design <- sampling_design() |>
 sample <- execute(design, bfa_eas, seed = 2)
 sample
 #> # A tbl_sample: 300 × 18
-#> # Sampling:     1 stage | 300 units
+#> # Sampling:     1 stage | 300/44,570 clusters
 #> # Weights:      149 [146, 151]
 #>    ea_id region           province commune urban_rural population
 #>  * <int> <fct>            <fct>    <fct>   <fct>            <int>
@@ -221,7 +221,7 @@ srs_smpl <- sampling_design() |>
 srs_smpl
 #> # A tbl_sample: 100 × 18
 #> # Sampling:     1 stage | 100/44,570 units
-#> # Weights:      446 [446, 446]
+#> # Weights:      446
 #>    ea_id region           province commune urban_rural population
 #>  * <int> <fct>            <fct>    <fct>   <fct>            <int>
 #>  1  5168 Centre-Nord      Sanmate… Kaya    Urban              794
@@ -278,7 +278,7 @@ cluster_smpl <- sampling_design() |>
 
 cluster_smpl
 #> # A tbl_sample: 50 × 19
-#> # Sampling:     1 stage | 50 units
+#> # Sampling:     1 stage | 50/44,570 clusters
 #> # Weights:      779 [189, 3000]
 #>    ea_id region           province commune urban_rural population
 #>  * <int> <fct>            <fct>    <fct>   <fct>            <int>
@@ -376,7 +376,7 @@ selected_eas <- execute(design, zwe_eas, stages = 1, seed = 1)
 selected_eas
 #> # A tbl_sample: 20 × 18
 #> # Stages:       1/2
-#> # Sampling:     1 stage | 20 units
+#> # Sampling:     1 stage | 20/107,250 clusters
 #> # Weights:      4120 [168, 13500]
 #>     ea_id province     district ward_pcode urban_rural population
 #>  *  <int> <fct>        <fct>    <chr>      <fct>            <int>
@@ -529,19 +529,17 @@ sampling_design() |>
     stratify_by(urban, alloc = "equal") |>
     cluster_by(village) |>
     draw(n = 4)
-#> ── Sampling Design ──────────────────────────────────────────────
+#> Sampling design (2 stages)
 #> 
-#> ℹ 2 stages
+#> Stage 1: District
+#>   stratify  region
+#>   cluster   district
+#>   draw      srswor, n = 5 (per stratum)
 #> 
-#> ── Stage 1: District ────────────────────────────────────────────
-#> • Strata: region
-#> • Cluster: district
-#> • Draw: n = 5 (per stratum), method = srswor
-#> 
-#> ── Stage 2: Village ─────────────────────────────────────────────
-#> • Strata: urban (equal)
-#> • Cluster: village
-#> • Draw: n = 4 (total, per district), method = srswor
+#> Stage 2: Village
+#>   stratify  urban (equal)
+#>   cluster   village
+#>   draw      srswor, n = 4 (total, per district)
 ```
 
 ### Sample size bounds
@@ -740,16 +738,20 @@ replicate design that varies one frame at a time.
 
 ``` r
 summary(strata_smpl)
-#> ── Sample Summary ───────────────────────────────────────────────
+#> Sample summary
+#> 300/44,570 rows, seed 12
 #> 
-#> ℹ n = 300 of 44,570 | stages = 1/1 | seed = 12
+#> Stage 1
+#>   stratify  region (proportional)
+#>   draw      srswor
+#>   300/44,570 units in 13 strata
+#>   N_h  1,612 to 5,505
+#>   n_h  11 to 37
+#>   f_h  0.0066 to 0.0068
 #> 
-#> ── Stage 1 ──────────────────────────────────────────────────────
-#> • srswor, by region (proportional)
-#> • 13 strata: N_h 1,612 to 5,505, n_h 11 to 37, f_h 0.0066 to 0.0068
-#> 
-#> ── Weights ──────────────────────────────────────────────────────
-#> • Mean 149 [146, 151] | CV 0.01 | Kish DEFF 1 | n_eff 300
+#> Weights
+#>   mean  min  max    CV  Kish DEFF  n_eff
+#>    149  146  151  0.01          1    300
 ```
 
 By default, each execution records a summary frame digest: a compact
@@ -847,20 +849,23 @@ requirement <- sampling_design() |>
     draw(n = 5)
 
 compare_designs(requirement, plan, villages, key = household)
-#> ── Design comparison ────────────────────────────────────────────
+#> Design comparison
 #> Allocations differ on this frame.
 #> 
-#> ✔ Stage 1 units: agree. 4 units.
-#> ✔ Stage 1 pools: agree. 1 pool.
-#> ✔ Stage 1 targets: agree. Every pool takes the same. x takes 2 units in all, y 2.
-#> ✔ Stage 2 units: agree. 28 units.
-#> ✔ Stage 2 pools: agree. 4 pools.
-#> ✖ Stage 2 targets: differ. 4 of 4 pools differ ("v1", "v2", "v3" and 1 more).
+#> Stage 1           x       y
+#>   units           4       4           agree
+#>   pools           1       1           agree
+#>   targets         2       2           agree
 #> 
-#> Methods and measures of size, outside the verdict:
-#> ℹ Stage 1 method: srswor in x, pps_brewer in y.
-#> ℹ Stage 1 measure of size: none in x, size in y.
-#> ✔ Stage 2 method: srswor in both.
+#> Stage 2           x       y
+#>   units           28      28          agree
+#>   pools           4       4           agree
+#>   targets         5       6           differ
+#>                   4/4 pools differ: "v1", "v2", "v3" and 1 more
+#> 
+#> Outside the verdict
+#>   stage 1 method  srswor  pps_brewer
+#>   stage 1 mos     none    size
 ```
 
 The plan takes six households in each village where the requirement asks
