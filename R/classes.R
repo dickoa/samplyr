@@ -593,14 +593,17 @@ get_design <- function(x) {
 #' design <- sampling_design() |>
 #'   add_stage("EAs") |>
 #'     cluster_by(ea_id) |>
-#'     draw(n = 10) |>
+#'     draw(n = 10, method = "pps_brewer", mos = households) |>
 #'   add_stage("Households") |>
 #'     draw(n = 5)
 #'
 #' stage1 <- execute(design, bfa_eas, stages = 1, seed = 1)
 #' get_stages_executed(stage1)
 #'
-#' full_sample <- execute(stage1, bfa_eas, seed = 2)
+#' # A household listing of the selected EAs
+#' eas <- unique(as.data.frame(stage1)[c("ea_id", "households")])
+#' listing <- data.frame(ea_id = rep(eas$ea_id, eas$households))
+#' full_sample <- execute(stage1, listing, seed = 2)
 #' get_stages_executed(full_sample)
 #' @family helpers
 #' @export

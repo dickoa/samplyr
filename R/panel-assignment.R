@@ -286,7 +286,12 @@
 #' weights could not count them back. A listing that holds only units
 #' earlier cohorts drew in some pool, a primary unit or a stratum within
 #' one, is refused too (`samplyr_error_cohort_exhausted`), since the draw
-#' would leave that pool out of every total. Permanent units are active
+#' would leave that pool out of every total. Each cohort's draw warns
+#' ahead (`samplyr_warning_cohort_shortfall`) of the pools whose units no
+#' cohort drew are fewer than its take there times the cohorts still to
+#' open, so a listing too small for the schedule is reported at the first
+#' cohort that reads it. The payload gives `pool_keys`, `n_left` and
+#' `n_needed`. Permanent units are active
 #' at every occasion outside the rotation, keep the units drawn under them at
 #' the first occasion drawn, and have no visit.
 #'
@@ -313,7 +318,8 @@
 #' ultimate clusters from its own rows ([as_svydesign()]) as soon as those
 #' cohorts are drawn. Its periods stack with [stack_periods()] for change
 #' between them. The master is never complete when a panel takes
-#' several cohorts, as rotating surveys never complete. Its frame digest
+#' several cohorts, as rotating surveys never complete. It still enters a
+#' [rotation_program()] as the start-up selection. Its frame digest
 #' records every cohort drawn so far, keyed by the occasion
 #' each opened at, so [frame_summary()] reports the stages below the panels
 #' by cohort and [replay_design()] checks every cohort's draw.

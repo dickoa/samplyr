@@ -99,7 +99,8 @@ test_that("two-phase export refuses a modified phase 1", {
     sampling_design() |>
       cluster_by(id) |>
       draw(n = 20) |>
-      execute(p1_screened, seed = 3)
+      execute(p1_screened, seed = 3),
+    classes = "samplyr_warning_modified_sample"
   )
 
   expect_error(as_svydesign(p2), class = "samplyr_error_modified_sample")
@@ -154,7 +155,10 @@ test_that("a screened phase 1 has no export, its stratified phase 2 has", {
   for (edit in names(edits)) {
     for (d2 in list(srs, pps)) {
       info <- paste(edit, d2$stages[[1]]$draw_spec$method)
-      phase2 <- suppressWarnings(execute(d2, edits[[edit]], seed = 2))
+      phase2 <- suppressWarnings(
+        execute(d2, edits[[edit]], seed = 2),
+        classes = "samplyr_warning_modified_sample"
+      )
       expect_error(
         as_svydesign(phase2),
         class = "samplyr_error_modified_sample",
@@ -229,11 +233,14 @@ test_that("a screened phase 1 has no export, its stratified phase 2 has", {
   # Random groups read each replicate's total alone, which a screening
   # applied in every replicate leaves estimable.
   reps <- execute(sampling_design() |> draw(n = 20), frame, seed = 1, reps = 4)
-  phase2 <- suppressWarnings(execute(
-    srs,
-    dplyr::filter(reps, eligible),
-    seed = 2
-  ))
+  phase2 <- suppressWarnings(
+    execute(
+      srs,
+      dplyr::filter(reps, eligible),
+      seed = 2
+    ),
+    classes = c("samplyr_warning_census", "samplyr_warning_modified_sample")
+  )
   v <- variance_estimators(phase2)
   expect_identical(v$status[v$estimator == "Random groups"], "supported")
   rg <- survey::svytotal(~y, as_svrepdesign(phase2, type = "random_groups"))
@@ -446,7 +453,8 @@ test_that("execute() warns when given a modified sample", {
   second_phase <- sampling_design() |> draw(n = 5)
   expect_warning(
     execute(second_phase, filtered, seed = 3),
-    "modified after execution"
+    "modified after execution",
+    class = "samplyr_warning_modified_sample"
   )
 })
 
@@ -829,6 +837,25 @@ test_that("the generated names are matched exactly, not by prefix", {
     is_samplyr_column(c(generated, lookalike)),
     rep(c(TRUE, FALSE), c(length(generated), length(lookalike)))
   )
+})
+
+test_that("stage columns are found by role and read back as stage numbers", {
+  nms <- c(
+    ".draw_2",
+    "id",
+    ".draw_10",
+    ".draw_x",
+    ".draw_",
+    ".weight_1",
+    "a.draw_1"
+  )
+  expect_identical(stage_columns(nms, "draw"), c(".draw_2", ".draw_10"))
+  expect_identical(
+    stage_column_stage(stage_columns(nms, "draw"), "draw"),
+    c(2L, 10L)
+  )
+  expect_identical(stage_column("fpc", 1:2), c(".fpc_1", ".fpc_2"))
+  expect_identical(stage_columns(nms, "variance_group"), character(0))
 })
 
 test_that("every column execution adds is generated and protected", {

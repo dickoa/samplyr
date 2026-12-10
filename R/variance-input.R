@@ -40,6 +40,8 @@
 #' @param landing NULL, or a list with `draws` and `seed`: the covariance
 #'   of the balancing totals of a cube at the first stage is then taken
 #'   over that many redraws of the design on `frame`.
+#' @param notify Whether to warn of the empty units the rows add, `FALSE`
+#'   for a sample whose export has already warned.
 #' @return A `samplyr_variance_input` with `rows`, `weight`, `zero_from` and
 #'   `stages`.
 #' @noRd
@@ -49,9 +51,10 @@ build_variance_input <- function(
   pps_brewer = "auto",
   frame = NULL,
   landing = NULL,
+  notify = TRUE,
   call = rlang::caller_env()
 ) {
-  if (!is_null(attr(x, "metadata")$prev_phase)) {
+  if (!is_null(sample_prev_phase(x))) {
     abort_variance_form(
       "The variance input does not describe two phases yet.",
       call = call
@@ -60,7 +63,14 @@ build_variance_input <- function(
   x <- sample_in_draw_order(x)
   design <- get_design(x)
   stages <- get_stages_executed(x)
-  df <- export_rows(x, design, stages, every_level = TRUE, call = call)
+  df <- export_rows(
+    x,
+    design,
+    stages,
+    every_level = TRUE,
+    notify = notify,
+    call = call
+  )
   zero_from <- attr(df, "zero_from")
   spec <- export_stage_spec(df, design, stages)
   midstage <- Filter(function(e) e$midstage_element, spec$stage)
@@ -119,7 +129,7 @@ build_variance_input <- function(
     wr <- identical(entry$kind, "wr")
     prob <- entry$prob
     certain <- if (wr) {
-      flag <- df[[paste0(".certainty_", i)]]
+      flag <- df[[stage_column("certainty", i)]]
       if (is_null(flag)) rep(FALSE, nrow(df)) else flag %in% TRUE
     } else {
       is_certainty_probability(prob)
@@ -141,7 +151,8 @@ build_variance_input <- function(
         unit,
         prob,
         call,
-        balanced_wr = bwr
+        balanced_wr = bwr,
+        real = is.na(zero_from) | zero_from > i
       )
     }
     # The pools whose single extra hit leaves the exact form nothing to
@@ -260,7 +271,15 @@ build_variance_input <- function(
       },
       systematic_draw = is_systematic_draw(draw_spec),
       order = if (is_systematic_draw(draw_spec) && !all(collapsed[active])) {
-        variance_stage_order(x, df, design, stages, pos, unit)
+        variance_stage_order(
+          x,
+          df,
+          design,
+          stages,
+          pos,
+          unit,
+          real = is.na(zero_from) | zero_from > i
+        )
       }
     )
     # A unit taken with certainty passes its multiplier down unchanged, and
@@ -362,7 +381,9 @@ is_pmr_draw <- function(draw_spec) {
 #'
 #' A pool where a single unit holds an extra hit has no other extra hit to
 #' compare it with. Every hit of such a pool is read as a draw
-#' (`every_hit`), each a unit of its own with one hit.
+#' (`every_hit`), each a unit of its own with one hit. The placeholder row
+#' of an empty parent (`real` FALSE) has no frame position and is a unit of
+#' its own.
 #' @return A list of per-row vectors: `unit` (the sampled unit, numbered
 #'   across pools), `hits`, `whole`, `frac`, `extra`, `every_hit`, and
 #'   `element`, a function giving the element identity of a data frame's
@@ -377,7 +398,8 @@ variance_stage_hits <- function(
   draw,
   prob,
   call,
-  balanced_wr = FALSE
+  balanced_wr = FALSE,
+  real = rep(TRUE, nrow(df))
 ) {
   parts <- whole_hit_parts(prob)
   whole <- parts$whole
@@ -394,6 +416,10 @@ variance_stage_hits <- function(
   } else {
     element <- variance_hit_element(x, i)
     position <- if (!is_null(element)) element(df)
+    # The placeholder of an empty parent is a unit of its own.
+    if (!is_null(position)) {
+      position[!real] <- paste("zero", draw[!real])
+    }
     if (is_null(position) || anyNA(position)) {
       abort_samplyr(
         c(
@@ -986,9 +1012,8 @@ variance_stage_joint <- function(
   index[unit[first]] <- match(own_key[first], joint_key)
   # Placeholders below their record's stage have no unit in the matrix.
   real <- unit[first][!is.na(index[unit[first]])]
-  # The guard is against units matched to the wrong rows, a gap of the order
-  # of the probabilities. An exact joint matrix can hold on its diagonal the
-  # probabilities its method realizes, within 1e-9 of the recorded ones.
+  # Guard against units matched to the wrong rows, a gap of the order of the
+  # probabilities, not the 1e-9 drift an exact joint matrix's diagonal has.
   if (
     is_null(matrix) ||
       nrow(matrix) != length(joint_key) ||
@@ -1059,12 +1084,21 @@ variance_brewer_joint <- function(
 #' The key is rebuilt on the input's rows with the digest's own function.
 #' Units placed nowhere, placed twice, or sharing a position within a digest
 #' pool leave the order unknown. A variance stratum that merges design
-#' strata holds several digest pools.
+#' strata holds several digest pools. The placeholder row of an empty parent
+#' (`real` FALSE) is not placed and leaves the order known.
 #' @return A list with `position`, per unit id (NA where unknown), and
 #'   `status`: "ok", "no_digest", "untraced" (a digest that keeps no
 #'   trace of the stage's selection) or "unmatched".
 #' @noRd
-variance_stage_order <- function(x, df, design, stages, pos, unit) {
+variance_stage_order <- function(
+  x,
+  df,
+  design,
+  stages,
+  pos,
+  unit,
+  real = rep(TRUE, nrow(df))
+) {
   i <- stages[pos]
   digest <- get_frame_digest(x)
   if (is_null(digest) || identical(digest$status, "invalidated")) {
@@ -1103,7 +1137,12 @@ variance_stage_order <- function(x, df, design, stages, pos, unit) {
       own <- paste(own, occ[match(selected$pool_id, stage[[1]]$pools$pool_id)])
       keys <- paste(keys, df[[draw]])
     }
-    match(keys, own)
+    if (anyDuplicated(own)) {
+      # Pools under hits of two earlier stages share keys and the last hit.
+      variance_match_hit_pools(df, design, i, keys, own, selected$pool_id, real)
+    } else {
+      match(keys, own)
+    }
   }
   row_position <- selected$unit_id[at]
   first <- !duplicated(unit)
@@ -1116,10 +1155,51 @@ variance_stage_order <- function(x, df, design, stages, pos, unit) {
     paste(selected$pool_id[at][first], position[unit[first]])[placed]
   ) >
     0L
-  if (!all(agrees) || clash || !all(placed)) {
+  # The placeholder of an empty parent is no unit the stage selected.
+  if (!all(agrees) || clash || !all(placed[real[first]])) {
     return(list(position = NULL, status = "unmatched"))
   }
   list(position = position, status = "ok")
+}
+
+#' The digest unit of each row where digest pools share their qualified keys
+#'
+#' The sample's rows are grouped by their ancestors, the hits of every
+#' earlier stage and the stage's strata, and each group is matched to a
+#' digest pool that selected the same units. Pools that selected the same
+#' units of one parent unit give them the same order, so any of them serves.
+#' @return Rows of the digest's `selected`, NA where no pool holds the
+#'   group's units and on the placeholder rows of empty parents.
+#' @noRd
+variance_match_hit_pools <- function(df, design, i, keys, own, pool_id, real) {
+  vars <- intersect(
+    c(
+      collect_ancestor_cluster_vars(design, i),
+      draw_columns(seq_len(i - 1L)),
+      design$stages[[i]]$strata$vars
+    ),
+    names(df)
+  )
+  group <- group_ids(df, vars)
+  signature <- function(key, by) {
+    vapply(
+      split(key, by),
+      function(k) paste(sort(unique(k)), collapse = "\r"),
+      ""
+    )
+  }
+  have <- signature(own, pool_id)
+  want <- signature(keys[real], group[real])
+  # The k-th group with a set of units takes the k-th pool that selected it.
+  nth <- function(x) stats::ave(seq_along(x), x, FUN = seq_along)
+  pool_of <- names(have)[match(
+    paste(want, nth(want)),
+    paste(have, nth(have))
+  )]
+  row_pool <- pool_of[match(group, as.integer(names(want)))]
+  at <- match(paste(row_pool, keys), paste(pool_id, own))
+  at[!real] <- NA_integer_
+  at
 }
 
 #' The hit column a stage's digest pools are qualified by, or NULL
@@ -1128,8 +1208,8 @@ variance_stage_order <- function(x, df, design, stages, pos, unit) {
 #' `.draw_k` column.
 #' @noRd
 variance_parent_draw <- function(df, i) {
-  draws <- grep("^\\.draw_[0-9]+$", names(df), value = TRUE)
-  k <- as.integer(sub("^\\.draw_", "", draws))
+  draws <- stage_columns(names(df), "draw")
+  k <- stage_column_stage(draws, "draw")
   draws <- draws[k < i]
   if (length(draws) == 0L) {
     return(NULL)
@@ -1147,7 +1227,7 @@ variance_unit_key <- function(df, design, stages, pos, element = NULL) {
     spec <- design$stages[[k]]
     c(spec$strata$vars, spec$clusters$vars)
   }))
-  draws <- intersect(paste0(".draw_", stages[seq_len(pos - 1L)]), names(df))
+  draws <- intersect(draw_columns(stages[seq_len(pos - 1L)]), names(df))
   parts <- as.list(df[unique(c(vars, draws))])
   if (is_null(design$stages[[stages[pos]]]$clusters)) {
     parts$.sample_id <- if (is_null(element)) df$.sample_id else element(df)
@@ -1390,10 +1470,8 @@ variance_stage_family <- function(
     }
     return(if (identical(balanced, "deville_tille")) "bwr_resid" else "bwr_wr")
   }
-  # The exact form needs every pair of extra hits to occur together with
-  # a positive probability. Chromy's extra hits do. A systematic walk never
-  # selects some pairs together, and a registered method declares nothing
-  # on its extra hits.
+  # The exact form needs every pair of extra hits possible together, as for
+  # Chromy, unlike a systematic walk or a registered method.
   pmr_family <- if (identical(minimum_replacement, "approximate")) {
     "pmr_wr"
   } else if (identical(minimum_replacement, "brewer")) {
@@ -1479,4 +1557,28 @@ variance_stage_family <- function(
     )
   }
   family
+}
+
+#' A later random-size stage whose empty pools execution did not record
+#'
+#' A selected unit whose pools all drew nothing has no row, and without the
+#' record it cannot be told from a unit never selected.
+#' @noRd
+empty_pools_unrecorded <- function(x, later_random_size) {
+  isTRUE(later_random_size) && is_null(attr(x, "metadata")$empty_pools)
+}
+
+#' Selected units of a stage that have no row, by the frame digest
+#'
+#' The digest, when kept, only checks that every selected unit is here. A
+#' zero row is a selected unit down to its record's stage.
+#' @noRd
+selected_units_missing <- function(digest, stage, unit, zero_from) {
+  stage_digest <- Filter(
+    function(s) identical(s$stage_id, stage),
+    digest$stages
+  )
+  selected <- is.na(zero_from) | zero_from > stage
+  length(stage_digest) > 0L &&
+    length(unique(unit[selected])) != sum(stage_digest[[1]]$pools$n_realized)
 }

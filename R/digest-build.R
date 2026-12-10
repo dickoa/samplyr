@@ -252,10 +252,8 @@ build_digest_stage <- function(
 
   records <- flatten_stage_trace(trace, seq_len(nrow(frame)))
   if (length(records) == 0) {
-    abort_samplyr(
-      "Stage {stage_idx} produced no selection pools.",
-      call = NULL,
-      class = "samplyr_error_internal"
+    abort_internal(
+      "Stage {stage_idx} produced no selection pools."
     )
   }
 
@@ -428,69 +426,65 @@ digest_stage_skeleton <- function(
     keys <- digest_path_keys(frame, pool_first_rows, ancestor_vars)
     parent_unit <- unname(parent_registry[keys])
     if (anyNA(parent_unit)) {
-      abort_samplyr(
+      abort_internal(
         "Stage {stage_idx} pools reference parents that stage
-         {stage_idx - 1L} did not record.",
-        call = NULL,
-        class = "samplyr_error_internal"
+         {stage_idx - 1L} did not record."
       )
     }
   }
 
-  pools <- data.frame(
-    pool_id = seq_along(records),
-    parent_unit = as.integer(parent_unit)
-  )
   # Qualify WR parent pools by draw occurrence.
-  draw_cols <- grep("^\\.draw_\\d+$", names(frame), value = TRUE)
+  occurrence <- NULL
+  draw_cols <- stage_columns(names(frame), "draw")
   if (pos > 1L && length(draw_cols) > 0) {
     draw_col <- draw_cols[
-      order(as.integer(sub("^\\.draw_", "", draw_cols)))
+      order(stage_column_stage(draw_cols, "draw"))
     ]
     draw_col <- draw_col[length(draw_col)]
     occ <- frame[[draw_col]][pool_first_rows]
     if (!anyNA(occ)) {
-      pools$parent_occurrence <- as.integer(occ)
+      occurrence <- as.integer(occ)
     }
   }
-  if (!is_null(strata_vars)) {
-    pools <- cbind(
-      pools,
-      frame[pool_first_rows, strata_vars, drop = FALSE]
-    )
-    rownames(pools) <- NULL
-  }
-  pools$N <- vapply(records, function(r) as.integer(r$leaf$N), integer(1))
-  pools$n_target <- vapply(
-    records,
-    function(r) as.double(r$leaf$n_target),
-    numeric(1)
-  )
-  if (!is_null(stage_spec$draw_spec$reserve)) {
-    pools$n_reserve <- vapply(
+  pools <- digest_pool_table(
+    pool_id = seq_along(records),
+    parent_unit = as.integer(parent_unit),
+    frame = frame,
+    first_rows = pool_first_rows,
+    strata_vars = strata_vars,
+    N = vapply(records, function(r) as.integer(r$leaf$N), integer(1)),
+    n_target = vapply(
       records,
-      function(r) as.integer(r$leaf$n_reserve %||% 0L),
-      integer(1)
-    )
-  }
-  pools$n_expected <- vapply(
-    records,
-    function(r) {
-      chance <- r$leaf$chance
-      if (length(chance) == 1L && r$leaf$N > 1L) {
-        chance * r$leaf$N
-      } else {
-        sum(chance)
-      }
+      function(r) as.double(r$leaf$n_target),
+      numeric(1)
+    ),
+    n_reserve = if (!is_null(stage_spec$draw_spec$reserve)) {
+      vapply(
+        records,
+        function(r) as.integer(r$leaf$n_reserve %||% 0L),
+        integer(1)
+      )
     },
-    numeric(1)
-  )
-  pools$n_realized <- rep(NA_integer_, length(records))
-  pools$scope <- rep(if (pos == 1L) "universe" else "eligible", length(records))
-  pools$chance_status <- ifelse(
-    unavailable,
-    "unavailable",
-    if (identical(storage, "quantiles")) "summarized" else "executed"
+    n_expected = vapply(
+      records,
+      function(r) {
+        chance <- r$leaf$chance
+        if (length(chance) == 1L && r$leaf$N > 1L) {
+          chance * r$leaf$N
+        } else {
+          sum(chance)
+        }
+      },
+      numeric(1)
+    ),
+    n_realized = NA_integer_,
+    scope = if (pos == 1L) "universe" else "eligible",
+    chance_status = ifelse(
+      unavailable,
+      "unavailable",
+      if (identical(storage, "quantiles")) "summarized" else "executed"
+    ),
+    parent_occurrence = occurrence
   )
   if (identical(storage, "constant")) {
     pools$chance <- vapply(
@@ -522,10 +516,10 @@ digest_stage_skeleton <- function(
       lapply(records, function(r) r$leaf$chance),
       use.names = FALSE
     )
-    units <- data.frame(
+    units <- digest_unit_table(
       unit_id = seq_len(sum(counts)),
       pool_id = rep.int(seq_along(records), counts),
-      unit_order = sequence(counts),
+      counts = counts,
       chance = chance_all,
       is_certainty = unit_certainty_flags(
         chance_kind,
@@ -770,23 +764,20 @@ expand_stage_universe <- function(
     chance = NULL,
     n_reserve = NULL
   ) {
-    out <- data.frame(
+    out <- digest_pool_table(
       pool_id = seq.int(next_pool, length.out = length(new_keys)),
-      parent_unit = parent_all[first_rows]
+      parent_unit = parent_all[first_rows],
+      frame = frame,
+      first_rows = first_rows,
+      strata_vars = strata_vars,
+      N = N,
+      n_target = n_target,
+      n_reserve = n_reserve,
+      n_expected = n_expected,
+      n_realized = 0L,
+      scope = "universe",
+      chance_status = "design_resolved"
     )
-    if (!is_null(strata_vars)) {
-      out <- cbind(out, frame[first_rows, strata_vars, drop = FALSE])
-      rownames(out) <- NULL
-    }
-    out$N <- as.integer(N)
-    out$n_target <- n_target
-    if (!is_null(n_reserve)) {
-      out$n_reserve <- as.integer(n_reserve)
-    }
-    out$n_expected <- n_expected
-    out$n_realized <- 0L
-    out$scope <- "universe"
-    out$chance_status <- "design_resolved"
     if (!is_null(chance)) {
       out$chance <- chance
     }
@@ -918,10 +909,10 @@ expand_stage_universe <- function(
   chance <- unlist(lapply(resolved, `[[`, "chance"), use.names = FALSE)
 
   ids <- seq.int(next_unit, length.out = length(child_pool))
-  new_units <- data.frame(
+  new_units <- digest_unit_table(
     unit_id = ids,
     pool_id = next_pool + child_pool - 1L,
-    unit_order = sequence(N_vec),
+    counts = N_vec,
     chance = chance,
     is_certainty = unit_certainty_flags(
       stage$chance_kind,
@@ -951,12 +942,6 @@ expand_stage_universe <- function(
 #' @noRd
 abort_unresolvable <- function(reason) {
   rlang::abort(reason, class = "samplyr_exante_unresolvable", call = NULL)
-}
-
-#' Does a stage declare a rule that takes some units with certainty?
-#' @noRd
-has_certainty_rule <- function(draw_spec) {
-  !is_null(draw_spec$certainty_size) || !is_null(draw_spec$certainty_prop)
 }
 
 #' Whether one pool's chances can be stored as a single constant
@@ -1102,7 +1087,8 @@ resolve_pool_chance <- function(
     n = n,
     certainty_size = draw_spec$certainty_size,
     certainty_prop = draw_spec$certainty_prop,
-    forced_idx = forced_idx
+    forced_idx = forced_idx,
+    take_all = pool_takes_all(draw_spec)
   )
   if (
     cert$n_remaining < 0 &&
@@ -1156,11 +1142,9 @@ digest_quantile_bins <- function(chance_by_pool, pool_ids, pool_sizes) {
       length(pool_ids) != n_pools ||
       length(pool_sizes) != n_pools
   ) {
-    abort_samplyr(
+    abort_internal(
       "Internal digest invariant failed: chance vectors, pool ids, and
-       pool sizes must have equal lengths.",
-      class = "samplyr_error_internal",
-      call = NULL
+       pool sizes must have equal lengths."
     )
   }
   if (
@@ -1168,11 +1152,9 @@ digest_quantile_bins <- function(chance_by_pool, pool_ids, pool_sizes) {
       any(pool_sizes < 0) ||
       any(pool_sizes > .Machine$integer.max)
   ) {
-    abort_samplyr(
+    abort_internal(
       "Internal digest invariant failed: pool sizes must be
-       nonnegative integers.",
-      class = "samplyr_error_internal",
-      call = NULL
+       nonnegative integers."
     )
   }
 
@@ -1180,12 +1162,10 @@ digest_quantile_bins <- function(chance_by_pool, pool_ids, pool_sizes) {
     ch <- chance_by_pool[[i]]
     pool_size <- as.integer(pool_sizes[[i]])
     if (!length(ch) %in% c(1L, pool_size)) {
-      abort_samplyr(
+      abort_internal(
         "Internal digest invariant failed: pool {pool_ids[[i]]} has
          {length(ch)} stored chance values for declared size
-         {pool_size}.",
-        class = "samplyr_error_internal",
-        call = NULL
+         {pool_size}."
       )
     }
     if (pool_size == 0L) {
@@ -1300,7 +1280,12 @@ check_exante_stage_frames <- function(
   for (i in seq_along(frames_by_stage)) {
     frame <- frames_by_stage[[i]]
     if (!is_null(frame) && nrow(frame) > 0L) {
-      validate_frame_vars(frame, design$stages[[i]], call = call)
+      validate_frame_vars(
+        frame,
+        design$stages[[i]],
+        parent_cluster_vars = collect_ancestor_cluster_vars(design, i),
+        call = call
+      )
     }
   }
   invisible(NULL)
@@ -1350,42 +1335,26 @@ resolve_exante_digest <- function(
     call = call
   )
   prefix <- seq_len(depth %||% length(stages_spec))
-  schedule <- stage_frame_schedule(
+  scheduled <- exante_schedule(
     design,
     supplied$frames,
-    stages = if (is_null(depth)) NULL else prefix,
-    executed = NULL,
-    draws = FALSE,
+    if (is_null(depth)) NULL else prefix,
     call = call
   )
-  check_reserve_order(design, schedule$stages, call = call)
-  design <- resolve_cluster_nesting(design, schedule$entries)
-  # A sample reused as a frame gives the new phase its row positions and hit
-  # numbers. The fingerprint below reads the frames as supplied.
-  for (i in seq_along(schedule$entries)) {
-    schedule$entries[[i]]$frame <- with_phase_carried_columns(
-      schedule$entries[[i]]$frame
-    )
-  }
-  stage_frames <- effective_register_frames(
-    schedule,
+  schedule <- scheduled$schedule
+  design <- scheduled$design
+  # The fingerprint below reads the frames as supplied.
+  effective <- exante_stage_frames(
     design,
-    prn_record = phase_prn_record(
-      supplied$frames[[1L]],
-      design,
-      schedule$stages,
-      call
-    ),
+    schedule,
+    supplied$frames[[1L]],
+    length(prefix),
     call = call
   )
-  effective_frames_by_stage <- vector("list", length(prefix))
-  frame_index_by_stage <- integer(length(prefix))
-  for (i in seq_along(schedule$entries)) {
-    stage <- schedule$entries[[i]]$stage
-    effective_frames_by_stage[[stage]] <- stage_frames[[i]]
-    frame_index_by_stage[[stage]] <- schedule$entries[[i]]$frame_index
-  }
-  check_exante_stage_frames(design, effective_frames_by_stage, call = call)
+  schedule <- effective$schedule
+  stage_frames <- effective$stage_frames
+  effective_frames_by_stage <- effective$by_stage
+  frame_index_by_stage <- effective$frame_index
   # A size for a stratum no unit can reach is refused, as execute() does.
   # An empty register has no pools, so the strata a take names are not read.
   if (nrow(stage_frames[[1L]]) > 0L) {
@@ -1437,8 +1406,7 @@ resolve_exante_digest <- function(
         )
       }
     }
-    # Preserve samplyr errors and qualify plain resolver errors by stage.
-    built <- tryCatch(
+    built <- with_exante_stage_errors(
       build_exante_stage(
         design,
         stage_idx,
@@ -1446,20 +1414,8 @@ resolve_exante_digest <- function(
         registry,
         frame_ref = frames_reg$ref[[stage_idx]]
       ),
-      error = function(e) {
-        if (inherits(e, "samplyr_error")) {
-          stop(e)
-        }
-        reason <- conditionMessage(e)
-        abort_samplyr(
-          c(
-            "Stage {stage_idx} cannot be resolved ex-ante.",
-            "x" = "{reason}"
-          ),
-          class = "samplyr_error_exante_unsupported",
-          call = call
-        )
-      }
+      stage_idx,
+      call = call
     )
     stages_out[[stage_idx]] <- built$stage
     registry <- built$registry
@@ -1515,10 +1471,8 @@ resolve_exante_pools <- function(design, stage_idx, frame, parent_registry) {
       is_null(draw_spec$frac) &&
       !identical(draw_spec$certainty_plan$role, "take")
   ) {
-    abort_samplyr(
-      "Cannot determine sample size",
-      call = NULL,
-      class = "samplyr_error_internal"
+    abort_internal(
+      "Cannot determine sample size"
     )
   }
 
@@ -1590,6 +1544,9 @@ resolve_exante_pools <- function(design, stage_idx, frame, parent_registry) {
       },
       samplyr_error_mos_positive_short = function(e) {
         abort_exante_mos_pool(e, stage_idx, pool_label(urows[1]))
+      },
+      samplyr_error_certainty_zero_probability = function(e) {
+        stop_in_pool(e, stage_idx, pool_label(urows[1]))
       }
     )
     pools_acc[[length(pools_acc) + 1L]] <<- list(
@@ -1754,35 +1711,34 @@ build_exante_stage <- function(
   first_rows <- vapply(pools_acc, function(p) p$first_row, integer(1))
   chance_by_pool <- lapply(pools_acc, function(p) p$chance)
 
-  pools <- data.frame(
+  pools <- digest_pool_table(
     pool_id = seq_len(n_pools),
     parent_unit = vapply(
       pools_acc,
       function(p) as.integer(p$parent),
       integer(1)
-    )
-  )
-  if (!is_null(strata_vars)) {
-    pools <- cbind(pools, frame[first_rows, strata_vars, drop = FALSE])
-    rownames(pools) <- NULL
-  }
-  pools$N <- vapply(pools_acc, function(p) as.integer(p$N), integer(1))
-  pools$n_target <- vapply(
-    pools_acc,
-    function(p) as.double(p$n_target),
-    numeric(1)
-  )
-  if (!is_null(draw_spec$reserve)) {
-    pools$n_reserve <- vapply(
+    ),
+    frame = frame,
+    first_rows = first_rows,
+    strata_vars = strata_vars,
+    N = vapply(pools_acc, function(p) as.integer(p$N), integer(1)),
+    n_target = vapply(
       pools_acc,
-      function(p) as.integer(p$n_reserve %||% 0L),
-      integer(1)
-    )
-  }
-  pools$n_expected <- vapply(chance_by_pool, sum, numeric(1))
-  pools$n_realized <- rep.int(0L, n_pools)
-  pools$scope <- rep.int("universe", n_pools)
-  pools$chance_status <- rep.int("design_resolved", n_pools)
+      function(p) as.double(p$n_target),
+      numeric(1)
+    ),
+    n_reserve = if (!is_null(draw_spec$reserve)) {
+      vapply(
+        pools_acc,
+        function(p) as.integer(p$n_reserve %||% 0L),
+        integer(1)
+      )
+    },
+    n_expected = vapply(chance_by_pool, sum, numeric(1)),
+    n_realized = 0L,
+    scope = "universe",
+    chance_status = "design_resolved"
+  )
 
   chance_kind <- if (wr) "expected_hits" else "inclusion_probability"
   is_const <- vapply(
@@ -1820,10 +1776,10 @@ build_exante_stage <- function(
   } else {
     counts <- pools$N
     chance_all <- as.numeric(unlist(chance_by_pool, use.names = FALSE))
-    units <- data.frame(
+    units <- digest_unit_table(
       unit_id = seq_len(sum(counts)),
       pool_id = rep.int(pools$pool_id, counts),
-      unit_order = sequence(counts),
+      counts = counts,
       chance = chance_all,
       is_certainty = unit_certainty_flags(
         chance_kind,
@@ -1920,6 +1876,16 @@ abort_exante_mos_pool <- function(cnd, stage_idx, label) {
   )
 }
 
+#' Re-raise a refusal with the stratum or pool it arose in
+#' @noRd
+stop_in_pool <- function(cnd, stage_idx, label) {
+  if (!is.na(label)) {
+    noun <- if (stage_idx == 1L) "stratum" else "pool"
+    cnd$body <- c(cnd$body, i = cli::format_inline("In {noun} {.val {label}}"))
+  }
+  stop(cnd)
+}
+
 #' Each ex-ante pool as execution names it in a condition's `pool_keys`
 #'
 #' The parent path in the user's values, then the stratum, leaving out
@@ -1962,6 +1928,7 @@ check_exante_cluster_invariants <- function(
   if (length(invariant_vars) == 0) {
     return(invisible(NULL))
   }
+  frame <- invariant_frame(frame, draw_spec, strata_vars)
   key_vars <- unique(c(ancestor_vars, cluster_vars))
   for (v in unique(c(key_vars, invariant_vars))) {
     check_key_precision(frame[[v]], v)
@@ -2241,10 +2208,8 @@ merge_continuation_digest <- function(
 merge_occasion_draw_digests <- function(prior, parts) {
   n_new <- unique(vapply(parts, function(p) length(p$stages), integer(1)))
   if (length(n_new) != 1L || n_new == 0L) {
-    abort_samplyr(
-      "The occasions did not record the same stages.",
-      call = NULL,
-      class = "samplyr_error_internal"
+    abort_internal(
+      "The occasions did not record the same stages."
     )
   }
   prior_ids <- vapply(prior$frames, function(f) f$frame_id, integer(1))
@@ -2347,10 +2312,8 @@ merge_occasion_stage <- function(per_occasion, unit_maps) {
   )
   for (s in per_occasion[-1]) {
     if (!identical(s[fields], base[fields])) {
-      abort_samplyr(
-        "Stage {base$stage_id} was recorded differently in different occasions.",
-        call = NULL,
-        class = "samplyr_error_internal"
+      abort_internal(
+        "Stage {base$stage_id} was recorded differently in different occasions."
       )
     }
   }
@@ -2361,10 +2324,8 @@ merge_occasion_stage <- function(per_occasion, unit_maps) {
       logical(1)
     ))
   ) {
-    abort_samplyr(
-      "The spatial diagnostics of separate occasions do not combine.",
-      call = NULL,
-      class = "samplyr_error_internal"
+    abort_internal(
+      "The spatial diagnostics of separate occasions do not combine."
     )
   }
 
@@ -2463,7 +2424,7 @@ occasion_rows_digest <- function(master, rows) {
   if (is_null(prior)) {
     return(NULL)
   }
-  record <- attr(master, "metadata")$panel_assignment
+  record <- sample_panel_record(master)
   design <- draws[[1L]]$design
   parts <- list()
   for (d in draws) {
@@ -2499,14 +2460,14 @@ cohort_master_digest <- function(master, draws) {
   ) {
     return(NULL)
   }
-  record <- attr(master, "metadata")$panel_assignment
+  record <- sample_panel_record(master)
   parts <- lapply(draws, function(d) {
     cohort_digest_part(d$frame_digest, d, record)
   })
   tryCatch(
     merge_occasion_draw_digests(prior, parts),
     error = function(e) {
-      cli_warn(
+      warn_samplyr(
         c(
           "The frame digest could not be extended for this cohort.",
           "i" = conditionMessage(e)
@@ -2768,4 +2729,158 @@ build_stage_diagnostics <- function(
   }
 
   if (length(diagnostics) == 0) NULL else diagnostics
+}
+
+#' The master's frame digest, if it still describes the master
+#' @noRd
+occasion_master_digest <- function(master) {
+  digest <- get_frame_digest(master)
+  if (is_null(digest) || identical(digest$status, "invalidated")) {
+    return(NULL)
+  }
+  digest
+}
+
+#' Map an ex-ante walk's frames to its stages and resolve cluster nesting
+#'
+#' The schedule execution would use, without draws, after the reserve order
+#' is checked. Returns the schedule and the design with its nesting resolved.
+#' @noRd
+exante_schedule <- function(design, frames, stages, call) {
+  schedule <- stage_frame_schedule(
+    design,
+    frames,
+    stages = stages,
+    executed = NULL,
+    draws = FALSE,
+    call = call
+  )
+  check_reserve_order(design, schedule$stages, call = call)
+  list(
+    schedule = schedule,
+    design = resolve_cluster_nesting(design, schedule$entries)
+  )
+}
+
+#' The frame each stage of an ex-ante walk reads, checked as execution would
+#'
+#' A sample reused as a frame gives the new phase its row positions and hit
+#' numbers. Returns the schedule with those columns, the effective frame of
+#' each entry, the same frames by stage (`n_stages` long) and the supplied
+#' frame each stage reads.
+#' @noRd
+exante_stage_frames <- function(design, schedule, first_frame, n_stages, call) {
+  for (i in seq_along(schedule$entries)) {
+    schedule$entries[[i]]$frame <- with_phase_carried_columns(
+      schedule$entries[[i]]$frame
+    )
+  }
+  stage_frames <- effective_register_frames(
+    schedule,
+    design,
+    prn_record = phase_prn_record(first_frame, design, schedule$stages, call),
+    call = call
+  )
+  by_stage <- vector("list", n_stages)
+  frame_index <- integer(n_stages)
+  for (i in seq_along(schedule$entries)) {
+    stage <- schedule$entries[[i]]$stage
+    by_stage[[stage]] <- stage_frames[[i]]
+    frame_index[[stage]] <- schedule$entries[[i]]$frame_index
+  }
+  check_exante_stage_frames(design, by_stage, call = call)
+  list(
+    schedule = schedule,
+    stage_frames = stage_frames,
+    by_stage = by_stage,
+    frame_index = frame_index
+  )
+}
+
+#' Resolve one stage ex ante, qualifying a plain resolver error by its stage
+#'
+#' A samplyr error passes through unchanged.
+#' @noRd
+with_exante_stage_errors <- function(expr, stage_idx, call) {
+  tryCatch(expr, error = function(e) {
+    if (inherits(e, "samplyr_error")) {
+      stop(e)
+    }
+    abort_samplyr(
+      c(
+        "Stage {stage_idx} cannot be resolved ex-ante.",
+        "x" = "{conditionMessage(e)}"
+      ),
+      class = "samplyr_error_exante_unsupported",
+      call = call
+    )
+  })
+}
+
+#' The pool table of a digest stage, in its fixed column order
+#'
+#' Each pool's strata are read from the frame at its first row.
+#' `parent_occurrence` and `n_reserve` are columns only when given.
+#' `n_realized`, `scope` and `chance_status` may be one value for every pool.
+#' @noRd
+digest_pool_table <- function(
+  pool_id,
+  parent_unit,
+  frame,
+  first_rows,
+  strata_vars,
+  N,
+  n_target,
+  n_expected,
+  n_realized,
+  scope,
+  chance_status,
+  n_reserve = NULL,
+  parent_occurrence = NULL
+) {
+  pools <- data.frame(pool_id = pool_id, parent_unit = parent_unit)
+  if (!is_null(parent_occurrence)) {
+    pools$parent_occurrence <- parent_occurrence
+  }
+  if (!is_null(strata_vars)) {
+    pools <- cbind(pools, frame[first_rows, strata_vars, drop = FALSE])
+    rownames(pools) <- NULL
+  }
+  n <- nrow(pools)
+  pools$N <- as.integer(N)
+  pools$n_target <- n_target
+  if (!is_null(n_reserve)) {
+    pools$n_reserve <- as.integer(n_reserve)
+  }
+  pools$n_expected <- n_expected
+  pools$n_realized <- rep_len(n_realized, n)
+  pools$scope <- rep_len(scope, n)
+  pools$chance_status <- rep_len(chance_status, n)
+  pools
+}
+
+#' The unit table of a digest stage, in its fixed column order
+#'
+#' Units are numbered within their pool by `counts`. `n_descendants` is a
+#' column only when given.
+#' @noRd
+digest_unit_table <- function(
+  unit_id,
+  pool_id,
+  counts,
+  chance,
+  is_certainty,
+  n_descendants = NULL
+) {
+  units <- data.frame(
+    unit_id = unit_id,
+    pool_id = pool_id,
+    unit_order = sequence(counts),
+    chance = chance,
+    is_certainty = is_certainty
+  )
+  if (!is_null(n_descendants)) {
+    units$n_descendants <- n_descendants
+  }
+  units
 }

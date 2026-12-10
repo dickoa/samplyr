@@ -245,7 +245,8 @@ test_that("the divide-by-zero refusal blames a total only when one was given", {
       within = hh,
       multiplicity = weighted_links(B, total = complete_links())
     ),
-    regexp = "asserted to be the complete population register"
+    regexp = "asserted to be the complete population register",
+    class = "samplyr_error_share_weights_multiplicity"
   )
 
   # And where a total IS supplied, that is what the message says.
@@ -261,7 +262,8 @@ test_that("the divide-by-zero refusal blames a total only when one was given", {
       within = hh,
       multiplicity = weighted_links(B, total = Btotal)
     ),
-    regexp = "supplied total disagrees"
+    regexp = "supplied total disagrees",
+    class = "samplyr_error_share_weights_multiplicity"
   )
 })
 
@@ -446,8 +448,11 @@ test_that("quantitative links with cluster elimination are refused, not guessed"
 })
 
 test_that("the quantitative markers refuse to be called on their own", {
-  expect_error(weighted_links(x, total = y))
-  expect_error(complete_links())
+  expect_error(
+    weighted_links(x, total = y),
+    class = "samplyr_error_marker_misused"
+  )
+  expect_error(complete_links(), class = "samplyr_error_marker_misused")
 })
 
 test_that("there is one completeness marker, and it serves both scales", {

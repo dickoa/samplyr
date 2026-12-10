@@ -5,9 +5,13 @@
 #' storage. Other doubles keep 15 significant digits. A value its class
 #' declares missing, such as a code of haven's labelled_spss, is missing,
 #' and NaN stays a value apart from NA, as vctrs keeps it. Keys built in two
-#' calls, or from two frames, then agree.
+#' calls, or from two frames, then agree. A date-time is written as
+#' `as.character()` writes it from R 4.3, with the date alone at midnight.
 #' @noRd
 key_value_text <- function(x) {
+  if (inherits(x, "POSIXt")) {
+    return(datetime_key_text(x))
+  }
   if (!is.numeric(x) || inherits(x, "integer64")) {
     out <- as.character(x)
     # A class can declare a value missing that as.character() still writes.
@@ -22,6 +26,41 @@ key_value_text <- function(x) {
   out <- sprintf("%.15g", v)
   out[whole] <- sprintf("%.0f", v[whole])
   out[is.na(x) & !is.nan(v)] <- NA_character_
+  out
+}
+
+#' Text of date-time values, the same on every supported version of R
+#'
+#' The date, then the time unless it is midnight, with seconds rounded to six
+#' decimals and written without trailing zeros. This is the per-element form
+#' of `as.character()` from R 4.3, which earlier versions apply to the whole
+#' vector only. A value with no date, `Inf`, `-Inf` or `NaN`, is written
+#' as `as.character()` writes it, and `NA` stays missing.
+#' @noRd
+datetime_key_text <- function(x) {
+  lt <- as.POSIXlt(x)
+  sec <- lt$sec
+  dated <- is.finite(sec) &
+    !is.na(lt$year + lt$mon + lt$mday + lt$hour + lt$min)
+  out <- rep(NA_character_, length(sec))
+  out[dated] <- sprintf(
+    "%d-%02d-%02d",
+    1900L + lt$year[dated],
+    lt$mon[dated] + 1L,
+    lt$mday[dated]
+  )
+  timed <- dated & lt$hour + lt$min + sec != 0
+  timed[!dated] <- FALSE
+  s <- sub("\\.?0+$", "", sprintf("%09.6f", round(sec[timed], 6L)))
+  out[timed] <- sprintf(
+    "%s %02d:%02d:%s",
+    out[timed],
+    lt$hour[timed],
+    lt$min[timed],
+    s
+  )
+  undated <- is.infinite(sec) | is.nan(sec)
+  out[undated] <- as.character(sec[undated])
   out
 }
 
@@ -234,9 +273,8 @@ resolve_stratum_columns <- function(
         key_value_text(table[[v]][r])
       in_row <- in_row & strata[[v]] %in% allowed
     }
-    # Within each parent a key text names its own stratum where that
-    # stratum is, and the stratum it spells otherwise. A stratum the row
-    # names exactly in more of its columns wins, whatever the column order.
+    # Within a parent a key text names its own stratum, else the one it spells.
+    # The stratum named exactly in more columns wins, whatever their order.
     own <- Filter(function(v) length(resolved[[v]]$contested[[r]]) > 0L, vars)
     prefer <- function(idx) {
       if (length(own) == 0L || length(idx) < 2L) {
@@ -652,10 +690,8 @@ first_row_indices_by_group <- function(indices_list) {
   }
   sizes <- lengths(indices_list)
   if (any(sizes == 0L)) {
-    abort_samplyr(
-      "Internal error: a row group has no rows.",
-      call = NULL,
-      class = "samplyr_error_internal"
+    abort_internal(
+      "Internal error: a row group has no rows."
     )
   }
   rows <- unlist(indices_list, use.names = FALSE)
@@ -772,4 +808,81 @@ remember_key_loc <- function(cols, n, loc) {
   entries <- c(list(list(cols = cols, n = n, loc = loc)), key_loc_cache$entries)
   # A replicated execution links a new frame per replicate. Keep the latest.
   key_loc_cache$entries <- entries[seq_len(min(length(entries), 16L))]
+}
+
+#' Values a message lists, at most `n` of them, as text
+#'
+#' cli takes a numeric value as the quantity of the plural marker beside it,
+#' and fails on a numeric vector, so a message lists ids as text and states
+#' the quantity with `cli::qty()`. Numbers are written in full, never as
+#' `1e+05`, a classed number such as haven's labelled by its stored value,
+#' and a 64-bit integer by its own digits.
+#' @noRd
+shown_values <- function(x, n = 5L) {
+  value_text(utils::head(x, n))
+}
+
+#' A column's values as text for a message
+#'
+#' A number is written as its key text, so never as `1e+05` whatever
+#' `scipen`, and a classed number by its stored value, so a code haven
+#' declares missing still shows. Anything else is written by
+#' `as.character()`.
+#' @noRd
+value_text <- function(x) {
+  if (is.numeric(x) && !inherits(x, "integer64")) {
+    return(key_value_text(vctrs::vec_data(x)))
+  }
+  as.character(x)
+}
+
+#' Label each row of a key table
+#'
+#' Positional, one label per row. `format_key_labels()` deduplicates.
+#' @noRd
+key_labels <- function(df, vars) {
+  if (nrow(df) == 0) {
+    return(character(0))
+  }
+  if (length(vars) == 0L) {
+    return(rep("", nrow(df)))
+  }
+  do.call(
+    paste,
+    c(lapply(df[, vars, drop = FALSE], value_text), list(sep = "/"))
+  )
+}
+
+#' Every distinct key of a set of rows, as the user's values
+#'
+#' Does not truncate, so "and 12 more" stays out of the quoted keys.
+#' @noRd
+format_key_labels <- function(df, vars) {
+  if (nrow(df) == 0) {
+    return(character(0))
+  }
+  unique(key_labels(df, vars))
+}
+
+#' A parent path as the user's values, one level per stage
+#'
+#' Levels join with " > ", variables within a level with "/". A variable in
+#' no `levels` entry, such as a draw index, is a level of its own.
+#' @noRd
+path_labels <- function(df, vars, levels = list()) {
+  if (nrow(df) == 0) {
+    return(character(0))
+  }
+  groups <- Filter(length, lapply(levels, function(lv) lv[lv %in% vars]))
+  groups <- c(groups, as.list(setdiff(vars, unlist(groups))))
+  groups <- groups[order(vapply(groups, function(g) min(match(g, vars)), 1))]
+  parts <- lapply(groups, function(g) key_labels(df, g))
+  do.call(paste, c(parts, list(sep = " > ")))
+}
+
+#' @noRd
+find_duplicate_key_rows <- function(df, vars) {
+  key_df <- df[, vars, drop = FALSE]
+  dup <- duplicated(key_df) | duplicated(key_df, fromLast = TRUE)
+  unique(key_df[dup, , drop = FALSE])
 }

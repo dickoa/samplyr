@@ -242,15 +242,13 @@ allocate_bounded <- function(factors, total, lower, upper, report_tie = FALSE) {
       any(n_h < lo_int) ||
       any(n_h > hi_int)
   ) {
-    abort_samplyr(
+    abort_internal(
       c(
         "Internal error: bounded allocation did not satisfy its contract.",
         "i" = "Requested {total}, allocated {sum(n_h)}.",
         "i" = "Bounds [{min(lo_int)}, {max(hi_int)}], got
                [{min(n_h)}, {max(n_h)}]."
-      ),
-      call = NULL,
-      class = "samplyr_error_internal"
+      )
     )
   }
   if (!report_tie) {
@@ -352,11 +350,9 @@ join_aux_to_strata <- function(
   # One row per stratum, so a key cannot match two of them.
   stratum_keys <- make_group_key(stratum_info, key_vars)
   if (anyDuplicated(stratum_keys) > 0) {
-    abort_samplyr(
+    abort_internal(
       "Internal error: two strata share a key when {.arg {arg_name}} is
-       matched to them.",
-      class = "samplyr_error_internal",
-      call = NULL
+       matched to them."
     )
   }
 
@@ -431,6 +427,14 @@ calculate_stratum_sizes <- function(
   out
 }
 
+#' A stratum a size table takes whole, `Inf`, gets its count in the frame
+#' @noRd
+take_all_count <- function(n, N_h) {
+  whole <- !is.na(n) & n == Inf
+  n[whole] <- N_h[whole]
+  unname(n)
+}
+
 #' @noRd
 allocate_strata <- function(
   stratum_info,
@@ -451,7 +455,6 @@ allocate_strata <- function(
   min_n <- draw_spec$min_n
   max_n <- draw_spec$max_n
 
-  N <- sum(stratum_info$.N_h)
   H <- nrow(stratum_info)
   # Units an allocation method moved past saturated strata, NA without one.
   n_moved <- NA_real_
@@ -612,7 +615,7 @@ allocate_strata <- function(
       missing_label = "allocation"
     )
 
-    n_values <- stratum_info$n
+    n_values <- take_all_count(stratum_info$n, stratum_info$.N_h)
     if (!is_finite_numeric(n_values)) {
       abort_samplyr(
         "{.arg n} values must be finite numbers (no NA/NaN/Inf)",
@@ -704,6 +707,7 @@ allocate_strata <- function(
             call = NULL
           )
         }
+        matched <- take_all_count(matched, stratum_info$.N_h)
         if (expected_size) as.double(matched) else as.integer(matched)
       } else {
         rep(n_total, H)
@@ -745,10 +749,8 @@ allocate_strata <- function(
         frac_pool_size(stratum_info$.N_h, frac, draw_spec)
       }
     } else {
-      abort_samplyr(
-        "Cannot determine stratum sample sizes",
-        call = NULL,
-        class = "samplyr_error_internal"
+      abort_internal(
+        "Cannot determine stratum sample sizes"
       )
     }
   } else {

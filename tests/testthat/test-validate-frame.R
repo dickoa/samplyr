@@ -1,6 +1,6 @@
 # validate_frame() input guards, the happy path, and the missing, type and
-# range issues. PRN, NA strata/cluster and balanced aux checks are tested in
-# test-prn.R, test-edge-cases.R and test-balanced.R.
+# range issues. PRN and balanced aux checks are tested in test-prn.R and
+# test-balanced.R.
 
 good_frame <- data.frame(
   region = rep(c("N", "S"), each = 10),
@@ -23,15 +23,24 @@ test_that("validate_frame guards its inputs", {
     stratify_by(region) |>
     draw(n = 4)
 
-  expect_error(validate_frame(list(), good_frame), "sampling_design")
-  expect_error(validate_frame(design, 1:5), "data frame")
+  expect_error(
+    validate_frame(list(), good_frame),
+    "sampling_design",
+    class = "samplyr_error_design_expected"
+  )
+  expect_error(
+    validate_frame(design, 1:5),
+    "data frame",
+    class = "samplyr_error_frame_not_data_frame"
+  )
   expect_error(
     validate_frame(design, good_frame[0, ]),
     class = "samplyr_error_frame_empty"
   )
-
-  # execute() refuses an empty frame from a later layer, without a class.
-  expect_error(execute(design, good_frame[0, ], seed = 1), "0 rows")
+  expect_error(
+    execute(design, good_frame[0, ], seed = 1),
+    class = "samplyr_error_frame_empty"
+  )
 })
 
 test_that("validate_frame accepts a valid stage selector", {
@@ -47,6 +56,10 @@ test_that("validate_frame accepts a valid stage selector", {
 
   expect_true(validate_frame(design, cluster_frame, stages = 1))
   expect_error(
+    validate_frame(design, cluster_frame, stages = 1.5),
+    class = "samplyr_error_stage_selector"
+  )
+  expect_error(
     validate_frame(design, good_frame, stages = 1),
     class = "samplyr_error_frame_cluster_invariant"
   )
@@ -59,11 +72,8 @@ test_that("validate_frame detects a missing stratification variable", {
 
   expect_error(
     validate_frame(design, good_frame),
+    "stratification variable",
     class = "samplyr_error_frame_missing_vars"
-  )
-  expect_error(
-    validate_frame(design, good_frame),
-    "stratification variable"
   )
 })
 
@@ -74,11 +84,8 @@ test_that("validate_frame detects a missing cluster variable", {
 
   expect_error(
     validate_frame(design, good_frame),
+    "cluster variable",
     class = "samplyr_error_frame_missing_vars"
-  )
-  expect_error(
-    validate_frame(design, good_frame),
-    "cluster variable"
   )
 })
 
@@ -90,29 +97,41 @@ test_that("validate_frame detects MOS problems", {
     draw(n = 2, method = "pps_brewer", mos = zzz)
   expect_error(
     validate_frame(missing_mos, good_frame),
+    "MOS variable",
     class = "samplyr_error_frame_missing_vars"
   )
-  expect_error(validate_frame(missing_mos, good_frame), "MOS variable")
 
   type_mos <- sampling_design() |>
     draw(n = 2, method = "pps_brewer", mos = region)
-  expect_error(validate_frame(type_mos, good_frame), "must be numeric")
+  expect_error(
+    validate_frame(type_mos, good_frame),
+    "must be numeric",
+    class = "samplyr_error_frame_invalid"
+  )
 
   na_frame <- good_frame
   na_frame$size[1] <- NA
-  expect_error(validate_frame(base, na_frame), "contains NA values")
+  expect_error(
+    validate_frame(base, na_frame),
+    "contains NA values",
+    class = "samplyr_error_frame_invalid"
+  )
 
   neg_frame <- good_frame
   neg_frame$size <- -neg_frame$size
-  expect_error(validate_frame(base, neg_frame), "contains negative values")
+  expect_error(
+    validate_frame(base, neg_frame),
+    "contains negative values",
+    class = "samplyr_error_frame_invalid"
+  )
 
   inf_frame <- good_frame
   inf_frame$size[1] <- Inf
   expect_error(
     validate_frame(base, inf_frame),
+    "contains infinite values",
     class = "samplyr_error_frame_invalid"
   )
-  expect_error(validate_frame(base, inf_frame), "contains infinite values")
 })
 
 test_that("validate_frame refuses a PPS pool with no positive size", {
@@ -132,7 +151,10 @@ test_that("validate_frame refuses a PPS pool with no positive size", {
   expect_match(conditionMessage(err), "1 of 2 candidate pools")
   expect_identical(err$payload$pool_keys, "b")
   expect_error(
-    suppressWarnings(execute(stratified, frame, seed = 1)),
+    suppressWarnings(
+      execute(stratified, frame, seed = 1),
+      classes = "samplyr_warning_mos_zero"
+    ),
     class = "samplyr_error_mos_zero_sum"
   )
 
@@ -145,7 +167,10 @@ test_that("validate_frame refuses a PPS pool with no positive size", {
     class = "samplyr_error_mos_zero_sum"
   )
   expect_error(
-    suppressWarnings(execute(certain, one_big, seed = 1)),
+    suppressWarnings(
+      execute(certain, one_big, seed = 1),
+      classes = "samplyr_warning_mos_zero"
+    ),
     class = "samplyr_error_mos_zero_sum"
   )
 
@@ -186,7 +211,10 @@ test_that("a random-size draw follows the route of its probabilities", {
       class = "samplyr_error_mos_positive_short"
     )
     expect_error(
-      suppressWarnings(execute(design, frame, seed = 1)),
+      suppressWarnings(
+        execute(design, frame, seed = 1),
+        classes = "samplyr_warning_mos_zero"
+      ),
       class = "samplyr_error_mos_positive_short"
     )
   }
@@ -197,7 +225,13 @@ test_that("a random-size draw follows the route of its probabilities", {
   )) {
     expect_true(validate_frame(design, frame))
     expect_s3_class(
-      suppressWarnings(execute(design, frame, seed = 1)),
+      suppressWarnings(
+        execute(design, frame, seed = 1),
+        classes = c(
+          "samplyr_warning_mos_zero",
+          "samplyr_warning_poisson_shortfall"
+        )
+      ),
       "tbl_sample"
     )
   }
@@ -233,7 +267,10 @@ test_that("validate_frame refuses a take above the units of positive size", {
       class = "samplyr_error_mos_positive_short"
     )
     expect_error(
-      suppressWarnings(execute(design, frame, seed = 1)),
+      suppressWarnings(
+        execute(design, frame, seed = 1),
+        classes = "samplyr_warning_mos_zero"
+      ),
       class = "samplyr_error_mos_positive_short"
     )
   }
@@ -246,7 +283,7 @@ test_that("validate_frame refuses a take above the units of positive size", {
       class = "samplyr_error_mos_zero_sum"
     )
     expect_error(
-      suppressWarnings(execute(design, frame, seed = 1)),
+      execute(design, frame, seed = 1),
       class = "samplyr_error_mos_zero_sum"
     )
   }
@@ -264,8 +301,12 @@ test_that("validate_frame refuses a take above the units of positive size", {
 
   # The message counts the take, not the units of positive size.
   expect_error(
-    suppressWarnings(execute(designs[[1]], frame, seed = 1)),
-    "Cannot draw 3 units by size from 2 units"
+    suppressWarnings(
+      execute(designs[[1]], frame, seed = 1),
+      classes = "samplyr_warning_mos_zero"
+    ),
+    "Cannot draw 3 units by size from 2 units",
+    class = "samplyr_error_mos_positive_short"
   )
 
   # Certainty takes the largest unit, and the rest of the take is short.
@@ -288,7 +329,8 @@ test_that("validate_frame detects auxiliary variable NA values", {
   na_frame$size[1] <- NA
   expect_error(
     validate_frame(design, na_frame),
-    "auxiliary variable .* contains NA values"
+    "auxiliary variable .* contains NA values",
+    class = "samplyr_error_frame_invalid"
   )
 })
 
@@ -318,11 +360,8 @@ test_that("validate_frame detects a missing control variable", {
 
   expect_error(
     validate_frame(design, good_frame),
+    "control variable",
     class = "samplyr_error_frame_missing_vars"
-  )
-  expect_error(
-    validate_frame(design, good_frame),
-    "control variable"
   )
 })
 
@@ -355,19 +394,22 @@ test_that("the fingerprint hash ignores column order but not row order", {
   reordered_rows <- good_frame[rev(seq_len(nrow(good_frame))), ]
   expect_message(
     validate_frame(fp_restored, reordered_rows),
-    "same structure but different content"
+    "same structure but different content",
+    class = "samplyr_message_frame_fingerprint"
   )
 })
 
 test_that("validate_frame informs when rows changed and still passes", {
   expect_message(
     out <- validate_frame(fp_restored, good_frame[-1, ]),
-    "Frame differs"
+    "Frame differs",
+    class = "samplyr_message_frame_fingerprint"
   )
   expect_true(out)
   expect_message(
     validate_frame(fp_restored, good_frame[-1, ]),
-    "19 rows instead of the 20 recorded"
+    "19 rows instead of the 20 recorded",
+    class = "samplyr_message_frame_fingerprint"
   )
 })
 
@@ -380,15 +422,18 @@ test_that("validate_frame reports removed, added, and retyped columns", {
   # Matched on the condition: a sink-based capture is empty under a reporter.
   expect_message(
     validate_frame(fp_restored, modified),
-    "\"y\" no longer present"
+    "\"y\" no longer present",
+    class = "samplyr_message_frame_fingerprint"
   )
   expect_message(
     validate_frame(fp_restored, modified),
-    "new column \"extra\""
+    "new column \"extra\"",
+    class = "samplyr_message_frame_fingerprint"
   )
   expect_message(
     validate_frame(fp_restored, modified),
-    "size \\(character instead of numeric\\)"
+    "size \\(character instead of numeric\\)",
+    class = "samplyr_message_frame_fingerprint"
   )
 })
 
@@ -398,14 +443,16 @@ test_that("validate_frame reports content-only changes", {
 
   expect_message(
     validate_frame(fp_restored, modified),
-    "same structure but different content"
+    "same structure but different content",
+    class = "samplyr_message_frame_fingerprint"
   )
 })
 
 test_that("the fingerprint argument switches between warn and ignore", {
   expect_warning(
     validate_frame(fp_restored, good_frame[-1, ], fingerprint = "warn"),
-    "Frame differs"
+    "Frame differs",
+    class = "samplyr_warning_frame_fingerprint"
   )
   expect_no_message(
     validate_frame(fp_restored, good_frame[-1, ], fingerprint = "ignore")
@@ -595,11 +642,11 @@ test_that("separate registers are judged on every reachable unit", {
   # Rows of a PSU the first register does not list are unreachable.
   reachable <- psus[!psus$psu %in% c(3, 8, 14, 19), ]
   expect_s3_class(
-    suppressWarnings(execute(
+    execute(
       na_psu_design(),
       list(reachable, frame),
       seed = 1
-    )),
+    ),
     "tbl_sample"
   )
 })
@@ -643,6 +690,114 @@ test_that("gaps between registers still only warn", {
     class = "samplyr_warning_frame_incomplete_register"
   )
   expect_s3_class(s, "tbl_sample")
+})
+
+test_that("execute() and validate_frame() refuse frame defects by class", {
+  pps <- sampling_design() |> draw(n = 3, method = "pps_brewer", mos = size)
+  strata <- sampling_design() |> stratify_by(region) |> draw(n = 2)
+  clusters <- sampling_design() |> cluster_by(psu) |> draw(n = 2)
+  later <- sampling_design() |>
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 1) |>
+    add_stage() |>
+    draw(n = 1)
+  cases <- list(
+    empty = list(pps, data.frame(size = numeric(0)), "frame_empty"),
+    mos_na = list(pps, data.frame(size = c(1:9, NA)), "frame_invalid"),
+    mos_negative = list(pps, data.frame(size = c(-1, 0, 1:8)), "frame_invalid"),
+    mos_infinite = list(pps, data.frame(size = c(Inf, 1:9)), "frame_invalid"),
+    strata_na = list(
+      strata,
+      data.frame(region = c("A", "A", "B", "B", NA, "A", "B")),
+      "frame_invalid"
+    ),
+    cluster_na = list(
+      clusters,
+      data.frame(psu = c(1, 1, 2, 2, NA, 3, 3)),
+      "frame_invalid"
+    ),
+    later_cluster_na = list(
+      later,
+      data.frame(psu = c(1, 1, 1, NA, 2, 2)),
+      "frame_invalid"
+    )
+  )
+  classes <- c(
+    frame_empty = "samplyr_error_frame_empty",
+    frame_invalid = "samplyr_error_frame_invalid"
+  )
+  for (name in names(cases)) {
+    case <- cases[[name]]
+    expect_error(
+      execute(case[[1]], case[[2]], seed = 1),
+      class = classes[[case[[3]]]],
+      info = name
+    )
+    expect_error(
+      validate_frame(case[[1]], case[[2]]),
+      class = classes[[case[[3]]]],
+      info = name
+    )
+  }
+  # A separate register is judged strictly on its parent ids.
+  registers <- list(data.frame(psu = 1:2), data.frame(psu = c(1, 1, NA, 2)))
+  expect_error(
+    validate_frame(later, registers),
+    class = "samplyr_error_frame_ancestry_na"
+  )
+})
+
+test_that("validate_frame reads a listing by hit as execute does", {
+  bern <- function(design, prn) {
+    draw(
+      design,
+      frac = 0.5,
+      method = "bernoulli",
+      prn = {{ prn }},
+      on_empty = "silent"
+    )
+  }
+  design <- sampling_design() |>
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 2, method = "srswr") |>
+    add_stage() |>
+    cluster_by(ssu) |>
+    bern(u) |>
+    add_stage() |>
+    bern(v)
+  first <- execute(design, data.frame(psu = 1L), stages = 1, seed = 1)
+  expect_identical(first$.draw_1, 1:2)
+  # Each hit lists the unit with a PRN of its own.
+  listing <- data.frame(psu = 1L, ssu = 1L, .draw_1 = 1:2, u = c(0.1, 0.2))
+  expect_true(validate_frame(first, listing, stages = 2))
+  expect_no_error(execute(first, listing, stages = 2, seed = 2))
+  # A value that varies inside one hit is refused by both.
+  varying <- data.frame(
+    psu = 1L,
+    ssu = 1L,
+    .draw_1 = c(1L, 1L, 2L, 2L),
+    u = c(0.1, 0.3, 0.2, 0.2)
+  )
+  # A hit the stage did not make, and a hit left out, are refused by both.
+  unmade <- transform(listing, .draw_1 = 3:4)
+  for (route in list(validate_frame, execute)) {
+    expect_error(
+      route(first, varying, stages = 2),
+      class = "samplyr_error_frame_cluster_invariant"
+    )
+    expect_error(
+      route(first, unmade, stages = 2),
+      "names 2 draws the previous stage did not make",
+      class = "samplyr_error_frame_draws"
+    )
+    expect_error(
+      route(first, listing[1, ], stages = 2),
+      "1 draw of a listed unit has no rows",
+      class = "samplyr_error_frame_draws"
+    )
+  }
 })
 
 ## Sizes for strata the stage cannot reach
@@ -1025,4 +1180,33 @@ test_that("on_capped = 'error' on a certainty plan's take stage names the plan",
   )
   expect_match(conditionMessage(err), "certainty plan", fixed = TRUE)
   expect_no_match(conditionMessage(err), "frac", fixed = TRUE)
+})
+
+test_that("validate_frame() counts the columns a grouped issue names", {
+  design <- sampling_design() |>
+    stratify_by(region, zone) |>
+    cluster_by(ea) |>
+    draw(n = 1)
+  frame <- data.frame(
+    region = c(NA, "a", "b"),
+    zone = c("x", NA, "y"),
+    ea = 1:3
+  )
+  err <- tryCatch(validate_frame(design, frame), error = identity)
+  expect_s3_class(err, "samplyr_error_frame_invalid")
+  expect_match(
+    conditionMessage(err),
+    "stratification variables `region` and `zone` contain NA values"
+  )
+
+  frame$region <- c("a", "a", "b")
+  frame$zone <- c("x", "x", "y")
+  expect_no_error(validate_frame(design, frame))
+
+  frame$ea[1] <- NA
+  err <- tryCatch(validate_frame(design, frame), error = identity)
+  expect_match(
+    conditionMessage(err),
+    "Stage 1: cluster variable `ea` contains NA values"
+  )
 })

@@ -309,16 +309,14 @@ test_that("random-size stages keep target, expectation, and realization", {
   expect_identical(p$n_realized, nrow(s))
   expect_equal(d$stages[[1]]$pools$chance, 0.1)
 
-  s2 <- suppressWarnings(
-    sampling_design() |>
-      draw(
-        frac = 0.1,
-        method = "pps_poisson",
-        mos = mos,
-        on_empty = "silent"
-      ) |>
-      execute(test_frame, seed = 5)
-  )
+  s2 <- sampling_design() |>
+    draw(
+      frac = 0.1,
+      method = "pps_poisson",
+      mos = mos,
+      on_empty = "silent"
+    ) |>
+    execute(test_frame, seed = 5)
   p2 <- digest_of(s2)$stages[[1]]$pools
   expect_equal(p2$n_target, 12)
   expect_identical(p2$n_realized, nrow(s2))
@@ -336,7 +334,8 @@ test_that("random-size stages keep target, expectation, and realization", {
   s4 <- suppressWarnings(
     sampling_design() |>
       draw(n = 5, method = "pps_poisson", mos = mos, on_empty = "silent") |>
-      execute(dominant, seed = 5)
+      execute(dominant, seed = 5),
+    classes = "samplyr_warning_poisson_shortfall"
   )
   p4 <- digest_of(s4)$stages[[1]]$pools
   expect_equal(p4$n_target, 5)
@@ -470,11 +469,9 @@ test_that("a zero-selection realization keeps its pool in the digest", {
   frame <- data.frame(id = 1:4, y = 1)
   s <- withr::with_seed(
     30,
-    suppressWarnings(
-      sampling_design() |>
-        draw(frac = 1e-9, method = "bernoulli", on_empty = "silent") |>
-        execute(frame)
-    )
+    sampling_design() |>
+      draw(frac = 1e-9, method = "bernoulli", on_empty = "silent") |>
+      execute(frame)
   )
   expect_identical(nrow(s), 0L)
   d <- digest_of(s)
@@ -489,15 +486,13 @@ test_that("a zero-selection realization keeps its pool in the digest", {
 
 test_that("stages never reached are absent from the digest", {
   # Stage 2 never executes, so it is absent rather than zero-filled.
-  s <- suppressWarnings(
-    sampling_design() |>
-      add_stage() |>
-      cluster_by(cluster) |>
-      draw(frac = 1e-9, method = "bernoulli", on_empty = "silent") |>
-      add_stage() |>
-      draw(n = 2) |>
-      execute(test_frame, seed = 31)
-  )
+  s <- sampling_design() |>
+    add_stage() |>
+    cluster_by(cluster) |>
+    draw(frac = 1e-9, method = "bernoulli", on_empty = "silent") |>
+    add_stage() |>
+    draw(n = 2) |>
+    execute(test_frame, seed = 31)
   expect_identical(nrow(s), 0L)
   d <- digest_of(s)
   expect_length(d$stages, 1)
@@ -634,7 +629,10 @@ test_that("a modified input sample does not extend its stale digest", {
     draw(n = 3) |>
     execute(test_frame, seed = 46, stages = 1)
   part$.weight <- part$.weight * 2
-  cont <- suppressWarnings(part |> execute(test_frame, seed = 47))
+  cont <- suppressWarnings(
+    part |> execute(test_frame, seed = 47),
+    classes = "samplyr_warning_modified_sample"
+  )
   expect_null(digest_of(cont))
 })
 
@@ -1021,7 +1019,10 @@ test_that("spatial stages record coordinate metadata, not coordinates", {
 test_that("the synthetic three-stage design yields the expected scope chain", {
   frame <- synth_three_stage_frame()
   # One stage-3 village holds fewer units than the take, capping a pool.
-  s <- suppressWarnings(synth_three_stage_design() |> execute(frame, seed = 7))
+  s <- suppressWarnings(
+    synth_three_stage_design() |> execute(frame, seed = 7),
+    classes = "samplyr_warning_size_capped"
+  )
 
   n_districts <- length(unique(frame$district))
   n_villages <- length(unique(frame$village))
@@ -1299,13 +1300,13 @@ test_that("an occasion is drawn alike whatever scipen the master had", {
   occasion <- function(design, master_scipen, occasion_scipen) {
     master <- withr::with_options(
       list(scipen = master_scipen),
-      suppressWarnings(execute(
+      execute(
         design,
         list(psu, el),
         seed = 1,
         panels = rotation,
         frame_digest = "full"
-      ))
+      )
     )
     withr::with_options(
       list(scipen = occasion_scipen),

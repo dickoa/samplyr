@@ -390,11 +390,13 @@ test_that("the occasion route refuses other execution input on a program", {
 
   expect_error(
     execute(program, period = 2, seed = 1),
-    regexp = "Every input an occasion needs is stored with the program"
+    regexp = "Every input an occasion needs is stored with the program",
+    class = "samplyr_error_occasion_extra_arguments"
   )
   expect_error(
     execute(program, period = 2, seed = 1),
-    regexp = "components the program already assigned"
+    regexp = "components the program already assigned",
+    class = "samplyr_error_occasion_extra_arguments"
   )
 })
 
@@ -514,13 +516,13 @@ test_that("the rotation-occasion export names a route that works", {
   program <- two_selection_program()
   occasion <- execute(program, period = 2)
 
-  expect_error(
-    as_svydesign(occasion),
-    class = "samplyr_error_rotation_occasion_not_combinable"
-  )
   # The component route the message recommends exports the selection's
   # occasion.
-  expect_error(as_svydesign(occasion), regexp = "selection's occasion")
+  expect_error(
+    as_svydesign(occasion),
+    regexp = "selection's occasion",
+    class = "samplyr_error_rotation_occasion_not_combinable"
+  )
   expect_no_match(
     conditionMessage(tryCatch(as_svydesign(occasion), error = identity)),
     "once the activation phase is supported",
@@ -618,8 +620,9 @@ test_that("a part of an occasion drawn with a count of panels prints and replays
   expect_null(attr(part, "metadata")$panel_assignment$schedule)
   expect_output(print(part), "period 2", fixed = TRUE)
   expect_no_error(utils::capture.output(summary(part)))
-  replayed <- suppressMessages(
-    replay_design(read_design(design_json(part, frame = frame)), frame)
+  replayed <- replay_design(
+    read_design(design_json(part, frame = frame)),
+    frame
   )
   expect_identical(as.data.frame(replayed)$id, as.data.frame(part)$id)
   expect_equal(as.data.frame(replayed)$.weight, as.data.frame(part)$.weight)
@@ -696,5 +699,163 @@ test_that("a program occasion numbers each visit by the program's schedule", {
         info = paste("period", p)
       )
     }
+  }
+})
+
+## A start-up master whose panels open several cohorts
+
+# Two panels of EAs. Panel 1 opens a cohort of households at periods 1 and 3,
+# panel 2 at periods 2 and 4.
+cohort_program_parts <- function() {
+  schedule <- data.frame(
+    panel = rep(1:2, each = 4),
+    period = rep(1:4, 2),
+    visit = c(1, 2, 1, 2, NA, 1, 2, 1)
+  )
+  schedule$active <- !is.na(schedule$visit)
+  listing <- data.frame(ea = rep(1:12, each = 10), hh = 1:120)
+  listing$y <- listing$hh %% 7
+  master <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 6) |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 2) |>
+    execute(data.frame(ea = 1:12), panels = schedule, stages = 1, seed = 1)
+  refresh <- sampling_design() |>
+    draw(n = 4) |>
+    execute(data.frame(id = 1:20, y = 1:20), seed = 2)
+  program_schedule <- rbind(
+    cbind(selection = "startup", schedule[c("panel", "period", "active")]),
+    data.frame(
+      selection = "period_2",
+      panel = 1,
+      period = 1:4,
+      active = c(FALSE, TRUE, TRUE, TRUE)
+    )
+  )
+  list(
+    master = master,
+    listing = listing,
+    refresh = refresh,
+    schedule = program_schedule
+  )
+}
+
+cohort_program <- function(parts, master = parts$master) {
+  rotation_program(
+    list(startup = master, period_2 = parts$refresh),
+    entry_period = c(startup = 1, period_2 = 2),
+    schedule = parts$schedule
+  )
+}
+
+test_that("a start-up master with cohorts gives its own occasions", {
+  parts <- cohort_program_parts()
+  master <- parts$master
+  for (p in 1:3) {
+    master <- execute(master, parts$listing, period = p, seed = 10 + p)
+  }
+  program <- cohort_program(parts, master)
+  for (p in 1:3) {
+    component <- execute(program, period = p)$startup
+    own <- execute(master, period = p)
+    expect_identical(component$hh, own$hh, info = p)
+    expect_identical(component$.weight, own$.weight, info = p)
+    expect_identical(component$.visit, own$.visit, info = p)
+    expect_identical(sample_occasion(component)$selection, "startup")
+    expect_identical(sample_occasion(component)$period, p)
+  }
+
+  # Period 4 opens a cohort the master has not drawn.
+  expect_error(
+    execute(program, period = 4),
+    class = "samplyr_error_occasion_incomplete_master"
+  )
+  master <- execute(master, parts$listing, period = 4, seed = 14)
+  component <- execute(cohort_program(parts, master), period = 4)$startup
+  expect_identical(component$hh, execute(master, period = 4)$hh)
+
+  # A component has no receipt, as an occasion of its master has none.
+  expect_error(
+    write_design(component, tempfile(fileext = ".json")),
+    class = "samplyr_error_serialize_occasion_provisional"
+  )
+})
+
+test_that("a cohort selection keeps its own schedule and enters first", {
+  parts <- cohort_program_parts()
+  master <- execute(parts$master, parts$listing, period = 1, seed = 11)
+  changed <- parts$schedule
+  at <- changed$selection == "startup" &
+    changed$panel == 2 &
+    changed$period == 1
+  changed$active[at] <- TRUE
+  expect_error(
+    rotation_program(
+      list(startup = master, period_2 = parts$refresh),
+      entry_period = c(startup = 1, period_2 = 2),
+      schedule = changed
+    ),
+    "Panel 2 at period 1",
+    class = "samplyr_error_program_cohort_schedule"
+  )
+  late <- parts$schedule
+  late$active[late$selection == "startup" & late$period == 1] <- FALSE
+  late$active[late$selection == "period_2" & late$period == 1] <- TRUE
+  expect_error(
+    rotation_program(
+      list(startup = master, period_2 = parts$refresh),
+      entry_period = c(startup = 2, period_2 = 1),
+      schedule = late
+    ),
+    "must enter at period 1",
+    class = "samplyr_error_program_cohort_schedule"
+  )
+})
+
+test_that("a cohort master enters a program built from its svyplan schedule", {
+  skip_if_slow()
+  # Retained PSUs take a new cohort of 12 households as each one ends.
+  plan <- svyplan::design_schedule(
+    svyplan::n_panel(
+      svyplan::n_prop(p = 0.5, moe = 0.05),
+      retention = rep(0.9, 3),
+      resp_rate = 0.8,
+      design = "rotating",
+      start = "immediate",
+      rotation = "2-2-2"
+    ),
+    horizon = 10,
+    horizon_policy = "continuing",
+    refreshment = "whole_vintage",
+    take = 12,
+    retain_psus = TRUE
+  )
+  listing <- data.frame(ea = rep(1:200, each = 40))
+  listing$hh <- seq_len(nrow(listing))
+  master <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 72) |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 12) |>
+    execute(data.frame(ea = 1:200), panels = plan, stages = 1, seed = 1)
+  for (p in 1:3) {
+    master <- execute(master, listing, period = p, seed = 10 + p)
+  }
+  program <- rotation_program(
+    list(startup = master),
+    schedule = plan,
+    through = 3
+  )
+  for (p in 1:3) {
+    component <- execute(program, period = p)$startup
+    own <- execute(master, period = p)
+    expect_identical(component$hh, own$hh, info = p)
+    expect_identical(component$.weight, own$.weight, info = p)
+    expect_identical(component$.visit, own$.visit, info = p)
   }
 })

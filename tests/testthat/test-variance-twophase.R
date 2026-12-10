@@ -484,7 +484,6 @@ test_that("second-phase clusters of first-phase elements are refused", {
 test_that("second-phase clusters of a census first phase export and report alike", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
   frame <- expand.grid(psu = 1:6, h = c("a", "b"), id = 1:4)
   frame$y <- seq_len(nrow(frame))^2
   design2 <- sampling_design() |> cluster_by(psu) |> draw(n = 3)
@@ -497,40 +496,40 @@ test_that("second-phase clusters of a census first phase export and report alike
     sampling_design() |> draw(n = nrow(frame)),
     sampling_design() |> stratify_by(h) |> draw(frac = 1)
   )) {
-    phase1 <- quiet(execute(design1, frame, seed = 13))
-    s <- quiet(execute(design2, phase1, seed = 11))
+    phase1 <- execute(design1, frame, seed = 13)
+    s <- execute(design2, phase1, seed = 11)
     # Oracle: phase 1 adds nothing, so phase 2 is an SRSWOR of 3 of the 6
     # cluster totals.
     t <- tapply(s$y, s$psu, sum)
     target <- 6^2 * (1 - 3 / 6) * stats::var(t) / 3
-    fay <- quiet(as_svrepdesign(s, type = "fay_gen_rep"))
+    fay <- as_svrepdesign(s, type = "fay_gen_rep")
     expect_equal(
       unname(stats::vcov(survey::svytotal(~y, fay))[1, 1]),
       unname(target)
     )
     expect_s3_class(
-      quiet(as_svrepdesign(s, type = "gen_boot")),
+      as_svrepdesign(s, type = "gen_boot"),
       "svyrep.design"
     )
     expect_identical(
-      status(quiet(variance_estimators(s))),
+      status(variance_estimators(s)),
       rep("supported", 2L)
     )
     expect_identical(
-      status(quiet(variance_estimators(design2, phase1))),
+      status(variance_estimators(design2, phase1)),
       rep("supported", 2L)
     )
   }
   # A sampled first phase has a term the clusters cut across.
-  phase1 <- quiet(execute(sampling_design() |> draw(n = 40), frame, seed = 13))
-  s <- quiet(execute(design2, phase1, seed = 11))
+  phase1 <- execute(sampling_design() |> draw(n = 40), frame, seed = 13)
+  s <- execute(design2, phase1, seed = 11)
   expect_error(
-    quiet(as_svrepdesign(s, type = "fay_gen_rep")),
+    as_svrepdesign(s, type = "fay_gen_rep"),
     class = "samplyr_error_genrep_unsupported"
   )
   for (report in list(
-    quiet(variance_estimators(s)),
-    quiet(variance_estimators(design2, phase1))
+    variance_estimators(s),
+    variance_estimators(design2, phase1)
   )) {
     expect_identical(status(report), rep("refused", 2L))
     expect_identical(
@@ -763,11 +762,14 @@ test_that("an executed sample takes the pair form, by hand and by option", {
   }
   want <- pairs_by_hand(phase2$y, rep(8 / 20, nrow(phase2)), joint1, q, q_joint)
   export <- function(...) {
-    suppressWarnings(as_svrepdesign(
-      phase2,
-      type = "fay_gen_rep",
-      variance_options = list(...)
-    ))
+    suppressWarnings(
+      as_svrepdesign(
+        phase2,
+        type = "fay_gen_rep",
+        variance_options = list(...)
+      ),
+      classes = "samplyr_warning_psd_projected"
+    )
   }
   variance <- function(d) as.numeric(stats::vcov(survey::svytotal(~y, d)))
   pairs <- expect_no_warning(as_svrepdesign(phase2, type = "fay_gen_rep"))
@@ -784,7 +786,7 @@ test_that("an executed sample takes the pair form, by hand and by option", {
     stratify_by(g) |>
     draw(n = 5) |>
     execute(bernoulli, seed = 2)
-  d <- suppressWarnings(as_svrepdesign(second, type = "fay_gen_rep"))
+  d <- as_svrepdesign(second, type = "fay_gen_rep")
   expect_identical(attr(d, "samplyr_replication")$twophase, "ht")
   expect_error(
     export(twophase = "pairs"),
@@ -810,13 +812,16 @@ test_that("elements inside first-phase clusters take the generalized pair form",
   # the phase-2 sample alone does not show that a cluster holds several.
   phase2 <- sampling_design() |> draw(n = 8) |> execute(phase1, seed = 4)
   expect_true(any(table(phase2$cluster) == 1))
-  d <- suppressWarnings(as_svrepdesign(phase2, type = "fay_gen_rep"))
+  d <- as_svrepdesign(phase2, type = "fay_gen_rep")
   expect_identical(attr(d, "samplyr_replication")$twophase, "syg")
-  ht <- suppressWarnings(as_svrepdesign(
-    phase2,
-    type = "fay_gen_rep",
-    variance_options = list(twophase = "ht")
-  ))
+  ht <- suppressWarnings(
+    as_svrepdesign(
+      phase2,
+      type = "fay_gen_rep",
+      variance_options = list(twophase = "ht")
+    ),
+    classes = "samplyr_warning_psd_projected"
+  )
   expect_identical(attr(ht, "samplyr_replication")$twophase, "ht")
   # A second phase of whole clusters takes pairs on the stage-1 term, and
   # the term inside the clusters is scaled, not paired.
@@ -824,7 +829,7 @@ test_that("elements inside first-phase clusters take the generalized pair form",
     cluster_by(cluster) |>
     draw(n = 4) |>
     execute(phase1, seed = 4)
-  d <- suppressWarnings(as_svrepdesign(whole, type = "fay_gen_rep"))
+  d <- as_svrepdesign(whole, type = "fay_gen_rep")
   expect_identical(attr(d, "samplyr_replication")$twophase, "syg")
 })
 
@@ -1080,7 +1085,9 @@ test_that("the two-stage second phase estimator by hand is unbiased", {
 test_that("a second phase of SRSWOR areas then rows exports the estimator by hand", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
+  quiet <- function(expr) {
+    suppressWarnings(expr, classes = "samplyr_warning_size_capped")
+  }
   frame <- data.frame(
     id = 1:240,
     area = rep(1:48, each = 5),
@@ -1125,7 +1132,19 @@ test_that("a second phase of SRSWOR areas then rows exports the estimator by han
 test_that("a second phase of several stages is taken or refused alike by report and export", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
+  quiet <- function(expr) {
+    suppressMessages(
+      suppressWarnings(
+        expr,
+        classes = c(
+          "samplyr_warning_psd_projected",
+          "samplyr_warning_size_capped",
+          "samplyr_warning_systematic_variance"
+        )
+      ),
+      classes = "samplyr_message_singleton_pool"
+    )
+  }
   frame <- data.frame(
     id = 1:240,
     area = rep(1:48, each = 5),
@@ -1216,7 +1235,9 @@ test_that("a second phase of several stages is taken or refused alike by report 
 test_that("linearization of a second phase in two stages gives the estimator by hand", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
+  quiet <- function(expr) {
+    suppressWarnings(expr, classes = "samplyr_warning_size_capped")
+  }
   frame <- data.frame(
     id = 1:240,
     area = rep(1:48, each = 5),

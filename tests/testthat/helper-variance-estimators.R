@@ -269,7 +269,7 @@ ve_outcome <- function(
     pps <- if (twophase) {
       "brewer"
     } else if (identical(key, "joint")) {
-      joint <- suppressWarnings(joint_expectation(joint_source, frame))
+      joint <- joint_expectation(joint_source, frame)
       survey::ppsmat(joint[[1]])
     }
     switch(
@@ -330,4 +330,54 @@ ve_disagreement <- function(row, outcome) {
     return(paste("unreported", paste(unexpected, collapse = ", ")))
   }
   NULL
+}
+
+# The report's estimator label of each export type.
+ve_labels <- c(
+  linearization = "Taylor linearization",
+  JK1 = "Jackknife (JK1)",
+  JKn = "Stratified jackknife (JKn)",
+  BRR = "Balanced repeated replication",
+  Fay = "Fay's balanced repeated replication",
+  bootstrap = "Bootstrap",
+  subbootstrap = "Rescaled bootstrap",
+  mrbbootstrap = "Multistage rescaled bootstrap",
+  rwyb = "Rao-Wu-Yue-Beaumont bootstrap"
+)
+
+# What exporting `s` as `type` gives: "ok" or the first error class. The
+# `sized` types are called with `replicates`, and warnings of a `mute` class
+# are muffled. With `lonely`, linearization estimates a total of `y` and
+# survey's lonely-PSU warning is the outcome "lonely".
+ve_probe <- function(
+  s,
+  type,
+  replicates = 10,
+  sized = c("bootstrap", "subbootstrap", "mrbbootstrap", "rwyb"),
+  mute = character(0),
+  lonely = FALSE
+) {
+  tryCatch(
+    withCallingHandlers(
+      {
+        if (type == "linearization") {
+          svy <- as_svydesign(s)
+          if (lonely) survey::svytotal(~y, svy)
+        } else if (type %in% sized) {
+          as_svrepdesign(s, type = type, replicates = replicates)
+        } else {
+          as_svrepdesign(s, type = type)
+        }
+        "ok"
+      },
+      warning = function(w) {
+        if (lonely && inherits(w, "samplyr_warning_lonely_psu")) {
+          rlang::abort("lonely", class = "ve_lonely")
+        }
+        if (inherits(w, mute)) invokeRestart("muffleWarning")
+      }
+    ),
+    ve_lonely = function(e) "lonely",
+    error = function(e) class(e)[1]
+  )
 }

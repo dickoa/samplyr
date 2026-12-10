@@ -15,8 +15,16 @@ test_that("sampling_design() accepts a title", {
 })
 
 test_that("sampling_design() rejects invalid title", {
-  expect_error(sampling_design(title = 123), "character")
-  expect_error(sampling_design(title = c("a", "b")), "single string")
+  expect_error(
+    sampling_design(title = 123),
+    "character",
+    class = "samplyr_error_design_argument"
+  )
+  expect_error(
+    sampling_design(title = c("a", "b")),
+    "single string",
+    class = "samplyr_error_design_argument"
+  )
 })
 
 test_that("is_sampling_design() works correctly", {

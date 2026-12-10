@@ -404,9 +404,8 @@ joint_expectation <- function(
   check_prn_repeated_parent(x, "joint_expectation")
   check_weight_contract_joint(x, "joint_expectation")
   check_no_materialized_occasion(x, "joint_expectation")
-  # A second phase drawn within phase 1's final pools is exported as phase
-  # 1's design with a smaller final take, so its matrices are that design's:
-  # read from phase 1's frame or digest, in the order of the rows it exports.
+  # A phase 2 within phase 1's final pools exports as phase 1's design, so
+  # its matrices come from phase 1's frame or digest, in export row order.
   drawn_from <- x
   composed <- composed_within_pool(x)
   if (!is_null(composed)) {
@@ -484,7 +483,6 @@ joint_expectation <- function(
 
   design <- get_design(x)
   stages_executed <- get_stages_executed(x)
-  n_stages <- length(stages_executed)
 
   frames <- NULL
   if (!is_null(frame)) {
@@ -516,27 +514,16 @@ joint_expectation <- function(
       draw_spec <- stage_spec$draw_spec
       method <- draw_spec$method
 
-      if (!is_null(draw_spec$bounds) || !is_null(draw_spec$spread)) {
-        abort_samplyr(
-          c(
-            "Joint inclusion probabilities are unavailable for method {.val {method}} with its declared constraints.",
-            "i" = "Controlled count bounds and spatial spreading alter pairwise selection behavior beyond the available approximation."
-          ),
-          class = "samplyr_error_joint_method_unsupported"
-        )
+      constrained <- joint_constraints_problem(draw_spec, stage_idx)
+      if (!is_null(constrained)) {
+        abort_problem(constrained)
       }
 
       check_registered_joint(draw_spec)
 
-      if (draws_one_per_zone(draw_spec)) {
-        abort_samplyr(
-          c(
-            "Joint inclusion probabilities are not computed for a stage that draws one PSU per zone.",
-            "i" = "Two PSUs of one zone are never drawn together, so no unbiased variance estimator can use the matrix. The Sen-Yates-Grundy form is zero for the remainder.",
-            "i" = "The default {.fn as_svydesign} export collapses the zones in the plan's variance groups instead."
-          ),
-          class = "samplyr_error_joint_method_unsupported"
-        )
+      zoned <- joint_zone_problem(draw_spec, stage_idx)
+      if (!is_null(zoned)) {
+        abort_problem(zoned)
       }
       if (!is_null(draw_spec$certainty_plan$n_psu_per_zone) && is_null(frame)) {
         abort_samplyr(
@@ -624,7 +611,7 @@ warn_joint_approximation <- function(
   } else {
     paste0("The largest gap is ", signif(max(defects, na.rm = TRUE), 3), ".")
   }
-  cli_warn(
+  warn_samplyr(
     c(
       "The joint inclusion probabilities of stage {stage}, drawn with
        {.val {method}}, are a poor approximation in {length(defects)} of
@@ -662,42 +649,83 @@ check_registered_joint <- function(draw_spec, call = caller_env()) {
       call = call
     )
   }
-  if (is_null(spec$joint_fn)) {
-    quantity <- if (identical(spec$type, "wr")) {
-      "Joint expected hits are"
-    } else {
-      "Joint inclusion probabilities are"
-    }
-    abort_samplyr(
-      c(
-        "{quantity} unavailable for method {.val {method}}.",
-        "i" = "It was registered without {.arg joint_fn}. Register it again with one to supply them."
-      ),
-      class = "samplyr_error_joint_method_unsupported",
-      call = call
-    )
+  unregistered <- joint_registered_problem(draw_spec)
+  if (!is_null(unregistered)) {
+    abort_problem(unregistered, call = call)
   }
   invisible(NULL)
 }
 
-#' Does joint_expectation() compute a matrix for this stage?
-#'
-#' A method with joint probabilities of its own, or a registered one, whose
-#' `joint_fn` gives them. Other stages are returned as `NULL`.
+#' No joint probabilities under count bounds or spatial spreading
 #' @noRd
-stage_has_joint_matrix <- function(draw_spec) {
-  draw_spec$method %in% jip_methods || !is_null(draw_spec$method_type)
+joint_constraints_problem <- function(draw_spec, stage = 1L) {
+  if (is_null(draw_spec$bounds) && is_null(draw_spec$spread)) {
+    return(NULL)
+  }
+  method <- draw_spec$method
+  problem(
+    "samplyr_error_joint_method_unsupported",
+    c(
+      "Joint inclusion probabilities are unavailable for method {.val {method}} with its declared constraints.",
+      "i" = "Controlled count bounds and spatial spreading alter pairwise selection behavior beyond the available approximation."
+    ),
+    paste0(
+      "No joint inclusion probabilities for ",
+      method,
+      " with its declared constraints"
+    ),
+    stage = stage
+  )
 }
 
-#' Methods whose joint probabilities depend on the order of the pool
-#'
-#' Registered custom methods are counted among them, since samplyr cannot
-#' know how they use the order.
+#' No joint probabilities for a method registered without `joint_fn`
 #' @noRd
-joint_order_dependent <- function(draw_spec) {
-  draw_spec$method %in%
-    c(systematic_methods, "pps_chromy") ||
-    !is_null(draw_spec$method_type)
+joint_registered_problem <- function(draw_spec, stage = 1L) {
+  if (is_null(draw_spec$method_type)) {
+    return(NULL)
+  }
+  method <- draw_spec$method
+  spec <- custom_method_spec(method)
+  if (!is_null(spec$joint_fn)) {
+    return(NULL)
+  }
+  quantity <- if (identical(spec$type, "wr")) {
+    "Joint expected hits are"
+  } else {
+    "Joint inclusion probabilities are"
+  }
+  problem(
+    "samplyr_error_joint_method_unsupported",
+    c(
+      "{quantity} unavailable for method {.val {method}}.",
+      "i" = "It was registered without {.arg joint_fn}. Register it again with one to supply them."
+    ),
+    paste0(
+      method,
+      " was registered without joint_fn, so it has no",
+      " joint inclusion probabilities"
+    ),
+    stage = stage
+  )
+}
+
+#' No joint probabilities for a stage that draws one PSU per zone
+#' @noRd
+joint_zone_problem <- function(draw_spec, stage = 1L) {
+  if (!draws_one_per_zone(draw_spec)) {
+    return(NULL)
+  }
+  problem(
+    "samplyr_error_joint_method_unsupported",
+    c(
+      "Joint inclusion probabilities are not computed for a stage that draws one PSU per zone.",
+      "i" = "Two PSUs of one zone are never drawn together, so no unbiased variance estimator can use the matrix. The Sen-Yates-Grundy form is zero for the remainder.",
+      "i" = "The default {.fn as_svydesign} export collapses the zones in the plan's variance groups instead."
+    ),
+    "Joint inclusion probabilities are not computed for a stage that draws
+       one PSU per zone",
+    stage = stage
+  )
 }
 
 #' Refuse a frame that is not the one the sample was drawn from
@@ -725,7 +753,7 @@ check_joint_frame <- function(
 ) {
   digest <- get_frame_digest(x)
   if (is_null(digest)) {
-    cli_warn(
+    warn_samplyr(
       c(
         "The frame could not be checked against the one the sample was
          drawn from.",
@@ -767,97 +795,6 @@ check_joint_frame <- function(
     }
   }
   invisible(NULL)
-}
-
-#' How a frame departs from the record a digest keeps of it, or NULL
-#'
-#' Missing design columns, another row count, then another fingerprint of
-#' the design columns, which also moves with the row order and the column
-#' types. `differs` gives the problem a different fingerprint amounts to,
-#' or NULL when the caller can still use the frame.
-#' @noRd
-frame_record_problem <- function(rec, frame, differs) {
-  role_cols <- unique(rec$roles$column)
-  missing <- setdiff(role_cols, names(frame))
-  if (length(missing) > 0) {
-    return(cli::format_inline(
-      "Design column{?s} {.val {missing}} {?is/are} missing."
-    ))
-  }
-  if (!is_null(rec$n_rows) && rec$n_rows != nrow(frame)) {
-    return(cli::format_inline(
-      "It has {nrow(frame)} row{?s} where the sample was drawn from
-       {rec$n_rows}."
-    ))
-  }
-  if (
-    !is_null(rec$fingerprint_roles) &&
-      !identical(
-        rec$fingerprint_roles,
-        frame_content_hash(frame, columns = role_cols)
-      )
-  ) {
-    return(differs())
-  }
-  NULL
-}
-
-#' Why a frame whose fingerprint differs cannot be used, or NULL when it can
-#'
-#' `order_matters = FALSE` skips the row-order rule, for a reader of
-#' first-order chances only.
-#' @noRd
-joint_frame_difference <- function(
-  digest,
-  design,
-  frame,
-  ref,
-  stages,
-  order_matters = TRUE
-) {
-  if (!identical(ref, 1L)) {
-    return(paste(
-      "Its design columns differ from the recorded register, and pools of a",
-      "separately supplied register cannot be compared."
-    ))
-  }
-  parts <- digest_frame_drift(digest, design, frame, parts = TRUE)
-  if (length(parts$pool_diffs) > 0) {
-    return("Its pools differ in size from the ones the sample was drawn from.")
-  }
-  chance <- parts$chance
-  if (is_null(chance) || chance$n_compared == 0L) {
-    return("Its design columns differ and its pools could not be compared.")
-  }
-  if (length(chance$diffs) > 0) {
-    return(paste(
-      "Its selection chances differ from the ones the sample was drawn",
-      "with, so a design value changed."
-    ))
-  }
-  if (!order_matters) {
-    return(NULL)
-  }
-  # Only a stage given a matrix depends on the row order here.
-  stages <- Filter(
-    function(i) {
-      stage_has_joint_matrix(design$stages[[i]]$draw_spec)
-    },
-    stages
-  )
-  ordered <- vapply(
-    stages,
-    function(i) joint_order_dependent(design$stages[[i]]$draw_spec),
-    logical(1)
-  )
-  if (any(ordered)) {
-    return(cli::format_inline(
-      "Its design columns differ, and stage{?s} {stages[ordered]} use{?s/}
-       an order-dependent method whose joint probabilities are those of the
-       row order."
-    ))
-  }
-  NULL
 }
 
 #' Resolve the frame each executed stage was drawn from
@@ -946,10 +883,8 @@ compute_stage_jip_digest <- function(
   pos <- match(stage_idx, stage_ids)
   # A sample's digest covers every stage it executed.
   if (is.na(pos)) {
-    abort_samplyr(
-      "Internal error: the frame digest does not cover stage {stage_idx}.",
-      class = "samplyr_error_internal",
-      call = NULL
+    abort_internal(
+      "Internal error: the frame digest does not cover stage {stage_idx}."
     )
   }
   st <- digest$stages[[pos]]
@@ -1018,7 +953,7 @@ compute_stage_jip_digest <- function(
         logical(1)
       )]
       prior_draw_cols <- intersect(
-        paste0(".draw_", wr_ancestor_ids),
+        draw_columns(wr_ancestor_ids),
         names(sample_df)
       )
       block_vars <- unique(c(ancestor_vars, prior_draw_cols, st$strata))
@@ -1213,7 +1148,7 @@ compute_stage_jip <- function(
     logical(1)
   )]
   prior_draw_cols <- intersect(
-    paste0(".draw_", wr_ancestor_ids),
+    draw_columns(wr_ancestor_ids),
     names(sample_df)
   )
 
@@ -1265,10 +1200,8 @@ compute_stage_jip <- function(
       )
       frame_group_pos <- match(occurrence_parent_keys, frame_groups$keys)
       if (anyNA(frame_group_pos)) {
-        abort_samplyr(
-          "Could not match a sampled parent occurrence to the frame.",
-          call = NULL,
-          class = "samplyr_error_internal"
+        abort_internal(
+          "Could not match a sampled parent occurrence to the frame."
         )
       }
     }
@@ -1447,10 +1380,8 @@ compute_stratified_jip <- function(
   sample_groups <- split_row_indices(sample_df, strata_vars)
   frame_group_pos <- match(sample_groups$keys, frame_groups$keys)
   if (anyNA(frame_group_pos)) {
-    abort_samplyr(
-      "Could not match a sampled stratum to the frame.",
-      call = NULL,
-      class = "samplyr_error_internal"
+    abort_internal(
+      "Could not match a sampled stratum to the frame."
     )
   }
 
@@ -1462,10 +1393,8 @@ compute_stratified_jip <- function(
 
     n_h <- n_h_lookup[[stratum_id]]
     if (is_null(n_h) || is.na(n_h)) {
-      abort_samplyr(
-        "Could not resolve target stratum sample size while computing joint probabilities.",
-        call = NULL,
-        class = "samplyr_error_internal"
+      abort_internal(
+        "Could not resolve target stratum sample size while computing joint probabilities."
       )
     }
 
@@ -1527,10 +1456,8 @@ resolve_unstratified_n <- function(frame, draw_spec) {
     }
   }
 
-  abort_samplyr(
-    "Cannot determine target sample size for unstratified stage.",
-    call = NULL,
-    class = "samplyr_error_internal"
+  abort_internal(
+    "Cannot determine target sample size for unstratified stage."
   )
 }
 
@@ -1630,6 +1557,16 @@ compute_joint_matrix <- function(
   mos_var <- draw_spec$mos
   N <- nrow(frame)
 
+  # A pool taken whole holds every pair, whatever its sizes.
+  if (pool_takes_all(draw_spec)) {
+    return(compute_jip_from_pik(
+      rep(1, N),
+      method,
+      sampled_idx,
+      draw_spec = draw_spec,
+      nsim = nsim
+    ))
+  }
   if (!is_null(mos_var)) {
     mos_vals <- frame[[mos_var]]
     if (sum(mos_vals) <= 0) {
@@ -1692,13 +1629,11 @@ compute_joint_matrix <- function(
     )$chance,
     # Both refusals fire before a sample can exist.
     error = function(e) {
-      abort_samplyr(
+      abort_internal(
         c(
           "Internal error: the stage's chances could not be resolved.",
           "x" = conditionMessage(e)
-        ),
-        class = "samplyr_error_internal",
-        call = NULL
+        )
       )
     }
   )
@@ -1730,10 +1665,8 @@ compute_jip_from_pik <- function(
   is_wr <- method %in% pps_wr_methods || identical(draw_spec$method_type, "wr")
   if (is_wr) {
     if (is_null(n)) {
-      abort_samplyr(
-        "Internal error: {.arg n} must be provided for WR/PMR methods.",
-        call = NULL,
-        class = "samplyr_error_internal"
+      abort_internal(
+        "Internal error: {.arg n} must be provided for WR/PMR methods."
       )
     }
     # Certainty units are named, since an expected hit of one is no
@@ -2173,9 +2106,9 @@ assemble_block_diagonal <- function(matrices) {
   if (all(ranked)) {
     attr(result, "rank") <- unlist(ranks)
   } else if (any(ranked)) {
-    abort_samplyr(
+    abort_internal(
       "Joint blocks disagree on whether their rows carry a sample rank.",
-      class = "samplyr_error_internal"
+      call = current_env()
     )
   }
   if (any(carried)) {
@@ -2204,9 +2137,9 @@ with_joint_rank <- function(mat, rank) {
     return(mat)
   }
   if (length(rank) != nrow(mat)) {
-    abort_samplyr(
+    abort_internal(
       "A joint block has {nrow(mat)} row{?s} but {length(rank)} sample rank{?s}.",
-      class = "samplyr_error_internal"
+      call = current_env()
     )
   }
   attr(mat, "rank") <- rank

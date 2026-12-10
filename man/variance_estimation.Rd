@@ -881,9 +881,9 @@ Statistics}, 51(2), 127-141. \doi{10.1111/j.1467-842X.2008.00532.x}
 Survey Sampling}. Springer.
 
 Valliant, R., Dever, J. A. and Kreuter, F. (2018). \emph{Practical Tools for
-Designing and Weighting Survey Samples}. 2nd edition. Springer.
+Designing and Weighting Survey Samples}, 2nd ed. Springer.
 
-Wolter, K. M. (2007). \emph{Introduction to Variance Estimation}. 2nd edition.
+Wolter, K. M. (2007). \emph{Introduction to Variance Estimation}, 2nd ed.
 Springer.
 }
 \seealso{
@@ -894,6 +894,7 @@ Other reference topics:
 \code{\link{frame_input_grammar}},
 \code{\link{reserve_lists}},
 \code{\link{sample_columns}},
-\code{\link{selection_methods}}
+\code{\link{selection_methods}},
+\code{\link{units_not_fielded}}
 }
 \concept{reference topics}

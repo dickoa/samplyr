@@ -96,6 +96,30 @@ cluster_invariant_vars <- function(frame, draw_spec, strata_vars) {
   )
 }
 
+#' The frame the cluster invariants are read on
+#'
+#' A stratum taken whole reads no size, so its size column is not held
+#' constant within a cluster there.
+#' @noRd
+invariant_frame <- function(frame, draw_spec, strata_vars) {
+  mos <- draw_spec$mos
+  if (
+    is_null(mos) ||
+      !mos %in% names(frame) ||
+      !all(strata_vars %in% names(frame))
+  ) {
+    return(frame)
+  }
+  whole <- tryCatch(
+    take_all_rows(frame, strata_vars, draw_spec),
+    error = function(e) logical(nrow(frame))
+  )
+  if (any(whole)) {
+    frame[[mos]][whole] <- NA
+  }
+  frame
+}
+
 #' Whether the clusters of every parent hold their invariant values
 #'
 #' A later stage selects clusters within each parent unit, and
@@ -115,6 +139,7 @@ cluster_invariants_hold <- function(
   if (length(invariant_vars) == 0) {
     return(TRUE)
   }
+  frame <- invariant_frame(frame, draw_spec, strata_vars)
   group_vars <- unique(c(split_vars, cluster_vars))
   vctrs::vec_unique_count(frame[, group_vars, drop = FALSE]) ==
     vctrs::vec_unique_count(
@@ -144,6 +169,7 @@ sample_clusters <- function(
   trace_mode = "full",
   check_invariants = TRUE
 ) {
+  rlang::local_error_call(caller_env())
   cluster_vars <- cluster_spec$vars
   plan <- memo_call(
     "cluster_plan",
@@ -206,15 +232,16 @@ cluster_plan <- function(
   invariant_vars <- cluster_invariant_vars(frame, draw_spec, strata_vars)
 
   if (check_invariants && length(invariant_vars) > 0) {
+    checked <- invariant_frame(frame, draw_spec, strata_vars)
     check_vars <- c(cluster_vars, invariant_vars)
     n_clusters <- length(cluster_indices)
-    n_combos <- length(unique_key_loc(frame, check_vars))
+    n_combos <- length(unique_key_loc(checked, check_vars))
 
     if (n_combos != n_clusters) {
       varying <- invariant_vars[vapply(
         invariant_vars,
         function(v) {
-          nrow(distinct(frame, across(all_of(c(cluster_vars, v))))) !=
+          nrow(distinct(checked, across(all_of(c(cluster_vars, v))))) !=
             n_clusters
         },
         logical(1)
@@ -254,6 +281,8 @@ sample_within_clusters <- function(
   trace_mode = "full",
   levels = list()
 ) {
+  rlang::local_error_call(caller_env())
+  here <- current_env()
   groups <- split_row_indices(frame, cluster_vars)
   indices_list <- groups$indices
   # Report display labels rather than encoded group keys.
@@ -328,6 +357,7 @@ sample_within_clusters <- function(
     cluster_vars
   )
   results_list <- lapply(seq_along(indices_list), function(i) {
+    rlang::local_error_call(here)
     data <- narrow_rows(frame, indices_list[[i]], cols, row_col)
     # The rows of the stage's tables that can name this parent.
     spec <- read_parent(frame[indices_list[[i]], cluster_vars, drop = FALSE])
@@ -443,7 +473,7 @@ sample_equal_by_group_indices <- function(
         pool_keys = pool_keys[capped],
         n_capped = sum(capped),
         n_pools = length(indices_list),
-        n_requested = sum(as.integer(n_per_group)),
+        n_requested = sum(as.double(n_per_group)),
         n_actual = sum(pmin(as.integer(n_per_group), group_sizes)),
         n_available = sum(group_sizes)
       )
@@ -529,7 +559,7 @@ sample_srswor_by_group_indices <- function(
         pool_keys = pool_keys[capped],
         n_capped = sum(capped),
         n_pools = length(indices_list),
-        n_requested = sum(as.integer(n_per_group)),
+        n_requested = sum(as.double(n_per_group)),
         n_actual = sum(n_actual),
         n_available = sum(group_sizes)
       )
@@ -932,9 +962,9 @@ sample_stratified_impl <- function(
 
     n_h <- stratum_info$.n_h[[i]]
     if (is_null(n_h) || length(n_h) == 0 || is.na(n_h)) {
-      abort_samplyr(
+      abort_internal(
         "Could not determine sample size for stratum {.val {stratum_key}}",
-        class = "samplyr_error_internal"
+        call = current_env()
       )
     }
 
@@ -942,12 +972,13 @@ sample_stratified_impl <- function(
     keys <- part$keys
     stratum_draw_spec <- part$draw_spec
 
+    stratum_label <- key_labels(keys, strata_label_vars(strata_spec))
     # Qualify draw events by stratum and outer parent.
     res <- qualify_pool_events(
       withCallingHandlers(
         draw_sample(data, n_h, stratum_draw_spec, trace_mode = trace_mode),
         error = function(e) {
-          where <- cli::format_inline("In stratum {.val {stratum_key}}")
+          where <- cli::format_inline("In stratum {.val {stratum_label}}")
           if (
             inherits(e, "rlang_error") &&
               (is_null(e$body) || is.character(e$body))
@@ -963,7 +994,7 @@ sample_stratified_impl <- function(
           )
         }
       ),
-      key_labels(keys, strata_label_vars(strata_spec))
+      stratum_label
     )
     selected <- res$sample
     selected$.weight <- 1 / selected$.pik
@@ -1055,7 +1086,7 @@ stratum_plan <- function(frame, strata_spec, draw_spec) {
           pool_keys = keys,
           n_capped = sum(capped),
           n_pools = nrow(stratum_info),
-          n_requested = sum(stratum_info$.n_h),
+          n_requested = sum(as.double(stratum_info$.n_h)),
           n_available = sum(pmin(stratum_info$.n_h, stratum_info$.N_h))
         )
       } else {
@@ -1063,7 +1094,7 @@ stratum_plan <- function(frame, strata_spec, draw_spec) {
           pool_keys = keys,
           n_capped = sum(capped),
           n_pools = nrow(stratum_info),
-          n_requested = sum(stratum_info$.n_h),
+          n_requested = sum(as.double(stratum_info$.n_h)),
           n_actual = sum(pmin(stratum_info$.n_h, stratum_info$.N_h)),
           # A census leaves nothing reachable behind in any stratum.
           n_available = sum(stratum_info$.N_h)
@@ -1251,6 +1282,7 @@ draw_balanced_stratified <- function(
   pik <- numeric(N)
   fpc_vec <- numeric(N)
   strata_int <- integer(N)
+  lookup <- prepare_stratum_draw_lookup(draw_spec, strata_vars, frame)
 
   for (i in seq_along(groups$indices)) {
     idxs <- groups$indices[[i]]
@@ -1259,7 +1291,15 @@ draw_balanced_stratified <- function(
     n_h <- min(n_h, N_h)
 
     if (!is_null(mos)) {
-      pik[idxs] <- mos_chances(frame[[mos]][idxs], n_h, draw_spec)$pik
+      # Each stratum reads its own draw, which marks one taken whole.
+      pool_draw <- resolve_stratum_draw_spec(
+        draw_spec,
+        frame[idxs[1], strata_vars, drop = FALSE],
+        strata_vars,
+        groups$keys[[i]],
+        lookup
+      )
+      pik[idxs] <- mos_chances(frame[[mos]][idxs], n_h, pool_draw)$pik
     } else {
       pik[idxs] <- rep(n_h / N_h, N_h)
     }
@@ -1511,7 +1551,9 @@ prepare_stratum_draw_lookup <- function(
     frac = NULL,
     frac_named = NULL,
     certainty_size = NULL,
-    certainty_prop = NULL
+    certainty_prop = NULL,
+    take_all = NULL,
+    take_all_named = NULL
   )
 
   keyed <- function(value_col) {
@@ -1567,7 +1609,79 @@ prepare_stratum_draw_lookup <- function(
     lookup$frac_named <- setNames(unname(frac), labels)
   }
 
+  # The strata an `n` of `Inf` takes whole, keyed as `frac` is.
+  n <- draw_spec$n
+  if (is.data.frame(n) && any(n$n %in% Inf)) {
+    lookup$take_all <- keyed("n") %in% Inf
+    names(lookup$take_all) <- names(keyed("n"))
+  } else if (
+    !is.data.frame(n) &&
+      any(n %in% Inf) &&
+      !is_null(names(n)) &&
+      length(strata_vars) == 1L &&
+      !is_null(frame)
+  ) {
+    labels <- resolve_stratum_labels(
+      names(n),
+      frame[[strata_vars]],
+      strata_vars,
+      call = call
+    )
+    lookup$take_all_named <- setNames(unname(n) %in% Inf, labels)
+  }
+
   lookup
+}
+
+#' Whether a stratum's `n` is `Inf`, which takes it whole
+#'
+#' Read from the lookup when there is one, and otherwise from the labels of
+#' a named `n`, as a named `frac` is read.
+#' @noRd
+stratum_takes_all <- function(draw_spec, keys, stratum_key, lookup) {
+  n <- draw_spec$n
+  if (!any(unlist(if (is.data.frame(n)) n$n else n) %in% Inf)) {
+    return(FALSE)
+  }
+  if (!is_null(lookup$take_all)) {
+    return(isTRUE(lookup_by_key(lookup$take_all, stratum_key)))
+  }
+  if (!is_null(lookup$take_all_named)) {
+    id <- key_value_text(keys[[1]][1])
+    return(isTRUE(unname(lookup$take_all_named[id])))
+  }
+  if (is.data.frame(n) || is_null(names(n))) {
+    return(FALSE)
+  }
+  here <- which(labels_name_strata(names(n), keys[[1]][1]))
+  length(here) > 0L && isTRUE(n[[here[1]]] == Inf)
+}
+
+#' The rows of a frame in a stratum taken whole
+#'
+#' A stratum whose `n` is `Inf` takes every unit, so its measure of size
+#' sets no chance. Read with the resolver the draw uses.
+#' @noRd
+take_all_rows <- function(frame, strata_vars, draw_spec) {
+  rows <- logical(nrow(frame))
+  n <- draw_spec$n
+  if (
+    length(strata_vars) == 0L ||
+      nrow(frame) == 0L ||
+      !any(unlist(if (is.data.frame(n)) n$n else n) %in% Inf)
+  ) {
+    return(rows)
+  }
+  groups <- split_row_indices(frame, strata_vars)
+  lookup <- prepare_stratum_draw_lookup(draw_spec, strata_vars, frame)
+  for (i in seq_along(groups$indices)) {
+    idx <- groups$indices[[i]]
+    keys <- frame[idx[1], strata_vars, drop = FALSE]
+    if (stratum_takes_all(draw_spec, keys, groups$keys[[i]], lookup)) {
+      rows[idx] <- TRUE
+    }
+  }
+  rows
 }
 
 #' @noRd
@@ -1613,6 +1727,10 @@ resolve_stratum_draw_spec <- function(
     if (stratum_id %in% names(frac)) {
       stratum_draw_spec$frac <- frac[[stratum_id]]
     }
+  }
+
+  if (stratum_takes_all(draw_spec, keys, stratum_key, lookup)) {
+    stratum_draw_spec$take_all <- TRUE
   }
 
   if (is.data.frame(draw_spec$certainty_size)) {
@@ -1663,10 +1781,8 @@ sample_unstratified <- function(frame, draw_spec, trace_mode = "full") {
   } else if (!is_null(draw_spec$frac)) {
     frac_pool_size(N, draw_spec$frac, draw_spec)
   } else {
-    abort_samplyr(
-      "Cannot determine sample size",
-      call = NULL,
-      class = "samplyr_error_internal"
+    abort_internal(
+      "Cannot determine sample size"
     )
   }
 
@@ -1780,7 +1896,7 @@ handle_empty_selection <- function(method_label, on_empty) {
       call = NULL,
       class = "samplyr_error_empty_selection"
     ),
-    warn = cli_warn(
+    warn = warn_samplyr(
       c(
         header,
         "!" = "Returning an empty sample.",
@@ -1908,7 +2024,7 @@ draw_sample <- function(data, n, draw_spec, trace_mode = "full") {
     !is_null(draw_spec$certainty_prop) ||
     !is_null(draw_spec$certainty_ids)
 
-  if (method %in% pps_methods) {
+  if (method %in% pps_methods && !pool_takes_all(draw_spec)) {
     mos_check <- data[[mos]]
     if (sum(mos_check) <= 0) {
       abort_samplyr(
@@ -2194,7 +2310,8 @@ draw_sample_pps_certainty <- function(
     n = n,
     certainty_size = draw_spec$certainty_size,
     certainty_prop = draw_spec$certainty_prop,
-    forced_idx = forced_idx
+    forced_idx = forced_idx,
+    take_all = pool_takes_all(draw_spec)
   )
 
   if (cert$n_remaining < 0 && draw_spec$certainty_overflow == "error") {
@@ -2285,10 +2402,8 @@ draw_sample_pps_certainty <- function(
     }
     if (!is_null(forced_idx) && any(prob_result$.certainty)) {
       # The execute gate refuses any plan whose remainder would cap.
-      abort_samplyr(
-        "Internal error: the remainder draw capped a PSU the certainty plan holds noncertainty.",
-        call = NULL,
-        class = "samplyr_error_internal"
+      abort_internal(
+        "Internal error: the remainder draw capped a PSU the certainty plan holds noncertainty."
       )
     }
     chance[cert$remaining_idx] <- prob_res$chance
@@ -2302,7 +2417,8 @@ draw_sample_pps_certainty <- function(
       chance,
       n_requested = n_target,
       n_reachable = min(n_target, N),
-      n_clipped = n_clipped
+      n_clipped = n_clipped,
+      certainty = TRUE
     )
   }
 
@@ -2358,10 +2474,8 @@ draw_sample_pps_certainty <- function(
 draw_pps_zones <- function(data, n, method, mos_vals, draw_spec, zone, m) {
   parts <- split(seq_len(nrow(data)), zone)
   if (anyNA(zone) || n != m * length(parts)) {
-    abort_samplyr(
-      "Internal error: the zoned remainder does not draw {m} unit{?s} from every zone.",
-      call = NULL,
-      class = "samplyr_error_internal"
+    abort_internal(
+      "Internal error: the zoned remainder does not draw {m} unit{?s} from every zone."
     )
   }
   chance <- numeric(nrow(data))
@@ -2393,11 +2507,10 @@ draw_pps_zones <- function(data, n, method, mos_vals, draw_spec, zone, m) {
 
 #' @noRd
 draw_pps_method <- function(data, n, method, mos_vals, draw_spec) {
-  N <- nrow(data)
   # Only PPS Poisson clamps computed chances.
   n_clipped <- 0L
 
-  if (sum(mos_vals) <= 0) {
+  if (!pool_takes_all(draw_spec) && sum(mos_vals) <= 0) {
     abort_samplyr(
       c(
         "Cannot use PPS sampling: sum of MOS values is zero.",
@@ -2499,10 +2612,15 @@ identify_certainty <- function(
   n,
   certainty_size = NULL,
   certainty_prop = NULL,
-  forced_idx = NULL
+  forced_idx = NULL,
+  take_all = FALSE
 ) {
   rlang::local_error_call(caller_env())
   N <- length(mos_vals)
+  # A pool taken whole reads no size, so a missing one counts as zero here.
+  if (take_all) {
+    mos_vals[is.na(mos_vals)] <- 0
+  }
   certainty_idx <- integer(0)
 
   if (!is_null(certainty_size)) {
@@ -2549,7 +2667,7 @@ identify_certainty <- function(
     abort_samplyr(
       c(
         "Certainty selection exhausts the target sample size and gives the remainder zero inclusion probability.",
-        "x" = "Found {n_certain} certainty units for {.arg n} = {n}, leaving {length(remaining_idx)} units unselectable.",
+        "x" = "Found {n_certain} certainty unit{?s} for {.arg n} = {n}, leaving {length(remaining_idx)} unit{?s} unselectable.",
         "i" = "Increase {.arg n} or raise the certainty threshold. {.code certainty_overflow = \"allow\"} only permits an all-certainty census when the target is exhausted."
       ),
       class = "samplyr_error_certainty_zero_probability"

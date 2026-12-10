@@ -165,7 +165,14 @@
 #' random subset of a respondent count the field never observed, so that
 #' stage's finite population correction is unknown, and every stage is
 #' carried in the primary-unit totals. The share of each pool's eligible
-#' units that responded is treated as fixed. A two-phase sample, shared
+#' units that responded is treated as fixed. In a one-stage design, a pool
+#' whose units were all attempted, each with a known eligibility and every
+#' eligible unit a respondent, holds the same units in every sample, such as
+#' a stratum whose `n` is `Inf`. Each of its units is then a census stratum
+#' of its own, which adds no variance and keeps its full weight in every
+#' replicate. With more stages, the primary units carry the variance, and
+#' such a pool changes nothing. A two-phase
+#' sample, shared
 #' weights, and the `"mrbbootstrap"` and `"rwyb"` replicates of
 #' [as_svrepdesign()] would build the stages one by one, and refuse a
 #' settled reserve (`samplyr_error_reserve_full_export`). An occasion holds no

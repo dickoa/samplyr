@@ -109,19 +109,19 @@ test_that("a visit column is read when a panel is never active", {
     active = c(TRUE, TRUE, FALSE, TRUE, TRUE, FALSE)
   )
   frame <- data.frame(id = 1:12)
-  plain <- suppressMessages(execute(
+  plain <- execute(
     sampling_design() |> draw(n = 9),
     frame,
     seed = 1,
     panels = schedule
-  ))
+  )
   schedule$visit <- c(1L, 1L, NA, 2L, 2L, NA)
-  stated <- suppressMessages(execute(
+  stated <- execute(
     sampling_design() |> draw(n = 9),
     frame,
     seed = 1,
     panels = schedule
-  ))
+  )
   expect_identical(
     attr(stated, "metadata")$panel_assignment$schedule,
     attr(plain, "metadata")$panel_assignment$schedule
@@ -401,7 +401,10 @@ test_that("a rate or an allocation sizes each cohort on the whole listing", {
       seed = 1
     )
     for (t in c(1, 3)) {
-      master <- suppressWarnings(execute(master, hh, period = t, seed = t))
+      master <- suppressWarnings(
+        execute(master, hh, period = t, seed = t),
+        classes = "samplyr_warning_census"
+      )
     }
     draws <- attr(master, "metadata")$per_occasion_draws
     lapply(draws, function(d) {
@@ -498,7 +501,10 @@ test_that("a pool earlier cohorts drew whole is refused", {
     cluster_by(hh) |>
     draw(n = 2) |>
     execute(data.frame(ea = 1:2), stages = 1, panels = schedule, seed = 1)
-  master <- execute(master, stratified, period = 1, seed = 10)
+  expect_warning(
+    master <- execute(master, stratified, period = 1, seed = 10),
+    class = "samplyr_warning_cohort_shortfall"
+  )
   expect_error(
     execute(master, stratified, period = 2, seed = 11),
     "2 pools of this cohort have no unit",
@@ -519,7 +525,10 @@ test_that("a pool earlier cohorts drew whole is refused", {
     cluster_by(hh) |>
     draw(n = 2, on_empty = "warn") |>
     execute(data.frame(ea = 1:2), stages = 1, panels = schedule, seed = 1)
-  master <- execute(master, small, period = 1, seed = 10)
+  expect_warning(
+    master <- execute(master, small, period = 1, seed = 10),
+    class = "samplyr_warning_cohort_shortfall"
+  )
   expect_error(
     execute(master, small, period = 2, seed = 11),
     "1 pool of this cohort has no unit",
@@ -531,6 +540,55 @@ test_that("a pool earlier cohorts drew whole is refused", {
   grown <- rbind(small, data.frame(ea = 1L, hh = 3:4))
   master <- execute(master, grown, period = 2, seed = 11)
   expect_equal(sum(execute(master, period = 2)$.weight), 10)
+})
+
+test_that("a pool that will not last the schedule's cohorts warns at each draw", {
+  # Both panels open a cohort of 3 households at each of 3 periods.
+  schedule <- data.frame(
+    period = rep(1:3, each = 2),
+    panel = rep(1:2, 3),
+    active = TRUE,
+    visit = 1L
+  )
+  # EA 1 lists 7 households and EA 2 lists 9, where 3 cohorts need 9.
+  listing <- data.frame(ea = rep(1:3, c(7, 9, 20)))
+  listing$hh <- seq_len(nrow(listing))
+  master <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 3) |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 3) |>
+    execute(data.frame(ea = 1:3), stages = 1, panels = schedule, seed = 1)
+
+  # After the first cohort EA 1 keeps 4 households for 2 cohorts of 3.
+  w <- expect_warning(
+    master <- execute(master, listing, period = 1, seed = 10),
+    "1 pool will not last",
+    class = "samplyr_warning_cohort_shortfall"
+  )
+  expect_identical(w$payload$pool_keys$ea, 1L)
+  expect_identical(w$payload$n_left, 4L)
+  expect_identical(w$payload$n_needed, 6L)
+  expect_identical(w$stage, 2L)
+
+  # EA 2 keeps exactly what its last cohort takes.
+  w <- expect_warning(
+    master <- execute(master, listing, period = 2, seed = 11),
+    class = "samplyr_warning_cohort_shortfall"
+  )
+  expect_identical(w$payload$pool_keys$ea, 1L)
+  expect_identical(w$payload$n_left, 1L)
+  expect_identical(w$payload$n_needed, 3L)
+
+  # No cohort opens after the last one.
+  expect_no_warning(
+    suppressWarnings(
+      execute(master, listing, period = 3, seed = 12),
+      classes = "samplyr_warning_size_capped"
+    )
+  )
 })
 
 test_that("a cohort that takes what earlier cohorts left is no census", {
@@ -549,7 +607,10 @@ test_that("a cohort that takes what earlier cohorts left is no census", {
     cluster_by(hh) |>
     draw(n = 4) |>
     execute(data.frame(ea = 1:2), stages = 1, panels = schedule, seed = 1)
-  master <- execute(master, listing, period = 1, seed = 10)
+  expect_warning(
+    master <- execute(master, listing, period = 1, seed = 10),
+    class = "samplyr_warning_cohort_shortfall"
+  )
   # Two households of six are left in each EA, so period 2 takes both.
   cnd <- expect_warning(
     master <- execute(master, listing, period = 2, seed = 11),
@@ -691,7 +752,8 @@ test_that("permanent units hold one cohort from the first occasion drawn", {
       add_stage() |>
       cluster_by(hh) |>
       draw(n = 4) |>
-      execute(eas, stages = 1, seed = 2, panels = cohort_schedule())
+      execute(eas, stages = 1, seed = 2, panels = cohort_schedule()),
+    classes = "samplyr_message_certainty_selected"
   )
   sure <- master$ea[master$.certainty_1]
   expect_setequal(sure, c(1L, 31L))
@@ -1164,7 +1226,10 @@ test_that("a master with cohorts replays from its design file", {
     3L
   )
   bare <- withr::local_tempfile(fileext = ".json")
-  suppressWarnings(write_design(master_out, bare))
+  suppressWarnings(
+    write_design(master_out, bare),
+    classes = "samplyr_warning_no_fingerprint"
+  )
   changed <- listings
   drawn_at_2 <- master_out$ea[master_out$.panel == 2L]
   changed[[2]] <- changed[[2]][-match(drawn_at_2[1], changed[[2]]$ea), ]
@@ -1356,7 +1421,10 @@ test_that("a cohort that drew no unit is still the latest", {
   small <- master$ea[master$.panel == 1L][1]
   sizes <- ifelse(1:12 == small, 2L, 10L)
   hh <- data.frame(ea = rep(1:12, sizes), hh = seq_len(sum(sizes)))
-  master <- execute(master, hh, period = 1, seed = 2)
+  expect_warning(
+    master <- execute(master, hh, period = 1, seed = 2),
+    class = "samplyr_warning_cohort_shortfall"
+  )
   master <- execute(master, hh, period = 2, seed = 3)
   listing <- hh[hh$ea != small, ]
 
@@ -1406,7 +1474,11 @@ test_that("each hit of a unit drawn with replacement leaves out its own units", 
   # EA 1 is hit twice, and its four households cannot give two cohorts of
   # two to both hits if the hits share one pool.
   expect_identical(sum(master$ea == 1), 2L)
-  first <- execute(master, households, period = 1, seed = 10)
+  # Each hit keeps two of its four households for the second cohort.
+  expect_no_warning(
+    first <- execute(master, households, period = 1, seed = 10),
+    class = "samplyr_warning_cohort_shortfall"
+  )
   second <- execute(first, households, period = 2, seed = 11)
   cohort_1 <- as.data.frame(execute(first, period = 1))
   cohort_2 <- as.data.frame(execute(second, period = 2))
@@ -1466,6 +1538,159 @@ test_that("a cohort lists only the hits of the panels it opens", {
   for (t in 1:4) {
     expect_equal(sum(occasions[[t]]$.weight), 18, info = t)
   }
+})
+
+## Shortfall and exclusions per hit
+
+# Captures each shortfall warning's payload and muffles the other warnings.
+shortfall_payloads <- function(expr) {
+  payloads <- list()
+  value <- withCallingHandlers(
+    expr,
+    samplyr_warning_cohort_shortfall = function(cnd) {
+      payloads[[length(payloads) + 1L]] <<- cnd$payload
+      invokeRestart("muffleWarning")
+    },
+    warning = function(cnd) invokeRestart("muffleWarning")
+  )
+  list(value = value, payloads = payloads)
+}
+
+alternating_schedule <- function() {
+  schedule <- expand.grid(panel = 1:2, period = 1:4)
+  schedule$active <- (schedule$period %% 2) == (schedule$panel %% 2)
+  schedule$visit <- ifelse(schedule$active, 1L, NA)
+  schedule
+}
+
+test_that("the shortfall warning reads the panel of each hit", {
+  # Each hit's pool is its EA's 8 households, and its panel opens two
+  # cohorts of 4, so every pool lasts exactly.
+  households <- data.frame(ea = rep(1:3, each = 8), hh = 1:24)
+  design <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 6, method = "srswr") |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 4)
+  split <- 0L
+  for (seed in 1:6) {
+    master <- execute(
+      design,
+      data.frame(ea = 1:3),
+      stages = 1,
+      seed = seed,
+      panels = alternating_schedule()
+    )
+    split <- split +
+      any(tapply(master$.panel, master$ea, function(p) {
+        length(unique(p)) > 1L
+      }))
+    for (t in 1:4) {
+      run <- shortfall_payloads(
+        execute(master, households, period = t, seed = 100 + t)
+      )
+      expect_length(run$payloads, 0L)
+      master <- run$value
+    }
+  }
+  # The seeds include EAs with hits in both panels.
+  expect_gt(split, 0L)
+
+  # Panel 1 opens three cohorts and panel 2 one. After the first cohort each
+  # hit of panel 1 has 4 households left against 2 cohorts of 4.
+  schedule <- data.frame(
+    panel = c(1, 2, 1, 2, 1, 2),
+    period = rep(1:3, each = 2),
+    active = c(TRUE, TRUE, TRUE, FALSE, TRUE, FALSE)
+  )
+  schedule$visit <- ifelse(schedule$active, 1L, NA)
+  master <- execute(
+    design,
+    data.frame(ea = 1:3),
+    stages = 1,
+    seed = 1,
+    panels = schedule
+  )
+  run <- shortfall_payloads(execute(master, households, period = 1, seed = 11))
+  expect_length(run$payloads, 1L)
+  payload <- run$payloads[[1]]
+  expect_identical(length(payload$n_left), sum(master$.panel == 1))
+  expect_true(all(payload$n_left == 4L))
+  expect_true(all(payload$n_needed == 8L))
+})
+
+test_that("the shortfall warning counts the cohorts not yet drawn", {
+  # 6 households per EA, a take of 4 and two cohorts per panel: each pool is
+  # short after its panel's first cohort, whichever period is drawn first.
+  households <- data.frame(ea = rep(1:3, each = 6), hh = 1:18)
+  design <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 2) |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 4)
+  master <- execute(
+    design,
+    data.frame(ea = 1:3),
+    stages = 1,
+    seed = 1,
+    panels = alternating_schedule()
+  )
+  warned <- integer(0)
+  for (t in c(3, 4, 1, 2)) {
+    run <- shortfall_payloads(
+      execute(master, households, period = t, seed = 100 + t)
+    )
+    warned[as.character(t)] <- length(run$payloads)
+    master <- run$value
+  }
+  expect_identical(warned, c("3" = 1L, "4" = 1L, "1" = 0L, "2" = 0L))
+})
+
+test_that("a cohort's digest counts the units left out of each hit's pool", {
+  schedule <- data.frame(
+    period = c(1, 1, 2, 2),
+    panel = c(1, 2, 1, 2),
+    active = TRUE,
+    visit = 1L
+  )
+  households <- data.frame(ea = rep(1:2, each = 9), hh = 1:18)
+  design <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 4, method = "srswr") |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 2)
+  master <- execute(
+    design,
+    data.frame(ea = 1:2),
+    stages = 1,
+    panels = schedule,
+    seed = 1,
+    frame_digest = "full"
+  )
+  # EA 1 is hit three times.
+  expect_identical(sum(master$ea == 1), 3L)
+  first <- execute(master, households, period = 1, seed = 10)
+  cohort_1 <- as.data.frame(execute(first, period = 1))
+  # One household of the first cohort leaves the listing.
+  listing <- households[households$hh != cohort_1$hh[1], ]
+  second <- suppressWarnings(
+    execute(first, listing, period = 2, seed = 11)
+  )
+  pools <- get_frame_digest(second)$stages[[2]]$pools
+  pools <- pools[pools$cohort == 2L, ]
+  # Each hit leaves out the households of its first cohort still listed.
+  hand <- tapply(cohort_1$hh %in% listing$hh, cohort_1$.draw_1, sum)
+  expect_identical(
+    pools$n_excluded,
+    as.integer(hand[as.character(pools$parent_occurrence)])
+  )
+  expect_identical(sort(unique(pools$n_excluded)), 1:2)
 })
 
 test_that("a later cohort sizes its takes on the primary units it draws in", {

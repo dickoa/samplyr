@@ -32,8 +32,61 @@ test_that("reserved dots reject unexpected arguments", {
   )
   expect_error(
     write_design(design, withr::local_tempfile(), prettyy = TRUE),
-    "Did you mean.*pretty"
+    "Did you mean.*pretty",
+    class = "samplyr_error_unknown_argument"
   )
+})
+
+test_that("execute() names each of its arguments when it is misspelled", {
+  design <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 2) |>
+    add_stage() |>
+    draw(n = 1)
+  frame <- data.frame(ea = rep(1:4, each = 2), size = 2)
+  s1 <- execute(design, frame, stages = 1, seed = 1)
+  args <- setdiff(names(formals(execute)), c(".data", "..."))
+  expect_identical(
+    args,
+    c(
+      "stages",
+      "seed",
+      "panels",
+      "panel_stage",
+      "small_pool",
+      "reps",
+      "period",
+      "subround",
+      "response_status",
+      "unit_size",
+      "frame_digest"
+    )
+  )
+  # The value is never evaluated, so a bare column name is safe.
+  for (arg in args) {
+    near <- paste0(arg, "s")
+    for (data in list(design, s1)) {
+      call <- rlang::call2("execute", data, frame, !!near := quote(size))
+      expect_error(
+        eval(call),
+        paste0("Did you mean `", arg, "`"),
+        class = "samplyr_error_unknown_argument",
+        info = arg
+      )
+    }
+  }
+  # A short frame label is a label, not a near miss of an argument.
+  for (label in c("eas", "hh", "ea", "id", "psu")) {
+    call <- rlang::call2(
+      "execute",
+      design,
+      !!label := frame,
+      stages = 1,
+      seed = 1
+    )
+    expect_identical(eval(call)$ea, s1$ea, info = label)
+  }
 })
 
 ## Forwarded dots: the export verbs pass `...` to survey, so an argument
@@ -67,7 +120,11 @@ test_that("as_svydesign() refuses a misspelled argument of its own", {
     as_svydesign(s, methodd = "full"),
     class = "samplyr_error_unknown_argument"
   )
-  expect_error(as_svydesign(s, nes = FALSE), "Did you mean.*nest")
+  expect_error(
+    as_svydesign(s, nes = FALSE),
+    "Did you mean.*nest",
+    class = "samplyr_error_unknown_argument"
+  )
 })
 
 test_that("as_svydesign() forwards what survey::svydesign() accepts", {
@@ -87,9 +144,9 @@ test_that("as_svydesign() refuses a name neither it nor survey owns", {
 
   expect_error(
     as_svydesign(s, zzz = 1),
+    "survey::svydesign",
     class = "samplyr_error_unknown_argument"
   )
-  expect_error(as_svydesign(s, zzz = 1), "survey::svydesign")
   # A stray name is read without being forced.
   expect_error(
     as_svydesign(s, nes = stop("must not be evaluated")),
@@ -144,14 +201,26 @@ test_that("the export verbs refuse an argument samplyr derives itself", {
   # A near miss of a derived name is unknown but names what was meant.
   expect_error(
     as_svydesign(s, strat = ~y),
+    "Did you mean.*strata",
     class = "samplyr_error_unknown_argument"
   )
-  expect_error(as_svydesign(s, strat = ~y), "Did you mean.*strata")
-  expect_error(as_svydesign(s, strat = ~y), "samplyr derives it")
-  expect_error(as_svydesign(s, dat = 1), "Did you mean.*data")
+  expect_error(
+    as_svydesign(s, strat = ~y),
+    "samplyr derives it",
+    class = "samplyr_error_unknown_argument"
+  )
+  expect_error(
+    as_svydesign(s, dat = 1),
+    "Did you mean.*data",
+    class = "samplyr_error_unknown_argument"
+  )
 
   # `fps` is one edit from both the accepted `pps` and the derived `fpc`.
-  expect_error(as_svydesign(s, fps = 1), "Did you mean.*pps")
+  expect_error(
+    as_svydesign(s, fps = 1),
+    "Did you mean.*pps",
+    class = "samplyr_error_unknown_argument"
+  )
   expect_false(grepl(
     "samplyr derives it",
     conditionMessage(tryCatch(
@@ -176,7 +245,10 @@ test_that("a two-phase export refuses the arguments twophase() derives", {
     draw(n = 2)
   stage1 <- execute(design, frame, stages = 1, seed = 1)
   listing <- tidyr::expand_grid(site = stage1$site, person = seq_len(5))
-  phase2 <- suppressWarnings(execute(design, stage1, listing, seed = 2))
+  phase2 <- suppressWarnings(
+    execute(design, stage1, listing, seed = 2),
+    classes = "samplyr_warning_same_design_frame"
+  )
 
   # twophase() takes `id` where svydesign() takes `ids`, and owns `subset`.
   for (arg in samplyr:::twophase_derived_args) {
@@ -220,9 +292,9 @@ test_that("as_svrepdesign() refuses a misspelled type but keeps survey's own", {
 
   expect_error(
     as_svrepdesign(s, typ = "JK1"),
+    "Did you mean.*type",
     class = "samplyr_error_unknown_argument"
   )
-  expect_error(as_svrepdesign(s, typ = "JK1"), "Did you mean.*type")
   expect_error(
     as_svrepdesign(s, zzz = 1),
     class = "samplyr_error_unknown_argument"
@@ -230,7 +302,10 @@ test_that("as_svrepdesign() refuses a misspelled type but keeps survey's own", {
 
   # Forwarded unforced, so rlang::check_dots_used() would call these unused.
   expect_s3_class(
-    suppressWarnings(as_svrepdesign(s, type = "Fay", fay.rho = 0.3)),
+    suppressWarnings(
+      as_svrepdesign(s, type = "Fay", fay.rho = 0.3),
+      classes = "samplyr_warning_replicate_wr_first_stage"
+    ),
     "svyrep.design"
   )
   expect_s3_class(
@@ -368,7 +443,10 @@ test_that("nest is reported as inert on a two-phase export", {
 
   stage1 <- execute(design, frame, stages = 1, seed = 1)
   listing <- tidyr::expand_grid(site = stage1$site, person = seq_len(5))
-  phase2 <- suppressWarnings(execute(design, stage1, listing, seed = 2))
+  phase2 <- suppressWarnings(
+    execute(design, stage1, listing, seed = 2),
+    classes = "samplyr_warning_same_design_frame"
+  )
 
   expect_warning(
     as_svydesign(phase2, nest = FALSE, method = "simple"),
@@ -405,9 +483,9 @@ test_that("varcomp() refuses a misspelled strata instead of dropping it", {
 
   expect_error(
     varcomp(s, ~y, strat = ~dom),
+    "Did you mean.*strata",
     class = "samplyr_error_unknown_argument"
   )
-  expect_error(varcomp(s, ~y, strat = ~dom), "Did you mean.*strata")
   expect_error(
     varcomp(s, ~y, nonsense = 1),
     class = "samplyr_error_unknown_argument"
@@ -467,8 +545,16 @@ test_that("check_forwarded_args() reads names without forcing values", {
     captured(zzz = stop("must not be evaluated")),
     class = "samplyr_error_unknown_argument"
   )
-  expect_error(captured(strat = ~a), "Did you mean.*strata")
-  expect_error(captured(zzz = 1), "arguments owned here are")
+  expect_error(
+    captured(strat = ~a),
+    "Did you mean.*strata",
+    class = "samplyr_error_unknown_argument"
+  )
+  expect_error(
+    captured(zzz = 1),
+    "arguments owned here are",
+    class = "samplyr_error_unknown_argument"
+  )
 })
 
 ## Weighting-loss verbs: no outcome, but the planning arguments forward
@@ -569,17 +655,85 @@ test_that("draw() points an allocation argument to stratify_by()", {
 test_that("stratify_by() suggests alloc for an expanded spelling", {
   # `allocation` is five edits from `alloc`, beyond the edit-distance rule.
   err <- expect_error(
-    sampling_design() |> stratify_by(region, allocation = "proportional")
+    sampling_design() |> stratify_by(region, allocation = "proportional"),
+    class = "samplyr_error_unknown_argument"
   )
   expect_match(cli::ansi_strip(conditionMessage(err)), "Did you mean .?alloc")
 
-  design <- sampling_design() |> stratify_by(region, cost_center = urban)
-  expect_identical(design$stages[[1]]$strata$vars, c("region", "urban"))
+  # A name on a column is refused too, and its prefix still guides.
+  err_col <- expect_error(
+    sampling_design() |> stratify_by(region, cost_center = urban),
+    class = "samplyr_error_unknown_argument"
+  )
+  expect_match(
+    cli::ansi_strip(conditionMessage(err_col)),
+    "Did you mean .?cost"
+  )
 
   err2 <- expect_error(
-    sampling_design() |> stratify_by(region, zzz = "x")
+    sampling_design() |> stratify_by(region, zzz = "x"),
+    "`zzz` is not an argument of this function",
+    fixed = TRUE,
+    class = "samplyr_error_unknown_argument"
   )
   expect_false(grepl("Did you mean", cli::ansi_strip(conditionMessage(err2))))
+})
+
+test_that("an argument of another verb in stratify_by() or cluster_by() is named as such", {
+  cases <- list(
+    list(quote(stratify_by(region, min_n = 6)), "min_n", "draw"),
+    list(quote(stratify_by(region, n = 6)), "n", "draw"),
+    list(quote(stratify_by(region, nest = FALSE)), "nest", "cluster_by"),
+    list(quote(stratify_by(region, label = "EA")), "label", "add_stage"),
+    list(quote(cluster_by(ea, n = 6)), "n", "draw"),
+    list(quote(cluster_by(ea, alloc = "neyman")), "alloc", "stratify_by")
+  )
+  for (case in cases) {
+    call <- rlang::call2(case[[1]][[1]], quote(sampling_design()))
+    call <- as.call(c(as.list(call), as.list(case[[1]])[-1]))
+    expect_error(
+      eval(call),
+      paste0("`", case[[2]], "` is an argument of `", case[[3]], "()`"),
+      fixed = TRUE,
+      class = "samplyr_error_unknown_argument"
+    )
+  }
+  expect_error(
+    sampling_design() |> cluster_by(ea, size = 6),
+    "`size` is not an argument of this function",
+    fixed = TRUE,
+    class = "samplyr_error_unknown_argument"
+  )
+  # A name on a column is refused, so no variable is dropped or added.
+  expect_error(
+    sampling_design() |> cluster_by(ea, mos = households),
+    "`mos` is an argument of `draw()`",
+    fixed = TRUE,
+    class = "samplyr_error_unknown_argument"
+  )
+  expect_error(
+    sampling_design() |> cluster_by(id = ea),
+    "The only named argument here is `nest`.",
+    fixed = TRUE,
+    class = "samplyr_error_unknown_argument"
+  )
+  # A short name is not taken for a misspelled argument it barely resembles.
+  for (name in c("hh", "st", "reg", "ea")) {
+    call <- rlang::call2(
+      "stratify_by",
+      quote(sampling_design()),
+      !!name := quote(region)
+    )
+    err <- expect_error(
+      eval(call),
+      class = "samplyr_error_unknown_argument",
+      label = name
+    )
+    expect_false(
+      grepl("Did you mean", cli::ansi_strip(conditionMessage(err))),
+      label = name
+    )
+  }
 })
 
 test_that("the prefix fallback is opt-in and picks the longest match", {
@@ -622,11 +776,8 @@ test_that("replay_design() matches its optional arguments by exact name", {
 
   expect_error(
     replay_design(restored, frame, link = data.frame(a = 1)),
+    regexp = "Did you mean",
     class = "samplyr_error_unknown_argument"
-  )
-  expect_error(
-    replay_design(restored, frame, link = data.frame(a = 1)),
-    regexp = "Did you mean"
   )
   expect_error(
     replay_design(restored, frame, targ = data.frame(a = 1)),
@@ -655,11 +806,8 @@ test_that("the ex-ante verbs report a near-miss instead of absorbing it", {
 
   expect_error(
     exante_expectation(design, register, ke = person_id),
+    regexp = "Did you mean `key`",
     class = "samplyr_error_unknown_argument"
-  )
-  expect_error(
-    exante_expectation(design, register, ke = person_id),
-    regexp = "Did you mean `key`"
   )
   expect_error(
     exante_expectation(design, register, key = person_id, extra = 1),
@@ -699,22 +847,14 @@ test_that("share_weights() names every required argument it was not given", {
       within = hh,
       multiplicity = complete_links()
     ),
+    regexp = "Missing: `targets` and `by`",
     class = "samplyr_error_share_weights_input"
-  )
-  expect_error(
-    share_weights(
-      sample,
-      links = links,
-      to = c(tid = "tid"),
-      within = hh,
-      multiplicity = complete_links()
-    ),
-    regexp = "Missing: `targets` and `by`"
   )
 
   expect_error(
     share_weights(),
-    regexp = "`x`, `targets`, `links`, `by`, and `to`"
+    regexp = "`x`, `targets`, `links`, `by`, and `to`",
+    class = "samplyr_error_share_weights_input"
   )
 
   expect_error(
@@ -752,16 +892,8 @@ test_that("stack_frames() diagnoses a near miss instead of taking it as a frame"
       membershp = c(a = "in_a", b = "in_b"),
       key = uid
     ),
+    regexp = "Did you mean",
     class = "samplyr_error_stack_frames_input"
-  )
-  expect_error(
-    stack_frames(
-      a = s_a,
-      b = s_b,
-      membershp = c(a = "in_a", b = "in_b"),
-      key = uid
-    ),
-    regexp = "Did you mean"
   )
   expect_error(
     stack_frames(
@@ -775,7 +907,8 @@ test_that("stack_frames() diagnoses a near miss instead of taking it as a frame"
         scale = "probabilities"
       )
     ),
-    regexp = "Did you mean"
+    regexp = "Did you mean",
+    class = "samplyr_error_stack_frames_input"
   )
 
   expect_error(

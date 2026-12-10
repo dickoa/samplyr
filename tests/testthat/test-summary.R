@@ -191,7 +191,8 @@ test_that("WOR fallback counts later stages in pools of parent units", {
   )
   realization <- function(design, digest) {
     sample <- suppressMessages(
-      execute(design, frame, seed = 3, frame_digest = digest)
+      execute(design, frame, seed = 3, frame_digest = digest),
+      classes = "samplyr_message_singleton_pool"
     )
     # Only a digest knows the universe pools, so the counts are compared.
     lapply(summary(sample)$stages_summary, function(st) {
@@ -241,9 +242,7 @@ test_that("WOR fallback counts later stages in pools of parent units", {
     draw(n = 4, mos = size, method = "pps_multinomial") |>
     add_stage() |>
     draw(n = 2)
-  sample <- suppressMessages(
-    execute(repeated, frame, seed = 3, frame_digest = "none")
-  )
+  sample <- execute(repeated, frame, seed = 3, frame_digest = "none")
   expect_lt(nrow(dplyr::distinct(as.data.frame(sample), h, ea)), 4L)
   expect_identical(
     realization(repeated, "none")[[2]],
@@ -607,12 +606,10 @@ test_that("the header and the summary give the same count", {
     draw(n = 4) |>
     add_stage() |>
     draw(n = 2)
-  monthly <- suppressMessages(
-    sampling_design() |>
-      stratify_by(region) |>
-      draw(n = 24, method = "pps_systematic", mos = households) |>
-      execute(bfa_eas, seed = 1, panels = subrounds(12))
-  )
+  monthly <- sampling_design() |>
+    stratify_by(region) |>
+    draw(n = 24, method = "pps_systematic", mos = households) |>
+    execute(bfa_eas, seed = 1, panels = subrounds(12))
   samples <- list(
     partial = execute(design, frame, stages = 1, seed = 42),
     full = execute(design, frame, seed = 42),
@@ -625,7 +622,7 @@ test_that("the header and the summary give the same count", {
       stratify_by(region) |>
       draw(n = 5) |>
       execute(bfa_eas, seed = 1, reps = 3),
-    occasion = suppressMessages(execute(monthly, period = 1, subround = 3))
+    occasion = execute(monthly, period = 1, subround = 3)
   )
   count_of <- function(line) {
     sub("^([0-9,]+)(/[0-9,]+)? (\\w+).*$", "\\1 \\3", line)
@@ -666,4 +663,138 @@ test_that("format() is what print() shows, and printing draws nothing", {
     lines <- withr::with_options(list(width = w), format(x))
     expect_true(all(nchar(lines) <= w), label = w)
   }
+})
+
+test_that("summary() handles single-row sample without NA", {
+  frame <- data.frame(id = 1:100)
+  sample <- sampling_design() |>
+    draw(n = 1) |>
+    execute(frame, seed = 1)
+
+  output <- capture.output(summary(sample))
+  # One weight prints as its value, with no CV of NA.
+  expect_identical(output[which(output == "Weights") + 1L], "  100")
+  expect_false(any(grepl("NA", output, fixed = TRUE)))
+})
+
+test_that("summary.tbl_sample returns a summary that prints", {
+  x <- summary(fix_strat_prop)
+  expect_s3_class(x, "summary_tbl_sample")
+  expect_output(print(x), "^Sample summary\n40/120 rows, seed 42\n")
+  expect_output(print(x), "\nStage 1\n", fixed = TRUE)
+  expect_output(print(x), "\nWeights\n", fixed = TRUE)
+  expect_identical(capture.output(print(x)), format(x))
+  utils::capture.output(shown <- withVisible(print(x)))
+  expect_false(shown$visible)
+  expect_identical(shown$value, x)
+})
+
+test_that("summary.tbl_sample shows stratum allocation ranges", {
+  output <- capture.output(summary(fix_strat_prop))
+  at <- which(output == "  40/120 units in 4 strata")
+  expect_identical(
+    output[at + 1:3],
+    c("  N_h  30", "  n_h  10", "  f_h  0.3333")
+  )
+})
+
+test_that("summary.tbl_sample shows allocation with stratum name", {
+  output <- capture.output(summary(fix_strat_prop))
+  expect_true("  stratify  stratum (proportional)" %in% output)
+})
+
+test_that("summary.tbl_sample works for unstratified design", {
+  output <- capture.output(summary(fix_srs))
+  expect_true(any(grepl("^  [0-9]+/[0-9]+ units$", output)))
+  expect_false(any(grepl("N_h", output, fixed = TRUE)))
+})
+
+test_that("summary.tbl_sample shows weight diagnostics", {
+  # Unequal weights print the full table.
+  output <- capture.output(summary(fix_strat_pps))
+  expect_identical(
+    strsplit(trimws(output[which(output == "Weights") + 1L]), " +")[[1]],
+    c("mean", "min", "max", "CV", "Kish", "DEFF", "n_eff")
+  )
+})
+
+## Weights of a sample with stages still to draw
+
+test_that("summary() leaves out the design effect until every stage is drawn", {
+  design <- sampling_design() |>
+    add_stage() |>
+    stratify_by(region) |>
+    cluster_by(ea_id) |>
+    draw(n = 4, method = "pps_brewer", mos = households) |>
+    add_stage() |>
+    draw(n = 10)
+  frame <- bfa_eas[bfa_eas$households >= 10, ]
+  partial <- format(summary(execute(design, frame, stages = 1, seed = 1)))
+  block <- partial[seq(which(partial == "Weights"), length(partial))]
+  expect_match(block[2], "mean +min +max +CV$")
+  expect_false(any(grepl("n_eff", block[2:3])))
+  expect_identical(block[4], "  Kish DEFF and n_eff once every stage is drawn")
+
+  eas <- execute(design, frame, stages = 1, seed = 1)
+  drawn <- frame[frame$ea_id %in% eas$ea_id, ]
+  listing <- data.frame(ea_id = rep(drawn$ea_id, drawn$households))
+  complete <- format(summary(execute(eas, listing, seed = 2)))
+  block <- complete[seq(which(complete == "Weights"), length(complete))]
+  expect_match(block[2], "Kish DEFF +n_eff$")
+  expect_false(any(grepl("once every stage", complete)))
+
+  # The two figures wait for the last stage, and the CV of the weights does not.
+  held <- summary(eas)
+  expect_identical(
+    c(held$design_effect, held$effective_n),
+    c(NA_real_, NA_real_)
+  )
+  w <- eas$.weight
+  expect_equal(held$weights$cv, stats::sd(w) / mean(w))
+  expect_error(
+    design_effect(eas),
+    "Stage 2 is still to draw",
+    fixed = TRUE,
+    class = "samplyr_error_sample_incomplete"
+  )
+  expect_error(
+    effective_n(eas),
+    "Stage 2 is still to draw",
+    fixed = TRUE,
+    class = "samplyr_error_sample_incomplete"
+  )
+  final <- execute(eas, listing, seed = 2)
+  expect_equal(summary(final)$effective_n, effective_n(final))
+  # Kish: n sum(w^2) / sum(w)^2 on the final weights.
+  wf <- final$.weight
+  expect_equal(
+    as.double(design_effect(final)),
+    length(wf) * sum(wf^2) / sum(wf)^2
+  )
+})
+
+test_that("the weighting loss of a sample with no rows is refused", {
+  frame <- data.frame(id = 1:40)
+  empty <- execute(
+    sampling_design() |>
+      draw(frac = 0.0001, method = "bernoulli", on_empty = "silent"),
+    frame,
+    seed = 1
+  )
+  expect_identical(nrow(empty), 0L)
+  err <- expect_error(
+    design_effect(empty),
+    class = "samplyr_error_survey_empty_sample"
+  )
+  expect_identical(err$call[[1]], quote(design_effect))
+  err <- expect_error(
+    effective_n(empty),
+    class = "samplyr_error_survey_empty_sample"
+  )
+  expect_match(conditionMessage(err), "needs a sample with rows")
+  err <- expect_error(
+    varcomp(empty, ~id),
+    class = "samplyr_error_survey_empty_sample"
+  )
+  expect_identical(err$call[[1]], quote(varcomp))
 })

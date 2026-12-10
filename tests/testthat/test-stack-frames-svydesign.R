@@ -223,9 +223,9 @@ test_that("a two-phase component is refused before survey sees it", {
 
   expect_error(
     as_svydesign(frames),
+    regexp = "two-phase",
     class = "samplyr_error_survey_multiframe_unsupported"
   )
-  expect_error(as_svydesign(frames), regexp = "two-phase")
 })
 
 test_that("a shared-weight component is refused on the linearized route", {
@@ -264,15 +264,16 @@ test_that("a shared-weight component is refused on the linearized route", {
     key = person_id
   )
 
+  # The per-component export raises the same class, so match the message.
   expect_error(
     as_svydesign(frames),
+    regexp = "reached",
     class = "samplyr_error_survey_weight_contract"
   )
-  # The per-component export raises the same class, so match the message.
-  expect_error(as_svydesign(frames), regexp = "reached")
   expect_error(
     as_svydesign(frames),
-    regexp = "frames\\[\\[\"<frame name>\"\\]\\]"
+    regexp = "frames\\[\\[\"<frame name>\"\\]\\]",
+    class = "samplyr_error_survey_weight_contract"
   )
 })
 
@@ -400,20 +401,35 @@ test_that("a frame drawn with unequal probabilities without replacement is refus
       key = id
     )
     stacked <- tryCatch(
-      suppressWarnings(as_svydesign(frames, theta = 1)),
+      suppressWarnings(
+        as_svydesign(frames, theta = 1),
+        classes = "samplyr_warning_systematic_variance"
+      ),
       samplyr_error_survey_multiframe_unsupported = function(e) NULL
     )
     if (is.null(stacked)) {
       refused <- c(refused, method)
       expect_s3_class(
-        suppressWarnings(as_svrepdesign(frames, replicates = 10)),
+        suppressWarnings(
+          as_svrepdesign(frames, replicates = 10),
+          classes = c(
+            "samplyr_warning_replicate_wr_first_stage",
+            "samplyr_warning_systematic_variance"
+          )
+        ),
         "svyrep.design"
       )
       next
     }
     expect_equal(
       stats::vcov(survey::svytotal(~y, stacked))[1],
-      stats::vcov(survey::svytotal(~y, suppressWarnings(as_svydesign(a))))[1],
+      stats::vcov(survey::svytotal(
+        ~y,
+        suppressWarnings(
+          as_svydesign(a),
+          classes = "samplyr_warning_systematic_variance"
+        )
+      ))[1],
       tolerance = 1e-8,
       info = method
     )
@@ -488,7 +504,7 @@ test_that("a component's added rows line up with its overlap matrix", {
     ifelse(a$.reserve_1 == 0, "interview", NA_character_)
   )
   dropped <- as.data.frame(a)[a$disp %in% "ineligible", ]
-  a <- suppressWarnings(execute(a, response_status = disp))
+  a <- execute(a, response_status = disp)
   stack <- stack_frames(
     A = a,
     B = b,
@@ -496,7 +512,7 @@ test_that("a component's added rows line up with its overlap matrix", {
     overlaps = declared_overlaps(A = "pA", B = "pB", scale = "probabilities"),
     key = unit_id
   )
-  exported <- suppressWarnings(as_svydesign(a))$variables
+  exported <- as_svydesign(a)$variables
   added <- is.na(exported$.sample_id)
   expect_identical(sum(added), 3L)
   # By hand: each row's weight times its factor, theta = 1/2 on the overlap.
@@ -515,7 +531,7 @@ test_that("a component's added rows line up with its overlap matrix", {
     as_svydesign(stack),
     class = "samplyr_error_survey_multiframe_unsupported"
   )
-  designs <- list(A = suppressWarnings(as_svydesign(a)), B = as_svydesign(b))
+  designs <- list(A = as_svydesign(a), B = as_svydesign(b))
   overlaps <- samplyr:::multiframe_overlaps(stack, designs)
   expect_identical(
     vapply(overlaps, nrow, integer(1)),
@@ -534,7 +550,7 @@ test_that("a component's added rows line up with its overlap matrix", {
     y_total
   )
   # The replicate export composites the added rows the same way.
-  replicate <- suppressWarnings(as_svrepdesign(stack, type = "auto"))
+  replicate <- as_svrepdesign(stack, type = "auto")
   expect_equal(
     unname(coef(survey::svytotal(~y, replicate, na.rm = TRUE))),
     y_total
@@ -579,7 +595,7 @@ test_that("a component's added rows line up with its overlap matrix", {
             s$.reserve_2 == 0
         ])
   ] <- NA
-  s <- suppressWarnings(execute(s, response_status = disp))
+  s <- execute(s, response_status = disp)
   other <- data.frame(id = 19:40, in_A = 19:40 <= 36, in_B = TRUE, y = 19:40)
   o <- execute(sampling_design() |> draw(n = 5), other, seed = 2)
   stack <- stack_frames(
@@ -588,17 +604,26 @@ test_that("a component's added rows line up with its overlap matrix", {
     membership = c(A = "in_A", B = "in_B"),
     key = id
   )
-  exported <- suppressWarnings(as_svydesign(s))$variables
+  exported <- suppressWarnings(
+    as_svydesign(s),
+    classes = "samplyr_warning_reserve_no_respondent"
+  )$variables
   expect_gt(nrow(exported), nrow(s))
   added <- is.na(exported$.sample_id)
   factor_a <- ifelse(!added & exported$in_B %in% TRUE, 1 / 2, 1)
   y_total <- sum((exported$.weight * factor_a * exported$y)[!added]) +
     sum(o$.weight * ifelse(o$in_A, 1 / 2, 1) * o$y)
   expect_error(
-    suppressWarnings(as_svydesign(stack)),
+    suppressWarnings(
+      as_svydesign(stack),
+      classes = "samplyr_warning_reserve_no_respondent"
+    ),
     class = "samplyr_error_survey_multiframe_unsupported"
   )
-  replicate <- suppressWarnings(as_svrepdesign(stack, type = "auto"))
+  replicate <- suppressWarnings(
+    as_svrepdesign(stack, type = "auto"),
+    classes = "samplyr_warning_reserve_no_respondent"
+  )
   expect_equal(
     unname(coef(survey::svytotal(~y, replicate, na.rm = TRUE))),
     y_total
@@ -626,7 +651,7 @@ test_that("a frame drawn with replacement is not composited by linearization", {
   )
   b <- execute(sampling_design() |> draw(n = 8), frame_b, seed = 2)
   own <- function(s, other) {
-    d <- suppressWarnings(as_svydesign(s))
+    d <- as_svydesign(s)
     d <- update(d, yf = y * ifelse(d$variables[[other]], 1 / 2, 1))
     unname(vcov(survey::svytotal(~yf, d)))[1]
   }
@@ -641,7 +666,7 @@ test_that("a frame drawn with replacement is not composited by linearization", {
   )
   checked <- character(0)
   for (method in names(designs)) {
-    a <- suppressWarnings(execute(designs[[method]], frame_a, seed = 1))
+    a <- execute(designs[[method]], frame_a, seed = 1)
     stack <- stack_frames(
       A = a,
       B = b,
@@ -660,7 +685,10 @@ test_that("a frame drawn with replacement is not composited by linearization", {
         info = method
       )
       # The way out the message names keeps each frame's own variance.
-      replicate <- suppressWarnings(as_svrepdesign(stack))
+      replicate <- suppressWarnings(
+        as_svrepdesign(stack),
+        classes = "samplyr_warning_replicate_wr_first_stage"
+      )
       expect_equal(
         as.numeric(survey::SE(survey::svytotal(~y, replicate))),
         reference,
@@ -709,7 +737,7 @@ test_that("the expected estimator refuses a component settled from a reserve", {
     "ineligible",
     ifelse(a$.reserve_1 == 0, "interview", NA_character_)
   )
-  settled <- suppressWarnings(execute(a, response_status = disp))
+  settled <- execute(a, response_status = disp)
   overlaps <- declared_overlaps(A = "pA", B = "pB", scale = "probabilities")
   stack <- stack_frames(
     A = settled,
@@ -721,13 +749,13 @@ test_that("the expected estimator refuses a component settled from a reserve", {
   # This refusal comes before the linearized one for a settled component.
   for (export in list(as_svydesign, as_svrepdesign)) {
     expect_error(
-      suppressWarnings(export(stack, estimator = "expected")),
+      export(stack, estimator = "expected"),
       regexp = "settled from\\s+a reserve list",
       class = "samplyr_error_survey_weight_contract"
     )
   }
   expect_s3_class(
-    suppressWarnings(as_svrepdesign(stack, type = "auto")),
+    as_svrepdesign(stack, type = "auto"),
     "svyrep.design"
   )
   # Unsettled, the same component keeps the expected estimator.
@@ -748,4 +776,41 @@ test_that("the expected estimator refuses a component settled from a reserve", {
     as_svrepdesign(stack, estimator = "expected"),
     "svyrep.design"
   )
+})
+
+## A frame-stack component is the component's own export
+
+test_that("each dual-frame component equals its standalone export", {
+  skip_if_not_installed("survey")
+  pop <- data.frame(
+    id = 1:60,
+    y = as.numeric(1:60),
+    in_a = rep(c(TRUE, FALSE), times = c(40, 20)),
+    in_b = rep(c(FALSE, TRUE), times = c(20, 40)),
+    st = rep(c("x", "y"), 30)
+  )
+  a <- sampling_design() |>
+    stratify_by(st) |>
+    draw(n = c(x = 6, y = 4)) |>
+    execute(pop[pop$in_a, ], seed = 3)
+  b <- sampling_design() |>
+    draw(n = 20) |>
+    execute(pop[pop$in_b, ], seed = 2)
+  stacked <- as_svydesign(stack_frames(
+    a = a,
+    b = b,
+    membership = c(a = "in_a", b = "in_b"),
+    key = id
+  ))
+
+  components <- list(a, b)
+  for (i in seq_along(components)) {
+    expect_export_invariants(
+      stacked$designs[[i]],
+      components[[i]],
+      "y",
+      reference = as_svydesign(components[[i]]),
+      stages = 1
+    )
+  }
 })

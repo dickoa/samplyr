@@ -168,7 +168,14 @@ ultimate clusters. The settled stage's respondents are a
 random subset of a respondent count the field never observed, so that
 stage's finite population correction is unknown, and every stage is
 carried in the primary-unit totals. The share of each pool's eligible
-units that responded is treated as fixed. A two-phase sample, shared
+units that responded is treated as fixed. In a one-stage design, a pool
+whose units were all attempted, each with a known eligibility and every
+eligible unit a respondent, holds the same units in every sample, such as
+a stratum whose \code{n} is \code{Inf}. Each of its units is then a census stratum
+of its own, which adds no variance and keeps its full weight in every
+replicate. With more stages, the primary units carry the variance, and
+such a pool changes nothing. A two-phase
+sample, shared
 weights, and the \code{"mrbbootstrap"} and \code{"rwyb"} replicates of
 \code{\link[=as_svrepdesign]{as_svrepdesign()}} would build the stages one by one, and refuse a
 settled reserve (\code{samplyr_error_reserve_full_export}). An occasion holds no
@@ -414,6 +421,7 @@ Other reference topics:
 \code{\link{frame_input_grammar}},
 \code{\link{sample_columns}},
 \code{\link{selection_methods}},
+\code{\link{units_not_fielded}},
 \code{\link{variance_estimation}}
 }
 \concept{reference topics}

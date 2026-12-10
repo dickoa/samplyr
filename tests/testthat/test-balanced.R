@@ -235,7 +235,8 @@ test_that("three-stage balanced errors", {
       add_stage("TSU") |>
       draw(n = 2, method = "balanced") |>
       execute(data.frame(id = 1:100), seed = 1),
-    "at most 2 stages"
+    "at most 2 stages",
+    class = "samplyr_error_draw_method_argument"
   )
 })
 
@@ -243,7 +244,8 @@ test_that("aux with non-balanced method errors", {
   expect_error(
     sampling_design() |>
       draw(n = 10, method = "srswor", aux = c(x1, x2)),
-    "only supported for.*balanced"
+    "only supported for.*balanced",
+    class = "samplyr_error_draw_method_argument"
   )
 })
 
@@ -254,7 +256,8 @@ test_that("aux column missing errors at validation", {
     sampling_design() |>
       draw(n = 10, method = "balanced", aux = c(x1, x_missing)) |>
       execute(frame, seed = 1),
-    "x_missing"
+    "x_missing",
+    class = "samplyr_error_frame_missing_vars"
   )
 })
 
@@ -269,7 +272,8 @@ test_that("aux column non-numeric errors at validation", {
     sampling_design() |>
       draw(n = 10, method = "balanced", aux = c(x1, x_char)) |>
       execute(frame, seed = 1),
-    "numeric"
+    "numeric",
+    class = "samplyr_error_frame_invalid"
   )
 })
 
@@ -282,7 +286,8 @@ test_that("aux column with NAs errors at validation", {
     sampling_design() |>
       draw(n = 10, method = "balanced", aux = x1) |>
       execute(frame, seed = 1),
-    "NA"
+    "NA",
+    class = "samplyr_error_frame_invalid"
   )
 })
 
@@ -390,7 +395,8 @@ test_that("validate_frame detects balanced aux issues", {
   bad_frame1 <- data.frame(id = 1:100, x1 = rnorm(100))
   expect_error(
     validate_frame(design, bad_frame1),
-    "x2"
+    "x2",
+    class = "samplyr_error_frame_missing_vars"
   )
 
   # Non-numeric column
@@ -401,6 +407,7 @@ test_that("validate_frame detects balanced aux issues", {
   )
   expect_error(
     validate_frame(design, bad_frame2),
-    "numeric"
+    "numeric",
+    class = "samplyr_error_frame_invalid"
   )
 })

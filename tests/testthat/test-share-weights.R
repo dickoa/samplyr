@@ -349,8 +349,8 @@ test_that("within has no default and is never inferred", {
 })
 
 test_that("the markers refuse to be called on their own", {
-  expect_error(complete_links())
-  expect_error(extend_links(x))
+  expect_error(complete_links(), class = "samplyr_error_marker_misused")
+  expect_error(extend_links(x), class = "samplyr_error_marker_misused")
 })
 
 test_that("extend_links refuses a supplied multiplicity that varies in a cluster", {

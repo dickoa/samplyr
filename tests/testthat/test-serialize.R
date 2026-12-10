@@ -150,6 +150,42 @@ test_that("named-vector and data-frame sample sizes round-trip", {
   expect_equal(n_spec$n, c(5, 7))
 })
 
+test_that("a date-time stratum key reads back from a design file", {
+  t0 <- as.POSIXct("2026-01-01", tz = "UTC")
+  frame <- data.frame(id = 1:300, tm = t0 + rep(c(0, 0.5, 7200), each = 100))
+  keys <- unique(frame$tm)
+  designs <- list(
+    n = sampling_design() |>
+      stratify_by(tm) |>
+      draw(n = data.frame(tm = keys, n = 2:4)),
+    n_whole = sampling_design() |>
+      stratify_by(tm) |>
+      draw(n = data.frame(tm = keys, n = c(2, Inf, 3))),
+    frac = sampling_design() |>
+      stratify_by(tm) |>
+      draw(frac = data.frame(tm = keys, frac = c(0.02, 0.03, 0.04))),
+    variance = sampling_design() |>
+      stratify_by(
+        tm,
+        alloc = "neyman",
+        variance = data.frame(tm = keys, var = 1:3)
+      ) |>
+      draw(n = 9)
+  )
+  for (name in names(designs)) {
+    json <- design_json(designs[[name]])
+    # Midnight is the date alone and the half second is kept.
+    expect_match(json, '"2026-01-01"', fixed = TRUE, label = name)
+    expect_match(json, '"2026-01-01 00:00:00.5"', fixed = TRUE, label = name)
+    expect_match(json, '"2026-01-01 02:00:00"', fixed = TRUE, label = name)
+    direct <- execute(designs[[name]], frame, seed = 1)
+    restored <- execute(read_design(json), frame, seed = 1)
+    expect_identical(restored$id, direct$id, label = name)
+    expect_identical(restored$.weight, direct$.weight, label = name)
+  }
+  expect_identical(nrow(execute(designs$n, frame, seed = 1)), 9L)
+})
+
 test_that("control expressions round-trip and order identically", {
   design <- sampling_design() |>
     stratify_by(stratum) |>
@@ -195,7 +231,8 @@ test_that("write_design() rejects control expressions outside the allowlist", {
 
   expect_error(
     design_json(design),
-    "Cannot serialize the control expression"
+    "Cannot serialize the control expression",
+    class = "samplyr_error_serialize_unsupported"
   )
 })
 
@@ -209,7 +246,11 @@ test_that("read_design() refuses unknown declarative control types", {
   payload$design$stages[[1]]$draw$control[[1]]$type <- "system"
   bad <- jsonlite::toJSON(payload, auto_unbox = TRUE, null = "null")
 
-  expect_error(read_design(bad), "draw/control/0/type")
+  expect_error(
+    read_design(bad),
+    "draw/control/0/type",
+    class = "samplyr_error_design_file_malformed"
+  )
 })
 
 test_that("namespaced control calls are rejected when writing", {
@@ -218,7 +259,8 @@ test_that("namespaced control calls are rejected when writing", {
 
   expect_error(
     design_json(design),
-    "Cannot serialize the control expression"
+    "Cannot serialize the control expression",
+    class = "samplyr_error_serialize_unsupported"
   )
 })
 
@@ -389,7 +431,11 @@ test_that("common and samplyr method metadata cannot contradict", {
   payload$tools$samplyr$design$stages[[1]]$method$name <- "srswor"
   bad <- jsonlite::toJSON(payload, auto_unbox = TRUE, null = "null")
 
-  expect_error(read_design(bad), "methods disagree")
+  expect_error(
+    read_design(bad),
+    "methods disagree",
+    class = "samplyr_error_design_file_malformed"
+  )
 })
 
 test_that("write_design() warns when the sample was executed without a seed", {
@@ -400,7 +446,8 @@ test_that("write_design() warns when the sample was executed without a seed", {
   path <- withr::local_tempfile(fileext = ".json")
   expect_warning(
     write_design(smpl, path, frame = test_frame),
-    "without a seed"
+    "without a seed",
+    class = "samplyr_warning_receipt_no_seed"
   )
 
   receipt <- attr(read_design(path), "execution")
@@ -416,8 +463,29 @@ test_that("write_design() warns when a receipt has no frame fingerprint", {
 
   expect_warning(
     write_design(sample, path),
-    "without a frame fingerprint"
+    "without a frame fingerprint",
+    class = "samplyr_warning_no_fingerprint"
   )
+})
+
+test_that("the fingerprints written with frame cover every call of a chain", {
+  phase1 <- sampling_design() |>
+    stratify_by(region) |>
+    draw(n = 30) |>
+    execute(bfa_eas, seed = 7)
+  phase2 <- sampling_design() |> draw(n = 60) |> execute(phase1, seed = 8)
+  # The digest describes phase 2 only, so the receipt asks for the frame.
+  expect_warning(
+    design_json(phase2),
+    "without a frame fingerprint",
+    class = "samplyr_warning_no_fingerprint"
+  )
+  receipt <- read_design(design_json(phase2, frame = bfa_eas))
+  expect_error(
+    replay_design(receipt, bfa_eas[-(1:2000), ]),
+    class = "samplyr_error_replay_frame_mismatch"
+  )
+  expect_identical(replay_design(receipt, bfa_eas)$ea_id, phase2$ea_id)
 })
 
 test_that("design files record frame requirements and fingerprint", {
@@ -505,43 +573,110 @@ test_that("the execution record names the loaded versions as before", {
 test_that("read_design() validates format and version", {
   expect_error(
     read_design('{"format": "something/else", "format_version": 1}'),
-    "not a samplyr design file"
+    "not a samplyr design file",
+    class = "samplyr_error_design_file_malformed"
   )
   expect_error(
     read_design('{"format": "samplyr/design", "format_version": 999}'),
-    "not supported"
+    "not supported",
+    class = "samplyr_error_design_file_unsupported"
   )
   expect_error(
     read_design('{"format": "samplyr/design", "format_version": 6}'),
-    "design.stages"
+    "design.stages",
+    class = "samplyr_error_design_file_malformed"
   )
-  expect_error(read_design("not json at all {"), "not valid JSON")
+  expect_error(
+    read_design("not json at all {"),
+    "not valid JSON",
+    class = "samplyr_error_design_file_malformed"
+  )
+})
+
+test_that("read_design() refuses an allocation input stratify_by() refuses", {
+  frame <- data.frame(id = 1:300, h = rep(c("a", "b", "c"), each = 100))
+  by_h <- function(col, values) {
+    stats::setNames(data.frame(c("a", "b", "c"), values), c("h", col))
+  }
+  designs <- list(
+    var = sampling_design() |>
+      stratify_by(h, alloc = "neyman", variance = by_h("var", 1:3)) |>
+      draw(n = 9),
+    cost = sampling_design() |>
+      stratify_by(
+        h,
+        alloc = "optimal",
+        variance = by_h("var", 1:3),
+        cost = by_h("cost", 1:3)
+      ) |>
+      draw(n = 9),
+    cv = sampling_design() |>
+      stratify_by(
+        h,
+        alloc = "power",
+        cv = by_h("cv", c(0.1, 0.2, 0.3)),
+        importance = by_h("importance", 1:3)
+      ) |>
+      draw(n = 9),
+    importance = sampling_design() |>
+      stratify_by(
+        h,
+        alloc = "proportional",
+        importance = by_h("importance", 1:3)
+      ) |>
+      draw(n = 9)
+  )
+  second <- c(var = "2", cost = "2", cv = "0.2", importance = "2")
+  for (col in names(designs)) {
+    json <- design_json(designs[[col]])
+    # The previews read the file's table as execute() does.
+    expect_true(validate_frame(read_design(json), frame), label = col)
+    lost <- sub(
+      paste0('"', col, '":', second[[col]], "}"),
+      paste0('"', col, '":null}'),
+      json,
+      fixed = TRUE
+    )
+    expect_false(identical(lost, json), label = col)
+    expect_error(
+      read_design(lost),
+      paste0('column "', col, '" must be finite'),
+      fixed = TRUE,
+      class = "samplyr_error_aux_non_finite_values",
+      label = col
+    )
+  }
 })
 
 test_that("read_design() refuses URLs and never fetches remote files", {
   expect_error(
     read_design("https://example.com/design.json"),
-    "not a URL"
+    "not a URL",
+    class = "samplyr_error_serialize_argument"
   )
   expect_error(
     read_design("http://example.com/design.json"),
-    "not a URL"
+    "not a URL",
+    class = "samplyr_error_serialize_argument"
   )
   expect_error(
     read_design("ftp://example.com/design.json"),
-    "not a URL"
+    "not a URL",
+    class = "samplyr_error_serialize_argument"
   )
   # Windows drive paths are not URL-shaped
   expect_error(
     read_design("C:/no/such/design.json"),
-    "existing file"
+    "existing file",
+    class = "samplyr_error_design_file_malformed"
   )
 })
 
 test_that("read_design() errors cleanly on a missing file", {
   expect_error(
     read_design("no/such/design.json"),
-    "not valid JSON or a path to an existing file"
+    "not valid JSON or a path to an existing file",
+    class = "samplyr_error_design_file_malformed"
   )
 })
 
@@ -549,12 +684,21 @@ test_that("write_design() validates its inputs", {
   design <- sampling_design() |>
     draw(n = 5)
 
-  expect_error(write_design(list(), "x.json"), "must be a")
-  expect_error(write_design(design, c("a", "b")), "single file path")
+  expect_error(
+    write_design(list(), "x.json"),
+    "must be a",
+    class = "samplyr_error_design_expected"
+  )
+  expect_error(
+    write_design(design, c("a", "b")),
+    "single file path",
+    class = "samplyr_error_serialize_argument"
+  )
   path <- withr::local_tempfile(fileext = ".json")
   expect_error(
     write_design(design, path, frame = "not a frame"),
-    "must be a data frame"
+    "must be a data frame",
+    class = "samplyr_error_frame_not_data_frame"
   )
 })
 
@@ -678,7 +822,8 @@ test_that("replay_design() warns when execution versions differ", {
 
   expect_warning(
     replay_design(read_design(json), test_frame),
-    "samplyr: recorded 0.0.0"
+    "samplyr: recorded 0.0.0",
+    class = "samplyr_warning_replay_environment"
   )
 })
 
@@ -832,7 +977,10 @@ test_that("a continuation of a modified sample still refuses replay", {
     draw(n = 2) |>
     execute(test_frame, stages = 1, seed = 5)
   edited <- stage1[stage1$cluster != stage1$cluster[1], ]
-  full <- suppressWarnings(execute(edited, test_frame, seed = 6))
+  full <- suppressWarnings(
+    execute(edited, test_frame, seed = 6),
+    classes = "samplyr_warning_modified_sample"
+  )
 
   path <- withr::local_tempfile(fileext = ".json")
   expect_warning(
@@ -856,12 +1004,15 @@ test_that("a continuation of a modified sample still refuses replay", {
     fixed = TRUE
   )
   # Following the advice on the kept sample reproduces the result.
-  again <- suppressWarnings(execute(
-    edited,
-    test_frame,
-    seed = refusal$seed,
-    stages = refusal$stages
-  ))
+  again <- suppressWarnings(
+    execute(
+      edited,
+      test_frame,
+      seed = refusal$seed,
+      stages = refusal$stages
+    ),
+    classes = "samplyr_warning_modified_sample"
+  )
   expect_identical(
     lapply(as.data.frame(again), identity),
     lapply(as.data.frame(full), identity)
@@ -900,6 +1051,53 @@ test_that("a two-phase receipt carries the first phase's own design", {
     ),
     lapply(as.data.frame(phase1), identity)
   )
+})
+
+test_that("a sample is refused as the frame of a call that drew from a frame", {
+  phase1 <- sampling_design() |>
+    stratify_by(region) |>
+    draw(n = 30) |>
+    execute(bfa_eas, seed = 7)
+  phase2 <- sampling_design() |> draw(n = 60) |> execute(phase1, seed = 8)
+  two_stage <- sampling_design() |>
+    add_stage() |>
+    cluster_by(region) |>
+    draw(n = 3) |>
+    add_stage() |>
+    draw(n = 5)
+  stage1 <- execute(two_stage, bfa_eas, stages = 1, seed = 1)
+  continued <- execute(stage1, bfa_eas, seed = 2)
+  # A one-call receipt, a new phase and a continuation all start on a frame.
+  cases <- list(
+    single = list(x = phase1, frame = phase1),
+    phase = list(x = phase2, frame = phase1),
+    continuation = list(x = continued, frame = stage1)
+  )
+  for (name in names(cases)) {
+    case <- cases[[name]]
+    expect_error(
+      design_json(case$x, frame = case$frame),
+      class = "samplyr_error_replay_phase_frame",
+      label = name
+    )
+    receipt <- read_design(design_json(case$x, frame = bfa_eas))
+    expect_error(
+      replay_design(receipt, case$frame),
+      class = "samplyr_error_replay_phase_frame",
+      label = name
+    )
+    expect_identical(
+      replay_design(receipt, bfa_eas)$ea_id,
+      case$x$ea_id,
+      label = name
+    )
+  }
+  expect_error(
+    replay_design(phase1, phase1),
+    class = "samplyr_error_replay_phase_frame"
+  )
+  # A design file is not a record of a call, so a sample is its frame.
+  expect_no_error(design_json(sampling_design() |> draw(n = 5), frame = phase1))
 })
 
 chain_design <- function() {
@@ -995,7 +1193,8 @@ test_that("a phase drawn from a modified sample replays from that sample", {
   phase1 <- execute(chain_design(), test_frame, seed = 1)
   kept <- phase1[phase1$stratum != "A", ]
   phase2 <- suppressWarnings(
-    sampling_design() |> draw(n = 5) |> execute(kept, seed = 2)
+    sampling_design() |> draw(n = 5) |> execute(kept, seed = 2),
+    classes = "samplyr_warning_modified_sample"
   )
 
   path <- withr::local_tempfile(fileext = ".json")
@@ -1004,7 +1203,10 @@ test_that("a phase drawn from a modified sample replays from that sample", {
   expect_identical(receipt$transition, "phase")
   expect_length(receipt[["earlier_calls"]], 0L)
 
-  replayed <- suppressWarnings(replay_design(read_design(path), kept))
+  replayed <- suppressWarnings(
+    replay_design(read_design(path), kept),
+    classes = "samplyr_warning_modified_sample"
+  )
   expect_identical(
     lapply(as.data.frame(replayed), identity),
     lapply(as.data.frame(phase2), identity)
@@ -1097,7 +1299,8 @@ test_that("modified samples are flagged in the receipt", {
   path <- withr::local_tempfile(fileext = ".json")
   expect_warning(
     write_design(filtered, path, frame = test_frame),
-    "modified after execution"
+    "modified after execution",
+    class = "samplyr_warning_modified_sample"
   )
   expect_true(isTRUE(attr(read_design(path), "execution")$modified))
 
@@ -1115,8 +1318,11 @@ test_that("replay_design() rejects missing receipts and seedless receipts", {
     class = "samplyr_error_no_receipt"
   )
 
-  seedless <- suppressWarnings(execute(design, test_frame))
-  suppressWarnings(write_design(seedless, path, frame = test_frame))
+  seedless <- execute(design, test_frame)
+  suppressWarnings(
+    write_design(seedless, path, frame = test_frame),
+    classes = "samplyr_warning_receipt_no_seed"
+  )
   expect_error(
     replay_design(read_design(path), test_frame),
     class = "samplyr_error_receipt_no_seed"
@@ -1326,12 +1532,21 @@ test_that("a shared-weight component is refused at every verb", {
   expect_error(design_json(frames), class = "samplyr_error_weight_contract")
 
   # Each verb names itself, though all share one helper.
-  expect_error(design_json(frames), "`design_json\\(\\)` is not defined")
+  expect_error(
+    design_json(frames),
+    "`design_json\\(\\)` is not defined",
+    class = "samplyr_error_serialize_weight_contract"
+  )
   expect_error(
     write_design(frames, path),
-    "`write_design\\(\\)` is not defined"
+    "`write_design\\(\\)` is not defined",
+    class = "samplyr_error_serialize_weight_contract"
   )
-  expect_error(replay_design(frames, registers), "`replay_design\\(\\)` is not")
+  expect_error(
+    replay_design(frames, registers),
+    "`replay_design\\(\\)` is not",
+    class = "samplyr_error_serialize_weight_contract"
+  )
 })
 
 test_that("the shared-weight refusal precedes the receipt warnings", {
@@ -1369,10 +1584,16 @@ test_that("a refused write_design() leaves no file behind", {
   expect_false(file.exists(path))
 
   # The refusal is raised while the JSON is built, before writeLines().
-  expect_error(write_design(serialize_shared_component_stack()$stack, path))
+  expect_error(
+    write_design(serialize_shared_component_stack()$stack, path),
+    class = "samplyr_error_serialize_weight_contract"
+  )
   expect_false(file.exists(path))
 
-  expect_error(write_design(serialize_unwritable_stack(), path))
+  expect_error(
+    write_design(serialize_unwritable_stack(), path),
+    class = "samplyr_error_serialize_unsupported"
+  )
   expect_false(file.exists(path))
 })
 
@@ -1389,8 +1610,16 @@ test_that("the new refusals leave the ordinary paths alone", {
   expect_identical(replay_design(read_design(json), test_frame)$id, sample$id)
 
   # A wrong argument gets the dispatch message, not one about collections.
-  expect_error(design_json(42), "must be a <sampling_design> or a <tbl_sample>")
-  expect_error(replay_design(42, test_frame), "must be a <sampling_design>")
+  expect_error(
+    design_json(42),
+    "must be a <sampling_design> or a <tbl_sample>",
+    class = "samplyr_error_design_expected"
+  )
+  expect_error(
+    replay_design(42, test_frame),
+    "must be a <sampling_design>",
+    class = "samplyr_error_design_expected"
+  )
 })
 
 ## The frame collection format
@@ -1519,7 +1748,11 @@ test_that("resolved overlaps are refused rather than written empty", {
     replay_design(frames, frame = registers),
     class = "samplyr_error_serialize_unsupported"
   )
-  expect_error(design_json(frames, frame = registers), "exante_overlaps")
+  expect_error(
+    design_json(frames, frame = registers),
+    "exante_overlaps",
+    class = "samplyr_error_serialize_unsupported"
+  )
 })
 
 test_that("the resolved-overlaps refusal precedes encoding the components", {
@@ -1556,7 +1789,13 @@ test_that("a collection needs one register per component, named", {
   )
 
   # Saving without registers is legal, replaying without them is not.
-  expect_s3_class(suppressWarnings(design_json(frames)), "json")
+  expect_s3_class(
+    suppressWarnings(
+      design_json(frames),
+      classes = "samplyr_warning_no_fingerprint"
+    ),
+    "json"
+  )
   expect_error(
     replay_design(frames, frame = NULL),
     class = "samplyr_error_serialize_frame_stack_frame"
@@ -1662,14 +1901,18 @@ test_that("the two formats do not read each other", {
   payload$format_version <- 2L
   expect_error(
     read_design(jsonlite::toJSON(payload, auto_unbox = TRUE)),
-    "format version"
+    "format version",
+    class = "samplyr_error_design_file_unsupported"
   )
 })
 
 test_that("a collection file missing what makes it one is refused", {
   skip_if_slow()
   intact <- jsonlite::fromJSON(
-    suppressWarnings(design_json(stack_fixture())),
+    suppressWarnings(
+      design_json(stack_fixture()),
+      classes = "samplyr_warning_no_fingerprint"
+    ),
     simplifyVector = FALSE
   )
   # The encoder's options, since length-one digest entries need them.
@@ -1688,40 +1931,67 @@ test_that("a collection file missing what makes it one is refused", {
   # None of these may be filled in with a guess.
   without_key <- intact
   without_key$key <- NULL
-  expect_error(reread(without_key), "key")
+  expect_error(
+    reread(without_key),
+    "key",
+    class = "samplyr_error_design_file_malformed"
+  )
 
   without_name <- intact
   without_name$components[[2]]$name <- NULL
-  expect_error(reread(without_name), "name")
+  expect_error(
+    reread(without_name),
+    "name",
+    class = "samplyr_error_design_file_malformed"
+  )
 
   without_membership <- intact
   without_membership$components[[1]]$membership <- NULL
-  expect_error(reread(without_membership), "membership")
+  expect_error(
+    reread(without_membership),
+    "membership",
+    class = "samplyr_error_design_file_malformed"
+  )
 
   duplicated_name <- intact
   duplicated_name$components[[2]]$name <- "a"
-  expect_error(reread(duplicated_name), "name")
+  expect_error(
+    reread(duplicated_name),
+    "name",
+    class = "samplyr_error_design_file_malformed"
+  )
 
   without_components <- intact
   without_components$components <- list()
-  expect_error(reread(without_components), "components")
+  expect_error(
+    reread(without_components),
+    "components",
+    class = "samplyr_error_design_file_malformed"
+  )
 
   # A partial overlap mapping is refused rather than dropped to none.
   declared <- jsonlite::fromJSON(
-    suppressWarnings(design_json(
-      stack_fixture(
-        overlaps = declared_overlaps(
-          a = "pa",
-          b = "pb",
-          scale = "probabilities"
+    suppressWarnings(
+      design_json(
+        stack_fixture(
+          overlaps = declared_overlaps(
+            a = "pa",
+            b = "pb",
+            scale = "probabilities"
+          )
         )
-      )
-    )),
+      ),
+      classes = "samplyr_warning_no_fingerprint"
+    ),
     simplifyVector = FALSE
   )
   expect_s3_class(reread(declared), "frame_stack_design")
   declared$overlaps$cols$b <- NULL
-  expect_error(reread(declared), "overlaps")
+  expect_error(
+    reread(declared),
+    "overlaps",
+    class = "samplyr_error_design_file_malformed"
+  )
 })
 
 ## The shared-weight sample format
@@ -1927,7 +2197,10 @@ test_that("replay reports which of the three inputs was wrong", {
     household_total = 3,
     stringsAsFactors = FALSE
   )
-  unfingerprinted <- read_design(suppressWarnings(design_json(shared)))
+  unfingerprinted <- read_design(suppressWarnings(
+    design_json(shared),
+    classes = "samplyr_warning_no_fingerprint"
+  ))
   # Without a fingerprint, the recorded digest is what notices the frame.
   expect_warning(
     expect_error(
@@ -1942,13 +2215,17 @@ test_that("replay reports which of the three inputs was wrong", {
     class = "samplyr_warning_replay_digest"
   )
   expect_error(
-    suppressWarnings(replay_design(
-      unfingerprinted,
-      frame = bigger,
-      links = wider_people,
-      targets = wider_people
-    )),
-    "replayed selection"
+    suppressWarnings(
+      replay_design(
+        unfingerprinted,
+        frame = bigger,
+        links = wider_people,
+        targets = wider_people
+      ),
+      classes = "samplyr_warning_replay_digest"
+    ),
+    "replayed selection",
+    class = "samplyr_error_replay_weight_share_mismatch"
   )
 
   # A clean but different link table is seen by the result integrity only.
@@ -1961,16 +2238,8 @@ test_that("replay reports which of the three inputs was wrong", {
       links = relinked,
       targets = people
     ),
+    "links.+or.+targets",
     class = "samplyr_error_replay_weight_share_mismatch"
-  )
-  expect_error(
-    replay_design(
-      restored,
-      frame = register,
-      links = relinked,
-      targets = people
-    ),
-    "links.+or.+targets"
   )
 })
 
@@ -1992,11 +2261,13 @@ test_that("links and targets are refused where they describe nothing", {
   # Singular and plural both, since cli needs a quantity for each bullet.
   expect_error(
     replay_design(sample, register, links = people, targets = people),
-    "are not used"
+    "are not used",
+    class = "samplyr_error_replay_argument"
   )
   expect_error(
     replay_design(sample, register, links = people),
-    "is not used"
+    "is not used",
+    class = "samplyr_error_replay_argument"
   )
 })
 
@@ -2036,7 +2307,11 @@ test_that("a transformation this build cannot replay is refused", {
 
   newer_format <- payload
   newer_format$format_version <- 2L
-  expect_error(reread(newer_format), "format version")
+  expect_error(
+    reread(newer_format),
+    "format version",
+    class = "samplyr_error_design_file_unsupported"
+  )
 
   # No part of the call can be inferred, so a missing one is not defaulted.
   for (field in c("by", "to", "within", "multiplicity", "target_scope")) {
@@ -2111,7 +2386,10 @@ test_that("a design saved without its frame warns when replayed on another", {
   design <- sampling_design() |> stratify_by(st) |> draw(n = 3)
   sample <- execute(design, frame, seed = 1)
   path <- tempfile(fileext = ".json")
-  suppressWarnings(write_design(sample, path))
+  suppressWarnings(
+    write_design(sample, path),
+    classes = "samplyr_warning_no_fingerprint"
+  )
   restored <- read_design(path)
   expect_no_warning(replay_design(restored, frame))
 
@@ -2287,4 +2565,202 @@ test_that("a supplied multiplicity is named when a shared design prints", {
     "\nmultiplicity  supplied per target in population_links\n",
     fixed = TRUE
   )
+})
+
+## Strata taken whole
+
+test_that("a stratum taken whole survives a design file and a replay", {
+  frame <- data.frame(
+    id = 1:105,
+    size = rep(c("S", "M", "L"), c(60, 30, 15))
+  )
+  for (n in list(
+    c(S = 6, M = 6, L = Inf),
+    data.frame(size = c("S", "M", "L"), n = c(6, 6, Inf)),
+    c(S = Inf, M = Inf, L = Inf)
+  )) {
+    design <- sampling_design() |> stratify_by(size) |> draw(n = n)
+    json <- design_json(design)
+    expect_match(json, '"Inf"', fixed = TRUE)
+    read <- read_design(json)
+    stored <- read$stages[[1]]$draw_spec$n
+    expect_equal(
+      if (is.data.frame(stored)) stored$n else stored,
+      if (is.data.frame(n)) n$n else n
+    )
+    s <- execute(design, frame, seed = 3)
+    expect_identical(sort(execute(read, frame, seed = 3)$id), sort(s$id))
+    path <- tempfile(fileext = ".json")
+    write_design(s, path, frame = frame)
+    expect_identical(
+      sort(replay_design(read_design(path), frame)$id),
+      sort(s$id)
+    )
+  }
+  json <- design_json(
+    sampling_design() |> stratify_by(size) |> draw(n = c(S = 6, L = Inf))
+  )
+  expect_error(
+    read_design(sub('"Inf"', '"all"', json, fixed = TRUE)),
+    class = "samplyr_error_design_file_malformed"
+  )
+})
+
+## A call that never read the random stream
+
+prn_frame <- function() {
+  set.seed(9)
+  data.frame(
+    id = 1:200,
+    u = runif(200),
+    x = rpois(200, 20) + 1,
+    g = rep(c("a", "b"), 100)
+  )
+}
+
+test_that("a PRN sample drawn without a seed replays from its receipt", {
+  frame <- prn_frame()
+  designs <- list(
+    sampling_design() |> stratify_by(g) |> draw(n = 20, prn = u),
+    sampling_design() |>
+      stratify_by(g) |>
+      draw(n = 20, method = "pps_sps", mos = x, prn = u),
+    sampling_design() |>
+      stratify_by(g) |>
+      draw(n = 20, method = "pps_poisson", mos = x, prn = u)
+  )
+  for (design in designs) {
+    s <- suppressWarnings(execute(design, frame))
+    expect_false(attr(s, "metadata")$random_stream)
+    path <- withr::local_tempfile(fileext = ".json")
+    expect_no_warning(write_design(s, path, frame = frame))
+    expect_match(
+      paste(readLines(path), collapse = ""),
+      '"random_stream": false'
+    )
+    replayed <- replay_design(read_design(path), frame)
+    expect_identical(sort(replayed$id), sort(s$id))
+  }
+})
+
+test_that("a call that read the random stream still needs its seed", {
+  frame <- prn_frame()
+  plain <- execute(sampling_design() |> draw(n = 20), frame)
+  expect_true(attr(plain, "metadata")$random_stream)
+  path <- withr::local_tempfile(fileext = ".json")
+  expect_warning(
+    write_design(plain, path, frame = frame),
+    class = "samplyr_warning_receipt_no_seed"
+  )
+  expect_error(
+    replay_design(read_design(path), frame),
+    class = "samplyr_error_receipt_no_seed"
+  )
+
+  # Panels assign by random numbers, even under a PRN.
+  schedule <- data.frame(
+    panel = rep(1:2, 2),
+    period = rep(1:2, each = 2),
+    active = TRUE
+  )
+  paneled <- execute(
+    sampling_design() |> draw(n = 20, prn = u),
+    frame,
+    panels = schedule
+  )
+  expect_true(attr(paneled, "metadata")$random_stream)
+
+  seeded <- execute(sampling_design() |> draw(n = 20, prn = u), frame, seed = 3)
+  expect_null(attr(seeded, "metadata")$random_stream)
+})
+
+test_that("a receipt without the record is refused, as a call that read it", {
+  frame <- prn_frame()
+  s <- execute(sampling_design() |> draw(n = 20, prn = u), frame)
+  json <- design_json(s, frame = frame)
+  stripped <- sub('"random_stream":\\s*false,\\s*', "", json)
+  expect_false(identical(stripped, json))
+  expect_error(
+    replay_design(read_design(stripped), frame),
+    class = "samplyr_error_receipt_no_seed"
+  )
+})
+
+test_that("each call of a chain records its own use of the stream", {
+  set.seed(9)
+  eas <- data.frame(ea = 1:40, u = runif(40))
+  hh <- data.frame(ea = rep(1:40, each = 6), hid = 1:240, v = runif(240))
+  by_prn <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 5, prn = u) |>
+    add_stage() |>
+    draw(n = 2, prn = v)
+  by_srs <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 5, prn = u) |>
+    add_stage() |>
+    draw(n = 2)
+  replays <- function(s) {
+    path <- withr::local_tempfile(
+      fileext = ".json",
+      .local_envir = parent.frame()
+    )
+    suppressWarnings(write_design(s, path))
+    replay_design(read_design(path), list(eas, hh))
+  }
+
+  both <- execute(execute(by_prn, eas, stages = 1), hh)
+  expect_identical(sort(replays(both)$hid), sort(both$hid))
+
+  seeded <- execute(execute(by_srs, eas, stages = 1), hh, seed = 4)
+  expect_identical(sort(replays(seeded)$hid), sort(seeded$hid))
+
+  unseeded <- execute(execute(by_srs, eas, stages = 1), hh)
+  expect_true(attr(unseeded, "metadata")$random_stream)
+  expect_error(replays(unseeded), class = "samplyr_error_receipt_no_seed")
+})
+
+test_that("a design file restores every double exactly, in its shortest form", {
+  frame <- data.frame(id = 1:270, m = (1:270) %% 9 + 1)
+  for (design in list(
+    sampling_design() |> draw(frac = 1 / 27),
+    sampling_design() |> draw(frac = 1 / 3, method = "bernoulli")
+  )) {
+    sample <- execute(design, frame, seed = 3)
+    path <- withr::local_tempfile(fileext = ".json")
+    write_design(sample, path, frame = frame)
+    read <- read_design(path)
+    expect_identical(
+      read$stages[[1]]$draw_spec$frac,
+      design$stages[[1]]$draw_spec$frac
+    )
+    expect_identical(replay_design(read, frame)$.weight, sample$.weight)
+  }
+  x <- c(0.1, 1 / 27, 1 / 3, 2, 1e-20, 123456789.123456789, 1e22, 1e-5, pi)
+  json <- json_shortest_numbers(jsonlite::toJSON(
+    list(x = x, s = "a 0.10000000000000001 b"),
+    digits = I(17),
+    auto_unbox = TRUE
+  ))
+  expect_identical(jsonlite::fromJSON(json)$x, x)
+  expect_match(json, "[0.1,", fixed = TRUE)
+  expect_match(json, "\"a 0.10000000000000001 b\"", fixed = TRUE)
+  expect_s3_class(json, "json")
+})
+
+test_that("a shortened number reads back the same through the design reader", {
+  # jsonlite reads a few 15- and 16-digit decimals one unit in the last
+  # place away from as.numeric(), so the reader decides.
+  x <- 0.89990673190914094
+  design <- sampling_design() |> draw(frac = x)
+  expect_identical(
+    read_design(design_json(design))$stages[[1]]$draw_spec$frac,
+    x
+  )
+  set.seed(37)
+  v <- c(rnorm(50000), 10^runif(5000, -300, 300), 5e-324, -1.7e308)
+  json <- json_shortest_numbers(jsonlite::toJSON(v, digits = I(17)))
+  expect_identical(jsonlite::fromJSON(json), v)
 })

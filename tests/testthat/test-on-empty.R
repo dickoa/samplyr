@@ -1,51 +1,68 @@
 # on_empty: an empty random-size realization contributes zero, which keeps
 # Horvitz-Thompson totals unbiased over repeated executions.
 
+# Every sample of a small frame is forced with permanent random numbers: a
+# unit is selected when its number is below its probability. The expected
+# total is then the sum of each sample's total times its probability.
+forced_samples <- function(pik) {
+  grid <- as.matrix(expand.grid(rep(list(c(FALSE, TRUE)), length(pik))))
+  lapply(seq_len(nrow(grid)), function(i) {
+    take <- unname(grid[i, ])
+    list(
+      take = take,
+      prn = ifelse(take, pik / 2, (1 + pik) / 2),
+      prob = prod(ifelse(take, pik, 1 - pik))
+    )
+  })
+}
+
 test_that("Bernoulli HT totals are unbiased under on_empty = 'silent'", {
-  skip_on_cran()
-
   # N = 2, p = 0.1, y = c(1, 1): the true total is 2.
-  frame <- data.frame(id = 1:2, y = c(1, 1))
-  estimates <- vapply(
-    seq_len(4000),
-    function(seed) {
-      s <- sampling_design() |>
-        draw(frac = 0.1, method = "bernoulli", on_empty = "silent") |>
-        execute(frame, seed = seed)
-      sum(s$.weight * s$y)
-    },
-    numeric(1)
-  )
-
-  # MC se ~ 4.02 / sqrt(4000) ~ 0.064; the old bias was +1.62.
-  expect_equal(mean(estimates), 2, tolerance = 0.15)
-  # Empty realizations occur at the theoretical rate (1 - p)^N = 0.81
-  expect_equal(mean(estimates == 0), 0.81, tolerance = 0.05)
+  pik <- c(0.1, 0.1)
+  expected <- 0
+  empty <- 0
+  for (case in forced_samples(pik)) {
+    frame <- data.frame(id = 1:2, y = c(1, 1), u = case$prn)
+    s <- sampling_design() |>
+      draw(frac = 0.1, method = "bernoulli", prn = u, on_empty = "silent") |>
+      execute(frame, seed = 1)
+    expect_identical(s$id, which(case$take))
+    expect_equal(s$.weight, rep(10, sum(case$take)))
+    expected <- expected + case$prob * sum(s$.weight * s$y)
+    if (nrow(s) == 0L) empty <- empty + case$prob
+  }
+  expect_equal(expected, 2)
+  # The empty sample has probability (1 - p)^N and contributes zero.
+  expect_equal(empty, 0.81)
 })
 
 test_that("PPS Poisson HT totals are unbiased under on_empty = 'warn'", {
-  skip_on_cran()
-
-  frame <- data.frame(id = 1:3, size = c(1, 2, 3), y = c(1, 1, 1))
-  estimates <- vapply(
-    seq_len(4000),
-    function(seed) {
-      s <- suppressWarnings(
-        sampling_design() |>
-          draw(
-            frac = 0.15,
-            method = "pps_poisson",
-            mos = size,
-            on_empty = "warn"
-          ) |>
-          execute(frame, seed = seed)
-      )
-      sum(s$.weight * s$y)
-    },
-    numeric(1)
-  )
-
-  expect_equal(mean(estimates), 3, tolerance = 0.25)
+  # frac = 0.15 of N = 3 by size 1, 2, 3 gives 0.45 * size / 6.
+  pik <- 0.45 * c(1, 2, 3) / 6
+  expected <- 0
+  for (case in forced_samples(pik)) {
+    frame <- data.frame(id = 1:3, size = c(1, 2, 3), y = 1, u = case$prn)
+    run <- function() {
+      sampling_design() |>
+        draw(
+          frac = 0.15,
+          method = "pps_poisson",
+          mos = size,
+          prn = u,
+          on_empty = "warn"
+        ) |>
+        execute(frame, seed = 1)
+    }
+    if (any(case$take)) {
+      s <- run()
+    } else {
+      expect_warning(s <- run(), class = "samplyr_warning_empty_selection")
+    }
+    expect_identical(s$id, which(case$take))
+    expect_equal(s$.weight, 1 / pik[case$take])
+    expected <- expected + case$prob * sum(s$.weight * s$y)
+  }
+  expect_equal(expected, 3)
 })
 
 test_that("an empty realization is a well-formed tbl_sample", {
@@ -77,12 +94,10 @@ test_that("an empty stratum leaves other strata untouched", {
   )
   found <- FALSE
   for (seed in 1:100) {
-    s <- suppressWarnings(
-      sampling_design() |>
-        stratify_by(g) |>
-        draw(frac = 0.05, method = "bernoulli", on_empty = "silent") |>
-        execute(frame, seed = seed)
-    )
+    s <- sampling_design() |>
+      stratify_by(g) |>
+      draw(frac = 0.05, method = "bernoulli", on_empty = "silent") |>
+      execute(frame, seed = seed)
     if (!"small" %in% s$g && nrow(s) > 0) {
       # Nonempty strata keep the design weight 1 / frac
       expect_equal(unique(s$.weight), 20)
@@ -224,17 +239,15 @@ test_that("certainty units survive an empty probabilistic part", {
   frame <- data.frame(id = 1:50, size = c(rep(1, 49), 100000))
   found <- FALSE
   for (seed in 1:200) {
-    s <- suppressWarnings(
-      sampling_design() |>
-        draw(
-          frac = 0.03,
-          method = "pps_poisson",
-          mos = size,
-          certainty_prop = 0.3,
-          on_empty = "silent"
-        ) |>
-        execute(frame, seed = seed)
-    )
+    s <- sampling_design() |>
+      draw(
+        frac = 0.03,
+        method = "pps_poisson",
+        mos = size,
+        certainty_prop = 0.3,
+        on_empty = "silent"
+      ) |>
+      execute(frame, seed = seed)
     if (nrow(s) == 1) {
       expect_true(s$.certainty_1)
       expect_equal(s$.weight, 1)
@@ -250,11 +263,9 @@ test_that("certainty units survive an empty probabilistic part", {
 
 test_that("replicated executions record empty replicates", {
   frame <- data.frame(id = 1:5)
-  result <- suppressWarnings(
-    sampling_design() |>
-      draw(frac = 0.05, method = "bernoulli", on_empty = "silent") |>
-      execute(frame, seed = 42, reps = 10)
-  )
+  result <- sampling_design() |>
+    draw(frac = 0.05, method = "bernoulli", on_empty = "silent") |>
+    execute(frame, seed = 42, reps = 10)
   counts <- attr(result, "metadata")$replicate_rows
   expect_length(counts, 10)
   expect_identical(sum(counts), nrow(result))
@@ -300,9 +311,9 @@ test_that("a stack is replicated even when its rows show one replicate or none",
   )
   expect_error(
     as_svydesign(one),
+    "3 replicates",
     class = "samplyr_error_replicated_sample_unsupported"
   )
-  expect_error(as_svydesign(one), "3 replicates")
 })
 
 test_that("advice on a stack names a replicate that has rows", {
@@ -424,7 +435,8 @@ test_that("custom random-size WOR methods honor on_empty", {
     sampling_design() |>
       draw(n = 2, method = "pps_always_empty", mos = size) |>
       execute(frame, seed = 1),
-    "zero selections"
+    "zero selections",
+    class = "samplyr_error_empty_selection"
   )
 
   empty <- sampling_design() |>
@@ -479,11 +491,9 @@ test_that("custom random-size balanced methods honor on_empty", {
 
 test_that("empty replicates block later phases with a contextual error", {
   frame <- data.frame(id = 1:5)
-  phase1 <- suppressWarnings(
-    sampling_design(title = "Screening phase") |>
-      draw(frac = 0.05, method = "bernoulli", on_empty = "silent") |>
-      execute(frame, seed = 42, reps = 10)
-  )
+  phase1 <- sampling_design(title = "Screening phase") |>
+    draw(frac = 0.05, method = "bernoulli", on_empty = "silent") |>
+    execute(frame, seed = 42, reps = 10)
   counts <- attr(phase1, "metadata")$replicate_rows
   expect_true(any(counts == 0L))
 
@@ -501,15 +511,13 @@ test_that("empty replicates block later phases with a contextual error", {
 
 test_that("continuing a stack with empty replicates errors, not skips", {
   ms <- data.frame(psu = rep(1:5, each = 4), id = 1:20)
-  st1 <- suppressWarnings(
-    sampling_design() |>
-      add_stage("PSUs") |>
-      cluster_by(psu) |>
-      draw(frac = 0.05, method = "bernoulli", on_empty = "silent") |>
-      add_stage("Units") |>
-      draw(n = 2) |>
-      execute(ms, stages = 1, seed = 7, reps = 6)
-  )
+  st1 <- sampling_design() |>
+    add_stage("PSUs") |>
+    cluster_by(psu) |>
+    draw(frac = 0.05, method = "bernoulli", on_empty = "silent") |>
+    add_stage("Units") |>
+    draw(n = 2) |>
+    execute(ms, stages = 1, seed = 7, reps = 6)
   expect_true(any(attr(st1, "metadata")$replicate_rows == 0L))
 
   expect_error(
@@ -520,11 +528,9 @@ test_that("continuing a stack with empty replicates errors, not skips", {
 
 test_that("an extracted nonempty replicate can enter a later phase", {
   frame <- data.frame(id = 1:5)
-  phase1 <- suppressWarnings(
-    sampling_design() |>
-      draw(frac = 0.05, method = "bernoulli", on_empty = "silent") |>
-      execute(frame, seed = 1, reps = 10)
-  )
+  phase1 <- sampling_design() |>
+    draw(frac = 0.05, method = "bernoulli", on_empty = "silent") |>
+    execute(frame, seed = 1, reps = 10)
   counts <- attr(phase1, "metadata")$replicate_rows
   nonempty <- as.integer(names(counts)[counts > 0])
   extracted <- dplyr::filter(phase1, .replicate == nonempty[1])

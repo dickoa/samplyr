@@ -32,7 +32,7 @@ Imports:
     dplyr (>= 1.1.0),
     jsonlite,
     sondage (>= 0.17.0),
-    svyplan (>= 0.30.0),
+    svyplan (>= 0.31.0),
     withr
 Suggests:
    bit64,

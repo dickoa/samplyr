@@ -625,7 +625,8 @@ test_that("a unit only one design can draw is a coverage difference", {
   x <- sampling_design() |> draw(n = 1, method = "pps_brewer", mos = m)
   y <- sampling_design() |> draw(n = 1, method = "pps_brewer", mos = m2)
   result <- suppressWarnings(
-    compare_designs(x, y, frame, key = id, level = "expectations")
+    compare_designs(x, y, frame, key = id, level = "expectations"),
+    classes = "samplyr_warning_mos_zero"
   )
   expect_identical(result$verdict, "differ")
   expect_identical(result$checks$check, c("expectations", "coverage"))
@@ -643,7 +644,8 @@ test_that("a unit only one design can draw is a coverage difference", {
   # Equal zeros cover the same units.
   frame$m2 <- frame$m
   same <- suppressWarnings(
-    compare_designs(x, y, frame, key = id, level = "expectations")
+    compare_designs(x, y, frame, key = id, level = "expectations"),
+    classes = "samplyr_warning_mos_zero"
   )
   expect_identical(same$verdict, "agree")
   expect_identical(same$checks$status, c("agree", "agree"))
@@ -1269,17 +1271,17 @@ test_that("refusals that depend on the frame leave a comparison unresolved", {
   for (class in names(cases)) {
     case <- cases[[class]]
     expect_error(
-      suppressMessages(execute(case$design, case$frame, seed = 1)),
+      execute(case$design, case$frame, seed = 1),
       class = class
     )
     for (level in c("allocation", "expectations")) {
-      result <- suppressWarnings(compare_designs(
+      result <- compare_designs(
         case$design,
         case$design,
         case$frame,
         key = id,
         level = level
-      ))
+      )
       expect_identical(result$verdict, "unresolved")
       expect_match(result$checks$detail, "^x: .+ y: ")
       reached <- c(reached, paste(class, level))
@@ -1310,7 +1312,7 @@ test_that("refusals that depend on the frame leave a comparison unresolved", {
   over <- sampling_design() |>
     draw(n = 1, method = "pps_brewer", mos = size, certainty_size = 50)
   expect_error(
-    suppressMessages(execute(over, full, seed = 1)),
+    execute(over, full, seed = 1),
     class = "samplyr_error_certainty_overflow"
   )
   expect_error(

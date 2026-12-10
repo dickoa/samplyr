@@ -321,3 +321,68 @@ test_that("a control column named like a function is still a column", {
     execute(frame, seed = 1)
   expect_identical(nrow(ordered), 5L)
 })
+
+## Control sorting before a systematic draw
+
+control_frame <- function() {
+  set.seed(123)
+  frame <- data.frame(
+    id = 1:1000,
+    region = rep(c("North", "South", "East", "West"), each = 250),
+    urban_rural = rep(c("Urban", "Rural"), 500),
+    value = rnorm(1000)
+  )
+  set.seed(999)
+  frame <- frame[sample(nrow(frame)), ]
+  rownames(frame) <- NULL
+  frame
+}
+
+test_that("control selects what the same draw selects on the frame sorted alike", {
+  frame <- control_frame()
+  systematic <- function(n, ...) {
+    sampling_design() |> draw(n = n, method = "systematic", ...)
+  }
+  cases <- list(
+    list(systematic(100, control = region), dplyr::arrange(frame, region)),
+    list(
+      systematic(100, control = c(region, urban_rural)),
+      dplyr::arrange(frame, region, urban_rural)
+    ),
+    list(
+      systematic(100, control = serp(region, urban_rural)),
+      dplyr::arrange(frame, serp(region, urban_rural))
+    ),
+    list(
+      systematic(50, control = c(region, dplyr::desc(value))),
+      dplyr::arrange(frame, region, dplyr::desc(value))
+    )
+  )
+  for (case in cases) {
+    n <- case[[1]]$stages[[1]]$draw_spec$n
+    controlled <- execute(case[[1]], frame, seed = 42)
+    presorted <- execute(systematic(n), case[[2]], seed = 42)
+    expect_identical(sort(controlled$id), sort(presorted$id))
+  }
+})
+
+test_that("a systematic draw sorted by control spreads over the classes of each stratum", {
+  frame <- control_frame()
+  flat <- sampling_design() |>
+    draw(n = 100, method = "systematic", control = region) |>
+    execute(frame, seed = 42)
+  expect_identical(as.vector(table(flat$region)), rep(25L, 4))
+
+  strat <- sampling_design() |>
+    stratify_by(region) |>
+    draw(n = 25, method = "systematic", control = urban_rural) |>
+    execute(frame, seed = 42)
+  urban <- tapply(strat$urban_rural == "Urban", strat$region, sum)
+  expect_true(all(urban %in% c(12L, 13L)))
+
+  by_stratum <- sampling_design() |>
+    stratify_by(region) |>
+    draw(n = 25, method = "systematic", control = region) |>
+    execute(frame, seed = 42)
+  expect_identical(as.vector(table(by_stratum$region)), rep(25L, 4))
+})

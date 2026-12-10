@@ -29,7 +29,7 @@
       Stage 2: sample size exceeded the pool population in 3 of 6 pools.
       x Requested 60 units, selected 39.
       i Capped pools: "c1", "c2", and "c3".
-      i Inspect with `frame_summary(sample, detail = "pool")` and the capped column.
+      i The pool_keys field of this warning's payload names every capped pool. `frame_summary(sample, detail = "pool")` gives their sizes in its capped rows.
     Code
       invisible(execute(many_pool_design(60), many_pool_frame(n_pools = 60, small = 40),
       seed = 1))
@@ -38,7 +38,7 @@
       Stage 2: sample size exceeded the pool population in 40 of 60 pools.
       x Requested 600 units, selected 280.
       i Capped pools: "c001", "c002", "c003", "c004", "c005", and 35 more.
-      i Inspect with `frame_summary(sample, detail = "pool")` and the capped column.
+      i The pool_keys field of this warning's payload names every capped pool. `frame_summary(sample, detail = "pool")` gives their sizes in its capped rows.
 
 # the census and nominal-cap messages read as intended
 

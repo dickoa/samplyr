@@ -20,6 +20,17 @@
 #' covering all its rows. Activating it is not a subsample, so its weights
 #' are unchanged.
 #'
+#' A master whose panels open several cohorts of households, drawn with a
+#' schedule that has a `visit` column (see [panel_assignment]), is never
+#' complete and enters as it stands. Its occasion reads the cohorts drawn up
+#' to it, as `execute(master, period = p)` does, and an occasion whose
+#' cohort is not drawn yet is refused. Such a master enters at period 1, and
+#' the program's schedule must activate its panels where the master's own
+#' schedule does (`samplyr_error_program_cohort_schedule`). The program
+#' holds the master as it was registered, so register the program again
+#' after each cohort is drawn. An occasion of it has no receipt, as an
+#' occasion of the master has none, and the master is written instead.
+#'
 #' # Entry periods
 #'
 #' With a data-frame schedule, `entry_period` names the period at which each
@@ -104,7 +115,8 @@
 #' probability, which is a multiple-frame problem rather than a scheduling one.
 #'
 #' @param selections A named list of executed `tbl_sample` objects, one per
-#'   selection. Each must be complete, unmodified and a single replicate.
+#'   selection. Each must be unmodified and a single replicate, and complete
+#'   unless it is a master whose panels open several cohorts.
 #' @param entry_period Integer vector of entry periods, named to match
 #'   `selections`. Required with a data-frame `schedule` and omitted with an
 #'   `svyplan_schedule`.
@@ -227,6 +239,7 @@ rotation_program <- function(
     )
   }
   check_program_block_sizes(schedule, selections, call = call)
+  check_cohort_selections(schedule, selections, entry_period, call = call)
 
   structure(
     list(
@@ -438,7 +451,7 @@ selection_panel_count <- function(sample, call = caller_env()) {
 #' @noRd
 selection_assignment <- function(sample, what, call = caller_env()) {
   prepare_panel_record(
-    attr(sample, "metadata")$panel_assignment,
+    sample_panel_record(sample),
     what,
     call = call
   )
@@ -480,8 +493,7 @@ check_selection_registry <- function(selections, call = caller_env()) {
     check_sample_unmodified(sample, "rotation_program", call = call)
     check_weight_contract_panel(sample, "rotation_program", call = call)
 
-    metadata <- attr(sample, "metadata")
-    if (!is_null(metadata$occasion)) {
+    if (!is_null(sample_occasion(sample))) {
       abort_samplyr(
         c(
           "Selection {.val {nm}} is a materialized occasion, not a selection.",
@@ -491,7 +503,7 @@ check_selection_registry <- function(selections, call = caller_env()) {
         call = call
       )
     }
-    if (identical(metadata$panel_assignment$certainty, "assigned")) {
+    if (identical(sample_panel_record(sample)$certainty, "assigned")) {
       abort_samplyr(
         c(
           "Selection {.val {nm}} is split into {.fn subrounds}, not rotation
@@ -509,7 +521,8 @@ check_selection_registry <- function(selections, call = caller_env()) {
       seq_along(get_design(sample)$stages),
       get_stages_executed(sample)
     )
-    if (length(remaining) > 0) {
+    # A master whose panels open several cohorts never closes.
+    if (length(remaining) > 0 && !is_cohort_selection(sample)) {
       abort_samplyr(
         c(
           "Selection {.val {nm}} has unexecuted stages: {remaining}.",
@@ -521,6 +534,72 @@ check_selection_registry <- function(selections, call = caller_env()) {
     }
   }
   selections
+}
+
+#' Is a selection a master whose panels open several cohorts?
+#' @noRd
+is_cohort_selection <- function(sample) {
+  record <- sample_panel_record(sample)
+  !is_null(record) &&
+    schedule_has_cohorts(record$schedule) &&
+    length(remaining_stages(sample)) > 0L
+}
+
+#' A cohort selection follows its own schedule
+#'
+#' Its occasions read the cohorts its own schedule opened, so the program
+#' must activate its panels where the master does, at the same periods and
+#' subrounds, over the occasions the program declares. It enters at period
+#' 1, where the two number occasions alike.
+#' @noRd
+check_cohort_selections <- function(
+  schedule,
+  selections,
+  entry_period,
+  call = caller_env()
+) {
+  for (nm in names(selections)) {
+    sample <- selections[[nm]]
+    if (!is_cohort_selection(sample)) {
+      next
+    }
+    if (entry_period[[nm]] != 1L) {
+      abort_samplyr(
+        c(
+          "Selection {.val {nm}} opens several cohorts per panel and must
+           enter at period 1.",
+          "x" = "It enters at period {entry_period[[nm]]}.",
+          "i" = "Its occasions are numbered from its own first period, which
+                 a program shares only with a selection entering at period 1."
+        ),
+        class = "samplyr_error_program_cohort_schedule",
+        call = call
+      )
+    }
+    own <- sample_panel_record(sample)$schedule
+    ours <- schedule[schedule$selection == nm, , drop = FALSE]
+    key <- function(x) paste(x$panel, x$period, x$subround)
+    at <- match(key(ours), key(own))
+    differs <- (ours$active & is.na(at)) |
+      (!is.na(at) & ours$active != own$active[at])
+    if (any(differs)) {
+      row <- ours[which(differs)[1L], ]
+      abort_samplyr(
+        c(
+          "Selection {.val {nm}} opens several cohorts per panel, and the
+           program's schedule does not activate its panels where its own
+           schedule does.",
+          "x" = "Panel {row$panel} at period {row$period}, subround
+                 {row$subround}: active {row$active} in the program.",
+          "i" = "Its occasions read the cohorts its own schedule opened, so
+                 state that schedule for it in the program."
+        ),
+        class = "samplyr_error_program_cohort_schedule",
+        call = call
+      )
+    }
+  }
+  invisible(NULL)
 }
 
 #' @noRd
@@ -823,6 +902,22 @@ materialize_program_occasion <- function(
     }
     sample <- program$selections[[nm]]
     record <- selection_assignment(sample, "An activation", call = call)
+    if (is_cohort_selection(sample)) {
+      live[[nm]] <- cohort_component(
+        sample,
+        record,
+        occasion,
+        active,
+        at_occasion,
+        n_subrounds = max(schedule$subround),
+        schedule_digest = digest,
+        entry_period = as.integer(program$entry_period[[nm]]),
+        selection = nm,
+        execution_environment = execution_environment,
+        call = call
+      )
+      next
+    }
     visit_schedule <- program_visit_schedule(schedule, nm)
     live[[nm]] <- build_occasion_sample(
       source = sample,
@@ -849,6 +944,63 @@ materialize_program_occasion <- function(
   }
 
   new_rotation_occasion(live, occasion = occasion, program = program)
+}
+
+#' The component a cohort selection gives at an occasion
+#'
+#' The selection's own schedule numbers occasions as the program does, so
+#' the occasion reads the cohorts it opened up to then, as
+#' `execute(master, period = p)` would, and keeps their visits. The program's
+#' part is recorded as for any component.
+#' @noRd
+cohort_component <- function(
+  sample,
+  record,
+  occasion,
+  active,
+  at_occasion,
+  n_subrounds,
+  schedule_digest,
+  entry_period,
+  selection,
+  execution_environment,
+  call = caller_env()
+) {
+  check_lone_occasions_active(record, list(active), list(1L), call = call)
+  source <- occasion_draw_source(
+    sample,
+    record,
+    occasion,
+    remaining_stages(sample),
+    call = call
+  )
+  activation <- activate_panels(source, record, active, call = call)
+  build_occasion_sample(
+    source = source,
+    draws = occasion_draws(sample),
+    record = record,
+    occasion = occasion,
+    activation = activation,
+    schedule_digest = schedule_digest,
+    execution_environment = execution_environment,
+    extra = list(
+      selection = selection,
+      entry_period = entry_period,
+      period = at_occasion$period[1L],
+      subround = at_occasion$subround[1L],
+      n_subrounds = n_subrounds,
+      visits = occasion_row_visits(
+        record$schedule,
+        active,
+        occasion,
+        rep(FALSE, length(active))
+      ),
+      provisional = TRUE,
+      master_stages = get_stages_executed(sample),
+      realization = provisional_realization(sample, source)
+    ),
+    digest = readable_digest(occasion_rows_digest(sample, source))
+  )
 }
 
 #' The visits of one selection under the program's schedule

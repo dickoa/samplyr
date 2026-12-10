@@ -104,7 +104,10 @@ test_that("a master drawn occasion by occasion completes into the sample of one 
     sort(execute(oneshot, period = 1, subround = 5)$.weight)
   )
   skip_if_not_installed("survey")
-  expect_no_error(suppressWarnings(as_svydesign(complete)))
+  expect_no_error(suppressWarnings(
+    as_svydesign(complete),
+    classes = "samplyr_warning_systematic_variance"
+  ))
 })
 
 test_that("an occasion's summary shows the seeds of the draws behind its rows", {
@@ -405,7 +408,8 @@ test_that("an occasion is drawn once, under subrounds, with every unit listed", 
       ),
       class = "samplyr_error_modified_sample"
     ),
-    NA
+    NA,
+    class = "<none>"
   )
   complete <- execute(master, listing, seed = 2)
   expect_error(
@@ -640,13 +644,16 @@ test_that("a subround with no unit is refused before or after any draw", {
   schedule <- expand.grid(panel = 1:20, period = 1:2)
   schedule$subround <- schedule$panel
   schedule$active <- TRUE
-  master <- suppressMessages(execute(
-    design,
-    bfa_eas,
-    stages = 1,
-    seed = 1,
-    panels = schedule
-  ))
+  master <- suppressMessages(
+    execute(
+      design,
+      bfa_eas,
+      stages = 1,
+      seed = 1,
+      panels = schedule
+    ),
+    classes = "samplyr_message_singleton_pool"
+  )
   listing <- occasion_draw_listing(master)
   empty <- setdiff(1:20, master$.panel)[1]
   drawn <- sort(unique(master$.panel))
@@ -664,5 +671,5 @@ test_that("a subround with no unit is refused before or after any draw", {
   }
   refused(partial)
   expect_identical(nrow(execute(partial, period = 1)), 5L * nrow(master))
-  refused(suppressMessages(execute(master, listing, seed = 3)))
+  refused(execute(master, listing, seed = 3))
 })

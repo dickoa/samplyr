@@ -119,7 +119,8 @@ test_that("draw errors when both certainty_size and certainty_prop specified", {
         certainty_size = 1000,
         certainty_prop = 0.1
       ),
-    "Specify only one of"
+    "Specify only one of",
+    class = "samplyr_error_draw_argument"
   )
 })
 
@@ -127,7 +128,8 @@ test_that("draw errors when certainty specified without mos", {
   expect_error(
     sampling_design() |>
       draw(n = 10, method = "pps_brewer", certainty_size = 1000),
-    "require `mos`"
+    "require `mos`",
+    class = "samplyr_error_draw_method_argument"
   )
 })
 
@@ -136,18 +138,22 @@ test_that("draw errors when certainty specified with non-PPS method", {
     expect_error(
       sampling_design() |>
         draw(n = 10, method = "srswor", mos = size, certainty_size = 1000),
-      "only available for PPS"
+      "only available for PPS",
+      class = "samplyr_error_draw_method_argument"
     ),
-    "ignored for non-PPS"
+    "ignored for non-PPS",
+    class = "samplyr_warning_draw_argument_ignored"
   )
 
   expect_warning(
     expect_error(
       sampling_design() |>
         draw(n = 10, method = "systematic", mos = size, certainty_prop = 0.1),
-      "only available for PPS"
+      "only available for PPS",
+      class = "samplyr_error_draw_method_argument"
     ),
-    "ignored for non-PPS"
+    "ignored for non-PPS",
+    class = "samplyr_warning_draw_argument_ignored"
   )
 })
 
@@ -155,7 +161,8 @@ test_that("draw errors for invalid certainty_size values", {
   expect_error(
     sampling_design() |>
       draw(n = 10, method = "pps_brewer", mos = size, certainty_size = -100),
-    "positive number"
+    "positive number",
+    class = "samplyr_error_draw_argument"
   )
 
   expect_error(
@@ -166,7 +173,8 @@ test_that("draw errors for invalid certainty_size values", {
         mos = size,
         certainty_size = c(100, 200)
       ),
-    "single positive number"
+    "single positive number",
+    class = "samplyr_error_draw_argument"
   )
 })
 
@@ -174,19 +182,22 @@ test_that("draw errors for invalid certainty_prop values", {
   expect_error(
     sampling_design() |>
       draw(n = 10, method = "pps_brewer", mos = size, certainty_prop = 0),
-    "between 0 and 1"
+    "between 0 and 1",
+    class = "samplyr_error_draw_argument"
   )
 
   expect_error(
     sampling_design() |>
       draw(n = 10, method = "pps_brewer", mos = size, certainty_prop = 1),
-    "between 0 and 1"
+    "between 0 and 1",
+    class = "samplyr_error_draw_argument"
   )
 
   expect_error(
     sampling_design() |>
       draw(n = 10, method = "pps_brewer", mos = size, certainty_prop = 1.5),
-    "between 0 and 1"
+    "between 0 and 1",
+    class = "samplyr_error_draw_argument"
   )
 })
 
@@ -382,7 +393,8 @@ test_that("certainty_size data frame errors without stratification", {
   expect_error(
     sampling_design() |>
       draw(n = 10, method = "pps_brewer", mos = size, certainty_size = cert_df),
-    "requires stratification"
+    "requires stratification",
+    class = "samplyr_error_draw_argument"
   )
 })
 
@@ -395,7 +407,8 @@ test_that("certainty_prop data frame errors without stratification", {
   expect_error(
     sampling_design() |>
       draw(n = 10, method = "pps_brewer", mos = size, certainty_prop = cert_df),
-    "requires stratification"
+    "requires stratification",
+    class = "samplyr_error_draw_argument"
   )
 })
 
@@ -409,7 +422,8 @@ test_that("certainty_size data frame errors with missing strata column", {
     sampling_design() |>
       stratify_by(stratum) |>
       draw(n = 10, method = "pps_brewer", mos = size, certainty_size = cert_df),
-    "missing stratification"
+    "missing stratification",
+    class = "samplyr_error_draw_argument"
   )
 })
 
@@ -423,7 +437,8 @@ test_that("certainty_size data frame errors with missing certainty_size column",
     sampling_design() |>
       stratify_by(stratum) |>
       draw(n = 10, method = "pps_brewer", mos = size, certainty_size = cert_df),
-    "must contain"
+    "must contain",
+    class = "samplyr_error_draw_argument"
   )
 })
 
@@ -437,7 +452,8 @@ test_that("certainty_size data frame errors with invalid values", {
     sampling_design() |>
       stratify_by(stratum) |>
       draw(n = 10, method = "pps_brewer", mos = size, certainty_size = cert_df),
-    "positive numbers"
+    "positive numbers",
+    class = "samplyr_error_draw_argument"
   )
 })
 
@@ -451,7 +467,8 @@ test_that("certainty_prop data frame errors with invalid values", {
     sampling_design() |>
       stratify_by(stratum) |>
       draw(n = 10, method = "pps_brewer", mos = size, certainty_prop = cert_df),
-    "between 0 and 1"
+    "between 0 and 1",
+    class = "samplyr_error_draw_argument"
   )
 })
 
@@ -571,7 +588,8 @@ test_that("certainty_overflow defaults to refusing an above-target census", {
     sampling_design() |>
       draw(n = 2, method = "pps_systematic", mos = mos, certainty_size = 50) |>
       execute(frame, seed = 42),
-    "exceeds target sample size"
+    "exceeds target sample size",
+    class = "samplyr_error_certainty_overflow"
   )
 })
 
@@ -620,7 +638,8 @@ test_that("certainty_overflow error message mentions allow option", {
     sampling_design() |>
       draw(n = 2, method = "pps_systematic", mos = mos, certainty_size = 50) |>
       execute(frame, seed = 42),
-    "certainty_overflow"
+    "certainty_overflow",
+    class = "samplyr_error_certainty_overflow"
   )
 })
 
@@ -882,7 +901,10 @@ test_that("every unequal-probability stage carries a consistent certainty column
 
   for (name in names(designs)) {
     # dominant_frame() saturates, so the Poisson design warns of a shortfall.
-    result <- suppressWarnings(execute(designs[[name]], frame, seed = 3))
+    result <- suppressWarnings(
+      execute(designs[[name]], frame, seed = 3),
+      classes = "samplyr_warning_poisson_shortfall"
+    )
     expect_true(".certainty_1" %in% names(result), info = name)
     expect_identical(
       result$.certainty_1,
@@ -919,6 +941,50 @@ test_that("a refusal inside a stratum keeps its class and names the stratum", {
   expect_identical(
     cli::ansi_strip(unname(err$body[[3]])),
     "In stratum \"b\""
+  )
+})
+
+test_that("a certainty refusal names the stratum or pool by its values at every entry point", {
+  frame <- data.frame(
+    id = 1:12,
+    sector = rep(c("Food", "Textile"), 6),
+    size = rep(c("Large", "Small"), each = 6),
+    emp = c(900, 800, 700, 600, 10, 12, 5, 6, 7, 8, 9, 11)
+  )
+  one <- sampling_design() |>
+    stratify_by(sector, size) |>
+    draw(n = 1, method = "pps_brewer", mos = emp, certainty_size = 500)
+  nested_frame <- data.frame(ea = rep(1:2, each = 12), frame[rep(1:12, 2), ])
+  nested_frame$uid <- seq_len(nrow(nested_frame))
+  nested <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 2) |>
+    add_stage() |>
+    stratify_by(sector, size) |>
+    draw(n = 1, method = "pps_brewer", mos = emp, certainty_size = 500)
+  context <- function(expr) {
+    err <- tryCatch(expr, error = identity)
+    expect_s3_class(err, "samplyr_error_certainty_zero_probability")
+    cli::ansi_strip(unname(err$body[names(err$body) == "i"]))
+  }
+  stage_1 <- "In stratum \"Food/Large\""
+  expect_contains(context(execute(one, frame, seed = 1)), stage_1)
+  expect_contains(context(validate_frame(one, frame)), stage_1)
+  expect_contains(context(frame_summary(one, frame)), stage_1)
+  expect_contains(context(variance_estimators(one, frame)), stage_1)
+  stage_2 <- "In pool \"1 > Food/Large\""
+  expect_contains(context(execute(nested, nested_frame, seed = 1)), stage_2)
+  expect_contains(context(validate_frame(nested, nested_frame)), stage_2)
+  expect_contains(
+    context(exante_expectation(nested, nested_frame, key = uid)),
+    stage_2
+  )
+  err <- tryCatch(execute(one, frame, seed = 1), error = identity)
+  expect_match(
+    cli::ansi_strip(conditionMessage(err)),
+    "Found 2 certainty units for `n` = 1, leaving 1 unit unselectable",
+    fixed = TRUE
   )
 })
 
@@ -992,7 +1058,8 @@ test_that("a declared rule, a pool taken whole and other routes are silent", {
       sampling_design() |>
         stratify_by(st) |>
         draw(...) |>
-        execute(frame, seed = 1)
+        execute(frame, seed = 1),
+      classes = "samplyr_warning_poisson_shortfall"
     ))
   }
   expect_length(
@@ -1068,7 +1135,10 @@ test_that("after the draw the count follows the sample's rows by id", {
   design <- sampling_design() |>
     stratify_by(st) |>
     draw(n = 3, method = "pps_systematic", mos = size)
-  sample <- suppressMessages(execute(design, late_certain_frame(), seed = 1))
+  sample <- suppressMessages(
+    execute(design, late_certain_frame(), seed = 1),
+    classes = "samplyr_message_certainty_selected"
+  )
   expect_identical(sample$id[sample$.certainty_1], 18L)
   expect_identical(
     frame_summary(sample, detail = "pool")$n_certainty,
@@ -1081,7 +1151,8 @@ test_that("after the draw the count follows the sample's rows by id", {
   )
 
   replicated <- suppressMessages(
-    execute(design, late_certain_frame(), seed = 1, reps = 2)
+    execute(design, late_certain_frame(), seed = 1, reps = 2),
+    classes = "samplyr_message_certainty_selected"
   )
   pools <- frame_summary(replicated, detail = "pool")
   expect_identical(pools$n_certainty[pools$st == "b"], c(1L, 1L))
@@ -1095,7 +1166,8 @@ test_that("after the draw the count follows the sample's rows by id", {
   replicated <- suppressMessages(
     sampling_design() |>
       draw(n = 12, method = "pps_systematic", mos = households) |>
-      execute(poura, seed = 1, reps = 3)
+      execute(poura, seed = 1, reps = 3),
+    classes = "samplyr_message_certainty_selected"
   )
   expect_identical(
     frame_summary(replicated, detail = "pool")$n_certainty,
@@ -1137,9 +1209,37 @@ test_that("a clustered stage counts its certain clusters", {
     frame_summary(design, frame, detail = "pool")$n_certainty,
     c(0L, 1L)
   )
-  sample <- suppressMessages(execute(design, frame, seed = 1))
+  sample <- suppressMessages(
+    execute(design, frame, seed = 1),
+    classes = "samplyr_message_certainty_selected"
+  )
   expect_identical(
     frame_summary(sample, detail = "pool")$n_certainty,
     c(0L, 1L)
   )
+})
+
+test_that("pps_poisson certainty counts toward the fraction's total target", {
+  # One unit dominates, so certainty selection triggers.
+  frame <- data.frame(
+    id = 1:10,
+    size = c(500, rep(10, 9))
+  )
+  # The expected total is 3, including the certainty unit.
+  result <- sampling_design() |>
+    draw(
+      method = "pps_poisson",
+      mos = size,
+      frac = 0.3,
+      certainty_prop = 0.5
+    ) |>
+    execute(frame, seed = 42)
+
+  cert_rows <- result[result$.certainty_1 == TRUE, ]
+  expect_equal(unique(cert_rows$.weight_1), 1)
+
+  # The two remaining expected selections are spread over nine equal units.
+  non_cert <- result[result$.certainty_1 == FALSE, ]
+  expect_gt(nrow(non_cert), 0)
+  expect_equal(non_cert$.weight_1, rep(9 / 2, nrow(non_cert)))
 })

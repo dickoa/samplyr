@@ -251,9 +251,8 @@ build_window_sample <- function(
     vctrs::vec_rbind(!!!lapply(sources, as.data.frame))
   ))
 
-  # The window's first phase is its first occasion. On a master drawn occasion by
-  # occasion, it carries every occasion's empty primary units with no row in the
-  # window, so the export refuses them.
+  # The window's first phase is its first occasion. On a master drawn by
+  # occasion it holds every occasion's empty units, and the export refuses them.
   source <- sources[[1L]]
   if (length(remaining) > 0L) {
     vars <- get_design(source)$stages[[1L]]$clusters$vars
@@ -267,7 +266,7 @@ build_window_sample <- function(
     attr(source, "metadata")$empty_parents <- keep_empty_parents(
       records[!duplicated(records)],
       vars,
-      data[vars],
+      data,
       inside = FALSE
     )
   }
@@ -507,7 +506,7 @@ new_occasion_sample <- function(
         integrity = sample_integrity_record(data, design, stages_executed),
         # An activation that keeps every unit exports as its first phase's
         # own design, which refuses the primary units that phase lost.
-        empty_parents = if (activation_is_identity(list(occasion = occasion))) {
+        empty_parents = if (activation_is_identity(occasion)) {
           attr(source, "metadata")$empty_parents
         },
         # The summary shows them, since the seed is the last call's.
@@ -642,12 +641,11 @@ check_occasion_call <- function(
   check_sample_unmodified(master, "execute", call = call)
   check_weight_contract_panel(master, "execute", call = call)
 
-  metadata <- attr(master, "metadata")
-  if (!is_null(metadata$occasion)) {
+  if (!is_null(sample_occasion(master))) {
     abort_samplyr(
       c(
         "This sample is already the materialization of
-         {sample_occasion_phrase(metadata)}.",
+         {sample_occasion_phrase(master)}.",
         "i" = "Materialize each occasion from the master:
                {.code execute(master, period = p, subround = s)}."
       ),
@@ -657,7 +655,7 @@ check_occasion_call <- function(
   }
 
   # Validate record version before checking whether it declares occasions.
-  record <- metadata$panel_assignment
+  record <- sample_panel_record(master)
   if (!is_null(record)) {
     record <- prepare_panel_record(record, "An activation", call = call)
   }
@@ -904,63 +902,6 @@ values_code <- function(x) {
     return(paste0(x[1L], ":", x[n]))
   }
   paste0("c(", paste(x, collapse = ", "), ")")
-}
-
-#' Occasions as a message reads them: `2`, `1 and 2`, `1 to 3`, or `1, 3 and 5`
-#' @noRd
-occasion_span <- function(occasions) {
-  occasions <- sort(as.integer(occasions))
-  n <- length(occasions)
-  if (n == 1L) {
-    return(as.character(occasions))
-  }
-  if (n > 2L && all(diff(occasions) == 1L)) {
-    return(paste(occasions[1L], "to", occasions[n]))
-  }
-  paste(paste(occasions[-n], collapse = ", "), "and", occasions[n])
-}
-
-#' Name occasions in a message by their period and subround
-#'
-#' @param occasions Occasion numbers of `schedule`.
-#' @param schedule A normalized grid, as a record stores it.
-#' @param upper Capitalize the phrase, to open a sentence.
-#' @noRd
-occasion_phrase <- function(occasions, schedule, upper = FALSE) {
-  phrase <- pair_phrase(grid_pairs(schedule), occasions)
-  if (upper) {
-    substr(phrase, 1L, 1L) <- toupper(substr(phrase, 1L, 1L))
-  }
-  phrase
-}
-
-#' The occasions of a materialized sample, named for a message
-#' @noRd
-sample_occasion_phrase <- function(metadata) {
-  # A rotation program's part is numbered by the program, not by its own
-  # schedule, so it is named from the program's period and subround.
-  occasion <- metadata$occasion
-  if (!is_null(occasion$selection)) {
-    n_subrounds <- max(1L, as.integer(occasion$n_subrounds))
-    pairs <- data.frame(
-      period = rep(seq_len(occasion$period), each = n_subrounds),
-      subround = rep(seq_len(n_subrounds), times = occasion$period)
-    )
-    return(pair_phrase(
-      pairs,
-      (occasion$period - 1L) * n_subrounds + occasion$subround
-    ))
-  }
-  occasion_phrase(
-    metadata$occasion$occasion,
-    metadata$panel_assignment$schedule
-  )
-}
-
-#' Does this sample pool several occasions?
-#' @noRd
-is_occasion_window <- function(x) {
-  length(attr(x, "metadata")[["occasion"]]$occasion) > 1L
 }
 
 #' The sample rows each pool of an assignment record holds
@@ -1365,4 +1306,175 @@ occasion_row_visits <- function(schedule, panel, occasion, permanent) {
   visit <- as.integer(schedule$visit[at])
   visit[permanent] <- NA_integer_
   visit
+}
+
+#' Phase-2 columns of an activation, from the frozen assignment record
+#'
+#' The block a unit sits in, the block's size in assignment units, and the
+#' conditional probability the recorded quotas give it. `active` comes from
+#' the occasion's own rows rather than from recomputing the panel test, so the
+#' exported subset is the sample the user holds.
+#' @noRd
+activation_phase2_columns <- function(df1, x, call = caller_env()) {
+  # Validate the recorded assignment law before deriving design columns.
+  record <- prepare_panel_record(
+    sample_panel_record(x),
+    "A survey export",
+    call = call
+  )
+  occasion_pools <- sample_occasion(x)$pools
+
+  cols <- list(
+    unit = free_column_name(df1, ".activation_unit"),
+    block = free_column_name(df1, ".activation_block"),
+    block_n = free_column_name(df1, ".activation_block_N"),
+    prob = free_column_name(df1, ".activation_prob"),
+    weight = free_column_name(df1, ".activation_weight"),
+    active = free_column_name(df1, ".active"),
+    prob1 = free_column_name(df1, ".prob_1")
+  )
+
+  keys <- make_group_key(df1, record$key_vars)
+  block <- rep(NA_character_, nrow(df1))
+  block_n <- rep(NA_real_, nrow(df1))
+  prob <- rep(NA_real_, nrow(df1))
+  located <- record_pool_rows(
+    keys,
+    record$pools,
+    panel = df1$.panel,
+    call = call
+  )
+
+  for (p in seq_along(record$pools)) {
+    pool <- record$pools[[p]]
+    rows <- located[[p]]$rows
+    b <- rep(seq_along(pool$blocks), pool$blocks)[located[[p]]$at]
+    block[rows] <- paste(p, b, sep = ".")
+    block_n[rows] <- pool$blocks[b]
+    prob[rows] <- occasion_pools[[p]]$probability[b]
+  }
+
+  if (anyNA(block)) {
+    abort_samplyr(
+      c(
+        "The assignment record does not cover every row of the master.",
+        "x" = "{sum(is.na(block))} row{?s} belong{?s/} to no assignment
+               pool.",
+        "i" = "Materialize the occasion again from the master."
+      ),
+      class = "samplyr_error_occasion_master_mismatch",
+      call = call
+    )
+  }
+
+  df1[[cols$unit]] <- group_ids(df1, record$key_vars)
+  df1[[cols$block]] <- block
+  df1[[cols$block_n]] <- block_n
+  # A zero row is active when its panel is, or its pool is permanent.
+  zero <- is.na(df1$.sample_id)
+  permanent <- rep(FALSE, nrow(df1))
+  for (p in seq_along(record$pools)) {
+    if (identical(record$pools[[p]]$activation, "permanent")) {
+      permanent[located[[p]]$rows] <- TRUE
+    }
+  }
+  df1[[cols$active]] <- ifelse(
+    zero,
+    df1$.panel %in% sample_occasion(x)$active_panels | permanent,
+    df1$.sample_id %in% x$.sample_id
+  )
+  df1[[cols$prob]] <- ifelse(df1[[cols$active]], prob, NA_real_)
+  df1[[cols$weight]] <- ifelse(df1[[cols$active]], 1 / prob, NA_real_)
+  df1[[cols$prob1]] <- 1 / df1$.weight
+
+  check_activation_take(df1, cols, call = call)
+
+  list(df = df1, cols = cols)
+}
+
+#' The phase-1 sample must be the realization the activation was computed on
+#'
+#' Two executions of one design produce the same `.sample_id` values, because
+#' those are row positions, so a substituted master of the same shape would
+#' pass every structural check while supplying different non-active rows.
+#' @noRd
+check_occasion_master_identity <- function(
+  occasion,
+  master,
+  call = caller_env()
+) {
+  recorded <- occasion$master_digest
+  if (
+    is_null(recorded) || identical(recorded, occasion_source_digest(master))
+  ) {
+    return(invisible(NULL))
+  }
+  abort_samplyr(
+    c(
+      "This occasion was activated from a different realization.",
+      "x" = "The sample held as its first phase is not the one occasion
+             {occasion$occasion} was computed against.",
+      "i" = "Materialize the occasion again from the master it belongs to."
+    ),
+    class = "samplyr_error_occasion_master_mismatch",
+    call = call
+  )
+}
+
+#' The realized take must be the take the record froze
+#'
+#' Counting the active assignment units of each block reproduces `a_bt`, so an
+#' occasion whose rows do not belong to the master it names is caught here
+#' rather than silently exported against the wrong first phase.
+#' @noRd
+check_activation_take <- function(df1, cols, call = caller_env()) {
+  units <- !duplicated(df1[[cols$unit]])
+  by_block <- split(
+    data.frame(
+      active = df1[[cols$active]][units],
+      n = df1[[cols$block_n]][units],
+      p = df1[[cols$prob]][units]
+    ),
+    df1[[cols$block]][units]
+  )
+  bad <- vapply(
+    by_block,
+    function(b) {
+      take <- sum(b$active)
+      expected <- unique(b$p[b$active])
+      length(expected) > 1L ||
+        (take > 0L && !isTRUE(all.equal(take / b$n[1], expected)))
+    },
+    logical(1)
+  )
+  if (any(bad)) {
+    abort_samplyr(
+      c(
+        "The active rows do not match the activation the master recorded.",
+        "x" = "{sum(bad)} block{?s} {?has/have} a realized take that is not
+               the frozen quota.",
+        "i" = "This occasion and the master it carries describe different
+               executions. Materialize it again from the master."
+      ),
+      class = "samplyr_error_occasion_master_mismatch",
+      call = call
+    )
+  }
+  invisible(NULL)
+}
+
+#' Does the activation retain every unit with certainty?
+#'
+#' Read from the realized per-block activation probabilities rather than from
+#' the pool classes, so it covers every route to an identity: all pools
+#' permanent, and an occasion that activates every panel. A record with no pools
+#' states nothing and is not treated as an identity.
+#' @noRd
+activation_is_identity <- function(occasion) {
+  pools <- occasion$pools
+  if (is_null(pools) || length(pools) == 0L) {
+    return(FALSE)
+  }
+  probability <- unlist(lapply(pools, function(pool) pool$probability))
+  length(probability) > 0L && all(is_certainty_probability(probability))
 }

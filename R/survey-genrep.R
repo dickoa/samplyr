@@ -24,7 +24,7 @@ build_genrep_svrepdesign <- function(
   rlang::local_error_call(caller_env())
   call <- current_env()
   if (identical(type, "gen_boot")) {
-    check_genrep_replicates(replicates)
+    check_genrep_replicates(replicates, call = call)
   }
   for (arg in c("mse", "compress")) {
     val <- get(arg)
@@ -60,12 +60,8 @@ build_genrep_svrepdesign <- function(
   check_prev_phase_unmodified(x, "as_svrepdesign")
   # The rows in the order of the draw, so a reordering changes no column.
   x <- sample_in_draw_order(x)
-  # With a seed, the two-phase form is kept where its factors continue the
-  # first phase's, so the two exports share their columns.
-  # The part a seeded second phase adds to the first phase's factors
-  # follows the policy of the two-phase form, which projects unless the
-  # caller chose otherwise. Without a seed nothing is matched, and the
-  # factors keep the form's covariance.
+  # With a seed, phase 2 continues phase 1's factors under the form's policy,
+  # so the exports share columns. Without one, they keep the form's covariance.
   conditional_psd <- if (is_null(options$seed)) {
     "refuse"
   } else if ("psd" %in% names(variance_options)) {
@@ -93,12 +89,19 @@ build_genrep_svrepdesign <- function(
 
   design <- get_design(x)
   stages_executed <- get_stages_executed(x)
-  df <- as.data.frame(x)
   systematic <- if (!occasion) {
+    # The rows of the variance input of each phase, an empty unit at every
+    # level included.
     systematic_approximated_stages(
       design,
       stages_executed,
-      df,
+      export_rows(
+        x,
+        design,
+        stages_executed,
+        every_level = TRUE,
+        notify = FALSE
+      ),
       phase = if (twophase) 2L,
       sample = x
     )
@@ -109,7 +112,7 @@ build_genrep_svrepdesign <- function(
       systematic_approximated_stages(
         get_design(phase1),
         get_stages_executed(phase1),
-        as.data.frame(phase1),
+        export_rows(phase1, every_level = TRUE, notify = FALSE),
         phase = 1L,
         sample = phase1
       ),
@@ -256,8 +259,7 @@ build_genrep_svrepdesign <- function(
     scale = rep$scale,
     rscales = rep(1, ncol(rep$factors))
   )
-  # The design keeps survey's type "other", which svrep and survey rebuild
-  # from, and the replication record names the method.
+  # Type "other" stays for svrep and survey, and the record names the method.
   # survey 4.5's compressor drops the matrix dimension for one distinct row.
   if (compress && attr(degrees, "distinct_rows") > 1L) {
     result <- survey::compressWeights(result)
@@ -396,7 +398,7 @@ genrep_finish <- function(
 }
 
 #' @noRd
-check_genrep_replicates <- function(replicates) {
+check_genrep_replicates <- function(replicates, call = caller_env()) {
   if (
     !is.numeric(replicates) ||
       length(replicates) != 1L ||
@@ -406,7 +408,8 @@ check_genrep_replicates <- function(replicates) {
   ) {
     abort_samplyr(
       "{.arg replicates} must be an integer of at least 2.",
-      class = "samplyr_error_survey_argument"
+      class = "samplyr_error_survey_argument",
+      call = call
     )
   }
 }
@@ -615,7 +618,7 @@ check_variance_options <- function(options, type, call = caller_env()) {
 #' Refuse a sample the variance form does not describe yet
 #' @noRd
 check_genrep_structure <- function(x, type, stages, call = caller_env()) {
-  refuse <- function(what, why) {
+  refuse <- function(what, why, class = "samplyr_error_genrep_unsupported") {
     abort_samplyr(
       c(
         "{.fn as_svrepdesign} cannot build {.val {type}} replicates for
@@ -624,7 +627,7 @@ check_genrep_structure <- function(x, type, stages, call = caller_env()) {
         "i" = "The other replicate types may apply; see
                {.topic variance_estimation}."
       ),
-      class = "samplyr_error_genrep_unsupported",
+      class = class,
       call = call
     )
   }
@@ -640,6 +643,14 @@ check_genrep_structure <- function(x, type, stages, call = caller_env()) {
       "a settled reserve",
       "The settled stage's probabilities are
       unknown."
+    )
+  }
+  if (holds_unfielded_units(x)) {
+    refuse(
+      "a sample with units recorded as not fielded",
+      "Those units have no rows at the stages
+      below them.",
+      class = "samplyr_error_disposition_export"
     )
   }
   phase_info <- survey_phase_info(x)
@@ -721,7 +732,7 @@ check_variance_frame <- function(
         logical(1)
       ))
   ) {
-    cli_warn(
+    warn_samplyr(
       c(
         "The {.field frame} of {.arg variance_options} could not be checked
          against the one the sample was drawn from.",

@@ -24,9 +24,8 @@ abort_variance_form <- function(
   call = rlang::caller_env(),
   envir = parent.frame()
 ) {
-  abort_samplyr(
+  abort_internal(
     message,
-    class = "samplyr_error_internal",
     call = call,
     envir = envir
   )

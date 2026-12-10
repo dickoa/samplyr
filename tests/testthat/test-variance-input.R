@@ -388,9 +388,9 @@ test_that("Brewer's family matches today's linearized variance (route check)", {
         draw(n = 4, method = method, mos = size)
     }
     s <- execute(design, frame, seed = 5)
-    linearized <- suppressWarnings(as.numeric(stats::vcov(
+    linearized <- as.numeric(stats::vcov(
       survey::svytotal(~y, as_svydesign(s))
-    )))
+    ))
     expect_equal(input_variance(s), linearized, info = method)
     checked <- c(checked, method)
   }
@@ -468,5 +468,218 @@ test_that("joint probabilities that do not match the units are refused", {
       c(args, list(stage$prob * (1 + 1e-6), rlang::current_env()))
     ),
     class = "samplyr_error_internal"
+  )
+})
+
+test_that("a frame column named like a hit column leaves a first stage's units alone", {
+  # The variance cannot depend on a column the design does not name.
+  set.seed(1)
+  frame <- data.frame(
+    cl = rep(1:8, each = 3),
+    m = rep(c(2, 3, 5, 4, 6, 3, 2, 5), each = 3),
+    y = round(stats::runif(24, 1, 20))
+  )
+  total <- function(frame, method) {
+    s <- sampling_design() |>
+      cluster_by(cl) |>
+      draw(n = 3, method = method, mos = m) |>
+      execute(frame, seed = 2, frame_digest = "full")
+    input_variance(s)
+  }
+  for (method in c("pps_cps", "pps_sampford")) {
+    labelled <- frame
+    labelled$.draw_ <- rep(1:3, 8)
+    expect_equal(total(labelled, method), total(frame, method), info = method)
+  }
+})
+
+## Stages below an empty parent unit
+
+## PSU 3 has no element, so a sample that selects it holds a zero-weight
+## placeholder row for it. The placeholder counts in the stage-1 term with a
+## total of zero and takes no part in any stage-2 term.
+
+empty_parent_frames <- function() {
+  list(
+    psu = data.frame(psu = 1:4),
+    el = data.frame(
+      psu = rep(c(1, 2, 4), each = 6),
+      id = 1:18,
+      size = rep(c(1, 2, 3, 6, 2, 4), 3),
+      y = c(2, 3, 5, 10, 12, 14, 1, 1, 2, 30, 35, 40, 5, 6, 7, 8, 8, 9)
+    )
+  )
+}
+
+## The first seed whose sample selects the empty PSU.
+empty_parent_sample <- function(stage2, frame_digest = "summary") {
+  fr <- empty_parent_frames()
+  design <- sampling_design() |>
+    add_stage("psu") |>
+    cluster_by(psu) |>
+    draw(n = 3) |>
+    add_stage("el") |>
+    stage2()
+  for (seed in 1:40) {
+    s <- suppressMessages(execute(
+      design,
+      list(fr$psu, fr$el),
+      seed = seed,
+      frame_digest = frame_digest
+    ))
+    if (length(sample_empty_parents(s)) > 0L) {
+      return(s)
+    }
+  }
+  stop("no seed selects the empty PSU")
+}
+
+empty_parent_variance <- function(s, y, systematic, minimum_replacement) {
+  input <- build_variance_input(s, minimum_replacement = minimum_replacement)
+  form <- build_variance_form(
+    input,
+    systematic = systematic,
+    minimum_replacement = minimum_replacement
+  )
+  variance_input_total(input, form, y(input$rows))
+}
+
+test_that("a systematic stage below an empty parent gets SD1 in frame order", {
+  skip_if_not_installed("survey")
+  s <- empty_parent_sample(function(d) {
+    draw(d, n = 3, method = "systematic", on_empty = "silent")
+  })
+  d <- as.data.frame(s)
+  # Rung 1: the two-stage form with SD1 within each PSU in frame order.
+  # The empty PSU has a total of zero and no stage-2 term.
+  N <- 4
+  n <- 3
+  pi2 <- 3 / 6
+  d <- d[order(d$id), ]
+  t <- c(tapply(d$y / pi2, d$psu, sum), 0)
+  v <- tapply(d$y / pi2, d$psu, function(z) 3 / 4 * (1 - pi2) * sum(diff(z)^2))
+  hand <- N^2 * (1 - n / N) * stats::var(t) / n + (N / n) * sum(v)
+  y <- function(rows) ifelse(is.na(rows$y), 0, rows$y)
+  expect_equal(empty_parent_variance(s, y, "sd1", "approximate"), hand)
+  svy <- suppressWarnings(
+    as_svrepdesign(
+      s,
+      type = "fay_gen_rep",
+      variance_options = list(systematic = "sd1")
+    ),
+    classes = "samplyr_warning_systematic_variance"
+  )
+  expect_equal(
+    unname(stats::vcov(survey::svytotal(~y, svy, na.rm = TRUE))[1]),
+    hand
+  )
+  replayed <- suppressMessages(replay_design(
+    s,
+    unname(empty_parent_frames())
+  ))
+  expect_equal(empty_parent_variance(replayed, y, "sd1", "approximate"), hand)
+})
+
+test_that("an element stage with repeated hits below an empty parent is traced", {
+  s <- empty_parent_sample(function(d) {
+    draw(d, n = 4, method = "pps_chromy", mos = size, on_empty = "silent")
+  })
+  d <- as.data.frame(s)
+  # Rung 1: the approximate form reads each unit with an extra hit as a
+  # draw with replacement of value y / E, E the unit's expected hits.
+  N <- 4
+  n <- 3
+  t <- c(tapply(d$y / (4 * d$size / 18), d$psu, sum), 0)
+  v <- vapply(
+    split(d, d$psu),
+    function(g) {
+      u <- g[!duplicated(g$id), ]
+      e <- 4 * u$size / 18
+      hits <- as.integer(table(g$id)[as.character(u$id)])
+      z <- (u$y / e)[hits > floor(e)]
+      length(z) / (length(z) - 1) * sum((z - mean(z))^2)
+    },
+    0
+  )
+  hand <- N^2 * (1 - n / N) * stats::var(t) / n + (N / n) * sum(v)
+  y <- function(rows) ifelse(is.na(rows$y), 0, rows$y)
+  expect_equal(empty_parent_variance(s, y, "approximate", "approximate"), hand)
+})
+
+test_that("every form below an empty parent adds the PSUs' own terms", {
+  # Oracle: the SRSWOR stage-1 term on the PSU totals, the empty PSU at zero,
+  # plus each PSU's stage-2 term, read with y kept in that PSU only.
+  draws <- list(
+    systematic = function(d) {
+      draw(d, n = 3, method = "systematic", on_empty = "silent")
+    },
+    pps_systematic = function(d) {
+      draw(d, n = 4, method = "pps_systematic", mos = size, on_empty = "silent")
+    },
+    pps_chromy = function(d) {
+      draw(d, n = 4, method = "pps_chromy", mos = size, on_empty = "silent")
+    },
+    pps_systematic_mr = function(d) {
+      draw(
+        d,
+        n = 4,
+        method = "pps_systematic_mr",
+        mos = size,
+        on_empty = "silent"
+      )
+    },
+    cube_wr = function(d) {
+      draw(d, n = 4, method = "cube_wr", mos = size, on_empty = "silent")
+    }
+  )
+  cases <- list(
+    list("systematic", "sd1", "approximate"),
+    list("systematic", "sd2", "approximate"),
+    list("pps_systematic", "sd1", "approximate"),
+    list("pps_chromy", "approximate", "approximate"),
+    list("pps_chromy", "approximate", "brewer"),
+    list("pps_chromy", "approximate", "syg"),
+    list("pps_systematic_mr", "approximate", "approximate"),
+    list("cube_wr", "approximate", "approximate")
+  )
+  N <- 4
+  n <- 3
+  seen <- character(0)
+  for (case in cases) {
+    info <- paste(unlist(case), collapse = "/")
+    s <- empty_parent_sample(draws[[case[[1]]]], frame_digest = "full")
+    V <- function(keep) {
+      empty_parent_variance(
+        s,
+        function(rows) ifelse(rows$psu %in% keep & !is.na(rows$y), rows$y, 0),
+        case[[2]],
+        case[[3]]
+      )
+    }
+    stage1 <- function(t) N^2 * (1 - n / N) * stats::var(t) / n
+    d <- as.data.frame(s)
+    psus <- unique(d$psu)
+    t <- tapply(d$.weight * d$y * n / N, d$psu, sum)[as.character(psus)]
+    own <- vapply(
+      psus,
+      function(p) V(p) - stage1(c(t[as.character(p)], 0, 0)),
+      0
+    )
+    expect_equal(V(psus), stage1(c(t, 0)) + sum(own), info = info)
+    expect_true(all(own >= 0), info = info)
+    seen <- c(seen, info)
+  }
+  expect_identical(
+    seen,
+    c(
+      "systematic/sd1/approximate",
+      "systematic/sd2/approximate",
+      "pps_systematic/sd1/approximate",
+      "pps_chromy/approximate/approximate",
+      "pps_chromy/approximate/brewer",
+      "pps_chromy/approximate/syg",
+      "pps_systematic_mr/approximate/approximate",
+      "cube_wr/approximate/approximate"
+    )
   )
 })

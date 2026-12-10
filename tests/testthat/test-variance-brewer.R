@@ -117,7 +117,7 @@ test_that("sondage's Brewer matrix is the enumerated design for three and four d
     p <- sondage::inclusion_prob(pik, n)
     expect_true(samplyr:::brewer_joint_is_exact(p))
     expect_equal(
-      suppressWarnings(sondage::joint_inclusion_prob(p, method = "brewer")),
+      sondage::joint_inclusion_prob(p, method = "brewer"),
       enum_joint_hits(enum_brewer(p)),
       tolerance = 1e-12,
       info = n
@@ -131,9 +131,7 @@ test_that("samplyr calls exact only a Brewer matrix sondage computes exactly", {
   # exact matrix meets that and the approximation does not, at unequal
   # chances. Both sides of each limit of sondage's rule are here.
   matrix_is_exact <- function(pik) {
-    joint <- suppressWarnings(
-      sondage::joint_inclusion_prob(pik, method = "brewer")
-    )
+    joint <- sondage::joint_inclusion_prob(pik, method = "brewer")
     live <- pik > 0 & pik < 1
     n <- round(sum(pik[live]))
     d <- diag(joint)[live]
@@ -314,7 +312,8 @@ test_that("a stratum too large to enumerate keeps Brewer's approximation", {
     sampling_design() |>
       stratify_by(stratum) |>
       draw(n = c(big = 4, small = 3), method = "pps_brewer", mos = mos) |>
-      execute(frame, seed = 4, frame_digest = "full")
+      execute(frame, seed = 4, frame_digest = "full"),
+    classes = "samplyr_message_certainty_selected"
   )
   expect_identical(sum(s$.weight == 1), 1L)
   input <- samplyr:::build_variance_input(s)$stages[[1]]
@@ -335,9 +334,7 @@ test_that("a stratum too large to enumerate keeps Brewer's approximation", {
   at <- match(match(big$id, pool$id), live)
   syg_big <- syg_by_hand(
     pik[live][at],
-    suppressWarnings(
-      sondage::joint_inclusion_prob(pik[live], method = "brewer", sample = at)
-    ),
+    sondage::joint_inclusion_prob(pik[live], method = "brewer", sample = at),
     big$y / pik[live][at]
   )
   approx_big <- 3 /
@@ -348,7 +345,7 @@ test_that("a stratum too large to enumerate keeps Brewer's approximation", {
     )
   expect_false(isTRUE(all.equal(syg_big, approx_big)))
   # The flags stay inside the variance code.
-  expect_null(attr(suppressWarnings(joint_expectation(s))[[1]], "exact"))
+  expect_null(attr(joint_expectation(s)[[1]], "exact"))
 })
 
 test_that("two draws left after a unit taken for sure take Sen-Yates-Grundy", {
@@ -360,7 +357,8 @@ test_that("two draws left after a unit taken for sure take Sen-Yates-Grundy", {
     sampling_design() |>
       stratify_by(stratum) |>
       draw(n = 3, method = "pps_brewer", mos = mos) |>
-      execute(frame, seed = 3, frame_digest = "full")
+      execute(frame, seed = 3, frame_digest = "full"),
+    classes = "samplyr_message_certainty_selected"
   )
   in_a <- as.data.frame(s)[s$stratum == "a", ]
   expect_true(1L %in% in_a$id)

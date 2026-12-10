@@ -50,7 +50,7 @@ variance_psd_check <- function(
       frobenius = change,
       directions_lost = sum(negative)
     )
-    cli_warn(
+    warn_samplyr(
       c(
         "The variance form of {where} was projected to the nearest positive
          semidefinite form.",

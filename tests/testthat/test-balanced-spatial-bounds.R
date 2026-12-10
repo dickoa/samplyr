@@ -171,21 +171,28 @@ test_that("a stratified cube trace maps control order back to frame rows", {
 })
 
 test_that("bound() syntax and method compatibility are validated", {
-  expect_error(bound(region), "inside.*draw")
+  expect_error(
+    bound(region),
+    "inside.*draw",
+    class = "samplyr_error_marker_misused"
+  )
   expect_error(
     sampling_design() |>
       draw(n = 10, method = "cube", aux = bound(region, urban)),
-    "exactly one"
+    "exactly one",
+    class = "samplyr_error_draw_argument"
   )
   expect_error(
     sampling_design() |>
       draw(n = 10, method = "srswor", aux = bound(region)),
-    "only supported"
+    "only supported",
+    class = "samplyr_error_draw_method_argument"
   )
   expect_error(
     sampling_design() |>
       draw(n = 10, method = "cube", spread = c(lon, lat)),
-    "spatially balanced"
+    "spatially balanced",
+    class = "samplyr_error_draw_method_argument"
   )
 })
 
@@ -214,17 +221,20 @@ test_that("lpm2 and scps support equal and unequal spatial draws", {
 test_that("spatial methods validate their capability contract", {
   expect_error(
     sampling_design() |> draw(n = 10, method = "lpm2"),
-    "requires.*spread"
+    "requires.*spread",
+    class = "samplyr_error_draw_method_argument"
   )
   expect_error(
     sampling_design() |>
       draw(n = 10, method = "scps", spread = c(lon, lat), aux = income),
-    "cannot combine"
+    "cannot combine",
+    class = "samplyr_error_draw_method_argument"
   )
   expect_error(
     sampling_design() |>
       draw(n = 10, method = "lpm2", spread = c(lon, lat), prn = income),
-    "permanent random numbers"
+    "permanent random numbers",
+    class = "samplyr_error_draw_method_argument"
   )
 })
 
@@ -256,7 +266,8 @@ test_that("clustered spatial coordinates must be cluster invariant", {
       cluster_by(cluster) |>
       draw(n = 10, method = "scps", spread = c(cluster_lon, cluster_lat)) |>
       execute(frame, seed = 5),
-    "constant within each cluster"
+    "constant within each cluster",
+    class = "samplyr_error_frame_cluster_invariant"
   )
 })
 
@@ -284,16 +295,26 @@ test_that("joint and linearization export refuse constrained balanced designs", 
 
   expect_error(
     joint_expectation(bounded, balanced_feature_frame),
-    "unavailable"
+    "unavailable",
+    class = "samplyr_error_joint_method_unsupported"
   )
   expect_error(
     joint_expectation(spatial, balanced_feature_frame),
-    "unavailable"
+    "unavailable",
+    class = "samplyr_error_joint_method_unsupported"
   )
 
   skip_if_not_installed("survey")
-  expect_error(as_svydesign(bounded), "Cannot export")
-  expect_error(as_svydesign(spatial), "Cannot export")
+  expect_error(
+    as_svydesign(bounded),
+    "Cannot export",
+    class = "samplyr_error_variance_method_unsupported"
+  )
+  expect_error(
+    as_svydesign(spatial),
+    "Cannot export",
+    class = "samplyr_error_variance_method_unsupported"
+  )
   expect_s3_class(
     as_svrepdesign(bounded, type = "subbootstrap", replicates = 10),
     "svyrep.design"

@@ -42,11 +42,9 @@ test_that("random groups give the mean of the replicates and their spread", {
 test_that("an empty replicate counts as a zero estimate", {
   skip_if_not_installed("survey")
   frame <- data.frame(id = 1:30, y = 1:30)
-  sample <- suppressWarnings(
-    sampling_design() |>
-      draw(frac = 0.1, method = "bernoulli", on_empty = "silent") |>
-      execute(frame, seed = 5, reps = 5)
-  )
+  sample <- sampling_design() |>
+    draw(frac = 0.1, method = "bernoulli", on_empty = "silent") |>
+    execute(frame, seed = 5, reps = 5)
   expect_identical(
     unname(attr(sample, "metadata")$replicate_rows),
     c(3L, 0L, 0L, 3L, 3L)
@@ -211,6 +209,65 @@ test_that("random groups need every replicate and only their own arguments", {
   expect_error(
     as_svrepdesign(reps, type = "random_groups", mse = "yes"),
     class = "samplyr_error_survey_argument"
+  )
+})
+
+test_that("random groups are refused for a stage drawn on permanent random numbers", {
+  skip_if_not_installed("survey")
+  frame <- data.frame(
+    ea = rep(1:8, each = 5),
+    h = rep(c("a", "b"), 20),
+    y = 1:40,
+    u = (1:40 - 0.5) / 40
+  )
+  random_groups <- function(report) {
+    report[report$estimator == "Random groups", ]
+  }
+  one <- sampling_design() |>
+    stratify_by(h) |>
+    draw(n = 5, prn = u)
+  later <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 4) |>
+    add_stage() |>
+    draw(n = 2, prn = u)
+  for (case in list(
+    list(variance_estimators(one, frame), 1L),
+    list(variance_estimators(one), 1L),
+    list(variance_estimators(later, frame), 2L)
+  )) {
+    row <- random_groups(case[[1]])
+    expect_identical(row$status, "refused")
+    expect_identical(row$decided_by, "design")
+    expect_identical(row$stage, case[[2]])
+    expect_identical(row$class, "samplyr_error_random_groups_input")
+  }
+  expect_error(
+    execute(one, frame, seed = 1, reps = 4),
+    "permanent random numbers",
+    class = "samplyr_error_execute_argument"
+  )
+  expect_error(
+    execute(later, frame, seed = 1, reps = 4),
+    "permanent random numbers",
+    class = "samplyr_error_execute_argument"
+  )
+  err <- tryCatch(
+    as_svrepdesign(execute(one, frame, seed = 1), type = "random_groups"),
+    error = identity
+  )
+  expect_s3_class(err, "samplyr_error_random_groups_input")
+  msg <- cli::ansi_strip(conditionMessage(err))
+  expect_match(msg, "permanent random numbers", fixed = TRUE)
+  expect_no_match(msg, "reps = R", fixed = TRUE)
+
+  plain <- sampling_design() |>
+    stratify_by(h) |>
+    draw(n = 5)
+  expect_identical(
+    random_groups(variance_estimators(plain, frame))$status,
+    "supported"
   )
 })
 

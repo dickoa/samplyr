@@ -312,9 +312,9 @@ test_that("an own-frame value must be the selection that happened", {
 
   expect_error(
     overlap_fixture(population),
+    regexp = "0\\.9",
     class = "samplyr_error_stack_frames_overlaps"
   )
-  expect_error(overlap_fixture(population), regexp = "0\\.9")
 })
 
 test_that("a declared scale is not checked against the values", {
@@ -377,7 +377,8 @@ test_that("the range rule is checked on cross-frame columns too", {
       "b",
       "col"
     ),
-    regexp = "must be numeric"
+    regexp = "must be numeric",
+    class = "samplyr_error_stack_frames_overlaps"
   )
 })
 
@@ -533,7 +534,8 @@ test_that("a misspelled overlaps argument is named", {
         scale = "probabilities"
       )
     ),
-    regexp = "Did you mean"
+    regexp = "Did you mean",
+    class = "samplyr_error_stack_frames_input"
   )
 })
 
@@ -645,17 +647,12 @@ test_that("a shared weight cannot stand as an inclusion probability", {
   )
   expect_error(
     as_svrepdesign(frames, estimator = "expected"),
+    regexp = "unbiasedness",
     class = "samplyr_error_survey_weight_contract"
-  )
-  expect_error(
-    as_svrepdesign(frames, estimator = "expected"),
-    regexp = "unbiasedness"
   )
   # The constant estimator still takes it.
   expect_s3_class(
-    suppressWarnings(
-      as_svrepdesign(frames, type = "bootstrap", replicates = 20)
-    ),
+    as_svrepdesign(frames, type = "bootstrap", replicates = 20),
     "svyrep.design"
   )
 })
@@ -665,11 +662,8 @@ test_that("a shared weight cannot stand as an inclusion probability", {
 test_that("declared_overlaps() requires the scale and matches it exactly", {
   expect_error(
     declared_overlaps(a = "pi_a", b = "pi_b"),
+    regexp = "never inferred from the values",
     class = "samplyr_error_stack_frames_overlaps"
-  )
-  expect_error(
-    declared_overlaps(a = "pi_a", b = "pi_b"),
-    regexp = "never inferred from the values"
   )
   expect_error(
     declared_overlaps(a = "pi_a", b = "pi_b", scale = "chances"),
@@ -807,11 +801,11 @@ test_that("declared expected hits give the weights of the resolved route", {
     overlaps = exante_overlaps(frames = registers, by = c(pid = "pid"))
   )
   export <- function(stack) {
-    suppressWarnings(as_svrepdesign(
+    as_svrepdesign(
       stack,
       estimator = "expected",
       replicates = 20
-    ))
+    )
   }
   reference <- export(resolved)
   for (scale in c("probabilities", "weights")) {
@@ -979,7 +973,11 @@ test_that("the hits of a unit state the same chance in a frame that missed it", 
   }
   expect_s3_class(stack(a), "frame_stack")
   a$e_c[which(a$id == 2L)[2]] <- 0.5
-  expect_error(stack(a), regexp = "same chance in a frame on every row")
+  expect_error(
+    stack(a),
+    regexp = "same chance in a frame on every row",
+    class = "samplyr_error_stack_frames_overlaps"
+  )
 })
 
 test_that("a member with no chance in a frame takes zero on either route", {
@@ -1213,17 +1211,17 @@ register_check_stack <- function(
   digest = "summary"
 ) {
   frame <- data.frame(id = 1:4, a = TRUE, b = TRUE, size = 1:4, y = 10^(0:3))
-  a <- suppressMessages(execute(
+  a <- execute(
     sampling_design() |> draw(n = 2, method = method, mos = size),
     frame,
     seed = 1,
     frame_digest = digest
-  ))
-  b <- suppressMessages(execute(
+  )
+  b <- execute(
     sampling_design() |> draw(frac = 1),
     frame,
     seed = 2
-  ))
+  )
   stack_frames(
     a = a,
     b = b,
@@ -1288,7 +1286,6 @@ test_that("a register in another row order or with more columns warns and keeps 
 ## a reordered frame.
 test_that("the expected estimator refuses a register not checked unit by unit", {
   skip_if_not_installed("survey")
-  quiet <- function(expr) suppressMessages(expr)
   edits <- list(
     sizes = function(frame, a) {
       others <- !frame$id %in% a$id
@@ -1304,18 +1301,21 @@ test_that("the expected estimator refuses a register not checked unit by unit", 
     extended = function(frame, a) transform(frame, note = "extra")
   )
   replicate_total <- function(stack, estimator) {
-    rep <- suppressWarnings(as_svrepdesign(
-      stack,
-      estimator = estimator,
-      type = "rwyb",
-      replicates = 30
-    ))
+    rep <- suppressWarnings(
+      as_svrepdesign(
+        stack,
+        estimator = estimator,
+        type = "rwyb",
+        replicates = 30
+      ),
+      classes = "samplyr_warning_rwyb_pps_approximation"
+    )
     unname(coef(survey::svytotal(~y, rep)))
   }
-  intact <- quiet(expect_no_warning(
+  intact <- expect_no_warning(
     register_check_stack(function(frame, a) frame),
     class = "samplyr_warning_register_unverified"
-  ))
+  )
   expect_equal(
     replicate_total(intact, "expected"),
     695.674603,
@@ -1323,7 +1323,7 @@ test_that("the expected estimator refuses a register not checked unit by unit", 
   )
   for (edit in names(edits)) {
     expect_warning(
-      stack <- quiet(register_check_stack(edits[[edit]])),
+      stack <- register_check_stack(edits[[edit]]),
       class = "samplyr_warning_register_unverified",
       label = edit
     )
@@ -1344,10 +1344,13 @@ test_that("the expected estimator refuses a register not checked unit by unit", 
       label = edit
     )
   }
-  poisson <- suppressWarnings(quiet(register_check_stack(
-    edits$sizes,
-    method = "pps_poisson"
-  )))
+  poisson <- suppressWarnings(
+    register_check_stack(
+      edits$sizes,
+      method = "pps_poisson"
+    ),
+    classes = "samplyr_warning_register_unverified"
+  )
   expect_error(
     as_svydesign(poisson, estimator = "expected"),
     class = "samplyr_error_register_unverified"
@@ -1358,7 +1361,7 @@ test_that("the expected estimator refuses a register not checked unit by unit", 
 ## expected estimator read its swapped chances without a condition.
 test_that("resolved overlaps with no record of the register check are refused", {
   skip_if_not_installed("survey")
-  intact <- suppressMessages(register_check_stack(function(frame, a) frame))
+  intact <- register_check_stack(function(frame, a) frame)
   strip <- function(stack, frames) {
     overlaps <- attr(stack, "overlaps")
     overlaps$register_status <- overlaps$register_status[
@@ -1378,12 +1381,12 @@ test_that("resolved overlaps with no record of the register check are refused", 
     list(stack = strip(intact, "b"), named = "\"b\"")
   )) {
     err <- expect_error(
-      suppressWarnings(as_svrepdesign(
+      as_svrepdesign(
         case$stack,
         estimator = "expected",
         type = "rwyb",
         replicates = 10
-      )),
+      ),
       class = "samplyr_error_register_unverified"
     )
     expect_match(
@@ -1397,28 +1400,31 @@ test_that("resolved overlaps with no record of the register check are refused", 
     attr(intact, "overlaps")$register_status,
     c(a = "exact", b = "exact")
   )
-  expect_no_error(suppressWarnings(as_svrepdesign(
-    intact,
-    estimator = "expected",
-    type = "rwyb",
-    replicates = 10
-  )))
+  expect_no_error(suppressWarnings(
+    as_svrepdesign(
+      intact,
+      estimator = "expected",
+      type = "rwyb",
+      replicates = 10
+    ),
+    classes = "samplyr_warning_rwyb_pps_approximation"
+  ))
 })
 
 test_that("a register whose chances read no column passes the expected estimator", {
   skip_if_not_installed("survey")
   frame <- data.frame(id = 1:4, a = TRUE, b = TRUE, y = 10^(0:3))
   stack_of <- function(register) {
-    a <- suppressMessages(execute(
+    a <- execute(
       sampling_design() |> draw(n = 2),
       frame,
       seed = 1
-    ))
-    b <- suppressMessages(execute(
+    )
+    b <- execute(
       sampling_design() |> draw(frac = 1),
       frame,
       seed = 2
-    ))
+    )
     stack_frames(
       a = a,
       b = b,
@@ -1446,12 +1452,12 @@ test_that("a component without a frame digest warns, and the expected estimator 
     class = "samplyr_warning_register_unverified"
   )
   err <- expect_error(
-    suppressWarnings(as_svrepdesign(
+    as_svrepdesign(
       stack,
       estimator = "expected",
       type = "rwyb",
       replicates = 10
-    )),
+    ),
     class = "samplyr_error_register_unverified"
   )
   expect_match(
@@ -1475,16 +1481,22 @@ test_that("register units no frame can select are counted and printed", {
   register_b <- frame[frame$b, ]
   stack_with <- function(reg_a) {
     stack_frames(
-      a = suppressWarnings(suppressMessages(execute(
-        sampling_design() |> draw(n = 2, method = "pps_brewer", mos = size),
-        reg_a,
-        seed = 1
-      ))),
-      b = suppressMessages(execute(
+      a = suppressWarnings(
+        suppressMessages(
+          execute(
+            sampling_design() |> draw(n = 2, method = "pps_brewer", mos = size),
+            reg_a,
+            seed = 1
+          ),
+          classes = "samplyr_message_certainty_selected"
+        ),
+        classes = "samplyr_warning_mos_zero"
+      ),
+      b = execute(
         sampling_design() |> draw(n = 2),
         register_b,
         seed = 2
-      )),
+      ),
       membership = c(a = "a", b = "b"),
       key = id,
       overlaps = exante_overlaps(
@@ -1493,7 +1505,10 @@ test_that("register units no frame can select are counted and printed", {
       )
     )
   }
-  stack <- suppressWarnings(stack_with(register_a))
+  stack <- suppressWarnings(
+    stack_with(register_a),
+    classes = "samplyr_warning_mos_zero"
+  )
   expect_identical(attr(stack, "overlaps")$n_uncovered, 1L)
   expect_match(
     paste(capture.output(print(stack)), collapse = "\n"),

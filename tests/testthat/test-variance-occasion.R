@@ -51,17 +51,17 @@ occasion_masters <- function() {
       draw(n = 2)
   )
   lapply(shapes, function(design) {
-    suppressMessages(execute(
+    execute(
       design,
       frame,
       seed = 11,
       panels = occasion_rotation()
-    ))
+    )
   })
 }
 
 occasion_gen <- function(x, type = "gen_boot", ...) {
-  suppressWarnings(as_svrepdesign(x, type = type, variance_options = list(...)))
+  as_svrepdesign(x, type = type, variance_options = list(...))
 }
 
 total_variance <- function(design) {
@@ -162,7 +162,7 @@ test_that("an occasion's replicates give survey's two-phase variance", {
   for (name in names(masters)) {
     occasion <- execute(masters[[name]], period = 2)
     boot <- occasion_gen(occasion, exact_vcov = TRUE)
-    reference <- suppressWarnings(as_svydesign(occasion, method = "full"))
+    reference <- as_svydesign(occasion, method = "full")
     expect_equal(
       as.numeric(stats::coef(survey::svytotal(~y, boot))),
       sum(occasion$.weight * occasion$y),
@@ -199,12 +199,12 @@ test_that("an occasion of every panel has its master's variance", {
       add_stage() |>
       draw(n = 2)
   )) {
-    master <- suppressMessages(execute(
+    master <- execute(
       design,
       frame,
       seed = 4,
       panels = schedule
-    ))
+    )
     occasion <- execute(master, period = 1)
     expect_equal(
       total_variance(occasion_gen(occasion, exact_vcov = TRUE)),
@@ -245,12 +245,12 @@ test_that("an occasion of primary-unit panels takes the pair form on its stage-1
     draw(n = 24, method = "pps_brewer", mos = size) |>
     add_stage() |>
     draw(n = 2)
-  master <- suppressMessages(execute(
+  master <- execute(
     design,
     occasion_variance_frame(),
     seed = 5,
     panels = occasion_rotation()
-  ))
+  )
   occasion <- execute(master, period = 2)
   pairs <- expect_no_warning(as_svrepdesign(
     occasion,
@@ -258,11 +258,11 @@ test_that("an occasion of primary-unit panels takes the pair form on its stage-1
     systematic_variance = "approximate"
   ))
   expect_identical(attr(pairs, "samplyr_replication")$twophase, "syg")
-  ht <- suppressWarnings(as_svrepdesign(
+  ht <- as_svrepdesign(
     occasion,
     type = "fay_gen_rep",
     variance_options = list(twophase = "ht")
-  ))
+  )
   expect_identical(attr(ht, "samplyr_replication")$twophase, "ht")
   expect_false(isTRUE(all.equal(total_variance(pairs), total_variance(ht))))
 })
@@ -308,12 +308,12 @@ test_that("a second phase of whole first-phase units gives survey's two-phase va
   )
   for (name in names(cases)) {
     s1 <- execute(cases[[name]][[1]], frame, seed = 1)
-    s2 <- suppressWarnings(execute(cases[[name]][[2]], s1, seed = 2))
+    s2 <- execute(cases[[name]][[2]], s1, seed = 2)
     report <- variance_estimators(s2)
     status <- unique(report$status[grepl("gen_boot", report$call)])
     if (cases[[name]][[3]]) {
       boot <- occasion_gen(s2, exact_vcov = TRUE)
-      reference <- suppressWarnings(as_svydesign(s2, method = "full"))
+      reference <- as_svydesign(s2, method = "full")
       expect_equal(total_variance(boot), total_variance(reference), info = name)
       expect_false("refused" %in% status, info = name)
     } else {
@@ -337,12 +337,12 @@ test_that("an occasion's seeded columns reproduce the master's block counts", {
   master <- occasion_masters()$srs
   occasion <- execute(master, period = 2)
   export <- function(s) {
-    suppressWarnings(as_svrepdesign(
+    as_svrepdesign(
       s,
       type = "gen_boot",
       replicates = 300,
       variance_options = list(seed = 5, exact_vcov = TRUE)
-    ))
+    )
   }
   rep1 <- export(master)
   rep2 <- export(occasion)
@@ -377,12 +377,12 @@ test_that("an occasion's seeded columns do not depend on the master's row order"
   shuffled <- withr::with_seed(4, master[sample(nrow(master)), ])
   expect_true(is.unsorted(shuffled$.sample_id))
   export <- function(s) {
-    suppressWarnings(as_svrepdesign(
+    as_svrepdesign(
       s,
       type = "gen_boot",
       replicates = 300,
       variance_options = list(seed = 5, exact_vcov = TRUE)
-    ))
+    )
   }
   rep1 <- export(master)
   expect_identical(

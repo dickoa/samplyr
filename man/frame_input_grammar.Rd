@@ -21,8 +21,10 @@ needed to identify eligible descendants.
 
 \section{Continuing fieldwork}{
 Use \code{execute(partial_sample, next_register)} to resume the same design
-after listing. The earlier selection and weights are retained, and
-omitting \code{stages} executes every remaining stage. If one supplied frame
+after listing. The earlier selection and weights are retained, the
+columns of the selected units are carried onto the register as
+\code{\link[=execute]{execute()}} describes for one register per stage, and omitting \code{stages}
+executes every remaining stage. If one supplied frame
 could cover either the next stage or several remaining stages, the two
 draw different samples, so \code{execute()} refuses to guess and asks for
 \code{stages} (\code{samplyr_error_ambiguous_continuation}). \code{\link[=validate_frame]{validate_frame()}}
@@ -79,6 +81,7 @@ Other reference topics:
 \code{\link{reserve_lists}},
 \code{\link{sample_columns}},
 \code{\link{selection_methods}},
+\code{\link{units_not_fielded}},
 \code{\link{variance_estimation}}
 }
 \concept{reference topics}

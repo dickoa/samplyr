@@ -708,11 +708,11 @@ coupled_population <- function() {
 coupled_draw <- function(population, member, prn, seed) {
   design <- sampling_design() |>
     draw(frac = 0.5, method = "bernoulli", prn = !!rlang::sym(prn))
-  suppressMessages(execute(
+  execute(
     design,
     population[population[[member]], ],
     seed = seed
-  ))
+  )
 }
 
 test_that("frames drawn on the same PRNs are not read as independent", {
@@ -753,13 +753,13 @@ test_that("frames drawn on the same PRNs are not read as independent", {
       key = id
     )
     expect_length(attr(stack, "prn_coupled"), 0L)
-    expect_s3_class(suppressWarnings(as_svydesign(stack)), "multiframe")
+    expect_s3_class(as_svydesign(stack), "multiframe")
   }
   # A take-all component draws nothing on its PRNs.
-  census <- suppressMessages(execute(
+  census <- execute(
     sampling_design() |> draw(frac = 1),
     population[population$in_b, ]
-  ))
+  )
   stack <- stack_frames(
     a = coupled_draw(population, "in_a", "u", 1),
     b = census,
@@ -1309,8 +1309,8 @@ test_that("frames are coupled by the PRNs they drew on, not the column", {
     draw(n = 4, method = "pps_sps", mos = m, prn = u) |>
     add_stage() |>
     draw(n = 2)
-  a <- suppressMessages(execute(design, clusters, seed = 1))
-  b <- suppressMessages(execute(design, clusters, seed = 5))
+  a <- execute(design, clusters, seed = 1)
+  b <- execute(design, clusters, seed = 5)
   b$u <- b$u + 0.001
   stack <- stack_frames(
     a = a,
@@ -1364,7 +1364,8 @@ test_that("the seed warning names the frames that share the seed", {
       membership = c(a = "in_a", b = "in_b"),
       key = id
     ),
-    regexp = "a and b"
+    regexp = "a and b",
+    class = "samplyr_warning_frame_seed_reused"
   )
 })
 
@@ -1602,10 +1603,14 @@ test_that("a materialized occasion may be a component, and is refused at export"
   # refuse.
   expect_error(
     as_svydesign(stack),
+    regexp = "two-phase",
     class = "samplyr_error_survey_multiframe_unsupported"
   )
-  expect_error(as_svydesign(stack), regexp = "two-phase")
-  expect_error(as_svydesign(stack), regexp = "\"w\"")
+  expect_error(
+    as_svydesign(stack),
+    regexp = "\"w\"",
+    class = "samplyr_error_survey_multiframe_unsupported"
+  )
   expect_error(
     as_svrepdesign(stack, type = "bootstrap", replicates = 10),
     class = "samplyr_error_svrep_twophase_unsupported"
@@ -1664,9 +1669,9 @@ test_that("srvyr takes a frame stack through its replicate export", {
   skip_if_not_installed("survey")
   skip_if_not_installed("srvyr")
   stack <- frame_fixture()
-  rep <- suppressWarnings(srvyr::as_survey_rep(stack, type = "bootstrap"))
+  rep <- srvyr::as_survey_rep(stack, type = "bootstrap")
   expect_s3_class(rep, "tbl_svy")
-  direct <- suppressWarnings(as_svrepdesign(stack, type = "bootstrap"))
+  direct <- as_svrepdesign(stack, type = "bootstrap")
   expect_identical(
     unclass(stats::weights(rep, type = "analysis")),
     unclass(stats::weights(direct, type = "analysis"))
@@ -1736,7 +1741,10 @@ test_that("a saved stack prints its frames and the receipt it lacks", {
     key = id
   )
   path <- withr::local_tempfile(fileext = ".json")
-  suppressWarnings(write_design(frames, path))
+  suppressWarnings(
+    write_design(frames, path),
+    classes = "samplyr_warning_no_fingerprint"
+  )
   printed <- capture.output(print(read_design(path)))
   expect_identical(
     printed,

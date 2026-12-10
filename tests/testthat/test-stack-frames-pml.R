@@ -67,7 +67,10 @@ pml_by_hand <- function(
 }
 
 pml_export <- function(stack, ...) {
-  suppressWarnings(as_svrepdesign(stack, estimator = "pml", ...))
+  suppressWarnings(
+    as_svrepdesign(stack, estimator = "pml", ...),
+    classes = "samplyr_warning_replicate_wr_first_stage"
+  )
 }
 
 ## Frame A, of 210 units, is drawn with unequal probabilities, so its
@@ -79,16 +82,19 @@ pml_pps_stack <- function() {
     pop$y <- 10 * pop$mos + stats::rnorm(600)
     pop
   })
-  suppressWarnings(suppressMessages(stack_frames(
-    a = sampling_design() |>
-      draw(n = 30, method = "pps_brewer", mos = mos) |>
-      execute(pop[pop$in_a, ], seed = 42),
-    b = sampling_design() |>
-      draw(n = 60) |>
-      execute(pop[pop$in_b, ], seed = 1042),
-    membership = c(a = "in_a", b = "in_b"),
-    key = id
-  )))
+  suppressMessages(
+    stack_frames(
+      a = sampling_design() |>
+        draw(n = 30, method = "pps_brewer", mos = mos) |>
+        execute(pop[pop$in_a, ], seed = 42),
+      b = sampling_design() |>
+        draw(n = 60) |>
+        execute(pop[pop$in_b, ], seed = 1042),
+      membership = c(a = "in_a", b = "in_b"),
+      key = id
+    ),
+    classes = "samplyr_message_certainty_selected"
+  )
 }
 
 ## T1. The weights
@@ -184,7 +190,10 @@ test_that("the default factor minimizes the variance of the overlap size", {
     # The same seed gives the replicates the export drew, frame by frame.
     reps <- withr::with_seed(1, {
       lapply(stack, function(component) {
-        suppressWarnings(as_svrepdesign(component, mse = TRUE))
+        suppressWarnings(
+          as_svrepdesign(component, mse = TRUE),
+          classes = "samplyr_warning_replicate_wr_first_stage"
+        )
       })
     })
     v_a <- overlap_variance(reps$a, "in_b", sizes[[1]])
@@ -217,7 +226,10 @@ test_that("every replicate recomputes the weights from its own domain sizes", {
     design <- withr::with_seed(1, pml_export(stack, theta = theta))
     components <- withr::with_seed(1, {
       lapply(stack, function(component) {
-        suppressWarnings(as_svrepdesign(component, mse = TRUE))
+        suppressWarnings(
+          as_svrepdesign(component, mse = TRUE),
+          classes = "samplyr_warning_replicate_wr_first_stage"
+        )
       })
     })
     estimate <- function(w_a, w_b) {
@@ -352,20 +364,20 @@ test_that("replicates that empty a domain of the estimator are refused", {
   # a zero total there.
   pop <- data.frame(id = 1:9, in_a = 1:9 <= 6, in_b = 1:9 >= 4, y = 1:9)
   draw_a <- function(seed) {
-    suppressMessages(execute(
+    execute(
       sampling_design() |> draw(n = 3),
       pop[pop$in_a, ],
       seed = seed
-    ))
+    )
   }
   seed <- Find(function(s) sum(draw_a(s)$id <= 3) == 1L, 1:50)
   expect_false(is.null(seed))
   draw_b <- function(seed) {
-    suppressMessages(execute(
+    execute(
       sampling_design() |> draw(n = 3),
       pop[pop$in_b, ],
       seed = seed
-    ))
+    )
   }
   seed_b <- Find(
     function(s) any(draw_b(s)$id <= 6) && any(draw_b(s)$id > 6),
@@ -394,16 +406,16 @@ test_that("replicates that empty a domain of the estimator are refused", {
   # replicate.
   pop <- data.frame(id = 1:18, in_a = 1:18 <= 12, in_b = 1:18 >= 7, y = 1:18)
   both <- function(s) {
-    a <- suppressMessages(execute(
+    a <- execute(
       sampling_design() |> draw(n = 6),
       pop[pop$in_a, ],
       seed = s
-    ))
-    b <- suppressMessages(execute(
+    )
+    b <- execute(
       sampling_design() |> draw(n = 6),
       pop[pop$in_b, ],
       seed = s + 1000
-    ))
+    )
     list(a = a, b = b)
   }
   kept <- function(x) {
@@ -531,17 +543,17 @@ test_that("a theta of 0 or 1 that leaves a frame's own units without weight is r
   # overlap units in nine gives N_ab^B >= 20 = N_A.
   pop <- data.frame(id = 1:100, in_a = 1:100 <= 20, in_b = 1:100 > 10)
   pop$y <- pop$id
-  sample_a <- suppressMessages(execute(
+  sample_a <- execute(
     sampling_design() |> draw(n = 8),
     pop[pop$in_a, ],
     seed = 1
-  ))
+  )
   draw_b <- function(seed) {
-    suppressMessages(execute(
+    execute(
       sampling_design() |> draw(n = 9),
       pop[pop$in_b, ],
       seed = seed
-    ))
+    )
   }
   seed <- Find(function(s) sum(draw_b(s)$in_a) >= 2L, 101:200)
   expect_false(is.null(seed))

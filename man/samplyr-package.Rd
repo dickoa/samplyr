@@ -26,7 +26,8 @@ The reference topics answer narrower questions. \link{selection_methods}
 compares the selection methods, \link{frame_input_grammar} says how frames
 and stage registers are passed, \link{sample_columns} lists the columns a
 sample carries and how its weights are computed, \link{reserve_lists} how
-units that fail in the field are replaced, \link{panel_assignment} how one
+units that fail in the field are replaced, \link{units_not_fielded} how a unit
+a stage could not field is kept, \link{panel_assignment} how one
 execution is split into rotation groups or subrounds,
 \link{execution_conditions} what \code{\link[=execute]{execute()}} signals when a design cannot be
 realized as written, and \link{variance_estimation} how each method's variance

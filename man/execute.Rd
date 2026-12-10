@@ -16,6 +16,7 @@ execute(
   period = NULL,
   subround = NULL,
   response_status = NULL,
+  unit_size = NULL,
   frame_digest = c("summary", "full", "none")
 )
 }
@@ -52,11 +53,13 @@ the next unexecuted stage.}
 stream untouched. With \code{seed = NULL}, selection draws from the session
 stream and advances it, and \code{\link[=replay_design]{replay_design()}} refuses the resulting
 sample because its receipt cannot reproduce it. A call that continues a
-sample, or draws a new phase from one, with the seed that sample
-recorded restarts its stream, so the two selections are not
-independent. It warns with \code{samplyr_warning_stage_seed_reused} when
-both calls draw at random, that is outside permanent random numbers and
-stages that take every unit.}
+sample, or draws a new phase from one, with the seed of an earlier call
+of that sample restarts its stream, so the two selections are not
+independent, so it is refused with \code{samplyr_error_stage_seed_reused}
+when both calls draw at random, that is outside permanent random numbers
+and stages that take every unit, and both are replicated or neither is.
+Panel assignment does not count as a draw, and the seeds of occasion
+draws are not compared.}
 
 \item{panels}{Rotation groups (panels) to partition the sample into, as an
 integer count, a rotation schedule (a data frame with integer \code{panel}
@@ -140,7 +143,15 @@ It settles the stage that sets \code{reserve} in \code{\link[=draw]{draw()}}.
 column holds AAPOR codes, classified by their leading digit, or the words
 \code{"interview"}, \code{"noninterview"}, \code{"unknown"} and \code{"ineligible"}, with
 \code{NA} for a reserve unit the field did not release. Every unit of the
-take needs a code. \link{reserve_lists} gives the codes and the protocol.}
+take needs a code. \link{reserve_lists} gives the codes and the protocol.
+On a stage above the last that draws no reserve, it records instead
+which units the field could not reach, with \code{unit_size}, and leaves
+the weights unchanged (\link{units_not_fielded}).}
+
+\item{unit_size}{A column of the sample that counts the final units of
+each unit of the stage recorded by \code{response_status}, such as the
+households of an EA. It weights the units not fielded in the export,
+and is required when a stage without a reserve is recorded.}
 
 \item{frame_digest}{Controls the frame digest, a compact execution
 manifest recorded with the sample and read by \code{\link[=frame_summary]{frame_summary()}}. The
@@ -200,6 +211,7 @@ decide what a call does.\tabular{lll}{
    \code{execute(master, period = 2)} \tab Materialize stored occasions \tab No \cr
    \code{execute(program, period = 2)} \tab Collect an occasion of a \code{\link[=rotation_program]{rotation_program()}} \tab No \cr
    \code{execute(listed, response_status = col)} \tab Settle a reserve \tab No \cr
+   \code{execute(partial, response_status = col, unit_size = size)} \tab Record the units not fielded \tab No \cr
 }
 
 
@@ -228,8 +240,14 @@ onto it, so a lower register need not be pre-filtered or duplicate the
 upper stages' stratification columns. A register may legitimately omit a
 carried stratum, but one whose own copy of it disagrees is an error.
 Each earlier stage's measure of size (\code{mos}) is carried too, so the sample
-keeps what every stage's inclusion probabilities were computed from. A
-register holding a column of the same name keeps its own, and a stage
+keeps what every stage's inclusion probabilities were computed from.
+Every other column with one value per unit of its register, such as a
+coordinate or an area name, is carried as well, so the sample holds what
+one merged frame would give. The whole register is read, so the columns
+carried do not depend on the units drawn. A column that varies within a
+unit is not carried. A column added to a sample between two calls exists
+on its rows alone, and is carried when it holds one value per unit there.
+A register holding a column of the same name keeps its own, and a stage
 that selects on that name must find it in its own register.
 
 Before any stage draws, every later stage is checked on all the units it
@@ -255,6 +273,15 @@ states how a continuation interprets its frame, when it asks for
 \code{reserve} in \code{\link[=draw]{draw()}} from the codes the field recorded, and returns the
 respondents with their weights. \link{reserve_lists} gives the workflow, the
 codes, the weights and what a settled sample can do next.
+}
+
+\section{Recording the units not fielded}{
+\code{execute(partial, response_status = col, unit_size = size)} on a stage
+without a reserve, above the last, records the units the field could not
+reach, such as an EA closed by insecurity. It keeps the fielded units
+with their weights, and the export adds a row for each of the others so
+the analysis can adjust for them. \link{units_not_fielded} gives the workflow
+and the export.
 }
 
 \section{Drawing the later stages occasion by occasion}{

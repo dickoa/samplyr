@@ -142,9 +142,7 @@ test_that("a multi-hit phase 1 links to phase 2 on its declared units", {
     expect_false(identical(rows$status[[1]], "refused"), info = method)
 
     s <- execute(phase2, phase1, seed = 1000)
-    svy <- suppressWarnings(
-      as_svydesign(s, systematic_variance = "approximate")
-    )
+    svy <- as_svydesign(s, systematic_variance = "approximate")
     expect_s3_class(svy, "twophase2")
     expect_equal(as.vector(weights(svy)), s$.weight)
     expect_equal(
@@ -189,11 +187,11 @@ test_that("a phase 2 taking every row of a repeated unit links each hit", {
       )
       s <- execute(phase2, phase1, seed = 1)
       expect_setequal(s$.phase1_row, seq_len(nrow(phase1)))
-      svy <- suppressWarnings(as_svydesign(
+      svy <- as_svydesign(
         s,
         method = "approx",
         systematic_variance = "approximate"
-      ))
+      )
       expect_rows_linked(svy, s, phase1, info = method)
       checked <- c(checked, paste(method, clustered))
     }
@@ -222,11 +220,11 @@ test_that("a phase 2 that reaches a repeated unit exports like one that misses i
     for (seed in setdiff(1:61, 3L)) {
       s <- execute(phase2, phase1, seed = seed)
       reached <- any(s$id %in% phase1$id[duplicated(phase1$id)])
-      svy <- suppressWarnings(as_svydesign(
+      svy <- as_svydesign(
         s,
         method = "approx",
         systematic_variance = "approximate"
-      ))
+      )
       # One phase-1 cluster per hit, so every hit is its own draw.
       expect_identical(
         length(unique(svy$phase1$full$cluster[[1]])),
@@ -290,7 +288,10 @@ test_that("pps specifications are refused where stage 1 cannot take them", {
     draw(n = 3) |>
     add_stage() |>
     draw(n = 2, method = "pps_brewer", mos = mos)
-  s <- suppressMessages(execute(two_stage, frame, seed = 1))
+  s <- suppressMessages(
+    execute(two_stage, frame, seed = 1),
+    classes = "samplyr_message_certainty_selected"
+  )
   expect_error(
     as_svydesign(s, pps = "overton"),
     class = "samplyr_error_pps_argument"
@@ -386,7 +387,10 @@ test_that("the rescaled bootstraps flag a first stage read with replacement", {
       n = 6
     )
     rows <- variance_estimators(design, frame)
-    s <- suppressMessages(execute(design, frame, seed = 1))
+    s <- suppressMessages(
+      execute(design, frame, seed = 1),
+      classes = "samplyr_message_certainty_selected"
+    )
     pmr <- method %in% c("pps_chromy", "pps_systematic_mr")
     for (type in names(types)) {
       out <- warning_classes(
@@ -678,34 +682,34 @@ test_that("two hits of one PSU that draw one SSU stay two stage-2 units", {
   }
   reached <- 0L
   for (seed in 1:8) {
-    s <- suppressWarnings(execute(
+    s <- execute(
       design("pps_sampford"),
       hh,
       seed = seed,
       frame_digest = "full"
-    ))
+    )
     if (!shared(s)) {
       next
     }
     reached <- reached + 1L
     # The exact joint of stage 2 is matched to each hit's own units.
-    svy <- suppressWarnings(as_svrepdesign(
+    svy <- as_svrepdesign(
       s,
       type = "fay_gen_rep",
       variance_options = list(minimum_replacement = "syg")
-    ))
+    )
     expect_gt(stats::vcov(survey::svytotal(~y, svy))[1], 0)
   }
   expect_gt(reached, 1L)
 
   # The digest numbers units across pools, so each hit's SSUs take
   # positions of their own.
-  s <- suppressWarnings(execute(
+  s <- execute(
     design("pps_systematic"),
     hh,
     seed = 1,
     frame_digest = "full"
-  ))
+  )
   expect_true(shared(s))
   order <- build_variance_input(s)$stages[[2]]$order
   expect_identical(order$status, "ok")
@@ -728,7 +732,7 @@ test_that("an element PPS phase 2 tells two hits of one phase-1 unit apart", {
   # Phase 2 took both hits of unit 1, rows identical but for the hit.
   expect_identical(phase2$id[phase2$.phase1_row %in% c(1, 5)], c(1L, 1L))
   expect_identical(variance_estimators(phase2)$status[1], "supported")
-  svy <- suppressWarnings(as_svydesign(phase2))
+  svy <- as_svydesign(phase2)
 
   # Sampford's design, enumerated: p(s) proportional to
   # (n - sum of pik over s) times the product of pik / (1 - pik).

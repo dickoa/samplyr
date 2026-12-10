@@ -106,3 +106,29 @@ test_that("power allocation is invariant to common scaling of cv", {
 
   expect_equal(region_counts(sample_a), region_counts(sample_b))
 })
+
+test_that("power allocation follows cv * importance^power weights", {
+  frame <- data.frame(
+    id = 1:120,
+    region = rep(c("A", "B", "C"), each = 40)
+  )
+
+  design <- sampling_design() |>
+    stratify_by(
+      region,
+      alloc = "power",
+      cv = data.frame(region = c("A", "B", "C"), cv = c(1, 2, 3)),
+      importance = data.frame(
+        region = c("A", "B", "C"),
+        importance = c(1, 1, 1)
+      ),
+      power = 0.5
+    ) |>
+    draw(n = 12)
+
+  result <- execute(design, frame, seed = 1)
+  counts <- as.integer(table(result$region)[c("A", "B", "C")])
+
+  expect_equal(sum(counts), 12)
+  expect_equal(counts, c(2, 4, 6))
+})

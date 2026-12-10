@@ -142,13 +142,13 @@ test_that("a master drawn one occasion at a time locates the rows of its systema
     period = rep(1:3, each = 3),
     active = c(TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE)
   )
-  master <- suppressMessages(execute(
+  master <- execute(
     continued_design(),
     frames$eas,
     stages = 1,
     seed = 3,
     panels = schedule
-  ))
+  )
   master <- execute(master, frames$listing, period = 1, seed = 5)
   master <- execute(master, frames$listing, period = 2, seed = 6)
   # One occasion's draw numbers its own rows, which the completed master
@@ -182,16 +182,8 @@ test_that("a sample without a digest has no order", {
       systematic_variance = "approximate",
       variance_options = list(systematic = "sd1")
     ),
+    regexp = "frame_digest",
     class = "samplyr_error_variance_sort_unavailable"
-  )
-  expect_error(
-    as_svrepdesign(
-      s,
-      type = "fay_gen_rep",
-      systematic_variance = "approximate",
-      variance_options = list(systematic = "sd1")
-    ),
-    regexp = "frame_digest"
   )
   # A replicated execution keeps no trace of its selections, with a
   # digest or without one, so no digest setting gives the order.
@@ -230,6 +222,29 @@ test_that("a sample without a digest has no order", {
     type = "fay_gen_rep",
     systematic_variance = "approximate"
   ))
+})
+
+test_that("a sampled unit the digest does not place leaves the order unknown", {
+  frame <- data.frame(
+    id = 1:30,
+    st = rep(c("a", "b"), each = 15),
+    m = 1:30,
+    y = (1:30)^1.5 %% 11
+  )
+  s <- sampling_design() |>
+    stratify_by(st) |>
+    draw(n = 5, method = "systematic", control = m) |>
+    execute(frame, seed = 1)
+  expect_identical(build_variance_input(s)$stages[[1]]$order$status, "ok")
+  meta <- attr(s, "metadata")
+  meta$frame_digest$stages[[1]]$selected$sample_row[1] <- 999L
+  attr(s, "metadata") <- meta
+  input <- build_variance_input(s)
+  expect_identical(input$stages[[1]]$order$status, "unmatched")
+  expect_error(
+    build_variance_form(input, systematic = "sd1"),
+    class = "samplyr_error_variance_sort_unavailable"
+  )
 })
 
 ## The forms through the export
@@ -322,6 +337,80 @@ test_that("a systematic first stage takes SD1 on its units' totals", {
   expect_equal(sd_total_vcov(d), between + within)
 })
 
+test_that("a systematic stage below two stages with repeated hits takes SD1", {
+  # Units 1 of stages 1 and 2 expect two hits, so stage-3 keys repeat under
+  # different stage-1 hits that share the last stage-2 hit.
+  frame <- expand.grid(C = 1:4, B = 1:3, A = 1:3)[c("A", "B", "C")]
+  frame$ma <- c(2, 1, 1)[frame$A]
+  frame$mb <- c(2, 1, 1)[frame$B]
+  set.seed(42)
+  frame$y <- round(10 * frame$A + 3 * frame$B + frame$C^2 + runif(36, 0, 5))
+  design <- sampling_design() |>
+    add_stage("a") |>
+    cluster_by(A) |>
+    draw(n = 3, method = "pps_chromy", mos = ma) |>
+    add_stage("b") |>
+    cluster_by(B) |>
+    draw(n = 3, method = "pps_chromy", mos = mb) |>
+    add_stage("c") |>
+    cluster_by(C) |>
+    draw(n = 3, method = "systematic")
+  # Rung 1: the minimum-replacement term of ?variance_estimation on each
+  # stage's unit sums, and SD1 within each stage-2 hit in frame order.
+  pmr_term <- function(g, id, draw, wk, brewer) {
+    u <- tapply(g$u, g[[id]], sum)
+    k <- tapply(g[[draw]], g[[id]], function(x) length(unique(x)))
+    mu <- tapply(1 / g[[wk]], g[[id]], function(x) x[1])
+    f <- mu - floor(mu + 1e-9)
+    extra <- k > floor(mu + 1e-9)
+    m <- sum(extra)
+    z <- (u / k)[extra]
+    c <- if (brewer) 1 - f else rep(1, length(f))
+    list(
+      term = m / (m - 1) * sum(c[extra] * (z - mean(z))^2),
+      mult = ifelse(extra, 1 - c / k^2, 1)[as.character(g[[id]])]
+    )
+  }
+  by_hand <- function(d, brewer) {
+    d$u <- d$.weight * d$y
+    s1 <- pmr_term(d, "A", ".draw_1", ".weight_1", brewer)
+    d$m1 <- s1$mult
+    total <- s1$term
+    for (g in split(d, d$.draw_1)) {
+      s2 <- pmr_term(g, "B", ".draw_2", ".weight_2", brewer)
+      g$m2 <- s2$mult
+      total <- total + g$m1[1] * s2$term
+      for (h in split(g, g$.draw_2)) {
+        z <- h$u[order(h$C)]
+        within <- sd1_by_hand(z, 1 - 1 / h$.weight_3[1])
+        total <- total + h$m1[1] * h$m2[1] * within
+      }
+    }
+    total
+  }
+  for (seed in c(1, 6, 7, 8, 9)) {
+    s <- suppressMessages(execute(design, frame, seed = seed))
+    for (form in c("brewer", "approximate")) {
+      d <- suppressWarnings(
+        as_svrepdesign(
+          s,
+          type = "fay_gen_rep",
+          variance_options = list(
+            systematic = "sd1",
+            minimum_replacement = form
+          )
+        ),
+        classes = "samplyr_warning_systematic_variance"
+      )
+      expect_equal(
+        sd_total_vcov(d),
+        by_hand(as.data.frame(s), brewer = form == "brewer"),
+        info = paste(seed, form)
+      )
+    }
+  }
+})
+
 test_that("the warning names the form, and the option is checked", {
   frame <- data.frame(id = 1:30, y = (1:30) %% 7)
   s <- sampling_design() |>
@@ -360,14 +449,17 @@ test_that("design strata merged for the variance keep their own positions", {
     draw(n = c(a = 1L, b = 1L, c = 4L), method = "systematic")
   same <- 0L
   for (seed in 1:12) {
-    s <- suppressMessages(execute(design, frame, seed = seed))
+    s <- execute(design, frame, seed = seed)
     # The digest numbers units within each design stratum.
     same <- same + (s$at[s$h == "a"] == s$at[s$h == "b"])
-    d <- suppressWarnings(as_svrepdesign(
-      s,
-      type = "fay_gen_rep",
-      variance_options = list(systematic = "sd1")
-    ))
+    d <- suppressWarnings(
+      as_svrepdesign(
+        s,
+        type = "fay_gen_rep",
+        variance_options = list(systematic = "sd1")
+      ),
+      classes = "samplyr_warning_systematic_variance"
+    )
     # Strata a and b, merged, are read with replacement.
     z <- s$.weight * s$y
     c_rows <- s[s$h == "c", ]

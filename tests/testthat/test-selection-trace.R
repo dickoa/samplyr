@@ -29,10 +29,10 @@ test_that("unstratified srswor records a constant-chance pool", {
 test_that("requested size is recorded before capping to the pool", {
   d <- sampling_design() |> draw(n = 200)
   s <- stage_spec(d)
-  res <- suppressWarnings(withr::with_seed(
+  res <- withr::with_seed(
     1,
     samplyr:::sample_units(test_frame, s$strata, s$draw_spec)
-  ))
+  )
   tr <- trace_of(res)
   expect_equal(tr$n_target, 200)
   expect_identical(length(tr$selected), 120L)

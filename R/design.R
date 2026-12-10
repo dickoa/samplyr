@@ -152,3 +152,113 @@ abort_frame_misplaced <- function(
     call = call
   )
 }
+
+#' Does the design alone prove that a stage takes every unit?
+#'
+#' A fraction of one, as one value or as a table of ones, with a fixed-size
+#' draw without replacement and no cap on the take. A named `n` or an `n`
+#' table covers every stratum of the frame, so one whose entries are all
+#' `Inf` takes every unit too, whatever the method (`check_take_all()`). A
+#' finite size needs the frame to show it.
+#' @noRd
+design_takes_every_unit <- function(draw) {
+  if (all(design_whole_pools(draw) %||% FALSE)) {
+    return(TRUE)
+  }
+  frac <- draw$frac
+  if (is.data.frame(frac)) {
+    frac <- frac$frac
+  }
+  is.numeric(frac) &&
+    length(frac) > 0L &&
+    all(frac == 1) &&
+    is_null(draw$max_n) &&
+    is_wor_method(draw) &&
+    !is_random_size_method(draw)
+}
+
+#' The pools a stage's named `n` or `n` table declares taken whole
+#'
+#' One flag per entry, `TRUE` for `Inf`.
+#' @return `NULL` when the stage declares no `Inf`.
+#' @noRd
+design_whole_pools <- function(draw) {
+  n <- draw$n
+  if (is.data.frame(n)) {
+    n <- n$n
+  }
+  whole <- n %in% Inf
+  if (!is.numeric(n) || !any(whole)) {
+    return(NULL)
+  }
+  whole
+}
+
+#' Refuse a combination of stages no execution supports
+#'
+#' Shared by `execute()` and every route that resolves a design without
+#' drawing, so none of them accepts a design `execute()` refuses.
+#' @noRd
+check_design_stage_constraints <- function(stages, call = rlang::caller_env()) {
+  check_one_reserve_stage(stages, call = call)
+  check_balanced_wr_stages(stages, call = call)
+
+  balanced_stages <- which(vapply(
+    stages,
+    function(s) {
+      is_balanced_method(s$draw_spec)
+    },
+    logical(1)
+  ))
+  if (length(balanced_stages) > 2) {
+    abort_samplyr(
+      c(
+        "Balanced sampling ({.val balanced}) is supported for at most 2 stages.",
+        "i" = "Found {.val balanced} at stages {balanced_stages}."
+      ),
+      call = call,
+      class = "samplyr_error_draw_method_argument"
+    )
+  }
+
+  invisible(TRUE)
+}
+
+#' A balanced stage with replacement holds no sampling below it
+#'
+#' Two hits of one unit would draw the stage below independently, and the
+#' variance of that case has no form here yet. A stage below that takes
+#' every unit is the same under every hit.
+#' @noRd
+check_balanced_wr_stages <- function(stages, call = rlang::caller_env()) {
+  for (i in seq_along(stages)) {
+    if (!stages[[i]]$draw_spec$method %in% balanced_wr_methods) {
+      next
+    }
+    below <- stages[seq_along(stages) > i]
+    sampled <- !vapply(
+      below,
+      function(s) {
+        design_takes_every_unit(s$draw_spec)
+      },
+      logical(1)
+    )
+    if (any(sampled)) {
+      abort_samplyr(
+        c(
+          "Stage {i} is drawn with {.val {stages[[i]]$draw_spec$method}} and
+           a stage below it samples.",
+          "x" = "A unit can be hit several times, and the variance of
+                 separate subsamples of one unit has no form here yet.",
+          "i" = "Use the method at the last stage, or above stages that
+                 take every unit with {.code draw(frac = 1)}.
+                 {.val pps_chromy} draws a first stage with replacement
+                 above sampled stages."
+        ),
+        class = "samplyr_error_draw_method_argument",
+        call = call
+      )
+    }
+  }
+  invisible(NULL)
+}

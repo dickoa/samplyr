@@ -43,7 +43,10 @@ coverage_component <- function(
 }
 
 coverage_export <- function(x, ...) {
-  suppressWarnings(as_svrepdesign(x, type = "bootstrap", replicates = 10, ...))
+  suppressWarnings(
+    as_svrepdesign(x, type = "bootstrap", replicates = 10, ...),
+    classes = "samplyr_warning_unlinked_cluster"
+  )
 }
 
 coverage_of <- function(x, ...) {
@@ -77,11 +80,8 @@ test_that("an unreachable cluster warns where the estimate is formed", {
 
   expect_warning(
     as_svrepdesign(shared, type = "bootstrap", replicates = 10),
+    regexp = "h10",
     class = "samplyr_warning_unlinked_cluster"
-  )
-  expect_warning(
-    as_svrepdesign(shared, type = "bootstrap", replicates = 10),
-    regexp = "h10"
   )
 })
 
@@ -127,9 +127,7 @@ test_that("an ordinary sample carries no coverage finding at all", {
   )
   expect_null(
     attr(
-      suppressWarnings(
-        as_svrepdesign(ordinary, type = "bootstrap", replicates = 10)
-      ),
+      as_svrepdesign(ordinary, type = "bootstrap", replicates = 10),
       "samplyr_weight_share_coverage"
     )
   )
@@ -175,11 +173,8 @@ test_that("only the clusters no frame reaches are reported", {
 
   expect_warning(
     as_svrepdesign(frames, type = "bootstrap", replicates = 10),
+    regexp = "any frame of this stack",
     class = "samplyr_warning_unlinked_cluster"
-  )
-  expect_warning(
-    as_svrepdesign(frames, type = "bootstrap", replicates = 10),
-    regexp = "any frame of this stack"
   )
 })
 

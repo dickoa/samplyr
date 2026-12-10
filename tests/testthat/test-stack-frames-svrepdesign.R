@@ -44,9 +44,7 @@ svrep_factor <- function(component, cols = c("in_a", "in_b")) {
 # What one frame's block would compute on its own, which is the quantity the
 # combined design has to add up.
 svrep_component_variance <- function(component, factor, type = "auto") {
-  rep_design <- suppressWarnings(
-    as_svrepdesign(component, type = type, mse = TRUE)
-  )
+  rep_design <- as_svrepdesign(component, type = type, mse = TRUE)
   design <- survey::svrepdesign(
     data = as.data.frame(component),
     repweights = stats::weights(rep_design, "analysis") * factor,
@@ -168,7 +166,7 @@ test_that("each component's scale is folded into the combined rscales", {
   combined <- as_svrepdesign(frames)
 
   components <- lapply(names(frames), function(nm) {
-    suppressWarnings(as_svrepdesign(frames[[nm]], type = "auto", mse = TRUE))
+    as_svrepdesign(frames[[nm]], type = "auto", mse = TRUE)
   })
   expect_identical(components[[1]]$scale, 1)
   expect_false(identical(components[[2]]$scale, 1))
@@ -193,7 +191,7 @@ test_that("frames may take different replicate methods", {
   types <- vapply(
     names(frames),
     function(nm) {
-      suppressWarnings(as_svrepdesign(frames[[nm]], type = "auto"))$type
+      as_svrepdesign(frames[[nm]], type = "auto")$type
     },
     character(1)
   )
@@ -231,7 +229,10 @@ test_that("a PPS frame needs a type its own design supports", {
     class = "samplyr_warning_replicate_wr_first_stage"
   )
   expect_s3_class(
-    suppressWarnings(as_svrepdesign(frames, type = "subbootstrap")),
+    suppressWarnings(
+      as_svrepdesign(frames, type = "subbootstrap"),
+      classes = "samplyr_warning_replicate_wr_first_stage"
+    ),
     "svyrep.design"
   )
 })
@@ -314,9 +315,7 @@ test_that("a component whose weights were shared composites here", {
     key = person_id
   )
 
-  combined <- suppressWarnings(
-    as_svrepdesign(frames, type = "bootstrap", replicates = 30)
-  )
+  combined <- as_svrepdesign(frames, type = "bootstrap", replicates = 30)
   expect_s3_class(combined, "svyrep.design")
 
   # The point estimate does not depend on the replicates, so it is exact.
@@ -365,9 +364,9 @@ test_that("an explicit theta above two frames is refused", {
   expect_s3_class(as_svrepdesign(frames), "svyrep.design")
   expect_error(
     as_svrepdesign(frames, theta = 0.4),
+    regexp = "per domain",
     class = "samplyr_error_survey_multiframe_theta"
   )
-  expect_error(as_svrepdesign(frames, theta = 0.4), regexp = "per domain")
 })
 
 test_that("svrepdesign theta is scalar and in the unit interval", {
@@ -412,21 +411,19 @@ test_that("a two-phase component is refused, and the frame is named", {
     key = id
   )
 
+  # The per-component export raises the same class, so match the frame name.
   expect_error(
     as_svrepdesign(frames),
+    regexp = "\"a\"",
     class = "samplyr_error_svrep_twophase_unsupported"
   )
-  # The per-component export raises the same class, so match the frame name.
-  expect_error(as_svrepdesign(frames), regexp = "\"a\"")
 })
 
 test_that("forwarded arguments reach the components and strays are refused", {
   skip_if_not_installed("survey")
   frames <- svrep_fixture()
 
-  combined <- suppressWarnings(
-    as_svrepdesign(frames, type = "bootstrap", replicates = 25)
-  )
+  combined <- as_svrepdesign(frames, type = "bootstrap", replicates = 25)
   expect_identical(
     ncol(stats::weights(combined, "analysis")),
     50L
@@ -500,13 +497,18 @@ test_that("a frame with an empty primary unit keeps its zero row", {
     frames <- stacks[[estimator]]
     # JK1 warns that it applies the first stage's correction to both.
     combined <- suppressWarnings(
-      as_svrepdesign(frames, type = "JK1", estimator = estimator)
+      as_svrepdesign(frames, type = "JK1", estimator = estimator),
+      classes = c("samplyr_warning_replicate_first_stage_fpc", "simpleWarning")
     )
     # Each frame's own export, its rows composited by the oracle's factor:
     # an equal share on the overlap, or one over the summed chances.
     parts <- lapply(c("a", "b"), function(nm) {
       own <- suppressWarnings(
-        as_svrepdesign(frames[[nm]], type = "JK1", mse = TRUE)
+        as_svrepdesign(frames[[nm]], type = "JK1", mse = TRUE),
+        classes = c(
+          "samplyr_warning_replicate_first_stage_fpc",
+          "simpleWarning"
+        )
       )
       rows <- own$variables
       real <- !is.na(rows$.sample_id)
@@ -593,7 +595,7 @@ test_that("a settled reserve's dropped units composite with their membership", {
   }
   dropped <- as.data.frame(listed)[listed$disp %in% "ineligible", ]
   expect_true(any(dropped$in_B) && any(!dropped$in_B))
-  settled <- suppressWarnings(execute(listed, response_status = disp))
+  settled <- execute(listed, response_status = disp)
   b <- execute(sampling_design() |> draw(n = 4), frame_b, seed = 1001)
   b$disp <- ifelse(b$eligible, "interview", "ineligible")
   stack <- stack_frames(
@@ -602,10 +604,10 @@ test_that("a settled reserve's dropped units composite with their membership", {
     key = id,
     membership = c(A = "in_A", B = "in_B")
   )
-  replicate <- suppressWarnings(as_svrepdesign(stack, type = "auto"))
+  replicate <- as_svrepdesign(stack, type = "auto")
   replicate <- update(replicate, counted = disp %in% "ineligible")
   # By hand, with the multiplicity factor 1/2 on the overlap.
-  exported <- suppressWarnings(as_svydesign(settled))$variables
+  exported <- as_svydesign(settled)$variables
   weight <- unique(exported$.weight[is.na(exported$.sample_id)])
   expect_length(weight, 1L)
   share <- function(both) ifelse(both, 1 / 2, 1)
@@ -637,12 +639,12 @@ test_that("a settled reserve's dropped units composite with their membership", {
     key = id,
     membership = c(A = "in_A", B = "in_B")
   )
-  again <- suppressWarnings(as_svrepdesign(again, type = "auto"))
+  again <- as_svrepdesign(again, type = "auto")
   expect_equal(added_a(again), added_a(replicate))
 
   # A membership joined after the settlement has no value for them.
   bare <- listed[setdiff(names(listed), "in_B")]
-  late <- suppressWarnings(execute(bare, response_status = disp))
+  late <- execute(bare, response_status = disp)
   late$in_B <- late$id >= 5
   stack <- stack_frames(
     A = late,
@@ -651,7 +653,7 @@ test_that("a settled reserve's dropped units composite with their membership", {
     membership = c(A = "in_A", B = "in_B")
   )
   expect_error(
-    suppressWarnings(as_svrepdesign(stack, type = "auto")),
+    as_svrepdesign(stack, type = "auto"),
     regexp = "in_B",
     class = "samplyr_error_stack_frames_membership_missing"
   )
@@ -833,9 +835,7 @@ test_that("a reordered shared component stacks as its recorded order does", {
     set.seed(5)
     survey::svytotal(
       ~y,
-      suppressWarnings(
-        as_svrepdesign(frames, type = "bootstrap", replicates = 50)
-      )
+      as_svrepdesign(frames, type = "bootstrap", replicates = 50)
     )
   }
   recorded <- stacked(shared)

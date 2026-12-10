@@ -330,34 +330,20 @@ resolve_exante_register <- function(
   register <- supplied$frames[[1]]
   keys <- check_exante_key(register, key_col, frame_label, call = call)
 
-  schedule <- stage_frame_schedule(
-    design,
-    supplied$frames,
-    stages = NULL,
-    executed = NULL,
-    draws = FALSE,
-    call = call
-  )
-  check_reserve_order(design, schedule$stages, call = call)
-  design <- resolve_cluster_nesting(design, schedule$entries)
+  scheduled <- exante_schedule(design, supplied$frames, NULL, call = call)
+  schedule <- scheduled$schedule
+  design <- scheduled$design
   validate_certainty_bridge(design, schedule, call = call)
-  # A sample reused as a frame numbers its rows for the new phase.
-  for (i in seq_along(schedule$entries)) {
-    schedule$entries[[i]]$frame <- with_phase_carried_columns(
-      schedule$entries[[i]]$frame
-    )
-  }
-  stage_frames <- effective_register_frames(
-    schedule,
+  effective <- exante_stage_frames(
     design,
-    prn_record = phase_prn_record(register, design, schedule$stages, call),
+    schedule,
+    register,
+    length(design$stages),
     call = call
   )
-  frames_by_stage <- vector("list", length(design$stages))
-  for (i in seq_along(schedule$entries)) {
-    frames_by_stage[[schedule$entries[[i]]$stage]] <- stage_frames[[i]]
-  }
-  check_exante_stage_frames(design, frames_by_stage, call = call)
+  schedule <- effective$schedule
+  stage_frames <- effective$stage_frames
+  frames_by_stage <- effective$by_stage
   # An empty register has no pools, so the strata a take names are not read.
   if (nrow(register) == 0L) {
     return(list(
@@ -381,21 +367,10 @@ resolve_exante_register <- function(
   registry <- NULL
   for (stage_idx in seq_along(design$stages)) {
     stage_frame <- frames_by_stage[[stage_idx]]
-    resolved <- tryCatch(
+    resolved <- with_exante_stage_errors(
       resolve_exante_pools(design, stage_idx, stage_frame, registry),
-      error = function(e) {
-        if (inherits(e, "samplyr_error")) {
-          stop(e)
-        }
-        abort_samplyr(
-          c(
-            "Stage {stage_idx} cannot be resolved ex-ante.",
-            "x" = "{conditionMessage(e)}"
-          ),
-          class = "samplyr_error_exante_unsupported",
-          call = call
-        )
-      }
+      stage_idx,
+      call = call
     )
     stages[[stage_idx]] <- resolved
     registry <- exante_parent_registry(resolved)
@@ -883,7 +858,7 @@ resolve_exante_overlaps <- function(
   }
   # Said once every check a register can fail has passed.
   if (any(unverified)) {
-    cli_warn(
+    warn_samplyr(
       c(
         "The register{?s} of {.val {frames[unverified]}} could not be checked
          unit by unit against the frame its sample was drawn from.",
@@ -982,7 +957,7 @@ check_register_record <- function(component, register, frame, call) {
     !identical(digest$status, "invalidated") &&
     length(digest$frames) == 1L
   if (!usable) {
-    cli_warn(
+    warn_samplyr(
       c(
         "The register of {.val {frame}} could not be checked against the
          frame its sample was drawn from.",
@@ -1138,11 +1113,6 @@ new_resolved_overlaps <- function(
 }
 
 #' @noRd
-is_resolved_overlaps <- function(x) {
-  inherits(x, "samplyr_resolved_overlaps")
-}
-
-#' @noRd
 check_exante_diagonal <- function(
   component,
   resolved,
@@ -1152,15 +1122,14 @@ check_exante_diagonal <- function(
   realized <- 1 / component[[".weight"]]
   gap <- own_frame_disagreement(resolved, realized)
   if (!is_null(gap)) {
-    metadata <- attr(component, "metadata")
     # An occasion's weights carry its activation, which no register holds.
-    cause <- if (is_null(metadata$occasion)) {
+    cause <- if (is_null(sample_occasion(component))) {
       c(
         "i" = "The register given for a frame must be the population that
                frame's design drew from."
       )
     } else {
-      occasion <- sample_occasion_phrase(metadata)
+      occasion <- sample_occasion_phrase(component)
       c(
         "i" = "{.val {frame}} realizes {occasion}. Its weights carry the
                activation of its panels, and the registers resolve the

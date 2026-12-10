@@ -15,10 +15,8 @@ serialization_contract <- local({
         simplifyVector = FALSE
       )
       if (!identical(contract$version, 1L)) {
-        abort_samplyr(
-          "Internal error: unsupported installed document contract version.",
-          class = "samplyr_error_internal",
-          call = NULL
+        abort_internal(
+          "Internal error: unsupported installed document contract version."
         )
       }
     }
@@ -91,10 +89,8 @@ serialization_contract_errors <- function(payload, format = payload$format) {
   contract <- serialization_contract()
   root <- contract$roots[[format]]
   if (is.null(root)) {
-    abort_samplyr(
-      "Internal error: no installed contract for format {.val {format}}.",
-      class = "samplyr_error_internal",
-      call = NULL
+    abort_internal(
+      "Internal error: no installed contract for format {.val {format}}."
     )
   }
   check_serialization_rules(
@@ -274,10 +270,8 @@ check_serialization_rules <- function(x, rules, definitions, path) {
       when = {
         if (!length(check(x, rule$condition))) check(x, rule$rule) else list()
       },
-      abort_samplyr(
-        "Internal error: unknown document contract operation {.val {op}}.",
-        class = "samplyr_error_internal",
-        call = NULL
+      abort_internal(
+        "Internal error: unknown document contract operation {.val {op}}."
       )
     )
     errors <- c(errors, found)

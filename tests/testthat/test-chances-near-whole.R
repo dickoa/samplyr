@@ -99,12 +99,15 @@ test_that("a large pool spreads the rounding of many near-one chances", {
   expect_lt(abs(sum64(got) - 30001), 1e-10)
   checked <- character(0)
   for (method in c("cube", "cube_wr")) {
-    s <- suppressWarnings(suppressMessages(execute(
-      sampling_design() |>
-        draw(n = 30001, method = method, mos = size, aux = x1),
-      frame,
-      seed = 1
-    )))
+    s <- suppressMessages(
+      execute(
+        sampling_design() |>
+          draw(n = 30001, method = method, mos = size, aux = x1),
+        frame,
+        seed = 1
+      ),
+      classes = "samplyr_message_certainty_selected"
+    )
     expect_identical(nrow(s), 30001L, info = method)
     expect_identical(sum(s$id <= 30000), 30000L, info = method)
     checked <- c(checked, method)
@@ -143,10 +146,11 @@ test_that("a pool of chances near one keeps its take for every method", {
         draw(n = 5, method = method, mos = size, spread = c(x1, x2)),
       sampling_design() |> draw(n = 5, method = method, mos = size)
     )
-    expect_no_error(suppressMessages(validate_frame(design, frame)))
-    s <- suppressWarnings(suppressMessages(
-      execute(design, frame, seed = 1, frame_digest = "full")
-    ))
+    expect_no_error(validate_frame(design, frame))
+    s <- suppressMessages(
+      execute(design, frame, seed = 1, frame_digest = "full"),
+      classes = "samplyr_message_certainty_selected"
+    )
     chance <- 1 / s$.weight
     # The four are set whole and the other two rescaled, except under
     # Poisson, which draws with sondage's chances.
@@ -162,9 +166,9 @@ test_that("a pool of chances near one keeps its take for every method", {
     }
     if (!method %in% c(balanced_methods, balanced_wr_methods)) {
       # The joint probabilities take the chances the draw took.
-      joint <- suppressWarnings(joint_expectation(s))[[1]]
+      joint <- joint_expectation(s)[[1]]
       expect_equal(
-        suppressWarnings(joint_expectation(s, frame))[[1]],
+        joint_expectation(s, frame)[[1]],
         joint,
         tolerance = 1e-12,
         info = method
@@ -204,16 +208,14 @@ test_that("a pool that cannot keep its take is refused only where rounding is ne
     )
     if (method %in% c(balanced_methods, balanced_wr_methods)) {
       expect_error(
-        suppressMessages(execute(design, frame, seed = 1)),
+        execute(design, frame, seed = 1),
         class = "samplyr_error_chance_rounding",
         info = method
       )
     } else {
       # The other methods take sondage's chances, minimum replacement
       # included, whose whole parts are then read by sondage's rule.
-      s <- suppressWarnings(suppressMessages(
-        execute(design, frame, seed = 1, frame_digest = "full")
-      ))
+      s <- execute(design, frame, seed = 1, frame_digest = "full")
       expect_equal(1 / s$.weight, pik[s$id], tolerance = 1e-14, info = method)
       if (method %in% pmr_methods) {
         pmr <- samplyr:::build_variance_input(s)$stages[[1]]$pmr
@@ -311,9 +313,10 @@ test_that("every method draws a unit whose chance is near a whole number", {
       sampling_design() |> draw(n = n, method = method, mos = size)
     )
     for (seed in 1:3) {
-      s <- suppressWarnings(suppressMessages(
-        execute(design, frame, seed = seed, frame_digest = "full")
-      ))
+      s <- suppressMessages(
+        execute(design, frame, seed = seed, frame_digest = "full"),
+        classes = "samplyr_message_certainty_selected"
+      )
       # A whole chance is booked: taken once, or both of its two hits.
       expect_identical(
         sum(s$id == 1L),
@@ -326,7 +329,8 @@ test_that("every method draws a unit whose chance is near a whole number", {
         info = paste(method, seed)
       )
       expect_no_error(suppressWarnings(
-        as_svrepdesign(s, type = "fay_gen_rep")
+        as_svrepdesign(s, type = "fay_gen_rep"),
+        classes = "samplyr_warning_systematic_variance"
       ))
     }
     checked <- c(checked, method)
@@ -412,13 +416,13 @@ test_that("a stage with a certainty rule takes the same chances in its joint", {
     id = 1:6,
     size = c(1000, 2 - 5e-11, 0.75, 0.75, 0.5, 1 + 5e-11)
   )
-  s <- suppressMessages(execute(
+  s <- execute(
     sampling_design() |>
       draw(n = 6, method = "pps_chromy", mos = size, certainty_size = 100),
     frame,
     seed = 1,
     frame_digest = "full"
-  ))
+  )
   expect_identical(sum(s$id == 2L), 2L)
   from_frame <- joint_expectation(s, frame)[[1]]
   expect_equal(from_frame, joint_expectation(s)[[1]], tolerance = 1e-12)

@@ -13,7 +13,8 @@ rotation_program(
 }
 \arguments{
 \item{selections}{A named list of executed \code{tbl_sample} objects, one per
-selection. Each must be complete, unmodified and a single replicate.}
+selection. Each must be unmodified and a single replicate, and complete
+unless it is a master whose panels open several cohorts.}
 
 \item{entry_period}{Integer vector of entry periods, named to match
 \code{selections}. Required with a data-frame \code{schedule} and omitted with an
@@ -46,6 +47,17 @@ so that it carries \code{.panel} and a frozen assignment, or \emph{whole}, drawn
 without \code{panels}. A whole selection has one implicit panel numbered 1
 covering all its rows. Activating it is not a subsample, so its weights
 are unchanged.
+
+A master whose panels open several cohorts of households, drawn with a
+schedule that has a \code{visit} column (see \link{panel_assignment}), is never
+complete and enters as it stands. Its occasion reads the cohorts drawn up
+to it, as \code{execute(master, period = p)} does, and an occasion whose
+cohort is not drawn yet is refused. Such a master enters at period 1, and
+the program's schedule must activate its panels where the master's own
+schedule does (\code{samplyr_error_program_cohort_schedule}). The program
+holds the master as it was registered, so register the program again
+after each cohort is drawn. An occasion of it has no receipt, as an
+occasion of the master has none, and the master is written instead.
 }
 
 \section{Entry periods}{

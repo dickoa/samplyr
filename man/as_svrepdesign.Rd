@@ -134,9 +134,11 @@ selection method reaches.
 \section{What is replicated}{
 A single-phase sample is replicated from the design \code{\link[=as_svydesign]{as_svydesign()}} exports,
 multi-stage samples, shared weights, independent frame stacks and settled
-reserves included. Outside \code{"gen_boot"} and \code{"fay_gen_rep"}, a materialized
-occasion is replicated by ultimate clusters, and a window's replicates are
-calibrated on the same totals as its linearized design. \code{"rwyb"} is refused
+reserves included. \link{units_not_fielded} names the types that replicate a
+sample recording the units a stage could not field. Outside \code{"gen_boot"} and
+\code{"fay_gen_rep"}, a materialized occasion is replicated by ultimate clusters,
+and a window's replicates are calibrated on the same totals as its
+linearized design. \code{"rwyb"} is refused
 for an occasion, and \code{"mrbbootstrap"} for one replicated by ultimate
 clusters. Of the two-phase samples, two shapes are replicated, a second phase
 drawn within each final-stage pool of phase 1, which is phase 1's design with

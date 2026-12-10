@@ -207,7 +207,8 @@ test_that("realization-dependent designs are refused", {
     draw(n = 5, method = "pps_brewer", mos = not_there)
   expect_error(
     samplyr::exante_digest(missing_col, test_frame),
-    "not_there"
+    "not_there",
+    class = "samplyr_error_frame_missing_vars"
   )
 })
 
@@ -247,7 +248,10 @@ test_that("the synthetic three-stage design resolves ex-ante", {
   )
 
   # Stage 3 has the same capped pool as the executed-digest fixture.
-  s <- suppressWarnings(design |> execute(frame, seed = 7))
+  s <- suppressWarnings(
+    design |> execute(frame, seed = 7),
+    classes = "samplyr_warning_size_capped"
+  )
   ed <- samplyr::get_frame_digest(s)
   expect_equal(
     sort(d$stages[[2]]$units$chance),

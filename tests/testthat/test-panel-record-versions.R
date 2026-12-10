@@ -575,9 +575,7 @@ test_that("a small-pool policy the record cannot carry is refused", {
 test_that("a scheduled receipt with a permanent policy replays as drawn", {
   master <- prv_master(prv_schedule(), small_pool = "permanent")
   expect_identical(prv_record(master)$small_pool_policy, "permanent")
-  replayed <- suppressMessages(
-    replay_design(read_design(prv_file(master)), prv_frame())
-  )
+  replayed <- replay_design(read_design(prv_file(master)), prv_frame())
   expect_identical(prv_record(replayed)$small_pool_policy, "permanent")
   expect_identical(replayed$.panel, master$.panel)
 })
@@ -785,12 +783,12 @@ prv_numeric_master <- function(stratified) {
     draw(n = 3, method = "pps_brewer", mos = size) |>
     add_stage("el") |>
     draw(n = 4)
-  suppressWarnings(execute(
+  execute(
     d,
     list(psu = psu, el = el),
     seed = 1,
     panels = rotation
-  ))
+  )
 }
 
 test_that("a fresh record activates the same rows under any scipen", {
@@ -884,12 +882,10 @@ test_that("a window's survey export refuses a unit in two pools", {
   # same pools.
   window <- execute(master, period = 1:2)
   expect_error(
-    suppressWarnings(
-      as_svydesign(prv_overlapping(window, lost_pool = 2L, from_pool = 1L))
-    ),
+    as_svydesign(prv_overlapping(window, lost_pool = 2L, from_pool = 1L)),
     class = "samplyr_error_panel_record_malformed"
   )
-  expect_s3_class(suppressWarnings(as_svydesign(window)), "survey.design")
+  expect_s3_class(as_svydesign(window), "survey.design")
 })
 
 prv_without_pools <- function(x, pools) {
@@ -948,7 +944,7 @@ test_that("a window's survey export refuses a record with no pools", {
   window <- execute(master, period = 1:2)
   for (pools in list(list(), NULL)) {
     expect_error(
-      suppressWarnings(as_svydesign(prv_without_pools(window, pools))),
+      as_svydesign(prv_without_pools(window, pools)),
       class = "samplyr_error_panel_record_malformed"
     )
   }
@@ -984,13 +980,13 @@ test_that("a unit listed twice in one pool is refused, not read in its first blo
     draw(n = 9) |>
     add_stage("element") |>
     draw(n = 2, on_empty = "silent")
-  first <- suppressMessages(suppressWarnings(execute(
+  first <- execute(
     design,
     psus,
     stages = 1,
     seed = 1,
     panels = prv_two_periods()
-  )))
+  )
   pool <- prv_record(first)$pools[[1L]]
   expect_identical(as.integer(pool$blocks), c(5L, 4L))
   absent <- as.integer(pool$keys[1L])
@@ -1034,12 +1030,12 @@ test_that("a unit listed twice in one pool is refused, not read in its first blo
 test_that("a pool whose fields disagree is refused before any weight", {
   skip_if_slow()
   frame <- data.frame(id = 1:12)
-  master <- suppressMessages(execute(
+  master <- execute(
     sampling_design() |> draw(n = 9),
     frame,
     seed = 1,
     panels = prv_two_periods()
-  ))
+  )
   expect_identical(nrow(execute(master, period = 1)), 5L)
   window <- execute(master, period = 1:2)
   damage <- list(
@@ -1135,25 +1131,25 @@ test_that("a window's survey export refuses a pool whose fields disagree", {
   skip_if_not_installed("survey")
   master <- withr::with_options(list(scipen = 0), prv_numeric_master(TRUE))
   window <- execute(master, period = 1:2)
-  expect_s3_class(suppressWarnings(as_svydesign(window)), "survey.design")
+  expect_s3_class(as_svydesign(window), "survey.design")
   expect_error(
-    suppressWarnings(as_svydesign(prv_edit_pool(window, function(r) {
+    as_svydesign(prv_edit_pool(window, function(r) {
       r$pools[[1L]]$quotas <- r$pools[[1L]]$quotas[, 2:1, drop = FALSE] + 0L
       r$pools[[1L]]$quotas[1L, ] <- r$pools[[1L]]$quotas[1L, ] + c(1L, 0L)
       r
-    }))),
+    })),
     class = "samplyr_error_panel_record_malformed"
   )
 })
 
 test_that("quotas that do not match the units' panels are refused", {
   frame <- data.frame(id = 1:12)
-  master <- suppressMessages(execute(
+  master <- execute(
     sampling_design() |> draw(n = 9),
     frame,
     seed = 1,
     panels = prv_two_periods()
-  ))
+  )
   quotas <- prv_record(master)$pools[[1L]]$quotas
   # Swapping the panels keeps every row sum, so the layout is valid.
   swapped <- quotas[, 2:1, drop = FALSE]
@@ -1264,13 +1260,13 @@ test_that("a version 7 receipt is refused, and a version 8 one replays", {
   frames <- prv_numeric_frames()
   checked <- character(0)
   for (case in c("plain", "stratified", "lower stage")) {
-    master <- suppressMessages(suppressWarnings(execute(
+    master <- execute(
       prv_numeric_design(case != "plain"),
       frames,
       seed = 1,
       panels = prv_rotation(),
       panel_stage = if (case == "lower stage") 2L
-    )))
+    )
     path <- withr::local_tempfile(fileext = ".json")
     write_design(master, path, frame = frames)
     old <- prv_as_version(path, 7L, 1L)
@@ -1282,9 +1278,7 @@ test_that("a version 7 receipt is refused, and a version 8 one replays", {
     )
 
     # The current receipt and the saved sample keep the master.
-    replayed <- suppressMessages(
-      replay_design(read_design(path), frames, fingerprint = "error")
-    )
+    replayed <- replay_design(read_design(path), frames, fingerprint = "error")
     saved <- withr::local_tempfile(fileext = ".rds")
     saveRDS(master, saved)
     restored <- readRDS(saved)
@@ -1305,9 +1299,7 @@ test_that("a version 7 receipt is refused, and a version 8 one replays", {
     changed <- frames
     changed$psu$size[1] <- 11
     expect_error(
-      suppressMessages(
-        replay_design(read_design(path), changed, fingerprint = "error")
-      ),
+      replay_design(read_design(path), changed, fingerprint = "error"),
       class = "samplyr_error_replay_frame_mismatch",
       info = case
     )
@@ -1319,12 +1311,12 @@ test_that("a version 7 receipt is refused, and a version 8 one replays", {
 test_that("every call of a chained receipt is read under the current version", {
   withr::local_options(scipen = 0)
   frames <- prv_numeric_frames()
-  master <- suppressMessages(suppressWarnings(execute(
+  master <- execute(
     prv_numeric_design(TRUE),
     frames,
     seed = 1,
     panels = prv_rotation()
-  )))
+  )
   occasion <- execute(master, period = 2)
   path <- withr::local_tempfile(fileext = ".json")
   write_design(occasion, path, frame = list(frames))
@@ -1334,8 +1326,10 @@ test_that("every call of a chained receipt is read under the current version", {
   expect_gt(stamps[2], grep('"earlier_calls"', readLines(path)))
 
   # The current chain replays the occasion.
-  replayed <- suppressMessages(
-    replay_design(read_design(path), list(frames), fingerprint = "error")
+  replayed <- replay_design(
+    read_design(path),
+    list(frames),
+    fingerprint = "error"
   )
   expect_identical(replayed$unit_id, occasion$unit_id)
   expect_identical(replayed$.panel, occasion$.panel)
@@ -1359,7 +1353,7 @@ test_that("every call of a chained receipt is read under the current version", {
       field
     ]] <- value
     expect_error(
-      suppressMessages(replay_design(stale, list(frames))),
+      replay_design(stale, list(frames)),
       class = "samplyr_error_panel_record_unsupported",
       info = field
     )
@@ -1367,7 +1361,7 @@ test_that("every call of a chained receipt is read under the current version", {
     stale <- decoded
     attr(stale, "execution")$panel_assignment[[field]] <- value
     expect_error(
-      suppressMessages(replay_design(stale, list(frames))),
+      replay_design(stale, list(frames)),
       class = "samplyr_error_panel_record_unsupported",
       info = field
     )
@@ -1500,7 +1494,7 @@ test_that("a receipt's schedule laid out another way is refused when read", {
     )
   }
   # The record as written reads and replays.
-  replayed <- suppressMessages(replay_design(read_design(path), prv_frame()))
+  replayed <- replay_design(read_design(path), prv_frame())
   expect_identical(replayed$.panel, master$.panel)
   expect_identical(prv_record(replayed)$schedule, prv_record(master)$schedule)
 })
@@ -1535,12 +1529,12 @@ test_that("every schedule the assignment writes is read as written", {
       subround = rep(1:2, each = 4),
       active = c(TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE)
     )),
-    "subrounds()" = suppressMessages(execute(
+    "subrounds()" = execute(
       prv_design(),
       frame,
       seed = 31,
       panels = subrounds(2)
-    )),
+    ),
     "lower stage" = prv_master(
       data.frame(
         panel = rep(1:2, 2),
@@ -1560,7 +1554,7 @@ test_that("every schedule the assignment writes is read as written", {
       info = kind
     )
     path <- prv_file(master)
-    replayed <- suppressMessages(replay_design(read_design(path), frame))
+    replayed <- replay_design(read_design(path), frame)
     expect_identical(replayed$.panel, master$.panel, info = kind)
     expect_identical(replayed$.weight, master$.weight, info = kind)
     expect_identical(
@@ -1606,8 +1600,10 @@ test_that("an active-only schedule is saved as the full grid and a deleted row i
     logical(1)
   )))
 
-  replayed <- suppressMessages(
-    replay_design(read_design(path), prv_frame(), fingerprint = "error")
+  replayed <- replay_design(
+    read_design(path),
+    prv_frame(),
+    fingerprint = "error"
   )
   expect_identical(replayed$.panel, master$.panel)
   expect_identical(replayed$.weight, master$.weight)
@@ -1640,12 +1636,12 @@ test_that("a schedule cut to fewer occasions that changes the block size is refu
     period = rep(1:2, each = 3),
     active = c(TRUE, TRUE, FALSE, FALSE, FALSE, TRUE)
   )
-  master <- suppressMessages(execute(
+  master <- execute(
     sampling_design() |> draw(n = 24),
     frame,
     seed = 1,
     panels = schedule
-  ))
+  )
   record <- prv_record(master)
   expect_identical(c(record$r_min, record$block_size), c(1L, 6L))
 
@@ -1690,13 +1686,13 @@ test_that("a schedule with cohorts keeps its visits in the design file", {
     add_stage() |>
     cluster_by(hh) |>
     draw(n = 4)
-  master <- suppressMessages(execute(
+  master <- execute(
     design,
     eas,
     stages = 1,
     seed = 1,
     panels = schedule
-  ))
+  )
   expect_true(schedule_has_cohorts(prv_record(master)$schedule))
   path <- withr::local_tempfile(fileext = ".json")
   write_design(master, path, frame = eas)
@@ -1723,12 +1719,12 @@ prv_subround_master <- function(schedule = NULL) {
     schedule$active <- seq_len(nrow(schedule)) %in%
       c(1, 2, 3, 4, 5, 9, 11, 12, 16)
   }
-  suppressMessages(execute(
+  execute(
     sampling_design() |> draw(n = 12),
     data.frame(id = 1:40),
     seed = 1,
     panels = schedule
-  ))
+  )
 }
 
 test_that("a design file records the MD5 checksum of its schedule rows", {
@@ -1748,11 +1744,11 @@ test_that("a design file records the MD5 checksum of its schedule rows", {
   path <- prv_file(master)
   shuffled <- prv_stored_record(path)
   shuffled$schedule <- rev(shuffled$schedule)
-  replayed <- suppressMessages(replay_design(
+  replayed <- replay_design(
     read_design(prv_rewrite_record(path, shuffled)),
     prv_frame(),
     fingerprint = "error"
-  ))
+  )
   expect_identical(replayed$.panel, master$.panel)
 })
 
@@ -1834,12 +1830,12 @@ test_that("a schedule edited after its execution is refused when read", {
 
 prv_two_panel_file <- function(panels) {
   frame <- data.frame(id = 1:24)
-  master <- suppressMessages(execute(
+  master <- execute(
     sampling_design() |> draw(n = 12),
     frame,
     seed = 1,
     panels = panels
-  ))
+  )
   path <- withr::local_tempfile(
     fileext = ".json",
     .local_envir = parent.frame()
@@ -1885,11 +1881,11 @@ test_that("a checksum without its schedule is refused, not read as no schedule",
   stored <- prv_stored_record(plain$path)
   expect_null(stored$schedule)
   expect_null(stored$schedule_checksum)
-  replayed <- suppressMessages(replay_design(
+  replayed <- replay_design(
     read_design(plain$path),
     plain$frame,
     fingerprint = "error"
-  ))
+  )
   expect_identical(replayed$.panel, plain$master$.panel)
 })
 
@@ -1919,11 +1915,11 @@ test_that("replay reads the schedule as checked, whatever the number spelling", 
     is.integer,
     logical(1)
   )))
-  replayed <- suppressMessages(replay_design(
+  replayed <- replay_design(
     read_design(respelled),
     file$frame,
     fingerprint = "error"
-  ))
+  )
   expect_identical(replayed$id, file$master$id)
   expect_identical(replayed$.panel, file$master$.panel)
   expect_identical(replayed$.weight, file$master$.weight)

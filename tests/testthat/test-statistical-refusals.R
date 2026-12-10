@@ -14,7 +14,8 @@ test_that("deterministic zero allocations fail in validation, preview and execut
   expect_identical(condition_header(cnd), "validate_frame")
   cnd <- expect_error(
     frame_summary(design, frame),
-    "zero inclusion probability"
+    "zero inclusion probability",
+    class = "samplyr_error_zero_allocation"
   )
   expect_identical(condition_header(cnd), "frame_summary")
   cnd <- expect_error(
@@ -51,7 +52,8 @@ test_that("certainty cannot exhaust the draw while leaving a noncertainty popula
     )
     expect_error(
       exante_expectation(design, frame, key = id),
-      "zero inclusion probability"
+      "zero inclusion probability",
+      class = "samplyr_error_certainty_zero_probability"
     )
   }
   census <- sampling_design() |>
@@ -111,7 +113,10 @@ test_that("occasion and phase exports use current observations including missing
     )
     expect_identical(full$y[outside], rep(1, sum(outside)))
     expect_equal(
-      unname(coef(suppressWarnings(survey::svytotal(~y, fit, na.rm = TRUE)))),
+      unname(coef(suppressWarnings(
+        survey::svytotal(~y, fit, na.rm = TRUE),
+        classes = "simpleWarning"
+      ))),
       sum(s$.weight * s$y, na.rm = TRUE)
     )
   }

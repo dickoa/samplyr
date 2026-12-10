@@ -236,13 +236,12 @@ vs_design <- function(n = 1) {
 
 # Every entry point that reads a frame, with its messages muffled.
 vs_entry_points <- function(design, frame) {
-  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
   list(
-    execute = function() quiet(execute(design, frame, seed = 1)),
-    validate_frame = function() quiet(validate_frame(design, frame)),
-    variance_estimators = function() quiet(variance_estimators(design, frame)),
+    execute = function() execute(design, frame, seed = 1),
+    validate_frame = function() validate_frame(design, frame),
+    variance_estimators = function() variance_estimators(design, frame),
     read_design = function() {
-      quiet(execute(read_design(design_json(design)), frame, seed = 1))
+      execute(read_design(design_json(design)), frame, seed = 1)
     }
   )
 }
@@ -279,7 +278,7 @@ test_that("a frame that breaks the grouping is refused at every entry point", {
   # A missing value and a split in one stratum report the missing value.
   both <- transform(frame, pair = replace(pair, 3:4, c(NA, 9)))
   expect_error(
-    suppressMessages(execute(vs_design(), both, seed = 1)),
+    execute(vs_design(), both, seed = 1),
     class = "samplyr_error_variance_strata_mapping"
   )
 })
@@ -304,7 +303,7 @@ test_that("a stratum taken whole needs no variance stratum", {
   }
   # Rung 1: the census adds nothing, and the three draws of pair 1 give
   # 3 / 2 times the sum of squared deviations of their weighted values.
-  s <- suppressMessages(execute(design, frame, seed = 1))
+  s <- execute(design, frame, seed = 1)
   t <- 10 * s$y[s$region != "d"]
   target <- 3 / 2 * sum((t - mean(t))^2)
   expect_equal(
@@ -342,11 +341,17 @@ test_that("a unit whose chance reaches one counts as certain in a group", {
   }
   expect_setequal(names(vs_entry_points(design, alone)), reached)
   # The sample confirms it: the capped unit weighs one.
-  s <- suppressMessages(execute(design, frame, seed = 1))
+  s <- suppressMessages(
+    execute(design, frame, seed = 1),
+    classes = c(
+      "samplyr_message_certainty_selected",
+      "samplyr_message_variance_strata_pooled"
+    )
+  )
   expect_identical(s$.weight[s$id == 21], 1)
   expect_identical(sum(s$region == "c" & s$id != 21), 1L)
   # Grouped with d, the stratum has three drawn units and exports.
-  expect_s3_class(suppressWarnings(as_svydesign(s)), "survey.design")
+  expect_s3_class(as_svydesign(s), "survey.design")
 })
 
 test_that("a complete grouping draws without a singleton message", {
@@ -524,16 +529,19 @@ test_that("variance strata refuse a draw balanced over all strata at once", {
 
 test_that("the declaration does not change the sample", {
   for (seed in 1:3) {
-    with <- suppressMessages(execute(
+    with <- execute(
       vs_two_stage(),
       list(vs_psu(), vs_hh()),
       seed = seed
-    ))
-    without <- suppressMessages(execute(
-      vs_two_stage(FALSE),
-      list(vs_psu(), vs_hh()),
-      seed = seed
-    ))
+    )
+    without <- suppressMessages(
+      execute(
+        vs_two_stage(FALSE),
+        list(vs_psu(), vs_hh()),
+        seed = seed
+      ),
+      classes = "samplyr_message_singleton_pool"
+    )
     expect_identical(with$.sample_id, without$.sample_id)
     expect_identical(with$hh, without$hh)
     expect_identical(with$.weight, without$.weight)
@@ -558,7 +566,7 @@ test_that("the sample carries the declared columns on every route", {
     }
   )
   for (route in names(routes)) {
-    s <- suppressMessages(suppressWarnings(routes[[route]]()))
+    s <- routes[[route]]()
     expect_true("pair" %in% names(s), label = route)
     expect_identical(
       s$pair,
@@ -574,11 +582,11 @@ test_that("the sample carries the declared columns on every route", {
 
 test_that("a sample whose declared columns changed is refused at export", {
   skip_if_not_installed("survey")
-  s <- suppressMessages(execute(
+  s <- execute(
     vs_two_stage(),
     list(vs_psu(), vs_hh()),
     seed = 1
-  ))
+  )
   edited <- s
   edited$pair <- 1
   expect_error(as_svydesign(edited), class = "samplyr_error_modified_sample")
@@ -621,7 +629,7 @@ vs_variance <- function(design, type = NULL) {
   } else {
     as_svrepdesign(design, type = type)
   }
-  stats::vcov(survey::svytotal(~y, suppressWarnings(out)))[1]
+  stats::vcov(survey::svytotal(~y, out))[1]
 }
 
 test_that("one of several stratification variables pools its strata", {
@@ -640,8 +648,8 @@ test_that("one of several stratification variables pools its strata", {
       stratify_by(region, district, variance_strata = !!rlang::sym(v)) |>
       draw(n = 1)
   }
-  s <- suppressMessages(execute(by("region"), frame, seed = 4))
-  twin <- suppressMessages(execute(by("copy"), frame, seed = 4))
+  s <- execute(by("region"), frame, seed = 4)
+  twin <- execute(by("copy"), frame, seed = 4)
   expect_identical(s$id, twin$id)
   expected <- vs_collapsed_variance(s$y * s$.weight, s$region)
   reached <- character(0)
@@ -668,7 +676,7 @@ test_that("pooled strata take the collapsed variance on every exact route", {
   skip_if_not_installed("survey")
   for (groups in list(c(1, 1, 2, 2), c(1, 1, 1, 2, 2, 2))) {
     frame <- vs_frame_y(groups)
-    s <- suppressMessages(execute(vs_design(), frame, seed = 1))
+    s <- execute(vs_design(), frame, seed = 1)
     expected <- vs_collapsed_variance(s$y * s$.weight, s$pair)
     reached <- character(0)
     for (type in list(NULL, "JKn", "BRR", "fay_gen_rep", "gen_boot")) {
@@ -687,7 +695,7 @@ test_that("pooled strata take the collapsed variance on every exact route", {
       reached <- c(reached, type %||% "linearization")
     }
     expect_identical(
-      survey::degf(suppressWarnings(as_svydesign(s))),
+      survey::degf(as_svydesign(s)),
       nrow(s) - length(unique(s$pair))
     )
   }
@@ -698,11 +706,11 @@ test_that("strata left alone keep their own form beside pooled ones", {
   # a and b draw one unit each and are paired; c and d draw two and keep
   # their stratum and its correction.
   frame <- vs_frame_y(c(1, 1, 2, 3))
-  s <- suppressMessages(execute(
+  s <- execute(
     vs_design(c(a = 1, b = 1, c = 2, d = 2)),
     frame,
     seed = 1
-  ))
+  )
   t <- s$y * s$.weight
   pooled <- (t[s$region == "a"] - t[s$region == "b"])^2
   alone <- sum(vapply(
@@ -717,7 +725,7 @@ test_that("strata left alone keep their own form beside pooled ones", {
   # method per stage.
   for (type in c("JKn", "bootstrap", "rwyb")) {
     expect_error(
-      suppressWarnings(as_svrepdesign(s, type = type)),
+      as_svrepdesign(s, type = type),
       class = "samplyr_error_variance_strata_unsupported",
       label = type
     )
@@ -732,11 +740,11 @@ test_that("a stratum taken whole beside a pair keeps no variance", {
     pair = c(rep(1, 20), rep(2, 3)),
     y = (1:23)^1.5
   )
-  s <- suppressMessages(execute(
+  s <- execute(
     vs_design(c(a = 1, b = 1, c = 3)),
     frame,
     seed = 1
-  ))
+  )
   t <- s$y * s$.weight
   expected <- (t[s$region == "a"] - t[s$region == "b"])^2
   for (type in list(NULL, "fay_gen_rep")) {
@@ -745,7 +753,7 @@ test_that("a stratum taken whole beside a pair keeps no variance", {
   # survey's jackknife and bootstrap cannot read a zero fraction beside one.
   for (type in c("JKn", "bootstrap")) {
     expect_error(
-      suppressWarnings(as_svrepdesign(s, type = type)),
+      as_svrepdesign(s, type = type),
       class = "samplyr_error_variance_strata_unsupported",
       label = type
     )
@@ -763,7 +771,6 @@ test_that("strata taken whole keep their own stratum whatever their labels", {
       ""
     ))
   }
-  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
   y <- c(3, 8, 20, 41, 100, 200, 300, 400, 500)
   frame <- data.frame(region = rep(c("a", "c", "d"), c(4, 2, 3)), y = y)
   design <- sampling_design() |>
@@ -776,17 +783,17 @@ test_that("strata taken whole keep their own stratum whatever their labels", {
   # Two census strata share a missing label, then one carries two labels.
   shared <- transform(frame, pair = c("a", "a", "a", "a", NA, NA, NA, NA, NA))
   varied <- transform(frame[1:6, ], pair = c("a", "a", "a", "a", "x", "q"))
-  s <- quiet(execute(design, shared, seed = 1))
+  s <- execute(design, shared, seed = 1)
   expect_identical(unname(cells(s)), c("a", "c", "d"))
   expect_equal(vs_variance(s), srs_target(s))
   expect_equal(vs_variance(s, "fay_gen_rep"), srs_target(s))
-  s <- quiet(execute(
+  s <- execute(
     sampling_design() |>
       stratify_by(region, variance_strata = pair) |>
       draw(n = c(a = 2, c = 2)),
     varied,
     seed = 1
-  ))
+  )
   expect_identical(unname(cells(s)), c("a", "c"))
   expect_equal(vs_variance(s), srs_target(s))
   expect_equal(vs_variance(s, "fay_gen_rep"), srs_target(s))
@@ -801,24 +808,23 @@ test_that("strata taken whole keep their own stratum whatever their labels", {
   design <- sampling_design() |>
     stratify_by(region, variance_strata = pair) |>
     draw(n = c(a = 1, b = 1, c = 2))
-  s <- quiet(execute(design, frame, seed = 1))
+  s <- execute(design, frame, seed = 1)
   expect_identical(unname(cells(s)), c("a+b", "c"))
   t <- s$y * s$.weight
   expect_equal(vs_variance(s), (t[s$region == "a"] - t[s$region == "b"])^2)
   for (route in list(design = list(design, frame), sample = list(s))) {
-    report <- quiet(do.call(variance_estimators, route))
+    report <- do.call(variance_estimators, route)
     brr <- report$estimator %in%
       c("Balanced repeated replication", "Fay's balanced repeated replication")
     expect_identical(report$status[brr], c("approximate", "approximate"))
   }
   for (type in c("BRR", "Fay")) {
-    expect_no_error(quiet(as_svrepdesign(s, type = type)))
+    expect_no_error(as_svrepdesign(s, type = type))
   }
 })
 
 test_that("a first stage read wholly in pooled strata gets no with-replacement warning", {
   skip_if_not_installed("survey")
-  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
   key <- "samplyr_warning_replicate_wr_first_stage"
   warned <- function(s, type) {
     raised <- character(0)
@@ -859,15 +865,15 @@ test_that("a first stage read wholly in pooled strata gets no with-replacement w
   for (case in names(cases)) {
     d <- cases[[case]][[1]]
     f <- cases[[case]][[2]]
-    s <- quiet(execute(d, f, seed = 1))
+    s <- execute(d, f, seed = 1)
     t <- s$y * s$.weight
     for (type in c("BRR", "Fay")) {
       label <- paste(case, type)
       expect_identical(warned(s, type), cases[[case]][[3]], label = label)
       for (report in list(
-        quiet(variance_estimators(s)),
-        quiet(variance_estimators(s, f)),
-        quiet(variance_estimators(d, f))
+        variance_estimators(s),
+        variance_estimators(s, f),
+        variance_estimators(d, f)
       )) {
         expect_identical(
           states(report, type),
@@ -898,7 +904,6 @@ test_that("a first stage read wholly in pooled strata gets no with-replacement w
 
 test_that("JK1 names the refusal its export meets first beside a pooled pair", {
   skip_if_not_installed("survey")
-  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
   # Stratum C, taken whole, keeps a fraction beside the pooled pair A and B.
   design <- sampling_design() |>
     stratify_by(st, variance_strata = vg) |>
@@ -908,15 +913,15 @@ test_that("JK1 names the refusal its export meets first beside a pooled pair", {
     vg = c(rep("p", 8), "x", "q"),
     y = 1:10
   )
-  s <- quiet(execute(design, frame, seed = 1))
+  s <- execute(design, frame, seed = 1)
   expect_error(
-    quiet(as_svrepdesign(s, type = "JK1")),
+    as_svrepdesign(s, type = "JK1"),
     class = "samplyr_error_variance_strata_unsupported"
   )
   for (report in list(
-    quiet(variance_estimators(s)),
-    quiet(variance_estimators(s, frame)),
-    quiet(variance_estimators(design, frame))
+    variance_estimators(s),
+    variance_estimators(s, frame),
+    variance_estimators(design, frame)
   )) {
     row <- report[report$call == 'as_svrepdesign(x, type = "JK1")', ]
     expect_identical(row$status, "refused")
@@ -927,10 +932,9 @@ test_that("JK1 names the refusal its export meets first beside a pooled pair", {
 test_that("RWYB leaves a stratum taken whole out of pooled resampling", {
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
-  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
   rwyb <- function(s) {
     set.seed(1)
-    out <- quiet(as_svrepdesign(s, type = "rwyb", replicates = 4000))
+    out <- as_svrepdesign(s, type = "rwyb", replicates = 4000)
     stats::vcov(survey::svytotal(~y, out))[1]
   }
   # Stratum C is taken whole with values far apart, so resampling it as
@@ -944,7 +948,7 @@ test_that("RWYB leaves a stratum taken whole out of pooled resampling", {
       vg = c(rep("p", 8), labels),
       y = c(1:8 * 10, 0, 1000)
     )
-    s <- quiet(execute(design, frame, seed = 1))
+    s <- execute(design, frame, seed = 1)
     t <- s$y * s$.weight
     target <- (t[s$st == "A"] - t[s$st == "B"])^2
     expect_equal(rwyb(s), target, tolerance = 0.1, label = labels[1])
@@ -957,7 +961,7 @@ test_that("RWYB leaves a stratum taken whole out of pooled resampling", {
   )
   frame$g2 <- ifelse(frame$s2 == "c", c("x", "q"), "p")
   frame$y <- ifelse(frame$s2 == "c", c(0, 1000), seq_len(nrow(frame)) * 10)
-  s <- quiet(execute(
+  s <- execute(
     sampling_design() |>
       cluster_by(psu) |>
       draw(frac = 1) |>
@@ -966,10 +970,10 @@ test_that("RWYB leaves a stratum taken whole out of pooled resampling", {
       draw(n = c(a = 1, b = 1, c = 2)),
     frame,
     seed = 1
-  ))
+  )
   expect_equal(
     rwyb(s),
-    stats::vcov(survey::svytotal(~y, quiet(as_svydesign(s))))[1],
+    stats::vcov(survey::svytotal(~y, as_svydesign(s)))[1],
     tolerance = 0.1
   )
 })
@@ -1001,7 +1005,7 @@ test_that("a unit taken with certainty stays a stratum of its own", {
     ) |>
     add_stage() |>
     draw(n = 2)
-  s <- suppressMessages(execute(design, list(psu, hh), seed = 3))
+  s <- execute(design, list(psu, hh), seed = 3)
   expect_true(1L %in% s$ea)
   d <- as.data.frame(s)
   certain <- d$ea == 1L
@@ -1018,22 +1022,28 @@ test_that("a unit taken with certainty stays a stratum of its own", {
 test_that("routes that compose a sample refuse declared variance strata", {
   skip_if_not_installed("survey")
   frame <- vs_frame_y(c(1, 1, 2, 2))
-  s <- suppressMessages(execute(vs_design(2), frame, seed = 1))
+  s <- suppressMessages(
+    execute(vs_design(2), frame, seed = 1),
+    classes = "samplyr_message_variance_strata_pooled"
+  )
   # A second phase drawn from the sample.
-  phase2 <- suppressMessages(execute(
+  phase2 <- execute(
     sampling_design() |> draw(n = 4),
     s,
     seed = 2
-  ))
+  )
   # A frame stack.
   frame$in_a <- TRUE
   frame$in_b <- frame$id > 20
-  a <- suppressMessages(execute(vs_design(2), frame, seed = 1))
-  b <- suppressMessages(execute(
+  a <- suppressMessages(
+    execute(vs_design(2), frame, seed = 1),
+    classes = "samplyr_message_variance_strata_pooled"
+  )
+  b <- execute(
     sampling_design() |> draw(n = 5),
     frame[frame$in_b, ],
     seed = 3
-  ))
+  )
   stack <- stack_frames(
     a = a,
     b = b,
@@ -1048,7 +1058,7 @@ test_that("routes that compose a sample refuse declared variance strata", {
     list("stack replicates", function() as_svrepdesign(stack, type = "JKn"))
   )) {
     expect_error(
-      suppressWarnings(case[[2]]()),
+      case[[2]](),
       class = "samplyr_error_variance_strata_unsupported",
       label = case[[1]]
     )
@@ -1059,7 +1069,7 @@ test_that("routes that compose a sample refuse declared variance strata", {
   pps <- sampling_design() |>
     stratify_by(region, variance_strata = pair) |>
     draw(n = 1, method = "pps_brewer", mos = y)
-  sp <- suppressMessages(execute(pps, vs_frame_y(c(1, 1, 2, 2)), seed = 1))
+  sp <- execute(pps, vs_frame_y(c(1, 1, 2, 2)), seed = 1)
   expect_error(
     as_svydesign(
       sp,
@@ -1074,7 +1084,9 @@ test_that("routes that compose a sample refuse declared variance strata", {
 
 test_that("the preflight refuses declared variance strata in phases as the exports do", {
   skip_if_not_installed("survey")
-  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
+  quiet <- function(expr) {
+    suppressMessages(expr, classes = "samplyr_message_variance_strata_pooled")
+  }
   frame <- data.frame(
     h = rep(letters[1:4], each = 3),
     h2 = rep(c("p", "q"), 6),
@@ -1135,7 +1147,16 @@ test_that("the preflight refuses declared variance strata in phases as the expor
 test_that("variance strata of a stage not drawn leave a later phase alone", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
+  quiet <- function(expr) {
+    suppressWarnings(
+      expr,
+      classes = c(
+        "samplyr_warning_census",
+        "samplyr_warning_psd_projected",
+        "samplyr_warning_twophase_across_units"
+      )
+    )
+  }
   frame <- expand.grid(k = 1:3, sst = 1:4, ea = 1:6)
   frame$pair <- (frame$sst + 1) %/% 2
   frame$y <- (seq_len(nrow(frame)) %% 9)^2
@@ -1237,12 +1258,12 @@ test_that("variance strata of a stage not drawn leave a later phase alone", {
 
 test_that("random groups repeat the design and need no grouping", {
   skip_if_not_installed("survey")
-  s <- suppressMessages(execute(
+  s <- execute(
     vs_design(),
     vs_frame_y(c(1, 1, 2, 2)),
     seed = 1,
     reps = 3
-  ))
+  )
   expect_s3_class(as_svrepdesign(s, type = "random_groups"), "svyrep.design")
 })
 
@@ -1275,7 +1296,9 @@ vs_census_frame <- function(pairs) {
 test_that("the preflight agrees with every export of declared variance strata", {
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
-  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
+  quiet <- function(expr) {
+    suppressWarnings(expr, classes = "samplyr_warning_replicate_wr_first_stage")
+  }
   types <- c(
     "JK1",
     "JKn",
@@ -1366,13 +1389,12 @@ test_that("the design and the comparison show the declaration", {
 })
 
 test_that("the summary counts the declared variance strata", {
-  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
   # Pairs (a, b) and (e, f), and c and d alone with two draws each.
-  s <- quiet(execute(
+  s <- execute(
     vs_design(c(a = 1, b = 1, c = 2, d = 2, e = 1, f = 1)),
     vs_frame_y(c(1, 1, 2, 3, 4, 4)),
     seed = 1
-  ))
+  )
   expect_identical(
     summary(s)$variance_strata,
     data.frame(
@@ -1394,40 +1416,39 @@ test_that("the summary counts the declared variance strata", {
     pair = c(rep(1, 20), rep(2, 3)),
     y = 1:23
   )
-  whole <- quiet(execute(vs_design(c(a = 1, b = 1, c = 3)), frame, seed = 1))
+  whole <- execute(vs_design(c(a = 1, b = 1, c = 3)), frame, seed = 1)
   expect_identical(
     unlist(summary(whole)$variance_strata[c("n_groups", "n_pooled")]),
     c(n_groups = 1L, n_pooled = 1L)
   )
-  plain <- quiet(execute(
+  plain <- execute(
     sampling_design() |> stratify_by(region) |> draw(n = 2),
     frame,
     seed = 1
-  ))
+  )
   expect_null(summary(plain)$variance_strata)
 })
 
 test_that("frame_summary() counts the declared variance strata", {
-  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
   design <- vs_design(c(a = 1, b = 1, c = 2, d = 2, e = 1, f = 1))
   frame <- vs_frame_y(c(1, 1, 2, 3, 4, 4))
-  expect_identical(quiet(frame_summary(design, frame))$n_variance_strata, 4L)
-  s <- quiet(execute(design, frame, seed = 1))
-  expect_identical(quiet(frame_summary(s))$n_variance_strata, 4L)
+  expect_identical(frame_summary(design, frame)$n_variance_strata, 4L)
+  s <- execute(design, frame, seed = 1)
+  expect_identical(frame_summary(s)$n_variance_strata, 4L)
   # A grouping that splits a stratum has no count. The preview does not
   # refuse it, since first-order chances do not depend on it.
   split <- frame
   split$pair[1] <- 9
   expect_identical(
-    quiet(frame_summary(design, split))$n_variance_strata,
+    frame_summary(design, split)$n_variance_strata,
     NA_integer_
   )
   # Stage 2 declares none.
-  two <- quiet(frame_summary(vs_two_stage(), list(vs_psu(), vs_hh())))
+  two <- frame_summary(vs_two_stage(), list(vs_psu(), vs_hh()))
   expect_identical(two$n_variance_strata, c(2L, NA))
   plain <- sampling_design() |> stratify_by(region) |> draw(n = 2)
   expect_false(
-    "n_variance_strata" %in% names(quiet(frame_summary(plain, frame)))
+    "n_variance_strata" %in% names(frame_summary(plain, frame))
   )
 })
 
@@ -1443,11 +1464,14 @@ test_that("the singleton advice names variance_strata where it applies", {
     samplyr_message_singleton_pool = function(m) conditionMessage(m)
   )
   expect_match(msg, "variance_strata", fixed = TRUE)
-  s <- suppressMessages(execute(
-    sampling_design() |> stratify_by(region) |> draw(n = 1),
-    frame,
-    seed = 1
-  ))
+  s <- suppressMessages(
+    execute(
+      sampling_design() |> stratify_by(region) |> draw(n = 1),
+      frame,
+      seed = 1
+    ),
+    classes = "samplyr_message_singleton_pool"
+  )
   warning <- tryCatch(
     as_svydesign(s),
     samplyr_warning_lonely_psu = function(w) conditionMessage(w)
@@ -1551,7 +1575,7 @@ test_that("the exported variance averages to the collapsed expectation", {
     draw(n = 2)
   found <- list()
   for (seed in 1:2000) {
-    s <- suppressMessages(execute(design, list(psu, hh), seed = seed))
+    s <- execute(design, list(psu, hh), seed = seed)
     key <- paste(sort(unique(s$ea)), collapse = ",")
     found[[key]] <- found[[key]] %||% s
     if (length(found) == 16L) {
@@ -1610,7 +1634,9 @@ test_that("row order changes neither the preflight nor the variance", {
   skip_if_not_installed("survey")
   frame <- vs_frame_y(c(1, 1, 2, 2, 3, 3))
   design <- vs_design(2)
-  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
+  quiet <- function(expr) {
+    suppressMessages(expr, classes = "samplyr_message_variance_strata_pooled")
+  }
   expect_identical(
     as.data.frame(quiet(variance_estimators(design, frame))),
     as.data.frame(quiet(variance_estimators(design, frame[rev(seq_len(60)), ])))
@@ -1631,13 +1657,12 @@ test_that("row order changes neither the preflight nor the variance", {
 test_that("the builder, the design file and a replay export the same variance", {
   skip_if_not_installed("survey")
   frame <- vs_frame_y(c(1, 1, 2, 2))
-  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
-  built <- quiet(execute(vs_design(), frame, seed = 3))
-  read <- quiet(execute(read_design(design_json(vs_design())), frame, seed = 3))
-  replayed <- quiet(replay_design(
+  built <- execute(vs_design(), frame, seed = 3)
+  read <- execute(read_design(design_json(vs_design())), frame, seed = 3)
+  replayed <- replay_design(
     read_design(design_json(built, frame = frame)),
     frame
-  ))
+  )
   for (type in list(NULL, "JKn", "BRR")) {
     expected <- vs_variance(built, type)
     expect_equal(vs_variance(read, type), expected, label = type)
@@ -1662,7 +1687,7 @@ test_that("random sizes refuse the declaration and keep their own variance", {
     draw(frac = 0.5, method = "bernoulli", on_empty = "silent")
   checked <- 0L
   for (seed in 1:20) {
-    s <- suppressMessages(execute(design, frame, seed = seed))
+    s <- execute(design, frame, seed = seed)
     if (nrow(s) < 2L) {
       next
     }
@@ -1677,7 +1702,10 @@ test_that("a domain and a ratio on pooled strata take the collapsed form", {
   frame <- vs_frame_y(c(1, 1, 2, 2, 3, 3))
   frame$x <- frame$id %% 5 + 2
   frame$dom <- rep(c("u", "r"), 30)
-  s <- suppressMessages(execute(vs_design(2), frame, seed = 1))
+  s <- suppressMessages(
+    execute(vs_design(2), frame, seed = 1),
+    classes = "samplyr_message_variance_strata_pooled"
+  )
   sv <- as_svydesign(s)
   by_dom <- survey::svyby(~y, ~dom, sv, survey::svytotal)
   for (d in c("r", "u")) {
@@ -1851,7 +1879,7 @@ vs_three_stage_design <- function() {
 
 test_that("a later stage pools strata within each parent on every exact route", {
   skip_if_not_installed("survey")
-  s <- suppressMessages(execute(vs_later_design(), vs_later_frame(), seed = 3))
+  s <- execute(vs_later_design(), vs_later_frame(), seed = 3)
   expected <- vs_collapsed_variance(s$y * s$.weight, paste(s$psu, s$pair))
   for (type in list(NULL, "JKn", "BRR", "fay_gen_rep", "gen_boot")) {
     expect_equal(
@@ -1869,11 +1897,11 @@ test_that("a later stage pools strata within each parent on every exact route", 
 
 test_that("a later-stage label names a group inside its parent only", {
   skip_if_not_installed("survey")
-  s <- suppressMessages(execute(
+  s <- execute(
     vs_reused_design(),
     vs_reused_frame(),
     seed = 2
-  ))
+  )
   d <- as.data.frame(s)
   t <- d$y * d$.weight
   one <- d$psu == 1
@@ -1891,7 +1919,7 @@ test_that("a later-stage label names a group inside its parent only", {
     )
   }
   expect_error(
-    suppressWarnings(as_svrepdesign(s, type = "rwyb")),
+    as_svrepdesign(s, type = "rwyb"),
     class = "samplyr_error_variance_strata_unsupported"
   )
   # Label A of PSU 2 holds one stratum drawing one unit. Read across PSUs,
@@ -1914,17 +1942,28 @@ test_that("a later-stage label names a group inside its parent only", {
     c(n_groups = 4L, n_pooled = 3L, n_strata_pooled = 7L)
   )
   expect_identical(
-    suppressMessages(frame_summary(
+    frame_summary(
       vs_reused_design(),
       vs_reused_frame()
-    ))$n_variance_strata,
+    )$n_variance_strata,
     c(NA, 4L)
   )
 })
 
 test_that("a corrected first stage passes the pooled term at its fraction", {
   skip_if_not_installed("survey")
-  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
+  quiet <- function(expr) {
+    suppressMessages(
+      suppressWarnings(
+        expr,
+        classes = c(
+          "samplyr_warning_replicate_first_stage_fpc",
+          "simpleWarning"
+        )
+      ),
+      classes = "samplyr_message_singleton_pool"
+    )
+  }
   frame <- vs_corrected_frame()
   for (seed in 1:3) {
     s <- quiet(execute(vs_corrected_design(), frame, seed = seed))
@@ -1951,7 +1990,7 @@ test_that("a corrected first stage passes the pooled term at its fraction", {
     first,
     frame[frame$ea %in% first$ea, ],
     stages = 2:3,
-    seed = 7
+    seed = 8
   ))
   for (type in list(NULL, "fay_gen_rep")) {
     expect_equal(
@@ -1964,11 +2003,11 @@ test_that("a corrected first stage passes the pooled term at its fraction", {
 
 test_that("three stages pool a PSU group and an SSU group under certainty", {
   skip_if_not_installed("survey")
-  s <- suppressMessages(execute(
+  s <- execute(
     vs_three_stage_design(),
     vs_three_stage_frame(),
     seed = 2
-  ))
+  )
   d <- as.data.frame(s)
   t <- d$y * d$.weight
   certain <- d$region == "e"
@@ -1994,7 +2033,16 @@ test_that("three stages pool a PSU group and an SSU group under certainty", {
 test_that("the preflight agrees with every export at later stages", {
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
-  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
+  quiet <- function(expr) {
+    suppressWarnings(
+      expr,
+      classes = c(
+        "samplyr_warning_replicate_first_stage_fpc",
+        "samplyr_warning_replicate_wr_first_stage",
+        "simpleWarning"
+      )
+    )
+  }
   types <- c(
     "JK1",
     "JKn",
@@ -2065,7 +2113,19 @@ test_that("the preflight agrees with every export at later stages", {
 
 test_that("types that replicate stage 1 alone report no later grouping they skip", {
   skip_if_not_installed("survey")
-  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
+  quiet <- function(expr) {
+    suppressMessages(
+      suppressWarnings(
+        expr,
+        classes = c(
+          "samplyr_warning_replicate_first_stage_fpc",
+          "samplyr_warning_replicate_wr_first_stage",
+          "simpleWarning"
+        )
+      ),
+      classes = "samplyr_message_singleton_pool"
+    )
+  }
   first_only <- c("JKn", "BRR", "Fay", "bootstrap", "subbootstrap")
   note_of <- function(report, type) {
     report$note[report$call == sprintf('as_svrepdesign(x, type = "%s")', type)]

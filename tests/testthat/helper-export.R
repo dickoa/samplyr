@@ -1,4 +1,4 @@
-# Shared checks for test-export-equivalence.R: exported weights equal `.weight`,
+# Shared checks for the export tests: exported weights equal `.weight`,
 # the total equals sum(.weight * y) and the reference, the variance equals the
 # reference variance, and the design has the expected number of stages.
 
@@ -69,7 +69,7 @@ mc_variance_ratio <- function(design, frame, y, reps, export, seed0 = 1000L) {
     function(r) {
       # The designs hold certainty units on purpose, reported on every run.
       s <- withCallingHandlers(
-        suppressWarnings(execute(design, frame, seed = seed0 + r)),
+        execute(design, frame, seed = seed0 + r),
         samplyr_message_certainty_selected = function(m) {
           invokeRestart("muffleMessage")
         }
@@ -87,7 +87,7 @@ mc_variance_ratio <- function(design, frame, y, reps, export, seed0 = 1000L) {
 }
 
 # A phase 2 drawn across the phase-1 units warns at export. The warning is
-# asserted in test-export-equivalence.R, so tests about something else mute it.
+# asserted in test-export-twophase.R, so tests about something else mute it.
 # For a test about something else, a known overstatement of `method =
 # "approx"` and `"simple"` when phase 2 subsamples inside phase-1 units.
 quiet_approx <- function(expr) {
@@ -106,4 +106,28 @@ quiet_across <- function(expr) {
       invokeRestart("muffleWarning")
     }
   )
+}
+
+## Two-phase and occasion export keep every stage's strata
+#
+# Stratum means 100 apart make a pooled phase move the total, not only the
+# variance. Each reference is a hand-written survey::twophase() call.
+
+twophase_strata_population <- function(n_psu = 12) {
+  pop <- expand.grid(person = 1:20, h = 1:2, psu = seq_len(n_psu))
+  pop$id <- seq_len(nrow(pop))
+  pop$y <- 100 * pop$h + pop$person + pop$psu
+  pop$g <- rep(c("u", "v"), length.out = nrow(pop))
+  pop
+}
+
+## The pps argument
+
+pps_fixture <- function() {
+  set.seed(1)
+  frame <- data.frame(psu = rep(1:30, each = 4))
+  frame$eid <- seq_len(nrow(frame))
+  frame$x <- rep(round(stats::runif(30, 2, 20)), each = 4)
+  frame$y <- stats::rnorm(nrow(frame), 10) + frame$x
+  frame
 }

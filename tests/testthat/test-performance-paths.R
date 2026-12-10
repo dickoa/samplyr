@@ -510,6 +510,43 @@ test_that("only replicates keep every stratum's rows", {
   expect_identical(first$id, alone$id)
 })
 
+test_that("replicates reuse each pool's chances and draw as each seed alone", {
+  m <- c(5, 1, 9, 2, 7, 3, 8, 4, 6, 10)
+  frame <- data.frame(
+    id = 1:30,
+    st = rep(c("a", "b", "c"), each = 10),
+    m = c(m, m, rev(m))
+  )
+  computed <- 0L
+  chances <- samplyr:::pool_chances
+  local_mocked_bindings(
+    pool_chances = function(...) {
+      computed <<- computed + 1L
+      chances(...)
+    }
+  )
+  for (method in c("pps_brewer", "pps_multinomial", "pps_poisson")) {
+    design <- sampling_design() |>
+      stratify_by(st) |>
+      draw(
+        n = c(a = 2, b = 5, c = 3),
+        method = method,
+        mos = m,
+        on_empty = "silent"
+      )
+    computed <- 0L
+    replicated <- execute(design, frame, seed = 4, reps = 4)
+    expect_identical(computed, 3L, label = method)
+    seeds <- attr(replicated, "metadata")$replicate_seeds
+    for (r in 1:4) {
+      own <- as.data.frame(replicated)[replicated$.replicate == r, ]
+      alone <- execute(design, frame, seed = seeds[[r]])
+      expect_identical(own$id, alone$id, label = paste(method, r))
+      expect_identical(own$.weight, alone$.weight, label = paste(method, r))
+    }
+  }
+})
+
 test_that("unstratified SRS draws as draw_sample() does", {
   frame <- data.frame(id = 1:50, x = rnorm(50))
   spec <- list(method = "srswor")

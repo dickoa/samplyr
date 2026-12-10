@@ -77,32 +77,38 @@ test_that("PRN rejects incompatible methods", {
   expect_error(
     sampling_design() |>
       draw(n = 10, method = "systematic", prn = u),
-    "prn.*only supported"
+    "prn.*only supported",
+    class = "samplyr_error_draw_method_argument"
   )
   expect_error(
     sampling_design() |>
       draw(n = 10, method = "pps_brewer", mos = size, prn = u),
-    "prn.*only supported"
+    "prn.*only supported",
+    class = "samplyr_error_draw_method_argument"
   )
   expect_error(
     sampling_design() |>
       draw(n = 10, method = "pps_cps", mos = size, prn = u),
-    "prn.*only supported"
+    "prn.*only supported",
+    class = "samplyr_error_draw_method_argument"
   )
   expect_error(
     sampling_design() |>
       draw(n = 10, method = "pps_multinomial", mos = size, prn = u),
-    "prn.*only supported"
+    "prn.*only supported",
+    class = "samplyr_error_draw_method_argument"
   )
   expect_error(
     sampling_design() |>
       draw(n = 10, method = "pps_chromy", mos = size, prn = u),
-    "prn.*only supported"
+    "prn.*only supported",
+    class = "samplyr_error_draw_method_argument"
   )
   expect_error(
     sampling_design() |>
       draw(n = 10, method = "pps_systematic_mr", mos = size, prn = u),
-    "prn.*only supported"
+    "prn.*only supported",
+    class = "samplyr_error_draw_method_argument"
   )
 })
 
@@ -128,7 +134,8 @@ test_that("PRN validates no NAs at execution", {
     sampling_design() |>
       draw(n = 5, method = "pps_sps", mos = size, prn = u) |>
       execute(frame, seed = 1),
-    "NA"
+    "NA",
+    class = "samplyr_error_frame_invalid"
   )
 })
 
@@ -148,13 +155,15 @@ test_that("PRN validates range (0, 1) at execution", {
     sampling_design() |>
       draw(n = 5, method = "pps_sps", mos = size, prn = u) |>
       execute(frame_low, seed = 1),
-    "\\(0, 1\\)"
+    "\\(0, 1\\)",
+    class = "samplyr_error_frame_invalid"
   )
   expect_error(
     sampling_design() |>
       draw(n = 5, method = "pps_sps", mos = size, prn = u) |>
       execute(frame_high, seed = 1),
-    "\\(0, 1\\)"
+    "\\(0, 1\\)",
+    class = "samplyr_error_frame_invalid"
   )
 })
 
@@ -169,7 +178,8 @@ test_that("PRN validates numeric type at execution", {
     sampling_design() |>
       draw(n = 5, method = "pps_sps", mos = size, prn = u) |>
       execute(frame, seed = 1),
-    "numeric"
+    "numeric",
+    class = "samplyr_error_frame_invalid"
   )
 })
 
@@ -247,17 +257,26 @@ test_that("validate_frame detects PRN issues", {
   frame_no_prn <- data.frame(id = 1:10, size = 10:19)
   expect_error(
     validate_frame(design, frame_no_prn),
+    "PRN",
     class = "samplyr_error_frame_missing_vars"
   )
-  expect_error(validate_frame(design, frame_no_prn), "PRN")
 
   # Non-numeric PRN
   frame_char_prn <- data.frame(id = 1:10, size = 10:19, u = letters[1:10])
-  expect_error(validate_frame(design, frame_char_prn), "numeric")
+  expect_error(
+    validate_frame(design, frame_char_prn),
+    "numeric",
+    class = "samplyr_error_frame_invalid"
+  )
 
   # PRN with NAs
   frame_na_prn <- data.frame(id = 1:10, size = 10:19, u = c(runif(9), NA))
-  expect_error(validate_frame(design, frame_na_prn), "NA")
+  expect_error(
+    validate_frame(design, frame_na_prn),
+    "contains NA values (every unit needs its own value, new units included)",
+    fixed = TRUE,
+    class = "samplyr_error_frame_invalid"
+  )
 
   # PRN out of range
   frame_bad_prn <- data.frame(
@@ -265,7 +284,11 @@ test_that("validate_frame detects PRN issues", {
     size = 10:19,
     u = seq(0, 0.9, length.out = 10)
   )
-  expect_error(validate_frame(design, frame_bad_prn), "\\(0, 1\\)")
+  expect_error(
+    validate_frame(design, frame_bad_prn),
+    "\\(0, 1\\)",
+    class = "samplyr_error_frame_invalid"
+  )
 })
 
 test_that("prn is displayed in print output", {
@@ -353,7 +376,7 @@ test_that("stages with PRNs of their own multiply their chances", {
     seq_len(nrow(grid)),
     function(i) {
       frame <- data.frame(id = 1L, psu = 1L, u = grid$u[[i]], v = grid$v[[i]])
-      nrow(suppressWarnings(execute(design, frame, seed = 1)))
+      nrow(execute(design, frame, seed = 1))
     },
     integer(1)
   )
@@ -539,11 +562,14 @@ test_that("a census by size or by certainty draws nothing on its PRNs", {
     draw(n = 2, method = "pps_poisson", mos = size, prn = u) |>
     add_stage() |>
     draw(frac = 0.5, method = "bernoulli", prn = u, on_empty = "silent")
-  first <- suppressWarnings(execute(design, sized, stages = 1, seed = 1))
+  first <- suppressWarnings(
+    execute(design, sized, stages = 1, seed = 1),
+    classes = "samplyr_warning_poisson_shortfall"
+  )
   expect_identical(sort(first$id), c(1L, 4L))
   expect_identical(first$.weight[first$id == 4L], 1)
   certain <- data.frame(psu = 4L, id = 4L, u = 0.8)
-  expect_no_error(suppressWarnings(execute(first, certain, seed = 2)))
+  expect_no_error(execute(first, certain, seed = 2))
   # Every route that draws nothing reads the same certainty unit, whose w
   # alone copies its u.
   sized$w <- c(0.11, 0.21, 0.31, 0.8)
@@ -553,10 +579,13 @@ test_that("a census by size or by certainty draws nothing on its PRNs", {
     exante_expectation(design, sized, key = id)$expectation,
     c(rep(2 / 53 * 0.5, 3), 0.5)
   )
-  expect_no_error(suppressWarnings(execute(design, sized, seed = 1)))
+  expect_no_error(suppressWarnings(
+    execute(design, sized, seed = 1),
+    classes = "samplyr_warning_poisson_shortfall"
+  ))
   drawn <- data.frame(psu = c(1L, 4L), id = c(1L, 4L), u = c(0.01, 0.8))
   expect_error(
-    suppressWarnings(execute(first, drawn, seed = 2)),
+    execute(first, drawn, seed = 2),
     class = "samplyr_error_prn_shared"
   )
 })
@@ -1096,7 +1125,7 @@ test_that("PRNs reused across the hits of a unit refuse every variance route", {
   refused <- character(0)
   for (type in types) {
     expect_error(
-      suppressWarnings(as_svrepdesign(s, type = type)),
+      as_svrepdesign(s, type = type),
       class = "samplyr_error_prn_repeated_parent"
     )
     refused <- c(refused, type)
@@ -1113,7 +1142,7 @@ test_that("PRNs reused across the hits of a unit refuse every variance route", {
   # The preflight says the same on the sample and on the design.
   for (report in list(
     variance_estimators(s),
-    suppressWarnings(variance_estimators(design, frame))
+    variance_estimators(design, frame)
   )) {
     exported <- !report$status %in% "not applicable" &
       report$estimator != "Random groups"
@@ -1137,13 +1166,16 @@ test_that("every PRN method below every repeating parent is refused", {
       "pps_sps",
       "pps_pareto"
     )) {
-      s <- suppressMessages(execute(
-        prn_repeated_design(method, parent),
-        frame,
-        seed = 3
-      ))
+      s <- suppressMessages(
+        execute(
+          prn_repeated_design(method, parent),
+          frame,
+          seed = 3
+        ),
+        classes = "samplyr_message_prn_repeated_parent"
+      )
       expect_error(
-        suppressWarnings(as_svydesign(s)),
+        as_svydesign(s),
         class = "samplyr_error_prn_repeated_parent"
       )
       reached <- c(reached, paste(parent, method))
@@ -1215,10 +1247,16 @@ test_that("a listing that gives each hit its own PRNs exports", {
 test_that("a replayed sample with PRNs reused across hits is refused", {
   skip_if_not_installed("survey")
   frame <- prn_repeated_frame()[1:4, ]
-  s <- suppressMessages(execute(prn_repeated_design(), frame, seed = 2))
+  s <- suppressMessages(
+    execute(prn_repeated_design(), frame, seed = 2),
+    classes = "samplyr_message_prn_repeated_parent"
+  )
   path <- withr::local_tempfile(fileext = ".json")
   write_design(s, path, frame = frame)
-  replayed <- suppressMessages(replay_design(read_design(path), frame))
+  replayed <- suppressMessages(
+    replay_design(read_design(path), frame),
+    classes = "samplyr_message_prn_repeated_parent"
+  )
   expect_error(
     as_svydesign(replayed),
     class = "samplyr_error_prn_repeated_parent"
@@ -1231,13 +1269,13 @@ test_that("a replayed sample with PRNs reused across hits is refused", {
 prn_routes_refused <- function(s) {
   routes <- character(0)
   expect_error(
-    suppressWarnings(as_svydesign(s)),
+    as_svydesign(s),
     class = "samplyr_error_prn_repeated_parent"
   )
   routes <- c(routes, "linearization")
   for (type in c("JKn", "bootstrap", "gen_boot", "fay_gen_rep")) {
     expect_error(
-      suppressWarnings(as_svrepdesign(s, type = type)),
+      as_svrepdesign(s, type = type),
       class = "samplyr_error_prn_repeated_parent"
     )
     routes <- c(routes, type)
@@ -1305,7 +1343,10 @@ test_that("a per-hit listing whose hits share PRNs is refused", {
 test_that("a later phase is refused when an earlier one reuses PRNs", {
   skip_if_not_installed("survey")
   frame <- prn_repeated_frame()[1:4, ]
-  first <- suppressMessages(execute(prn_repeated_design(), frame, seed = 2))
+  first <- suppressMessages(
+    execute(prn_repeated_design(), frame, seed = 2),
+    classes = "samplyr_message_prn_repeated_parent"
+  )
   expect_error(
     as_svydesign(first),
     class = "samplyr_error_prn_repeated_parent"
@@ -1317,11 +1358,15 @@ test_that("a later phase is refused when an earlier one reuses PRNs", {
   )
   expect_true(nrow(s) > 0L)
   reached <- prn_routes_refused(s)
-  expect_error(as_svydesign(s), "of phase 1")
-  report <- suppressWarnings(variance_estimators(
+  expect_error(
+    as_svydesign(s),
+    "of phase 1",
+    class = "samplyr_error_prn_repeated_parent"
+  )
+  report <- variance_estimators(
     sampling_design() |> draw(frac = 0.5),
     first
-  ))
+  )
   exported <- !report$status %in% "not applicable" &
     report$estimator != "Random groups"
   expect_true(all(
@@ -1348,11 +1393,11 @@ test_that("a later phase drawn on PRNs its parent's hits share is refused", {
     u = c(0.05, 0.25, 0.4, 0.55, 0.7, 0.9),
     y = c(2, 4, 6, 8, 10, 12)
   )
-  first <- suppressMessages(execute(
+  first <- execute(
     sampling_design() |> draw(n = 6, method = "srswr"),
     frame,
     seed = 1
-  ))
+  )
   expect_true(anyDuplicated(first$id) > 0L)
   second <- sampling_design() |> draw(frac = 0.5, method = "bernoulli", prn = u)
   expect_message(
@@ -1370,7 +1415,7 @@ test_that("a later phase drawn on PRNs its parent's hits share is refused", {
       class = "samplyr_error_prn_repeated_parent"
     )
   }
-  report <- suppressWarnings(variance_estimators(second, first))
+  report <- variance_estimators(second, first)
   expect_identical(
     report$class[report$estimator == "Generalized bootstrap"],
     "samplyr_error_prn_repeated_parent"
@@ -1480,12 +1525,18 @@ test_that("PRNs below a parent that cannot repeat a unit are accepted", {
         s <- execute(design, frame, seed = 1),
         class = "samplyr_message_prn_repeated_parent"
       )
-      expect_s3_class(suppressWarnings(as_svydesign(s)), "survey.design")
+      expect_s3_class(
+        suppressWarnings(
+          as_svydesign(s),
+          classes = "samplyr_warning_lonely_psu"
+        ),
+        "survey.design"
+      )
     }
     # The report agrees on the sample and on the design with its frame.
     for (report in list(
       variance_estimators(s),
-      suppressWarnings(variance_estimators(design, frame))
+      variance_estimators(design, frame)
     )) {
       expect_identical(
         "samplyr_error_prn_repeated_parent" %in% report$class,
@@ -1499,18 +1550,24 @@ test_that("PRNs below a parent that cannot repeat a unit are accepted", {
 
   # Without a digest, the expected hits are unknown, so the stage is refused,
   # while a size of one draw still settles it.
-  s <- suppressMessages(execute(
-    chromy(4),
-    frame,
-    seed = 1,
-    frame_digest = "none"
-  ))
+  s <- suppressMessages(
+    execute(
+      chromy(4),
+      frame,
+      seed = 1,
+      frame_digest = "none"
+    ),
+    classes = "samplyr_message_prn_repeated_parent"
+  )
   expect_error(
     as_svrepdesign(s, type = "fay_gen_rep"),
     class = "samplyr_error_prn_repeated_parent"
   )
   s <- execute(one_draw(1), frame, seed = 1, frame_digest = "none")
-  expect_s3_class(suppressWarnings(as_svydesign(s)), "survey.design")
+  expect_s3_class(
+    suppressWarnings(as_svydesign(s), classes = "samplyr_warning_lonely_psu"),
+    "survey.design"
+  )
   # Without a frame, the report lists the refusal as a risk, and the design
   # decides where it can.
   report <- variance_estimators(chromy(4))
@@ -1566,10 +1623,13 @@ test_that("PRNs at a stage that takes every unit are accepted", {
     add_stage() |>
     draw(n = 4, method = "pps_sps", mos = m, prn = u)
   s <- execute(whole, frame, seed = 2)
-  expect_s3_class(suppressWarnings(as_svydesign(s)), "survey.design")
-  s <- suppressMessages(execute(whole, frame, seed = 2, frame_digest = "none"))
+  expect_s3_class(as_svydesign(s), "survey.design")
+  s <- suppressMessages(
+    execute(whole, frame, seed = 2, frame_digest = "none"),
+    classes = "samplyr_message_prn_repeated_parent"
+  )
   expect_error(
-    suppressWarnings(as_svydesign(s)),
+    as_svydesign(s),
     class = "samplyr_error_prn_repeated_parent"
   )
 })

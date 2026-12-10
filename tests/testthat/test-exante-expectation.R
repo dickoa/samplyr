@@ -344,7 +344,10 @@ test_that("a unit of size zero has no expected hit", {
   expect_identical(sum(frame$size), 64)
   for (method in pps_hit_methods) {
     design <- sampling_design() |> draw(n = 8, method = method, mos = size)
-    got <- suppressWarnings(exante_expectation(design, frame, key = id))
+    got <- suppressWarnings(
+      exante_expectation(design, frame, key = id),
+      classes = "samplyr_warning_mos_zero"
+    )
     expect_identical(got$expectation, 8 * frame$size / 64, info = method)
     expect_identical(got$expectation[[1]], 0)
   }
@@ -922,12 +925,15 @@ test_that("resolving a stack gives what stating the same numbers gives", {
   replicated <- function(frames) {
     coef(survey::svytotal(
       ~y,
-      suppressWarnings(as_svrepdesign(
-        frames,
-        estimator = "expected",
-        type = "subbootstrap",
-        replicates = 10
-      ))
+      suppressWarnings(
+        as_svrepdesign(
+          frames,
+          estimator = "expected",
+          type = "subbootstrap",
+          replicates = 10
+        ),
+        classes = "samplyr_warning_replicate_wr_first_stage"
+      )
     ))
   }
   expect_equal(replicated(exante_stack(population)), replicated(by_column))
@@ -960,12 +966,15 @@ test_that("the resolved chances are stored, and read by both routes", {
   expect_equal(
     unname(coef(survey::svytotal(
       ~y,
-      suppressWarnings(as_svrepdesign(
-        frames,
-        estimator = "expected",
-        type = "subbootstrap",
-        replicates = 40
-      ))
+      suppressWarnings(
+        as_svrepdesign(
+          frames,
+          estimator = "expected",
+          type = "subbootstrap",
+          replicates = 40
+        ),
+        classes = "samplyr_warning_replicate_wr_first_stage"
+      )
     ))),
     sum(frames[["a"]]$y / rowSums(shares)) +
       sum(frames[["b"]]$y / rowSums(frame_component_overlaps(frames, "b")))
@@ -994,22 +1003,8 @@ test_that("a register that is not what the design drew from is caught", {
         by = c(person_id = "person_id")
       )
     ),
+    regexp = "selection that happened",
     class = "samplyr_error_stack_frames_overlaps"
-  )
-  expect_error(
-    stack_frames(
-      a = sampling_design() |>
-        draw(n = 10, method = "pps_brewer", mos = size) |>
-        execute(register_a, seed = 1),
-      b = sampling_design() |> draw(n = 20) |> execute(register_b, seed = 2),
-      membership = c(a = "in_a", b = "in_b"),
-      key = person_id,
-      overlaps = exante_overlaps(
-        frames = list(a = altered, b = register_b),
-        by = c(person_id = "person_id")
-      )
-    ),
-    regexp = "selection that happened"
   )
 })
 
@@ -1045,8 +1040,12 @@ test_that("a member missing from another frame's register is refused", {
     class = "samplyr_error_register_mismatch"
   )
   err <- expect_error(
-    suppressWarnings(truncated("none")),
-    regexp = "not in its register"
+    suppressWarnings(
+      truncated("none"),
+      classes = "samplyr_warning_register_unverified"
+    ),
+    regexp = "not in its register",
+    class = "samplyr_error_stack_frames_overlaps"
   )
   msg <- gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err)))
   expect_match(
@@ -1230,7 +1229,10 @@ test_that("an own-frame chance is checked relative to its size", {
     draw(n = 2, method = "pps_poisson", mos = size, prn = u) |>
     execute(register_a, seed = 1, frame_digest = "none")
   expect_error(
-    suppressWarnings(stack(wrong_spec, component = bare)),
+    suppressWarnings(
+      stack(wrong_spec, component = bare),
+      classes = "samplyr_warning_register_unverified"
+    ),
     regexp = "own-frame chance must be the selection",
     class = "samplyr_error_stack_frames_overlaps"
   )
@@ -1757,11 +1759,11 @@ test_that("the expected estimator weighs rows by the summed expectations", {
   checked <- character()
   for (frames in list(c("a", "b"), c("a", "b", "c"))) {
     stack <- hits_stack(frames)
-    replicates <- suppressWarnings(as_svrepdesign(
+    replicates <- as_svrepdesign(
       stack,
       estimator = "expected",
       replicates = 20
-    ))
+    )
     total <- rowSums(expected[, frames, drop = FALSE])
     expect_gt(max(total[replicates$variables$pid]), 1)
     expect_equal(

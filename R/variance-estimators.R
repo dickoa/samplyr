@@ -47,7 +47,8 @@
 #' shows about the risk is part of the text, such as how many candidate
 #' units have nothing below them.
 #'
-#' For a design without `frame`, the frame checks are not run. A stratum
+#' For a design without `frame`, the frame checks are not run, and no row
+#' is decided by `"frame"`. A stratum
 #' that may take one unit, the pairing BRR needs, several rows per cluster
 #' and candidate units with nothing below them are then listed in
 #' `sample_risk`, and a stage that takes every unit is recognized only when
@@ -81,7 +82,8 @@
 #' Materialized occasions and shared-weight samples are refused, as `x` or as
 #' `frame`, and so is a design with a reserve, or its sample. Their exports
 #' follow rules of their own, so the report of the design they come from
-#' does not describe them.
+#' does not describe them. A sample with units recorded as not fielded is
+#' reported for its export by ultimate clusters ([units_not_fielded]).
 #'
 #' The report reads the same rules the exports apply, and a test compares it
 #' with the conditions the exports actually raise on executed samples. It
@@ -137,7 +139,7 @@
 #' *International Statistical Review*, 80(1), 127-148.
 #'
 #' Canty, A. J. and Davison, A. C. (1999). Resampling-based variance
-#' estimation for labour force surveys. *The Statistician*, 48, 379-391.
+#' estimation for labour force surveys. *The Statistician*, 48(3), 379-391.
 #'
 #' Fay, R. E. (1989). Theory and application of replicate weighting for
 #' variance calculations. *Proceedings of the Section on Survey Research
@@ -236,10 +238,8 @@ variance_estimators <- function(x, frame = NULL) {
   } else if (!sample_realization_status(phase1)$ok) {
     modified_phase1_estimator_rows(phase1)
   } else if (!is_null(within_pool_subsample_vars(design, stages, phase1))) {
-    # Exported as phase 1's multi-stage design with a smaller final take.
-    # Phase 1's rows are phase 2's frame, so they show a census.
-    # The ex-ante walk reads a sample as execute() does, with the row
-    # positions and hit numbers the new phase carries.
+    # Exported as phase 1's design with a smaller final take. Its rows are
+    # phase 2's frame, read as execute() reads them, so they show a census.
     facts2 <- frame_variance_facts(design, phase1, traits, call = current_env())
     design1 <- composed_design(
       get_design(phase1),
@@ -332,6 +332,15 @@ variance_estimators <- function(x, frame = NULL) {
       row
     })
   }
+  recorded <- if (is_tbl_sample(phase1) && holds_unfielded_units(phase1)) {
+    list(kind = "earlier")
+  } else if (is_tbl_sample(x)) {
+    recorded_export_route(x)
+  }
+  if (!is_null(recorded)) {
+    rows <- lapply(rows, recorded_sample_row, route = recorded)
+  }
+  # A stack of replicates is refused before any export reads its record.
   if (is_tbl_sample(x)) {
     rows <- lapply(rows, replicated_sample_row, sample = x)
   }
@@ -353,10 +362,11 @@ variance_estimators <- function(x, frame = NULL) {
 #' An occasion exports by ultimate clusters, which refuse `"mrbbootstrap"`,
 #' and it refuses `"rwyb"`. A shared-weight sample exports by replicating
 #' its source design. The report reads the design's rules, which neither
-#' follows.
+#' follows. Every export refuses a record of empty units without rows.
 #' @noRd
 refuse_unassessed_sample <- function(s, call = caller_env()) {
-  if (!is_null(attr(s, "metadata")[["occasion"]])) {
+  check_empty_parent_rows(s, call = call)
+  if (!is_null(sample_occasion(s))) {
     abort_samplyr(
       c(
         "{.fn variance_estimators} does not assess a materialized occasion.",
@@ -416,58 +426,6 @@ refuse_reserve_design <- function(design, call = caller_env()) {
 
 ## What each stage is, from the design
 
-#' The design-level variance description of each stage
-#'
-#' The same kind and unequal-probability rule the export reads through
-#' `export_stage_spec()`, without the rows.
-#' @noRd
-stage_variance_traits <- function(design, stages) {
-  n <- length(stages)
-  lapply(seq_len(n), function(pos) {
-    idx <- stages[pos]
-    stage <- design$stages[[idx]]
-    draw <- stage$draw_spec
-    kind <- survey_stage_kind(draw)
-    list(
-      stage = idx,
-      name = stage_token(design, idx),
-      method = draw$method,
-      kind = kind,
-      unequal = stage_is_unequal(draw, kind),
-      # A systematic draw of one PSU per zone is a draw proportional to size.
-      systematic = is_systematic_draw(draw) &&
-        !draws_one_per_zone(draw),
-      clustered = !is_null(stage$clusters),
-      stratified = !is_null(stage$strata),
-      midstage_element = is_null(stage$clusters) &&
-        !is_multi_hit_method(draw) &&
-        pos < n,
-      random_size = is_random_size_method(draw),
-      census = design_takes_every_unit(draw),
-      draw = draw
-    )
-  })
-}
-
-#' Does the design alone prove that a stage takes every unit?
-#'
-#' A fraction of one, as one value or as a table of ones, with a fixed-size
-#' draw without replacement and no cap on the take. A size `n` needs the
-#' frame to show it.
-#' @noRd
-design_takes_every_unit <- function(draw) {
-  frac <- draw$frac
-  if (is.data.frame(frac)) {
-    frac <- frac$frac
-  }
-  is.numeric(frac) &&
-    length(frac) > 0L &&
-    all(frac == 1) &&
-    is_null(draw$max_n) &&
-    is_wor_method(draw) &&
-    !is_random_size_method(draw)
-}
-
 #' Does a stage take every unit, by the frame or by the design?
 #' @noRd
 report_takes_every_unit <- function(trait, facts) {
@@ -525,421 +483,6 @@ frame_variance_facts <- function(design, frame, traits, call = caller_env()) {
   variance_facts_from_digest(digest, design, traits, frame, call = call)
 }
 
-#' Pool sizes and takes of each stage, read from a digest
-#'
-#' The facts the preflight's findings read, built from an ex ante digest.
-#' `frame` gives the declared variance strata of each pool and the pools
-#' under certainty units drawn with replacement.
-#' @noRd
-variance_facts_from_digest <- function(
-  digest,
-  design,
-  traits,
-  frame,
-  realized = FALSE,
-  call = caller_env()
-) {
-  facts <- lapply(seq_along(digest$stages), function(pos) {
-    record <- digest$stages[[pos]]
-    trait <- traits[[pos]]
-    pools <- record$pools
-    units <- record$units
-    # The digest summarizes an element stage's chances into quantile bins,
-    # which can average a unit of chance one away. The resolution counts
-    # those units before it summarizes.
-    n_cert <- rep(0, nrow(pools))
-    if (trait$kind %in% c("pps_wor", "wr")) {
-      n_cert <- as.numeric(pool_certainty_counts(
-        record,
-        attr(digest, "exante_pool_certain")
-      ))
-      n_cert[is.na(n_cert)] <- 0
-    }
-    fixed <- !trait$random_size
-    if (draws_one_per_zone(trait$draw)) {
-      # Exports collapse one-per-zone draws into the plan's variance groups.
-      reg <- trait$draw$certainty_plan$register
-      zoned <- !is.na(reg$variance_group)
-      cells <- unique(
-        data.frame(
-          zone = paste(reg$stratum, reg$zone),
-          variance_group = reg$variance_group
-        )[zoned, ]
-      )
-      take <- as.numeric(tabulate(cells$variance_group))
-      whole_certain <- rep(FALSE, length(take))
-      whole_pools <- integer(0)
-      n_pools <- length(take)
-    } else {
-      take <- pools$n_target - n_cert
-      # As in as_svrepdesign(), a stage-1 pool taken whole above a later stage
-      # is a set of certainty units.
-      whole_certain <- pos == 1L &&
-        length(traits) > 1L &&
-        fixed &&
-        !identical(trait$kind, "wr") &
-        pools$n_target >= pools$N
-      whole_pools <- pools$pool_id[whole_certain]
-      n_pools <- nrow(pools)
-    }
-    # Pools taken whole, which an export reads as a take-all stratum.
-    pool_census <- if (identical(trait$kind, "wr") || !fixed) {
-      rep(FALSE, n_pools)
-    } else if (draws_one_per_zone(trait$draw)) {
-      whole_certain
-    } else {
-      pools$n_target >= pools$N
-    }
-    list(
-      stage = trait$stage,
-      n_pools = n_pools,
-      # A realized digest counts the units the sample selected.
-      n_units = if (realized && !is_null(record$selected)) {
-        nrow(unique(record$selected[c("pool_id", "unit_id")]))
-      } else {
-        sum(pools$N)
-      },
-      n_certainty = sum(n_cert),
-      whole_certain = whole_certain,
-      whole_pools = whole_pools,
-      fixed = fixed,
-      # A pool of one unit taken whole is a census, as the exports read it.
-      singleton = if (fixed) take == 1 & !pool_census else rep(FALSE, n_pools),
-      takes = take,
-      pool_census = pool_census,
-      pool_sizes = if (draws_one_per_zone(trait$draw)) take else pools$N,
-      pool_certain = if (draws_one_per_zone(trait$draw)) {
-        rep(0, n_pools)
-      } else {
-        n_cert
-      },
-      # A take of N or more is a census only without replacement. With
-      # replacement it counts draws, and the stage still adds variance.
-      census = !identical(trait$kind, "wr") &&
-        fixed &&
-        nrow(pools) > 0 &&
-        all(pools$n_target >= pools$N),
-      # A stage drawn with replacement that took every unit with certainty
-      # and left no pool a random draw, as phase_wr_stages_certain() reads a
-      # realized one. Forced certainties can exceed the take, which leaves a
-      # negative quota.
-      all_certain = identical(trait$kind, "wr") &&
-        !draws_one_per_zone(trait$draw) &&
-        nrow(pools) > 0 &&
-        sum(n_cert) > 0 &&
-        all(take <= 0),
-      parents = unique(pools$parent_unit),
-      rows_per_unit = units$n_descendants,
-      record = record,
-      realized = realized
-    )
-  })
-  for (pos in seq_along(facts)[-1]) {
-    facts[[pos]]$empty_parents <- facts[[pos - 1L]]$n_units -
-      length(facts[[pos]]$parents)
-    parents <- digest$stages[[pos - 1L]]$units
-    certain <- if (!is_null(parents) && "is_certainty" %in% names(parents)) {
-      parents$unit_id[parents$is_certainty]
-    }
-    if (!is_null(parents) && length(facts[[pos - 1L]]$whole_pools) > 0L) {
-      certain <- union(
-        certain,
-        parents$unit_id[
-          parents$pool_id %in% facts[[pos - 1L]]$whole_pools
-        ]
-      )
-    }
-    pools <- digest$stages[[pos]]$pools
-    under <- pools$parent_unit %in% certain
-    facts[[pos]]$certain_parent_pool <- which(under)
-    facts[[pos]]$certain_parent_takes <- facts[[pos]]$takes[under]
-    facts[[pos]]$certain_parent_census <- facts[[pos]]$pool_census[under]
-    facts[[pos]]$certain_parent_certain <- facts[[pos]]$pool_certain[under]
-    # Whether a later stage samples inside the selected units of each of
-    # those pools, NA when the frame or the sample decides it.
-    facts[[pos]]$certain_parent_below <- pool_samples_below(
-      digest,
-      traits,
-      from = pos,
-      pool_ids = pools$pool_id[under],
-      census = facts[[pos]]$pool_census[under]
-    )
-    # A certain PSU is a replicate stratum of its pool's selected units. One
-    # unit outside certainty from a larger pool is a singleton. One selected
-    # unit otherwise, taken whole or with certainty, is harmless only when
-    # nothing is drawn inside it. The selected count is the resolved one,
-    # which a take capped at the pool's size or a certainty unit leaves at
-    # one where the take outside certainty reads two or zero.
-    genuine <- (facts[[pos]]$takes == 1 & !facts[[pos]]$pool_census)[under]
-    one <- (pools$n_expected == 1)[under] & !genuine
-    below <- if (facts[[pos]]$fixed && any(one)) {
-      draws_below_pools(digest, pools$pool_id[under][one], traits, from = pos)
-    } else {
-      FALSE
-    }
-    facts[[pos]]$certain_parent_one <- one
-    facts[[pos]]$certain_parent_single <- genuine | (one & isTRUE(below))
-    facts[[pos]]$certain_parent_unknown <- one & is.na(below)
-  }
-  if (
-    length(facts) == 1L &&
-      wr_certain_single_shape(traits) &&
-      facts[[1]]$n_certainty > 0
-  ) {
-    facts[[1]]$certain_child_pools <- wr_certain_child_pools(
-      design,
-      frame,
-      digest,
-      traits,
-      call = call
-    )
-  }
-  declared_singleton_facts(facts, design, frame, digest)
-}
-
-#' Count the singletons of each stage by its declared variance strata
-#'
-#' survey reads a variance stratum as one stratum, so a design stratum that
-#' draws one unit is alone only when its whole variance stratum is. Under a
-#' PSU taken with certainty, the replicate strata of its next-stage units are
-#' those variance strata too.
-#' @noRd
-declared_singleton_facts <- function(facts, design, frame, digest) {
-  for (pos in seq_along(facts)) {
-    fact <- facts[[pos]]
-    k <- fact$stage
-    if (is_null(k) || is_null(design$stages[[k]]$strata$variance_strata)) {
-      next
-    }
-    group <- declared_digest_pool_groups(design, k, frame, digest, pos)
-    if (is_null(group)) {
-      next
-    }
-    drawn <- ifelse(fact$pool_census, 0, fact$takes)
-    by_group <- tapply(drawn, group, sum)
-    facts[[pos]]$singleton <- drawn > 0 &
-      by_group[as.character(group)] == 1
-    if (pos == 1L) {
-      # The takes of the variance strata, which half-samples split. A stratum
-      # taken whole is a stratum of its own within its variance stratum.
-      whole <- tapply(ifelse(fact$pool_census, fact$takes, 0), group, sum)
-      facts[[pos]]$variance_takes <- c(as.numeric(by_group), whole[whole > 0])
-    }
-    if (length(fact$certain_parent_pool) > 0L) {
-      facts[[pos]] <- declared_certain_parent_facts(
-        facts[[pos]],
-        group[fact$certain_parent_pool]
-      )
-    }
-  }
-  facts
-}
-
-#' The declared variance stratum of each pool of an ex ante digest stage
-#'
-#' A pool is matched to the frame by its parent's key and its strata, and a
-#' label names a group within its parent. `NULL` when the frame does not
-#' give every pool's group.
-#' @noRd
-declared_digest_pool_groups <- function(design, k, frame, digest, pos) {
-  cols <- design$stages[[k]]$strata$variance_strata
-  frame <- variance_strata_stage_frame(frame, k)
-  pools <- digest$stages[[pos]]$pools
-  if (!is.data.frame(frame) || !all(cols %in% names(frame)) || !nrow(pools)) {
-    return(NULL)
-  }
-  vars <- design$stages[[k]]$strata$vars
-  ancestors <- collect_ancestor_cluster_vars(design, k)
-  parent_key <- rep_len(
-    attr(digest, "exante_pool_keys")[[pos]] %||% "",
-    nrow(pools)
-  )
-  frame_key <- if (length(ancestors)) {
-    digest_path_keys(frame, seq_len(nrow(frame)), ancestors)
-  } else {
-    rep("", nrow(frame))
-  }
-  rows <- vctrs::vec_match(
-    vctrs::vec_cbind(
-      vctrs::new_data_frame(list(.key = parent_key)),
-      pools[vars]
-    ),
-    vctrs::vec_cbind(
-      vctrs::new_data_frame(list(.key = frame_key)),
-      frame[vars]
-    )
-  )
-  if (anyNA(rows)) {
-    return(NULL)
-  }
-  as.integer(vctrs::vec_group_id(vctrs::vec_cbind(
-    vctrs::new_data_frame(list(.key = parent_key)),
-    frame[rows, cols, drop = FALSE]
-  )))
-}
-
-#' The pools under a certain parent, merged into their variance strata
-#'
-#' A pool taken whole stays a stratum of its own. A group of several pools
-#' is one replicate stratum, a singleton when it draws one unit.
-#' @noRd
-declared_certain_parent_facts <- function(fact, group) {
-  census <- fact$certain_parent_census
-  key <- ifelse(
-    census,
-    paste0("c", seq_along(group)),
-    paste0("g", group)
-  )
-  f <- factor(key, levels = unique(key))
-  sizes <- tabulate(f)
-  merged <- sizes > 1L
-  pick <- function(v) v[!duplicated(f)]
-  takes <- as.numeric(tapply(fact$certain_parent_takes, f, sum))
-  below <- as.vector(tapply(fact$certain_parent_below, f, function(b) {
-    if (any(b %in% TRUE)) {
-      TRUE
-    } else if (anyNA(b)) {
-      NA
-    } else {
-      FALSE
-    }
-  }))
-  fact$certain_parent_takes <- takes
-  fact$certain_parent_census <- pick(census)
-  fact$certain_parent_certain <- as.numeric(tapply(
-    fact$certain_parent_certain,
-    f,
-    sum
-  ))
-  fact$certain_parent_below <- below
-  fact$certain_parent_one <- ifelse(
-    merged,
-    FALSE,
-    pick(fact$certain_parent_one)
-  )
-  fact$certain_parent_single <- ifelse(
-    merged,
-    takes == 1,
-    pick(fact$certain_parent_single)
-  )
-  fact$certain_parent_unknown <- ifelse(
-    merged,
-    FALSE,
-    pick(fact$certain_parent_unknown)
-  )
-  fact
-}
-
-#' The stage-2 pools under the PSUs a stage-1 draw with replacement takes
-#' for sure
-#'
-#' A PSU taken with certainty is taken once, so its stage-2 pools are fixed,
-#' although the resolution stops below a draw with replacement because the
-#' other PSUs' hits are random. They are resolved with stage 1 read as a
-#' census, which builds the same units, and kept for the certain PSUs. The
-#' stages below are resolved the same way when the frame reaches them.
-#' @return `NULL` when the frame does not resolve those pools. Otherwise a
-#'   list of `pools`, a data frame with the population `N`, target
-#'   `n_target`, take outside certainty `take` and `census` (taken whole
-#'   without replacement) of each pool, and
-#'   `samples_below`, whether a later stage draws inside a pool of one
-#'   selected unit there (`NA` when the frame does not settle it).
-#' @noRd
-wr_certain_child_pools <- function(
-  design,
-  frame,
-  digest,
-  traits,
-  call = caller_env()
-) {
-  units <- digest$stages[[1]]$units
-  if (is_null(units) || !"is_certainty" %in% names(units)) {
-    return(NULL)
-  }
-  certain <- units$unit_id[units$is_certainty %in% TRUE]
-  # A census of stage 1 keeps its strata and empty-pool policy. An
-  # allocation cannot be paired with a fraction, so it is dropped with its
-  # inputs.
-  census <- design
-  census$stages[[1]]$draw_spec <-
-    (sampling_design() |> draw(frac = 1))$stages[[1]]$draw_spec
-  census$stages[[1]]$draw_spec$on_empty <- design$stages[[1]]$draw_spec$on_empty
-  if (!is_null(census$stages[[1]]$strata)) {
-    allocation <- c("alloc", "variance", "cost", "cv", "importance", "power")
-    census$stages[[1]]$strata[allocation] <- list(NULL)
-  }
-  several <- !is.data.frame(frame) && length(frame) > 1L
-  view_at <- function(depth) {
-    tryCatch(
-      resolve_exante_digest(
-        census,
-        if (several && identical(depth, 2L)) frame[1:2] else frame,
-        depth = depth,
-        call = call
-      ),
-      samplyr_error = null_unless_internal,
-      samplyr_exante_unresolvable = function(e) NULL
-    )
-  }
-  view <- if (length(traits) > 2L) view_at(NULL)
-  if (is_null(view)) {
-    view <- view_at(2L)
-  }
-  if (is_null(view) || length(view$stages) < 2L) {
-    return(NULL)
-  }
-  same <- c("unit_id", "pool_id", "n_descendants")
-  if (
-    !all(same %in% names(view$stages[[1]]$units)) ||
-      !identical(view$stages[[1]]$units[same], units[same])
-  ) {
-    return(NULL)
-  }
-  record <- view$stages[[2]]
-  pools <- record$pools
-  n_cert <- rep(0, nrow(pools))
-  if (traits[[2]]$kind %in% c("pps_wor", "wr")) {
-    n_cert <- as.numeric(pool_certainty_counts(
-      record,
-      attr(view, "exante_pool_certain")
-    ))
-    n_cert[is.na(n_cert)] <- 0
-  }
-  under <- pools$parent_unit %in% certain
-  take <- pools$n_target - n_cert
-  # Only a pool of one selected unit makes its PSU a stratum of one unit,
-  # so only its descendants are read: sampling inside a pool of two units
-  # leaves that stratum two.
-  one <- under & pools$n_expected == 1
-  below <- if (any(under & take == 0 & pools$N > 1)) {
-    # A stage-2 unit taken with certainty is not read here.
-    NA
-  } else if (any(one)) {
-    draws_below_pools(view, pools$pool_id[one], traits)
-  } else {
-    FALSE
-  }
-  # A take of N with replacement counts draws, as the exports read it.
-  census <- !identical(traits[[2]]$kind, "wr") & pools$n_target >= pools$N
-  list(
-    pools = data.frame(
-      N = pools$N[under],
-      n_target = pools$n_target[under],
-      take = take[under],
-      certain = n_cert[under],
-      census = census[under],
-      below = pool_samples_below(
-        view,
-        traits,
-        from = 2L,
-        pool_ids = pools$pool_id[under],
-        census = census[under]
-      )
-    ),
-    samples_below = below
-  )
-}
-
 #' The stage-2 pools under the PSUs stage 1 takes with certainty
 #'
 #' Read from the stage-2 facts, or, below a stage 1 drawn with replacement,
@@ -984,132 +527,6 @@ certain_parent_pools <- function(traits, facts) {
     unknown = rep(FALSE, nrow(child)),
     fixed = TRUE
   )
-}
-
-#' Does a later stage draw inside the units of some pools of stage `from`?
-#'
-#' `FALSE` when every pool below them is taken whole, `TRUE` when one of
-#' fixed size without replacement is not, and `NA` when the resolution does
-#' not reach those stages or one of them is drawn with replacement or at a
-#' random size.
-#' The below-state of units, FALSE for a unit with no child pool
-#' @noRd
-lookup_below <- function(below, unit_ids) {
-  out <- unname(below[as.character(unit_ids)])
-  out[is.na(match(as.character(unit_ids), names(below)))] <- FALSE
-  out
-}
-
-#' Does a later stage sample inside the units a pool selects?
-#'
-#' Read bottom up: a stage-k pool samples when its take is below its size,
-#' and a pool taken whole samples when one of its units does. A unit samples
-#' below when one of its child pools does. A pool of stage `from` is then
-#' `FALSE` when none of its units samples below, `TRUE` when every unit
-#' does or when it is taken whole and one does, and `NA` when the sample
-#' decides it, or the frame does not reach the last stage, or a stage below
-#' is drawn with replacement or at random size.
-#' @return A logical vector along `pool_ids`.
-#' @noRd
-pool_samples_below <- function(view, traits, from, pool_ids, census) {
-  if (length(pool_ids) == 0L) {
-    return(logical(0))
-  }
-  last <- length(traits)
-  if (last == from) {
-    return(rep(FALSE, length(pool_ids)))
-  }
-  units <- view$stages[[from]]$units
-  if (length(view$stages) < last || is_null(units)) {
-    return(rep(NA, length(pool_ids)))
-  }
-  any3 <- function(v) {
-    if (any(v %in% TRUE)) {
-      TRUE
-    } else if (anyNA(v)) {
-      NA
-    } else {
-      FALSE
-    }
-  }
-  below <- NULL
-  for (k in last:(from + 1L)) {
-    pools <- view$stages[[k]]$pools
-    flag <- if (identical(traits[[k]]$kind, "wr") || traits[[k]]$random_size) {
-      rep(NA, nrow(pools))
-    } else {
-      pools$n_target < pools$N
-    }
-    if (!is_null(below)) {
-      kunits <- view$stages[[k]]$units
-      inner <- if (is_null(kunits)) {
-        rep(NA, nrow(pools))
-      } else {
-        by_pool <- tapply(
-          lookup_below(below, kunits$unit_id),
-          kunits$pool_id,
-          any3
-        )
-        out <- unname(by_pool[as.character(pools$pool_id)])
-        # A pool with no unit listed holds nothing below.
-        out[is.na(match(pools$pool_id, kunits$pool_id))] <- FALSE
-        out
-      }
-      flag <- ifelse(
-        flag %in% TRUE | inner %in% TRUE,
-        TRUE,
-        ifelse(is.na(flag) | is.na(inner), NA, FALSE)
-      )
-    }
-    below <- tapply(flag, pools$parent_unit, any3)
-  }
-  unit_below <- lookup_below(below, units$unit_id)
-  vapply(
-    seq_along(pool_ids),
-    function(i) {
-      v <- unit_below[units$pool_id == pool_ids[[i]]]
-      if (length(v) == 0L || all(v %in% FALSE)) {
-        FALSE
-      } else if (
-        all(v %in% TRUE) || (isTRUE(census[[i]]) && any(v %in% TRUE))
-      ) {
-        TRUE
-      } else {
-        NA
-      }
-    },
-    NA
-  )
-}
-
-#' @noRd
-draws_below_pools <- function(view, pool_ids, traits, from = 2L) {
-  last <- length(traits)
-  if (last == from) {
-    return(FALSE)
-  }
-  if (length(view$stages) < last) {
-    return(NA)
-  }
-  for (k in (from + 1L):last) {
-    parents <- view$stages[[k - 1L]]$units
-    if (is_null(parents)) {
-      return(NA)
-    }
-    ids <- parents$unit_id[parents$pool_id %in% pool_ids]
-    pools <- view$stages[[k]]$pools
-    sel <- pools$parent_unit %in% ids
-    if (any(sel)) {
-      if (identical(traits[[k]]$kind, "wr") || traits[[k]]$random_size) {
-        return(NA)
-      }
-      if (any(pools$n_target[sel] < pools$N[sel])) {
-        return(TRUE)
-      }
-    }
-    pool_ids <- pools$pool_id[sel]
-  }
-  FALSE
 }
 
 ## Rows
@@ -1212,6 +629,19 @@ finding <- function(
   )
 }
 
+#' A shared rule's problem as a finding of the report
+#' @noRd
+problem_finding <- function(problem) {
+  finding(
+    problem$effect,
+    problem$class,
+    problem$note,
+    stage = problem$stage,
+    phase = problem$phase,
+    decided_by = problem$decided_by
+  )
+}
+
 #' Collapse the findings about one estimator into its row
 #' @noRd
 estimator_row <- function(entry, findings, not_applicable = NULL) {
@@ -1292,6 +722,8 @@ singlephase_estimator_rows <- function(
   if (!is_null(one_unit)) {
     common$one_unit <- one_unit
   }
+  common$realized_whole <- realized_first_whole(traits, facts, sample)
+  common$later_census <- realized_later_census(design, traits, sample)
   lapply(estimator_catalog(), function(entry) {
     switch(
       entry$key,
@@ -1300,6 +732,7 @@ singlephase_estimator_rows <- function(
         c(
           common$refusals,
           common$one_unit,
+          random_size_one_unit_risk(traits, facts),
           linearization_findings(traits, facts),
           common$systematic,
           brewer_findings(traits, facts, common$certain),
@@ -1332,11 +765,16 @@ singlephase_estimator_rows <- function(
       ),
       random_groups = estimator_row(
         entry,
-        list(finding(
-          "risk",
-          note = "Needs the whole design executed with `reps = R`, R >= 2, and
-          estimates the variance of the estimate pooled over the replicates"
-        ))
+        c(
+          random_groups_prn_findings(traits),
+          random_size_one_unit_risk(traits, facts),
+          list(finding(
+            "risk",
+            note = "Needs the whole design executed with `reps = R`, R >= 2,
+            and estimates the variance of the estimate pooled over the
+            replicates"
+          ))
+        )
       ),
       gen_boot = ,
       fay_gen_rep = estimator_row(
@@ -1373,16 +811,8 @@ common_stage_findings <- function(traits, facts, certain = integer(0)) {
   refusals <- list()
   midstage <- Filter(function(t) t$midstage_element, traits)
   if (length(midstage) > 0) {
-    refusals <- list(finding(
-      "refused",
-      "samplyr_error_survey_midstage_element",
-      paste0(
-        "Stage ",
-        midstage[[1]]$stage,
-        " selects elements and has stages",
-        " below it"
-      ),
-      stage = midstage[[1]]$stage
+    refusals <- list(problem_finding(
+      midstage_element_problem(midstage[[1]]$stage)
     ))
   }
   systematic <- list()
@@ -1418,7 +848,8 @@ common_stage_findings <- function(traits, facts, certain = integer(0)) {
           }
         ),
         stage = t$stage,
-        decided_by = "frame"
+        # Without the frame's facts the design alone gives the verdict.
+        decided_by = if (is_null(fact)) "design" else "frame"
       ))
     )
   }
@@ -1460,19 +891,22 @@ collapsed_stage_findings <- function(traits) {
 #'
 #' survey refuses a design with a single primary unit outside a stratum,
 #' and the exports carry the refusal (`samplyr_error_export_one_unit`).
-#' A unit taken with certainty, or a pool of one taken whole, is a census
-#' and exports. Without the frame, a draw of one without strata is a risk,
-#' since the frame shows whether the pool holds more.
+#' Its Poisson design refuses one unit within a stratum too, so a realized
+#' random-size first stage is refused whatever its strata. A unit taken
+#' with certainty, or a pool of one taken whole, is a census and exports.
+#' Without the frame, a draw of one without strata is a risk, since the
+#' frame shows whether the pool holds more.
 #' @noRd
 one_unit_findings <- function(traits, facts) {
   first <- traits[[1]]
-  if (first$stratified) {
+  fact <- stage_fact(facts, first$stage)
+  random_realized <- isTRUE(fact$realized) && !fact$fixed
+  if (first$stratified && !random_realized) {
     return(list())
   }
   note <- "Stage 1 holds a single primary unit not recorded as taken with
     certainty, which has no variance estimate"
-  fact <- stage_fact(facts, first$stage)
-  if (isTRUE(fact$realized) && !fact$fixed) {
+  if (random_realized) {
     if (fact$n_units == 1L && fact$n_certainty == 0) {
       return(list(finding(
         "refused",
@@ -1514,6 +948,33 @@ one_unit_findings <- function(traits, facts) {
     )))
   }
   list()
+}
+
+#' A random-size first stage that can draw a single unit
+#'
+#' The exports refuse a realized first stage of one unit outside certainty,
+#' whatever its strata. Before the draw that is a risk of the Taylor and
+#' random groups rows, absent when the frame holds a unit taken with
+#' certainty, which every draw takes.
+#' @noRd
+random_size_one_unit_risk <- function(traits, facts) {
+  first <- traits[[1]]
+  fact <- stage_fact(facts, first$stage)
+  if (!isTRUE(first$random_size) || isTRUE(fact$realized)) {
+    return(list())
+  }
+  if (isTRUE(fact$any_certain)) {
+    return(list())
+  }
+  list(finding(
+    "risk",
+    "samplyr_error_export_one_unit",
+    "Stage 1 is of random size and can draw a single primary unit, which
+      the export refuses. `as_svrepdesign(type = \"fay_gen_rep\")` gives
+      the variance of such a draw",
+    stage = first$stage,
+    decided_by = "sample"
+  ))
 }
 
 #' Does the frame fix one drawn unit in every pool of a stage?
@@ -1574,10 +1035,8 @@ empty_unit_findings <- function(traits, facts) {
   if (length(traits) < 2L) {
     return(list())
   }
-  # A primary unit with nothing below it is exported as a zero row, which
-  # the export names under `on_empty = "warn"`. A deeper unit keeps no row,
-  # whatever `on_empty` allows it, and the linearized export warns of its
-  # within-unit term under "warn".
+  # An empty primary unit exports as a zero row, named under "warn". An empty
+  # deeper unit keeps no row, and the linearized export warns of its term.
   named <- Filter(
     function(t) {
       on_empty <- t$draw$on_empty %||% "error"
@@ -1671,65 +1130,31 @@ linearization_findings <- function(traits, facts) {
   if (length(later_poisson) > 0) {
     out <- c(
       out,
-      list(finding(
-        "refused",
-        "samplyr_error_multistage_poisson_later",
-        paste0(
-          "Poisson sampling at ",
-          later_poisson[[1]]$name,
-          " has no",
-          " linearization export. RWYB keeps its random-size variance"
-        ),
-        stage = later_poisson[[1]]$stage
-      ))
+      list(problem_finding(multistage_poisson_later_problem(
+        later_poisson[[1]]$stage,
+        later_poisson[[1]]$name
+      )))
     )
   }
   unsupported <- Filter(function(t) identical(t$kind, "unsupported"), traits)
   if (length(unsupported) > 0) {
     out <- c(
       out,
-      list(finding(
-        "refused",
-        "samplyr_error_variance_method_unsupported",
-        paste0(
-          unsupported[[1]]$method,
-          " at ",
-          unsupported[[1]]$name,
-          " has no linearization variance estimator"
-        ),
-        stage = unsupported[[1]]$stage
-      ))
+      list(problem_finding(variance_method_unsupported_problem(
+        vapply(unsupported, `[[`, character(1), "method"),
+        unsupported[[1]]$stage,
+        unsupported[[1]]$name
+      )))
     )
   }
   if (identical(first$kind, "rs_poisson")) {
     if (length(traits) > 1L) {
-      out <- c(
-        out,
-        list(finding(
-          "refused",
-          "samplyr_error_multistage_poisson_stage1",
-          "survey has no multi-stage design with a Poisson first stage",
-          stage = 1L
-        ))
-      )
+      out <- c(out, list(problem_finding(multistage_poisson_stage1_problem())))
     } else {
       out <- c(out, poisson_cluster_findings(first, facts))
-      declared <- identical(first$draw$method_variance, "poisson")
-      if (!first$method %in% rs_poisson_methods && !declared) {
-        out <- c(
-          out,
-          list(finding(
-            "refused",
-            "samplyr_error_custom_random_wor_export",
-            paste0(
-              "The custom random-size method ",
-              first$method,
-              " is not",
-              " declared as Poisson sampling"
-            ),
-            stage = 1L
-          ))
-        )
+      undeclared <- custom_random_wor_problem(first$draw)
+      if (!is_null(undeclared)) {
+        out <- c(out, list(problem_finding(undeclared)))
       }
     }
   }
@@ -2064,50 +1489,18 @@ joint_estimator_row <- function(entry, traits, facts, common) {
       "as_svydesign(x, pps = survey::ppsmat(joint_expectation(x)[[1]]))"
     )
   }
-  out <- list()
-  if (!is_null(first$draw$bounds) || !is_null(first$draw$spread)) {
-    out <- c(
-      out,
-      list(finding(
-        "refused",
-        "samplyr_error_joint_method_unsupported",
-        paste0(
-          "No joint inclusion probabilities for ",
-          first$method,
-          " with its declared constraints"
-        ),
-        stage = 1L
-      ))
-    )
-  }
+  out <- lapply(
+    Filter(
+      Negate(is_null),
+      list(
+        joint_constraints_problem(first$draw),
+        joint_registered_problem(first$draw),
+        joint_zone_problem(first$draw)
+      )
+    ),
+    problem_finding
+  )
   registered <- !is_null(first$draw$method_type)
-  if (registered && is_null(custom_method_spec(first$method)$joint_fn)) {
-    out <- c(
-      out,
-      list(finding(
-        "refused",
-        "samplyr_error_joint_method_unsupported",
-        paste0(
-          first$method,
-          " was registered without joint_fn, so it has no",
-          " joint inclusion probabilities"
-        ),
-        stage = 1L
-      ))
-    )
-  }
-  if (draws_one_per_zone(first$draw)) {
-    out <- c(
-      out,
-      list(finding(
-        "refused",
-        "samplyr_error_joint_method_unsupported",
-        "Joint inclusion probabilities are not computed for a stage that draws
-       one PSU per zone",
-        stage = 1L
-      ))
-    )
-  }
   out <- c(out, joint_rows_per_unit_findings(traits, facts))
   if (length(traits) > 1L) {
     out <- c(
@@ -2215,6 +1608,76 @@ joint_rows_per_unit_findings <- function(traits, facts) {
   list(finding("refused", "samplyr_error_pps_rows_per_psu", note, stage = 1L))
 }
 
+#' The pools taken whole at an equal-probability first stage, from a sample
+#'
+#' Without facts for stage 1, the sample shows them, since such a stage
+#' takes a unit with probability 1 only in a pool it takes whole. The rows
+#' are the export's (`report_export_rows()`), and the flags and
+#' probabilities those it reads (`flag_probability_one()`). Each value
+#' present stands for a pool.
+#' @return `NULL` when the facts decide or the sample cannot.
+#' @noRd
+realized_first_whole <- function(traits, facts, sample) {
+  first <- traits[[1]]
+  if (
+    is_null(sample) ||
+      length(traits) < 2L ||
+      !identical(first$kind, "equal_wor") ||
+      !is_null(stage_fact(facts, first$stage))
+  ) {
+    return(NULL)
+  }
+  df <- report_export_rows(sample)
+  prob <- spec_stage_prob(df, first$stage)
+  if (nrow(df) == 0L || is_null(prob)) {
+    return(NULL)
+  }
+  flagged <- df[[stage_column("certainty", first$stage)]] %||%
+    rep(FALSE, nrow(df))
+  flags <- flagged %in% TRUE | is_certainty_probability(prob)
+  unique(flags)
+}
+
+#' Whether every later stage of a sample's export takes its pools whole
+#'
+#' Read from the export's stage spec (`export_stage_spec()`), where a zero
+#' row takes the stages from its record's on as one unit taken whole, so a
+#' stage that every selected unit left empty adds no variance.
+#' @return `NULL` without a sample, or when the spec cannot be built.
+#' @noRd
+realized_later_census <- function(design, traits, sample) {
+  if (is_null(sample) || length(traits) < 2L) {
+    return(NULL)
+  }
+  rows <- report_export_rows(sample)
+  if (nrow(rows) == 0L) {
+    return(NULL)
+  }
+  spec <- tryCatch(
+    export_stage_spec(rows, design, get_stages_executed(sample)),
+    samplyr_error = null_unless_internal
+  )
+  if (is_null(spec)) {
+    return(NULL)
+  }
+  all(vapply(spec$stage[-1], `[[`, logical(1), "census"))
+}
+
+#' The rows an export of a sample reads
+#'
+#' A selected unit left empty below has no row in the sample and a zero row
+#' in the export (`export_rows()`), so a report that reads the sample's
+#' units reads these. A sample the export refuses keeps its own rows, since
+#' that refusal has its own finding.
+#' @noRd
+report_export_rows <- function(sample) {
+  tryCatch(
+    export_rows(sample, notify = FALSE),
+    samplyr_error = null_unless_internal
+  ) %||%
+    as.data.frame(sample)
+}
+
 #' The generic replicate types
 #' @noRd
 generic_replicate_findings <- function(type, traits, facts, common) {
@@ -2223,20 +1686,32 @@ generic_replicate_findings <- function(type, traits, facts, common) {
   if (length(poisson) > 0) {
     out <- c(
       out,
-      list(finding(
-        "refused",
-        "samplyr_error_poisson_replicates",
-        "Generic replicates do not represent a Poisson sample-size variance",
-        stage = poisson[[1]]$stage
-      ))
+      list(problem_finding(poisson_replicates_problem(poisson[[1]]$stage)))
     )
   }
   pps_safe <- type %in% c("subbootstrap", "mrbbootstrap")
   first <- traits[[1]]
   # Strata taken whole above a later stage are converted as certainty units,
   # which drops the other strata's correction and stratifies the first stage.
-  whole <- stage_fact(facts, first$stage)$whole_certain %||%
-    (isTRUE(first$census) && length(traits) > 1L)
+  whole_fact <- stage_fact(facts, first$stage)$whole_certain
+  # Before a frame, a pool the design declares whole is whole and a finite
+  # take samples.
+  whole <- whole_fact %||%
+    common$realized_whole %||%
+    if (length(traits) < 2L) {
+      FALSE
+    } else if (isTRUE(first$census)) {
+      TRUE
+    } else {
+      design_whole_pools(first$draw) %||% FALSE
+    }
+  whole_by <- if (!is_null(whole_fact)) {
+    "frame"
+  } else if (!is_null(common$realized_whole)) {
+    "sample"
+  } else {
+    "design"
+  }
   spliced <- any(whole) &&
     type %in% c("JK1", "JKn", "bootstrap", "subbootstrap", "BRR", "Fay")
   if (spliced) {
@@ -2248,26 +1723,27 @@ generic_replicate_findings <- function(type, traits, facts, common) {
     !all(whole) &&
     !census &&
     (type %in% c("BRR", "Fay", "subbootstrap") || spliced)
-  # Minimum replacement has no correction for the probability-based types
-  # to keep, so they read it as with replacement too. A first stage taken
-  # whole holds no unit to resample.
+  # Probability-based types read minimum replacement as with replacement, and
+  # a first stage taken whole holds no unit to resample.
   all_whole <- census ||
     (length(whole) > 0L && all(whole)) ||
     first$stage %in% common$certain
-  if (
-    ((stage_replicated_as_wr(first$draw, first$kind) &&
-      !all_whole &&
-      (!identical(type, "mrbbootstrap") ||
-        first$method %in% dependent_hit_methods)) ||
-      fpc_dropped) &&
-      !isTRUE(common$pooled_first)
-  ) {
+  as_wr <- stage_replicated_as_wr(first$draw, first$kind) &&
+    !all_whole &&
+    (!identical(type, "mrbbootstrap") ||
+      first$method %in% dependent_hit_methods)
+  # Only the pools taken whole make the jackknife and bootstrap rebuild it.
+  by_splice <- !as_wr && type %in% c("JK1", "JKn", "bootstrap")
+  # Before a frame, a finite take beside a pool declared whole may take its
+  # pool whole too, and then no pool is resampled.
+  unsettled <- by_splice && whole_by == "design" && !all(whole)
+  if ((as_wr || fpc_dropped) && !isTRUE(common$pooled_first)) {
     # A first stage read in pooled variance strata is with replacement
     # already, so the export warns only when a stratum keeps its fraction.
     out <- c(
       out,
       list(finding(
-        if (is.na(common$pooled_first)) "risk" else "approximate",
+        if (is.na(common$pooled_first) || unsettled) "risk" else "approximate",
         "samplyr_warning_replicate_wr_first_stage",
         paste0(
           "The first stage, drawn with ",
@@ -2278,9 +1754,13 @@ generic_replicate_findings <- function(type, traits, facts, common) {
             "as in every export, which ignores the dependence between hits"
           } else {
             "which errs toward too large a variance"
+          },
+          if (unsettled) {
+            ", unless the frame shows every first-stage pool taken whole"
           }
         ),
-        stage = first$stage
+        stage = first$stage,
+        decided_by = if (by_splice) whole_by else "design"
       ))
     )
   }
@@ -2289,6 +1769,7 @@ generic_replicate_findings <- function(type, traits, facts, common) {
       c("JK1", "JKn", "bootstrap") &&
       !spliced &&
       identical(first$kind, "equal_wor") &&
+      !isTRUE(common$later_census) &&
       later_stage_may_sample(traits, facts)
   ) {
     out <- c(
@@ -2303,7 +1784,15 @@ generic_replicate_findings <- function(type, traits, facts, common) {
     )
   }
   if (type %in% c("JK1", "JKn", "BRR", "Fay", "bootstrap", "subbootstrap")) {
-    out <- c(out, certainty_stage_wr_findings(traits, facts, common$certain))
+    out <- c(
+      out,
+      certainty_stage_wr_findings(
+        traits,
+        facts,
+        common$certain,
+        common$realized_whole
+      )
+    )
   }
   out <- c(out, common$systematic, common$refusals, common$one_unit)
   if (identical(type, "mrbbootstrap")) {
@@ -2424,8 +1913,7 @@ generic_replicate_findings <- function(type, traits, facts, common) {
     )
   }
   if (type %in% c("JKn", "BRR", "Fay", "subbootstrap")) {
-    out <- c(
-      out,
+    lonely <- c(
       singleton_findings(
         traits[1],
         facts,
@@ -2435,6 +1923,10 @@ generic_replicate_findings <- function(type, traits, facts, common) {
       ),
       certainty_singleton_findings(traits, facts)
     )
+    if (identical(type, "JKn") && length(lonely) > 0L) {
+      lonely <- jkn_lonely_policy(lonely, jkn_contrast(traits, facts))
+    }
+    out <- c(out, lonely)
   }
   if (type %in% c("bootstrap", "mrbbootstrap")) {
     out <- c(
@@ -2455,6 +1947,70 @@ generic_replicate_findings <- function(type, traits, facts, common) {
     out <- c(out, brr_findings(traits, facts))
   }
   c(out, common$collapsed, common$risks)
+}
+
+#' What a stratum of one unit leaves of JKn under `survey.lonely.psu`
+#'
+#' survey's JKn stops on such a stratum under `"fail"`, and `"adjust"`
+#' gives it a variance. `"average"`, `"remove"` and `"certainty"` drop its
+#' contrasts, and survey stops when no stratum keeps one.
+#' @param contrast Whether a resampled stratum holds two units or more,
+#'   `NA` when the facts leave it to the sample.
+#' @noRd
+jkn_lonely_policy <- function(lonely, contrast) {
+  policy <- getOption("survey.lonely.psu", "fail")
+  if (identical(policy, "fail")) {
+    return(lonely)
+  }
+  if (identical(policy, "adjust") || isTRUE(contrast)) {
+    return(list())
+  }
+  lapply(lonely, function(f) {
+    if (is.na(contrast)) {
+      f$effect <- "risk"
+    }
+    f$note <- paste0(
+      f$note,
+      ". Under `survey.lonely.psu = \"",
+      policy,
+      "\"`, survey's JKn needs a stratum of two sampled units or more"
+    )
+    f
+  })
+}
+
+#' Whether a stratum JKn resamples holds two units or more
+#'
+#' The first-stage strata outside certainty, and the stage-2 pools of the
+#' PSUs taken with certainty, read as `brr_findings()` reads them.
+#' @return `TRUE`, `FALSE`, or `NA` when the facts leave it to the sample.
+#' @noRd
+jkn_contrast <- function(traits, facts) {
+  fact <- stage_fact(facts, traits[[1]]$stage)
+  if (is_null(fact) || !fact$fixed) {
+    return(NA)
+  }
+  takes <- fact$variance_takes %||% fact$takes[!fact$whole_certain]
+  if (any(takes >= 2)) {
+    return(TRUE)
+  }
+  if (
+    (fact$n_certainty > 0 || any(fact$whole_certain)) &&
+      length(traits) > 1L
+  ) {
+    second <- certain_parent_pools(traits, facts)
+    if (is_null(second) || !second$fixed || any(second$unknown)) {
+      return(NA)
+    }
+    surely <- !second$one & !(second$census & !(second$below %in% TRUE))
+    if (any(second$takes[surely] >= 2)) {
+      return(TRUE)
+    }
+    if (any(second$census & is.na(second$below))) {
+      return(NA)
+    }
+  }
+  FALSE
 }
 
 #' What the multistage rescaled bootstrap refuses
@@ -2576,10 +2132,19 @@ mrbbootstrap_findings <- function(traits, facts) {
 #' through the stage-2 pools under the certain PSUs. Without them, a design
 #' census of stage 1 is read from the design, and a first stage that may
 #' take a PSU with certainty is a risk. A stage 2 drawn with replacement
-#' is read by `wr_certainty_stage_findings()`.
+#' is read by `wr_certainty_stage_findings()`. Without facts, a realized
+#' sample that shows a pool taken whole is a risk too, as is a design that
+#' declares one with `n = Inf`.
 #' @param certain The stages known to hold only certainty units.
+#' @param realized_whole The stage-1 pools taken whole, from
+#'   `realized_first_whole()`.
 #' @noRd
-certainty_stage_wr_findings <- function(traits, facts, certain = integer(0)) {
+certainty_stage_wr_findings <- function(
+  traits,
+  facts,
+  certain = integer(0),
+  realized_whole = NULL
+) {
   if (length(traits) < 2L) {
     return(list())
   }
@@ -2657,6 +2222,17 @@ certainty_stage_wr_findings <- function(traits, facts, certain = integer(0)) {
   }
   if (isTRUE(first$census)) {
     return(approximate("design"))
+  }
+  if (any(realized_whole)) {
+    return(risk(
+      "The sample does not settle the stage-2 pools of such a PSU"
+    ))
+  }
+  if (any(design_whole_pools(first$draw))) {
+    return(risk(
+      "The design takes such a PSU whole, and the frame or the sample
+       settles the stage-2 pools inside it"
+    ))
   }
   if (
     identical(first$kind, "pps_wor") ||
@@ -2858,19 +2434,6 @@ replicate_first_stage_stratified <- function(traits, facts = NULL) {
   identical(first$kind, "pps_wor") || first$stratified || wr_certain
 }
 
-#' A stage-1 draw with replacement above a stage of fixed size
-#'
-#' The design shape `wr_certain_parent_single()` reads: stage 1 drawn with
-#' replacement and a fixed take at stage 2, whatever its form, a number, a
-#' vector or a table by stratum.
-#' @noRd
-wr_certain_single_shape <- function(traits) {
-  if (length(traits) < 2L || !identical(traits[[1]]$kind, "wr")) {
-    return(FALSE)
-  }
-  !traits[[2]]$random_size
-}
-
 #' A stage taking one unit inside a PSU a stage-1 WR draw took for sure
 #'
 #' A PSU taken with certainty is taken once, so the next stage's take in
@@ -2954,12 +2517,8 @@ brr_findings <- function(traits, facts) {
         note
       )))
     }
-    # A pool of one selected unit, taken whole or with certainty, is no
-    # half-sample stratum. certainty_singleton_findings() refuses one with a
-    # stage drawn inside it. A pool taken whole with nothing drawn below is
-    # no half-sample stratum either.
-    # The pool's own census exempts it only when nothing below samples
-    # inside its units, and the frame may leave that to the sample.
+    # A pool of one unit, or one taken whole with nothing drawn below, is no
+    # half-sample stratum. The frame may leave what lies below to the sample.
     census <- second$census
     below <- second$below
     takes <- second$takes
@@ -3302,6 +2861,228 @@ replicated_sample_row <- function(row, sample) {
   )
 }
 
+#' The export route of a sample with units recorded as not fielded
+#'
+#' `NULL` when the sample exports by its ordinary route. Otherwise `kind`
+#' is "lost" (a continuation that lost its record), "early" (the last stage
+#' is not drawn yet) or "ultimate" (by ultimate clusters), with the facts
+#' of that export the report needs. A later phase drawn from a recorded
+#' sample is "earlier", which `variance_estimators()` sets itself.
+#' @noRd
+recorded_export_route <- function(x) {
+  lost <- setdiff(chain_disposition_stages(x), names(sample_dispositions(x)))
+  if (length(lost) > 0L) {
+    return(list(kind = "lost"))
+  }
+  if (!holds_unfielded_units(x) || holds_settled_reserve(x)) {
+    return(NULL)
+  }
+  last <- length(get_design(x)$stages)
+  if (max(get_stages_executed(x)) < last) {
+    return(list(kind = "early", last = last))
+  }
+  no_fielded <- any(vapply(
+    sample_dispositions(x),
+    function(r) {
+      counts <- r$pools$counts
+      any(counts$n_worked == 0L & (counts$n_nonworked + counts$n_unknown) > 0L)
+    },
+    logical(1)
+  ))
+  svy <- suppressWarnings(
+    build_reserve_svydesign(
+      x,
+      nest = TRUE,
+      dots = list(),
+      fn_name = "variance_estimators",
+      check_lonely = FALSE
+    ),
+    classes = "samplyr_warning_disposition_no_fielded"
+  )
+  # The replicates resample the strata that are not census strata.
+  drawn <- !attr(svy, "samplyr_census_rows")
+  strata <- svy$strata[[1]][drawn]
+  n_psu <- tapply(svy$cluster[[1]][drawn], strata, function(p) {
+    length(unique(p))
+  })
+  list(
+    kind = "ultimate",
+    no_fielded = no_fielded,
+    # survey reads a design as stratified when it was given strata.
+    stratified = any(drawn) && isTRUE(svy$has.strata),
+    unstratified = any(drawn) && !isTRUE(svy$has.strata),
+    paired = all(n_psu >= 2L & n_psu %% 2L == 0L),
+    genuine_lonely = any(n_psu == 1L),
+    contrast = any(n_psu >= 2L)
+  )
+}
+
+#' How the export of a recorded sample answers each row
+#'
+#' The ultimate clusters read the first stage as drawn with replacement and
+#' carry the stages below in their totals, so the types that replicate every
+#' stage are refused and the others raise no warning about the first stage.
+#' @noRd
+recorded_sample_row <- function(row, route) {
+  if (identical(row$status, "not applicable")) {
+    return(row)
+  }
+  class <- "samplyr_error_disposition_export"
+  if (identical(route$kind, "lost")) {
+    return(refused_by_sample(
+      row,
+      class,
+      "The sample lost the units an earlier call recorded as not fielded"
+    ))
+  }
+  if (identical(route$kind, "earlier")) {
+    return(refused_by_sample(
+      row,
+      class,
+      "Its units were recorded as not fielded in an earlier phase, and no
+        export of a later phase reads them"
+    ))
+  }
+  if (identical(route$kind, "early")) {
+    return(refused_by_sample(
+      row,
+      class,
+      paste0(
+        "Stage ",
+        route$last,
+        ", the final units `unit_size` counts, is not drawn yet"
+      )
+    ))
+  }
+  every_stage <- c(
+    "Multistage rescaled bootstrap",
+    "Rao-Wu-Yue-Beaumont bootstrap",
+    "Generalized bootstrap",
+    "Fay's generalized replication"
+  )
+  if (row$estimator %in% every_stage) {
+    return(refused_by_sample(
+      row,
+      class,
+      "It replicates every stage, and a unit not fielded has no rows at the
+        stages below it"
+    ))
+  }
+  if (identical(row$estimator, "Linearization, joint probabilities")) {
+    return(refused_by_sample(
+      row,
+      "samplyr_error_survey_argument",
+      "`pps` is not available by ultimate clusters, which read the first
+        stage as drawn with replacement"
+    ))
+  }
+  # survey's own rules on the ultimate clusters' strata.
+  conversion <- "samplyr_error_svrep_conversion_failed"
+  if (identical(row$estimator, "Jackknife (JK1)") && route$stratified) {
+    return(refused_by_sample(
+      row,
+      conversion,
+      "survey's JK1 takes an unstratified first stage, and the ultimate
+        clusters are stratified"
+    ))
+  }
+  half_samples <- c(
+    "Balanced repeated replication",
+    "Fay's balanced repeated replication"
+  )
+  by_strata <- c("Stratified jackknife (JKn)", half_samples)
+  if (row$estimator %in% by_strata && route$unstratified) {
+    return(refused_by_sample(
+      row,
+      conversion,
+      "survey needs a stratified first stage for this type, and the
+        ultimate clusters are not stratified"
+    ))
+  }
+  if (row$estimator %in% half_samples && !route$paired) {
+    return(refused_by_sample(
+      row,
+      conversion,
+      "Balanced half-samples need an even number of primary units, at least
+        two, in every stratum of the ultimate clusters"
+    ))
+  }
+  lonely_refused <- c(
+    "Stratified jackknife (JKn)",
+    "Rescaled bootstrap",
+    "Bootstrap"
+  )
+  # survey's JKn applies survey.lonely.psu where another stratum is resampled.
+  policy <- getOption("survey.lonely.psu", "fail")
+  jkn_policy <- identical(policy, "adjust") ||
+    (!identical(policy, "fail") && route$contrast)
+  if (
+    row$estimator %in%
+      lonely_refused &&
+      route$genuine_lonely &&
+      !(identical(row$estimator, "Stratified jackknife (JKn)") && jkn_policy)
+  ) {
+    return(refused_by_sample(
+      row,
+      conversion,
+      "A stratum of the ultimate clusters holds a single primary unit"
+    ))
+  }
+  ruled <- c(
+    "Taylor linearization",
+    "Jackknife (JK1)",
+    lonely_refused,
+    half_samples,
+    "Bootstrap"
+  )
+  if (
+    (identical(row$status, "refused") && !row$estimator %in% ruled) ||
+      identical(row$estimator, "Random groups")
+  ) {
+    return(row)
+  }
+  stated <- if (is.na(row$class)) {
+    character(0)
+  } else {
+    strsplit(row$class, ", ", fixed = TRUE)[[1]]
+  }
+  # The route refuses by its own rules above, so no error class of the
+  # ordinary route stays on a row it exports.
+  stated <- setdiff(
+    stated[!startsWith(stated, "samplyr_error_")],
+    c(
+      "samplyr_warning_replicate_wr_first_stage",
+      "samplyr_warning_replicate_first_stage_fpc",
+      "samplyr_warning_lonely_psu"
+    )
+  )
+  if (
+    identical(row$estimator, "Taylor linearization") &&
+      route$genuine_lonely &&
+      identical(getOption("survey.lonely.psu", "fail"), "fail")
+  ) {
+    stated <- c(stated, "samplyr_warning_lonely_psu")
+  }
+  if (route$no_fielded) {
+    stated <- c(stated, "samplyr_warning_disposition_no_fielded")
+  }
+  row$status <- "approximate"
+  row$decided_by <- "sample"
+  row$class <- if (length(stated)) {
+    paste(stated, collapse = ", ")
+  } else {
+    NA_character_
+  }
+  row$note <- paste(
+    "By ultimate clusters: the first-stage units are read as drawn with",
+    "replacement, and the stages below are carried in their totals"
+  )
+  row$sample_risk <- NA_character_
+  row$phase <- NA_integer_
+  row$stage <- 1L
+  row
+}
+
 #' Refuse a row on what the sample itself shows
 #' @noRd
 refused_by_sample <- function(row, class, note) {
@@ -3515,48 +3296,6 @@ genrep_findings <- function(
   )
 }
 
-#' A first-phase stage whose units each hold several second-phase units
-#'
-#' Its term is not written on pairs of second-phase units, so the two-phase
-#' form keeps the Horvitz-Thompson type diagonal there, which most samples
-#' leave indefinite and the export then projects. Read from phase 1's rows,
-#' as the export reads them. A stage taken whole and units taken with
-#' certainty have no term.
-#' @param units2 The columns naming a second-phase unit, or NULL for rows.
-#' @return The stage's export entry, or NULL.
-#' @noRd
-twophase_unpaired_stage <- function(design1, stages1, df1, units2) {
-  if (is_null(df1) || !all(units2 %in% names(df1))) {
-    return(NULL)
-  }
-  spec <- tryCatch(
-    export_stage_spec(df1, design1, stages1),
-    error = null_unless_internal
-  )
-  if (is_null(spec)) {
-    return(NULL)
-  }
-  unit2 <- if (is_null(units2)) {
-    seq_len(nrow(df1))
-  } else {
-    group_ids(df1, units2)
-  }
-  for (entry in spec$stage) {
-    certain <- entry$certainty %||% rep(FALSE, nrow(df1))
-    keep <- !(certain %in% TRUE) & !is.na(entry$unit$id)
-    if (isTRUE(entry$census) || !any(keep)) {
-      next
-    }
-    held <- tapply(unit2[keep], entry$unit$id[keep], function(u) {
-      length(unique(u))
-    })
-    if (any(held > 1L)) {
-      return(entry)
-    }
-  }
-  NULL
-}
-
 #' What the generalized replicates meet for a two-phase sample
 #'
 #' A second phase within phase 1's final pools exports as one phase, as the
@@ -3618,10 +3357,8 @@ genrep_twophase_findings <- function(
   clusters2 <- if (length(traits) == 1L) {
     design$stages[[traits[[1]]$stage]]$clusters$vars
   }
-  # A phase-2 cluster of phase-1 elements holds several of phase 1's final
-  # units. The form carries it when the cluster is an earlier phase-1
-  # stage's cluster or holds whole strata of the final stage, so that it
-  # holds whole pools of what is drawn below it.
+  # The form carries a phase-2 cluster of phase-1 elements only when it holds
+  # whole final-stage pools, as an earlier stage's cluster or whole strata do.
   strata1 <- design1$stages[[stages1[length(stages1)]]]$strata$vars
   whole <- any(vapply(
     upper1,
@@ -3873,7 +3610,7 @@ genrep_twophase_findings <- function(
 #' @noRd
 phase1_one_unit_findings <- function(design1, stages1, df1, twophase = TRUE) {
   first <- design1$stages[[stages1[1]]]
-  certain <- df1[[paste0(".certainty_", stages1[1])]]
+  certain <- df1[[stage_column("certainty", stages1[1])]]
   if (!is_null(first$strata) || any(certain %in% TRUE)) {
     return(list())
   }
@@ -3944,7 +3681,7 @@ phase2_one_unit_findings <- function(
 ) {
   first1 <- design1$stages[[stages1[1]]]
   first2 <- design$stages[[1]]
-  certain1 <- df1[[paste0(".certainty_", stages1[1])]]
+  certain1 <- df1[[stage_column("certainty", stages1[1])]]
   plain1 <- is_null(first1$strata) && !any(certain1 %in% TRUE)
   plain2 <- is_null(first2$strata)
   note2 <- "Phase 2 holds a single primary unit, which survey's two-phase
@@ -4017,12 +3754,11 @@ phase2_one_unit_findings <- function(
 
 #' @noRd
 twophase_estimator_rows <- function(design, traits, phase1, sample2 = NULL) {
-  meta1 <- attr(phase1, "metadata")
   design1 <- get_design(phase1)
   stages1 <- get_stages_executed(phase1)
   df1 <- as.data.frame(phase1)
   lapply(estimator_catalog(), function(entry) {
-    if (!is_null(meta1$prev_phase)) {
+    if (!is_null(sample_prev_phase(phase1))) {
       return(estimator_row(
         entry,
         list(finding(
@@ -4064,8 +3800,9 @@ twophase_estimator_rows <- function(design, traits, phase1, sample2 = NULL) {
       ),
       random_groups = estimator_row(
         entry,
-        random_groups_phase1_findings(
-          phase1
+        c(
+          random_groups_prn_findings(traits),
+          random_groups_phase1_findings(phase1)
         )
       ),
       gen_boot = ,
@@ -4239,6 +3976,24 @@ twophase_holds_whole_units <- function(design, stage2, design1, stages1, df1) {
   ))
 }
 
+#' Random groups need replicates, which no stage on permanent random
+#' numbers can have
+#' @noRd
+random_groups_prn_findings <- function(traits) {
+  on_prn <- Filter(function(t) !is_null(t$draw$prn), traits)
+  if (length(on_prn) == 0L) {
+    return(list())
+  }
+  list(finding(
+    "refused",
+    "samplyr_error_random_groups_input",
+    "A stage drawn on permanent random numbers takes the same units in
+     every replicate, so `execute()` refuses `reps` and the sample has no
+     replicates",
+    stage = on_prn[[1]]$stage
+  ))
+}
+
 #' Random groups of a later phase need phase 1 replicated with it
 #' @noRd
 random_groups_phase1_findings <- function(phase1) {
@@ -4299,7 +4054,7 @@ twophase_linearization_findings <- function(
   systematic1 <- systematic_approximated_stages(
     design1,
     stages1,
-    df1,
+    report_export_rows(phase1),
     phase = 1L,
     sample = phase1
   )
@@ -4321,8 +4076,7 @@ twophase_linearization_findings <- function(
       ))
     )
   }
-  # A phase 1 of minimum replacement is read with replacement, as one phase
-  # alone is, and the export warns of it no more than one phase's does.
+  # A minimum-replacement phase 1 is read with replacement, as one phase is.
   # Other phase-1 methods with such a note are refused below.
   pmr1 <- Filter(function(t) t$method %in% dependent_hit_methods, traits1)
   for (f in brewer_findings(
@@ -4353,56 +4107,9 @@ twophase_linearization_findings <- function(
       ))
     )
   }
-  refuse <- function(
-    class,
-    note,
-    phase = NA_integer_,
-    stage = NA_integer_,
-    decided_by = "design"
-  ) {
-    list(finding(
-      "refused",
-      class,
-      note,
-      stage = stage,
-      phase = phase,
-      decided_by = decided_by
-    ))
-  }
-  unsupported1 <- phase1_pps_methods(prev, kinds = "unsupported")
-  if (length(unsupported1) > 0) {
-    return(c(
-      out,
-      refuse(
-        "samplyr_error_variance_method_unsupported",
-        paste0(
-          "Phase 1 was drawn with ",
-          unsupported1[1],
-          ", which has no",
-          " linearization variance estimator"
-        ),
-        phase = 1L,
-        decided_by = "frame"
-      )
-    ))
-  }
-  pps1 <- phase1_pps_methods(prev)
-  if (length(pps1) > 0) {
-    return(c(
-      out,
-      refuse(
-        "samplyr_error_twophase_phase1_pps",
-        paste0(
-          "survey::twophase() takes no pps specification at phase 1,",
-          " which was drawn with ",
-          pps1[1],
-          ". The ultimate-cluster",
-          " approximation in ?as_svydesign is conservative"
-        ),
-        phase = 1L,
-        decided_by = "frame"
-      )
-    ))
+  refused <- twophase_phase1_problem(prev)
+  if (!is_null(refused)) {
+    return(c(out, list(problem_finding(refused))))
   }
   # A phase-1 primary unit with no rows is a zero row of phase 1, which
   # the export names under that stage's `on_empty = "warn"`.
@@ -4427,31 +4134,14 @@ twophase_linearization_findings <- function(
       ))
     )
   }
-  poisson <- Filter(
-    function(t) identical(t$kind, "rs_poisson"),
-    c(traits1, traits)
+  refused <- twophase_poisson_problem(
+    design1,
+    stages1,
+    design,
+    vapply(traits, `[[`, integer(1), "stage")
   )
-  if (length(poisson) > 0) {
-    return(c(
-      out,
-      refuse(
-        "samplyr_error_twophase_poisson",
-        "Two-phase export does not carry Poisson sampling in either phase",
-        decided_by = if (
-          any(vapply(
-            traits1,
-            function(t) {
-              identical(t$kind, "rs_poisson")
-            },
-            logical(1)
-          ))
-        ) {
-          "frame"
-        } else {
-          "design"
-        }
-      )
-    ))
+  if (!is_null(refused)) {
+    return(c(out, list(problem_finding(refused))))
   }
   bridge <- twophase_bridge_finding(
     design,
@@ -4471,104 +4161,33 @@ twophase_linearization_findings <- function(
   if (length(midstage) > 0) {
     return(c(
       out,
-      refuse(
-        "samplyr_error_survey_midstage_element",
-        paste0(
-          "Stage ",
-          midstage[[1]]$stage,
-          " selects elements and has",
-          " stages below it"
-        ),
-        stage = midstage[[1]]$stage
-      )
+      list(problem_finding(midstage_element_problem(midstage[[1]]$stage)))
     ))
   }
-  spec2 <- list(stage = traits)
   multirow <- twophase_phase2_multirow(
     phase1,
     design,
     vapply(traits, `[[`, integer(1), "stage")
   )
-  joint <- tryCatch(
-    check_twophase_phase2_family(spec2, NULL, NULL, multirow = multirow),
-    samplyr_error_twophase_phase2_pps = function(e) e,
-    samplyr_error_twophase_phase2_wr = function(e) e
-  )
-  if (inherits(joint, "samplyr_error_twophase_phase2_wr")) {
-    return(c(
-      out,
-      refuse(
-        "samplyr_error_twophase_phase2_wr",
-        "Phase 2 is drawn with replacement, which survey's two-phase estimator
-       cannot represent. Draw it without replacement",
-        phase = 2L
-      )
-    ))
+  refused <- twophase_phase2_problem(traits, multirow)
+  if (!is_null(refused)) {
+    return(c(out, list(problem_finding(refused))))
   }
-  if (inherits(joint, "condition")) {
-    methods <- unique(vapply(
-      Filter(function(t) t$unequal, traits),
-      function(t) t$method,
-      ""
-    ))
-    if (length(traits) == 1L && multirow) {
-      return(c(
-        out,
-        refuse(
-          "samplyr_error_twophase_phase2_pps",
-          paste0(
-            "Phase 2 draws clusters of several rows with ",
-            paste(methods, collapse = ", "),
-            ", and survey's two-phase estimator reads their joint",
-            " probabilities row by row"
-          ),
-          phase = 2L
-        )
-      ))
-    }
-    return(c(
-      out,
-      refuse(
-        "samplyr_error_twophase_phase2_pps",
-        paste0(
-          "No two-phase variance for ",
-          paste(methods, collapse = ", "),
-          " at phase 2. A single-stage phase 2 drawn with ",
-          paste(twophase_joint_methods, collapse = ", "),
-          " is exported with its joint probabilities"
-        ),
-        phase = 2L
-      )
-    ))
-  }
+  joint <- twophase_joint_route(traits)
   # In the export's order: this refusal before the stage probabilities.
   spec1 <- export_stage_spec(df1, design1, stages1, phase = 1L)
   df1_carried <- with_phase_draw_columns(df1, phase1)
-  if (
-    twophase_subsamples_wr_units(
-      df1_carried,
-      spec1,
-      design1,
-      stages1,
-      design,
-      traits[[1]]$stage,
-      complete = sample_realization_status(
-        phase1
-      )$ok
-    )
-  ) {
-    return(c(
-      out,
-      list(finding(
-        "refused",
-        "samplyr_error_twophase_wr_subsample",
-        "Phase 2 subsamples inside the units phase 1's last stage drew with
-       replacement, and the full two-phase covariance leaves out much of the
-       variance between their hits. Draw those units as a stage of phase 1
-       and phase 2 within each hit, which exports as one phase",
-        decided_by = "frame"
-      ))
-    ))
+  refused <- twophase_wr_subsample_problem(
+    df1_carried,
+    spec1,
+    design1,
+    stages1,
+    design,
+    traits[[1]]$stage,
+    complete = sample_realization_status(phase1)$ok
+  )
+  if (!is_null(refused)) {
+    return(c(out, list(problem_finding(refused))))
   }
   probs <- twophase_stage_probs_finding(
     traits,
@@ -4581,20 +4200,16 @@ twophase_linearization_findings <- function(
   if (!is_null(probs)) {
     return(c(out, list(probs)))
   }
-  if (twophase_across_units(df1_carried, spec1, design, traits[[1]]$stage)) {
-    out <- c(
-      out,
-      list(finding(
-        "approximate",
-        "samplyr_warning_twophase_across_units",
-        "Phase 2 is drawn across the units phase 1 selected, so the variance
-       of a total can be unstable. Estimate a total as the known population
-       size times the mean, or draw phase 2 within each phase-1 unit with
-       at least two units in each stratum",
-        phase = 2L,
-        decided_by = "frame"
-      ))
-    )
+  approximate <- twophase_across_units_problem(
+    df1_carried,
+    spec1,
+    design,
+    traits[[1]]$stage,
+    design1,
+    stages1
+  )
+  if (!is_null(approximate)) {
+    out <- c(out, list(problem_finding(approximate)))
   }
   if (
     isTRUE(joint) &&
@@ -4676,7 +4291,7 @@ twophase_sample_args <- function(sample2) {
       export_rows(sample2, design2, stages2, notify = FALSE),
       design2,
       stages2,
-      attr(sample2, "metadata")$prev_phase,
+      sample_prev_phase(sample2),
       method = NULL,
       dots = list()
     ))),
@@ -4906,13 +4521,5 @@ twophase_stage_probs_finding <- function(
   if (!failed) {
     return(NULL)
   }
-  finding(
-    "refused",
-    "samplyr_error_twophase_stage_probs",
-    "The full two-phase covariance needs a probability for each identifier
-     stage, and no finite population correction states them. `method =
-     \"simple\"` or `\"approx\"` use the weights instead, and overstate the
-     variance when phase 2 subsamples inside the units phase 1 selected",
-    decided_by = "frame"
-  )
+  problem_finding(twophase_stage_probs_problem(n_ids))
 }

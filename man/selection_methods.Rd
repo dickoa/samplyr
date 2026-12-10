@@ -174,7 +174,10 @@ is clipped to 1, so the expected sample size
 \eqn{E[n] = \sum \min(\pi_i, 1)}{E[n] = sum(min(pi_i, 1))} can be less
 than \eqn{f \cdot N}{f * N} when large units dominate the MOS
 distribution. Use \code{certainty_size} or \code{certainty_prop} to handle these
-dominant units explicitly.
+dominant units explicitly. The excess is not given to other units, so
+\code{frac = 1} takes every unit only when the MOS is constant, as \code{n = N}
+does. \code{draw(frac = 1, method = "srswor")} without \code{mos} takes every
+unit.
 
 Declaring certainty units does more than remove them. The remainder is
 re-resolved over the reduced target and the reduced MOS total, so the
@@ -313,6 +316,7 @@ Other reference topics:
 \code{\link{frame_input_grammar}},
 \code{\link{reserve_lists}},
 \code{\link{sample_columns}},
+\code{\link{units_not_fielded}},
 \code{\link{variance_estimation}}
 }
 \concept{reference topics}

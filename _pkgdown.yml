@@ -87,6 +87,7 @@ reference:
       - variance_estimation
       - sample_columns
       - reserve_lists
+      - units_not_fielded
       - frame_input_grammar
 
   - title: "Survey export"

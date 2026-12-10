@@ -54,7 +54,8 @@ linearized_oracle <- function(shared, source_sample, variable = "y") {
   derived[as.integer(rownames(totals))] <- totals[, 1]
   source_sample$.derived <- derived
   suppressWarnings(
-    survey::svytotal(~.derived, as_svydesign(source_sample), na.rm = TRUE)
+    survey::svytotal(~.derived, as_svydesign(source_sample), na.rm = TRUE),
+    classes = "samplyr_warning_systematic_variance"
   )
 }
 
@@ -64,7 +65,8 @@ expect_matches_oracle <- function(
 ) {
   shared <- linearized_shared(source_sample, targets)
   got <- suppressWarnings(
-    survey::svytotal(~y, as_svydesign(shared), na.rm = TRUE)
+    survey::svytotal(~y, as_svydesign(shared), na.rm = TRUE),
+    classes = "samplyr_warning_systematic_variance"
   )
   want <- linearized_oracle(shared, source_sample)
 
@@ -99,11 +101,9 @@ test_that("it holds for every source design shape it accepts", {
     sampling_design() |> draw(n = 18) |> execute(dwellings, seed = 7)
   )
   expect_matches_oracle(
-    suppressWarnings(
-      sampling_design() |>
-        draw(n = 18, method = "systematic") |>
-        execute(dwellings, seed = 7)
-    )
+    sampling_design() |>
+      draw(n = 18, method = "systematic") |>
+      execute(dwellings, seed = 7)
   )
   expect_matches_oracle(
     sampling_design() |>
@@ -296,14 +296,17 @@ test_that("a source design whose variance is indexed by its rows is refused", {
   # Pairwise and random-size variances do not survive one row becoming several.
   dwellings <- linearized_dwellings()
 
-  for (design in list(
+  designs <- list(
     sampling_design() |> draw(n = 18, method = "pps_brewer", mos = size),
     sampling_design() |> draw(n = 18, method = "pps_poisson", mos = size),
     sampling_design() |> draw(frac = 0.3, method = "bernoulli")
-  )) {
-    shared <- linearized_shared(execute(design, dwellings, seed = 7))
+  )
+  kinds <- c("An unequal-probability", "A random-size", "A random-size")
+  for (i in seq_along(designs)) {
+    shared <- linearized_shared(execute(designs[[i]], dwellings, seed = 7))
     expect_error(
       as_svydesign(shared),
+      paste(kinds[[i]], "source design"),
       class = "samplyr_error_share_weights_source_design"
     )
   }
@@ -315,7 +318,10 @@ test_that("a source design whose variance is indexed by its rows is refused", {
       execute(dwellings, seed = 7)
   )
   expect_no_error(
-    suppressWarnings(as_svrepdesign(unequal, type = "subbootstrap"))
+    suppressWarnings(
+      as_svrepdesign(unequal, type = "subbootstrap"),
+      classes = "samplyr_warning_replicate_wr_first_stage"
+    )
   )
 })
 
@@ -345,8 +351,14 @@ test_that("a source unit found empty keeps its zero row", {
   source_sample$.derived <- 0
   source_sample$.derived[as.integer(rownames(totals))] <- totals[, 1]
   # survey drops the second stage's correction, and says so.
-  got <- suppressWarnings(as_svrepdesign(shared, type = "JK1"))
-  source_rep <- suppressWarnings(as_svrepdesign(source_sample, type = "JK1"))
+  got <- suppressWarnings(
+    as_svrepdesign(shared, type = "JK1"),
+    classes = "simpleWarning"
+  )
+  source_rep <- suppressWarnings(
+    as_svrepdesign(source_sample, type = "JK1"),
+    classes = "simpleWarning"
+  )
   expect_identical(nrow(source_rep$variables), nrow(source_sample) + 1L)
   expect_equal(
     as.vector(survey::SE(survey::svytotal(~y, got, na.rm = TRUE))),
@@ -417,9 +429,9 @@ test_that("a two-phase source is refused without naming the route that refused i
   )) {
     expect_error(
       export(),
+      regexp = "weights were shared from is two-phase",
       class = "samplyr_error_share_weights_twophase_source"
     )
-    expect_error(export(), regexp = "weights were shared from is two-phase")
   }
   expect_no_match(
     conditionMessage(tryCatch(as_svydesign(shared), error = identity)),
@@ -574,9 +586,9 @@ test_that("a stack still refuses a shared component on this route", {
   )
   expect_error(
     as_svydesign(frames),
+    regexp = "one selection probability",
     class = "samplyr_error_survey_weight_contract"
   )
-  expect_error(as_svydesign(frames), regexp = "one selection probability")
 })
 
 ## What the export carries
@@ -597,6 +609,44 @@ test_that("the transformation and its coverage travel with the design", {
     length(attr(shared, "metadata")$weight_share$operator$share)
   )
   expect_false(is_null(attr(svy, "samplyr_weight_share_coverage")))
+})
+
+test_that("the export records the systematic approximation the source export records", {
+  skip_if_not_installed("survey")
+  frame <- data.frame(unit = 1:40, st = rep(1:2, each = 20), x = rep(1:4, 10))
+  designs <- list(
+    pps_systematic_mr = sampling_design() |>
+      stratify_by(st) |>
+      draw(n = c("1" = 8, "2" = 8), method = "pps_systematic_mr", mos = x),
+    systematic = sampling_design() |>
+      stratify_by(st) |>
+      draw(n = c("1" = 8, "2" = 8), method = "systematic")
+  )
+  expected <- c(pps_systematic_mr = "with_replacement", systematic = "srswor")
+  for (method in names(designs)) {
+    source <- execute(designs[[method]], frame, seed = 1)
+    shared <- share_weights(
+      source,
+      data.frame(pid = 1:40, hh = 1:40, y = 1),
+      data.frame(unit = 1:40, pid = 1:40),
+      by = c(unit = "unit"),
+      to = c(pid = "pid"),
+      within = hh,
+      multiplicity = complete_links()
+    )
+    record <- function(x) {
+      attr(
+        as_svydesign(x, systematic_variance = "approximate"),
+        "samplyr_systematic_variance"
+      )
+    }
+    expect_identical(record(shared), record(source), label = method)
+    expect_identical(
+      record(shared)$approximation,
+      expected[[method]],
+      label = method
+    )
+  }
 })
 
 test_that("a tampered result is refused before anything is built", {
@@ -672,24 +722,22 @@ test_that("a reordered source shares the same weights in every replicate type", 
   expect_false(isTRUE(all.equal(source$.weight[1], source$.weight[16])))
   reversed <- source[rev(seq_len(nrow(source))), ]
   fit <- function(src, type) {
-    shared <- suppressWarnings(linearized_shared(src))
-    design <- suppressWarnings(
-      if (identical(type, "linear")) {
-        as_svydesign(shared)
-      } else {
-        args <- switch(
-          type,
-          gen_boot = list(replicates = 50, variance_options = list(seed = 3)),
-          list()
-        )
-        do.call(as_svrepdesign, c(list(shared, type = type), args))
-      }
-    )
+    shared <- linearized_shared(src)
+    design <- if (identical(type, "linear")) {
+      as_svydesign(shared)
+    } else {
+      args <- switch(
+        type,
+        gen_boot = list(replicates = 50, variance_options = list(seed = 3)),
+        list()
+      )
+      do.call(as_svrepdesign, c(list(shared, type = type), args))
+    }
     e <- survey::svytotal(~y, design, na.rm = TRUE)
     c(unname(coef(e)), as.numeric(survey::SE(e)))
   }
   want <- unname(coef(linearized_oracle(
-    suppressWarnings(linearized_shared(source)),
+    linearized_shared(source),
     source
   )))
   checked <- character(0)

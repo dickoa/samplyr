@@ -99,15 +99,12 @@ test_that("panel and occasion operations refuse a shared-weight sample", {
     rotation_program(list(a = shared)),
     class = "samplyr_error_panel_weight_contract"
   )
-  expect_error(
-    execute(shared, period = 1),
-    class = "samplyr_error_panel_weight_contract"
-  )
 
   # The message must not point to the operation that refuses the other way.
   expect_error(
     execute(shared, period = 1),
-    regexp = "do not compose in either direction"
+    regexp = "do not compose in either direction",
+    class = "samplyr_error_panel_weight_contract"
   )
 })
 
@@ -137,8 +134,11 @@ test_that("share_weights() refuses a materialized occasion", {
     )
   }
 
-  expect_error(share(occasion), class = "samplyr_error_share_weights_occasion")
-  expect_error(share(occasion), regexp = "realizes period 1,")
+  expect_error(
+    share(occasion),
+    regexp = "realizes period 1,",
+    class = "samplyr_error_share_weights_occasion"
+  )
 
   # The master is accepted, and its panel assignment is not carried over.
   from_master <- share(master)
@@ -161,13 +161,14 @@ test_that("stack_periods() reports non-occasion arguments instead of failing to 
   # Two positions give the plural message, not a cli formatting error.
   expect_error(
     stack_periods(ordinary, ordinary),
+    regexp = "Arguments 1 and 2",
     class = "samplyr_error_stack_periods_input"
   )
-  expect_error(stack_periods(ordinary, ordinary), regexp = "Arguments 1 and 2")
   # The second argument is a real occasion, so the first is reported alone.
   expect_error(
     stack_periods(ordinary, execute(occasion_share_master(), period = 1)),
-    regexp = "Argument 1 is not one"
+    regexp = "Argument 1 is not a materialized period or occasion",
+    class = "samplyr_error_stack_periods_input"
   )
 })
 
@@ -299,10 +300,13 @@ test_that("an ordinary sample passes every gate the shared one is refused by", {
   expect_identical(sample_weight_contract(ordinary), "design")
   expect_no_error(as_svydesign(ordinary))
   # survey warns about the tiny sampling fraction.
-  expect_no_error(suppressWarnings(as_svrepdesign(
-    ordinary,
-    type = "bootstrap"
-  )))
+  expect_no_error(suppressWarnings(
+    as_svrepdesign(
+      ordinary,
+      type = "bootstrap"
+    ),
+    classes = "simpleWarning"
+  ))
   expect_no_error(joint_expectation(ordinary, bfa_eas))
   expect_no_error(design_effect(ordinary))
   expect_no_error(effective_n(ordinary))

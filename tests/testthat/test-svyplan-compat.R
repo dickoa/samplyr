@@ -249,7 +249,11 @@ test_that("effective_n.tbl_sample matches Kish formula", {
 test_that("design_effect.tbl_sample errors without .weight", {
   no_weight <- fix_deff_srs
   no_weight[[".weight"]] <- NULL
-  expect_error(design_effect(no_weight), "\\.weight")
+  expect_error(
+    design_effect(no_weight),
+    "\\.weight",
+    class = "samplyr_error_modified_sample"
+  )
 })
 
 test_that("SRSWOR gives deff = 1 and effective_n = n", {
@@ -364,6 +368,24 @@ test_that("stratified two-stage n_alloc plan feeds both stages", {
     as.integer(table(res$region)[d$stratum]),
     d$n_1_int * take
   )
+
+  # Without the repeated stratification the takes have nothing to match.
+  err <- expect_error(
+    sampling_design() |>
+      stratify_by(region) |>
+      cluster_by(ea) |>
+      draw(n = plan) |>
+      add_stage() |>
+      draw(n = plan),
+    class = "samplyr_error_alloc_invalid_input_type"
+  )
+  msg <- cli::ansi_strip(conditionMessage(err))
+  expect_match(
+    msg,
+    "This svyplan plan gives a sample size for each",
+    fixed = TRUE
+  )
+  expect_match(msg, "`stratify_by(region)`", fixed = TRUE)
 })
 
 test_that("n_multi domain plans become per-domain data frames", {
@@ -468,7 +490,8 @@ test_that("named n without stage strata gets a targeted error", {
       draw(n = 10) |>
       add_stage() |>
       draw(n = c(North = 6, South = 7)),
-    "requires stratification at this stage"
+    "requires stratification at this stage",
+    class = "samplyr_error_alloc_invalid_input_type"
   )
 })
 
@@ -477,7 +500,8 @@ test_that("named n with crossed strata errors at draw time", {
     sampling_design() |>
       stratify_by(region, phc) |>
       draw(n = c(yes = 1, no = 2)),
-    "single stratification variable"
+    "single stratification variable",
+    class = "samplyr_error_alloc_invalid_input_type"
   )
 })
 
@@ -1357,5 +1381,33 @@ test_that("n_cluster() domain plans follow custom stage names and domain keys", 
   expect_error(
     coerce_svyplan_n(missing_col, stage_index = 1L, clustered = TRUE),
     class = "samplyr_error_svyplan_domains"
+  )
+})
+
+test_that("a take_all stratum of an svyplan allocation is enumerated", {
+  plan_frame <- data.frame(
+    stratum = c("S", "M", "L"),
+    N = c(600, 300, 40),
+    mean = c(5, 10, 50),
+    sd = c(1, 2, 10),
+    take_all = c(FALSE, FALSE, TRUE)
+  )
+  plan <- svyplan::n_alloc(plan_frame, cv = 0.02)
+  design <- sampling_design() |> stratify_by(stratum) |> draw(n = plan)
+  sizes <- design$stages[[1]]$draw_spec$n
+  expect_identical(unname(sizes[["L"]]), Inf)
+  expect_equal(unname(sizes[c("S", "M")]), plan$detail$n_int[1:2])
+  # A later register where the take-all stratum grew.
+  register <- data.frame(
+    id = 1:960,
+    stratum = rep(c("S", "M", "L"), c(600, 300, 60))
+  )
+  s <- execute(design, register, seed = 1)
+  expect_identical(sum(s$stratum == "L"), 60L)
+  expect_error(
+    sampling_design() |>
+      stratify_by(stratum) |>
+      draw(n = plan, method = "srswr"),
+    class = "samplyr_error_alloc_n_non_finite"
   )
 })

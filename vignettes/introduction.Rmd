@@ -65,7 +65,11 @@ Six functions cover the ordinary workflow.
 
 Column names are stored in the design and resolved when a frame is supplied.
 This lets the same design be validated and reused against compatible frame
-vintages.
+vintages. On a new vintage, an allocation method or `frac` is computed again
+from the new counts, while a fixed `n` stays as it was, so a stratum that grew
+is sampled at a lower rate. `Inf` in a size table keeps a take-all stratum
+whole. To meet a precision target on the new counts, solve the svyplan plan
+again on them and pass the new plan to `draw()`.
 
 ```{r}
 stratified_design <- sampling_design(title = "Stratified EA sample") |>

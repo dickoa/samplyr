@@ -58,11 +58,14 @@ ep_design <- function(on_empty = "silent", ...) {
 test_that("the default still refuses, and names on_empty", {
   # The candidate-gap warning comes first under "error".
   err <- tryCatch(
-    suppressWarnings(execute(
-      ep_design("error", frac = 1),
-      list(ep_eas(), ep_households(), ep_persons()),
-      seed = 4
-    )),
+    suppressWarnings(
+      execute(
+        ep_design("error", frac = 1),
+        list(ep_eas(), ep_households(), ep_persons()),
+        seed = 4
+      ),
+      classes = "samplyr_warning_frame_incomplete_register"
+    ),
     error = identity
   )
   expect_s3_class(err, "samplyr_error_frame_missing_parent")
@@ -80,10 +83,44 @@ test_that("a refused continuation names execute() in its header", {
     replicated = function() execute(two_reps, ep_persons(), seed = 5)
   )
   for (nm in names(attempts)) {
-    err <- tryCatch(suppressWarnings(attempts[[nm]]()), error = identity)
+    err <- tryCatch(attempts[[nm]](), error = identity)
     expect_s3_class(err, "samplyr_error_frame_missing_parent")
     expect_identical(condition_header(err), "execute", info = nm)
   }
+})
+
+test_that("a unit found empty after the earlier stages is taken by redrawing them", {
+  frames <- list(ep_eas(), ep_households())
+  refused <- execute(
+    ep_design("error", frac = 1),
+    frames,
+    stages = 1:2,
+    seed = 4
+  )
+  err <- expect_error(
+    execute(refused, ep_persons(), seed = 5),
+    class = "samplyr_error_frame_missing_parent"
+  )
+  expect_match(
+    conditionMessage(err),
+    "execute the earlier stages with the seed they were drawn with",
+    fixed = TRUE
+  )
+
+  # The design declared again draws the same households, and continues.
+  redrawn <- execute(
+    ep_design("silent", frac = 1),
+    frames,
+    stages = 1:2,
+    seed = 4
+  )
+  expect_identical(redrawn$hh, refused$hh)
+  expect_identical(redrawn$.weight, refused$.weight)
+  persons <- execute(redrawn, ep_persons(), seed = 5)
+  expect_setequal(
+    unique(persons$hh),
+    intersect(refused$hh, ep_persons()$hh)
+  )
 })
 
 test_that("empty households contribute zero and are recorded exactly", {
@@ -130,6 +167,12 @@ test_that("warn reports once per stage, silent says nothing", {
   )
   expect_length(caught, 1L)
   expect_identical(caught[[1]]$stage, 3L)
+  # Zero is unbiased only for a unit with nothing to sample.
+  expect_match(
+    cli::ansi_strip(conditionMessage(caught[[1]])),
+    "A unit that could not be listed or reached is nonresponse",
+    fixed = TRUE
+  )
   expect_identical(
     caught[[1]]$payload$n_empty,
     attr(s, "metadata")$empty_parents[[1]]$n
@@ -164,7 +207,10 @@ test_that("the linearized export says what the empty parents change", {
     )
     out
   }
-  s <- suppressWarnings(execute(ep_design("warn", frac = 1), frames, seed = 4))
+  s <- suppressWarnings(
+    execute(ep_design("warn", frac = 1), frames, seed = 4),
+    classes = "samplyr_warning_empty_parent"
+  )
   w <- caught(s)
   expect_false(is.null(w))
   expect_identical(w$stage, 3L)
@@ -217,7 +263,10 @@ test_that("a primary unit found empty is a zero row, named under warn", {
     )
     out
   }
-  loud <- suppressWarnings(execute(design_for("warn"), frames, seed = 1))
+  loud <- suppressWarnings(
+    execute(design_for("warn"), frames, seed = 1),
+    classes = "samplyr_warning_empty_parent"
+  )
   expect_false(6L %in% loud$ea)
   for (export in list(
     function() as_svydesign(loud),
@@ -231,7 +280,10 @@ test_that("a primary unit found empty is a zero row, named under warn", {
   quiet <- execute(design_for("silent"), frames, seed = 1)
   expect_null(caught(function() as_svydesign(quiet)))
   zero <- function(x) {
-    data <- suppressWarnings(as_svydesign(x))$variables
+    data <- suppressWarnings(
+      as_svydesign(x),
+      classes = "samplyr_warning_export_empty_parent"
+    )$variables
     data[is.na(data$.sample_id), c("ea", "hh", ".weight")]
   }
   expect_identical(zero(quiet), zero(loud))
@@ -430,4 +482,347 @@ test_that("a continuation assigning panels counts a parent left empty", {
       ]
     expect_identical(6L %in% svy$variables$ea, active)
   }
+})
+
+test_that("a window keeps an empty hit whose unit has another hit with rows", {
+  skip_if_not_installed("survey")
+  # Panel 1 opens a second cohort at period 3, which is not drawn, so the
+  # master stays provisional.
+  schedule <- data.frame(panel = rep(1:2, 3), period = rep(1:3, each = 2))
+  schedule$active <- (schedule$period - schedule$panel) %% 2 == 0
+  schedule$visit <- ifelse(schedule$active, 1L, NA)
+  households <- data.frame(ea = rep(1:3, each = 6), hh = 1:18)
+  design <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 4, method = "srswr") |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 2, on_empty = "silent")
+  master <- execute(
+    design,
+    data.frame(ea = 1:3),
+    stages = 1,
+    seed = 1,
+    panels = schedule
+  )
+  # EA 1 has hit 1 in panel 1 and hit 3 in panel 2.
+  hits <- as.data.frame(master)[master$ea == 1, c(".draw_1", ".panel")]
+  expect_identical(hits$.panel[order(hits$.draw_1)], 1:2)
+  # The listing of period 1 lacks EA 1, so its hit in panel 1 is empty.
+  master <- execute(
+    master,
+    households[households$ea != 1, ],
+    period = 1,
+    seed = 11
+  )
+  master <- execute(master, households, period = 2, seed = 12)
+  window <- execute(master, period = 1:2)
+  rows <- attr(window, "metadata")$empty_parents[[1]]$rows
+  expect_identical(rows$ea, 1L)
+  expect_identical(rows$.draw_1, min(hits$.draw_1))
+  # The export keeps the empty hit as a row of its own.
+  v <- suppressWarnings(as_svydesign(window))$variables
+  empty <- is.na(v$hh)
+  expect_identical(v$ea[empty], 1L)
+  expect_identical(v$.draw_1[empty], min(hits$.draw_1))
+  expect_identical(sum(!empty), nrow(window))
+})
+
+## Every selected parent empty
+
+test_that("a continuation whose parents are all empty is a sample of no rows", {
+  skip_if_not_installed("survey")
+  two <- execute(
+    ep_design(frac = 1),
+    list(ep_eas(), ep_households()),
+    stages = 1:2,
+    seed = 4
+  )
+  # A roster holding only households the sample did not select.
+  persons <- ep_persons()
+  persons <- persons[!persons$hh %in% two$hh, ]
+  persons$y <- seq_len(nrow(persons))
+  expect_gt(nrow(persons), 0L)
+  # The digest holds pools, and this stage has none.
+  expect_warning(
+    three <- execute(two, persons, seed = 5),
+    "no selection pools",
+    class = "samplyr_warning_digest_unavailable"
+  )
+  expect_identical(nrow(three), 0L)
+  expect_true(all(c("pid", "y", "ea", "hh", ".weight") %in% names(three)))
+  records <- attr(three, "metadata")$empty_parents
+  expect_identical(records[[1]]$stage, 3L)
+  expect_identical(records[[1]]$n, nrow(two))
+  # Each selected household is a zero row, so every total is 0.
+  svy <- suppressWarnings(as_svydesign(three))
+  expect_identical(nrow(svy$variables), nrow(two))
+  total <- survey::svytotal(~y, svy, na.rm = TRUE)
+  expect_identical(unname(coef(total)), 0)
+  expect_identical(as.numeric(survey::SE(total)), 0)
+  # A register with no rows at all is read the same way.
+  expect_warning(
+    none <- execute(two, persons[0, ], seed = 5),
+    class = "samplyr_warning_digest_unavailable"
+  )
+  expect_identical(nrow(none), 0L)
+  expect_identical(attr(none, "metadata")$empty_parents[[1]]$n, nrow(two))
+
+  # A cluster stage whose EAs all hold no household ends the selection.
+  design <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 3) |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 2, on_empty = "silent") |>
+    add_stage() |>
+    draw(frac = 1)
+  eas <- execute(design, ep_eas(), stages = 1, seed = 4)
+  households <- ep_households()
+  households <- households[!households$ea %in% eas$ea, ]
+  expect_warning(
+    two_empty <- execute(eas, households, stages = 2, seed = 6),
+    class = "samplyr_warning_digest_unavailable"
+  )
+  expect_identical(nrow(two_empty), 0L)
+  expect_identical(attr(two_empty, "metadata")$empty_parents[[1]]$n, 3L)
+  expect_true(all(c("ea", "hh", ".weight") %in% names(two_empty)))
+
+  # Under the default on_empty the empty register is still refused.
+  strict <- execute(
+    ep_design(frac = 1, on_empty = "error"),
+    list(ep_eas(), ep_households()),
+    stages = 1:2,
+    seed = 4
+  )
+  expect_error(
+    execute(strict, persons, seed = 5),
+    class = "samplyr_error_frame_missing_parent"
+  )
+})
+
+test_that("the summary of a sample of no rows reads the stages above it", {
+  two <- execute(
+    ep_design(frac = 1),
+    list(ep_eas(), ep_households()),
+    stages = 1:2,
+    seed = 4
+  )
+  persons <- ep_persons()
+  persons <- persons[!persons$hh %in% two$hh, ]
+  three <- suppressWarnings(execute(two, persons, seed = 5))
+  expect_identical(nrow(three), 0L)
+  before <- summary(two)$stages_summary
+  after <- summary(three)$stages_summary
+  expect_identical(after[1:2], before[1:2])
+  # 3 of 6 EAs, then 6 of their 12 households.
+  lines <- format(summary(three))
+  block <- function(k) {
+    start <- which(lines == paste("Stage", k))
+    lines[start:(start + 3L)]
+  }
+  expect_identical(block(1)[4], "  3/6 clusters")
+  expect_identical(block(2)[4], "  6/12 clusters in 3 pools")
+  expect_true("  no units, every parent is empty" %in% lines)
+  expect_false(any(grepl("column of this stage is missing", lines)))
+})
+
+test_that("a sample emptied in one call reads the stages above the empty one", {
+  areas <- data.frame(ea = 1:6)
+  listing <- data.frame(ea = rep(1:6, each = 5L), hh = 1:30)
+  persons <- data.frame(ea = listing$ea, hh = listing$hh, pid = listing$hh)
+  two <- sampling_design() |>
+    add_stage(label = "Areas") |>
+    cluster_by(ea) |>
+    draw(n = 3) |>
+    add_stage(label = "Households") |>
+    cluster_by(hh) |>
+    draw(n = 2, on_empty = "silent")
+  three <- two |>
+    add_stage(label = "Persons") |>
+    draw(n = 1, on_empty = "silent")
+  areas_only <- execute(two, areas, stages = 1, seed = 4)
+  empty <- listing[!listing$ea %in% areas_only$ea, ]
+  stage_one <- function(x) {
+    lines <- format(summary(x))
+    start <- which(lines == "Stage 1: Areas")
+    lines[start:(start + 3L)]
+  }
+
+  # A stage with no pools leaves no digest, which each call says once.
+  digest_warned <- function(expr) {
+    warned <- 0L
+    value <- withCallingHandlers(
+      expr,
+      samplyr_warning_digest_unavailable = function(w) {
+        warned <<- warned + 1L
+        invokeRestart("muffleWarning")
+      }
+    )
+    expect_identical(warned, 1L)
+    value
+  }
+  direct <- digest_warned(execute(two, list(areas, empty), seed = 4))
+  deeper <- digest_warned(execute(three, list(areas, empty, persons), seed = 4))
+  continued <- digest_warned(execute(areas_only, empty, seed = 6))
+  for (s in list(direct, deeper, continued)) {
+    expect_identical(nrow(s), 0L)
+    expect_identical(stage_one(s), stage_one(areas_only))
+    expect_true(isTRUE(summary(s)$stages_summary[[2]]$realization$empty))
+  }
+  lines <- format(summary(deeper))
+  expect_true("  3/6 clusters" %in% lines)
+  expect_true("  no units, every parent is empty" %in% lines)
+  expect_true("  no units, an earlier stage selected none" %in% lines)
+})
+
+test_that("a partly empty stage does not hide the stage that emptied the sample", {
+  areas <- data.frame(ea = 1:6)
+  households <- data.frame(ea = rep(1:6, each = 5L), hh = 1:30)
+  persons <- transform(households, pid = hh)
+  two <- sampling_design() |>
+    add_stage(label = "Areas") |>
+    cluster_by(ea) |>
+    draw(n = 3) |>
+    add_stage(label = "Households") |>
+    cluster_by(hh) |>
+    draw(n = 2, on_empty = "silent")
+  three <- two |>
+    add_stage(label = "Persons") |>
+    draw(n = 1, on_empty = "silent")
+  first <- execute(three, areas, stages = 1, seed = 4)
+  # One selected area has no listing, so stage 2 takes 2 x 2 households.
+  hh <- households[households$ea != first$ea[1L], ]
+  through <- execute(three, list(areas, hh), stages = 1:2, seed = 4)
+  expect_identical(nrow(through), 4L)
+  # None of the four households has a person listed.
+  pp <- persons[!persons$hh %in% through$hh, ]
+  stage_lines <- function(x) {
+    lines <- format(summary(x))
+    c(
+      grep("clusters", lines, value = TRUE),
+      grep("^  no units", lines, value = TRUE)
+    )
+  }
+  expected <- c(
+    "  3/6 clusters",
+    "  4/10 clusters in 2 pools",
+    "  no units, every parent is empty"
+  )
+  one_call <- execute(
+    three,
+    list(areas, hh, pp),
+    seed = 4,
+    frame_digest = "none"
+  )
+  continued <- execute(through, pp, stages = 3, seed = 6, frame_digest = "none")
+  for (s in list(one_call, continued)) {
+    expect_identical(nrow(s), 0L)
+    expect_identical(stage_lines(s), expected)
+  }
+
+  # A random-size draw that takes none from pools with units.
+  drawn <- two |>
+    add_stage(label = "Persons") |>
+    draw(frac = 1e-4, method = "bernoulli", on_empty = "silent")
+  none <- execute(
+    drawn,
+    list(areas, hh, persons),
+    seed = 4,
+    frame_digest = "none"
+  )
+  expect_identical(nrow(none), 0L)
+  expect_identical(
+    stage_lines(none),
+    c(expected[1:2], "  no units, the draw selected none")
+  )
+})
+
+test_that("the summary counts empty parents whatever the other columns hold", {
+  # The area frame and the listing both carry `source_code`, with
+  # different types, which the sample keeps from the listing.
+  areas <- data.frame(ea = 1:6, source_code = letters[1:6])
+  listing <- data.frame(
+    ea = rep(1:6, each = 5L),
+    hh = 1:30,
+    source_code = 100L + 1:30
+  )
+  design <- sampling_design() |>
+    cluster_by(ea) |>
+    draw(n = 3) |>
+    add_stage() |>
+    draw(n = 2, on_empty = "silent")
+  first <- execute(design, areas, stages = 1, seed = 4)
+  incomplete <- listing[listing$ea != first$ea[1L], ]
+  one_call <- execute(
+    design,
+    list(areas, incomplete),
+    seed = 4,
+    frame_digest = "none"
+  )
+  continued <- execute(first, incomplete, seed = 6, frame_digest = "none")
+  for (s in list(one_call, continued)) {
+    expect_identical(nrow(s), 4L)
+    lines <- format(summary(s))
+    expect_true("  3/6 clusters" %in% lines)
+    expect_true("  4/10 units in 2 pools" %in% lines)
+  }
+})
+
+test_that("an empty replicate at any position leaves the other replicates whole", {
+  areas <- data.frame(ea = 1:9)
+  listing <- data.frame(ea = rep(1:9, each = 3), hh = 1:27)
+  design <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 1) |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 2, on_empty = "silent")
+  # Seed 2 gives each replicate an area of its own.
+  picked <- execute(design, areas, stages = 1, seed = 2, reps = 3)
+  expect_identical(anyDuplicated(picked$ea), 0L)
+  for (r in 1:3) {
+    held <- listing[listing$ea != picked$ea[r], ]
+    warned <- FALSE
+    s <- withCallingHandlers(
+      execute(design, list(areas, held), seed = 2, reps = 3),
+      samplyr_warning_digest_unavailable = function(w) {
+        warned <<- TRUE
+        invokeRestart("muffleWarning")
+      }
+    )
+    # The digest is either unavailable, with a warning, or the stage-1
+    # prefix the replicates share.
+    digest <- get_frame_digest(s)
+    if (is.null(digest)) {
+      expect_true(warned)
+    } else {
+      stage_ids <- vapply(digest$stages, function(x) x$stage_id, integer(1))
+      expect_identical(stage_ids, 1L)
+    }
+    plain <- execute(
+      design,
+      list(areas, held),
+      seed = 2,
+      reps = 3,
+      frame_digest = "none"
+    )
+    expect_identical(as.vector(table(factor(s$.replicate, 1:3)))[r], 0L)
+    expect_identical(s$.replicate, plain$.replicate)
+    expect_identical(s$hh, plain$hh)
+  }
+  # Each of the three empty replicates says its digest is unavailable.
+  warned <- 0L
+  none <- withCallingHandlers(
+    execute(design, list(areas, listing[0, ]), seed = 2, reps = 3),
+    samplyr_warning_digest_unavailable = function(w) {
+      warned <<- warned + 1L
+      invokeRestart("muffleWarning")
+    }
+  )
+  expect_identical(warned, 3L)
+  expect_identical(nrow(none), 0L)
 })

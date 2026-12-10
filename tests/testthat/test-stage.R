@@ -27,7 +27,8 @@ test_that("add_stage() requires previous stage to have draw()", {
       add_stage(label = "Stage 1") |>
       cluster_by(school) |>
       add_stage(label = "Stage 2"),
-    "no.*draw"
+    "no.*draw",
+    class = "samplyr_error_stage_incomplete"
   )
 })
 
@@ -47,12 +48,14 @@ test_that("add_stage() accepts optional label", {
 test_that("add_stage() validates label type", {
   expect_error(
     sampling_design() |> add_stage(label = 123),
-    "character"
+    "character",
+    class = "samplyr_error_design_argument"
   )
 
   expect_error(
     sampling_design() |> add_stage(label = c("a", "b")),
-    "single"
+    "single",
+    class = "samplyr_error_design_argument"
   )
 })
 

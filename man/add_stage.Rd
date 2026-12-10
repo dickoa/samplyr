@@ -101,12 +101,12 @@ sampling_design() |>
     draw(n = 10) |>
   execute(zwe_frame, seed = 123)
 
-# Two-stage with stratification at stage 1
+# Two-stage with stratification at stage 1, at least one district each
 sampling_design() |>
   add_stage(label = "Districts") |>
-    stratify_by(province) |>
+    stratify_by(province, alloc = "proportional") |>
     cluster_by(district) |>
-    draw(n = 2, method = "pps_brewer", mos = district_hh) |>
+    draw(n = 20, min_n = 1, method = "pps_brewer", mos = district_hh) |>
   add_stage(label = "EAs") |>
     draw(n = 5) |>
   execute(zwe_frame, seed = 1234)
@@ -121,7 +121,7 @@ household_design <- sampling_design(title = "Household Survey") |>
     draw(n = 3, method = "pps_systematic", mos = households,
          control = c(province, commune)) |>
   add_stage(label = "Households") |>
-    draw(n = 20, method = "systematic")
+    draw(n = 15, method = "systematic")
 ea_sample <- execute(household_design, bfa_eas, stages = 1, seed = 2026)
 # One row per selected EA, even one drawn more than once
 eas <- unique(as.data.frame(ea_sample)[c("ea_id", "households")])

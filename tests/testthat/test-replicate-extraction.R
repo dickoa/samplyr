@@ -83,9 +83,7 @@ test_that("the nonempty replicate of a stack with empty siblings settles", {
     draw(frac = 0.06, method = "bernoulli", on_empty = "silent") |>
     add_stage() |>
     draw(n = 2, reserve = 1)
-  stack <- suppressWarnings(suppressMessages(
-    execute(design, frame, seed = 5, reps = 3)
-  ))
+  stack <- execute(design, frame, seed = 5, reps = 3)
   # Replicates 2 and 3 are empty, and replicate 1 holds EAs 2 and 20.
   expect_identical(unique(stack$.replicate), 1L)
   expect_identical(sort(unique(stack$ea)), c(2L, 20L))
@@ -98,7 +96,7 @@ test_that("the nonempty replicate of a stack with empty siblings settles", {
     code_take(dplyr::filter(stack, .replicate == 1), 2L),
     response_status = code
   )
-  expect_no_error(suppressWarnings(as_svydesign(settled)))
+  expect_no_error(as_svydesign(settled))
 })
 
 test_that("a replicate shared to its targets exports like a lone sample", {
@@ -442,14 +440,18 @@ test_that("the certainty count of one replicate counts its own rows", {
   stack <- suppressMessages(
     sampling_design() |>
       draw(n = 3, method = "pps_brewer", mos = mos) |>
-      execute(frame, seed = 1, reps = 2, frame_digest = "summary")
+      execute(frame, seed = 1, reps = 2, frame_digest = "summary"),
+    classes = "samplyr_message_certainty_selected"
   )
   expect_identical(frame_summary(stack)$n_certainty, 1)
   for (r in 1:2) {
     one <- dplyr::filter(stack, .replicate == r)
     expect_identical(sum(one$.certainty_1), 1L)
     expect_identical(frame_summary(one)$n_certainty, 1, label = r)
-    replayed <- suppressMessages(replay_design(one, frame))
+    replayed <- suppressMessages(
+      replay_design(one, frame),
+      classes = "samplyr_message_certainty_selected"
+    )
     expect_identical(frame_summary(replayed)$n_certainty, 1, label = r)
   }
 })
@@ -473,12 +475,18 @@ test_that("a settled replicate with no row left keeps its empty parents", {
   expect_identical(unique(one$ea), 6L)
   one$code <- 2
   alone$code <- 2
-  settled <- suppressWarnings(execute(one, response_status = code))
-  settled_alone <- suppressWarnings(execute(alone, response_status = code))
+  settled <- execute(one, response_status = code)
+  settled_alone <- execute(alone, response_status = code)
   expect_identical(nrow(settled), 0L)
   expect_length(sample_empty_parents(settled), 1L)
-  svy <- suppressWarnings(as_svydesign(settled))
-  svy_alone <- suppressWarnings(as_svydesign(settled_alone))
+  svy <- suppressWarnings(
+    as_svydesign(settled),
+    classes = "samplyr_warning_reserve_no_respondent"
+  )
+  svy_alone <- suppressWarnings(
+    as_svydesign(settled_alone),
+    classes = "samplyr_warning_reserve_no_respondent"
+  )
   expect_identical(nrow(svy$variables), nrow(svy_alone$variables))
   expect_equal(unname(weights(svy)), unname(weights(svy_alone)))
 })
@@ -520,7 +528,7 @@ test_that("a replicate replayed empty on another frame is an empty sample", {
     draw(frac = 0.1, method = "bernoulli", on_empty = "silent")
   frame <- data.frame(id = 1:40, y = 1:40)
   smaller <- frame[1:5, ]
-  stack <- suppressWarnings(execute(design, frame, seed = 1, reps = 3))
+  stack <- execute(design, frame, seed = 1, reps = 3)
   one <- dplyr::filter(stack, .replicate == 2)
   expect_gt(nrow(one), 0L)
   path <- withr::local_tempfile(fileext = ".json")
@@ -534,17 +542,21 @@ test_that("a replicate replayed empty on another frame is an empty sample", {
   expect_identical(
     unname(
       attr(
-        suppressWarnings(execute(design, smaller, seed = 1, reps = 3)),
+        execute(design, smaller, seed = 1, reps = 3),
         "metadata"
       )$replicate_rows
     ),
     c(0L, 0L, 1L)
   )
   replayed <- suppressWarnings(
-    replay_design(read_design(path), smaller, fingerprint = "warn")
+    replay_design(read_design(path), smaller, fingerprint = "warn"),
+    classes = c(
+      "samplyr_warning_replay_frame_mismatch",
+      "samplyr_warning_replay_rows"
+    )
   )
   seed <- attr(stack, "metadata")$replicate_seeds[[2]]
-  alone <- suppressWarnings(execute(design, smaller, seed = seed))
+  alone <- execute(design, smaller, seed = seed)
   expect_identical(nrow(replayed), 0L)
   expect_null(attr(replayed, "metadata")$reps)
   expect_false("Modified" %in% names(tbl_sum(replayed)))
@@ -571,7 +583,7 @@ test_that("one replicate of a replicated second phase reads its own phase 1", {
   )
   # The variance, not its root: a two-phase linearization can be negative.
   fit <- function(s) {
-    e <- survey::svytotal(~y, suppressWarnings(as_svydesign(s)))
+    e <- survey::svytotal(~y, as_svydesign(s))
     c(unname(coef(e)), as.numeric(stats::vcov(e)))
   }
   pps <- sampling_design() |> draw(n = 6, method = "pps_brewer", mos = x)
@@ -650,7 +662,7 @@ test_that("one replicate of a replicated second phase reads its own phase 1", {
   # Its receipt and a saved copy read the same phase 1.
   alone <- dplyr::filter(p2, .replicate == 2L)
   path <- withr::local_tempfile(fileext = ".json")
-  suppressWarnings(write_design(alone, path, frame = frame))
+  write_design(alone, path, frame = frame)
   replayed <- replay_design(read_design(path), frame)
   expect_identical(replayed$id, alone$id)
   expect_equal(fit(replayed), fit(alone))
@@ -660,7 +672,10 @@ test_that("one replicate of a replicated second phase reads its own phase 1", {
   # A replicate of phase 1 changed after execution is still refused.
   cut <- dplyr::filter(p1, .replicate == 2L)[-1, ]
   expect_error(
-    as_svydesign(suppressWarnings(execute(d2, cut, seed = 2))),
+    as_svydesign(suppressWarnings(
+      execute(d2, cut, seed = 2),
+      classes = "samplyr_warning_modified_sample"
+    )),
     class = "samplyr_error_modified_sample"
   )
 })
@@ -743,7 +758,10 @@ test_that("new replicates drawn from one replicate keep the whole of it", {
   two <- dplyr::filter(p1, .replicate == 2L)
   edited <- two[two$id != min(two$id), ]
   expect_identical(nrow(edited), nrow(two) - 1L)
-  p2 <- suppressWarnings(execute(srs, edited, seed = 2, reps = 3))
+  p2 <- suppressWarnings(
+    execute(srs, edited, seed = 2, reps = 3),
+    classes = "samplyr_warning_modified_sample"
+  )
   for (r in 1:3) {
     expect_error(
       as_svydesign(dplyr::filter(p2, .replicate == r)),
@@ -760,11 +778,14 @@ test_that("a replicate beyond the first finds its rows in the digest", {
   # The extracted replicate's digest numbers its rows from 1, and its
   # `.sample_id` continues the stack's numbering.
   vcov_total <- function(sample, options) {
-    svy <- suppressWarnings(as_svrepdesign(
-      sample,
-      type = "fay_gen_rep",
-      variance_options = options
-    ))
+    svy <- suppressWarnings(
+      as_svrepdesign(
+        sample,
+        type = "fay_gen_rep",
+        variance_options = options
+      ),
+      classes = "samplyr_warning_systematic_variance"
+    )
     unname(stats::vcov(survey::svytotal(~y, svy))[1])
   }
   # Units 1 and 2 expect more than one hit, read through the digest.
@@ -780,22 +801,22 @@ test_that("a replicate beyond the first finds its rows in the digest", {
     list(ordered, list(systematic = "sd1"))
   )
   for (case in cases) {
-    stack <- suppressWarnings(execute(
+    stack <- execute(
       case[[1]],
       frame,
       seed = 1,
       reps = 3,
       frame_digest = "full"
-    ))
+    )
     for (r in 2:3) {
       one <- dplyr::filter(stack, .replicate == r)
       expect_gt(min(one$.sample_id), 1L)
-      alone <- suppressWarnings(execute(
+      alone <- execute(
         case[[1]],
         frame,
         seed = attr(stack, "metadata")$replicate_seeds[[r]],
         frame_digest = "full"
-      ))
+      )
       expect_identical(sort(one$id), sort(alone$id))
       info <- paste(case[[1]]$stages[[1]]$draw_spec$method, r)
       if (identical(case[[1]], pmr)) {

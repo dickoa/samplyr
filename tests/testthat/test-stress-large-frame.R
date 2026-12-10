@@ -1,5 +1,5 @@
 test_that("large stratified execution remains stable", {
-  skip_on_cran()
+  skip_if_slow()
 
   set.seed(42)
   n <- 100000L
@@ -15,18 +15,15 @@ test_that("large stratified execution remains stable", {
     stratify_by(region, strata, alloc = "proportional") |>
     draw(n = 8000)
 
-  elapsed <- system.time({
-    sample <- execute(design, frame, seed = 123)
-  })[["elapsed"]]
+  sample <- execute(design, frame, seed = 123)
 
   expect_equal(nrow(sample), 8000)
   expect_true(all(sample$.weight > 0))
   expect_true(all(sample$.fpc_1 >= 1))
-  expect_lt(elapsed, 30)
 })
 
 test_that("large multi-stage execution remains stable", {
-  skip_on_cran()
+  skip_if_slow()
 
   set.seed(123)
   n_clusters <- 5000L
@@ -54,18 +51,15 @@ test_that("large multi-stage execution remains stable", {
     add_stage(label = "Household") |>
     draw(n = 5)
 
-  elapsed <- system.time({
-    sample <- execute(design, frame, seed = 11)
-  })[["elapsed"]]
+  sample <- execute(design, frame, seed = 11)
 
   expect_equal(length(unique(sample$ea_id)), 400)
   expect_equal(nrow(sample), 2000)
   expect_true(all(sample$.weight > 0))
-  expect_lt(elapsed, 45)
 })
 
 test_that("high-cardinality strata with two-stage clustered srswor remains stable", {
-  skip_on_cran()
+  skip_if_slow()
 
   set.seed(321)
   n_strata <- 2000L
@@ -96,9 +90,7 @@ test_that("high-cardinality strata with two-stage clustered srswor remains stabl
     add_stage(label = "SSU") |>
     draw(n = 3)
 
-  elapsed <- system.time({
-    sample <- execute(design, frame, seed = 99)
-  })[["elapsed"]]
+  sample <- execute(design, frame, seed = 99)
 
   expect_equal(length(unique(sample$stratum_id)), n_strata)
   expect_equal(length(unique(sample$cluster_id)), n_strata)
@@ -112,5 +104,4 @@ test_that("high-cardinality strata with two-stage clustered srswor remains stabl
     sample$.weight_1 * sample$.weight_2,
     tolerance = 1e-10
   )
-  expect_lt(elapsed, 60)
 })

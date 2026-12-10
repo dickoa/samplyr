@@ -151,9 +151,7 @@ test_that("a certainty unit with the same expected hits as the others keeps its 
       draw(n = 3, method = method, mos = size, certainty_size = 50)
     expected <- oracle_certainty_hits(method, c(10, 10), 2)
     for (seed in 1:6) {
-      s <- suppressMessages(
-        execute(design, frame, seed = seed, frame_digest = "full")
-      )
+      s <- execute(design, frame, seed = seed, frame_digest = "full")
       ids <- unique(s$id)
       pairs_seen <- union(pairs_seen, paste(method, length(ids)))
       want <- expected[ids, ids, drop = FALSE]
@@ -175,12 +173,12 @@ test_that("a certainty unit with the same expected hits as the others keeps its 
 
   # A summarized digest holds no flags, so it refuses rather than read
   # the pool as three exchangeable units.
-  s <- suppressMessages(execute(
+  s <- execute(
     sampling_design() |>
       draw(n = 3, method = "pps_multinomial", mos = size, certainty_size = 50),
     frame,
     seed = 1
-  ))
+  )
   expect_error(joint_expectation(s), class = "samplyr_error_digest_summarized")
   expect_equal(
     joint_expectation(s, frame)$stage_1,
@@ -194,7 +192,7 @@ test_that("a certainty unit with the same expected hits as the others keeps its 
 
 test_that("a pool where every unit is certain gives one hit to each", {
   frame <- data.frame(id = 1:4, size = 100)
-  s <- suppressMessages(execute(
+  s <- execute(
     sampling_design() |>
       draw(
         n = 2,
@@ -206,7 +204,7 @@ test_that("a pool where every unit is certain gives one hit to each", {
     frame,
     seed = 1,
     frame_digest = "full"
-  ))
+  )
   expect_identical(sort(s$id), 1:4)
   expect_equal(joint_expectation(s, frame)$stage_1, matrix(1, 4, 4))
   expect_equal(joint_expectation(s)$stage_1, matrix(1, 4, 4))
@@ -352,13 +350,23 @@ test_that("joint matrices keep their properties across strata and stages", {
         add_stage() |>
         stratify_by(zone) |>
         draw_for_properties(m2, 2, "size")
-      s <- suppressMessages(suppressWarnings(
-        execute(design, frame, seed = 2, frame_digest = "full")
-      ))
+      s <- suppressMessages(
+        execute(design, frame, seed = 2, frame_digest = "full"),
+        classes = c(
+          "samplyr_message_certainty_selected",
+          "samplyr_message_singleton_pool"
+        )
+      )
       df <- as.data.frame(s)
       for (joint in list(
-        suppressWarnings(joint_expectation(s, frame)),
-        suppressWarnings(joint_expectation(s))
+        suppressWarnings(
+          joint_expectation(s, frame),
+          classes = "samplyr_warning_joint_approximation"
+        ),
+        suppressWarnings(
+          joint_expectation(s),
+          classes = "samplyr_warning_joint_approximation"
+        )
       )) {
         if (!is.null(joint$stage_1)) {
           check_joint_properties(
@@ -424,7 +432,12 @@ test_that("a second phase drawn within phase 1's units has phase 1's joint", {
   }
   exact <- cps_joint((1:6) / 7, 3)
   composed_psus <- function(s) {
-    unique(suppressWarnings(as_svydesign(s))$variables$psu)
+    unique(
+      suppressWarnings(
+        as_svydesign(s),
+        classes = "samplyr_warning_lonely_psu"
+      )$variables$psu
+    )
   }
   within <- sampling_design() |> stratify_by(psu) |> draw(n = 1)
   design <- sampling_design() |>
@@ -441,7 +454,10 @@ test_that("a second phase drawn within phase 1's units has phase 1's joint", {
   checked <- character(0)
   for (seed in c(1, 7)) {
     phase1 <- execute(design, frame, seed = seed, frame_digest = "full")
-    phase2 <- suppressMessages(execute(within, phase1, seed = 2))
+    phase2 <- suppressMessages(
+      execute(within, phase1, seed = 2),
+      classes = "samplyr_message_singleton_pool"
+    )
     v <- variance_estimators(phase2)
     row <- v[v$estimator == "Linearization, joint probabilities", ]
     expect_identical(row$status, "approximate")
@@ -473,21 +489,21 @@ test_that("a second phase drawn within phase 1's units has phase 1's joint", {
 
   # Two elements per PSU stay refused by the preflight, and a phase 2 that
   # is not drawn within phase 1's units keeps its own matrices.
-  two <- suppressMessages(execute(
+  two <- execute(
     sampling_design() |> stratify_by(psu) |> draw(n = 2),
     execute(design, frame, seed = 1, frame_digest = "full"),
     seed = 2
-  ))
+  )
   v <- variance_estimators(two)
   expect_identical(
     v$class[v$estimator == "Linearization, joint probabilities"],
     "samplyr_error_pps_rows_per_psu"
   )
-  across <- suppressMessages(execute(
+  across <- execute(
     sampling_design() |> draw(n = 5),
     execute(design, frame, seed = 1, frame_digest = "full"),
     seed = 2
-  ))
+  )
   expect_null(samplyr:::composed_within_pool(across))
   expect_identical(names(joint_expectation(across)), "stage_1")
 })
@@ -538,23 +554,24 @@ test_that("joint matrices follow the exported rows when a PSU is empty", {
     units$size <- rep(1:5, length.out = nrow(units))
     units$y <- seq_len(nrow(units)) %% 7
     frames <- list(psu_frame, units)
-    plain <- suppressWarnings(execute(
+    plain <- execute(
       one_each,
       psu_frame,
       units,
       seed = 1,
       frame_digest = "full"
-    ))
-    phase1 <- suppressWarnings(execute(
+    )
+    phase1 <- execute(
       four_each,
       psu_frame,
       units,
       seed = 1,
       frame_digest = "full"
-    ))
-    composed <- suppressWarnings(suppressMessages(
-      execute(within, phase1, seed = 2)
-    ))
+    )
+    composed <- suppressMessages(
+      execute(within, phase1, seed = 2),
+      classes = "samplyr_message_singleton_pool"
+    )
     samples <- list(plain = plain, composed = composed)
     for (kind in names(samples)) {
       for (reversed in c(FALSE, TRUE)) {
@@ -562,7 +579,10 @@ test_that("joint matrices follow the exported rows when a PSU is empty", {
         if (reversed) {
           s <- dplyr::arrange(s, dplyr::desc(psu))
         }
-        psus <- suppressWarnings(as_svydesign(s))$variables$psu
+        psus <- suppressWarnings(
+          as_svydesign(s),
+          classes = "samplyr_warning_lonely_psu"
+        )$variables$psu
         expect_setequal(psus, 4:6)
         if (empty > 0L) {
           expect_identical(psus[[3]], empty)
@@ -578,11 +598,14 @@ test_that("joint matrices follow the exported rows when a PSU is empty", {
           digest$stage_1
         )
         expect_equal(joint_expectation(s, stages = 1)$stage_1, digest$stage_1)
-        svy <- suppressWarnings(as_svydesign(
-          s,
-          pps = survey::ppsmat(digest$stage_1),
-          variance = "YG"
-        ))
+        svy <- suppressWarnings(
+          as_svydesign(
+            s,
+            pps = survey::ppsmat(digest$stage_1),
+            variance = "YG"
+          ),
+          classes = "samplyr_warning_pps_single_stage"
+        )
         expect_identical(nrow(svy$variables), 3L)
         expect_false(is.na(survey::SE(survey::svytotal(~y, svy, na.rm = TRUE))))
         if (kind == "plain") {

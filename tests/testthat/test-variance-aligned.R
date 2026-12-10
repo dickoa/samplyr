@@ -14,12 +14,15 @@ aligned_frame <- function() {
 }
 
 aligned_export <- function(s, replicates = 400, ...) {
-  suppressWarnings(as_svrepdesign(
-    s,
-    type = "gen_boot",
-    replicates = replicates,
-    variance_options = list(exact_vcov = TRUE, ...)
-  ))
+  suppressWarnings(
+    as_svrepdesign(
+      s,
+      type = "gen_boot",
+      replicates = replicates,
+      variance_options = list(exact_vcov = TRUE, ...)
+    ),
+    classes = "samplyr_warning_psd_projected"
+  )
 }
 
 ## The deviations of the replicate totals of z from the full-sample total,
@@ -104,7 +107,7 @@ test_that("seeded exports of the two phases have the covariance of the mapped ph
   for (name in names(cases)) {
     case <- cases[[name]]
     s1 <- execute(case[[1]], frame, seed = 1)
-    s2 <- suppressWarnings(execute(case[[2]], s1, seed = 2))
+    s2 <- execute(case[[2]], s1, seed = 2)
     rep1 <- aligned_export(s1, seed = 11)
     rep2 <- aligned_export(s2, seed = 11)
     expect_true(attr(rep2, "samplyr_replication")$phase1_aligned, info = name)
@@ -403,7 +406,7 @@ test_that("a seed does not change the variance of a two-phase total", {
   }
   for (name in names(cases)) {
     s1 <- execute(cases[[name]][[1]], frame, seed = 1)
-    s2 <- suppressWarnings(execute(cases[[name]][[2]], s1, seed = 2))
+    s2 <- execute(cases[[name]][[2]], s1, seed = 2)
     expect_equal(variance(s2, seed = 1), variance(s2), info = name)
     expect_true(
       attr(
@@ -422,12 +425,15 @@ test_that("a second phase without the construction is flagged, not aligned", {
   frame <- aligned_frame()
   flag <- function(p1, p2, type = "gen_boot", ...) {
     s1 <- execute(p1, frame, seed = 1, frame_digest = "full")
-    s2 <- suppressWarnings(execute(p2, s1, seed = 2, frame_digest = "full"))
-    rep <- suppressWarnings(as_svrepdesign(
-      s2,
-      type = type,
-      variance_options = list(...)
-    ))
+    s2 <- execute(p2, s1, seed = 2, frame_digest = "full")
+    rep <- suppressWarnings(
+      as_svrepdesign(
+        s2,
+        type = type,
+        variance_options = list(...)
+      ),
+      classes = "samplyr_warning_psd_projected"
+    )
     record <- attr(rep, "samplyr_replication")
     c(record$phase1_aligned, isTRUE(record$phase1_projected))
   }
@@ -472,11 +478,14 @@ test_that("a second phase without the construction is flagged, not aligned", {
       class = "samplyr_error_variance_indefinite"
     )
     record <- attr(
-      suppressWarnings(as_svrepdesign(
-        s2,
-        type = "gen_boot",
-        variance_options = list(seed = seed, ...)
-      )),
+      suppressWarnings(
+        as_svrepdesign(
+          s2,
+          type = "gen_boot",
+          variance_options = list(seed = seed, ...)
+        ),
+        classes = "samplyr_warning_psd_projected"
+      ),
       "samplyr_replication"
     )
     c(record$phase1_aligned, isTRUE(record$phase1_projected))
@@ -633,28 +642,34 @@ test_that("svrep rebuilds the replicate design of every type", {
   for (name in names(samples)) {
     for (type in types) {
       design <- tryCatch(
-        suppressWarnings(suppressMessages(
-          as_svrepdesign(samples[[name]], type = type)
-        )),
+        suppressWarnings(
+          as_svrepdesign(samples[[name]], type = type),
+          classes = c(
+            "samplyr_warning_replicate_first_stage_fpc",
+            "samplyr_warning_replicate_wr_first_stage",
+            "simpleWarning"
+          )
+        ),
         samplyr_error = function(e) NULL
       )
       if (is_null(design)) {
         next
       }
       columns <- ncol(stats::weights(design, "analysis"))
-      control <- suppressWarnings(as_svrepdesign(
+      control <- as_svrepdesign(
         samples$stratified,
         type = "bootstrap",
         replicates = columns
-      ))
-      result <- suppressWarnings(suppressMessages(
+      )
+      result <- suppressWarnings(
         svrep::calibrate_to_sample(
           design,
           control,
           ~x,
           control_col_matches = seq_len(columns)
-        )
-      ))
+        ),
+        classes = "simpleWarning"
+      )
       expect_s3_class(result, "svyrep.design")
       calibrated <- c(calibrated, paste(name, type))
     }
@@ -740,7 +755,7 @@ test_that("a reordered sample has the same generalized replicates", {
       draw(n = 30, method = "pps_chromy", mos = size)
   )
   samples <- lapply(designs, function(d) {
-    suppressMessages(execute(d, frame, seed = 3, frame_digest = "full"))
+    execute(d, frame, seed = 3, frame_digest = "full")
   })
   samples$twophase <- execute(
     sampling_design() |> stratify_by(g) |> draw(n = 10),
@@ -750,7 +765,7 @@ test_that("a reordered sample has the same generalized replicates", {
   exports <- function(s) {
     list(
       boot = aligned_export(s, replicates = 50, seed = 9),
-      fay = suppressWarnings(as_svrepdesign(s, type = "fay_gen_rep"))
+      fay = as_svrepdesign(s, type = "fay_gen_rep")
     )
   }
   checked <- character(0)

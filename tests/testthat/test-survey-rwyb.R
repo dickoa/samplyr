@@ -62,7 +62,8 @@ test_that("Poisson certainties have exactly factor one", {
   sample <- suppressWarnings(
     sampling_design() |>
       draw(n = 8, method = "pps_poisson", mos = mos) |>
-      execute(frame, seed = 1)
+      execute(frame, seed = 1),
+    classes = "samplyr_warning_poisson_shortfall"
   )
   r <- withr::with_seed(
     42,
@@ -393,10 +394,13 @@ test_that("PPS approximation, seeds and srvyr export are explicit", {
     r <- withr::with_seed(42, as_svrepdesign(sample, type = "rwyb")),
     class = "samplyr_warning_rwyb_pps_approximation"
   )
-  r2 <- suppressWarnings(withr::with_seed(
-    42,
-    as_svrepdesign(sample, type = "rwyb")
-  ))
+  r2 <- suppressWarnings(
+    withr::with_seed(
+      42,
+      as_svrepdesign(sample, type = "rwyb")
+    ),
+    classes = "samplyr_warning_rwyb_pps_approximation"
+  )
   expect_equal(
     stats::weights(r, type = "analysis"),
     stats::weights(r2, type = "analysis")
@@ -405,7 +409,10 @@ test_that("PPS approximation, seeds and srvyr export are explicit", {
   expect_equal(unname(stats::weights(r, type = "sampling")), sample$.weight)
   skip_if_not_installed("srvyr")
   expect_s3_class(
-    suppressWarnings(srvyr::as_survey_rep(sample, type = "rwyb")),
+    suppressWarnings(
+      srvyr::as_survey_rep(sample, type = "rwyb"),
+      classes = "samplyr_warning_rwyb_pps_approximation"
+    ),
     "tbl_svy"
   )
 })
@@ -602,14 +609,14 @@ test_that("every stage's selected units are those its prefix selected", {
         frames <- if (g) gaps else list(areas, clusters, persons)
         for (seed in 1:6) {
           run <- function(digest, stages = NULL) {
-            suppressMessages(suppressWarnings(do.call(
+            do.call(
               execute,
               c(
                 list(design),
                 if (is.null(stages)) frames else frames[stages],
                 list(seed = seed, frame_digest = digest, stages = stages)
               )
-            )))
+            )
           }
           out <- list()
           for (digest in c("none", "summary", "full")) {
@@ -707,13 +714,12 @@ test_that("a two-phase RWYB reproduces the exact two-phase form", {
   skip_if_slow()
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
-  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
   frame <- data.frame(
     id = 1:240,
     h = rep(c("a", "b"), each = 120),
     y = 10 + rep(sin(1:24) * 4, each = 10) + (1:240) %% 7
   )
-  phase1 <- quiet(execute(sampling_design() |> draw(n = 60), frame, seed = 1))
+  phase1 <- execute(sampling_design() |> draw(n = 60), frame, seed = 1)
   cases <- list(
     bernoulli = sampling_design() |> draw(frac = 0.4, method = "bernoulli"),
     srswor = sampling_design() |> draw(n = 20),
@@ -721,21 +727,21 @@ test_that("a two-phase RWYB reproduces the exact two-phase form", {
   )
   variance <- function(d) unname(stats::vcov(survey::svytotal(~y, d))[1, 1])
   for (case in names(cases)) {
-    s2 <- quiet(execute(cases[[case]], phase1, seed = 2))
-    exact <- variance(quiet(as_svrepdesign(
+    s2 <- execute(cases[[case]], phase1, seed = 2)
+    exact <- variance(as_svrepdesign(
       s2,
       type = "gen_boot",
       variance_options = list(exact_vcov = TRUE)
-    )))
+    ))
     # Oracle (rung 3): the bootstrap variance estimates the exact form; the
     # band of 5 percent was fixed before the run, with 20,000 replicates.
     rep <- withr::with_seed(
       3,
-      quiet(as_svrepdesign(
+      as_svrepdesign(
         s2,
         type = "rwyb",
         replicates = 20000
-      ))
+      )
     )
     expect_lt(abs(variance(rep) / exact - 1), 0.05, label = case)
     expect_gte(min(stats::weights(rep, type = "analysis")), 0)
@@ -745,24 +751,23 @@ test_that("a two-phase RWYB reproduces the exact two-phase form", {
 test_that("a two-phase RWYB keeps the second phase's part under mse = FALSE", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
   frame <- data.frame(
     id = 1:24,
     h = rep(c("a", "b"), each = 12),
     y = c(3, 8, 1, 9, 4, 12, 7, 2, 6, 10, 5, 11) + rep(c(0, 2), each = 12)
   )
-  phase1 <- quiet(execute(sampling_design() |> draw(n = 18), frame, seed = 1))
-  s2 <- quiet(execute(
+  phase1 <- execute(sampling_design() |> draw(n = 18), frame, seed = 1)
+  s2 <- execute(
     sampling_design() |> stratify_by(h) |> draw(n = 4),
     phase1,
     seed = 2
-  ))
+  )
   variance <- function(d) unname(stats::vcov(survey::svytotal(~y, d))[1, 1])
-  exact <- variance(quiet(as_svrepdesign(
+  exact <- variance(as_svrepdesign(
     s2,
     type = "gen_boot",
     variance_options = list(exact_vcov = TRUE)
-  )))
+  ))
   # Oracle (rung 3): the mean over 2,000 sets of 3 replicates estimates the
   # exact form. The draws follow the eigenvectors that the platform's LAPACK
   # returns, so each platform sees its own realization of the seed. The
@@ -773,12 +778,12 @@ test_that("a two-phase RWYB keeps the second phase's part under mse = FALSE", {
     v <- withr::with_seed(
       5,
       replicate(2000, {
-        variance(quiet(as_svrepdesign(
+        variance(as_svrepdesign(
           s2,
           type = "rwyb",
           replicates = 3,
           mse = mse
-        )))
+        ))
       })
     )
     expect_lt(abs(mean(v) / exact - 1), 0.12, label = paste("mse", mse))
@@ -789,7 +794,9 @@ test_that("a two-phase RWYB is refused alike by the export and the report", {
   skip_if_slow()
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
-  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
+  quiet <- function(expr) {
+    suppressWarnings(expr, classes = "samplyr_warning_census")
+  }
   frame <- data.frame(
     id = 1:240,
     psu = rep(1:24, each = 10),

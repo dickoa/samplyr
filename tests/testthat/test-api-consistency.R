@@ -65,11 +65,8 @@ test_that("frame-valued APIs share one typed grammar", {
   )
   expect_error(
     validate_frame(design, list(frame, bad = 1)),
+    'frame 2 "bad"',
     class = "samplyr_error_frame_not_data_frame"
-  )
-  expect_error(
-    validate_frame(design, list(frame, bad = 1)),
-    'frame 2 "bad"'
   )
 
   duplicated_frame <- frame
@@ -390,13 +387,21 @@ test_that("stored designs retain the draw validation contract", {
   spatial$stages[[1]]$draw_spec$method <- "lpm2"
 
   cases <- list(
-    list(cps, "requires.*n"),
-    list(allocated, "cannot be combined"),
-    list(prn, "only supported"),
-    list(certainty, "only available"),
-    list(spatial, "requires.*spread")
+    list(cps, "requires.*n", "samplyr_error_alloc_size_conflict"),
+    list(
+      allocated,
+      "cannot be combined",
+      "samplyr_error_alloc_frac_with_alloc"
+    ),
+    list(prn, "only supported", "samplyr_error_draw_method_argument"),
+    list(certainty, "only available", "samplyr_error_draw_method_argument"),
+    list(spatial, "requires.*spread", "samplyr_error_draw_method_argument")
   )
   for (case in cases) {
-    expect_error(execute(case[[1]], frame, seed = 1), case[[2]])
+    expect_error(
+      execute(case[[1]], frame, seed = 1),
+      case[[2]],
+      class = case[[3]]
+    )
   }
 })

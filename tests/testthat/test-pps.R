@@ -261,10 +261,16 @@ count_conditions_pps <- function(expr, class) {
 
 capture_shortfall <- function(expr) {
   found <- NULL
-  suppressWarnings(withCallingHandlers(
-    force(expr),
-    samplyr_warning_poisson_shortfall = function(w) found <<- w
-  ))
+  suppressWarnings(
+    withCallingHandlers(
+      force(expr),
+      samplyr_warning_poisson_shortfall = function(w) found <<- w
+    ),
+    classes = c(
+      "samplyr_warning_nominal_cap",
+      "samplyr_warning_poisson_shortfall"
+    )
+  )
   found
 }
 
@@ -295,6 +301,21 @@ test_that("a saturating pool below its reachable target warns", {
   expect_equal(w$payload$n_reachable, 40)
   expect_lt(w$payload$n_expected, 40 * 0.95)
   expect_equal(w$payload$n_clipped, 3L)
+  expect_match(conditionMessage(w), "Handle dominant units explicitly")
+})
+
+test_that("the shortfall hint under a certainty rule asks to lower it", {
+  # The first unit is taken with certainty, the other two still clip.
+  frame <- skewed_pps_frame()
+  frame$m[1] <- 600
+  w <- capture_shortfall(
+    execute(poisson_design(n = 40, certainty_size = 500), frame, seed = 1)
+  )
+  expect_false(is.null(w))
+  expect_equal(w$payload$n_clipped, 2L)
+  msg <- cli::ansi_strip(conditionMessage(w))
+  expect_match(msg, "Lower `certainty_size` or `certainty_prop`", fixed = TRUE)
+  expect_no_match(msg, "Handle dominant units explicitly", fixed = TRUE)
 })
 
 test_that("a pool that meets its target is silent", {
@@ -485,7 +506,8 @@ test_that("the shortfall does not bias the Horvitz-Thompson total", {
           poisson_design(n = 40, on_empty = "silent"),
           frame,
           seed = s
-        )
+        ),
+        classes = "samplyr_warning_poisson_shortfall"
       )
       if (nrow(sample) == 0) {
         return(0)
@@ -566,4 +588,39 @@ test_that("a certainty plan's remainder chance survives an overflowing total", {
   # A finite total keeps the arithmetic it had.
   finite <- c(3, 5, 7, 11)
   expect_identical(certainty_remainder_chance(finite, 2), 2 * finite / 26)
+})
+
+## Sizes at the edges
+
+test_that("equal sizes give equal weights and a dominant unit is taken with certainty", {
+  equal <- sampling_design() |>
+    draw(n = 5, method = "pps_brewer", mos = size) |>
+    execute(data.frame(id = 1:10, size = rep(100, 10)), seed = 42)
+  expect_equal(equal$.weight, rep(2, 5), tolerance = 1e-12)
+
+  dominant <- suppressMessages(
+    sampling_design() |>
+      draw(n = 2, method = "pps_brewer", mos = size) |>
+      execute(data.frame(id = 1:5, size = c(1, 1, 1, 1, 996)), seed = 42),
+    classes = "samplyr_message_certainty_selected"
+  )
+  expect_true(5 %in% dominant$id)
+  expect_identical(dominant$.certainty_1[dominant$id == 5], TRUE)
+  expect_equal(dominant$.weight[dominant$id == 5], 1)
+})
+
+test_that("a unit of size zero warns and is never selected", {
+  frame <- data.frame(id = 1:5, size = c(0, 10, 20, 30, 40))
+  for (method in c("pps_brewer", "pps_systematic")) {
+    for (seed in 1:5) {
+      expect_warning(
+        result <- sampling_design() |>
+          draw(n = 3, method = method, mos = size) |>
+          execute(frame, seed = seed),
+        class = "samplyr_warning_mos_zero"
+      )
+      expect_false(1 %in% result$id)
+      expect_identical(nrow(result), 3L)
+    }
+  }
 })

@@ -366,7 +366,11 @@ test_that("modified, two-phase, and unclustered samples are refused", {
   s <- two_stage_pps(frame)
 
   filtered <- s[s$cl != s$cl[1], ]
-  expect_error(varcomp(filtered, ~y), "varcomp")
+  expect_error(
+    varcomp(filtered, ~y),
+    "varcomp",
+    class = "samplyr_error_modified_sample"
+  )
 
   phase1 <- sampling_design() |> draw(n = 60) |> execute(frame, seed = 3)
   phase2 <- sampling_design() |> draw(n = 20) |> execute(phase1, seed = 4)
@@ -381,7 +385,11 @@ test_that("modified, two-phase, and unclustered samples are refused", {
     class = "samplyr_error_varcomp_unclustered"
   )
 
-  expect_error(varcomp(s, "y"), "one-sided formula")
+  expect_error(
+    varcomp(s, "y"),
+    "one-sided formula",
+    class = "samplyr_error_varcomp_formula"
+  )
   expect_error(varcomp(s, ~nope), class = "samplyr_error_varcomp_formula")
 })
 
@@ -601,4 +609,56 @@ test_that("svyplan's identification diagnostics and warning reach the caller", {
     execute(frame(2, 60, 10, 4), seed = 22)
   expect_no_warning(vc <- varcomp(clustered, ~y))
   expect_true(vc$diagnostics$identified)
+})
+
+## Clusters svyplan needs, refused ahead with the stratum named
+
+test_that("varcomp() refuses a stratum of one first-stage cluster", {
+  frame <- data.frame(
+    id = 1:40,
+    ea = rep(1:10, each = 4),
+    h = rep(c("a", "b", "c"), c(4, 16, 20)),
+    y = rep(c(1, 4, 2, 7, 5), 8)
+  )
+  two_stage <- function(n, strata = TRUE) {
+    design <- sampling_design() |> add_stage()
+    if (strata) {
+      design <- design |> stratify_by(h)
+    }
+    design |>
+      cluster_by(ea) |>
+      draw(n = n) |>
+      add_stage() |>
+      draw(n = 2)
+  }
+  # Design strata: stratum a holds its single EA.
+  s <- execute(two_stage(c(a = 1, b = 2, c = 2)), frame, seed = 1)
+  err <- expect_error(
+    varcomp(s, ~y),
+    class = "samplyr_error_varcomp_single_psu"
+  )
+  expect_match(cli::ansi_strip(conditionMessage(err)), 'Stratum "a" holds one')
+  expect_identical(err$call[[1]], quote(varcomp))
+  # Two EAs in every stratum pass the check.
+  wider <- rbind(frame, transform(frame[1:4, ], id = 41:44, ea = 11L))
+  s <- execute(two_stage(c(a = 2, b = 2, c = 2)), wider, seed = 1)
+  expect_s3_class(suppressWarnings(varcomp(s, ~y)), "svyplan_varcomp")
+  # One EA in the whole sample.
+  err <- expect_error(
+    varcomp(execute(two_stage(1, strata = FALSE), frame, seed = 1), ~y),
+    class = "samplyr_error_varcomp_single_psu"
+  )
+  expect_match(cli::ansi_strip(conditionMessage(err)), "The sample holds one")
+  # A strata argument: the advice names the argument.
+  s <- execute(two_stage(4, strata = FALSE), frame, seed = 3)
+  counts <- tapply(s$ea, s$h, function(e) length(unique(e)))
+  single <- names(counts)[counts == 1L]
+  expect_gt(length(single), 0L)
+  err <- expect_error(
+    varcomp(s, ~y, strata = ~h),
+    class = "samplyr_error_varcomp_single_psu"
+  )
+  text <- cli::ansi_strip(conditionMessage(err))
+  expect_match(text, paste0('"', single[1], '"'), fixed = TRUE)
+  expect_match(text, "with a neighbor in `strata`", fixed = TRUE)
 })

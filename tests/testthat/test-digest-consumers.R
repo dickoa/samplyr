@@ -275,7 +275,8 @@ test_that("replicated multi-stage digests report the shared stage prefix", {
   # Later stages are replicate-specific, and frame_summary says so.
   expect_message(
     fs <- frame_summary(r),
-    "replicate-specific"
+    "replicate-specific",
+    class = "samplyr_message_digest_partial"
   )
   expect_identical(fs$stage, 1L)
   expect_identical(
@@ -284,8 +285,9 @@ test_that("replicated multi-stage digests report the shared stage prefix", {
   )
 
   expect_error(
-    suppressMessages(frame_summary(r, stages = 2)),
-    "replicate-specific"
+    frame_summary(r, stages = 2),
+    "replicate-specific",
+    class = "samplyr_error_stage_selector"
   )
 
   # One replicate records the full depth, silently.

@@ -266,7 +266,8 @@ test_that("every period reaches every pool and adds up to its size", {
 
 test_that("a month without a unit of a pool is refused for its window", {
   master <- suppressMessages(
-    period_master(n = 1, schedule = retained_months())
+    period_master(n = 1, schedule = retained_months()),
+    classes = "samplyr_message_singleton_pool"
   )
   df <- as.data.frame(master)
   month <- (df$.panel - 1) %% 3 + 1
@@ -501,7 +502,8 @@ test_that("a period whose subrounds the labels treat apart is refused", {
 
 test_that("panels that swap subrounds keep their period collapsible", {
   master <- suppressMessages(
-    period_master(n = 1, schedule = swapped_months())
+    period_master(n = 1, schedule = swapped_months()),
+    classes = "samplyr_message_singleton_pool"
   )
   window <- execute(master, period = 2)
   expect_identical(attr(window, "metadata")$occasion$window, "collapsed")
@@ -530,7 +532,10 @@ test_that("a panel that returns inside a period is read occasion by occasion", {
   # Six panels over two quarters, each in two of a quarter's three months.
   twice <- expand.grid(panel = 1:6, subround = 1:3, period = 1:2)
   twice$active <- twice$subround - 1 != (twice$panel - 1) %% 3
-  master <- suppressMessages(period_master(n = 1, schedule = twice))
+  master <- suppressMessages(
+    period_master(n = 1, schedule = twice),
+    classes = "samplyr_message_singleton_pool"
+  )
 
   err <- expect_error(
     execute(master, period = 1:2),
@@ -763,7 +768,7 @@ test_that("a stack is refused across levels and for other windows", {
   # A panel active at two subrounds of a period would repeat its units.
   twice <- expand.grid(panel = 1:6, subround = 1:3, period = 1:2)
   twice$active <- twice$subround - 1 != (twice$panel - 1) %% 3
-  repeated <- suppressMessages(period_master(n = 12, schedule = twice))
+  repeated <- period_master(n = 12, schedule = twice)
   expect_error(
     stack_periods(execute(repeated, period = 1), execute(repeated, period = 2)),
     "neither a whole period",

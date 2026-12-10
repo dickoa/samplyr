@@ -473,12 +473,12 @@ aj_edit_record <- function(sample, edit) {
 }
 
 test_that("quotas that do not hold the units' panels are refused, as activation refuses them", {
-  master <- suppressMessages(execute(
+  master <- execute(
     sampling_design() |> draw(n = 9),
     data.frame(id = 1:12),
     seed = 1,
     panels = aj_two_periods()
-  ))
+  )
   pool <- attr(master, "metadata")$panel_assignment$pools[[1L]]
   # Blocks of 5 and 4 units: 3 of 5 and 2 of 4 hold panel 1.
   expect_identical(as.integer(pool$blocks), c(5L, 4L))
@@ -516,22 +516,17 @@ test_that("a recorded unit with no rows left still counts in its block", {
     draw(n = 6) |>
     add_stage() |>
     draw(frac = 0.15, method = "bernoulli", on_empty = "silent")
-  parent <- suppressMessages(execute(
+  parent <- execute(
     design,
     frame,
     seed = 1,
     stages = 1,
     panels = aj_two_periods()
-  ))
+  )
   pool <- attr(parent, "metadata")$panel_assignment$pools[[1L]]
   expect_identical(as.integer(pool$blocks), 6L)
   expect_identical(unname(pool$quotas[1L, ]), c(3L, 3L))
-  master <- reused_seed(suppressMessages(execute(
-    parent,
-    frame,
-    seed = 1,
-    stages = 2
-  )))
+  master <- execute(parent, frame, seed = 5, stages = 2)
   # One primary unit drew no rows, and another drew two.
   expect_length(setdiff(pool$keys, as.character(master$psu)), 1L)
   expect_true(any(duplicated(master$psu)))

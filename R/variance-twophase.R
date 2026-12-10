@@ -66,9 +66,7 @@ variance_twophase_form <- function(
   n_rows <- length(link)
   n_units <- length(q)
   # The phase-1 unit of each phase-2 unit, per term, as (k, j) pairs. A
-  # phase-2 unit holding several units of a term, as a phase-2 cluster of
-  # phase-1 elements does, makes the estimator depend on more than the
-  # phase-2 totals, which these forms do not carry.
+  # phase-2 unit holding several units of a term is beyond these forms.
   fine <- logical(length(form1$terms))
   term_units <- lapply(seq_along(form1$terms), function(t) {
     term <- form1$terms[[t]]
@@ -218,9 +216,8 @@ variance_twophase_form <- function(
     attr(form, "twophase_terms") <- counted
     return(form)
   }
-  # Phase 1 couples the units of one of its blocks, and phase 2 those of
-  # one pool, so the form is PSD only over the components they connect,
-  # each built as one block.
+  # Phase 1 couples units of a block and phase 2 those of a pool, so each
+  # connected component is built as one PSD block.
   component <- variance_twophase_components(term_units, locate, pool2)
   blocks <- list()
   members <- list()
@@ -274,10 +271,8 @@ variance_twophase_form <- function(
     call = call
   )
   attr(form, "twophase_terms") <- counted
-  # The phase-1 factors of the phase-2 rows, with their mean within each
-  # phase-2 stratum replaced by the mean over the stratum's phase-1 units,
-  # plus an independent conditional part. A stratum of fixed size then
-  # reproduces the phase-1 factor of its count.
+  # Phase-1 factors of phase-2 rows, recentered on each stratum's phase-1 mean,
+  # plus an independent conditional part.
   first <- match(seq_len(n_units), unit2)
   pools <- lapply(
     split(seq_len(n_units), pool2)[
@@ -296,8 +291,7 @@ variance_twophase_form <- function(
   }
   if (!is_null(rows1)) {
     moving <- !vapply(rows1, is_null, logical(1))
-    # Every stratum with a fixed phase-1 count: the replaced mean is the
-    # centering, and each component keeps its own block when all of them
+    # With fixed phase-1 counts, each component keeps its own block when all
     # are semidefinite. Otherwise the part is built dense over the units.
     by_component <- !any(moving) &&
       !any(vapply(conditional, is_null, logical(1)))
@@ -1266,7 +1260,7 @@ build_twophase_variance_form <- function(
     conditional_terms = conditional_terms,
     call = call
   )
-  list(form = form, rows = df2, weight = df2$.weight)
+  list(form = form, rows = df2, weight = df2$.weight, stages = input1$stages)
 }
 
 #' The two-phase form of a materialized occasion
@@ -1293,8 +1287,7 @@ build_occasion_variance_form <- function(
 ) {
   prev <- get_prev_phase(x)
   master <- prev$sample
-  metadata <- attr(x, "metadata")
-  check_occasion_master_identity(metadata, master, call = call)
+  check_occasion_master_identity(sample_occasion(x), master, call = call)
   input1 <- build_variance_input(
     master,
     minimum_replacement = minimum_replacement,
@@ -1319,14 +1312,14 @@ build_occasion_variance_form <- function(
   for (nm in carried) {
     df1[[nm]] <- as.data.frame(x)[[nm]][at]
   }
-  if (is_null(metadata$panel_assignment)) {
+  if (is_null(sample_panel_record(x))) {
     active <- !is.na(at) | is.na(df1$.sample_id)
     unit <- seq_len(nrow(df1))
     block <- rep("1", nrow(df1))
     prob <- rep(1, nrow(df1))
     helpers <- character(0)
   } else {
-    phase2 <- activation_phase2_columns(df1, x, metadata, call = call)
+    phase2 <- activation_phase2_columns(df1, x, call = call)
     cols <- phase2$cols
     active <- phase2$df[[cols$active]]
     unit <- phase2$df[[cols$unit]]
@@ -1605,7 +1598,7 @@ build_twophase_multistage_form <- function(
     conditional_terms = conditional_terms,
     call = call
   )
-  list(form = form, rows = df2, weight = df2$.weight)
+  list(form = form, rows = df2, weight = df2$.weight, stages = input1$stages)
 }
 
 #' The phase-2 unit of every phase-1 row, NA on the zero-weight rows of
@@ -1668,4 +1661,46 @@ twophase_conditional_terms <- function(
       call = call
     )
   })
+}
+
+#' A first-phase stage whose units each hold several second-phase units
+#'
+#' Its term is not written on pairs of second-phase units, so the two-phase
+#' form keeps the Horvitz-Thompson type diagonal there, which most samples
+#' leave indefinite and the export then projects. Read from phase 1's rows,
+#' as the export reads them. A stage taken whole and units taken with
+#' certainty have no term.
+#' @param units2 The columns naming a second-phase unit, or NULL for rows.
+#' @return The stage's export entry, or NULL.
+#' @noRd
+twophase_unpaired_stage <- function(design1, stages1, df1, units2) {
+  if (is_null(df1) || !all(units2 %in% names(df1))) {
+    return(NULL)
+  }
+  spec <- tryCatch(
+    export_stage_spec(df1, design1, stages1),
+    error = null_unless_internal
+  )
+  if (is_null(spec)) {
+    return(NULL)
+  }
+  unit2 <- if (is_null(units2)) {
+    seq_len(nrow(df1))
+  } else {
+    group_ids(df1, units2)
+  }
+  for (entry in spec$stage) {
+    certain <- entry$certainty %||% rep(FALSE, nrow(df1))
+    keep <- !(certain %in% TRUE) & !is.na(entry$unit$id)
+    if (isTRUE(entry$census) || !any(keep)) {
+      next
+    }
+    held <- tapply(unit2[keep], entry$unit$id[keep], function(u) {
+      length(unique(u))
+    })
+    if (any(held > 1L)) {
+      return(entry)
+    }
+  }
+  NULL
 }

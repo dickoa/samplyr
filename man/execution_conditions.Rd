@@ -220,8 +220,12 @@ sample <- withCallingHandlers(
 \section{Error classes}{
 Every refusal carries a class, and all of them inherit
 \code{samplyr_error}, so \code{tryCatch(..., samplyr_error = )} catches any of them.
+Warnings and messages likewise inherit \code{samplyr_warning} and
+\code{samplyr_message}.
 The function pages describe each refusal in words. The tables below give
-the class of each, the functions that raise it and the condition.
+the classes a script is most likely to catch, with the functions that
+raise each and the condition. For a refusal that is not listed, \code{class()}
+of the caught condition gives its class.
 
 Designs and frames:\tabular{lll}{
    Class \tab Raised by \tab When \cr
@@ -232,6 +236,7 @@ Designs and frames:\tabular{lll}{
    \code{samplyr_error_frame_invalid} \tab \code{\link[=validate_frame]{validate_frame()}}, \code{\link[=execute]{execute()}} \tab Missing, \code{NA} or mistyped values in a column a stage reads, on any unit it could reach \cr
    \code{samplyr_error_frame_incomplete_register} \tab \code{\link[=validate_frame]{validate_frame()}} \tab A unit reachable at one stage with no rows in the register of the next \cr
    \code{samplyr_error_frame_missing_parent} \tab \code{\link[=execute]{execute()}} \tab A selected unit with no rows in the next frame under \code{on_empty = "error"} \cr
+   \code{samplyr_error_stage_seed_reused} \tab \code{\link[=execute]{execute()}} \tab A continuation or new phase run with the seed of an earlier call of its sample \cr
    \code{samplyr_error_phase_key_ambiguous} \tab \code{\link[=execute]{execute()}}, \code{\link[=as_svydesign]{as_svydesign()}} \tab Phase identifiers that are not constant within a phase-2 unit \cr
    \code{samplyr_error_stage_parent_id} \tab \code{\link[=execute]{execute()}}, \code{\link[=frame_summary]{frame_summary()}} \tab A stage that selects elements with stages below it \cr
    \code{samplyr_error_prn_repeated_parent} \tab \code{\link[=as_svydesign]{as_svydesign()}}, \code{\link[=as_svrepdesign]{as_svrepdesign()}}, \code{\link[=joint_expectation]{joint_expectation()}} \tab A stage drawn on PRNs below a stage that can select a unit more than once, in its phase or an earlier one, where the hits of a unit share their PRNs \cr
@@ -266,8 +271,8 @@ Allocation and selection:\tabular{lll}{
 Linearized exports:\tabular{lll}{
    Class \tab Raised by \tab When \cr
    \code{samplyr_error_survey_argument} \tab \code{\link[=as_svydesign]{as_svydesign()}}, \code{\link[=as_svrepdesign]{as_svrepdesign()}} \tab An argument the sample's export does not take, such as \code{pps} for an occasion or \code{stages} for a two-phase sample \cr
-   \code{samplyr_error_survey_empty_sample} \tab \code{\link[=as_svydesign]{as_svydesign()}}, \code{\link[=as_svrepdesign]{as_svrepdesign()}} \tab A sample with no rows \cr
-   \code{samplyr_error_export_one_unit} \tab \code{\link[=as_svydesign]{as_svydesign()}} \tab A first stage holding a single unit not taken with certainty, outside any stratum \cr
+   \code{samplyr_error_survey_empty_sample} \tab \code{\link[=as_svydesign]{as_svydesign()}}, \code{\link[=as_svrepdesign]{as_svrepdesign()}}, \code{\link[=design_effect]{design_effect()}}, \code{\link[=effective_n]{effective_n()}}, \code{\link[=varcomp]{varcomp()}} \tab A sample with no rows \cr
+   \code{samplyr_error_export_one_unit} \tab \code{\link[=as_svydesign]{as_svydesign()}} \tab A first stage holding a single unit not taken with certainty, outside any stratum, or a random-size first stage that selected one unit \cr
    \code{samplyr_error_lonely_psu} \tab \code{\link[=as_svydesign]{as_svydesign()}} \tab A phase-1 stratum of one unit under \code{method = "full"} \cr
    \code{samplyr_error_pps_argument} \tab \code{\link[=as_svydesign]{as_svydesign()}} \tab A \code{pps} value the export does not take \cr
    \code{samplyr_error_pps_rows_per_psu} \tab \code{\link[=as_svydesign]{as_svydesign()}} \tab A \code{pps} matrix with a sample holding several rows per stage-1 unit \cr
@@ -283,6 +288,7 @@ Linearized exports:\tabular{lll}{
    \code{samplyr_error_occasion_provisional} \tab \code{\link[=as_svydesign]{as_svydesign()}} \tab The two-phase export of an occasion whose later stages are not all drawn \cr
    \code{samplyr_error_occasion_one_unit} \tab \code{\link[=as_svydesign]{as_svydesign()}} \tab An occasion holding a single primary unit \cr
    \code{samplyr_error_reserve_unsettled} \tab \code{\link[=as_svydesign]{as_svydesign()}} and the other exports \tab A sample whose reserve is not settled \cr
+   \code{samplyr_error_sample_incomplete} \tab \code{\link[=design_effect]{design_effect()}}, \code{\link[=effective_n]{effective_n()}} \tab A sample with stages still to draw \cr
    \code{samplyr_error_srvyr_unsupported} \tab \code{\link[srvyr:as_survey_design]{as_survey_design()}} \tab A frame stack, whose multiple-frame design srvyr does not convert \cr
 }
 
@@ -323,12 +329,16 @@ Multiple frames, panels and files:\tabular{lll}{
    \code{samplyr_error_share_weights_keys} \tab \code{\link[=share_weights]{share_weights()}} \tab Keys that do not identify the rows of their side \cr
    \code{samplyr_error_occasion_master_mismatch} \tab \code{\link[=stack_periods]{stack_periods()}} \tab Elements drawn from different masters or different draws of one cohort \cr
    \code{samplyr_error_program_plan_panels} \tab \code{\link[=rotation_program]{rotation_program()}} \tab A plan meant to be drawn by panels, drawn whole \cr
+   \code{samplyr_error_disposition_stage} \tab \code{\link[=execute]{execute()}} \tab \code{response_status} on a stage it cannot record: the last stage, a stage already recorded, a second phase or a sample drawn in panels \cr
+   \code{samplyr_error_disposition_codes} \tab \code{\link[=execute]{execute()}} \tab Codes or sizes a record cannot use \cr
+   \code{samplyr_error_disposition_export} \tab \code{\link[=as_svydesign]{as_svydesign()}}, \code{\link[=as_svrepdesign]{as_svrepdesign()}}, \code{\link[=share_weights]{share_weights()}}, \code{\link[=stack_frames]{stack_frames()}}, \code{\link[=varcomp]{varcomp()}} \tab A route that would build the stages of units recorded as not fielded \cr
+   \code{samplyr_error_program_cohort_schedule} \tab \code{\link[=rotation_program]{rotation_program()}} \tab A master whose panels open several cohorts, entering after period 1 or scheduled otherwise than by its own schedule \cr
    \code{samplyr_error_serialize_unsupported} \tab \code{\link[=write_design]{write_design()}}, \code{\link[=design_json]{design_json()}}, \code{\link[=read_design]{read_design()}} \tab A value a design file cannot hold exactly: identifiers beyond the exact integer range, a control expression other than bare columns with \code{desc()} or \code{serp()}, a value of another class, overlaps from \code{\link[=exante_overlaps]{exante_overlaps()}}, or a weight-share record of another version \cr
    \code{samplyr_error_receipt_chained} \tab \code{\link[=replay_design]{replay_design()}} \tab A chained receipt that does not record its earlier calls \cr
-   \code{samplyr_error_receipt_no_seed} \tab \code{\link[=replay_design]{replay_design()}} \tab An earlier call run without a seed \cr
+   \code{samplyr_error_receipt_no_seed} \tab \code{\link[=replay_design]{replay_design()}} \tab A call run without a seed that read the random stream \cr
    \code{samplyr_error_replay_frame_count} \tab \code{\link[=replay_design]{replay_design()}} \tab A wrong number of frames \cr
    \code{samplyr_error_replay_occasion} \tab \code{\link[=replay_design]{replay_design()}} \tab A record whose panels and pools contradict each other \cr
-   \code{samplyr_error_replay_phase_frame} \tab \code{\link[=replay_design]{replay_design()}} \tab A phase whose frame is not the modified sample it was drawn from \cr
+   \code{samplyr_error_replay_phase_frame} \tab \code{\link[=replay_design]{replay_design()}}, \code{\link[=design_json]{design_json()}}, \code{\link[=write_design]{write_design()}} \tab A first recorded call given the wrong input: a frame for a phase drawn from a modified sample, or a sample for a call that drew from a frame \cr
    \code{samplyr_error_replay_replicate} \tab \code{\link[=replay_design]{replay_design()}} \tab A recorded replicate that the call did not draw \cr
    \code{samplyr_error_panel_record_unsupported} \tab \code{\link[=replay_design]{replay_design()}} \tab A panel record of an algorithm or version this samplyr does not know \cr
    \code{samplyr_error_panel_record_malformed} \tab \code{\link[=replay_design]{replay_design()}} \tab A panel record that lacks what its version requires \cr

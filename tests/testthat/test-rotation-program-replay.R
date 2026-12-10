@@ -10,9 +10,9 @@ rpr_entrants <- function() data.frame(id = 101:130)
 rpr_draw <- function(frame, n, seed, panels = NULL) {
   design <- sampling_design() |> draw(n = n)
   if (is_null(panels)) {
-    return(suppressMessages(execute(design, frame, seed = seed)))
+    return(execute(design, frame, seed = seed))
   }
-  suppressMessages(execute(design, frame, seed = seed, panels = panels))
+  execute(design, frame, seed = seed, panels = panels)
 }
 
 rpr_own <- function() {
@@ -130,20 +130,20 @@ rpr_cases <- function() {
 
 rpr_occasion <- function(case) {
   if (is_null(case$subround)) {
-    return(suppressMessages(execute(case$program, period = case$period)))
+    return(execute(case$program, period = case$period))
   }
-  suppressMessages(execute(
+  execute(
     case$program,
     period = case$period,
     subround = case$subround
-  ))
+  )
 }
 
 rpr_json_replay <- function(x, frame) {
-  suppressMessages(replay_design(
+  replay_design(
     read_design(design_json(x, frame = frame)),
     frame
-  ))
+  )
 }
 
 # What the component must hold, from the selection and the hand-worked
@@ -246,18 +246,14 @@ test_that("a phase drawn from a program's component replays to its units", {
   case <- rpr_cases()$own_schedule_overridden
   frame <- rpr_frame()
   part <- rpr_occasion(case)$a
-  phase <- suppressMessages(
-    execute(sampling_design() |> draw(n = 4), part, seed = 7)
-  )
+  phase <- execute(sampling_design() |> draw(n = 4), part, seed = 7)
   drawn <- rlang::hash(sort(as.data.frame(phase)$id))
   # The phase must come from the program's activation, not the selection's own.
   expect_true(all(as.data.frame(phase)$.panel == 1L))
 
   expect_identical(
     rlang::hash(sort(
-      as.data.frame(suppressMessages(
-        replay_design(phase, frame)
-      ))$id
+      as.data.frame(replay_design(phase, frame))$id
     )),
     drawn
   )
@@ -284,7 +280,7 @@ test_that("a program occasion's receipt records the program's part of it", {
 
   # An ordinary occasion's receipt records none of them.
   source <- cases$own_schedule_overridden$program$selections$a
-  ordinary <- suppressMessages(execute(source, period = 2))
+  ordinary <- execute(source, period = 2)
   plain <- jsonlite::fromJSON(
     design_json(ordinary, frame = rpr_frame()),
     simplifyVector = TRUE
@@ -308,7 +304,7 @@ test_that("a receipt whose occasion contradicts its record is refused", {
     sub(from, to, json, fixed = TRUE)
   }
   replay <- function(text) {
-    suppressMessages(replay_design(read_design(text), frame))
+    replay_design(read_design(text), frame)
   }
 
   # A panel the selection does not have.
@@ -337,7 +333,7 @@ test_that("a receipt whose occasion contradicts its record is refused", {
   # An ordinary occasion whose digest is another schedule's.
   source <- rpr_cases()$own_schedule_overridden$program$selections$a
   ordinary <- design_json(
-    suppressMessages(execute(source, period = 2)),
+    execute(source, period = 2),
     frame = frame
   )
   digest <- regmatches(
@@ -411,10 +407,8 @@ test_that("a component prints the program's period before and after replay", {
 test_that("an ordinary occasion and a phase drawn from it still replay", {
   frame <- rpr_frame()
   master <- rpr_draw(frame, 20, 2, rpr_own())
-  occasion <- suppressMessages(execute(master, period = 2))
-  phase <- suppressMessages(
-    execute(sampling_design() |> draw(n = 4), occasion, seed = 7)
-  )
+  occasion <- execute(master, period = 2)
+  phase <- execute(sampling_design() |> draw(n = 4), occasion, seed = 7)
   for (x in list(occasion, phase)) {
     ids <- sort(as.data.frame(x)$id)
     expect_identical(sort(as.data.frame(replay_design(x, frame))$id), ids)

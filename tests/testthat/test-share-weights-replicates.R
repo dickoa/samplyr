@@ -393,5 +393,11 @@ test_that("a shared sample with no rows is refused by the replicate route", {
     as_svrepdesign(shared, type = "bootstrap", replicates = 10),
     class = "samplyr_error_svrep_conversion_failed"
   )
-  expect_s3_class(suppressWarnings(as_svydesign(shared)), "survey.design2")
+  expect_s3_class(
+    suppressWarnings(
+      as_svydesign(shared),
+      classes = "samplyr_warning_export_empty_parent"
+    ),
+    "survey.design2"
+  )
 })

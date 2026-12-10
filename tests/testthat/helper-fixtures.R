@@ -1,4 +1,4 @@
-# Shared test fixtures for test-survey-export.R
+# Shared test fixtures for the export tests
 #
 # A small synthetic frame (120 rows, 4 strata, 24 clusters) used
 # instead of bfa_eas (14,900 rows) or zwe_eas (22,600 rows) for
@@ -176,17 +176,6 @@ quiet_joint_approximation <- function(expr) {
   withCallingHandlers(
     expr,
     samplyr_warning_joint_approximation = function(w) {
-      invokeRestart("muffleWarning")
-    }
-  )
-}
-
-## A linked call that reuses its input's seed where the test reads nothing
-## the restarted stream changes, such as one draw pinned by its seed.
-reused_seed <- function(expr) {
-  withCallingHandlers(
-    expr,
-    samplyr_warning_stage_seed_reused = function(w) {
       invokeRestart("muffleWarning")
     }
   )

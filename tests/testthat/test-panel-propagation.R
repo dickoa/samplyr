@@ -711,7 +711,8 @@ test_that("a missing ancestor cluster value is refused before assignment", {
 
   expect_error(
     execute(pp_design(), frame, seed = 41, panels = 2, panel_stage = 2),
-    "Cluster variable"
+    "Cluster variable",
+    class = "samplyr_error_frame_invalid"
   )
 })
 

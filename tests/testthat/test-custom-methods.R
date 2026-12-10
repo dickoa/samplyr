@@ -67,7 +67,8 @@ test_that("draw() accepts registered custom methods", {
 test_that("draw() rejects unregistered custom methods", {
   expect_error(
     sampling_design() |> draw(n = 10, method = "pps_nonexistent", mos = size),
-    "Unknown sampling method"
+    "Unknown sampling method",
+    class = "samplyr_error_unknown_method"
   )
 })
 
@@ -82,7 +83,8 @@ test_that("draw() requires mos for custom methods", {
 
   expect_error(
     sampling_design() |> draw(n = 10, method = "pps_test_wor"),
-    "mos"
+    "mos",
+    class = "samplyr_error_draw_method_argument"
   )
 })
 
@@ -97,7 +99,8 @@ test_that("draw() validates frac <= 1 for custom WOR methods", {
 
   expect_error(
     sampling_design() |> draw(frac = 1.5, method = "pps_test_wor", mos = size),
-    "cannot exceed 1"
+    "cannot exceed 1",
+    class = "samplyr_error_alloc_frac_wor_bounds"
   )
 })
 
@@ -114,7 +117,8 @@ test_that("draw() validates PRN support for custom methods", {
   expect_error(
     sampling_design() |>
       draw(n = 10, method = "pps_test_wor", mos = size, prn = prn_col),
-    "permanent random numbers"
+    "permanent random numbers",
+    class = "samplyr_error_draw_method_argument"
   )
 })
 
@@ -236,7 +240,8 @@ test_that("custom WR methods must declare PRN support", {
   expect_error(
     sampling_design() |>
       draw(n = 8, method = "pps_test_wr_no_prn", mos = size, prn = prn_col),
-    "permanent random numbers"
+    "permanent random numbers",
+    class = "samplyr_error_draw_method_argument"
   )
 })
 
@@ -883,12 +888,14 @@ test_that("registered method prefixes agree with their declared family", {
   expect_error(
     sampling_design() |>
       draw(n = 10, method = "pps_test_cube"),
-    "balanced_test_cube"
+    "balanced_test_cube",
+    class = "samplyr_error_unknown_method"
   )
   expect_error(
     sampling_design() |>
       draw(n = 10, method = "balanced_test_wor", mos = size),
-    "pps_test_wor"
+    "pps_test_wor",
+    class = "samplyr_error_unknown_method"
   )
 })
 
@@ -1298,7 +1305,8 @@ test_that("custom balanced methods respect the two-stage limit", {
 
   expect_error(
     execute(three_stage, custom_frame, seed = 1),
-    "at most 2 stages"
+    "at most 2 stages",
+    class = "samplyr_error_draw_method_argument"
   )
 })
 
@@ -1315,7 +1323,8 @@ test_that("custom balanced methods count as WOR for frac validation", {
   expect_error(
     sampling_design() |>
       draw(frac = 1.5, method = "balanced_test_cube", mos = size),
-    "cannot exceed 1"
+    "cannot exceed 1",
+    class = "samplyr_error_alloc_frac_wor_bounds"
   )
 
   # is_wor_method() classifies method_type "balanced" as WOR
@@ -1365,13 +1374,15 @@ test_that("frac > 1 follows the declared type, not the method name", {
   # Custom WOR methods still reject frac > 1
   expect_error(
     sampling_design() |> draw(frac = 1.5, method = "pps_test_wor", mos = size),
-    "cannot exceed 1"
+    "cannot exceed 1",
+    class = "samplyr_error_alloc_frac_wor_bounds"
   )
 
   # Built-in behavior unchanged on both sides
   expect_error(
     sampling_design() |> draw(frac = 1.5, method = "srswor"),
-    "cannot exceed 1"
+    "cannot exceed 1",
+    class = "samplyr_error_alloc_frac_wor_bounds"
   )
   s_builtin <- sampling_design() |>
     draw(frac = 1.5, method = "srswr") |>
@@ -2184,7 +2195,10 @@ test_that("a registered systematic method carries the systematic policy", {
   # At equal probabilities Brewer's approximation is the SRSWOR form, as
   # `systematic` gets.
   s <- samples$systematic_equal
-  fay <- suppressWarnings(as_svrepdesign(s, type = "fay_gen_rep"))
+  fay <- suppressWarnings(
+    as_svrepdesign(s, type = "fay_gen_rep"),
+    classes = "samplyr_warning_systematic_variance"
+  )
   expect_equal(
     as.numeric(stats::vcov(survey::svytotal(~size, fay))),
     100^2 * (1 - 10 / 100) * stats::var(s$size) / 10
@@ -2199,10 +2213,10 @@ test_that("a registered balanced method gets the cube's treatment", {
   fay <- as_svrepdesign(s, type = "fay_gen_rep")
   expect_equal(
     as.numeric(stats::vcov(survey::svytotal(~size, fay))),
-    suppressWarnings(as.numeric(stats::vcov(survey::svytotal(
+    as.numeric(stats::vcov(survey::svytotal(
       ~size,
       as_svydesign(s)
-    ))))
+    )))
   )
   expect_error(
     as_svrepdesign(s, type = "rwyb"),
@@ -2316,7 +2330,8 @@ test_that("a selected unit of chance zero is refused, without replacement or wit
       suppressWarnings(
         sampling_design() |>
           draw(n = 3, method = method, mos = size) |>
-          execute(zero_chance_frame(), seed = 1)
+          execute(zero_chance_frame(), seed = 1),
+        classes = "samplyr_warning_mos_zero"
       ),
       error = function(e) e
     )
@@ -2349,7 +2364,10 @@ test_that("a design file executed with a re-registered method is refused too", {
   )
   design <- sampling_design() |>
     draw(n = 3, method = "pps_test_zero", mos = size)
-  s <- suppressWarnings(execute(design, zero_chance_frame(), seed = 1))
+  s <- suppressWarnings(
+    execute(design, zero_chance_frame(), seed = 1),
+    classes = "samplyr_warning_mos_zero"
+  )
   expect_true(all(is.finite(s$.weight)))
   path <- tempfile(fileext = ".json")
   write_design(design, path)
@@ -2361,11 +2379,17 @@ test_that("a design file executed with a re-registered method is refused too", {
     probabilities = "exact"
   )
   expect_error(
-    suppressWarnings(execute(read_design(path), zero_chance_frame(), seed = 1)),
+    suppressWarnings(
+      execute(read_design(path), zero_chance_frame(), seed = 1),
+      classes = c(
+        "samplyr_warning_method_implementation_drift",
+        "samplyr_warning_mos_zero"
+      )
+    ),
     class = "samplyr_error_method_failed"
   )
   expect_error(
-    suppressWarnings(replay_design(s, zero_chance_frame())),
+    replay_design(s, zero_chance_frame()),
     class = "samplyr_error_replay_method_mismatch"
   )
 })
@@ -2376,7 +2400,6 @@ test_that("a design file executed with a re-registered method is refused too", {
 test_that("a draw both balanced and spread is refused whatever its family", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
   sondage::register_method(
     "test_balspread",
     "balanced",
@@ -2395,11 +2418,11 @@ test_that("a draw both balanced and spread is refused whatever its family", {
       aux = c(size),
       spread = c(size, prn_col)
     )
-  s <- quiet(execute(design, custom_frame, seed = 1))
+  s <- execute(design, custom_frame, seed = 1)
   class <- "samplyr_error_variance_method_unsupported"
-  expect_error(quiet(as_svydesign(s)), class = class)
+  expect_error(as_svydesign(s), class = class)
   for (type in c("gen_boot", "fay_gen_rep")) {
-    expect_error(quiet(as_svrepdesign(s, type = type)), class = class)
+    expect_error(as_svrepdesign(s, type = type), class = class)
   }
   calls <- c(
     "as_svydesign(x)",
@@ -2407,8 +2430,8 @@ test_that("a draw both balanced and spread is refused whatever its family", {
     'as_svrepdesign(x, type = "fay_gen_rep")'
   )
   for (report in list(
-    quiet(variance_estimators(s)),
-    quiet(variance_estimators(design, custom_frame))
+    variance_estimators(s),
+    variance_estimators(design, custom_frame)
   )) {
     rows <- match(calls, report$call)
     expect_identical(report$status[rows], rep("refused", 3L))
@@ -2416,7 +2439,7 @@ test_that("a draw both balanced and spread is refused whatever its family", {
   }
   # The generic bootstrap does not read the design's constraints.
   expect_s3_class(
-    quiet(as_svrepdesign(s, type = "subbootstrap")),
+    as_svrepdesign(s, type = "subbootstrap"),
     "svyrep.design"
   )
 })

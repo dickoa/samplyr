@@ -118,7 +118,10 @@ test_that("quantile distributions and diagnostics round-trip", {
     execute(test_frame, seed = 62)
   d0 <- samplyr::get_frame_digest(s)
   d1 <- attr(
-    read_design(suppressWarnings(design_json(s))),
+    read_design(suppressWarnings(
+      design_json(s),
+      classes = "samplyr_warning_no_fingerprint"
+    )),
     "execution"
   )$frame_digest
 
@@ -370,7 +373,8 @@ test_that("an invalidated digest is not written and not compared", {
   s <- serialize_fixture()
   s$.weight <- s$.weight * 2
   restored <- suppressWarnings(
-    read_design(design_json(s, frame = test_frame))
+    read_design(design_json(s, frame = test_frame)),
+    classes = "samplyr_warning_modified_sample"
   )
   expect_null(attr(restored, "execution")$frame_digest)
   expect_no_message(
@@ -518,7 +522,8 @@ test_that("probabilities round-trips and is enforced past draw", {
   payload$tools$samplyr$design$stages[[1]]$method$probabilities <- "unknown"
   expect_error(
     read_design(jsonlite::toJSON(payload, auto_unbox = TRUE, na = "null")),
-    "probability quality disagree"
+    "probability quality disagree",
+    class = "samplyr_error_design_file_malformed"
   )
   payload$design$stages[[1]]$draw$method$probability_quality <- "unknown"
   tampered <- read_design(

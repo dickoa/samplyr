@@ -301,7 +301,10 @@ test_that("a continuation can assign from a stage executed earlier", {
 test_that("the assignment stage survives a receipt round trip", {
   master <- ps_master()
   path <- withr::local_tempfile(fileext = ".json")
-  suppressWarnings(write_design(master, path))
+  suppressWarnings(
+    write_design(master, path),
+    classes = "samplyr_warning_no_fingerprint"
+  )
   encoded <- jsonlite::fromJSON(
     path,
     simplifyVector = FALSE
@@ -317,7 +320,10 @@ test_that("the assignment stage survives a receipt round trip", {
 test_that("replaying a lower-stage master reproduces its assignment", {
   master <- ps_master()
   path <- withr::local_tempfile(fileext = ".json")
-  suppressWarnings(write_design(master, path))
+  suppressWarnings(
+    write_design(master, path),
+    classes = "samplyr_warning_no_fingerprint"
+  )
   replayed <- replay_design(read_design(path), ps_frame())
 
   expect_identical(replayed$.panel, master$.panel)
@@ -329,7 +335,10 @@ test_that("replay passes the assignment stage back rather than defaulting", {
   # Replaying from stage 1 would give a different assignment, not an error.
   master <- ps_master()
   path <- withr::local_tempfile(fileext = ".json")
-  suppressWarnings(write_design(master, path))
+  suppressWarnings(
+    write_design(master, path),
+    classes = "samplyr_warning_no_fingerprint"
+  )
   receipt <- jsonlite::fromJSON(path, simplifyVector = FALSE)$execution
 
   expect_identical(
@@ -356,7 +365,10 @@ test_that("a first-stage receipt replays without the argument", {
     panels = ps_schedule()
   )
   path <- withr::local_tempfile(fileext = ".json")
-  suppressWarnings(write_design(master, path))
+  suppressWarnings(
+    write_design(master, path),
+    classes = "samplyr_warning_no_fingerprint"
+  )
   receipt <- jsonlite::fromJSON(path, simplifyVector = FALSE)$execution
 
   # Stage 1 is what an omitted argument already means.
@@ -395,13 +407,13 @@ test_that("panels cannot be redeclared once a master carries an assignment", {
   stage1 <- ps_stage1_assigned()
 
   expect_error(
-    suppressWarnings(execute(
+    execute(
       stage1,
       ps_frame(),
       stages = 2:3,
       seed = 4,
       panels = 2
-    )),
+    ),
     class = "samplyr_error_panels_already_assigned"
   )
 
@@ -409,14 +421,17 @@ test_that("panels cannot be redeclared once a master carries an assignment", {
   record_only <- stage1
   record_only$.panel <- NULL
   expect_error(
-    suppressWarnings(execute(
-      record_only,
-      ps_frame(),
-      stages = 2:3,
-      seed = 4,
-      panels = 2,
-      panel_stage = 2
-    )),
+    suppressWarnings(
+      execute(
+        record_only,
+        ps_frame(),
+        stages = 2:3,
+        seed = 4,
+        panels = 2,
+        panel_stage = 2
+      ),
+      classes = "samplyr_warning_modified_sample"
+    ),
     class = "samplyr_error_panels_already_assigned"
   )
 
@@ -425,13 +440,16 @@ test_that("panels cannot be redeclared once a master carries an assignment", {
   column_only$.panel <- rep(1:2, length.out = nrow(column_only))
   expect_null(attr(column_only, "metadata")$panel_assignment)
   expect_error(
-    suppressWarnings(execute(
-      column_only,
-      ps_frame(),
-      stages = 2:3,
-      seed = 4,
-      panels = 2
-    )),
+    suppressWarnings(
+      execute(
+        column_only,
+        ps_frame(),
+        stages = 2:3,
+        seed = 4,
+        panels = 2
+      ),
+      classes = "samplyr_warning_modified_sample"
+    ),
     class = "samplyr_error_panels_already_assigned"
   )
 })
@@ -442,12 +460,15 @@ test_that("a half-assignment is refused even without new panels", {
   without_column <- stage1
   without_column$.panel <- NULL
   expect_error(
-    suppressWarnings(execute(
-      without_column,
-      ps_frame(),
-      stages = 2:3,
-      seed = 4
-    )),
+    suppressWarnings(
+      execute(
+        without_column,
+        ps_frame(),
+        stages = 2:3,
+        seed = 4
+      ),
+      classes = "samplyr_warning_modified_sample"
+    ),
     class = "samplyr_error_panel_assignment_incomplete"
   )
 
@@ -455,12 +476,15 @@ test_that("a half-assignment is refused even without new panels", {
   without_record <- execute(ps_design(), ps_frame(), stages = 1, seed = 3)
   without_record$.panel <- rep(1:2, length.out = nrow(without_record))
   expect_error(
-    suppressWarnings(execute(
-      without_record,
-      ps_frame(),
-      stages = 2:3,
-      seed = 4
-    )),
+    suppressWarnings(
+      execute(
+        without_record,
+        ps_frame(),
+        stages = 2:3,
+        seed = 4
+      ),
+      classes = "samplyr_warning_modified_sample"
+    ),
     class = "samplyr_error_panel_assignment_incomplete"
   )
 })
@@ -511,15 +535,13 @@ test_that("a window of a lower-stage master gives a constant outcome no variance
     } else {
       draw(first, n = 10, method = method, mos = mos)
     }
-    master <- suppressMessages(
-      first |>
-        add_stage() |>
-        cluster_by(hh) |>
-        draw(n = 3) |>
-        execute(frame, seed = 1, panels = schedule, panel_stage = 2)
-    )
+    master <- first |>
+      add_stage() |>
+      cluster_by(hh) |>
+      draw(n = 3) |>
+      execute(frame, seed = 1, panels = schedule, panel_stage = 2)
     for (period in list(1, 1:2)) {
-      window <- suppressMessages(execute(master, period = period))
+      window <- execute(master, period = period)
       expect_equal(sum(window$.weight * window$y), 3200, tolerance = 1e-12)
       se <- survey::SE(survey::svytotal(~y, as_svydesign(window)))
       expect_lt(as.vector(se), 1e-6)

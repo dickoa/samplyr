@@ -151,7 +151,8 @@ baseline_promoted <- function() {
     sampling_design() |>
       stratify_by(stratum) |>
       draw(n = c(S1 = 2, S2 = 20)) |>
-      execute(frame, seed = 505, panels = schedule, small_pool = "permanent")
+      execute(frame, seed = 505, panels = schedule, small_pool = "permanent"),
+    classes = "samplyr_warning_panel_small_pool"
   )
 }
 
@@ -539,7 +540,10 @@ test_that("a promoted pool is permanent without being selection-certain", {
 
 test_that("the serialized assignment record carries fixed fields", {
   path <- withr::local_tempfile(fileext = ".json")
-  suppressWarnings(write_design(baseline_clustered(), path))
+  suppressWarnings(
+    write_design(baseline_clustered(), path),
+    classes = "samplyr_warning_no_fingerprint"
+  )
   encoded <- jsonlite::fromJSON(
     path,
     simplifyVector = FALSE
@@ -603,7 +607,10 @@ test_that("the serialized assignment record carries fixed fields", {
 test_that("a replayed receipt reproduces the assignment exactly", {
   master <- baseline_clustered()
   path <- withr::local_tempfile(fileext = ".json")
-  suppressWarnings(write_design(master, path))
+  suppressWarnings(
+    write_design(master, path),
+    classes = "samplyr_warning_no_fingerprint"
+  )
 
   replayed <- replay_design(read_design(path), baseline_cluster_frame())
 

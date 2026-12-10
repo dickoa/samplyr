@@ -12,7 +12,8 @@
 #'   fields hold the figures the print shows: `n`, `stages`, `seed`,
 #'   `weights` (mean, minimum, maximum and coefficient of variation of
 #'   `.weight`), `design_effect` and `effective_n` (as [design_effect()] and
-#'   [effective_n()] give them), `certainty`, the units taken with
+#'   [effective_n()] give them, `NA` while stages are still to draw),
+#'   `certainty`, the units taken with
 #'   certainty at each executed stage, and `single_unit_pools`, the pools of
 #'   one unit each stage took whole. Such a unit is certain too, as
 #'   `.certainty_k` records, but it is counted only in `single_unit_pools`,
@@ -77,8 +78,9 @@
 #' - `certainty` and `single_unit_pools`, the counts the fields of the same
 #'   name hold, `pooled` and `unpooled` for variance strata, and the scope
 #'   of a later stage.
-#' - a balance table for a balanced draw, and the settlement of a reserve
-#'   list once the response status is recorded.
+#' - a balance table for a balanced draw, the settlement of a reserve list
+#'   once the response status is recorded, and the share of the units a
+#'   recorded stage fielded ([units_not_fielded]).
 #'
 #' Per-pool detail (one row per parent-by-stratum pool and realization)
 #' lives in [frame_summary()] with `detail = "pool"`. `N_h`, `n_h` and
@@ -98,7 +100,9 @@
 #' The `Weights` block gives the mean, minimum, maximum, coefficient of
 #' variation, Kish design effect and effective sample size, or the one
 #' value when every weight is equal. `Kish DEFF` is the weighting loss
-#' alone, as computed by [design_effect()] on the `.weight` column.
+#' alone, as computed by [design_effect()] on the `.weight` column. Before
+#' the last stage is drawn, the block leaves out `Kish DEFF` and `n_eff`,
+#' since the final weights depend on the stages still to draw.
 #' Clustering and stratification also move precision and are invisible in
 #' the weights, so a design effect that reflects them needs
 #' [as_svydesign()] and `survey::svymean(deff = TRUE)`.
@@ -127,6 +131,8 @@ summary.tbl_sample <- function(object, ...) {
   ids_missing <- has_multiple_replicates(object) && anyNA(object$.replicate)
   replicated <- has_multiple_replicates(object) && !ids_missing
   weighted <- !is_null(w) && length(w) > 0L && !replicated
+  # The final weights depend on the stages still to draw.
+  final <- weighted && length(stages_to_draw(object)) == 0L
   structure(
     list(
       sample = object,
@@ -141,8 +147,16 @@ summary.tbl_sample <- function(object, ...) {
           cv = if (length(w) > 1L) stats::sd(w) / mean(w) else 0
         )
       },
-      design_effect = if (weighted) design_effect(weights = w),
-      effective_n = if (weighted) effective_n(weights = w),
+      design_effect = if (final) {
+        design_effect(weights = w)
+      } else if (weighted) {
+        NA_real_
+      },
+      effective_n = if (final) {
+        effective_n(weights = w)
+      } else if (weighted) {
+        NA_real_
+      },
       certainty = stats::setNames(
         vapply(
           stages,
@@ -473,7 +487,8 @@ format_summary_stage <- function(st, design, width, edited, source) {
     if (length(count) > 0L) fmt_wrap_prose(count, indent = 2L, width = width),
     fmt_kv_block(figures, label_width = figure_w, width = width),
     format_balance_table(r$diagnostics$balance, width),
-    format_settlement(st$reserve_settlement, width)
+    format_settlement(st$reserve_settlement, width),
+    format_dispositions(st$dispositions, width)
   )
 }
 
@@ -481,6 +496,15 @@ format_summary_stage <- function(st, design, width, edited, source) {
 #' pools, the unit, and the pools they fall in
 #' @noRd
 summary_count_line <- function(r, edited = FALSE) {
+  if (isTRUE(r$unreached)) {
+    return("no units, an earlier stage selected none")
+  }
+  if (isTRUE(r$empty)) {
+    return("no units, every parent is empty")
+  }
+  if (isTRUE(r$drew_none)) {
+    return("no units, the draw selected none")
+  }
   if (!isTRUE(r$available %||% TRUE)) {
     return("no figures, the .fpc column of this stage is missing")
   }
@@ -809,22 +833,35 @@ format_summary_weights <- function(x, width) {
     ),
     available = {
       w <- x$weights
+      partial <- any(vapply(
+        x$stages_summary,
+        function(st) identical(st$state, "not_drawn"),
+        logical(1)
+      ))
       if (weights_equal(w$min, w$max)) {
         paste0("  ", fmt_sig3(w$mean))
       } else {
-        fmt_table(
-          data.frame(
-            mean = fmt_sig3(w$mean),
-            min = fmt_sig3(w$min),
-            max = fmt_sig3(w$max),
-            CV = format(round(w$cv, 2)),
-            `Kish DEFF` = format(round(x$design_effect, 2)),
-            n_eff = fmt_count(round(x$effective_n)),
-            check.names = FALSE
+        figures <- data.frame(
+          mean = fmt_sig3(w$mean),
+          min = fmt_sig3(w$min),
+          max = fmt_sig3(w$max),
+          CV = format(round(w$cv, 2)),
+          `Kish DEFF` = format(round(x$design_effect, 2)),
+          n_eff = fmt_count(round(x$effective_n)),
+          check.names = FALSE
+        )
+        # The final weights depend on the stages still to draw.
+        if (partial) {
+          figures <- figures[1:4]
+        }
+        c(
+          fmt_table(
+            figures,
+            align = rep("right", ncol(figures)),
+            width = width,
+            record_header = FALSE
           ),
-          align = rep("right", 6L),
-          width = width,
-          record_header = FALSE
+          if (partial) "  Kish DEFF and n_eff once every stage is drawn"
         )
       }
     }
@@ -951,9 +988,8 @@ summary_weights_status <- function(object, replicated) {
 #' when the sample lacks the key columns.
 #' @noRd
 summary_occasion <- function(object) {
-  metadata <- attr(object, "metadata")
   head <- panel_header_line(object)
-  if (is_null(metadata[["occasion"]]) || is_null(head)) {
+  if (is_null(sample_occasion(object)) || is_null(head)) {
     return(NULL)
   }
   out <- list(
@@ -962,7 +998,7 @@ summary_occasion <- function(object) {
     n_active = NA_integer_,
     n_master = NA_integer_
   )
-  record <- metadata$panel_assignment
+  record <- sample_panel_record(object)
   key_vars <- as.character(record$key_vars)
   if (length(key_vars) > 0L && all(key_vars %in% names(object))) {
     out$n_master <- sum(vapply(
@@ -978,7 +1014,7 @@ summary_occasion <- function(object) {
 #' Whether the rows of a window are visits, so a unit can appear twice
 #' @noRd
 rows_are_visits <- function(object) {
-  occasion <- attr(object, "metadata")[["occasion"]]
+  occasion <- sample_occasion(object)
   !is_null(occasion) &&
     length(occasion$occasion) > 1L &&
     is_null(occasion$collapsed)
@@ -1019,7 +1055,7 @@ summary_stages <- function(object, design, stages, replicated) {
     summary_valid_digest(stage_sample)
   }
   # An occasion's digest describes the master for the stages it drew.
-  occasion <- attr(stage_sample, "metadata")[["occasion"]]
+  occasion <- sample_occasion(stage_sample)
   is_occasion <- !is_null(occasion)
   if (is_occasion && !is_null(digest)) {
     master_stages <- occasion$master_stages %||% stages
@@ -1043,11 +1079,21 @@ summary_stages <- function(object, design, stages, replicated) {
   } else {
     integer(0)
   }
+  # The units of empty parents have no row, but their records keep the rows.
+  held <- if (!replicated && !is_occasion) summary_held_rows(stage_sample)
+  # A sample of no rows reads the stages above from the sample it emptied.
+  parents <- if (!replicated) summary_parent_sample(stage_sample)
+  above <- if (!is_null(parents)) {
+    summary_stages(parents, design, get_stages_executed(parents), FALSE)
+  }
 
   lapply(seq_along(design$stages), function(k) {
     spec <- design$stages[[k]]
     if (!k %in% stages) {
       return(list(stage = k, label = spec$label, state = "not_drawn"))
+    }
+    if (!is_null(above) && k %in% get_stages_executed(parents)) {
+      return(above[[k]])
     }
     dpos <- match(k, digest_stage_ids)
     realization <- if (!is.na(dpos)) {
@@ -1059,13 +1105,22 @@ summary_stages <- function(object, design, stages, replicated) {
       )
     } else {
       summary_fallback_realization(
-        for_alloc,
+        summary_with_held_rows(for_alloc, held, k, design),
         design,
         spec,
         k,
         replicate = if (replicated && nrow(for_alloc) > 0L) {
           min(for_alloc$.replicate)
         }
+      )
+    }
+    if (!is_null(parents) && is.na(dpos)) {
+      realization <- list(
+        source = "fpc",
+        available = FALSE,
+        empty = attr(parents, "parents_empty"),
+        drew_none = !attr(parents, "parents_empty"),
+        unreached = k > attr(parents, "emptied_at")
       )
     }
     list(
@@ -1079,9 +1134,106 @@ summary_stages <- function(object, design, stages, replicated) {
         attr(stage_sample, "metadata")$empty_parents,
         k
       ),
-      reserve_settlement = summary_settlement(metadata$reserve_settlement, k)
+      reserve_settlement = summary_settlement(
+        sample_reserve_settlement(object),
+        k
+      ),
+      dispositions = summary_dispositions(
+        sample_dispositions(object)[[as.character(k)]]
+      )
     )
   })
+}
+
+#' The recorded units of a stage, as counts and realized rates
+#'
+#' `NULL` unless the stage was recorded. The rate of a pool is its fielded
+#' units over its units that were not found ineligible, under the name of the
+#' svyplan argument for that stage, and `short` lists the pools left with
+#' fewer than two fielded units.
+#' @noRd
+summary_dispositions <- function(record) {
+  if (is_null(record)) {
+    return(NULL)
+  }
+  counts <- record$pools$counts
+  keys <- record$pools$keys
+  labels <- if (ncol(keys) > 0L) {
+    do.call(
+      paste,
+      c(
+        lapply(names(keys), function(v) paste0(v, " = ", keys[[v]])),
+        sep = ", "
+      )
+    )
+  } else {
+    rep("the whole frame", nrow(counts))
+  }
+  eligible <- counts$n_worked + counts$n_nonworked + counts$n_unknown
+  total <- function(v) sum(counts[[v]])
+  per_pool <- tibble::tibble(
+    pool = labels,
+    rate = ifelse(eligible > 0, counts$n_worked / eligible, NA_real_)
+  )
+  list(
+    stage = record$stage,
+    n_pools = nrow(counts),
+    totals = c(
+      fielded = total("n_worked"),
+      "not fielded" = total("n_nonworked"),
+      unknown = total("n_unknown"),
+      ineligible = total("n_ineligible")
+    ),
+    rate = if (sum(eligible) > 0) {
+      total("n_worked") / sum(eligible)
+    } else {
+      NA_real_
+    },
+    pools = per_pool,
+    short = labels[counts$n_worked < 2L]
+  )
+}
+
+#' The recorded units of a stage, as printed by the summary
+#' @noRd
+format_dispositions <- function(s, width) {
+  if (is_null(s)) {
+    return(character(0))
+  }
+  totals <- paste(fmt_count(s$totals), names(s$totals))
+  rate_name <- paste0("resp_rate_", s$stage)
+  shown <- utils::head(s$short, 5L)
+  more <- length(s$short) - length(shown)
+  items <- list(
+    list(label = "recorded", items = totals),
+    list(
+      label = rate_name,
+      items = if (is.na(s$rate)) {
+        "no eligible unit"
+      } else {
+        formatC(s$rate, format = "f", digits = 3)
+      }
+    ),
+    list(
+      label = "pools",
+      items = if (length(s$short) == 0L) {
+        "none with fewer than 2 fielded units"
+      } else {
+        c(
+          paste0(
+            fmt_count(length(s$short)),
+            "/",
+            fmt_count(s$n_pools),
+            if (s$n_pools == 1) " pool" else " pools",
+            " with fewer than 2 fielded units"
+          ),
+          shown,
+          if (more > 0L) paste("and", more, "more")
+        )
+      }
+    )
+  )
+  c("", fmt_kv_block(items, width = width))
 }
 
 #' The settlement of a reserve stage, as pool counts and realized rates
@@ -1165,12 +1317,11 @@ reserve_realized_rates <- function(pools) {
 #' of the assignment stage, within its parent below the first stage.
 #' @noRd
 summary_subrounds <- function(object) {
-  metadata <- attr(object, "metadata")
-  record <- metadata$panel_assignment
+  record <- sample_panel_record(object)
   if (
     is_null(record) ||
       !identical(record$certainty, "assigned") ||
-      !is_null(metadata$occasion) ||
+      !is_null(sample_occasion(object)) ||
       !".panel" %in% names(object)
   ) {
     return(NULL)
@@ -1366,6 +1517,92 @@ summary_stage_sample <- function(object) {
   attr(object, "metadata")$weight_share$source_sample %||% object
 }
 
+#' The parents of a sample of no rows, as the sample before the stage that
+#' emptied it
+#'
+#' `NULL` unless the sample has no rows and its execution recorded the stage
+#' that emptied it, with the rows it emptied. Rows a single call kept get
+#' the stages above and the call's records of empty parents. That stage's
+#' number is kept as the `emptied_at` attribute, and whether its parents
+#' were all empty, as opposed to a random-size draw taking none, as
+#' `parents_empty`.
+#' @noRd
+summary_parent_sample <- function(sample) {
+  emptied <- attr(sample, "metadata")$emptied
+  if (nrow(sample) > 0L || is_null(emptied)) {
+    return(NULL)
+  }
+  rows <- emptied$rows
+  stage <- emptied$stage
+  above <- get_stages_executed(sample)
+  above <- above[above < stage]
+  if (length(above) == 0L) {
+    return(NULL)
+  }
+  # Rows a continuation kept are a sample, with its digest and records.
+  if (is_null(attr(rows, "stages_executed"))) {
+    records <- Filter(
+      function(r) r$stage < stage,
+      attr(sample, "metadata")$empty_parents
+    )
+    rows <- new_tbl_sample(
+      rows,
+      design = get_design(sample),
+      stages_executed = above,
+      seed = attr(sample, "seed"),
+      metadata = list(empty_parents = records)
+    )
+  }
+  class(rows) <- class(sample)
+  attr(rows, "emptied_at") <- stage
+  attr(rows, "parents_empty") <- isTRUE(emptied$parents_empty)
+  rows
+}
+
+#' The rows the selected units of empty parents had, by the stage that
+#' found them empty
+#' @noRd
+summary_held_rows <- function(sample) {
+  Filter(
+    function(r) {
+      is.na(r$replicate %||% NA) &&
+        is.data.frame(r$rows) &&
+        nrow(r$rows) > 0L
+    },
+    attr(sample, "metadata")$empty_parents
+  )
+}
+
+#' The rows that count at stage `k`: the sample's, and those of the units
+#' that a later stage found empty
+#'
+#' Only the columns the fallback counts are bound, since a column that a
+#' later frame replaced can hold another type in the rows kept earlier. A
+#' key column whose types still differ leaves the sample's rows alone.
+#' @noRd
+summary_with_held_rows <- function(rows, held, k, design) {
+  extra <- Filter(function(r) r$stage > k, held)
+  if (length(extra) == 0L) {
+    return(rows)
+  }
+  spec <- design$stages[[k]]
+  read <- c(
+    stage_column(c("fpc", "reserve"), k),
+    draw_columns(seq_len(k)),
+    collect_ancestor_cluster_vars(design, k),
+    spec$strata$vars,
+    spec$clusters$vars
+  )
+  keep <- function(x) {
+    x <- as.data.frame(x)
+    x[intersect(read, names(x))]
+  }
+  tryCatch(
+    vctrs::vec_rbind(keep(rows), !!!lapply(extra, function(r) keep(r$rows))),
+    vctrs_error_incompatible_type = function(e) rows
+  )
+}
+
 #' The realization of one stage, read from the `.fpc_k` columns when no
 #' digest records it
 #'
@@ -1382,7 +1619,7 @@ summary_fallback_realization <- function(
   stage_idx,
   replicate = NULL
 ) {
-  fpc_col <- paste0(".fpc_", stage_idx)
+  fpc_col <- stage_column("fpc", stage_idx)
   if (!fpc_col %in% names(object_for_alloc)) {
     return(list(source = "fpc", available = FALSE))
   }
@@ -1416,7 +1653,7 @@ summary_fallback_realization <- function(
   }
 
   if (is_wr_stage) {
-    draw_col <- paste0(".draw_", stage_idx)
+    draw_col <- stage_column("draw", stage_idx)
     if (draw_col %in% names(object_for_alloc)) {
       occurrence_vars <- unique(c(
         ancestor_vars,
@@ -1456,7 +1693,7 @@ summary_fallback_realization <- function(
   )
   pool_vars <- unique(c(
     ancestor_vars,
-    intersect(paste0(".draw_", prior[multi_hit]), names(object_for_alloc)),
+    intersect(draw_columns(prior[multi_hit]), names(object_for_alloc)),
     stage_strata_vars
   ))
   count_data <- object_for_alloc
@@ -1468,7 +1705,7 @@ summary_fallback_realization <- function(
       )
   }
   # A reserve stage lists its take followed by its reserve.
-  reserve_col <- paste0(".reserve_", stage_idx)
+  reserve_col <- stage_column("reserve", stage_idx)
   has_reserve <- reserve_col %in% names(count_data)
   in_reserve <- if (has_reserve) {
     count_data[[reserve_col]] > 0L
@@ -1707,12 +1944,12 @@ summary_empty_parent_counts <- function(records, stage_idx) {
 #' unit large enough to be taken for its size.
 #' @noRd
 summary_certainty_count <- function(sample, design, stage_idx) {
-  col <- paste0(".certainty_", stage_idx)
+  col <- stage_column("certainty", stage_idx)
   if (!col %in% names(sample) || nrow(sample) == 0L) {
     return(no_certainty())
   }
   certain <- sample[[col]] %in% TRUE
-  fpc <- sample[[paste0(".fpc_", stage_idx)]]
+  fpc <- sample[[stage_column("fpc", stage_idx)]]
   single <- if (is_null(fpc)) rep(FALSE, length(certain)) else fpc %in% 1
   spec <- design$stages[[stage_idx]]
   count <- if (is_null(spec$clusters)) {

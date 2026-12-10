@@ -16,7 +16,8 @@ test_that("a certainty unit takes one period like any other", {
   certain_period <- integer(0)
   for (seed in 1:20) {
     sample <- suppressMessages(
-      execute(pps_12(), poura_urban(), seed = seed, panels = subrounds(12))
+      execute(pps_12(), poura_urban(), seed = seed, panels = subrounds(12)),
+      classes = "samplyr_message_certainty_selected"
     )
     expect_identical(sum(sample$.certainty_1), 1L)
     expect_identical(tabulate(sample$.panel, 12), rep(1L, 12))
@@ -27,7 +28,11 @@ test_that("a certainty unit takes one period like any other", {
 
 test_that("a count keeps certainty units in a pool of their own", {
   sample <- suppressMessages(
-    execute(pps_12(), poura_urban(), seed = 1, panels = 12)
+    execute(pps_12(), poura_urban(), seed = 1, panels = 12),
+    classes = c(
+      "samplyr_message_certainty_selected",
+      "samplyr_message_panel_certainty"
+    )
   )
   record <- attr(sample, "metadata")$panel_assignment
   expect_identical(record$version, 8L)
@@ -40,7 +45,8 @@ test_that("a count keeps certainty units in a pool of their own", {
 
 test_that("a subrounds record assigns certainty with one pool per stratum", {
   sample <- suppressMessages(
-    execute(pps_12(), poura_urban(), seed = 1, panels = subrounds(12))
+    execute(pps_12(), poura_urban(), seed = 1, panels = subrounds(12)),
+    classes = "samplyr_message_certainty_selected"
   )
   record <- attr(sample, "metadata")$panel_assignment
   expect_identical(record$version, 8L)
@@ -127,7 +133,8 @@ test_that("subrounds() takes one whole number of at least 2", {
 
 test_that("a rotation program refuses a selection split into subrounds", {
   sample <- suppressMessages(
-    execute(pps_12(), poura_urban(), seed = 1, panels = subrounds(12))
+    execute(pps_12(), poura_urban(), seed = 1, panels = subrounds(12)),
+    classes = "samplyr_message_certainty_selected"
   )
   expect_error(
     rotation_program(
@@ -151,7 +158,8 @@ test_that("subrounds below the first stage spread a unit's children", {
     add_stage() |>
     draw(n = 12)
   sample <- suppressMessages(
-    execute(design, frame, seed = 1, panels = subrounds(4), panel_stage = 2)
+    execute(design, frame, seed = 1, panels = subrounds(4), panel_stage = 2),
+    classes = "samplyr_message_certainty_selected"
   )
   expect_true(any(sample$.certainty_1))
   expect_false(anyNA(sample$.panel))
@@ -189,7 +197,8 @@ test_that("each subround is an occasion of its own with exact weights", {
 
 test_that("a certainty unit is in its own period only", {
   sample <- suppressMessages(
-    execute(pps_12(), poura_urban(), seed = 1, panels = subrounds(12))
+    execute(pps_12(), poura_urban(), seed = 1, panels = subrounds(12)),
+    classes = "samplyr_message_certainty_selected"
   )
   certain <- sample$.sample_id[sample$.certainty_1]
   found_in <- integer(0)
@@ -202,7 +211,8 @@ test_that("a certainty unit is in its own period only", {
 
 test_that("the header names subrounds, rotation groups and occasions", {
   periods_sample <- suppressMessages(
-    execute(pps_12(), poura_urban(), seed = 1, panels = subrounds(12))
+    execute(pps_12(), poura_urban(), seed = 1, panels = subrounds(12)),
+    classes = "samplyr_message_certainty_selected"
   )
   expect_identical(tbl_sum(periods_sample)[["Subrounds"]], "12 (in .panel)")
   expect_identical(
@@ -211,7 +221,11 @@ test_that("the header names subrounds, rotation groups and occasions", {
   )
 
   count_sample <- suppressMessages(
-    execute(pps_12(), poura_urban(), seed = 1, panels = 12)
+    execute(pps_12(), poura_urban(), seed = 1, panels = 12),
+    classes = c(
+      "samplyr_message_certainty_selected",
+      "samplyr_message_panel_certainty"
+    )
   )
   expect_identical(
     tbl_sum(count_sample)[["Panels"]],
@@ -266,12 +280,16 @@ test_that("the header names subrounds, rotation groups and occasions", {
 
 test_that("a subrounds sample round-trips and replays as subrounds", {
   sample <- suppressMessages(
-    execute(pps_12(), poura_urban(), seed = 3, panels = subrounds(12))
+    execute(pps_12(), poura_urban(), seed = 3, panels = subrounds(12)),
+    classes = "samplyr_message_certainty_selected"
   )
   path <- withr::local_tempfile(fileext = ".json")
   write_design(sample, path, frame = poura_urban())
   read_back <- read_design(path)
-  replayed <- suppressMessages(replay_design(read_back, poura_urban()))
+  replayed <- suppressMessages(
+    replay_design(read_back, poura_urban()),
+    classes = "samplyr_message_certainty_selected"
+  )
   expect_identical(replayed$.panel, sample$.panel)
   expect_identical(replayed$ea_id, sample$ea_id)
   record <- attr(replayed, "metadata")$panel_assignment
@@ -414,13 +432,17 @@ test_that("many uneven strata are cut short", {
 
 test_that("a single pool and samples without periods print no strata", {
   sample <- suppressMessages(
-    execute(pps_12(), poura_urban(), seed = 1, panels = subrounds(12))
+    execute(pps_12(), poura_urban(), seed = 1, panels = subrounds(12)),
+    classes = "samplyr_message_certainty_selected"
   )
   expect_identical(
     subrounds_block(sample),
     c("  k      12", "  units  1 per subround")
   )
-  plain <- suppressMessages(execute(pps_12(), poura_urban(), seed = 1))
+  plain <- suppressMessages(
+    execute(pps_12(), poura_urban(), seed = 1),
+    classes = "samplyr_message_certainty_selected"
+  )
   expect_false(any(grepl("Subrounds", capture.output(summary(plain)))))
   expect_null(summary(plain)$subrounds)
   expect_null(summary(execute(sample, period = 1, subround = 1))$subrounds)
@@ -466,13 +488,13 @@ test_that("an occasion exports a certainty unit of its subround as a draw", {
   skip_if_not_installed("survey")
   # Every unit is certain, and each subround visits three of the twelve.
   frame <- data.frame(id = 1:12, y = seq(10, 120, 10), m = 10)
-  master <- suppressMessages(execute(
+  master <- execute(
     sampling_design() |>
       draw(n = 12, method = "pps_brewer", mos = m, certainty_size = 5),
     frame,
     seed = 1,
     panels = subrounds(4)
-  ))
+  )
   expect_true(all(master$.certainty_1))
   occasion <- execute(master, period = 1, subround = 1)
   expect_identical(nrow(occasion), 3L)
@@ -522,19 +544,20 @@ test_that("an occasion exports a certainty unit of its subround as a draw", {
   drawn_alone <- logical(0)
   # Seeds 8 and 14 leave one drawn unit beside two certainty units.
   for (seed in c(1, 3, 8, 14)) {
-    master <- suppressMessages(execute(
-      sampling_design() |> draw(n = 12, method = "pps_brewer", mos = m),
-      mixed,
-      seed = seed,
-      panels = subrounds(4)
-    ))
+    master <- suppressMessages(
+      execute(
+        sampling_design() |> draw(n = 12, method = "pps_brewer", mos = m),
+        mixed,
+        seed = seed,
+        panels = subrounds(4)
+      ),
+      classes = "samplyr_message_certainty_selected"
+    )
     occasion <- execute(master, period = 1, subround = 1)
     drawn_alone <- c(drawn_alone, sum(!occasion$.certainty_1) == 1L)
     se <- survey::SE(survey::svytotal(
       ~y,
-      suppressWarnings(
-        as_svydesign(occasion)
-      )
+      as_svydesign(occasion)
     ))
     expect_gt(as.vector(se), 0)
   }

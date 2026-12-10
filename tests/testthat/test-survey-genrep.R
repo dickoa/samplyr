@@ -222,16 +222,19 @@ test_that("a census has the number of replicates it was asked for", {
   )
   checked <- character(0)
   for (name in names(censuses)) {
-    s <- suppressMessages(execute(censuses[[name]], frame, seed = 1))
+    s <- execute(censuses[[name]], frame, seed = 1)
     expect_identical(nrow(s), 12L)
     for (type in takes_count) {
       for (compress in c(TRUE, FALSE)) {
-        d <- suppressWarnings(suppressMessages(as_svrepdesign(
-          s,
-          type = type,
-          replicates = 17,
-          compress = compress
-        )))
+        d <- suppressWarnings(
+          as_svrepdesign(
+            s,
+            type = type,
+            replicates = 17,
+            compress = compress
+          ),
+          classes = "samplyr_warning_rwyb_pps_approximation"
+        )
         columns <- as.matrix(stats::weights(d, "analysis"))
         expect_identical(
           dim(columns),
@@ -401,10 +404,10 @@ test_that("samples the form does not describe yet are refused by class", {
   # With two rows per cluster it has its form, and a systematic stage has
   # none.
   expect_s3_class(
-    suppressWarnings(as_svrepdesign(
+    as_svrepdesign(
       execute(two_stage(2), phase1, seed = 2),
       type = "fay_gen_rep"
-    )),
+    ),
     "svyrep.design"
   )
   systematic <- sampling_design() |>
@@ -414,10 +417,16 @@ test_that("samples the form does not describe yet are refused by class", {
     add_stage() |>
     draw(n = 2)
   expect_error(
-    suppressWarnings(as_svrepdesign(
-      execute(systematic, phase1, seed = 2),
-      type = "fay_gen_rep"
-    )),
+    suppressWarnings(
+      as_svrepdesign(
+        execute(systematic, phase1, seed = 2),
+        type = "fay_gen_rep"
+      ),
+      classes = c(
+        "samplyr_warning_census",
+        "samplyr_warning_systematic_variance"
+      )
+    ),
     class = "samplyr_error_genrep_unsupported"
   )
 })

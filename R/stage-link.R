@@ -329,32 +329,22 @@ check_realized_parent_coverage <- function(
       "i" = "If a unit can have no eligible members, such as a
              household with no eligible person, set {.code on_empty =
              \"warn\"} or {.code \"silent\"} in this stage's {.fn draw}.
-             The unit then contributes zero."
+             The unit then contributes zero.",
+      "i" = if (drawn) {
+        "To continue a sample an earlier call drew, declare the design
+         again with that setting and execute the earlier stages with the
+         seed they were drawn with, which selects the same units."
+      },
+      "i" = if (drawn) {
+        "If a unit was not fielded, such as an EA that could not be
+         reached, execute up to its stage, record its code with
+         {.code execute(sample, response_status = col, unit_size = size)},
+         then continue from the recorded sample."
+      }
     ),
     class = "samplyr_error_frame_missing_parent",
     call = call
   )
-}
-
-#' Design variables completed stages need to keep
-#'
-#' Cluster ancestry is already required on the frame. Stratification is not:
-#' a school register can hold `school_type` while the class register has no
-#' reason to repeat it, and survey export still needs it on every row.
-#' @noRd
-prior_design_carry_vars <- function(design, stage_idx) {
-  if (stage_idx <= 1L) {
-    return(character(0))
-  }
-  vars <- character(0)
-  for (i in seq_len(stage_idx - 1L)) {
-    spec <- design$stages[[i]]
-    if (!is_null(spec$strata)) {
-      # Declared variance strata travel with the strata they group.
-      vars <- c(vars, spec$strata$vars, spec$strata$variance_strata)
-    }
-  }
-  unique(vars)
 }
 
 #' Measures of size of completed stages, kept on a continued sample
@@ -374,6 +364,98 @@ prior_stage_mos_vars <- function(design, stage_idx) {
     function(spec) spec$draw_spec$mos
   ))
   setdiff(unique(vars), prior_design_carry_vars(design, stage_idx))
+}
+
+#' Columns of a register that hold one value per unit
+#'
+#' Judged on every row of the register, so the columns carried below a
+#' stage depend on the design and the frames, not on the units drawn. The
+#' units are grouped once and each column is compared with its value on the
+#' first row of its unit. A register with one row per unit carries every
+#' column. Generated columns, starting with a dot, and the columns in
+#' `skip` are left out.
+#' @noRd
+register_unit_columns <- function(register, unit_vars, skip = character(0)) {
+  vars <- setdiff(names(register), c(unit_vars, skip))
+  vars <- vars[!startsWith(vars, ".")]
+  if (
+    length(vars) == 0L ||
+      nrow(register) == 0L ||
+      !all(unit_vars %in% names(register))
+  ) {
+    return(character(0))
+  }
+  group <- vctrs::vec_group_id(register[unit_vars])
+  n_units <- attr(group, "n")
+  if (n_units == nrow(register)) {
+    return(vars)
+  }
+  first <- match(seq_len(n_units), group)[group]
+  same <- vapply(
+    vars,
+    function(v) {
+      x <- register[[v]]
+      all(vctrs::vec_equal(x, vctrs::vec_slice(x, first), na_equal = TRUE))
+    },
+    logical(1)
+  )
+  vars[same]
+}
+
+#' The unit columns of each clustered register of a schedule
+#'
+#' Run once per call, before any replicate, since it reads the registers
+#' alone. A register followed by another in the call judges only the
+#' columns that one lacks, and none when it is the same frame.
+#' @noRd
+schedule_unit_columns <- function(schedule, design) {
+  entries <- schedule$entries
+  n_stages <- length(design$stages)
+  for (i in seq_along(entries)) {
+    stage <- entries[[i]]$stage
+    if (stage >= n_stages || is_null(design$stages[[stage]]$clusters)) {
+      next
+    }
+    register <- entries[[i]]$frame
+    if (!is.data.frame(register)) {
+      next
+    }
+    following <- if (i < length(entries)) entries[[i + 1L]]
+    if (
+      !is_null(following) &&
+        identical(following$frame_index, entries[[i]]$frame_index)
+    ) {
+      next
+    }
+    skip <- if (is.data.frame(following$frame)) names(following$frame)
+    entries[[i]]$unit_columns <- register_unit_columns(
+      as.data.frame(register),
+      collect_ancestor_cluster_vars(design, stage + 1L),
+      skip = skip %||% character(0)
+    )
+  }
+  schedule$entries <- entries
+  schedule
+}
+
+#' The unit columns a sample can carry onto the register of its next stage
+#'
+#' The register columns are those judged when the sample was drawn. A column
+#' added to the sample since then exists on its rows alone, so it is judged
+#' on every row of the sample, within `by` as well when given. A sample made
+#' before the judgment was recorded carries nothing.
+#' @noRd
+sample_unit_columns <- function(sample, design, stage, by = character(0)) {
+  record <- attr(sample, "metadata")$unit_columns
+  if (!identical(record$stage, as.integer(stage))) {
+    return(list(vars = character(0), judged = character(0)))
+  }
+  added <- register_unit_columns(
+    as.data.frame(sample),
+    c(by, collect_ancestor_cluster_vars(design, stage + 1L)),
+    skip = record$judged
+  )
+  list(vars = union(record$vars, added), judged = record$judged)
 }
 
 #' A temporary column name no frame is using
@@ -446,8 +528,13 @@ carry_vars_by_parent <- function(
   if (keep_present) {
     carry_vars <- setdiff(carry_vars, names(frame))
   }
-  if (length(carry_vars) == 0 || nrow(frame) == 0) {
+  if (length(carry_vars) == 0) {
     return(frame)
+  }
+  # An empty frame still takes the carried columns, with their types.
+  if (nrow(frame) == 0) {
+    empty <- vctrs::vec_slice(previous_sample[carry_vars], integer(0))
+    return(vctrs::vec_cbind(frame, empty))
   }
 
   # vec_unique() keeps first occurrences in order.
@@ -684,7 +771,7 @@ check_phase2_unit_within_psu <- function(
 ) {
   design1 <- prev_phase$design
   first1 <- (prev_phase$stages %||% seq_along(design1$stages))[1]
-  own_hit <- paste0(".draw_", first1)
+  own_hit <- stage_column("draw", first1)
   carried_hit <- phase_draw_columns(prev_phase$sample)[own_hit]
   units1 <- intersect(design1$stages[[first1]]$clusters$vars, names(frame))
   # The prepared frame carries the hit number, the supplied sample its own.
@@ -733,6 +820,7 @@ link_stage_frame <- function(
   frame_index = 1L,
   frame_label = NULL,
   phase_link_vars = character(0),
+  unit_vars = character(0),
   check_coverage = TRUE,
   parent_drawn = TRUE,
   call = caller_env()
@@ -792,9 +880,8 @@ link_stage_frame <- function(
     )
   }
 
-  # A frame linked to its own rows keeps every row, as a stage of one
-  # hierarchy does before anything is drawn. The slice would copy the frame
-  # to return the same rows.
+  # A frame linked to its own rows keeps them all, so skip the slice that
+  # would copy it.
   same_rows <- rlang::is_reference(frame, previous_sample) &&
     slice_keeps_frame(frame)
   parent_row <- NULL
@@ -826,6 +913,22 @@ link_stage_frame <- function(
     linked,
     previous_sample,
     prior_stage_mos_vars(design, stage_idx),
+    design,
+    stage_idx,
+    parent_vars,
+    frame_index,
+    frame_label,
+    keep_present = TRUE,
+    same_rows = same_rows,
+    parent_row = parent_row,
+    call = call
+  )
+
+  # Other columns of the selected units, where this frame has none of its own.
+  linked <- carry_vars_by_parent(
+    linked,
+    previous_sample,
+    unit_vars,
     design,
     stage_idx,
     parent_vars,
@@ -928,7 +1031,7 @@ prn_record_rows <- function(design, stage_idx, rows, executed, prn) {
     return(NULL)
   }
   for (k in seq_len(stage_idx)) {
-    hit <- paste0(".draw_", k)
+    hit <- stage_column("draw", k)
     if (hit %in% names(rows)) {
       strata <- intersect(design$stages[[k]]$strata$vars, names(rows))
       key <- unique(c(key, strata, hit))
@@ -965,11 +1068,11 @@ prn_record_rows <- function(design, stage_idx, rows, executed, prn) {
 #' count, as `.certainty_k` marks them.
 #' @noRd
 executed_certainty <- function(design, stage_idx, rows) {
-  flags <- rows[[paste0(".certainty_", stage_idx)]]
+  flags <- rows[[stage_column("certainty", stage_idx)]]
   if (!is_null(flags)) {
     return(flags %in% TRUE)
   }
-  weight <- rows[[paste0(".weight_", stage_idx)]]
+  weight <- rows[[stage_column("weight", stage_idx)]]
   if (
     is_null(weight) ||
       is_multi_hit_method(design$stages[[stage_idx]]$draw_spec)
@@ -1135,7 +1238,7 @@ hit_unit_vars <- function(design, j, rows) {
     c(
       collect_ancestor_strata_vars(design, j + 1L),
       collect_ancestor_cluster_vars(design, j + 1L),
-      paste0(".draw_", seq_len(j - 1L))
+      draw_columns(seq_len(j - 1L))
     ),
     names(rows)
   )
@@ -1162,7 +1265,7 @@ stage_frame_lists_hits <- function(
     return(NULL)
   }
   lists_apart <- function(design, j, rows) {
-    hit <- paste0(".draw_", j)
+    hit <- stage_column("draw", j)
     all(c(hit, prn) %in% names(rows)) &&
       !prn_copied_across_hits(rows, prn, hit_unit_vars(design, j, rows), hit)
   }
@@ -1339,7 +1442,7 @@ prn_repeated_parent_lines <- function(found) {
     parent = prn_stage_where(found$parent_design, found$parent, parent_phase),
     prn = found$design$stages[[found$stage]]$draw_spec$prn,
     listing = if (is_null(found$parent_phase)) {
-      paste0(".draw_", found$parent)
+      stage_column("draw", found$parent)
     }
   )
 }
@@ -1394,7 +1497,7 @@ inform_prn_repeated_parent <- function(sample) {
     return(invisible(NULL))
   }
   at <- prn_repeated_parent_lines(found)
-  cli_inform(
+  inform_samplyr(
     c(
       "{at$stage} draws every hit of a repeated unit on the same permanent
        random numbers.",
@@ -1593,7 +1696,7 @@ phase_prn_values <- function(sample, first, depth = 0L, call = caller_env()) {
       ))
     )
   }
-  older <- attr(sample, "metadata")$prev_phase$sample
+  older <- sample_prev_phase(sample)$sample
   if (!is_tbl_sample(older)) {
     return(out)
   }
@@ -2140,7 +2243,7 @@ warn_incomplete_registers <- function(
     return(invisible(NULL))
   }
 
-  cli_warn(
+  warn_samplyr(
     c(
       "The supplied registers do not cover every candidate unit.",
       format_register_gaps(design, gaps),
@@ -2183,4 +2286,48 @@ abort_incomplete_registers <- function(
     class = "samplyr_error_frame_incomplete_register",
     call = call
   )
+}
+
+#' Read each scheduled stage's cluster ids within its strata where needed
+#'
+#' Units of a stratified clustered stage are always nested in their stratum.
+#' When the declared ids repeat across strata of the rows the stage can
+#' reach, the strata join the cluster key and are recorded in `within`. When
+#' they do not, the declared key already names the same units, so the stage
+#' is left as declared and frames that lack the strata still link by it.
+#'
+#' The rows a stage can reach are its frame linked to the stage above, as
+#' `effective_register_frames()` builds them, with the keys resolved so far.
+#' Rows under a parent the stage above cannot select never change a key, and
+#' `nest = FALSE` is refused on exactly the frames that would gain strata.
+#' A linkage failure stops resolution and is reported by validation. Only
+#' scheduled stages are resolved, so a continuation keeps the key its earlier
+#' stages selected by.
+#' @noRd
+resolve_cluster_nesting <- function(design, entries, previous_sample = NULL) {
+  parent <- previous_sample
+  for (entry in entries) {
+    # A previous phase's sample, as the new phase reads it.
+    frame <- with_phase_carried_columns(entry$frame)
+    if (!is_null(parent)) {
+      frame <- tryCatch(
+        link_stage_frame(
+          frame,
+          parent,
+          design,
+          entry$stage,
+          frame_index = entry$frame_index,
+          frame_label = entry$frame_label,
+          check_coverage = FALSE
+        )$frame,
+        error = function(e) NULL
+      )
+      if (is_null(frame)) {
+        break
+      }
+    }
+    design <- nest_stage_clusters(design, entry$stage, frame)
+    parent <- frame
+  }
+  design
 }

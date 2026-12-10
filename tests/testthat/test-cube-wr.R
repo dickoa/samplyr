@@ -19,11 +19,11 @@ cube_wr_design <- function(n = 40) {
 
 ## The replicate variance of the total of y, exact for the form.
 cube_wr_variance <- function(s, ...) {
-  rep <- suppressWarnings(as_svrepdesign(
+  rep <- as_svrepdesign(
     s,
     type = "gen_boot",
     variance_options = list(exact_vcov = TRUE, ...)
-  ))
+  )
   as.numeric(stats::vcov(survey::svytotal(~y, rep)))
 }
 
@@ -351,7 +351,10 @@ test_that("the report agrees with what each export raises", {
     row <- report[report$estimator == types[[type]], ]
     outcome <- tryCatch(
       {
-        suppressWarnings(as_svrepdesign(s, type = type))
+        suppressWarnings(
+          as_svrepdesign(s, type = type),
+          classes = "samplyr_warning_replicate_wr_first_stage"
+        )
         "ok"
       },
       samplyr_error = function(e) class(e)[1L]
@@ -368,7 +371,7 @@ test_that("the report agrees with what each export raises", {
   expect_setequal(checked, names(types))
   linear <- report[report$estimator == "Taylor linearization", ]
   expect_identical(linear$status, "approximate")
-  expect_s3_class(suppressWarnings(as_svydesign(s)), "survey.design2")
+  expect_s3_class(as_svydesign(s), "survey.design2")
 })
 
 ## T5. The record of the design

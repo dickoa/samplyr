@@ -717,7 +717,8 @@ test_that("caller advice reaches the message", {
       "as_svydesign",
       advice = c("i" = "Use as_svrepdesign() instead.")
     ),
-    regexp = "as_svrepdesign"
+    regexp = "as_svrepdesign",
+    class = "samplyr_error_weight_contract"
   )
 })
 
@@ -749,7 +750,8 @@ test_that("the refusal names every colliding column, not the first", {
       weight_share_generated_cols$binary,
       "share_weights"
     ),
-    regexp = "\\.unit_links.*\\.cluster_links"
+    regexp = "\\.unit_links.*\\.cluster_links",
+    class = "samplyr_error_generated_column_collision"
   )
 })
 

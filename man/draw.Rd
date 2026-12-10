@@ -44,6 +44,15 @@ A name, or a data frame row, for a stratum the stage cannot
 reach is refused at execution.
 A named vector or a data frame gives the sizes itself, so it is
 refused alongside \code{alloc}.
+\code{Inf} takes every unit of a stratum in the frame the stage runs on, so
+a take-all stratum stays whole when the design is executed on a later
+register where it has grown: \code{draw(n = c(small = 20, large = Inf))}.
+Each of its units has chance one and stage weight one. The measure of
+size does not set any chance there, so a unit of size zero or with a
+missing size is taken too.
+It is refused for a stage as a whole and for a method that can
+select a unit more than once. To take every unit of a stage, use
+\code{draw(frac = 1, method = "srswor")} without \code{mos}.
 \item A data frame: stratum-specific sizes, with every stratification column
 of \code{\link[=stratify_by]{stratify_by()}} and an \code{n} column. For a take per parent unit,
 stratify the stage by the parent's cluster id:
@@ -144,7 +153,11 @@ methods and registered \code{pps_} methods. Optional for \code{cube}, \code{cube
 inclusion probabilities, or equal expected hits for \code{cube_wr}, without
 it. A column name held in a variable is written
 \code{.data[[v]]}, here and in \code{prn}, \code{aux} and \code{spread}. A quoted string is
-refused.}
+refused. A unit of size zero is never selected in a stratum drawn by
+size, and \code{execute()} warns about it (\code{samplyr_warning_mos_zero}). A
+stratum whose \code{n} is \code{Inf} reads no size, so its sizes may be zero,
+missing, or differ between the rows of a cluster. The column must
+still exist and hold no negative or infinite value.}
 
 \item{prn}{Permanent random numbers for sample coordination, a bare
 numeric column with values in the open interval (0, 1) and no missing
@@ -273,8 +286,18 @@ have nothing to select from, and the sample is empty. \code{"warn"} and
 \code{nrow()} before analyzing a single realization.
 
 A selected unit with no rows in the next frame is refused under
-\code{"error"} and kept with nothing
-under it otherwise. \link{execution_conditions} gives how such a unit is
+\code{"error"} and kept with nothing under it otherwise. This holds for a
+unit verified to have nothing to sample. A unit that could not be
+listed or reached is nonresponse, which \code{on_empty} does not treat. It
+is recorded with \code{response_status} (\link{units_not_fielded}). When every
+selected unit is empty, the stage gives a sample of no rows, and its
+export holds one zero row for each of them. The frame digest is not
+extended to such a stage, with a warning.
+\code{on_empty} belongs to the design, so a unit found empty only once the
+earlier stages are drawn needs the design declared again with it. The
+earlier stages executed again with the seed they were drawn with select
+the same units.
+\link{execution_conditions} gives how such a unit is
 carried, and why a replicated execution with empty replicates cannot
 be continued.}
 
@@ -320,12 +343,16 @@ coercions, stage by stage for cluster and stratified multi-stage plans.
 An allocation from \code{\link[svyplan:n_alloc]{svyplan::n_alloc()}} or \code{\link[svyplan:n_alloc_joint]{svyplan::n_alloc_joint()}}
 that plans PSUs gives stage 1 its whole PSU counts (\code{n_1_int}) and each
 later stage k its whole take per parent unit (\code{take_k_int}), up to the
-plan's \code{stages}. A plan giving one size for a stage stratified without
+plan's \code{stages}. These are keyed by stratum, so each later stage repeats
+the \code{stratify_by()} of stage 1, since strata do not carry over from one
+stage to the next. A plan giving one size for a stage stratified without
 \code{alloc} is refused rather
 than taken in every stratum. A plan for a stage stratified by several
 variables is matched on those columns of its table, which svyplan
 carries from the frame's character and factor columns, and a plan
 without them is refused.
+A stratum that a one-stage allocation marks \code{take_all} is given as
+\code{Inf}, so it is enumerated in the frame the design runs on.
 A precision assessment from a \verb{prec_*()} function is not a size and is
 refused. So is an \code{\link[svyplan:n_panel]{svyplan::n_panel()}} plan, which sizes a whole panel,
 and the refusal names the count to pass instead. A fixed panel issues

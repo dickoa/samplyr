@@ -96,7 +96,9 @@ when no frame fingerprint was saved.
 
 The header of a \code{tbl_sample} keeps the layout of a tibble. Its \code{Sampling}
 line counts the units of the last stage, named as units, clusters or
-draws, over the units of the frame when the frame digest records them.
+draws, over the units of the frame when the frame digest records them. A
+reserve list is counted apart, as in "65/44,570 units and 39 reserves",
+which describes the draw and stays the same once reserves are settled.
 Its \code{Weights} line gives the mean and range of \code{.weight}, or the one
 value when every weight is equal. \code{\link[=summary.tbl_sample]{summary.tbl_sample()}} gives the
 figures of each stage.

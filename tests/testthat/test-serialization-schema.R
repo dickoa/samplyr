@@ -497,7 +497,11 @@ test_that("structural failures are reported before native construction", {
     )
   }
   p <- cases[[1]](intact)
-  expect_error(read_design(schema_json(p)), "minn_n")
+  expect_error(
+    read_design(schema_json(p)),
+    "minn_n",
+    class = "samplyr_error_design_file_malformed"
+  )
 })
 
 test_that("unknown core fields are refused in every document format", {
@@ -511,10 +515,18 @@ test_that("unknown core fields are refused in every document format", {
   }
   p <- schema_wrappers()$stack
   p$components[[2]]$design$stages[[1]]$draww <- list(n = 3)
-  expect_error(read_design(schema_json(p)), "draww")
+  expect_error(
+    read_design(schema_json(p)),
+    "draww",
+    class = "samplyr_error_design_file_malformed"
+  )
   p <- schema_wrappers()$shared
   p$transformation$within$coll <- "household"
-  expect_error(read_design(schema_json(p)), "coll")
+  expect_error(
+    read_design(schema_json(p)),
+    "coll",
+    class = "samplyr_error_design_file_malformed"
+  )
 })
 
 test_that("required extensions are refused at every execution boundary", {
@@ -530,11 +542,16 @@ test_that("required extensions are refused at every execution boundary", {
   p$components[[2]]$required_extensions <- list("example.org/selection/1")
   expect_error(
     read_design(schema_json(p)),
-    "components\\[1\\].required_extensions"
+    "components\\[1\\].required_extensions",
+    class = "samplyr_error_design_file_unsupported"
   )
   p <- schema_wrappers()$shared
   p$source$required_extensions <- list("example.org/selection/1")
-  expect_error(read_design(schema_json(p)), "source.required_extensions")
+  expect_error(
+    read_design(schema_json(p)),
+    "source.required_extensions",
+    class = "samplyr_error_design_file_unsupported"
+  )
 })
 
 test_that("namespaced annotations survive all three document round trips", {
@@ -604,20 +621,52 @@ test_that("vocabulary 2 exposes first-order meaning without native metadata", {
   }
 })
 
+test_that("a built-in method carrying registered-method fields is refused", {
+  p <- schema_document("pps_brewer")
+  p$tools$samplyr$design$stages[[1]]$method$registry_type <- "wr"
+  cnd <- expect_error(
+    read_design(schema_json(p)),
+    class = "samplyr_error_design_file_malformed"
+  )
+  expect_match(conditionMessage(cnd), "registry_type")
+  p <- schema_document("bernoulli")
+  p$tools$samplyr$design$stages[[1]]$method$fixed_size <- TRUE
+  p$tools$samplyr$design$stages[[1]]$method$variance_family <- "srs"
+  cnd <- expect_error(
+    read_design(schema_json(p)),
+    class = "samplyr_error_design_file_malformed"
+  )
+  expect_match(conditionMessage(cnd), "fixed_size.*variance_family")
+  p <- schema_document("pps_brewer")
+  expect_identical(
+    read_design(schema_json(p))$stages[[1]]$draw_spec$method,
+    "pps_brewer"
+  )
+})
+
 test_that("contradictory or missing probability facets cannot be downgraded", {
   p <- schema_document("pps_sps")
   p$design$stages[[1]]$draw$method$probability_quality <- "exact"
-  expect_error(read_design(schema_json(p)), "probability_quality")
+  expect_error(
+    read_design(schema_json(p)),
+    "probability_quality",
+    class = "samplyr_error_design_file_malformed"
+  )
   p <- schema_document("pps_sps")
   p$tools$samplyr$design$stages[[1]]$method$probabilities <- "exact"
   cnd <- expect_error(
     read_design(schema_json(p)),
-    "probability quality disagree"
+    "probability quality disagree",
+    class = "samplyr_error_design_file_malformed"
   )
   expect_identical(condition_header(cnd), "read_design")
   p <- schema_document("pps_sps")
   p$design$stages[[1]]$draw$method$probability_quantity <- NULL
-  expect_error(read_design(schema_json(p)), "probability_quantity")
+  expect_error(
+    read_design(schema_json(p)),
+    "probability_quantity",
+    class = "samplyr_error_design_file_malformed"
+  )
   p <- schema_document("pps_sps")
   p$schema$method_vocabulary$version <- 1L
   expect_error(

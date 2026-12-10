@@ -61,11 +61,11 @@ export_stage_spec <- function(df, design, stages, phase = NULL) {
         !spec_has_draw_ids(df, stage_spec, stage_idx) &&
         pos < n_stages,
       strata = strata,
-      certainty = df[[paste0(".certainty_", stage_idx)]],
+      certainty = df[[stage_column("certainty", stage_idx)]],
       prob = spec_stage_prob(df, stage_idx),
       # Expected hits of 1 are no census.
       census = !identical(kind, "wr") && spec_stage_census(df, stage_idx),
-      pop_count = df[[paste0(".fpc_", stage_idx)]]
+      pop_count = df[[stage_column("fpc", stage_idx)]]
     )
   })
   names(entries) <- as.character(stages)
@@ -106,13 +106,13 @@ stage_replicated_as_wr <- function(
 #' @noRd
 spec_has_draw_ids <- function(df, stage_spec, stage_idx) {
   is_multi_hit_method(stage_spec$draw_spec) &&
-    paste0(".draw_", stage_idx) %in% names(df)
+    stage_column("draw", stage_idx) %in% names(df)
 }
 
 #' @noRd
 spec_stage_unit <- function(df, stage_spec, stage_idx) {
   if (spec_has_draw_ids(df, stage_spec, stage_idx)) {
-    col <- paste0(".draw_", stage_idx)
+    col <- stage_column("draw", stage_idx)
     return(list(kind = "draw", source = col, id = df[[col]]))
   }
   if (!is_null(stage_spec$clusters)) {
@@ -143,7 +143,7 @@ spec_unit_within_strata <- function(unit, strata_id) {
 spec_stage_strata <- function(df, design, stage_idx, kind) {
   variance <- stage_variance_strata(df, design, stage_idx)
   user <- variance$vars
-  cert_col <- paste0(".certainty_", stage_idx)
+  cert_col <- stage_column("certainty", stage_idx)
   # Certainty units are a take-all stratum at every stage, also inside a
   # stage drawn with replacement, which takes them once.
   certainty <- if (
@@ -190,7 +190,7 @@ spec_stage_strata <- function(df, design, stage_idx, kind) {
 
 #' @noRd
 spec_stage_prob <- function(df, stage_idx) {
-  weight <- df[[paste0(".weight_", stage_idx)]]
+  weight <- df[[stage_column("weight", stage_idx)]]
   if (is_null(weight)) NULL else 1 / weight
 }
 
@@ -198,4 +198,101 @@ spec_stage_prob <- function(df, stage_idx) {
 spec_stage_census <- function(df, stage_idx) {
   prob <- spec_stage_prob(df, stage_idx)
   !is_null(prob) && all(is_certainty_probability(prob))
+}
+
+#' @noRd
+abort_survey_midstage_element <- function(stage_idx, call = caller_env()) {
+  abort_problem(midstage_element_problem(stage_idx), call = call)
+}
+
+#' An element-sampling stage with stages below it, which survey cannot nest
+#' @noRd
+midstage_element_problem <- function(stage_idx) {
+  problem(
+    "samplyr_error_survey_midstage_element",
+    c(
+      "Cannot export stage {stage_idx} to {.fn survey::svydesign}:
+       an unclustered element-sampling stage followed by later
+       stages cannot be expressed as nested cluster sampling.",
+      "i" = "If stage {stage_idx} selects whole clusters, declare
+             them with {.fn cluster_by}.",
+      "i" = "If it selects elements, this is phase sampling:
+             execute stages 1-{stage_idx} as phase 1, then run the
+             remaining stages as a {.emph separate design} on that
+             result (not a continuation of this one).
+             {.fn as_svydesign} then exports via
+             {.fn survey::twophase}.",
+      "i" = "Each phase declares its own units with {.fn cluster_by};
+             they need not be the same. Export links the phases on the
+             phase-1 identifier, so keep it on the phase-2 frames."
+    ),
+    note = paste0(
+      "Stage ",
+      stage_idx,
+      " selects elements and has stages below it"
+    ),
+    stage = stage_idx
+  )
+}
+
+#' Read the stage-1 units taken with probability 1 as certainty units
+#'
+#' A stratum taken whole, or a unit whose probability reaches 1 with no
+#' certainty rule, is no random draw. With a stage below, a correction of one
+#' would remove that stage's variance from the replicates, so the replicate
+#' conversion takes its next-stage units as the sampling units, as for a
+#' certainty unit. A single stage keeps its correction, which gives such a
+#' unit no variance and is exact. A first stage drawn with replacement has
+#' no such units.
+#' @noRd
+flag_probability_one <- function(spec) {
+  first <- spec$stage[[1]]
+  if (
+    length(spec$stages) < 2L ||
+      identical(first$kind, "wr") ||
+      is_null(first$prob)
+  ) {
+    return(spec)
+  }
+  sure <- is_certainty_probability(first$prob)
+  if (any(sure)) {
+    flagged <- first$certainty %||% rep(FALSE, length(sure))
+    spec$stage[[1]]$certainty <- flagged %in% TRUE | sure
+  }
+  spec
+}
+
+#' Ids of the last kept stage's selection pools across parent stages
+#' @noRd
+stage_pool_ids <- function(spec) {
+  k <- length(spec$stage)
+  prior <- if (k > 1L) {
+    unlist(
+      lapply(spec$stage[seq_len(k - 1L)], function(e) {
+        list(e$strata$id %||% rep(1L, spec$n_rows), e$unit$id)
+      }),
+      recursive = FALSE
+    )
+  } else {
+    list()
+  }
+  path <- c(prior, list(spec$stage[[k]]$strata$id %||% rep(1L, spec$n_rows)))
+  names(path) <- paste0("v", seq_along(path))
+  as.integer(vctrs::vec_group_id(vctrs::new_data_frame(path)))
+}
+
+#' Ids of the last kept stage's units, unique across their parents
+#'
+#' Cluster ids may repeat across strata and parents, so a unit is named by
+#' its strata and units at every kept stage.
+#' @noRd
+stage_path_ids <- function(spec) {
+  path <- unlist(
+    lapply(spec$stage, function(e) {
+      list(e$strata$id %||% rep(1L, spec$n_rows), e$unit$id)
+    }),
+    recursive = FALSE
+  )
+  names(path) <- paste0("v", seq_along(path))
+  as.integer(vctrs::vec_group_id(vctrs::new_data_frame(path)))
 }

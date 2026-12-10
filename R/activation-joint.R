@@ -131,7 +131,7 @@ activation_joint_expectation <- function(
   call = caller_env()
 ) {
   # Validate the version before reading fields.
-  record <- attr(master, "metadata")$panel_assignment
+  record <- sample_panel_record(master)
   if (!is_null(record)) {
     record <- prepare_panel_record(record, "A joint expectation", call = call)
   }

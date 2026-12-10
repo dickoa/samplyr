@@ -233,12 +233,15 @@ test_that("approximate overlap quality survives stacking and survey exports", {
     as_svydesign(result, estimator = "expected"),
     class = "samplyr_error_survey_multiframe_unsupported"
   )
-  reps <- suppressWarnings(as_svrepdesign(
-    result,
-    estimator = "expected",
-    type = "subbootstrap",
-    replicates = 20
-  ))
+  reps <- suppressWarnings(
+    as_svrepdesign(
+      result,
+      estimator = "expected",
+      type = "subbootstrap",
+      replicates = 20
+    ),
+    classes = "samplyr_warning_replicate_wr_first_stage"
+  )
   expect_identical(attr(reps, "samplyr_overlap_expectation_quality"), quality)
 })
 

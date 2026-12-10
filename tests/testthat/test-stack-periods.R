@@ -136,6 +136,14 @@ test_that("fewer than two occasions, or something that is not an occasion, refus
   expect_error(stack_periods(w1), class = "samplyr_error_stack_periods_input")
   expect_error(
     stack_periods(w1, master),
+    "Argument 2 is not a materialized period or occasion.",
+    fixed = TRUE,
+    class = "samplyr_error_stack_periods_input"
+  )
+  expect_error(
+    stack_periods(master, master),
+    "Arguments 1 and 2 are not materialized periods or occasions.",
+    fixed = TRUE,
     class = "samplyr_error_stack_periods_input"
   )
   expect_error(
@@ -374,7 +382,7 @@ test_that("materializing an occasion does not depend on reading the frame digest
   metadata$frame_digest$version <- 999L
   attr(master, "metadata") <- metadata
 
-  expect_error(get_frame_digest(master))
+  expect_error(get_frame_digest(master), class = "samplyr_error_digest_version")
   expect_s3_class(execute(master, period = 1), "tbl_sample")
   expect_identical(
     nrow(stack_periods(
@@ -440,12 +448,15 @@ test_that("a period that reads a certainty unit at each subround stacks by occas
     subround = rep(rep(1:2, each = 2), 2),
     active = c(TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE)
   )
-  master <- suppressMessages(execute(
-    sampling_design() |> draw(n = 8, method = "pps_brewer", mos = m),
-    frame,
-    seed = 1,
-    panels = schedule
-  ))
+  master <- suppressMessages(
+    execute(
+      sampling_design() |> draw(n = 8, method = "pps_brewer", mos = m),
+      frame,
+      seed = 1,
+      panels = schedule
+    ),
+    classes = "samplyr_message_certainty_selected"
+  )
   expect_identical(sum(master$.certainty_1), 2L)
   # Each certainty unit is read at both subrounds of the period.
   whole <- execute(master, period = 1)
@@ -478,7 +489,7 @@ test_that("the change multipliers of the help give the period contrast", {
   truth <- 3 *
     sum(master$y[master$.panel %in% 2:3]) -
     6 * sum(master$y[master$.panel == 1])
-  both <- suppressWarnings(execute(master, period = 1:2))
+  both <- execute(master, period = 1:2)
   both$change <- ifelse(both$.period == 2, 3 / 2, -3) * both$y
   total <- survey::svytotal(~change, as_svydesign(both))
   expect_equal(unname(stats::coef(total)), truth)

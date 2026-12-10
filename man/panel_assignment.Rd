@@ -287,7 +287,12 @@ drawn before is refused (\code{samplyr_error_cohort_listing}), since its
 weights could not count them back. A listing that holds only units
 earlier cohorts drew in some pool, a primary unit or a stratum within
 one, is refused too (\code{samplyr_error_cohort_exhausted}), since the draw
-would leave that pool out of every total. Permanent units are active
+would leave that pool out of every total. Each cohort's draw warns
+ahead (\code{samplyr_warning_cohort_shortfall}) of the pools whose units no
+cohort drew are fewer than its take there times the cohorts still to
+open, so a listing too small for the schedule is reported at the first
+cohort that reads it. The payload gives \code{pool_keys}, \code{n_left} and
+\code{n_needed}. Permanent units are active
 at every occasion outside the rotation, keep the units drawn under them at
 the first occasion drawn, and have no visit.
 
@@ -313,7 +318,8 @@ An occasion takes each active panel's current cohort, and is exported by
 ultimate clusters from its own rows (\code{\link[=as_svydesign]{as_svydesign()}}) as soon as those
 cohorts are drawn. Its periods stack with \code{\link[=stack_periods]{stack_periods()}} for change
 between them. The master is never complete when a panel takes
-several cohorts, as rotating surveys never complete. Its frame digest
+several cohorts, as rotating surveys never complete. It still enters a
+\code{\link[=rotation_program]{rotation_program()}} as the start-up selection. Its frame digest
 records every cohort drawn so far, keyed by the occasion
 each opened at, so \code{\link[=frame_summary]{frame_summary()}} reports the stages below the panels
 by cohort and \code{\link[=replay_design]{replay_design()}} checks every cohort's draw.

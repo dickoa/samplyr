@@ -175,7 +175,8 @@ test_that("panels = 1 errors", {
     sampling_design() |>
       draw(n = 40) |>
       execute(frame, seed = 42, panels = 1),
-    "panels.*integer.*>= 2"
+    "panels.*integer.*>= 2",
+    class = "samplyr_error_panel_count"
   )
 })
 
@@ -186,7 +187,8 @@ test_that("panels = 0 errors", {
     sampling_design() |>
       draw(n = 40) |>
       execute(frame, seed = 42, panels = 0),
-    "panels.*integer.*>= 2"
+    "panels.*integer.*>= 2",
+    class = "samplyr_error_panel_count"
   )
 })
 
@@ -197,14 +199,16 @@ test_that("non-integer panels errors", {
     sampling_design() |>
       draw(n = 40) |>
       execute(frame, seed = 42, panels = 2.5),
-    "panels.*integer.*>= 2"
+    "panels.*integer.*>= 2",
+    class = "samplyr_error_panel_count"
   )
 
   expect_error(
     sampling_design() |>
       draw(n = 40) |>
       execute(frame, seed = 42, panels = "two"),
-    "panels.*integer.*>= 2"
+    "panels.*integer.*>= 2",
+    class = "samplyr_error_panel_count"
   )
 })
 
@@ -215,7 +219,8 @@ test_that("negative panels errors", {
     sampling_design() |>
       draw(n = 40) |>
       execute(frame, seed = 42, panels = -3),
-    "panels.*integer.*>= 2"
+    "panels.*integer.*>= 2",
+    class = "samplyr_error_panel_count"
   )
 })
 
@@ -760,7 +765,10 @@ test_that("a public execution cannot assign over collapsed occurrences", {
   stage1$.draw_1 <- NULL
 
   expect_error(
-    suppressWarnings(execute(stage1, frame, stages = 2, seed = 5, panels = 2)),
+    suppressWarnings(
+      execute(stage1, frame, stages = 2, seed = 5, panels = 2),
+      classes = "samplyr_warning_modified_sample"
+    ),
     class = "samplyr_error_panel_missing_identity"
   )
 })
@@ -1197,23 +1205,34 @@ test_that("a defect in either schedule kind carries the same class", {
   }
 
   # Each names the kind of schedule it was given, the one allowed difference.
-  expect_error(as_panels(data.frame(panel = 1:2)), regexp = "`panels` schedule")
-  expect_error(as_program(data.frame(panel = 1:2)), regexp = "program schedule")
+  expect_error(
+    as_panels(data.frame(panel = 1:2)),
+    regexp = "`panels` schedule",
+    class = "samplyr_error_schedule_columns"
+  )
+  expect_error(
+    as_program(data.frame(panel = 1:2)),
+    regexp = "program schedule",
+    class = "samplyr_error_schedule_columns"
+  )
 
   # Sentence case survives the shared cli-formatted template.
   expect_error(
     as_panels(data.frame(panel = 1:2)),
-    regexp = "^A `panels` schedule"
+    regexp = "^A `panels` schedule",
+    class = "samplyr_error_schedule_columns"
   )
   expect_error(
     as_program(data.frame(panel = 1:2)),
-    regexp = "^A program schedule"
+    regexp = "^A program schedule",
+    class = "samplyr_error_schedule_columns"
   )
 
   # The argument-naming message names the argument, not the description.
   expect_error(
     as_program(list(panel = 1)),
-    regexp = "`schedule` must be a data frame"
+    regexp = "`schedule` must be a data frame",
+    class = "samplyr_error_schedule_columns"
   )
 })
 

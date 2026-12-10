@@ -93,18 +93,21 @@ test_that("the certainty register names a PSU whose MOS differs in full", {
     stratum = rep("A", 6),
     N = c(500, 100, 100, 100, 100, 100)
   )
-  plan <- suppressWarnings(svyplan::n_alloc_joint(
-    frame = data.frame(stratum = "A", N = sum(psu$N), take_2 = 10),
-    measures = data.frame(
-      stratum = "A",
-      name = "y",
-      sd = 10,
-      mean = 50,
-      icc_1 = 0.05
+  plan <- suppressWarnings(
+    svyplan::n_alloc_joint(
+      frame = data.frame(stratum = "A", N = sum(psu$N), take_2 = 10),
+      measures = data.frame(
+        stratum = "A",
+        name = "y",
+        sd = 10,
+        mean = 50,
+        icc_1 = 0.05
+      ),
+      targets = data.frame(name = "y", cv = 0.15),
+      psu = psu
     ),
-    targets = data.frame(name = "y", cv = 0.15),
-    psu = psu
-  ))
+    classes = "svyplan_single_draw"
+  )
   frame <- psu
   frame$N[1:2] <- frame$N[1:2] + 1
   design <- sampling_design() |>

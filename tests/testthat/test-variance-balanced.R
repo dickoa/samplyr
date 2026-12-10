@@ -417,11 +417,14 @@ test_that("clusters of unequal size take their own sums, not a row's value", {
     draw(n = 2) |>
     execute(households, seed = 4, frame_digest = "none")
   expect_error(
-    suppressWarnings(exact_variance(
-      unrecorded,
-      balanced = "deville_tille",
-      frame = households[c("x1", "y")]
-    )),
+    suppressWarnings(
+      exact_variance(
+        unrecorded,
+        balanced = "deville_tille",
+        frame = households[c("x1", "y")]
+      ),
+      classes = "samplyr_warning_variance_frame_unverified"
+    ),
     class = "samplyr_error_variance_columns_missing"
   )
 })
@@ -661,11 +664,14 @@ test_that("the landing form is refused where no redraw gives it", {
   )
   unrecorded <- execute(cube, frame, seed = 1, frame_digest = "none")
   expect_error(
-    suppressWarnings(export(
-      unrecorded,
-      balanced = "landing",
-      frame = frame["id"]
-    )),
+    suppressWarnings(
+      export(
+        unrecorded,
+        balanced = "landing",
+        frame = frame["id"]
+      ),
+      classes = "samplyr_warning_variance_frame_unverified"
+    ),
     class = "samplyr_error_variance_method_unsupported"
   )
   # A cube below the first stage.
@@ -688,7 +694,7 @@ test_that("the landing form is refused where no redraw gives it", {
   # A second phase of a cube first phase.
   phase2 <- sampling_design() |> draw(n = 20) |> execute(s, seed = 2)
   expect_error(
-    suppressWarnings(export(phase2, balanced = "landing", frame = frame)),
+    export(phase2, balanced = "landing", frame = frame),
     class = "samplyr_error_variance_method_unsupported"
   )
 })
@@ -817,7 +823,8 @@ test_that("the forms refuse what they cannot read", {
     sampling_design() |>
       stratify_by(region) |>
       draw(n = c(a = 1, b = 5, c = 5, d = 5), method = "cube", aux = c(x1)) |>
-      execute(frame, seed = 1)
+      execute(frame, seed = 1),
+    classes = "samplyr_message_singleton_pool"
   )
   expect_error(
     exact_variance(single, balanced = "deville_tille"),
@@ -856,7 +863,6 @@ test_that("the new options are checked and kept from the other types", {
 test_that("a spatial or balanced second phase adds its own form to the first phase's", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
   sondage::register_method(
     "phase2_spat",
     "balanced",
@@ -870,7 +876,7 @@ test_that("a spatial or balanced second phase adds its own form to the first pha
   )
   withr::defer(sondage::unregister_method("phase2_spat"))
   frame <- balanced_frame()
-  phase1 <- quiet(execute(sampling_design() |> draw(n = 120), frame, seed = 1))
+  phase1 <- execute(sampling_design() |> draw(n = 120), frame, seed = 1)
   w1 <- (1 - 120 / 400) / (120 - 1)
   q <- 30 / 120
   cases <- list(
@@ -893,7 +899,7 @@ test_that("a spatial or balanced second phase adds its own form to the first pha
     )
   )
   for (case in names(cases)) {
-    s2 <- quiet(execute(cases[[case]][[1]], phase1, seed = 2))
+    s2 <- execute(cases[[case]][[1]], phase1, seed = 2)
     z <- s2$y * 400 / 120
     u <- z / q
     # Oracle (rung 1): the phase-1 SRS term on pairs of second-phase rows,
@@ -914,8 +920,8 @@ test_that("a spatial or balanced second phase adds its own form to the first pha
       info = case
     )
     for (report in list(
-      quiet(variance_estimators(s2)),
-      quiet(variance_estimators(cases[[case]][[1]], phase1))
+      variance_estimators(s2),
+      variance_estimators(cases[[case]][[1]], phase1)
     )) {
       row <- report$call == 'as_svrepdesign(x, type = "fay_gen_rep")'
       expect_identical(report$status[row], "approximate", info = case)
@@ -927,15 +933,15 @@ test_that("a spatial or balanced second phase adds its own form to the first pha
   }
   # A bounded cube keeps no two-phase form.
   frame$band <- cut(frame$x2, 3)
-  phase1 <- quiet(execute(sampling_design() |> draw(n = 120), frame, seed = 1))
+  phase1 <- execute(sampling_design() |> draw(n = 120), frame, seed = 1)
   bounded <- sampling_design() |>
     draw(n = 30, method = "cube", aux = c(bound(band)))
-  s2 <- quiet(execute(bounded, phase1, seed = 2))
+  s2 <- execute(bounded, phase1, seed = 2)
   expect_error(
-    quiet(as_svrepdesign(s2, type = "fay_gen_rep")),
+    as_svrepdesign(s2, type = "fay_gen_rep"),
     class = "samplyr_error_genrep_unsupported"
   )
-  report <- quiet(variance_estimators(s2))
+  report <- variance_estimators(s2)
   expect_identical(
     report$status[report$call == 'as_svrepdesign(x, type = "fay_gen_rep")'],
     "refused"

@@ -25,7 +25,8 @@ and returns it invisibly. \code{format()} returns the printed lines. Its
 fields hold the figures the print shows: \code{n}, \code{stages}, \code{seed},
 \code{weights} (mean, minimum, maximum and coefficient of variation of
 \code{.weight}), \code{design_effect} and \code{effective_n} (as \code{\link[=design_effect]{design_effect()}} and
-\code{\link[=effective_n]{effective_n()}} give them), \code{certainty}, the units taken with
+\code{\link[=effective_n]{effective_n()}} give them, \code{NA} while stages are still to draw),
+\code{certainty}, the units taken with
 certainty at each executed stage, and \code{single_unit_pools}, the pools of
 one unit each stage took whole. Such a unit is certain too, as
 \code{.certainty_k} records, but it is counted only in \code{single_unit_pools},
@@ -95,8 +96,9 @@ for a random-size method.
 \item \code{certainty} and \code{single_unit_pools}, the counts the fields of the same
 name hold, \code{pooled} and \code{unpooled} for variance strata, and the scope
 of a later stage.
-\item a balance table for a balanced draw, and the settlement of a reserve
-list once the response status is recorded.
+\item a balance table for a balanced draw, the settlement of a reserve list
+once the response status is recorded, and the share of the units a
+recorded stage fielded (\link{units_not_fielded}).
 }
 
 Per-pool detail (one row per parent-by-stratum pool and realization)
@@ -117,7 +119,9 @@ rows.
 The \code{Weights} block gives the mean, minimum, maximum, coefficient of
 variation, Kish design effect and effective sample size, or the one
 value when every weight is equal. \verb{Kish DEFF} is the weighting loss
-alone, as computed by \code{\link[=design_effect]{design_effect()}} on the \code{.weight} column.
+alone, as computed by \code{\link[=design_effect]{design_effect()}} on the \code{.weight} column. Before
+the last stage is drawn, the block leaves out \verb{Kish DEFF} and \code{n_eff},
+since the final weights depend on the stages still to draw.
 Clustering and stratification also move precision and are invisible in
 the weights, so a design effect that reflects them needs
 \code{\link[=as_svydesign]{as_svydesign()}} and \code{survey::svymean(deff = TRUE)}.

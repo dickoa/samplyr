@@ -182,7 +182,6 @@ stack_periods <- function(...) {
 #' The provenance one element carries, and the guards it must pass alone
 #' @noRd
 stack_periods_provenance <- function(occasion, call = caller_env()) {
-  metadata <- attr(occasion, "metadata")
   check_single_replicate(occasion, "stack_periods", call = call)
   check_sample_unmodified(
     occasion,
@@ -193,12 +192,12 @@ stack_periods_provenance <- function(occasion, call = caller_env()) {
   # Shared samples cannot also be occasions.
 
   # Refuse occasion stacks spanning selections without cross-vintage identity.
-  if (!is_null(metadata$occasion$selection)) {
+  if (!is_null(sample_occasion(occasion)$selection)) {
     abort_samplyr(
       c(
         "{.fn stack_periods} does not span the selections of a rotation
          program.",
-        "x" = "This sample is selection {.val {metadata$occasion$selection}} of a
+        "x" = "This sample is selection {.val {sample_occasion(occasion)$selection}} of a
                program.",
         "i" = "Identity across selections is not established, so units of
                different selections cannot be matched by {.field master_id}."
@@ -210,18 +209,24 @@ stack_periods_provenance <- function(occasion, call = caller_env()) {
 
   # Require provenance before comparing occasions with each other.
   missing <- c(
-    if (!identical(metadata$prev_phase$transition, "panel_activation")) {
+    if (
+      !identical(sample_prev_phase(occasion)$transition, "panel_activation")
+    ) {
       "an activation link"
     },
     if (
-      length(metadata$occasion$occasion) < 1L ||
-        !is_integerish_numeric(metadata$occasion$occasion)
+      length(sample_occasion(occasion)$occasion) < 1L ||
+        !is_integerish_numeric(sample_occasion(occasion)$occasion)
     ) {
       "the occasions it holds"
     },
-    if (is_null(metadata$occasion$master_digest)) "a master fingerprint",
-    if (is_null(metadata$occasion$schedule_digest)) "a schedule fingerprint",
-    if (is_null(metadata$panel_assignment)) "a panel assignment record"
+    if (is_null(sample_occasion(occasion)$master_digest)) {
+      "a master fingerprint"
+    },
+    if (is_null(sample_occasion(occasion)$schedule_digest)) {
+      "a schedule fingerprint"
+    },
+    if (is_null(sample_panel_record(occasion))) "a panel assignment record"
   )
   if (length(missing) > 0) {
     abort_samplyr(
@@ -241,7 +246,7 @@ stack_periods_provenance <- function(occasion, call = caller_env()) {
     abort_samplyr(
       c(
         "{.fn stack_periods} stacks whole periods or single occasions.",
-        "x" = "This sample pools {sample_occasion_phrase(metadata)}, which is
+        "x" = "This sample pools {sample_occasion_phrase(occasion)}, which is
                neither a whole period read once per unit nor one occasion.",
         "i" = "Materialize such a window on its own with {.fn execute}, or
                stack its periods, {.code execute(master, period = p)}, or its
@@ -252,41 +257,41 @@ stack_periods_provenance <- function(occasion, call = caller_env()) {
     )
   }
 
-  master <- metadata$prev_phase$sample
+  master <- sample_prev_phase(occasion)$sample
   if (is_null(master)) {
     abort_samplyr(
       c(
         "{.fn stack_periods} needs the master each element was activated
          from.",
-        "x" = "The sample of {sample_occasion_phrase(metadata)} carries no
+        "x" = "The sample of {sample_occasion_phrase(occasion)} carries no
                link to it.",
         "i" = "Materialize it again from the master:
                {.code execute(master, {occasion_code(
-               metadata$panel_assignment$schedule, metadata$occasion$occasion)})}."
+               sample_panel_record(occasion)$schedule, sample_occasion(occasion)$occasion)})}."
       ),
       class = "samplyr_error_occasion_no_master",
       call = call
     )
   }
-  check_occasion_master_identity(metadata, master, call = call)
+  check_occasion_master_identity(sample_occasion(occasion), master, call = call)
   prepare_panel_record(
-    metadata$panel_assignment,
+    sample_panel_record(occasion),
     "A stacked table",
     call = call
   )
 
   list(
-    occasion = metadata$occasion$occasion,
+    occasion = sample_occasion(occasion)$occasion,
     level = level,
-    period = metadata$occasion$period,
-    subround = metadata$occasion$subround,
-    master_digest = metadata$occasion$master_digest,
-    schedule_digest = metadata$occasion$schedule_digest,
-    algorithm = metadata$panel_assignment$algorithm,
-    version = metadata$panel_assignment$version,
-    unit = metadata$panel_assignment$unit,
-    provisional = isTRUE(metadata$occasion$provisional),
-    realization = metadata$occasion$realization
+    period = sample_occasion(occasion)$period,
+    subround = sample_occasion(occasion)$subround,
+    master_digest = sample_occasion(occasion)$master_digest,
+    schedule_digest = sample_occasion(occasion)$schedule_digest,
+    algorithm = sample_panel_record(occasion)$algorithm,
+    version = sample_panel_record(occasion)$version,
+    unit = sample_panel_record(occasion)$unit,
+    provisional = isTRUE(sample_occasion(occasion)$provisional),
+    realization = sample_occasion(occasion)$realization
   )
 }
 
@@ -309,7 +314,7 @@ check_stack_periods_inputs <- function(occasions, call = caller_env()) {
     !vapply(
       occasions,
       function(w) {
-        is_tbl_sample(w) && !is_null(attr(w, "metadata")$occasion)
+        is_tbl_sample(w) && !is_null(sample_occasion(w))
       },
       logical(1)
     )
@@ -318,8 +323,11 @@ check_stack_periods_inputs <- function(occasions, call = caller_env()) {
     abort_samplyr(
       c(
         "{.fn stack_periods} takes materialized periods or occasions.",
-        # Set each cli plural quantity explicitly.
-        "x" = "{cli::qty(length(bad))}Argument{?s} {bad}{cli::qty(length(bad))} {?is/are} not one.",
+        "x" = if (length(bad) == 1L) {
+          "Argument {bad} is not a materialized period or occasion."
+        } else {
+          "Arguments {bad} are not materialized periods or occasions."
+        },
         "i" = "One comes from {.code execute(master, period = p)}."
       ),
       class = "samplyr_error_stack_periods_input",
@@ -487,9 +495,8 @@ diverged_draws <- function(records) {
 #' with several, and `NULL` for any other window.
 #' @noRd
 stack_level <- function(occasion) {
-  metadata <- attr(occasion, "metadata")
-  schedule <- metadata$panel_assignment$schedule
-  occasions <- metadata$occasion$occasion
+  schedule <- sample_panel_record(occasion)$schedule
+  occasions <- sample_occasion(occasion)$occasion
   if (is_null(schedule) || length(occasions) == 0L) {
     return(NULL)
   }

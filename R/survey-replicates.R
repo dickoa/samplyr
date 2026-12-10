@@ -1,0 +1,842 @@
+#' The rows of a single stage taken with probability 1
+#'
+#' Such a row adds no variance, since nothing is drawn below it. Below a
+#' later stage, `flag_probability_one()` converts it as a certainty unit
+#' instead. A first stage drawn with replacement has no such rows.
+#' @noRd
+single_stage_whole_rows <- function(spec) {
+  first <- spec$stage[[1]]
+  if (
+    length(spec$stages) > 1L ||
+      identical(first$kind, "wr") ||
+      is_null(first$prob)
+  ) {
+    return(logical(0))
+  }
+  is_certainty_probability(first$prob)
+}
+
+#' Keep the self-representing rows at their full weight in every replicate
+#'
+#' survey marks a row self-representing when its first-stage stratum is
+#' taken whole, and leaves it out of the replicate estimates. Under
+#' `mse = TRUE` they are then centered on a full-sample estimate that still
+#' holds the row, and with one stratum of three taken whole the jackknife
+#' variance was 165 times the linearization variance. The mark reads the
+#' first stage only, so a census first stage with a stage drawn below lost
+#' that stage's variance under `"mrbbootstrap"`, and survey's ratio fails
+#' on a design whose rows are all marked. The mark is removed. The rows of
+#' `sure` take their full weight in every replicate instead, which BRR, Fay
+#' and the rescaled bootstrap, carrying no first-stage correction, did not
+#' give them. Each type resamples its strata apart, so this removes the
+#' variance of those strata and nothing else.
+#' @noRd
+hold_self_representing <- function(design, sure) {
+  design$selfrep <- NULL
+  if (!any(sure)) {
+    return(design)
+  }
+  # A census, whose replicate scale survey can leave infinite for a
+  # stratum of one unit.
+  if (all(sure)) {
+    return(zero_variance_svrep(
+      design$variables,
+      design$pweights,
+      design$type,
+      design$mse,
+      replicates = ncol(design$repweights)
+    ))
+  }
+  analysis <- as.matrix(stats::weights(design, type = "analysis"))
+  analysis[sure, ] <- design$pweights[sure]
+  design$repweights <- analysis
+  design$combined.weights <- TRUE
+  design
+}
+
+#' Two replicate columns at the full-sample weights for a design with none
+#'
+#' survey's jackknife gives a census no replicate column, and
+#' `survey::svrepdesign()` cannot take a matrix without one, so the census
+#' could be neither shared nor calibrated. Columns at the full-sample
+#' weights deviate by zero, so the variance stays zero. Two of them, because
+#' survey's compressor drops the matrix shape of a single column.
+#' @noRd
+pad_zero_width_replicates <- function(design) {
+  if (ncol(design$repweights) > 0L) {
+    return(design)
+  }
+  zero_variance_svrep(
+    design$variables,
+    stats::weights(design, "sampling"),
+    design$type,
+    design$mse
+  )
+}
+
+#' The `mse` survey's conversion would use
+#' @noRd
+replicate_mse <- function(dots) {
+  dots$mse %||% getOption("survey.replicates.mse", FALSE)
+}
+
+#' Refuse the export of a sample that selected nothing
+#'
+#' A random-size draw accepted under `on_empty = "warn"` or `"silent"` can
+#' return no row. Its estimate is zero, and one empty realization holds
+#' nothing to estimate a variance from, so no survey design describes it.
+#' Shared weights with no target row are exported from their source, which
+#' has rows, and a sample whose selected units were all found empty below
+#' is exported with a zero row for each.
+#' @noRd
+check_sample_not_empty <- function(x, fn_name, call = caller_env()) {
+  if (
+    nrow(x) > 0L ||
+      identical(sample_weight_contract(x), "shared") ||
+      length(sample_empty_parents(x)) > 0L
+  ) {
+    return(invisible(NULL))
+  }
+  abort_samplyr(
+    c(
+      "{.fn {fn_name}} cannot export a sample with no rows.",
+      "x" = "The selection is empty, a valid realization of a random-size
+             design. Its estimate of every total is zero, and it holds
+             nothing to estimate a variance from.",
+      "i" = "Check {.code nrow()} before analyzing one realization. Over
+             repeated executions, count an empty one as an estimate of
+             zero."
+    ),
+    class = "samplyr_error_survey_empty_sample",
+    call = call
+  )
+}
+
+#' A replicate design of zero variance, labeled with its type
+#'
+#' Built as type `"other"`, which takes the scale and replicate scales given
+#' here, since survey ignores them for BRR and warns. Only the label then
+#' names the type. Every column is at the full-sample weights. There are
+#' `replicates` of them, so a design asked for a number of replicates has
+#' that many and its columns can be matched with another export's, and two
+#' when no number was asked for, since survey's compressor drops the matrix
+#' shape of a single column.
+#' @noRd
+zero_variance_svrep <- function(
+  variables,
+  weights,
+  type,
+  mse,
+  replicates = NULL
+) {
+  replicates <- max(2L, as.integer(replicates %||% 2L))
+  design <- survey::svrepdesign(
+    variables = variables,
+    repweights = matrix(weights, length(weights), replicates),
+    weights = weights,
+    combined.weights = TRUE,
+    type = "other",
+    scale = 1,
+    rscales = rep(1, replicates),
+    mse = isTRUE(mse)
+  )
+  design$type <- type
+  design
+}
+
+#' Store replicate weights compressed, which survey's calibration needs
+#'
+#' `survey::calibrate()`, `survey::postStratify()` and `survey::rake()` read
+#' how a replicate design stores its weights, and calibration fails on a
+#' plain matrix ("missing value where TRUE/FALSE needed" in survey 4.5):
+#' its check of the `compress` argument comes out `NA`. A design built with
+#' `survey::svrepdesign()`, or the multistage rescaled bootstrap of
+#' `survey::as.svrepdesign()`, holds a plain matrix. Compressing keeps
+#' every weight. survey 4.5's compressor drops the matrix dimension when
+#' every row is the same, so such a design keeps its matrix. An explicit
+#' `compress = FALSE` keeps the plain matrix.
+#' @noRd
+compress_replicate_weights <- function(design, compress = TRUE) {
+  weights <- design$repweights
+  if (
+    isFALSE(compress) ||
+      !is.matrix(weights) ||
+      inherits(weights, "repweights_compressed") ||
+      nrow(unique(weights)) < 2L
+  ) {
+    return(design)
+  }
+  survey::compressWeights(design)
+}
+
+#' Does a first-stage correction reach the later stages' variance?
+#'
+#' JK1, JKn and the bootstrap multiply the spread of the first-stage units
+#' by one minus the first-stage sampling fraction. That spread also carries
+#' the variance the later stages add, which no first-stage correction
+#' applies to. A later stage that takes every unit adds none.
+#' @noRd
+first_stage_fpc_scales_later_stages <- function(svydesign_obj, spec, type) {
+  if (
+    !type %in% c("auto", "JK1", "JKn", "bootstrap") ||
+      needs_first_stage_rebuild(spec, type) ||
+      length(spec$stage) < 2L
+  ) {
+    return(FALSE)
+  }
+  popsize <- svydesign_obj$fpc$popsize
+  !is_null(popsize) &&
+    any(is.finite(popsize[, 1])) &&
+    !all(vapply(spec$stage[-1], `[[`, logical(1), "census"))
+}
+
+#' Replicates of the ultimate-cluster design
+#'
+#' The first-stage types resample the stage-1 units of
+#' `as_svydesign(x, stages = 1)`, so the correction is left out by choice and
+#' no warning says so. A unit taken with probability 1 and nothing below it
+#' is left out of the resampling and keeps its weight, since survey's
+#' jackknife and bootstrap misread the infinite correction the other units
+#' would take.
+#' @noRd
+build_stage1_svrepdesign <- function(
+  x,
+  stages,
+  type,
+  systematic_variance,
+  ...,
+  call = caller_env()
+) {
+  rlang::local_error_call(call)
+  if (length(stages) > 1L || type %in% c("rwyb", "mrbbootstrap")) {
+    abort_samplyr(
+      c(
+        "{.fn as_svrepdesign} takes {.code stages = 1} with the types that
+         resample stage-1 units only.",
+        "i" = "{.val mrbbootstrap} and {.val rwyb} read every stage, and a
+               replicate form for keeping later stages is not written.",
+        "i" = "{.fn as_svydesign} takes {.code stages = 1:k}."
+      ),
+      class = "samplyr_error_survey_argument",
+      call = call
+    )
+  }
+  design <- get_design(x)
+  executed <- get_stages_executed(x)
+  preview_units <- stage_export_units(
+    export_rows(x, design, executed, notify = FALSE),
+    design,
+    executed,
+    stages,
+    notify = FALSE
+  )
+  checked_stages <- unique(c(stages, preview_units$active_below_stage))
+  if (
+    any(vapply(
+      checked_stages,
+      function(i) {
+        identical(survey_stage_kind(design$stages[[i]]$draw_spec), "rs_poisson")
+      },
+      logical(1)
+    ))
+  ) {
+    abort_problem(poisson_replicates_problem(), call = call)
+  }
+  systematic_stages <- stage_export_systematic_stages(
+    x,
+    design,
+    executed,
+    stages
+  )
+  check_systematic_variance(
+    systematic_stages,
+    systematic_variance,
+    approximation = "generic_replicates",
+    fn_name = "as_svrepdesign"
+  )
+  pps_safe_types <- c("subbootstrap", "mrbbootstrap")
+  svy <- build_singlephase_svydesign(
+    x,
+    dots = list(),
+    nest = TRUE,
+    relax_pps_for_bootstrap = type %in% pps_safe_types,
+    check_lonely = FALSE,
+    stages = stages
+  )
+  units <- stage_export_units(
+    export_rows(x, design, executed, notify = FALSE),
+    design,
+    executed,
+    stages
+  )
+  spec <- units$spec
+  check_bootstrap_singletons(spec, design, type, call = call)
+  if (identical(type, "JK1") && any(units$apart)) {
+    abort_samplyr(
+      c(
+        "{.code type = \"JK1\"} resamples an unstratified first stage, and
+         this sample's replicate design stratifies it.",
+        "i" = "Units taken with probability 1 are strata of their own there.",
+        "i" = "Use {.code type = \"JKn\"}, which {.code type = \"auto\"}
+               picks for this sample."
+      ),
+      class = "samplyr_error_svrep_conversion_failed",
+      call = call
+    )
+  }
+  result <- tryCatch(
+    if (any(units$census)) {
+      spec$stage[[1]]$certainty <- units$census
+      # The advice is for the export of every stage.
+      warn_certainty_lower_wr(
+        svrep_from_first_stage(svy, spec, type, ...),
+        type,
+        every_stage_hint(
+          design,
+          flag_probability_one(export_stage_spec(
+            export_rows(x, design, executed, notify = FALSE),
+            design,
+            executed
+          ))
+        )
+      )
+    } else {
+      survey::as.svrepdesign(design = svy, type = type, ...)
+    },
+    error = function(e) {
+      abort_svrep_conversion_failed(e, call)
+    }
+  )
+  record_systematic_variance(
+    result,
+    systematic_stages,
+    systematic_variance,
+    "generic_replicates"
+  )
+}
+
+#' The replicate types that use every stage, as advice for a design
+#'
+#' `"mrbbootstrap"` is named only when it would replicate the export. Given
+#' the export's `spec`, that is the test `as_svrepdesign()` applies.
+#' Without it, only the design's stages are read.
+#' @noRd
+every_stage_hint <- function(design, spec = NULL) {
+  refused <- if (is_null(design)) {
+    TRUE
+  } else if (!is_null(spec)) {
+    !is_null(mrbbootstrap_refusal(spec, design))
+  } else {
+    any(vapply(
+      design$stages,
+      function(stage) {
+        stage_unequal_wor(stage$draw_spec)
+      },
+      logical(1)
+    ))
+  }
+  if (refused) {
+    "{.val rwyb} uses every stage's probabilities, and {.fn as_svydesign}
+     gives the linearization variance."
+  } else {
+    "{.val mrbbootstrap} and {.val rwyb} use every stage's probabilities,
+     and {.fn as_svydesign} gives the linearization variance."
+  }
+}
+
+#' Refuse what survey's multistage rescaled bootstrap misreads
+#'
+#' `survey::mrbweights()` reads one sampling fraction per stratum and stage,
+#' from the stratum's first row, so a stage drawn with unequal probabilities
+#' without replacement gets a fraction that depends on the order of the
+#' rows. It resamples `floor(n / 2)` units of a stratum, none of a stratum of
+#' one unit, and then leaves out the stages below that stratum, so a unit
+#' taken with probability 1 alone in its stratum loses the variance drawn
+#' inside it.
+#' @noRd
+check_mrbbootstrap_supported <- function(spec, design, call = caller_env()) {
+  rlang::local_error_call(call)
+  refusal <- mrbbootstrap_refusal(spec, design)
+  if (is_null(refusal)) {
+    return(invisible(NULL))
+  }
+  entry <- refusal$entry
+  if (identical(refusal$reason, "unequal")) {
+    abort_samplyr(
+      c(
+        "{.code type = \"mrbbootstrap\"} cannot replicate {entry$name},
+         drawn with {.val {entry$method}}.",
+        "x" = "survey's multistage rescaled bootstrap reads one sampling
+               fraction per stratum, and a stage drawn with unequal
+               probabilities without replacement has none, so its variance
+               would depend on the order of the rows.",
+        "i" = "{.val rwyb} uses every stage's probabilities. The other
+               generic types read the first stage as drawn with
+               replacement, and {.fn as_svydesign} gives the linearization
+               variance."
+      ),
+      class = "samplyr_error_svrep_conversion_failed"
+    )
+  }
+  abort_samplyr(
+    c(
+      "{.code type = \"mrbbootstrap\"} cannot replicate a unit {entry$name}
+       takes with probability 1 alone in its stratum.",
+      "x" = "survey's multistage rescaled bootstrap resamples half the
+             units of a stratum, none of a stratum of one, and then
+             leaves out the stages below it, so the variance drawn
+             inside that unit would be lost.",
+      "i" = "{.val bootstrap}, {.val JKn} and {.val subbootstrap}
+             resample the next-stage units of a unit taken with
+             certainty, {.val rwyb} uses every stage's probabilities,
+             and {.fn as_svydesign} gives the linearization variance."
+    ),
+    class = "samplyr_error_svrep_conversion_failed"
+  )
+}
+
+#' Refuse a survey resampling type on a stage with pooled and corrected rows
+#'
+#' A unit read in pooled variance strata carries a sampling fraction of 0.
+#' Beside any stratum that keeps a fraction, certainty units included,
+#' survey's jackknife cannot convert the design and its bootstrap gives the
+#' pooled stratum no variance. A stage whose units are all pooled drops the
+#' correction and is accepted. The rescaled bootstraps read the fraction
+#' themselves.
+#' @noRd
+check_collapsed_survey_route <- function(
+  spec,
+  design,
+  type,
+  call = caller_env()
+) {
+  if (!type %in% c("auto", "JK1", "JKn", "bootstrap")) {
+    return(invisible(NULL))
+  }
+  first <- spec$stage[[1]]
+  collapsed <- first$strata$collapsed %||% FALSE
+  if (!any(collapsed) || all(collapsed)) {
+    return(invisible(NULL))
+  }
+  abort_samplyr(
+    c(
+      "{.code type = \"{type}\"} cannot replicate
+       {stage_token(design, first$stage)}, which pools some strata in its
+       variance strata and corrects others.",
+      "x" = "survey's resampling reads one form of sampling fraction per
+             stage, and the pooled strata carry none.",
+      "i" = "{.val fay_gen_rep}, {.val gen_boot} and the rescaled
+             bootstraps read the mix, and so does {.fn as_svydesign}."
+    ),
+    class = "samplyr_error_variance_strata_unsupported",
+    call = call
+  )
+}
+
+#' Refuse a bootstrap that leaves out a stratum of one sampled unit
+#'
+#' survey's bootstrap resamples n of the n units of a stratum, and its
+#' multistage rescaled bootstrap half of them, so a stratum of one keeps its
+#' weight in every replicate and adds no variance, whatever
+#' `survey.lonely.psu` says. The bootstrap reads the first stage only, the
+#' multistage one every stage.
+#' @noRd
+check_bootstrap_singletons <- function(
+  spec,
+  design,
+  type,
+  call = caller_env()
+) {
+  if (!type %in% c("bootstrap", "mrbbootstrap")) {
+    return(invisible(NULL))
+  }
+  stages <- if (identical(type, "bootstrap")) spec$stages[1] else spec$stages
+  lonely <- spec_singletons(spec, stages)
+  lonely <- lonely[lonely > 0L]
+  if (length(lonely) == 0L) {
+    return(invisible(NULL))
+  }
+  n_lonely <- lonely[[1]]
+  token <- stage_token(design, as.integer(names(lonely)[[1]]))
+  abort_bootstrap_singletons(
+    type,
+    "{.code type = \"{type}\"} cannot replicate {n_lonely} strat{?um/a}
+     at {token} with a single sampled unit outside certainty.",
+    call = call
+  )
+}
+
+#' @noRd
+abort_bootstrap_singletons <- function(
+  type,
+  header,
+  ...,
+  call = caller_env()
+) {
+  abort_samplyr(
+    c(
+      header,
+      ...,
+      "x" = "survey's bootstrap resamples within each stratum, so a stratum
+             of one unit keeps its weight in every replicate, and its
+             variance would be lost.",
+      "i" = "{.fn as_svydesign} and {.code type = \"JKn\"} give such a
+             stratum a variance under
+             {.code options(survey.lonely.psu = \"adjust\")}."
+    ),
+    class = "samplyr_error_svrep_conversion_failed",
+    call = call,
+    envir = parent.frame()
+  )
+}
+
+#' Why survey's multistage rescaled bootstrap cannot replicate an export
+#'
+#' The two cases `check_mrbbootstrap_supported()` refuses, read from the
+#' export's `spec`.
+#' @return `NULL` when the export can be replicated, otherwise a list with
+#'   the `reason`, `"unequal"` or `"certainty_alone"`, and the stage `entry`.
+#' @noRd
+mrbbootstrap_refusal <- function(spec, design) {
+  # A stage taken whole has the fraction 1 everywhere.
+  unequal <- Filter(
+    function(e) {
+      stage_unequal_wor(design$stages[[e$stage]]$draw_spec, e$kind) &&
+        !(length(e$prob) > 0L && all(is_certainty_probability(e$prob)))
+    },
+    spec$stage
+  )
+  if (length(unequal) > 0L) {
+    return(list(reason = "unequal", entry = unequal[[1]]))
+  }
+  for (k in seq_len(length(spec$stage) - 1L)) {
+    entry <- spec$stage[[k]]
+    sure <- (entry$certainty %||% rep(FALSE, spec$n_rows)) %in% TRUE
+    if (!identical(entry$kind, "wr") && !is_null(entry$prob)) {
+      sure <- sure | is_certainty_probability(entry$prob)
+    }
+    if (!any(sure)) {
+      next
+    }
+    upper <- spec
+    upper$stage <- spec$stage[seq_len(k)]
+    pool <- stage_pool_ids(upper)
+    units <- stats::ave(entry$unit$id, pool, FUN = function(u) {
+      rep(length(unique(u)), length(u))
+    })
+    if (any(sure & units == 1L)) {
+      return(list(reason = "certainty_alone", entry = entry))
+    }
+  }
+  NULL
+}
+
+#' Does the first stage need its own conversion?
+#'
+#' These types resample first-stage units within first-stage strata and read
+#' nothing below. Two first stages defeat survey's conversion. A PPS stage
+#' without replacement carries a correction on the probability scale, which
+#' JKn and the bootstrap refuse ("More distinct fpc values than strata"). And
+#' certainty units form strata that may hold one unit, which the
+#' subbootstrap rescales by n / (n - 1) into NaN weights.
+#' @noRd
+needs_first_stage_rebuild <- function(spec, type) {
+  if (!type %in% first_stage_replicate_types) {
+    return(FALSE)
+  }
+  first <- spec$stage[[1]]
+  identical(first$kind, "pps_wor") || any(first$certainty %in% TRUE)
+}
+
+# The replicate types that resample first-stage units alone. "auto" is
+# survey's choice between JK1 and JKn.
+first_stage_replicate_types <- c(
+  "auto",
+  "JK1",
+  "JKn",
+  "bootstrap",
+  "subbootstrap",
+  "BRR",
+  "Fay"
+)
+
+#' Does survey read an unstratified first stage as stratified?
+#'
+#' A later stage's strata give the first stage a constant strata column, so
+#' survey refuses JK1 on it and forms JKn, BRR and Fay replicates from one
+#' stratum holding every unit. These types read only the first stage, so it
+#' is converted without that column.
+#' @noRd
+first_stage_strata_placeholder <- function(svydesign_obj, spec, type) {
+  first <- spec$stage[[1]]
+  type %in%
+    c("auto", "JK1", "JKn", "BRR", "Fay") &&
+    isTRUE(svydesign_obj$has.strata) &&
+    length(first$strata$user) == 0L &&
+    !any(first$certainty %in% TRUE)
+}
+
+#' Replicate weights from an unstratified first stage
+#'
+#' The first stage's units, correction and the final weights are what
+#' survey's first-stage replication reads, so JK1 gives the replicates it
+#' gives on the whole design when no later stage is stratified, and JKn, BRR
+#' and Fay are refused as for any unstratified first stage.
+#' @noRd
+svrep_from_unstratified_first_stage <- function(svydesign_obj, type, ...) {
+  df <- svydesign_obj$variables
+  psu_col <- free_name(names(df), ".rep_psu")
+  weight_col <- free_name(c(names(df), psu_col), ".rep_weight")
+  fpc_col <- free_name(c(names(df), psu_col, weight_col), ".rep_fpc")
+  df[[psu_col]] <- svydesign_obj$cluster[[1]]
+  df[[weight_col]] <- 1 / svydesign_obj$prob
+  popsize <- svydesign_obj$fpc$popsize
+  if (!is_null(popsize)) {
+    df[[fpc_col]] <- popsize[, 1]
+  }
+  first_stage <- survey::svydesign(
+    ids = stats::as.formula(paste0("~", psu_col)),
+    weights = stats::as.formula(paste0("~", weight_col)),
+    fpc = if (!is_null(popsize)) stats::as.formula(paste0("~", fpc_col)),
+    data = df
+  )
+  replicated <- survey::as.svrepdesign(first_stage, type = type, ...)
+  replicated$variables[intersect(
+    c(psu_col, weight_col, fpc_col),
+    names(replicated$variables)
+  )] <- NULL
+  replicated
+}
+
+#' Replicate weights from the first stage alone
+#'
+#' Certainty units are no random draw. A certainty PSU is a stratum of its
+#' own, whose stage-two units are the ones drawn, so they become its
+#' sampling units. A certainty unit with no stage below it contributes no
+#' variance, so it is left out of the resampling and keeps its full weight in
+#' every replicate. The remaining first-stage units are treated as drawn with
+#' replacement: the probability-scale correction is dropped, which errs
+#' toward a larger variance.
+#'
+#' survey resamples the stage-two units of a certainty PSU as drawn with
+#' replacement. `certainty_lower_correction()` gives the factors that put
+#' stage two's correction back where it is exact, and the result carries
+#' the stage left without it as the attribute
+#' `samplyr_certainty_lower_wr`, for the caller to report.
+#' @noRd
+svrep_from_first_stage <- function(svydesign_obj, spec, type, ...) {
+  df <- svydesign_obj$variables
+  weight <- 1 / svydesign_obj$prob
+  n <- spec$n_rows
+  first <- spec$stage[[1]]
+  cert <- if (is_null(first$certainty)) {
+    rep(FALSE, n)
+  } else {
+    first$certainty %in% TRUE
+  }
+
+  # BRR orders strata by sorting labels, so strata keep the linearized term's
+  # labels and certainty strata survey's nested ones.
+  stratum <- spec_strata_labels(first, df) %||% rep("1", n)
+  psu_id <- group_ids(
+    data.frame(stratum = stratum, unit = first$unit$id),
+    c("stratum", "unit")
+  )
+  psu <- as.character(psu_id)
+  psu_label <- paste(stratum, first$unit$id, sep = ".")
+  lower_entries <- if (length(spec$stages) >= 2L) spec$stage[-1] else list()
+  sub <- certainty_substage_split(
+    df = df,
+    parent_label = psu_label,
+    parent_id = psu_id,
+    sure = cert,
+    lower_entries = lower_entries,
+    default_stratum = stratum,
+    allow_drawn = FALSE
+  )
+  if (any(sub$split)) {
+    stratum[sub$split] <- sub$stratum_label[sub$split]
+    psu[sub$split] <- paste("certainty", sub$unit_id[sub$split], sep = "\r")
+  }
+  drawn <- !sub$census
+  if (!any(drawn)) {
+    return(zero_variance_svrep(
+      df,
+      weight,
+      switch(type, auto = "JKn", type),
+      replicate_mse(list(...)),
+      replicates = list(...)$replicates
+    ))
+  }
+  lower <- certainty_lower_correction(sub, lower_entries, n)
+  corrected <- any(lower$factor != 1)
+  uncorrected <- if (any(lower$uncorrected)) {
+    list(
+      stage = lower_entries[[1]]$stage,
+      method = lower_entries[[1]]$method,
+      below = lower$below
+    )
+  }
+
+  taken <- names(df)
+  psu_col <- free_name(taken, ".rep_psu")
+  stratum_col <- free_name(c(taken, psu_col), ".rep_stratum")
+  weight_col <- free_name(c(taken, psu_col, stratum_col), ".rep_weight")
+  conv <- df[drawn, , drop = FALSE]
+  conv[[psu_col]] <- psu[drawn]
+  conv[[stratum_col]] <- stratum[drawn]
+  conv[[weight_col]] <- weight[drawn]
+  if (identical(type, "bootstrap")) {
+    n_lonely <- sum(tapply(conv[[psu_col]], conv[[stratum_col]], function(u) {
+      length(unique(u)) == 1L
+    }))
+    if (n_lonely > 0L) {
+      abort_bootstrap_singletons(
+        type,
+        "{.code type = \"bootstrap\"} cannot replicate {n_lonely}
+         first-stage strat{?um/a} with a single unit.",
+        "i" = "A unit taken with certainty is a stratum of its next-stage
+               units there."
+      )
+    }
+  }
+  first_stage <- survey::svydesign(
+    ids = stats::as.formula(paste0("~", psu_col)),
+    strata = stats::as.formula(paste0("~", stratum_col)),
+    weights = stats::as.formula(paste0("~", weight_col)),
+    data = conv,
+    nest = TRUE
+  )
+  replicated <- survey::as.svrepdesign(first_stage, type = type, ...)
+  replicated$variables[c(psu_col, stratum_col, weight_col)] <- NULL
+  if (all(drawn) && !corrected) {
+    attr(replicated, "samplyr_certainty_lower_wr") <- uncorrected
+    return(replicated)
+  }
+
+  analysis <- stats::weights(replicated, type = "analysis")
+  if (corrected) {
+    base <- weight[drawn]
+    analysis <- base + lower$factor[drawn] * (analysis - base)
+  }
+  full <- matrix(weight, nrow(df), ncol(analysis))
+  full[drawn, ] <- analysis
+  spliced <- survey::svrepdesign(
+    variables = df,
+    repweights = full,
+    weights = weight,
+    type = switch(replicated$type, subbootstrap = "bootstrap", replicated$type),
+    rho = if (identical(replicated$type, "Fay")) replicated$rho,
+    # survey sets the scale of BRR and Fay itself, and warns when given one.
+    scale = if (!replicated$type %in% c("BRR", "Fay")) replicated$scale,
+    rscales = replicated$rscales,
+    combined.weights = TRUE,
+    mse = replicated$mse
+  )
+  spliced$type <- replicated$type
+  attr(spliced, "samplyr_certainty_lower_wr") <- uncorrected
+  spliced
+}
+
+#' Stage two's correction inside the PSUs taken with certainty
+#'
+#' The replicates resample a certainty PSU's stage-two units as drawn with
+#' replacement, which leaves out the factor `1 - f` of their variance, with `f`
+#' the stage-two sampling fraction. Where stage two drew with equal
+#' probabilities without replacement and every stage below it took all of its
+#' units, scaling each replicate weight's deviation from the full-sample weight
+#' by `sqrt(1 - f)` restores it, exactly for a total. The decision is taken for
+#' each resampling cell (the PSU crossed with stage two's strata), since
+#' replicate contrasts are formed across the units of a cell: one factor for
+#' every unit of the cell, or none. A cell with a unit that a later stage
+#' samples inside, whose variance the factor would shrink, a PPS stage two,
+#' which has no single factor, and a cell whose fraction is not one value keep
+#' the with-replacement reading and are returned as `uncorrected`. A stage two
+#' drawn with replacement has no correction to restore, except in a cell of
+#' certainty units, which its strata set apart from the random hits. Such a cell
+#' is a census. The split already leaves it out when every stage below took all
+#' of its units, so a cell that remains is `uncorrected`.
+#' @return A list of the row `factor`s (1 where nothing changes), the
+#'   `uncorrected` rows, and `below`, TRUE when a later stage sampling inside
+#'   them is the reason.
+#' @noRd
+certainty_lower_correction <- function(sub, lower_entries, n) {
+  out <- list(factor = rep(1, n), uncorrected = rep(FALSE, n), below = FALSE)
+  split <- sub$split
+  if (!any(split)) {
+    return(out)
+  }
+  next_entry <- lower_entries[[1]]
+  cell <- as.character(sub$cell_id)
+  wr_census <- NULL
+  if (identical(next_entry$kind, "wr")) {
+    certain <- (next_entry$certainty %||% rep(FALSE, n)) %in% TRUE
+    wr_census <- split & as.vector(tapply(certain, cell, all)[cell])
+    if (!any(wr_census)) {
+      return(out)
+    }
+  }
+  whole_below <- rep(TRUE, n)
+  for (e in lower_entries[-1]) {
+    certain <- (e$certainty %||% rep(FALSE, n)) %in% TRUE
+    whole_below <- whole_below &
+      (if (identical(e$kind, "wr")) {
+        certain
+      } else {
+        certain | is_certainty_probability(e$prob %||% rep(0, n))
+      })
+  }
+  whole_below <- as.vector(tapply(whole_below, cell, all)[cell])
+  if (!is_null(wr_census)) {
+    out$uncorrected <- wr_census & !whole_below
+    out$below <- any(out$uncorrected)
+    return(out)
+  }
+  prob <- next_entry$prob %||% rep(NA_real_, n)
+  one_fraction <- as.vector(tapply(prob, cell, function(p) {
+    all(is.finite(p)) && max(p) - min(p) <= 1e-12 * max(1, abs(p))
+  })[cell])
+  # Units read in pooled variance strata are drawn with replacement there.
+  pooled <- (next_entry$strata$collapsed %||% rep(FALSE, n)) %in% TRUE
+  exact <- split &
+    !pooled &
+    whole_below &
+    one_fraction &
+    identical(next_entry$kind, "equal_wor")
+  out$factor[exact] <- sqrt(pmax(0, 1 - prob[exact]))
+  out$uncorrected <- split & !exact & !pooled
+  out$below <- any(out$uncorrected & !whole_below)
+  out
+}
+
+#' Warn that stage two kept no correction inside a certainty PSU
+#'
+#' Reads and removes the attribute `svrep_from_first_stage()` leaves.
+#' @noRd
+warn_certainty_lower_wr <- function(design, type, hint) {
+  info <- attr(design, "samplyr_certainty_lower_wr")
+  attr(design, "samplyr_certainty_lower_wr") <- NULL
+  if (is_null(info)) {
+    return(design)
+  }
+  why <- if (info$below) {
+    "A later stage samples inside its units, and stage {info$stage}'s
+     correction would shrink that stage's variance too."
+  } else {
+    "Stage {info$stage}, drawn with {.val {info$method}}, has no single
+     correction to restore there."
+  }
+  warn_samplyr(
+    c(
+      "{.fn as_svrepdesign} with {.val {type}} treats stage {info$stage}
+       inside a PSU taken with certainty as drawn with replacement.",
+      "i" = why,
+      "i" = "The variance leaves out stage {info$stage}'s finite population
+             correction there, so it errs toward too large when those
+             sampling fractions are large.",
+      "i" = hint
+    ),
+    class = "samplyr_warning_replicate_certainty_stage_wr"
+  )
+  design
+}

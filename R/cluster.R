@@ -11,7 +11,8 @@
 #'   identify the sampling units, or as `.data[[v]]` for a name held in a
 #'   variable. In most cases this is a single variable (e.g., school_id,
 #'   household_id). Names held in a character vector `v` are spliced with
-#'   `!!!rlang::syms(v)`.
+#'   `!!!rlang::syms(v)`. A named argument here is refused, as in
+#'   [stratify_by()].
 #' @param nest Whether cluster ids are read within the stage's strata. `TRUE`
 #'   (the default) makes town 1 of county A and town 1 of county B two
 #'   different units. `FALSE` declares the ids unique across the strata and
@@ -183,9 +184,9 @@ cluster_by <- function(.data, ..., nest = TRUE) {
 
   current <- .data$current_stage
   if (current < 1 || current > length(.data$stages)) {
-    abort_samplyr(
+    abort_internal(
       "Invalid design state: no current stage",
-      class = "samplyr_error_internal"
+      call = current_env()
     )
   }
 
@@ -199,50 +200,6 @@ cluster_by <- function(.data, ..., nest = TRUE) {
   .data$stages[[current]]$clusters <- cluster_spec
   .data$validated <- FALSE
   .data
-}
-
-#' Read each scheduled stage's cluster ids within its strata where needed
-#'
-#' Units of a stratified clustered stage are always nested in their stratum.
-#' When the declared ids repeat across strata of the rows the stage can
-#' reach, the strata join the cluster key and are recorded in `within`. When
-#' they do not, the declared key already names the same units, so the stage
-#' is left as declared and frames that lack the strata still link by it.
-#'
-#' The rows a stage can reach are its frame linked to the stage above, as
-#' `effective_register_frames()` builds them, with the keys resolved so far.
-#' Rows under a parent the stage above cannot select never change a key, and
-#' `nest = FALSE` is refused on exactly the frames that would gain strata.
-#' A linkage failure stops resolution and is reported by validation. Only
-#' scheduled stages are resolved, so a continuation keeps the key its earlier
-#' stages selected by.
-#' @noRd
-resolve_cluster_nesting <- function(design, entries, previous_sample = NULL) {
-  parent <- previous_sample
-  for (entry in entries) {
-    # A previous phase's sample, as the new phase reads it.
-    frame <- with_phase_carried_columns(entry$frame)
-    if (!is_null(parent)) {
-      frame <- tryCatch(
-        link_stage_frame(
-          frame,
-          parent,
-          design,
-          entry$stage,
-          frame_index = entry$frame_index,
-          frame_label = entry$frame_label,
-          check_coverage = FALSE
-        )$frame,
-        error = function(e) NULL
-      )
-      if (is_null(frame)) {
-        break
-      }
-    }
-    design <- nest_stage_clusters(design, entry$stage, frame)
-    parent <- frame
-  }
-  design
 }
 
 #' Add a stage's strata to its cluster key when its ids repeat across them

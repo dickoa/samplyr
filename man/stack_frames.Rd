@@ -101,6 +101,9 @@ by chance, the exports warn (\code{samplyr_warning_frame_stack_prn_shared}): if
 those units were drawn on shared numbers, the variance leaves out the
 covariance of their selections, and a unit with a large value can carry
 most of the variance.
+PRNs stored with six decimals or fewer cannot show a coordination that
+was intended, so a design that shares PRNs across frames should keep
+them at full precision, where a shared value is refused.
 None of these checks establishes independence. Distinct seeds and
 distinct PRN columns are not evidence of it: a PRN updated as \code{1 - prn},
 for instance, couples two frames without a shared value. A stack of

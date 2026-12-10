@@ -14,24 +14,6 @@ test_that("print shows stage labels, allocation scope, and control variables", {
   expect_match(txt, "control = ")
 })
 
-test_that("print qualifies a scalar n as per-stratum when no alloc is given", {
-  design <- sampling_design() |>
-    stratify_by(stratum) |>
-    draw(n = 10)
-
-  txt <- paste(capture.output(print(design)), collapse = "\n")
-  expect_match(txt, "per stratum")
-})
-
-test_that("print describes a named per-stratum n vector", {
-  design <- sampling_design() |>
-    stratify_by(stratum) |>
-    draw(n = c(A = 5, B = 5, C = 5, D = 5))
-
-  txt <- paste(capture.output(print(design)), collapse = "\n")
-  expect_match(txt, "per stratum")
-})
-
 design_lines <- function(design, width = 80L) {
   withr::with_options(list(width = width), format(design))
 }
@@ -41,6 +23,36 @@ draw_text <- function(design) {
   out <- design_lines(design, width = 200L)
   out[startsWith(out, "  draw  ")]
 }
+
+test_that("the draw line qualifies a size by its scope", {
+  strata <- sampling_design() |> stratify_by(region)
+  allocated <- sampling_design() |> stratify_by(region, alloc = "proportional")
+  cases <- list(
+    list(sampling_design() |> draw(n = 100), "n = 100"),
+    list(strata |> draw(n = 100), "n = 100 (per stratum)"),
+    list(allocated |> draw(n = 100), "n = 100 (total)"),
+    list(strata |> draw(frac = 0.1), "frac = 0.1 (per stratum)"),
+    list(
+      strata |> draw(n = data.frame(region = c("N", "S"), n = c(10, 20))),
+      "n = <data frame, per stratum>"
+    ),
+    list(
+      strata |>
+        draw(frac = data.frame(region = c("N", "S"), frac = c(0.1, 0.2))),
+      "frac = <data frame, per stratum>"
+    ),
+    list(
+      strata |> draw(n = c(a = 10, b = 20, c = 30)),
+      "n = <3 named values, per stratum>"
+    )
+  )
+  for (case in cases) {
+    expect_identical(
+      draw_text(case[[1]]),
+      paste0("  draw      srswor, ", case[[2]])
+    )
+  }
+})
 
 test_that("print shows certainty and empty-sample settings unless default", {
   plain <- sampling_design() |>
@@ -395,5 +407,106 @@ test_that("a truncated key list never quotes its remainder", {
   expect_identical(
     format_key_preview(data.frame(a = c(1, 10, 100), b = "x")),
     c("1/x", "10/x", "100/x")
+  )
+})
+
+## The sample header
+
+test_that("the sample header gives the size, title, coverage, weights and stages", {
+  frame <- data.frame(id = 1:1000, school_id = rep(1:100, each = 10))
+  titled <- sampling_design(title = "My Survey") |>
+    draw(n = 100) |>
+    execute(frame, seed = 42)
+  expect_identical(
+    pillar::tbl_sum(titled),
+    c(
+      "A tbl_sample" = "100 \u00d7 7 | My Survey",
+      "Sampling" = "1 stage | 100/1,000 units",
+      "Weights" = "10"
+    )
+  )
+  partial <- sampling_design() |>
+    add_stage() |>
+    cluster_by(school_id) |>
+    draw(n = 20) |>
+    add_stage() |>
+    draw(n = 5) |>
+    execute(frame, stages = 1, seed = 42)
+  expect_identical(pillar::tbl_sum(partial)[["Stages"]], "1/2")
+})
+
+test_that("the sample header counts a reserve list apart from the units", {
+  frame <- data.frame(id = 1:40, h = rep(c("a", "b"), each = 20))
+  listed <- sampling_design() |>
+    stratify_by(h) |>
+    draw(n = 3, reserve = 2) |>
+    execute(frame, seed = 1)
+  # 3 units and 2 reserves in each of the 2 strata.
+  expect_identical(nrow(listed), 10L)
+  expect_identical(
+    pillar::tbl_sum(listed)[["Sampling"]],
+    "1 stage | 6/40 units and 4 reserves"
+  )
+  listed$status <- ifelse(listed$.reserve_1 == 0, "interview", NA)
+  settled <- execute(listed, response_status = status)
+  expect_identical(nrow(settled), 6L)
+  # The line describes the draw, as summary() does, once settled too.
+  expect_identical(
+    pillar::tbl_sum(settled)[["Sampling"]],
+    "1 stage | 6/40 units and 4 reserves"
+  )
+  one <- sampling_design() |>
+    draw(n = 3, reserve = 1) |>
+    execute(frame, seed = 1)
+  expect_identical(
+    pillar::tbl_sum(one)[["Sampling"]],
+    "1 stage | 3/40 units and 1 reserve"
+  )
+})
+
+test_that("the sample header prints once, whatever verb came before", {
+  verbs <- list(
+    none = identity,
+    select = function(s) dplyr::select(s, id, stratum, .weight),
+    select_head = function(s) head(dplyr::select(s, id, stratum, .weight)),
+    filter = function(s) dplyr::filter(s, stratum == "A"),
+    mutate = function(s) dplyr::mutate(s, double_w = .weight * 2)
+  )
+  for (verb in names(verbs)) {
+    output <- capture.output(print(verbs[[verb]](fix_strat_prop)))
+    expect_length(grep("A tbl_sample", output, fixed = TRUE), 1L)
+  }
+})
+
+test_that("weights print to three significant digits", {
+  # 1000 draws from two units weigh 0.002 each, which two decimals print as 0.
+  wr <- sampling_design() |>
+    draw(n = 1000, method = "srswr") |>
+    execute(data.frame(id = 1:2), seed = 1)
+  expect_identical(pillar::tbl_sum(wr)[["Weights"]], "0.002")
+  # Mean 1967.81, minimum 3.746, maximum 2622.5.
+  frame <- data.frame(
+    id = 1:5000,
+    size = c(rep(1, 4990), seq(100, 1000, length.out = 10))
+  )
+  pps <- sampling_design() |>
+    draw(n = 4, method = "pps_brewer", mos = size) |>
+    execute(frame, seed = 3)
+  expect_identical(pillar::tbl_sum(pps)[["Weights"]], "1970 [3.75, 2620]")
+  printed <- capture.output(print(summary(wr)))
+  expect_identical(printed[which(printed == "Weights") + 1L], "  0.002")
+  # One draw from 200,000 units weighs 200,000, printed in fixed notation.
+  one <- sampling_design() |>
+    draw(n = 1) |>
+    execute(data.frame(id = 1:2e5), seed = 1)
+  expect_identical(pillar::tbl_sum(one)[["Weights"]], "200000")
+  # Fixed notation from 1e-4 to below 1e7, scientific outside.
+  expect_identical(
+    format_weight_summary(9999999, 1e-4, 0),
+    "1e+07 [0.0001, 0]"
+  )
+  expect_identical(
+    format_weight_summary(9994999, 0.0001234, 3.21e-5),
+    "9990000 [0.000123, 3.21e-05]"
   )
 })

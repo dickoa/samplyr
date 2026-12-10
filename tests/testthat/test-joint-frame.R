@@ -50,9 +50,7 @@ joint_designs <- function(method, control, structure) {
 }
 
 joint_gap <- function(design, frame) {
-  sample <- suppressWarnings(
-    execute(design, frame, seed = 3, frame_digest = "full")
-  )
+  sample <- execute(design, frame, seed = 3, frame_digest = "full")
   from_frame <- joint_expectation(sample, frame)
   from_digest <- joint_expectation(sample)
   stages <- which(!vapply(from_frame, is.null, logical(1)))
@@ -191,7 +189,8 @@ test_that("a pool whose certainty units were taken is never empty", {
     for (seed in 1:50) {
       execute(no_certainty, frame, seed = seed)
     },
-    "zero selections"
+    "zero selections",
+    class = "samplyr_error_empty_selection"
   )
 })
 
@@ -337,7 +336,8 @@ test_that("a sampled unit no frame row matches is refused, not dropped", {
   changed$y[sample$id[1]] <- 0
   expect_error(
     joint_expectation(sample, changed),
-    "1 sampled unit matches no row"
+    "1 sampled unit matches no row",
+    class = "samplyr_error_joint_frame_key"
   )
 })
 
@@ -485,15 +485,21 @@ test_that("both routes order units by first appearance when pools interleave", {
     stratify_by(s2) |>
     cluster_by(blk) |>
     draw(n = 2, method = "pps_cps", mos = m2)
-  s <- suppressMessages(execute(design, frame, seed = 3, frame_digest = "full"))
+  s <- suppressMessages(
+    execute(design, frame, seed = 3, frame_digest = "full"),
+    classes = c(
+      "samplyr_message_certainty_selected",
+      "samplyr_message_singleton_pool"
+    )
+  )
 
   units <- as.data.frame(s)
   units <- units[!duplicated(units[c("st", "psu", "blk")]), ]
   pool <- paste(units$st, units$psu, units$s2)
   expect_true(anyDuplicated(rle(pool)$values) > 0L)
 
-  from_frame <- suppressMessages(joint_expectation(s, frame))$stage_2
-  from_digest <- suppressMessages(joint_expectation(s))$stage_2
+  from_frame <- joint_expectation(s, frame)$stage_2
+  from_digest <- joint_expectation(s)$stage_2
   expect_equal(from_frame, from_digest)
 
   # An independent reference built with sondage, pool by pool.
@@ -571,9 +577,7 @@ test_that("key columns named like internal counters are matched as keys", {
       add_stage()
     design <- do.call(cluster_by, list(design, as.name(name))) |>
       draw(n = 3, method = "pps_brewer", mos = m2)
-    s <- suppressMessages(
-      execute(design, frame, seed = 2, frame_digest = "full")
-    )
+    s <- execute(design, frame, seed = 2, frame_digest = "full")
     units <- as.data.frame(s)
     units <- units[!duplicated(units[c("psu", name)]), ]
     from_frame <- joint_expectation(s, frame)[[2]]
@@ -600,11 +604,14 @@ test_that("only a stage given a matrix makes the row order matter", {
       add_stage() |>
       draw(n = 4)
     phase1 <- execute(first, frame, seed = 1)
-    suppressMessages(execute(
-      sampling_design() |> stratify_by(psu) |> draw(n = 1, method = within),
-      phase1,
-      seed = 2
-    ))
+    suppressMessages(
+      execute(
+        sampling_design() |> stratify_by(psu) |> draw(n = 1, method = within),
+        phase1,
+        seed = 2
+      ),
+      classes = "samplyr_message_singleton_pool"
+    )
   }
   reversed <- frame[rev(seq_len(nrow(frame))), ]
   s <- composed("pps_cps", frame)
@@ -634,7 +641,7 @@ test_that("only a stage given a matrix makes the row order matter", {
   # reordered frame: systematic PPS, and a registered method.
   s <- composed("pps_systematic", frame)
   err <- expect_error(
-    suppressWarnings(joint_expectation(s, frame = reversed)),
+    joint_expectation(s, frame = reversed),
     class = "samplyr_error_joint_frame_mismatch"
   )
   expect_match(conditionMessage(err), "order-dependent")
@@ -673,7 +680,15 @@ test_that("a rare unit's chance is checked relative to its size", {
   )
   design <- sampling_design() |>
     draw(n = 2, method = "pps_poisson", mos = size, prn = u)
-  quiet <- function(expr) suppressWarnings(expr)
+  quiet <- function(expr) {
+    suppressWarnings(
+      expr,
+      classes = c(
+        "samplyr_warning_joint_frame_unverified",
+        "samplyr_warning_poisson_shortfall"
+      )
+    )
+  }
   sample <- quiet(execute(design, frame, seed = 1, frame_digest = "none"))
   expect_identical(sample$id, 1:2)
   expect_equal(1 / sample$.weight, c(2e-10 / (101 + 1e-10), 1))
@@ -683,5 +698,526 @@ test_that("a rare unit's chance is checked relative to its size", {
   expect_error(
     quiet(joint_expectation(sample, frame = changed)),
     class = "samplyr_error_joint_frame_mismatch"
+  )
+})
+
+test_that("joint_expectation returns list of correct length", {
+  jip <- joint_expectation(fix_multistage, test_frame)
+  expect_type(jip, "list")
+  expect_length(jip, 2)
+  # Stage 1 is PPS, so a matrix. Stage 2 is SRS, so NULL.
+  expect_true(is.matrix(jip[[1]]))
+  expect_null(jip[[2]])
+})
+
+test_that("joint_expectation stage argument filters correctly", {
+  jip <- joint_expectation(fix_multistage, test_frame, stages = 1)
+  expect_length(jip, 2)
+  expect_true(is.matrix(jip[[1]]))
+  expect_null(jip[[2]])
+})
+
+test_that("joint_expectation matrix is square and symmetric", {
+  jip <- joint_expectation(fix_pps_brewer, test_frame)
+  mat <- jip[[1]]
+
+  expect_true(is.matrix(mat))
+  expect_equal(nrow(mat), ncol(mat))
+  expect_equal(mat, t(mat), tolerance = 1e-10)
+})
+
+test_that("joint_expectation diagonal equals marginal pik", {
+  jip <- joint_expectation(fix_pps_brewer, test_frame)
+  mat <- jip[[1]]
+
+  pik_from_weights <- 1 / fix_pps_brewer$.weight_1
+  expect_equal(diag(mat), pik_from_weights, tolerance = 1e-6)
+})
+
+test_that("joint_expectation errors on invalid stage", {
+  expect_error(
+    joint_expectation(fix_srs, test_frame, stages = 2),
+    "Not executed stages: 2",
+    class = "samplyr_error_stage_selector"
+  )
+})
+
+test_that("joint_expectation requires integer stage values", {
+  expect_error(
+    joint_expectation(fix_srs, test_frame, stages = 1.5),
+    "whole, finite stage numbers",
+    class = "samplyr_error_stage_selector"
+  )
+})
+
+test_that("joint_expectation returns NULL for non-PPS stages", {
+  jip <- joint_expectation(fix_srs, test_frame)
+  expect_null(jip[[1]])
+})
+
+test_that("joint_expectation works with ppsmat for survey export", {
+  skip_if_not_installed("survey")
+
+  jip <- joint_expectation(fix_pps_brewer, test_frame)
+  svy <- as_svydesign(fix_pps_brewer, pps = survey::ppsmat(jip[[1]]))
+  # ppsmat designs return "pps"/"survey.design", not "survey.design2"
+  expect_s3_class(svy, "survey.design")
+})
+
+test_that("systematic PPS ppsmat export warns about unseen pair probabilities", {
+  skip_if_not_installed("survey")
+
+  frame <- data.frame(
+    id = seq_len(80),
+    mos = 1 + seq_len(80) %% 9
+  )
+  sample <- sampling_design() |>
+    draw(n = 12, method = "pps_systematic", mos = mos) |>
+    execute(frame, seed = 42)
+  joint <- joint_expectation(sample, frame)
+
+  expect_warning(
+    as_svydesign(sample, pps = survey::ppsmat(joint[[1L]])),
+    class = "samplyr_warning_systematic_ppsmat"
+  )
+  # A supplied matrix is not the systematic-variance warning's business.
+  expect_warning(
+    as_svydesign(sample, pps = "brewer"),
+    class = "samplyr_warning_systematic_variance"
+  )
+  classes <- character()
+  withCallingHandlers(
+    as_svydesign(sample, pps = survey::ppsmat(joint[[1L]])),
+    warning = function(w) {
+      classes <<- c(classes, class(w))
+      invokeRestart("muffleWarning")
+    }
+  )
+  expect_true("samplyr_warning_systematic_ppsmat" %in% classes)
+  expect_false("samplyr_warning_systematic_variance" %in% classes)
+})
+
+test_that("joint_expectation works with proportional allocation", {
+  jip <- joint_expectation(fix_strat_pps, test_frame, stages = 1)
+  mat <- jip[[1]]
+
+  expect_true(is.matrix(mat))
+  expect_equal(nrow(mat), ncol(mat))
+  sample_df <- as.data.frame(fix_strat_pps)
+  sample_clusters <- sample_df |>
+    dplyr::distinct(cluster, .keep_all = TRUE)
+  pik_from_weights <- 1 / sample_clusters$.weight_1
+  expect_equal(diag(mat), pik_from_weights, tolerance = 1e-6)
+})
+
+test_that("joint_expectation works with stage vector", {
+  jip <- joint_expectation(fix_multistage, test_frame, stages = c(1, 2))
+  expect_length(jip, 2)
+  expect_true(is.matrix(jip[[1]]))
+  expect_null(jip[[2]])
+})
+
+test_that("joint_expectation works with stratified pps_poisson and named frac", {
+  levels_s <- levels(test_frame$stratum)
+  frac_vec <- setNames(rep(0.15, length(levels_s)), levels_s)
+
+  sample <- sampling_design() |>
+    stratify_by(stratum) |>
+    draw(frac = frac_vec, method = "pps_poisson", mos = mos) |>
+    execute(test_frame, seed = 42)
+
+  jip <- joint_expectation(sample, test_frame)
+  mat <- jip[[1]]
+
+  expect_true(is.matrix(mat))
+  expect_equal(nrow(mat), ncol(mat))
+  expect_equal(mat, t(mat), tolerance = 1e-10)
+  pik_from_weights <- 1 / sample$.weight_1
+  expect_equal(diag(mat), pik_from_weights, tolerance = 1e-6)
+})
+
+test_that("joint_expectation works with frac data frame", {
+  frac_df <- data.frame(
+    stratum = levels(test_frame$stratum),
+    frac = c(0.18, 0.12, 0.18, 0.12)
+  )
+
+  sample <- sampling_design() |>
+    stratify_by(stratum) |>
+    draw(frac = frac_df, method = "pps_poisson", mos = mos) |>
+    execute(test_frame, seed = 42)
+
+  jip <- joint_expectation(sample, test_frame)
+  mat <- jip[[1]]
+
+  expect_true(is.matrix(mat))
+  expect_equal(nrow(mat), ncol(mat))
+  expect_equal(mat, t(mat), tolerance = 1e-10)
+
+  pik_from_weights <- 1 / sample$.weight_1
+  expect_equal(sort(diag(mat)), sort(pik_from_weights), tolerance = 1e-6)
+})
+
+test_that("joint_expectation decomposes certainty units correctly", {
+  frame <- data.frame(
+    id = paste0("u", 1:10),
+    size = c(5000, rep(20, 9))
+  )
+
+  sample <- sampling_design() |>
+    draw(n = 5, method = "pps_brewer", mos = size, certainty_size = 1000) |>
+    execute(frame, seed = 42)
+
+  jip <- joint_expectation(sample, frame)
+  mat <- jip[[1]]
+
+  expect_true(is.matrix(mat))
+  expect_equal(nrow(mat), ncol(mat))
+  expect_equal(mat, t(mat), tolerance = 1e-10)
+
+  pik_from_weights <- 1 / sample$.weight_1
+  expect_equal(diag(mat), pik_from_weights, tolerance = 1e-6)
+
+  cert_rows <- which(sample$.certainty_1)
+  if (length(cert_rows) > 0) {
+    expect_equal(
+      diag(mat)[cert_rows],
+      rep(1, length(cert_rows)),
+      tolerance = 1e-10
+    )
+    # Off-diagonal: certainty x non-certainty = pi_j
+    non_cert_rows <- setdiff(seq_len(nrow(mat)), cert_rows)
+    if (length(non_cert_rows) > 0) {
+      for (ci in cert_rows) {
+        expect_equal(
+          mat[ci, non_cert_rows],
+          pik_from_weights[non_cert_rows],
+          tolerance = 1e-6
+        )
+      }
+    }
+  }
+})
+
+test_that("joint_expectation honors explicit certainty thresholds", {
+  frame <- data.frame(
+    id = 1:100,
+    size = 1:100
+  )
+
+  sample <- sampling_design() |>
+    draw(n = 20, method = "pps_brewer", mos = size, certainty_size = 95) |>
+    execute(frame, seed = 1)
+
+  expect_true(any(sample$.certainty_1))
+
+  jip <- joint_expectation(sample, frame)
+  mat <- jip[[1]]
+
+  expect_true(is.matrix(mat))
+  expect_equal(nrow(mat), nrow(sample))
+  expect_equal(mat, t(mat), tolerance = 1e-10)
+
+  pik_from_weights <- 1 / sample$.weight_1
+  expect_equal(diag(mat), pik_from_weights, tolerance = 1e-8)
+  expect_equal(diag(mat)[sample$.certainty_1], rep(1, sum(sample$.certainty_1)))
+})
+
+test_that("joint_expectation cross-stratum entries equal pi_i * pi_j", {
+  jip <- joint_expectation(fix_strat_pps, test_frame)
+  mat <- jip[[1]]
+
+  # Cross-stratum entries are pi_i * pi_j, not 0.
+  expect_true(all(mat > 0))
+
+  pi_vec <- diag(mat)
+  expected_cross <- outer(pi_vec, pi_vec)
+  sample_clusters <- as.data.frame(fix_strat_pps) |>
+    dplyr::distinct(cluster, stratum)
+  strata <- sample_clusters$stratum
+  for (i in seq_along(strata)) {
+    for (j in seq_along(strata)) {
+      if (strata[i] != strata[j]) {
+        expect_equal(
+          mat[i, j],
+          expected_cross[i, j],
+          tolerance = 1e-12,
+          info = paste("Cross-stratum entry [", i, ",", j, "]")
+        )
+      }
+    }
+  }
+})
+
+test_that("joint_expectation matrix matches sample PSU ordering", {
+  jip <- joint_expectation(fix_strat_pps, test_frame)
+  mat <- jip[[1]]
+
+  sample_clusters <- as.data.frame(fix_strat_pps) |>
+    dplyr::distinct(cluster, .keep_all = TRUE)
+  pik_from_weights <- 1 / sample_clusters$.weight_1
+  expect_equal(diag(mat), pik_from_weights, tolerance = 1e-6)
+})
+
+test_that("joint_expectation with ppsmat gives valid SE for stratified PPS", {
+  skip_if_not_installed("survey")
+
+  # ppsmat needs one matrix row per sample row, so the PPS is unclustered.
+  sample <- sampling_design() |>
+    stratify_by(stratum) |>
+    draw(n = 5, method = "pps_brewer", mos = mos) |>
+    execute(test_frame, seed = 2025)
+
+  jip <- joint_expectation(sample, test_frame)
+
+  svy_exact <- as_svydesign(sample, pps = survey::ppsmat(jip[[1]]))
+  svy_brewer <- as_svydesign(sample)
+
+  est_exact <- survey::svymean(~mos, svy_exact)
+  est_brewer <- survey::svymean(~mos, svy_brewer)
+
+  expect_false(any(is.nan(survey::SE(est_exact))))
+  expect_equal(coef(est_exact), coef(est_brewer), tolerance = 1e-6)
+  expect_equal(
+    survey::SE(est_exact)[[1]],
+    survey::SE(est_brewer)[[1]],
+    tolerance = 1
+  )
+})
+
+test_that("joint_expectation with certainty works in stratified design", {
+  cert_frame <- test_frame
+  cert_frame$mos[cert_frame$cluster == "cl01"] <- 5000L
+
+  sample <- sampling_design() |>
+    stratify_by(stratum) |>
+    cluster_by(cluster) |>
+    draw(n = 3, method = "pps_brewer", mos = mos, certainty_size = 1000) |>
+    execute(cert_frame, seed = 42)
+
+  jip <- joint_expectation(sample, cert_frame)
+  mat <- jip[[1]]
+
+  expect_true(is.matrix(mat))
+  expect_equal(nrow(mat), ncol(mat))
+  expect_equal(mat, t(mat), tolerance = 1e-10)
+
+  sample_clusters <- as.data.frame(sample) |>
+    dplyr::distinct(cluster, .keep_all = TRUE)
+  pik_from_weights <- 1 / sample_clusters$.weight_1
+  expect_equal(diag(mat), pik_from_weights, tolerance = 1e-6)
+})
+
+test_that("joint_expectation works with pps_sps", {
+  jip <- joint_expectation(fix_pps_sps, test_frame)
+  jip_mat <- jip[[1]]
+
+  expect_true(is.matrix(jip_mat))
+  expect_equal(nrow(jip_mat), ncol(jip_mat))
+  expect_equal(nrow(jip_mat), nrow(fix_pps_sps))
+})
+
+test_that("joint_expectation works with pps_pareto", {
+  jip <- joint_expectation(fix_pps_pareto, test_frame)
+  jip_mat <- jip[[1]]
+
+  expect_true(is.matrix(jip_mat))
+  expect_equal(nrow(jip_mat), ncol(jip_mat))
+  expect_equal(nrow(jip_mat), nrow(fix_pps_pareto))
+})
+
+test_that("joint_expectation returns matrix for pps_multinomial", {
+  je <- joint_expectation(fix_pps_multinomial, test_frame)
+  mat <- je[[1]]
+
+  expect_true(is.matrix(mat))
+  expect_equal(nrow(mat), ncol(mat))
+  expect_equal(mat, t(mat), tolerance = 1e-10)
+  n_unique <- dplyr::n_distinct(fix_pps_multinomial$id)
+  expect_equal(nrow(mat), n_unique)
+})
+
+test_that("joint_expectation returns matrix for pps_chromy", {
+  je <- joint_expectation(fix_pps_chromy, test_frame)
+  mat <- je[[1]]
+
+  expect_true(is.matrix(mat))
+  expect_equal(nrow(mat), ncol(mat))
+  expect_equal(mat, t(mat), tolerance = 1e-10)
+  n_unique <- dplyr::n_distinct(fix_pps_chromy$id)
+  expect_equal(nrow(mat), n_unique)
+})
+
+test_that("joint_expectation accepts and validates Chromy nsim", {
+  expect_no_error(
+    je <- joint_expectation(fix_pps_chromy, test_frame, nsim = 25L)
+  )
+  expect_true(is.matrix(je[[1]]))
+
+  for (bad in list(0, -1, 2.5, NA_real_, Inf, c(1, 2), "10")) {
+    expect_error(
+      joint_expectation(fix_pps_chromy, test_frame, nsim = bad),
+      "single positive integer",
+      class = "samplyr_error_joint_argument"
+    )
+  }
+})
+
+test_that("chromy joint expectations are exact and leave the random stream alone", {
+  # sondage computes them in closed form (Chauvet 2021), so neither seed nor
+  # nsim reaches them, and computing them draws nothing.
+  set.seed(1)
+  before <- .Random.seed
+  a <- joint_expectation(fix_pps_chromy, test_frame)
+  expect_identical(.Random.seed, before)
+
+  expect_equal(joint_expectation(fix_pps_chromy, test_frame), a)
+
+  # A later draw must be unaffected by whether a joint was computed first.
+  set.seed(99)
+  with_joint <- {
+    invisible(joint_expectation(fix_pps_chromy, test_frame))
+    stats::runif(3)
+  }
+  set.seed(99)
+  expect_identical(stats::runif(3), with_joint)
+
+  expect_equal(joint_expectation(fix_pps_chromy, test_frame, seed = 2L), a)
+  expect_equal(joint_expectation(fix_pps_chromy, test_frame, nsim = 50L), a)
+
+  # An analytic method draws nothing, so seed cannot reach it.
+  expect_equal(
+    joint_expectation(fix_pps_multinomial, test_frame, seed = 1L),
+    joint_expectation(fix_pps_multinomial, test_frame, seed = 12345L)
+  )
+})
+
+test_that("joint_expectation validates seed and refuses it in activation mode", {
+  for (bad in list(2.5, NA_integer_, Inf, c(1, 2), "10", numeric(0))) {
+    expect_error(
+      joint_expectation(fix_pps_chromy, test_frame, seed = bad),
+      "single integer",
+      class = "samplyr_error_joint_argument"
+    )
+  }
+  # The refusal must name seed rather than report nsim, which was not given.
+  err <- tryCatch(
+    joint_expectation(fix_pps_chromy, period = c(1, 2), seed = 3L),
+    error = function(e) e
+  )
+  expect_s3_class(err, "samplyr_error_joint_activation_arguments")
+  expect_match(conditionMessage(err), "seed")
+  expect_false(grepl("nsim", conditionMessage(err)))
+})
+
+test_that("joint_expectation for pps_multinomial diagonal matches E[n_i^2]", {
+  frame <- data.frame(
+    id = 1:20,
+    size = c(50, 40, 30, rep(10, 17))
+  )
+
+  sample <- sampling_design() |>
+    draw(n = 5, method = "pps_multinomial", mos = size) |>
+    execute(frame, seed = 42)
+
+  je <- joint_expectation(sample, frame)
+  mat <- je[[1]]
+
+  # The diagonal is E[n_i^2] = n * (n - 1) * p_i^2 + n * p_i, not E[n_i].
+  mos_vals <- frame$size
+  n <- 5
+  p <- mos_vals / sum(mos_vals)
+  eh_sq <- n * (n - 1) * p^2 + n * p
+
+  unique_ids <- unique(sample$id)
+  expect_equal(diag(mat), eh_sq[unique_ids], tolerance = 1e-10)
+})
+
+test_that("joint_expectation for pps_multinomial with n > N is not truncated", {
+  frame <- data.frame(
+    id = 1:5,
+    mos = c(1, 2, 3, 4, 5)
+  )
+  n <- 10L
+
+  sample <- sampling_design() |>
+    draw(n = n, method = "pps_multinomial", mos = mos) |>
+    execute(frame, seed = 1)
+
+  je <- joint_expectation(sample, frame)
+  mat <- je[[1]]
+
+  p <- frame$mos / sum(frame$mos)
+  eh_sq <- n * (n - 1) * p^2 + n * p
+
+  unique_ids <- unique(sample$id)
+  expect_equal(diag(mat), eh_sq[unique_ids], tolerance = 1e-10)
+  expect_equal(sum(diag(mat)), sum(eh_sq[unique_ids]), tolerance = 1e-10)
+})
+
+test_that("joint_expectation for stratified pps_multinomial works", {
+  sample <- sampling_design() |>
+    stratify_by(stratum) |>
+    draw(n = 5, method = "pps_multinomial", mos = mos) |>
+    execute(test_frame, seed = 42)
+
+  je <- joint_expectation(sample, test_frame)
+  mat <- je[[1]]
+
+  expect_true(is.matrix(mat))
+  expect_equal(nrow(mat), ncol(mat))
+  expect_equal(mat, t(mat), tolerance = 1e-10)
+})
+
+test_that("a frame column named .draw_ splits no pool below a stage drawn once", {
+  # Below a without-replacement ancestor no hit column qualifies a pool, so a
+  # user column of that empty name must change nothing.
+  areas <- data.frame(ea = 1:4)
+  households <- data.frame(
+    ea = rep(1:4, each = 5L),
+    hh = rep(1:5, 4L),
+    mos = rep(1:5, 4L)
+  )
+  all_split <- households
+  all_split$.draw_ <- all_split$hh
+  some_split <- households
+  some_split$.draw_ <- ifelse(some_split$ea == 2, 1L, some_split$hh)
+  design <- sampling_design() |>
+    add_stage(label = "Areas") |>
+    cluster_by(ea) |>
+    draw(n = 3) |>
+    add_stage(label = "Households") |>
+    cluster_by(hh) |>
+    draw(n = 3, method = "pps_systematic", mos = mos)
+  draw_with <- function(listing, digest = "full") {
+    suppressMessages(execute(
+      design,
+      list(areas, listing),
+      seed = 12,
+      frame_digest = digest
+    ))
+  }
+  base <- draw_with(households)
+  split <- draw_with(all_split)
+  expect_identical(split$hh, base$hh)
+  expect_identical(split$.weight, base$.weight)
+
+  from_frame <- function(s, listing) {
+    joint_expectation(s, list(areas, listing), stages = 2)$stage_2
+  }
+  expect_equal(from_frame(split, all_split), from_frame(base, households))
+  expect_equal(from_frame(base, households)[1, 2], 0.4)
+
+  pools <- function(listing) {
+    summary(draw_with(listing, "none"))$stages_summary[[2]]$realization$n_pools
+  }
+  expect_identical(pools(all_split), pools(households))
+  expect_identical(pools(households), 3L)
+
+  # The digest route matches its rows whatever their order.
+  backwards <- function(s) dplyr::arrange(s, dplyr::desc(.sample_id))
+  expect_equal(
+    joint_expectation(backwards(draw_with(some_split)), stages = 2)$stage_2,
+    joint_expectation(backwards(base), stages = 2)$stage_2
   )
 })

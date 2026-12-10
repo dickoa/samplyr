@@ -198,7 +198,10 @@ test_that("a secondary stage reads labels within each selected parent", {
     add_stage() |>
     stratify_by(st) |>
     draw(n = c("1e+05" = 1L, "2e+05" = 2L))
-  expect_true(suppressMessages(validate_frame(design, frame)))
+  expect_true(suppressMessages(
+    validate_frame(design, frame),
+    classes = "samplyr_message_absent_strata"
+  ))
   absent <- list()
   s <- withCallingHandlers(
     execute(design, frame, seed = 1),
@@ -279,7 +282,16 @@ sl_cert_design <- function(labels, threshold, values = c(39, 50)) {
   do.call(draw, c(list(sampling_design() |> stratify_by(st)), args))
 }
 
-sl_quiet <- function(expr) suppressWarnings(suppressMessages(expr))
+sl_quiet <- function(expr) {
+  suppressMessages(
+    expr,
+    classes = c(
+      "samplyr_message_absent_strata",
+      "samplyr_message_frame_unselected_rows",
+      "samplyr_message_singleton_pool"
+    )
+  )
+}
 
 sl_cert_spellings <- list(
   typed = c(1e5, 2e5),
@@ -892,9 +904,9 @@ test_that("a continuation gives the same sample from a full or a selected listin
   checked <- character(0)
   for (route in names(routes)) {
     parent <- do.call(sl_continued, routes[[route]])
-    full <- sl_quiet(execute(parent, listing, stages = 2, seed = 1))
+    full <- sl_quiet(execute(parent, listing, stages = 2, seed = 1000))
     selected <- sl_quiet(
-      execute(parent, listing[listing$psu == 1, ], stages = 2, seed = 1)
+      execute(parent, listing[listing$psu == 1, ], stages = 2, seed = 1000)
     )
     expect_identical(full$id, selected$id, info = route)
     expect_identical(full$.weight, selected$.weight, info = route)
@@ -916,7 +928,7 @@ test_that("a continuation still refuses what its selected parent cannot read", {
   listing <- sl_listing()
   continue <- function(table, frame = listing) {
     parent <- sl_continued(n = table, listing = frame)
-    sl_quiet(execute(parent, frame, stages = 2, seed = 1))
+    sl_quiet(execute(parent, frame, stages = 2, seed = 1000))
   }
   # Both strata under the selected parent.
   both <- listing
@@ -997,9 +1009,9 @@ test_that("a continuation reads separate registers and numeric parent labels", {
       }
       seed <- seed + 1
     }
-    full <- sl_quiet(execute(parent, units, stages = 2, seed = 1))
+    full <- sl_quiet(execute(parent, units, stages = 2, seed = 1000))
     selected <- sl_quiet(
-      execute(parent, units[units$psu == 1e5, ], stages = 2, seed = 1)
+      execute(parent, units[units$psu == 1e5, ], stages = 2, seed = 1000)
     )
     expect_identical(full$id, selected$id, info = spelling)
     expect_identical(nrow(full), 2L, info = spelling)
@@ -1052,9 +1064,9 @@ test_that("a third stage continued under two completed ancestors reads its paren
     }
     seed <- seed + 1
   }
-  full <- sl_quiet(execute(parent, frame, stages = 3, seed = 1))
+  full <- sl_quiet(execute(parent, frame, stages = 3, seed = 1000))
   selected <- sl_quiet(
-    execute(parent, frame[frame$psu == 1, ], stages = 3, seed = 1)
+    execute(parent, frame[frame$psu == 1, ], stages = 3, seed = 1000)
   )
   expect_identical(full$id, selected$id)
   expect_identical(as.vector(table(full$ssu)), c(2L, 2L))
@@ -1082,7 +1094,7 @@ test_that("an unkeyed size may name a stratum only an unselected parent holds", 
       }
       seed <- seed + 1
     }
-    sl_quiet(execute(parent, listing, stages = 2, seed = 1))
+    sl_quiet(execute(parent, listing, stages = 2, seed = 1000))
   }
   # 2e+05 is in PSU 2 alone, which the sample did not select.
   expect_identical(nrow(continue(c("1e+05" = 2L, "2e+05" = 3L))), 2L)
@@ -1229,7 +1241,7 @@ test_that("a continuation under the spelled stratum's parent draws its take", {
       }
       seed <- seed + 1
     }
-    s <- sl_quiet(execute(parent, frame, stages = 2, seed = 1))
+    s <- sl_quiet(execute(parent, frame, stages = 2, seed = 1000))
     expect_identical(nrow(s), 2L, info = wanted)
     expect_true(all(s$psu == wanted), info = wanted)
   }
@@ -1325,7 +1337,7 @@ test_that("a selected parent written in either spelling keeps its unknown-stratu
       seed <- seed + 1
     }
     expect_error(
-      sl_quiet(execute(parent, listing, stages = 2, seed = 1)),
+      sl_quiet(execute(parent, listing, stages = 2, seed = 1000)),
       class = "samplyr_error_alloc_unknown_strata",
       info = label
     )

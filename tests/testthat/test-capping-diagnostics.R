@@ -116,9 +116,20 @@ test_that("a long pool list is named in part and counted in full", {
     class = "samplyr_warning_size_capped"
   )
 
-  # The condition still carries every key, however many are printed.
-  events <- capture_capped(execute(many_pool_design(60), frame, seed = 1))
-  expect_length(events[[1]]$payload$pool_keys, 40L)
+  # The condition still carries every key, however many are printed, and
+  # its message says where they are.
+  sample <- NULL
+  events <- capture_capped(
+    sample <- execute(many_pool_design(60), frame, seed = 1)
+  )
+  expect_setequal(events[[1]]$payload$pool_keys, sprintf("c%03d", 1:40))
+  expect_match(
+    cli::ansi_strip(conditionMessage(events[[1]])),
+    "The pool_keys field of this warning's payload names every capped pool",
+    fixed = TRUE
+  )
+  pools <- frame_summary(sample, detail = "pool")
+  expect_identical(sum(pools$capped, na.rm = TRUE), 40L)
 })
 
 test_that("the full pool list survives frame_digest = \"none\"", {
@@ -224,7 +235,8 @@ test_that("the digest marks exactly the pools that capped", {
       short_psu_frame(),
       seed = 1,
       frame_digest = "full"
-    )
+    ),
+    classes = "samplyr_warning_size_capped"
   )
 
   pools <- frame_summary(sample, detail = "pool")
@@ -242,7 +254,8 @@ test_that("the stage summary counts the pools that capped", {
       short_psu_frame(),
       seed = 1,
       frame_digest = "full"
-    )
+    ),
+    classes = "samplyr_warning_size_capped"
   )
   recorded <- frame_summary(sample)
   expect_identical(recorded$n_capped, c(0L, 3L))
@@ -384,7 +397,11 @@ test_that("a random-size target above the population caps the nominal target", {
     )
 
     sample <- suppressWarnings(
-      execute(design, frame, seed = 1, frame_digest = "full")
+      execute(design, frame, seed = 1, frame_digest = "full"),
+      classes = c(
+        "samplyr_warning_nominal_cap",
+        "samplyr_warning_poisson_shortfall"
+      )
     )
     expect_false(any(frame_summary(sample, detail = "pool")$capped))
   }
@@ -396,10 +413,16 @@ test_that("the nominal cap reports the target it capped to, not a count", {
 
   # The frame also saturates, so a shortfall is reported alongside.
   w <- NULL
-  sample <- suppressWarnings(withCallingHandlers(
-    execute(design, frame, seed = 1),
-    samplyr_warning_nominal_cap = function(cnd) w <<- cnd
-  ))
+  sample <- suppressWarnings(
+    withCallingHandlers(
+      execute(design, frame, seed = 1),
+      samplyr_warning_nominal_cap = function(cnd) w <<- cnd
+    ),
+    classes = c(
+      "samplyr_warning_nominal_cap",
+      "samplyr_warning_poisson_shortfall"
+    )
+  )
 
   expect_equal(w$payload$n_requested, 20)
   expect_equal(w$payload$n_available, 10)
@@ -436,15 +459,18 @@ test_that("a fixed-size target above the population is still a population cap", 
   design <- sampling_design() |> draw(n = 20)
 
   ops <- character(0)
-  suppressWarnings(withCallingHandlers(
-    execute(design, frame, seed = 1),
-    condition = function(cnd) {
-      op <- cnd$operation
-      if (!is.null(op)) {
-        ops <<- c(ops, op)
+  suppressWarnings(
+    withCallingHandlers(
+      execute(design, frame, seed = 1),
+      condition = function(cnd) {
+        op <- cnd$operation
+        if (!is.null(op)) {
+          ops <<- c(ops, op)
+        }
       }
-    }
-  ))
+    ),
+    classes = "samplyr_warning_census"
+  )
   expect_identical(unique(ops), "population_cap")
 
   expect_equal(
@@ -779,6 +805,34 @@ test_that("replicates that agree do not claim to have varied", {
   )
   expect_false(w$payload$varied)
   expect_equal(w$payload$n_replicates, 4L)
+})
+
+test_that("certainty pools are counted in one replicate, as the units are", {
+  # Each PSU holds a unit of size 30 in 33, above half its pool, so each of
+  # the two PSUs drawn has one certainty unit. The replicates draw other PSUs.
+  frame <- data.frame(
+    psu = rep(1:4, each = 4),
+    id = 1:16,
+    m = rep(c(30, 1, 1, 1), 4)
+  )
+  design <- sampling_design() |>
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 2) |>
+    add_stage() |>
+    draw(n = 2, method = "pps_brewer", mos = m)
+  m <- capture_one(
+    execute(design, frame, seed = 3, reps = 3),
+    "samplyr_message_certainty_selected"
+  )
+  expect_true(m$payload$varied)
+  expect_gt(length(m$payload$pool_keys), 2L)
+  expect_identical(m$payload$n_keyed, 2L)
+  expect_match(
+    cli::ansi_strip(conditionMessage(m)),
+    "Stage 2: 2 units in 2 of 2 pools are selected with certainty.",
+    fixed = TRUE
+  )
 })
 
 test_that("an unreplicated execution reports its own totals", {
@@ -1396,7 +1450,7 @@ test_that("only fixed-size strata without replacement are judged", {
   expect_length(quiet, 4L)
   for (name in names(quiet)) {
     found <- capture_singletons(
-      suppressWarnings(execute(quiet[[name]], frame, seed = 1))
+      execute(quiet[[name]], frame, seed = 1)
     )
     expect_length(found, 0L)
   }
@@ -1658,7 +1712,10 @@ test_that("a preview counts the units an allocation moved", {
   per_stratum <- sampling_design() |> stratify_by(stratum) |> draw(n = 1)
   expect_identical(frame_summary(per_stratum, frame)$n_moved, NA_real_)
 
-  sample <- suppressMessages(execute(equal, frame, seed = 1))
+  sample <- suppressMessages(
+    execute(equal, frame, seed = 1),
+    classes = "samplyr_message_allocation_capped"
+  )
   expect_identical(frame_summary(sample)$n_moved, NA_real_)
 })
 
@@ -1722,7 +1779,10 @@ test_that("validate_frame() states the split of a shared n", {
 
   # The message comes from the check, not from drawing.
   expect_length(
-    suppressMessages(capture_allocation(execute(equal, frame, seed = 1))),
+    suppressMessages(
+      capture_allocation(execute(equal, frame, seed = 1)),
+      classes = "samplyr_message_singleton_pool"
+    ),
     0L
   )
   per_stratum <- sampling_design() |> stratify_by(region) |> draw(n = 2)
@@ -1837,7 +1897,10 @@ test_that("a preview marks the pools a tie decided", {
   expect_true(all(is.na(
     frame_summary(per_stratum, frame, detail = "pool")$tied
   )))
-  sample <- suppressMessages(execute(design4, frame, seed = 1))
+  sample <- suppressMessages(
+    execute(design4, frame, seed = 1),
+    classes = "samplyr_message_singleton_pool"
+  )
   expect_identical(frame_summary(sample)$n_tied, NA_integer_)
   expect_true(all(is.na(frame_summary(sample, detail = "pool")$tied)))
 })
@@ -1906,8 +1969,14 @@ test_that("on_capped = \"warn\" keeps the take-all rule", {
     draw(n = 2) |>
     add_stage("unit") |>
     draw(n = 10)
-  a <- suppressWarnings(execute(strict, short_psu_frame(), seed = 1))
-  b <- suppressWarnings(execute(default, short_psu_frame(), seed = 1))
+  a <- suppressWarnings(
+    execute(strict, short_psu_frame(), seed = 1),
+    classes = "samplyr_warning_size_capped"
+  )
+  b <- suppressWarnings(
+    execute(default, short_psu_frame(), seed = 1),
+    classes = "samplyr_warning_size_capped"
+  )
   expect_identical(a$id, b$id)
   expect_identical(a$.weight, b$.weight)
   expect_identical(
@@ -1963,7 +2032,10 @@ test_that("an allocated total above the population counts as capped", {
   moved <- sampling_design() |>
     stratify_by(stratum, alloc = "equal") |>
     draw(n = 7, min_n = 1, on_capped = "error")
-  expect_no_error(suppressMessages(execute(moved, frame, seed = 1)))
+  expect_no_error(suppressMessages(
+    execute(moved, frame, seed = 1),
+    classes = "samplyr_message_allocation_capped"
+  ))
 })
 
 test_that("on_capped = \"error\" is refused where no fixed take falls short", {
@@ -2165,15 +2237,33 @@ test_that("frame values holding braces print as they stand in messages", {
     class = "samplyr_error_frame_missing_vars"
   )
   braced <- stats::setNames(frame, c("{r}", "y"))
-  sample <- suppressMessages(execute(
+  sample <- execute(
     sampling_design() |> stratify_by(`{r}`) |> draw(n = 2),
     braced,
     seed = 1
-  ))
+  )
   sample[["{r}"]] <- NULL
   err <- expect_error(
     as_svydesign(sample),
     class = "samplyr_error_modified_sample"
   )
   expect_match(conditionMessage(err), "{r} was dropped", fixed = TRUE)
+})
+
+test_that("a take above the integer range reports its exact total", {
+  frame <- data.frame(id = 1:20, g = rep(c("a", "b"), each = 10))
+  design <- sampling_design() |>
+    stratify_by(g) |>
+    draw(n = c(a = .Machine$integer.max, b = 3))
+  w <- NULL
+  s <- withCallingHandlers(
+    execute(design, frame, seed = 1),
+    samplyr_warning_size_capped = function(cnd) {
+      w <<- cnd
+      invokeRestart("muffleWarning")
+    }
+  )
+  expect_identical(nrow(s), 13L)
+  expect_identical(w$payload$n_requested, .Machine$integer.max + 3)
+  expect_match(conditionMessage(w), "2147483650 units", fixed = TRUE)
 })

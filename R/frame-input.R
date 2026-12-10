@@ -18,8 +18,10 @@
 #' # Continuing fieldwork
 #'
 #' Use `execute(partial_sample, next_register)` to resume the same design
-#' after listing. The earlier selection and weights are retained, and
-#' omitting `stages` executes every remaining stage. If one supplied frame
+#' after listing. The earlier selection and weights are retained, the
+#' columns of the selected units are carried onto the register as
+#' [execute()] describes for one register per stage, and omitting `stages`
+#' executes every remaining stage. If one supplied frame
 #' could cover either the next stage or several remaining stages, the two
 #' draw different samples, so `execute()` refuses to guess and asks for
 #' `stages` (`samplyr_error_ambiguous_continuation`). [validate_frame()]
@@ -93,7 +95,7 @@ NULL
 #' @noRd
 prepare_frame <- function(frame) {
   if (dplyr::is_grouped_df(frame) || inherits(frame, "rowwise_df")) {
-    cli::cli_inform(
+    inform_samplyr(
       c(
         "samplyr ignores the grouping of a grouped or rowwise frame.",
         "i" = "Grouping does not stratify a design. Declare strata with
@@ -349,4 +351,49 @@ check_serialization_frame_count <- function(
     ),
     call = call
   )
+}
+
+#' Validate names before execute() adds sampling columns
+#' @noRd
+validate_execute_frame_names <- function(
+  frame,
+  index,
+  label = "",
+  allow_generated = FALSE,
+  call = rlang::caller_env()
+) {
+  token <- sentence_frame_token(index, label)
+  nms <- names(frame)
+  if (anyDuplicated(nms) > 0L) {
+    duplicated_names <- unique(nms[
+      duplicated(nms) | duplicated(nms, fromLast = TRUE)
+    ])
+    abort_samplyr(
+      c(
+        "{token} must have unique column names.",
+        "x" = "Duplicated names: {.field {duplicated_names}}"
+      ),
+      class = "samplyr_error_frame_duplicate_names",
+      call = call
+    )
+  }
+
+  if (allow_generated) {
+    return(invisible(NULL))
+  }
+
+  reserved <- samplyr_reserved_names(nms)
+  if (length(reserved) > 0L) {
+    abort_samplyr(
+      c(
+        "{token} uses column names reserved by {.pkg samplyr}.",
+        "x" = "Reserved names: {.field {reserved}}",
+        "i" = "Rename these input columns before calling {.fn execute}."
+      ),
+      class = "samplyr_error_frame_reserved_names",
+      call = call
+    )
+  }
+
+  invisible(NULL)
 }

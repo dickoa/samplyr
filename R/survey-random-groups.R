@@ -55,6 +55,17 @@ build_random_groups_svrepdesign <- function(
   result
 }
 
+#' Whether a stage the sample executed drew on permanent random numbers
+#' @noRd
+sample_uses_prn <- function(x) {
+  design <- get_design(x)
+  any(vapply(
+    get_stages_executed(x),
+    function(k) !is_null(design$stages[[k]]$draw_spec$prn),
+    logical(1)
+  ))
+}
+
 #' What keeps a sample from random groups, in the order the export checks it
 #'
 #' Shared by the export and by `variance_estimators()`.
@@ -69,7 +80,16 @@ random_groups_input_problem <- function(x) {
       class = input,
       message = c(
         "Random groups need a sample with at least two replicates.",
-        "i" = "Execute the design with {.code execute(..., reps = R)}."
+        if (sample_uses_prn(x)) {
+          c(
+            "x" = "A stage drawn on permanent random numbers takes the same
+                   units in every replicate, so {.fn execute} refuses
+                   {.arg reps}.",
+            "i" = "Choose another estimator in {.fn variance_estimators}."
+          )
+        } else {
+          c("i" = "Execute the design with {.code execute(..., reps = R)}.")
+        }
       )
     ))
   }

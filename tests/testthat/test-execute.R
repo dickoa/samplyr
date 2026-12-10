@@ -90,7 +90,8 @@ test_that("execute() requires at least one frame", {
 
   expect_error(
     execute(d),
-    "data frame"
+    "data frame",
+    class = "samplyr_error_frame_count"
   )
 })
 
@@ -102,7 +103,8 @@ test_that("execute() validates incomplete design", {
 
   expect_error(
     execute(d, frame, seed = 42),
-    "missing.*draw"
+    "missing.*draw",
+    class = "samplyr_error_stage_incomplete"
   )
 })
 
@@ -162,12 +164,14 @@ test_that("execute() validates seed is a single integer", {
 
   expect_error(
     execute(design, frame, seed = 1.5),
-    "single integer"
+    "single integer",
+    class = "samplyr_error_seed_range"
   )
 
   expect_error(
     execute(design, frame, seed = NA_real_),
-    "single integer"
+    "single integer",
+    class = "samplyr_error_seed_range"
   )
 })
 
@@ -557,7 +561,8 @@ test_that("execute(design) with stages = 2 errors (must start at 1)", {
 
   expect_error(
     execute(design, frame, stages = 2, seed = 1),
-    "must start at stage 1"
+    "must start at stage 1",
+    class = "samplyr_error_stage_selector"
   )
 })
 
@@ -567,7 +572,8 @@ test_that("execute(design) with stages = c(2, 3) errors (must start at 1)", {
 
   expect_error(
     execute(design, frame, stages = c(2, 3), seed = 1),
-    "must start at stage 1"
+    "must start at stage 1",
+    class = "samplyr_error_stage_selector"
   )
 })
 
@@ -577,7 +583,8 @@ test_that("execute(design) with stages = 3 errors (must start at 1)", {
 
   expect_error(
     execute(design, frame, stages = 3, seed = 1),
-    "must start at stage 1"
+    "must start at stage 1",
+    class = "samplyr_error_stage_selector"
   )
 })
 
@@ -587,7 +594,8 @@ test_that("execute(design) with stages = c(1, 3) errors (gap)", {
 
   expect_error(
     execute(design, frame, stages = c(1, 3), seed = 1),
-    "contiguous"
+    "contiguous",
+    class = "samplyr_error_stage_selector"
   )
 })
 
@@ -624,7 +632,8 @@ test_that("execute(design) with stages = 0 errors", {
 
   expect_error(
     execute(design, frame, stages = 0, seed = 1),
-    "stages"
+    "stages",
+    class = "samplyr_error_stage_selector"
   )
 })
 
@@ -634,7 +643,8 @@ test_that("execute(design) with non-integer stages errors", {
 
   expect_error(
     execute(design, frame, stages = 1.5, seed = 1),
-    "stages"
+    "stages",
+    class = "samplyr_error_stage_selector"
   )
 })
 
@@ -644,7 +654,8 @@ test_that("execute(design) with stages = 4 errors (exceeds n_stages)", {
 
   expect_error(
     execute(design, frame, stages = 4, seed = 1),
-    "stages"
+    "stages",
+    class = "samplyr_error_stage_selector"
   )
 })
 
@@ -656,7 +667,8 @@ test_that("continuation with stages = 3 after stage 1 errors (skips stage 2)", {
 
   expect_error(
     execute(s1, frame, stages = 3, seed = 2),
-    "must continue from stage 2"
+    "must continue from stage 2",
+    class = "samplyr_error_stage_selector"
   )
 })
 
@@ -668,7 +680,8 @@ test_that("continuation with stages = c(2, 3) after stages c(1, 2) errors (alrea
 
   expect_error(
     execute(s12, frame, stages = c(2, 3), seed = 2),
-    "already executed"
+    "already executed",
+    class = "samplyr_error_stage_selector"
   )
 })
 
@@ -680,7 +693,8 @@ test_that("continuation with stages = c(2, 4) errors on out-of-bounds", {
 
   expect_error(
     execute(s1, frame, stages = c(2, 4), seed = 2),
-    "stages"
+    "stages",
+    class = "samplyr_error_stage_selector"
   )
 })
 
@@ -1032,7 +1046,7 @@ test_that("plain data frame as frame does not trigger multiphase", {
 
 ## Seeds reused across linked calls
 
-test_that("a linked call restarting the recorded seed warns", {
+test_that("a linked call restarting the recorded seed is refused", {
   areas <- data.frame(area = 1:2)
   listing <- data.frame(
     area = rep(1:2, each = 2),
@@ -1045,39 +1059,37 @@ test_that("a linked call restarting the recorded seed warns", {
     draw(n = 1, method = "systematic") |>
     add_stage(label = "Households") |>
     draw(n = 1, method = "systematic")
-  quiet <- function(expr) suppressMessages(suppressWarnings(expr))
+  # Oracle: enumeration (rung 2). Each systematic start picks one of two
+  # units, so distinct seeds reach all four households.
   pick <- function(seed1, seed2) {
     first <- execute(linked, areas, stages = 1, seed = seed1)
-    s <- quiet(execute(first, listing, seed = seed2))
+    s <- execute(first, listing, seed = seed2)
     paste(s$area, s$household)
   }
-  # Oracle: enumeration (rung 2). Each systematic start picks one of two
-  # units, so distinct starts give each household chance 1/4. A reused seed
-  # repeats the start, so households 1 1 and 2 2 have chance 1/2 each.
-  reused <- vapply(1:40, function(s) pick(s, s), "")
-  expect_setequal(unique(reused), c("1 1", "2 2"))
   distinct <- vapply(1:40, function(s) pick(s, s + 1000L), "")
   expect_setequal(unique(distinct), c("1 1", "1 2", "2 1", "2 2"))
 
   first <- execute(linked, areas, stages = 1, seed = 3)
-  expect_warning(
+  expect_error(
     execute(first, listing, seed = 3),
-    class = "samplyr_warning_stage_seed_reused"
+    "Seed 3 is the seed an earlier linked call recorded",
+    fixed = TRUE,
+    class = "samplyr_error_stage_seed_reused"
   )
-  expect_no_warning(execute(first, listing, seed = 4))
+  expect_no_condition(execute(first, listing, seed = 4))
   # A new phase drawn from a sample with that sample's seed.
   phase1 <- execute(sampling_design() |> draw(n = 3), listing, seed = 9)
-  expect_warning(
+  expect_error(
     execute(sampling_design() |> draw(n = 2), phase1, seed = 9),
-    class = "samplyr_warning_stage_seed_reused"
+    class = "samplyr_error_stage_seed_reused"
   )
   # Stages that read no stream, in either call: take-all, permanent
   # random numbers.
-  expect_no_warning(
+  expect_no_condition(
     execute(sampling_design() |> draw(frac = 1), phase1, seed = 9)
   )
   census <- execute(sampling_design() |> draw(frac = 1), listing, seed = 9)
-  expect_no_warning(
+  expect_no_condition(
     execute(sampling_design() |> draw(n = 2), census, seed = 9)
   )
   numbered <- transform(listing, u = c(.1, .6, .3, .8))
@@ -1087,24 +1099,377 @@ test_that("a linked call restarting the recorded seed warns", {
     draw(n = 1, method = "systematic") |>
     add_stage(label = "Households") |>
     draw(n = 1, prn = u)
-  expect_no_warning(execute(
+  expect_no_condition(execute(
     execute(on_prn, areas, stages = 1, seed = 3),
     numbered,
     seed = 3
   ))
   unseeded <- execute(linked, areas, stages = 1)
-  expect_no_warning(execute(unseeded, listing))
+  expect_no_condition(execute(unseeded, listing))
   # Replicates draw their seeds from the same seed in both calls.
   replicated <- execute(linked, areas, stages = 1, seed = 3, reps = 3)
-  expect_warning(
+  expect_error(
     execute(replicated, listing, seed = 3),
-    class = "samplyr_warning_stage_seed_reused"
+    class = "samplyr_error_stage_seed_reused"
   )
-  # A replay reruns the same calls, so it warns and returns the same rows.
-  sample <- quiet(execute(first, listing, seed = 3))
+})
+
+test_that("a call restarting the seed of any earlier linked call is refused", {
+  areas <- data.frame(ea = 1:2)
+  segments <- data.frame(ea = 1:2, segment = 1L)
+  listing <- data.frame(
+    ea = rep(1:2, each = 2),
+    segment = 1L,
+    hh = rep(1:2, 2),
+    y = c(1, 100, 100, 1)
+  )
+  design <- sampling_design() |>
+    add_stage(label = "Areas") |>
+    cluster_by(ea) |>
+    draw(n = 1, method = "systematic") |>
+    add_stage(label = "Segments") |>
+    cluster_by(segment) |>
+    draw(frac = 1) |>
+    add_stage(label = "Households") |>
+    draw(n = 1, method = "systematic")
+  # Oracle: enumeration. Distinct starts give the totals 4 and 400, whose
+  # mean is the population total 202.
+  total <- function(seed, last) {
+    first <- execute(design, areas, stages = 1, seed = seed)
+    second <- execute(first, segments, stages = 2, seed = seed + 1L)
+    third <- execute(second, listing, seed = last)
+    sum(third$y * third$.weight)
+  }
+  expect_setequal(
+    unique(vapply(1:12, function(s) total(s, s + 7L), 0)),
+    c(4, 400)
+  )
+
+  first <- execute(design, areas, stages = 1, seed = 1)
+  second <- execute(first, segments, stages = 2, seed = 2)
+  expect_error(
+    execute(second, listing, seed = 1),
+    class = "samplyr_error_stage_seed_reused"
+  )
+  expect_no_condition(execute(second, listing, seed = 8))
+  # The middle call takes every segment, so reusing its seed restarts no draw.
+  middle <- execute(first, segments, stages = 2, seed = 1)
+  expect_no_condition(execute(middle, listing, seed = 8))
+
+  # An earlier phase's first call counts too.
+  big <- data.frame(ea = rep(1:20, each = 5), hh = 1:100)
+  two <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 10) |>
+    add_stage() |>
+    draw(frac = 1)
+  phase1 <- execute(execute(two, big, stages = 1, seed = 9), big, seed = 10)
+  expect_error(
+    execute(sampling_design() |> draw(n = 10), phase1, seed = 9),
+    class = "samplyr_error_stage_seed_reused"
+  )
+
+  # A replicated call draws its replicate seeds from its seed, so it
+  # restarts only another replicated call.
+  single <- execute(design, areas, stages = 1, seed = 3)
+  expect_no_condition(execute(
+    single,
+    segments,
+    stages = 2:3,
+    seed = 3,
+    reps = 3,
+    listing
+  ))
+  replicated <- execute(design, areas, stages = 1, seed = 4, reps = 3)
+  continued <- execute(replicated, segments, stages = 2, seed = 5)
+  expect_error(
+    execute(continued, listing, seed = 4),
+    class = "samplyr_error_stage_seed_reused"
+  )
+})
+
+## The caller's random number stream
+
+test_that("execute() leaves the caller's random number stream as it found it", {
+  design <- sampling_design() |> draw(n = 5)
+  frame <- data.frame(id = 1:20)
+
+  set.seed(123)
+  runif(1)
+  val_control <- runif(1)
+
+  set.seed(123)
+  runif(1)
+
+  invisible(execute(design, frame, seed = 9999))
+
+  val_test <- runif(1)
+
+  expect_equal(
+    val_test,
+    val_control,
+    info = "RNG state was not restored to original stream after execute()"
+  )
+
+  if (exists(".Random.seed", envir = globalenv())) {
+    rm(".Random.seed", envir = globalenv())
+  }
+
+  invisible(execute(design, frame, seed = 555))
+
+  expect_false(
+    exists(".Random.seed", envir = globalenv()),
+    info = "execute() left a seed behind when none existed before"
+  )
+})
+
+## Continuation frames
+
+test_that("continued execution accepts its generated sampling columns", {
+  frame <- data.frame(
+    cluster_id = rep(1:10, each = 5),
+    unit_id = 1:50
+  )
+  design <- sampling_design() |>
+    add_stage(label = "Clusters") |>
+    cluster_by(cluster_id) |>
+    draw(n = 3, method = "srswr") |>
+    add_stage(label = "Units") |>
+    draw(n = 2)
+
+  stage1 <- execute(design, frame, stages = 1, seed = 42)
+  expect_true(all(c(".weight_1", ".draw_1") %in% names(stage1)))
+  expect_no_error(full <- execute(stage1, frame, seed = 43))
+  expect_true(all(c(".weight_1", ".draw_1", ".weight_2") %in% names(full)))
+})
+
+test_that("a listing derived from a unit drawn twice keeps each draw's rows", {
+  design <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 2, method = "srswr") |>
+    add_stage() |>
+    draw(n = 2)
+  stage1 <- execute(design, data.frame(ea = 1L, hh = 5L), stages = 1, seed = 1)
+  expect_identical(stage1$.draw_1, 1:2)
+
+  per_draw <- as.data.frame(stage1)[rep(1:2, each = 5), ]
+  per_draw$hh_id <- rep(1:5, 2)
+  once <- data.frame(ea = 1L, hh_id = 1:5)
+  from_draws <- execute(stage1, per_draw, seed = 2)
+  from_once <- execute(stage1, once, seed = 2)
+
+  expect_identical(from_draws$.fpc_2, rep(5, 4))
+  expect_identical(from_draws$.weight, rep(1.25, 4))
+  expect_identical(from_draws$hh_id, from_once$hh_id)
+  expect_identical(from_draws$.weight, from_once$.weight)
+
+  unknown <- per_draw
+  unknown$.draw_1[1] <- 3L
+  expect_error(
+    execute(stage1, unknown, seed = 2),
+    "names 1 draw the previous stage did not make",
+    class = "samplyr_error_frame_draws"
+  )
+  expect_error(
+    execute(stage1, per_draw[per_draw$.draw_1 == 1L, ], seed = 2),
+    "1 draw of a listed unit has no rows",
+    class = "samplyr_error_frame_draws"
+  )
+})
+
+test_that("an expanded listing is accepted as a continuation frame", {
+  skip_if_not_installed("tidyr")
+
+  frame <- test_frame()
+  design <- sampling_design() |>
+    add_stage(label = "School") |>
+    cluster_by(school_id) |>
+    draw(n = 10, method = "pps_brewer", mos = enrollment) |>
+    add_stage(label = "Student") |>
+    draw(n = 3, method = "srswor")
+
+  stage1 <- execute(design, frame, stages = 1, seed = 1)
+
+  listing <- stage1 |>
+    tidyr::uncount(weights = enrollment, .id = "hh_id", .remove = FALSE)
+
+  expect_false(is_tbl_sample(listing))
+  expect_true(!is.null(attr(listing, "design")))
+
+  expect_error(
+    design |> execute(listing, seed = 2),
+    class = "samplyr_error_stripped_sample_frame"
+  )
+
+  signature_only <- listing
+  attr(signature_only, "design") <- NULL
+  attr(signature_only, "stages_executed") <- NULL
+  attr(signature_only, "seed") <- NULL
+  attr(signature_only, "metadata") <- NULL
+  expect_error(
+    design |> execute(signature_only, seed = 2),
+    "For operational multi-stage sampling",
+    class = "samplyr_error_stripped_sample_frame"
+  )
+
+  # The clean partial sample supplies the design and the stage-1 state.
+  expect_no_warning(
+    final <- stage1 |> execute(listing, seed = 2)
+  )
+  expect_s3_class(final, "tbl_sample")
+  expect_equal(get_stages_executed(final), c(1L, 2L))
+  expect_true(all(final$.weight > 0))
+
+  restored <- as_tbl_sample(listing)
+  expect_s3_class(restored, "tbl_sample")
+  # Restored, the expanded listing does not match its executed realization.
+  expect_identical(samplyr:::sample_modifications(restored), "rows")
+
+  # Starting again from the design is a new phase, so the continuation is named.
   expect_warning(
-    replayed <- replay_design(sample, list(areas, listing)),
-    class = "samplyr_warning_stage_seed_reused"
+    design |> execute(restored, seed = 2),
+    "continue from the unmodified partial sample",
+    class = "samplyr_warning_modified_sample"
   )
-  expect_identical(replayed$household, sample$household)
+})
+
+test_that("a lone user weight column is reserved but not sample provenance", {
+  frame <- data.frame(id = seq_len(20), .weight = rep(1, 20))
+
+  expect_false(samplyr:::looks_like_stripped_tbl_sample(frame))
+  expect_error(
+    sampling_design() |>
+      draw(n = 5) |>
+      execute(frame, seed = 1),
+    class = "samplyr_error_frame_reserved_names"
+  )
+})
+
+test_that("continuation matches single-run when downstream stage is deterministic", {
+  frame <- data.frame(
+    unit_id = seq_len(600),
+    ea_id = rep(seq_len(60), each = 10)
+  )
+
+  design <- sampling_design() |>
+    add_stage(label = "EA") |>
+    cluster_by(ea_id) |>
+    draw(n = 10) |>
+    add_stage(label = "Units") |>
+    draw(n = 9999)
+
+  # `n = 9999` is the take-everything idiom, so every stage-2 pool caps.
+  full_run <- suppressWarnings(
+    execute(design, frame, seed = 202),
+    classes = "samplyr_warning_census"
+  )
+
+  stage1 <- execute(design, frame, stages = 1, seed = 202)
+  continued <- suppressWarnings(
+    execute(stage1, frame, seed = 999),
+    classes = "samplyr_warning_census"
+  )
+
+  full_norm <- full_run |>
+    dplyr::arrange(unit_id) |>
+    dplyr::select(unit_id, ea_id, .weight, .weight_1, .weight_2)
+  continued_norm <- continued |>
+    dplyr::arrange(unit_id) |>
+    dplyr::select(unit_id, ea_id, .weight, .weight_1, .weight_2)
+
+  expect_equal(full_norm$unit_id, continued_norm$unit_id)
+  expect_equal(full_norm$ea_id, continued_norm$ea_id)
+  expect_equal(full_norm$.weight, continued_norm$.weight)
+  expect_equal(full_norm$.weight_1, continued_norm$.weight_1)
+  expect_equal(full_norm$.weight_2, continued_norm$.weight_2)
+})
+
+## Weights by hand
+
+test_that("a stratified clustered first stage weighs each stratum by its own take", {
+  # Equal allocation of 10 PSUs over 10 North and 30 South PSUs: 10 / 5 and
+  # 30 / 5 at stage 1, then 5 / 2 within each PSU.
+  frame <- data.frame(
+    id = 1:200,
+    psu = rep(1:40, each = 5),
+    region = c(rep("North", 50), rep("South", 150))
+  )
+  result <- sampling_design() |>
+    add_stage() |>
+    stratify_by(region, alloc = "equal") |>
+    cluster_by(psu) |>
+    draw(n = 10) |>
+    add_stage() |>
+    draw(n = 2) |>
+    execute(frame, seed = 42)
+
+  expect_identical(as.vector(table(result$region)), c(10L, 10L))
+  expect_equal(result$.weight_1, ifelse(result$region == "North", 2, 6))
+  expect_equal(result$.weight_2, rep(5 / 2, 20))
+  expect_equal(result$.weight, result$.weight_1 * result$.weight_2)
+  expect_equal(sum(result$.weight), 200)
+})
+
+test_that("per-EA frac compensation yields a self-weighting two-stage design", {
+  # Households at frac = f / pi1 each have probability f and weight 1/f.
+  sizes <- c(4, 6, 8, 10, 12, 5, 7, 9, 11, 8)
+  frame <- data.frame(
+    ea = rep(seq_along(sizes), sizes),
+    hh_count = rep(sizes, sizes)
+  )
+  m <- 4
+  b <- 2
+  f <- b * m / sum(sizes)
+  rates <- data.frame(
+    ea = seq_along(sizes),
+    frac = f / sondage::inclusion_prob(sizes, m)
+  )
+
+  design <- sampling_design() |>
+    add_stage(label = "EA") |>
+    cluster_by(ea) |>
+    draw(n = m, method = "pps_systematic", mos = hh_count) |>
+    add_stage(label = "HH") |>
+    stratify_by(ea) |>
+    draw(frac = rates, round = "nearest")
+
+  smpl <- execute(design, frame, seed = 7)
+
+  expect_equal(nrow(smpl), m * b)
+  expect_true(all(table(smpl$ea) == b))
+  expect_equal(smpl$.weight, rep(1 / f, m * b))
+})
+
+test_that("a phase continued after its first stage keeps each row's phase-1 weight", {
+  # Phase 1 weights households of group B 2.5 and group A 1 within every EA.
+  frame <- expand.grid(ea = 1:10, hh = 1:10)
+  frame$grp <- ifelse(frame$hh <= 5, "A", "B")
+  frame$id <- seq_len(nrow(frame))
+  phase1 <- sampling_design() |>
+    stratify_by(grp) |>
+    draw(n = c(A = 50, B = 20)) |>
+    execute(frame, seed = 1)
+  design <- sampling_design() |>
+    add_stage("ea") |>
+    cluster_by(ea) |>
+    draw(n = 4) |>
+    add_stage("hh") |>
+    draw(n = 3)
+  # Weights by hand: 10 / 4 EAs, then 3 of the EA's phase-1 households, times
+  # the household's phase-1 weight.
+  by_hand <- function(sample) {
+    listed <- table(phase1$ea)[as.character(sample$ea)]
+    10 / 4 * as.vector(listed) / 3 * ifelse(sample$grp == "B", 2.5, 1)
+  }
+  at_once <- execute(design, phase1, seed = 7)
+  staged <- execute(
+    execute(design, phase1, stages = 1, seed = 7),
+    phase1,
+    seed = 8
+  )
+  expect_true(any(staged$grp == "B") && any(staged$grp == "A"))
+  expect_equal(at_once$.weight, by_hand(at_once), tolerance = 1e-12)
+  expect_equal(staged$.weight, by_hand(staged), tolerance = 1e-12)
 })

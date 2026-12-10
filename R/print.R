@@ -15,7 +15,9 @@
 #'
 #' The header of a `tbl_sample` keeps the layout of a tibble. Its `Sampling`
 #' line counts the units of the last stage, named as units, clusters or
-#' draws, over the units of the frame when the frame digest records them.
+#' draws, over the units of the frame when the frame digest records them. A
+#' reserve list is counted apart, as in "65/44,570 units and 39 reserves",
+#' which describes the draw and stays the same once reserves are settled.
 #' Its `Weights` line gives the mean and range of `.weight`, or the one
 #' value when every weight is equal. [summary.tbl_sample()] gives the
 #' figures of each stage.
@@ -467,7 +469,7 @@ digest_path_has_expected_hits <- function(digest, stage_ids) {
 #' The stage count and the units of the last stage, named `units`,
 #' `clusters` or `draws`, over their universe when the digest records it
 #' (see `digest_header_total()`), as in "1 stage | 130/44,570 clusters".
-#' There is no line without a digest, or when the realized count varies
+#' Reserves follow the units, as in summary(). There is no line without a digest, or when the realized count varies
 #' between replicates.
 #' @noRd
 digest_coverage_line <- function(x) {
@@ -482,10 +484,18 @@ digest_coverage_line <- function(x) {
     return(character(0))
   }
   last <- stages[[k]]
-  if (!is_null(attr(x, "metadata")[["occasion"]])) {
+  reserves <- 0
+  if (!is_null(sample_occasion(x))) {
     realized <- occasion_realized_units(x)
+    reserves <- attr(realized, "reserves") %||% 0
   } else if (!anyNA(last$pools$n_realized)) {
     realized <- sum(last$pools$n_realized)
+    # A reserve list is counted apart from the units, as summary() does.
+    n_reserve <- last$pools$n_reserve
+    if (!is_null(n_reserve) && !anyNA(n_reserve)) {
+      reserves <- sum(n_reserve)
+      realized <- realized - reserves
+    }
   } else {
     realized <- NA_real_
   }
@@ -512,7 +522,14 @@ digest_coverage_line <- function(x) {
       " | ",
       count,
       " ",
-      noun
+      noun,
+      if (reserves > 0) {
+        paste0(
+          " and ",
+          fmt_count(reserves),
+          if (reserves == 1) " reserve" else " reserves"
+        )
+      }
     )
   )
 }
@@ -521,7 +538,8 @@ digest_coverage_line <- function(x) {
 #'
 #' The digest of an occasion records the master's draw, so the count is read
 #' from the stage record `summary()` stores, and the header and the summary
-#' give the same number. `NA` when that stage has no figures.
+#' give the same number, with the reserves in the attribute `reserves`. `NA`
+#' when that stage has no figures.
 #' @noRd
 occasion_realized_units <- function(x) {
   stages <- get_stages_executed(x)
@@ -534,7 +552,7 @@ occasion_realized_units <- function(x) {
   if (identical(r$source, "fpc") && r$is_wr) {
     return(r$n_selected)
   }
-  sum(r$n) + sum(r$n_reserve %||% 0)
+  structure(sum(r$n), reserves = sum(r$n_reserve %||% 0))
 }
 
 #' The universe the header divides the realized count by, or `NA`
@@ -706,7 +724,7 @@ tbl_format_footer.tbl_sample <- function(x, setup, ...) {
     return(footer)
   }
   # The rows are the master's. The drawn occasions are read from it.
-  record <- attr(x, "metadata")$panel_assignment
+  record <- sample_panel_record(x)
   call <- if (identical(record$certainty, "assigned")) {
     "execute(master, period = 1, subround = s)"
   } else {
@@ -732,18 +750,17 @@ tbl_format_footer.tbl_sample <- function(x, setup, ...) {
 #' occasions. A materialized occasion or period names which one it is.
 #' @noRd
 panel_header_line <- function(x) {
-  metadata <- attr(x, "metadata")
-  record <- metadata$panel_assignment
+  record <- sample_panel_record(x)
   # A whole selection of a program has no panels, but still an occasion.
-  if (is_null(record) && !is_null(metadata[["occasion"]]$selection)) {
-    return(c(Occasion = occasion_label(metadata[["occasion"]], NULL)))
+  if (is_null(record) && !is_null(sample_occasion(x)$selection)) {
+    return(c(Occasion = occasion_label(sample_occasion(x), NULL)))
   }
   if (is_null(record)) {
     return(NULL)
   }
   k <- as.integer(record$panels)
   periods <- identical(record$certainty, "assigned")
-  occasion <- metadata[["occasion"]]
+  occasion <- sample_occasion(x)
   if (!is_null(occasion)) {
     several <- length(occasion$occasion) > 1L
     if (periods) {
@@ -1111,7 +1128,7 @@ format.rotation_occasion <- function(x, ...) {
     panels = vapply(
       x,
       function(s) {
-        paste(attr(s, "metadata")$occasion$active_panels, collapse = ", ")
+        paste(sample_occasion(s)$active_panels, collapse = ", ")
       },
       "",
       USE.NAMES = FALSE

@@ -1,61 +1,5 @@
 ## Settling a reserve list
 
-#' The stage of a design that lists a reserve, or `NA`
-#' @noRd
-reserve_stage_of <- function(design) {
-  has <- vapply(
-    design$stages,
-    function(stage) !is_null(stage$draw_spec$reserve),
-    logical(1)
-  )
-  if (!any(has)) NA_integer_ else which(has)[1]
-}
-
-#' Refuse a call that draws below a reserve that is not settled
-#'
-#' A later stage drawn inside every listed unit would also draw inside
-#' reserve units the field never released.
-#' @noRd
-check_reserve_order <- function(
-  design,
-  stages,
-  sample = NULL,
-  call = caller_env()
-) {
-  k <- reserve_stage_of(design)
-  if (is.na(k) || !any(stages > k)) {
-    return(invisible(NULL))
-  }
-  listed_now <- k %in% stages
-  listed_before <- !is_null(sample) &&
-    k %in% get_stages_executed(sample) &&
-    is_null(attr(sample, "metadata")$reserve_settlement)
-  if (!listed_now && !listed_before) {
-    return(invisible(NULL))
-  }
-  below <- stages[stages > k]
-  abort_samplyr(
-    c(
-      "Stage {k} lists a reserve, so the stages below it wait until it is
-       settled.",
-      "x" = "This call would draw {cli::qty(length(below))}stage{?s}
-             {below} inside every listed unit, including reserve units the
-             field never released.",
-      "i" = if (listed_now) {
-        "Execute through stage {k} with {.code stages = {k}}, settle it
-         with {.code execute(sample, response_status = col)}, then continue
-         from the settled sample."
-      } else {
-        "Settle the reserve with
-         {.code execute(sample, response_status = col)}, then continue from
-         the settled sample."
-      }
-    ),
-    class = "samplyr_error_reserve_unsettled",
-    call = call
-  )
-}
-
 #' Settle the reserve of an executed sample from its response status
 #'
 #' The route of `execute(sample, response_status = col)`. Like an occasion, it
@@ -65,6 +9,7 @@ check_reserve_order <- function(
 settle_reserve <- function(
   sample,
   response_status,
+  unit_size = rlang::quo(NULL),
   frames,
   stages,
   seed,
@@ -76,6 +21,7 @@ settle_reserve <- function(
   frame_digest_given = FALSE,
   call = caller_env()
 ) {
+  rlang::local_error_call(call)
   supplied <- c(
     if (length(frames) > 0) "a frame",
     if (!is_null(stages)) "stages",
@@ -126,21 +72,46 @@ settle_reserve <- function(
   check_sample_unmodified(sample, "execute", call = call)
 
   design <- get_design(sample)
-  meta <- attr(sample, "metadata")
   k <- reserve_stage_of(design)
   executed <- get_stages_executed(sample)
-  if (is.na(k) || !k %in% executed || !is_null(meta[["occasion"]])) {
+  size <- if (!quo_is_null(unit_size)) {
+    draw_column_name(
+      rlang::quo_get_expr(unit_size),
+      rlang::quo_get_env(unit_size),
+      "unit_size"
+    )
+  }
+  # A stage without a reserve is recorded, the reserve stage is settled.
+  settles <- !is.na(k) &&
+    k %in% executed &&
+    is_null(sample_occasion(sample)) &&
+    (is_null(sample_reserve_settlement(sample)) || max(executed) == k)
+  if (!settles) {
+    if (!is.na(k) && k %in% executed && !is_null(sample_occasion(sample))) {
+      abort_samplyr(
+        c(
+          "This sample holds no reserve to settle.",
+          "i" = "An occasion holds no settlement of its own. Settle the
+                 master."
+        ),
+        class = "samplyr_error_execute_argument",
+        call = call
+      )
+    }
+    return(record_dispositions(sample, column, size, call = call))
+  }
+  if (!is_null(size)) {
     abort_samplyr(
       c(
-        "This sample holds no reserve to settle.",
-        "i" = "A reserve is listed by a stage that sets {.arg reserve} in
-               {.fn draw}."
+        "{.arg unit_size} is not used when a reserve is settled.",
+        "i" = "Stage {k} lists a reserve, whose settlement weights the units
+               from their codes."
       ),
       class = "samplyr_error_execute_argument",
       call = call
     )
   }
-  if (!is_null(meta$reserve_settlement)) {
+  if (!is_null(sample_reserve_settlement(sample))) {
     abort_samplyr(
       c(
         "The reserve of stage {k} is already settled.",
@@ -367,7 +338,7 @@ reserve_pool_eligible <- function(pools, eligible, strata) {
 #' @noRd
 reserve_pool_index <- function(data, design, k) {
   # A parent drawn more than once lists a pool for each of its draws.
-  draws <- paste0(".draw_", seq_len(k - 1L))
+  draws <- draw_columns(seq_len(k - 1L))
   pool_vars <- unique(c(
     collect_ancestor_strata_vars(design, k),
     collect_ancestor_cluster_vars(design, k),
@@ -429,8 +400,8 @@ settle_reserve_codes <- function(
   data <- as.data.frame(sample)
   category <- parsed$category
   index <- reserve_pool_index(data, design, k)
-  rank <- data[[paste0(".reserve_", k)]]
-  weight_k <- data[[paste0(".weight_", k)]]
+  rank <- data[[stage_column("reserve", k)]]
+  weight_k <- data[[stage_column("weight", k)]]
 
   problems <- list()
   flag <- function(pools, reason) {
@@ -488,9 +459,8 @@ settle_reserve_codes <- function(
   kept_rank <- vapply(results, function(r) r$kept, integer(1))
   unit_kept <- unit_rank == 0L | unit_rank <= kept_rank[unit_pool]
   unit_respondent <- unit_kept & !is.na(unit_cat) & unit_cat == 1L
-  # The attempted units kept by the walk that the sample loses: ineligible,
-  # eligible nonrespondents and unknowns. The export's added rows stand for
-  # them, and a frame stack reads their membership.
+  # Attempted units the sample loses (ineligible, nonrespondent, unknown).
+  # Export rows stand for them, and a frame stack reads their membership.
   held <- (unit_kept & !is.na(unit_cat) & unit_cat %in% 2:4)[index$unit]
   factor <- vapply(
     results,
@@ -502,7 +472,7 @@ settle_reserve_codes <- function(
   keep <- unit_respondent[index$unit]
 
   out <- data[keep, , drop = FALSE]
-  wk <- paste0(".weight_", k)
+  wk <- stage_column("weight", k)
   new_weight <- factor[index$pool[keep]]
   out$.weight <- out$.weight / out[[wk]] * new_weight
   out[[wk]] <- new_weight

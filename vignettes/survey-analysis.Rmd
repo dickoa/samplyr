@@ -106,6 +106,14 @@ issued |> as.data.frame() |> count(disposition)
 
 set.seed(4)
 issued_replicates <- as_svrepdesign(issued, type = "rwyb", replicates = 500)
+# Stop if a region has weight to move and no respondent weight to take it,
+# in the full sample or in a replicate.
+w <- cbind(weights(issued_replicates, type = "sampling"),
+           weights(issued_replicates, type = "analysis"))
+v <- issued_replicates$variables
+give <- rowsum(w * (v$disposition == "nonrespondent"), v$region)
+take <- rowsum(w * (v$disposition == "respondent"), v$region)
+stopifnot(!any(give > 0 & take == 0))
 adjusted <- svrep::redistribute_weights(
   issued_replicates,
   reduce_if = disposition == "nonrespondent",
@@ -117,7 +125,9 @@ respondents <- subset(adjusted, disposition == "respondent")
 
 The adjustment moves each nonrespondent's weight to the respondents of its
 region, in every replicate as well as in the full-sample weights, so the
-replicate variance carries it. It assumes that response is unrelated to the
+replicate variance carries it. A replicate that leaves out every respondent
+of a region would lose that region's weight, so the check before the
+adjustment stops on such a region. It assumes that response is unrelated to the
 outcome within a region, which the analyst has to justify. `survey` warns
 that the respondent subset has fewer rows than the design's degrees of
 freedom. The replicate variance is computed as for any domain and is not
@@ -133,6 +143,20 @@ svymean(~consumption_per_capita, calibrated)
 
 `weights(calibrated)` returns the adjusted and calibrated weights, while
 `issued$.weight` keeps the base weights, so the two stay apart for reporting.
+
+A unit found out of scope in the field, such as a vacant dwelling or a closed
+business, keeps its row and its weight with a disposition of its own. The
+adjustment neither reduces nor increases it, so the design still estimates
+the part of the frame that is out of scope. An estimate for the target
+population is then a domain estimate over the units in scope, as the section
+on domains below describes, and dropping those rows before export would
+understate the variance.
+
+An EA that the field could not reach has no households to keep. It is
+recorded before the households are drawn, and the export then holds it as a
+row with its weight, which the same adjustment moves to the fielded EAs of
+its class (`?units_not_fielded`).
+
 The example uses RWYB replicates because svrep's weight adjustments act on a
 replicate design. `?variance_estimation` gives what RWYB assumes for each
 selection method.

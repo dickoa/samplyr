@@ -22,10 +22,10 @@ stratify_by(
 
 \item{...}{Stratification variables as bare column names, or as
 \code{.data[[v]]} for a name held in a variable. Names held in a character
-vector \code{v} are spliced with \code{!!!rlang::syms(v)}. A name given here is a
-label and does not rename the variable. A label resembling one
-of the arguments below (\code{allocc}, \code{varianc}) is refused, because those
-arguments follow \code{...} and are matched exactly.}
+vector \code{v} are spliced with \code{!!!rlang::syms(v)}. A named argument here
+is refused, because the arguments below follow \code{...} and are matched
+exactly, so a misspelled one (\code{allocc}) or one of another verb (\code{n})
+would otherwise be read as a variable.}
 
 \item{alloc}{Character string naming the allocation method. With a method,
 \code{n} in \code{\link[=draw]{draw()}} is the \emph{total} sample size to distribute. One of:
@@ -314,9 +314,9 @@ Bankier, M. D. (1988). Power allocations: determining sample sizes for
 subnational areas. \emph{The American Statistician}, 42(3), 174-177.
 
 Valliant, R., Dever, J. A. and Kreuter, F. (2018). \emph{Practical Tools for
-Designing and Weighting Survey Samples}. 2nd edition. Springer.
+Designing and Weighting Survey Samples}, 2nd ed. Springer.
 
-Wolter, K. M. (2007). \emph{Introduction to Variance Estimation}. 2nd edition.
+Wolter, K. M. (2007). \emph{Introduction to Variance Estimation}, 2nd ed.
 Springer.
 }
 \seealso{

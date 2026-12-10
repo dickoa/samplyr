@@ -146,9 +146,12 @@ A variance compares primary units, so a design whose first stage holds a
 single unit not taken with certainty, outside any stratum, has no
 variance estimate and is refused. That
 covers one unit drawn from several and a single draw with replacement,
-whose weight of one is an expected hit rather than a certainty. A census
-of that unit, or a recorded certainty, is exported, with no first-stage
-variance.
+whose weight of one is an expected hit rather than a certainty. A
+random-size draw (\code{bernoulli}, \code{pps_poisson}) that selects one unit is
+refused even within a stratum, since survey's Poisson design needs at
+least two units.
+A census of that unit, or a recorded certainty, is exported, with no
+first-stage variance.
 }
 
 \section{Two-phase samples}{
@@ -294,6 +297,9 @@ sample is exported at stage 1 with a warning. They need stage 1 drawn with
 unequal probabilities without replacement, or by Poisson sampling with a size
 measure. \code{"overton"} and \code{\link[survey:HR]{survey::HR()}} assume a fixed sample size, so they
 are refused on a Poisson stage 1, whose exact variance is the default export.
+survey computes them on an unstratified stage only, so they are also refused
+when stage 1 is stratified or holds a unit taken with certainty, which the
+export places in a stratum of its own.
 \code{\link[survey:poisson_sampling]{survey::poisson_sampling()}} assumes independent selections, so it is refused
 on a fixed-size stage 1. A matrix object is indexed by row, so it also needs
 one row per stage-1 unit, and a sample with several is refused. On a
@@ -344,7 +350,9 @@ A sample whose reserve is not settled is refused, since its weights describe
 the whole list. A settled sample is exported by ultimate clusters, with rows
 added for the units found ineligible and for the eligible nonrespondents of a
 pool with no respondent. \link{reserve_lists} gives those rows, the estimates and
-calibrations they need, and the exports that refuse a settled reserve.
+calibrations they need, and the exports that refuse a settled reserve. A
+sample that records the units a stage could not field is exported the same
+way (\link{units_not_fielded}).
 }
 
 \section{A shared estimation weight}{

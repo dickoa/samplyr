@@ -1,12 +1,20 @@
 # Coverage for cluster_by() input guards.
 
 test_that("cluster_by requires a sampling_design", {
-  expect_error(cluster_by(list(), ea), "sampling_design")
+  expect_error(
+    cluster_by(list(), ea),
+    "sampling_design",
+    class = "samplyr_error_design_expected"
+  )
 })
 
 test_that("cluster_by requires at least one variable", {
   design <- sampling_design()
-  expect_error(cluster_by(design), "At least one clustering variable")
+  expect_error(
+    cluster_by(design),
+    "At least one clustering variable",
+    class = "samplyr_error_grouping_variables"
+  )
 })
 
 test_that("cluster_by rejects expressions and tidy-select helpers", {
@@ -22,7 +30,8 @@ test_that("cluster_by rejects a second clustering on the same stage", {
     cluster_by(cluster)
   expect_error(
     cluster_by(design, stratum),
-    "Clustering already defined"
+    "Clustering already defined",
+    class = "samplyr_error_stage_duplicate"
   )
 })
 
@@ -188,9 +197,13 @@ test_that("rows under a parent missing from the stage above are not judged", {
 
   for (design in list(reach_design(), reach_design(stage2_mos = TRUE))) {
     expect_true(validate_frame(design, list(psus, register)))
-    s <- suppressMessages(execute(design, list(psus, register), seed = 1))
+    s <- suppressMessages(
+      execute(design, list(psus, register), seed = 1),
+      classes = "samplyr_message_singleton_pool"
+    )
     clean <- suppressMessages(
-      execute(design, list(psus, reach_listing()), seed = 1)
+      execute(design, list(psus, reach_listing()), seed = 1),
+      classes = "samplyr_message_singleton_pool"
     )
     expect_identical(s[c("psu", "blk")], clean[c("psu", "blk")])
   }
@@ -214,13 +227,22 @@ test_that("a continuation judges only the parents it selected", {
       nbr = 2
     )
   )
-  expect_true(suppressMessages(validate_frame(s1, unreached)))
+  expect_true(suppressMessages(
+    validate_frame(s1, unreached),
+    classes = "samplyr_message_frame_unselected_rows"
+  ))
   expect_identical(
-    as.data.frame(suppressMessages(execute(s1, unreached, seed = 2)))[c(
+    as.data.frame(suppressMessages(
+      execute(s1, unreached, seed = 2),
+      classes = "samplyr_message_singleton_pool"
+    ))[c(
       "psu",
       "blk"
     )],
-    as.data.frame(suppressMessages(execute(s1, listing, seed = 2)))[c(
+    as.data.frame(suppressMessages(
+      execute(s1, listing, seed = 2),
+      classes = "samplyr_message_singleton_pool"
+    ))[c(
       "psu",
       "blk"
     )]
@@ -247,7 +269,7 @@ test_that("a continuation judges only the parents it selected", {
     fixed = TRUE
   )
   expect_error(
-    suppressMessages(validate_frame(s1, reached)),
+    validate_frame(s1, reached),
     class = "samplyr_error_frame_cluster_invariant"
   )
 })
@@ -285,7 +307,7 @@ test_that("a later-stage cluster defect is refused whatever the seed", {
       function(seed) {
         inherits(
           tryCatch(
-            suppressMessages(execute(case$design, case$frame, seed = seed)),
+            execute(case$design, case$frame, seed = seed),
             error = identity
           ),
           "samplyr_error_frame_cluster_invariant"
@@ -322,7 +344,10 @@ test_that("nested towns get the probabilities of a hand computation", {
     add_stage() |>
     draw(n = 2)
   for (seed in 1:40) {
-    s <- as.data.frame(suppressMessages(execute(design, frame, seed = seed)))
+    s <- as.data.frame(suppressMessages(
+      execute(design, frame, seed = seed),
+      classes = "samplyr_message_singleton_pool"
+    ))
     expect_identical(nrow(s), 4L)
     # One town per stratum, two of its own elements, weight 2 * size / 2.
     expect_identical(as.vector(table(unique(s[c("st", "town")])$st)), c(1L, 1L))
@@ -335,7 +360,10 @@ test_that("nested towns get the probabilities of a hand computation", {
     stratify_by(st) |>
     cluster_by(town) |>
     draw(n = 1, method = "pps_brewer", mos = size)
-  s <- suppressMessages(execute(pps, frame, seed = 3))
+  s <- suppressMessages(
+    execute(pps, frame, seed = 3),
+    classes = "samplyr_message_singleton_pool"
+  )
   picked <- unique(as.data.frame(s)[c("st", "town", "size")])
   pik <- picked$size / c(A = 10, B = 18)[picked$st]
   joint <- joint_expectation(s, frame)$stage_1
@@ -352,7 +380,10 @@ test_that("nesting selects what a global id selects, method by method", {
     d <- do.call(cluster_by, c(list(d), lapply(clusters, as.name)))
     d <- draw(d, method = method, ...)
     set.seed(99)
-    s <- suppressWarnings(suppressMessages(execute(d, frame, seed = 5)))
+    s <- suppressMessages(
+      execute(d, frame, seed = 5),
+      classes = "samplyr_message_singleton_pool"
+    )
     list(
       rows = as.data.frame(s)[c("st", "town", "el", ".weight")],
       rng = .Random.seed
@@ -500,7 +531,7 @@ test_that("delimiters in values do not merge nested units", {
     draw(n = 2) |>
     add_stage() |>
     draw(n = 1)
-  s <- suppressMessages(execute(design, frame, seed = 1))
+  s <- execute(design, frame, seed = 1)
   expect_identical(nrow(unique(as.data.frame(s)[c("st", "town")])), 4L)
   expect_identical(get_design(s), design)
 })
@@ -607,28 +638,41 @@ test_that("only rows a stage can reach decide whether its key gains strata", {
   frames <- list(psus, rbind(blocks, stray), homes)
   clean <- list(psus, blocks, homes)
 
-  s <- suppressMessages(execute(design(TRUE), frames, seed = 1))
+  s <- suppressMessages(
+    execute(design(TRUE), frames, seed = 1),
+    classes = "samplyr_message_singleton_pool"
+  )
   expect_identical(get_design(s), design(TRUE))
   expect_identical(
     as.data.frame(s)[c("psu", "blk", "hh")],
-    as.data.frame(suppressMessages(execute(design(TRUE), clean, seed = 1)))[
+    as.data.frame(suppressMessages(
+      execute(design(TRUE), clean, seed = 1),
+      classes = "samplyr_message_singleton_pool"
+    ))[
       c("psu", "blk", "hh")
     ]
   )
   expect_true(validate_frame(design(TRUE), frames))
   expect_no_error(frame_summary(design(TRUE), frames))
   partial <- execute(design(TRUE), psus, seed = 1, stages = 1)
-  expect_no_error(suppressMessages(execute(partial, frames[2:3], seed = 2)))
+  expect_no_error(suppressMessages(
+    execute(partial, frames[2:3], seed = 2),
+    classes = "samplyr_message_singleton_pool"
+  ))
 
   # The same rows decide the refusal under nest = FALSE.
-  expect_no_error(suppressMessages(execute(design(FALSE), frames, seed = 1)))
+  expect_no_error(suppressMessages(
+    execute(design(FALSE), frames, seed = 1),
+    classes = "samplyr_message_singleton_pool"
+  ))
 
   # Under a PSU the first register holds, the repeat is reached: the key
   # gains st, the household register must carry it, and nest = FALSE refuses.
   reached <- rbind(blocks, data.frame(psu = 2L, st = "b", blk = 1L))
   homes_st <- merge(reached, data.frame(hh = 1:3))
   s <- suppressMessages(
-    execute(design(TRUE), list(psus, reached, homes_st), seed = 1)
+    execute(design(TRUE), list(psus, reached, homes_st), seed = 1),
+    classes = "samplyr_message_singleton_pool"
   )
   expect_identical(get_design(s)$stages[[2]]$clusters$vars, c("st", "blk"))
   expect_error(
@@ -639,4 +683,78 @@ test_that("only rows a stage can reach decide whether its key gains strata", {
     execute(design(FALSE), list(psus, reached, homes_st), seed = 1),
     class = "samplyr_error_frame_cluster_invariant"
   )
+})
+
+## Stratified stages inside clusters
+
+test_that("a stratified stage inside clusters allocates within each cluster", {
+  frame <- data.frame(
+    cluster = rep(c("A", "B", "C"), each = 10),
+    stratum = rep(c(rep("X", 3), rep("Y", 7)), times = 3),
+    id = 1:30
+  )
+  equal <- sampling_design() |>
+    add_stage(label = "Clusters") |>
+    cluster_by(cluster) |>
+    draw(n = 2) |>
+    add_stage(label = "Within") |>
+    stratify_by(stratum) |>
+    draw(n = 1) |>
+    execute(frame, seed = 123)
+  expect_identical(as.vector(table(equal$cluster, equal$stratum)), rep(1L, 4))
+
+  # Proportional: 6 * 3 / 10 = 1.8 and 6 * 7 / 10 = 4.2 round to 2 and 4.
+  proportional <- sampling_design() |>
+    add_stage(label = "Clusters") |>
+    cluster_by(cluster) |>
+    draw(n = 2) |>
+    add_stage(label = "Within") |>
+    stratify_by(stratum, alloc = "proportional") |>
+    draw(n = 6) |>
+    execute(frame, seed = 42)
+  expect_identical(
+    as.vector(table(proportional$cluster, proportional$stratum)),
+    c(2L, 2L, 4L, 4L)
+  )
+  expect_equal(proportional$.weight_1, rep(3 / 2, 12))
+  expect_equal(
+    proportional$.weight_2,
+    ifelse(proportional$stratum == "X", 3 / 2, 7 / 4)
+  )
+})
+
+test_that("within-cluster sampling handles dots in cluster variable values", {
+  # ("A.B", "C") and ("A", "B.C") both paste to "A.B.C" with sep = ".".
+  frame <- data.frame(
+    region = c("A.B", "A.B", "A", "A"),
+    district = c("C", "C", "B.C", "B.C"),
+    id = 1:4,
+    value = c(10, 20, 30, 40)
+  )
+
+  result <- sampling_design() |>
+    add_stage(label = "Clusters") |>
+    cluster_by(region, district) |>
+    draw(n = 2) |>
+    add_stage(label = "Units") |>
+    draw(n = 1) |>
+    execute(frame, seed = 42)
+
+  expect_equal(nrow(result), 2)
+  n_clusters <- result |>
+    dplyr::distinct(region, district) |>
+    nrow()
+  expect_equal(n_clusters, 2)
+})
+
+test_that("a cluster draw keeps whole clusters and weighs them by clusters over n", {
+  frame <- data.frame(cluster_id = c(1, 2, 2, 3, 3, 3), id = 1:6)
+  result <- sampling_design() |>
+    cluster_by(cluster_id) |>
+    draw(n = 2) |>
+    execute(frame, seed = 42)
+  taken <- unique(result$cluster_id)
+  expect_length(taken, 2L)
+  expect_setequal(result$id, frame$id[frame$cluster_id %in% taken])
+  expect_equal(result$.weight, rep(3 / 2, nrow(result)))
 })

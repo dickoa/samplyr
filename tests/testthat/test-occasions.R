@@ -107,7 +107,8 @@ test_that("rotation schedules are refused by defect kind", {
   expect_error(
     normalize_panel_input(data.frame(panel = c(1, 2), period = c(1, 1))) |>
       suppressWarnings(),
-    NA
+    NA,
+    class = "<none>"
   )
   expect_error(
     normalize_panel_input(data.frame(panel = 1:2, period = c(1, 1.5))),
@@ -433,11 +434,8 @@ test_that("the occasion route refuses every other execution input", {
   # `frame_digest` has a real default, so its presence is read from `missing()`.
   expect_error(
     execute(master, period = 1, frame_digest = "full"),
+    regexp = "reads no\\s+frame",
     class = "samplyr_error_occasion_extra_arguments"
-  )
-  expect_error(
-    execute(master, period = 1, frame_digest = "full"),
-    regexp = "reads no\\s+frame"
   )
   # Passing the default value is still passing it.
   expect_error(
@@ -450,7 +448,8 @@ test_that("the occasion route refuses every other execution input", {
   # Every name at once, and the message says all of them.
   expect_error(
     execute(master, period = 1, seed = 3, frame_digest = "full"),
-    regexp = "seed and frame_digest"
+    regexp = "seed and frame_digest",
+    class = "samplyr_error_occasion_extra_arguments"
   )
 })
 
@@ -674,7 +673,8 @@ test_that("an occasion exports by ultimate clusters on its own rows", {
 
   for (nm in names(shapes)) {
     master <- suppressMessages(
-      execute(shapes[[nm]][[1]], frame, seed = 11, panels = rotation_2_2())
+      execute(shapes[[nm]][[1]], frame, seed = 11, panels = rotation_2_2()),
+      classes = "samplyr_message_certainty_selected"
     )
     occasion <- execute(master, period = 2)
     svy <- as_svydesign(occasion)
@@ -1271,4 +1271,34 @@ test_that("an occasion total's variance is positive and ignores the outcome's le
   approx <- survey::svytotal(~y, as_svydesign(occasion, method = "approx"))
   expect_true(is.finite(survey::SE(approx)[[1]]))
   expect_equal(coef(approx)[[1]], coef(survey::svytotal(~y, svy))[[1]])
+})
+
+## An occasion that activates every panel is the master's own design
+
+test_that("an occasion activating every panel exports as its master", {
+  skip_if_not_installed("survey")
+  frame <- data.frame(
+    id = 1:400,
+    region = rep(c("N", "S"), each = 200),
+    value = (1:400) / 4
+  )
+  schedule <- data.frame(
+    panel = rep(1:2, times = 2),
+    period = rep(1:2, each = 2),
+    active = c(TRUE, TRUE, TRUE, FALSE)
+  )
+  master <- sampling_design() |>
+    stratify_by(region) |>
+    draw(n = 60) |>
+    execute(frame, seed = 42, panels = schedule)
+  occasion <- execute(master, period = 1)
+
+  expect_identical(nrow(occasion), nrow(master))
+  expect_export_invariants(
+    as_svydesign(occasion),
+    occasion,
+    "value",
+    reference = as_svydesign(master),
+    stages = 1
+  )
 })

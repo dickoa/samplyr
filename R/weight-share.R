@@ -747,22 +747,6 @@ check_weight_share_alignment <- function(x, fn_name, call = caller_env()) {
 
 ## The weight contract
 
-#' What kind of weight a sample's `.weight` column holds
-#'
-#' Consumers ask this rather than test the metadata, so a new kind of
-#' transformation is one change here.
-#'
-#' @return `"design"` for Horvitz-Thompson or Hansen-Hurwitz design weights,
-#'   `"shared"` for estimation weights from a recorded transformation.
-#' @noRd
-sample_weight_contract <- function(x) {
-  if (is_null(attr(x, "metadata")$weight_share)) {
-    "design"
-  } else {
-    "shared"
-  }
-}
-
 #' @noRd
 weight_contract_label <- c(
   design = "design weights",
@@ -791,7 +775,6 @@ check_weight_contract <- function(
     return(invisible(NULL))
   }
 
-  record <- attr(x, "metadata")$weight_share
   bullets <- if (identical(contract, "shared")) {
     c(
       "x" = "This sample's {.field .weight} holds
@@ -1013,7 +996,7 @@ report_share_coverage <- function(
 
   n <- length(coverage$clusters)
   shown <- utils::head(coverage$clusters, 5)
-  cli_warn(
+  warn_samplyr(
     c(
       "{n} target cluster{?s} cannot be reached{where}.",
       "x" = "{.val {shown}}{if (n > length(shown)) ' and more' else ''}.",

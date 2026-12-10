@@ -113,11 +113,31 @@ test_that("nrow equals n_per_rep * reps for fixed-size methods", {
 test_that("reps must be integer >= 2", {
   design <- sampling_design() |> draw(n = 10)
 
-  expect_error(execute(design, test_frame, reps = 1), "integer >= 2")
-  expect_error(execute(design, test_frame, reps = 0), "integer >= 2")
-  expect_error(execute(design, test_frame, reps = -1), "integer >= 2")
-  expect_error(execute(design, test_frame, reps = 1.5), "integer >= 2")
-  expect_error(execute(design, test_frame, reps = "3"), "integer >= 2")
+  expect_error(
+    execute(design, test_frame, reps = 1),
+    "integer >= 2",
+    class = "samplyr_error_execute_argument"
+  )
+  expect_error(
+    execute(design, test_frame, reps = 0),
+    "integer >= 2",
+    class = "samplyr_error_execute_argument"
+  )
+  expect_error(
+    execute(design, test_frame, reps = -1),
+    "integer >= 2",
+    class = "samplyr_error_execute_argument"
+  )
+  expect_error(
+    execute(design, test_frame, reps = 1.5),
+    "integer >= 2",
+    class = "samplyr_error_execute_argument"
+  )
+  expect_error(
+    execute(design, test_frame, reps = "3"),
+    "integer >= 2",
+    class = "samplyr_error_execute_argument"
+  )
 })
 
 test_that("reps + panels is an error", {
@@ -125,7 +145,8 @@ test_that("reps + panels is an error", {
 
   expect_error(
     execute(design, test_frame, seed = 1, reps = 3, panels = 2),
-    "cannot be used together"
+    "cannot be used together",
+    class = "samplyr_error_execute_argument"
   )
 })
 
@@ -140,7 +161,8 @@ test_that("reps + PRN on executed stage is an error", {
 
   expect_error(
     execute(design, tf, seed = 1, reps = 3),
-    "permanent random numbers"
+    "permanent random numbers",
+    class = "samplyr_error_execute_argument"
   )
 })
 
@@ -177,9 +199,9 @@ test_that("inherited replicates + PRN on an executed stage is an error", {
   phase1 <- sampling_design() |> draw(n = 60) |> execute(tf, seed = 1, reps = 4)
   expect_error(
     execute(prn_stage, phase1, seed = 2),
+    "permanent random",
     class = "samplyr_error_replicated_sample_unsupported"
   )
-  expect_error(execute(prn_stage, phase1, seed = 2), "permanent random")
 
   # A replicated partial sample continued into a PRN stage.
   design <- sampling_design() |>
@@ -293,7 +315,8 @@ test_that("continuation: cannot add reps to replicated sample", {
 
   expect_error(
     execute(stage1, test_frame, seed = 10, reps = 3),
-    "Cannot add new replicates"
+    "Cannot add new replicates",
+    class = "samplyr_error_replicated_sample_unsupported"
   )
 })
 
@@ -339,7 +362,8 @@ test_that("continuation: panels rejected on replicated input", {
 
   expect_error(
     execute(stage1, test_frame, seed = 100, panels = 2),
-    "panels.*replicated"
+    "panels.*replicated",
+    class = "samplyr_error_replicated_sample_unsupported"
   )
 })
 
@@ -502,7 +526,11 @@ test_that("check_single_replicate errors on NA in .replicate", {
     execute(test_frame, seed = 1, reps = 2)
 
   result$.replicate[1] <- NA_integer_
-  expect_error(as_svydesign(result), "NA")
+  expect_error(
+    as_svydesign(result),
+    "NA",
+    class = "samplyr_error_replicated_sample_unsupported"
+  )
 })
 
 test_that("execute refuses a sample with a missing replicate id", {
@@ -633,7 +661,8 @@ test_that("replicated multi-phase: reps on replicated frame errors", {
     sampling_design() |>
       draw(n = 5) |>
       execute(phase1, seed = 1, reps = 3),
-    "already replicated"
+    "already replicated",
+    class = "samplyr_error_replicated_sample_unsupported"
   )
 })
 
@@ -646,7 +675,8 @@ test_that("replicated multi-phase: panels on replicated frame errors", {
     sampling_design() |>
       draw(n = 5) |>
       execute(phase1, seed = 1, panels = 2),
-    "panels.*replicated"
+    "panels.*replicated",
+    class = "samplyr_error_replicated_sample_unsupported"
   )
 })
 
@@ -708,11 +738,8 @@ test_that("reps with out-of-range stages gives clean user error", {
 
   expect_error(
     execute(design, test_frame, stages = 2, reps = 2),
+    "Available: 1",
     class = "samplyr_error_stage_selector"
-  )
-  expect_error(
-    execute(design, test_frame, stages = 2, reps = 2),
-    "Available: 1"
   )
 })
 
@@ -728,11 +755,8 @@ test_that("reps with out-of-range stages on continuation gives clean error", {
 
   expect_error(
     execute(stage1, test_frame, stages = 5, reps = 2),
+    "Available: 1 and 2",
     class = "samplyr_error_stage_selector"
-  )
-  expect_error(
-    execute(stage1, test_frame, stages = 5, reps = 2),
-    "Available: 1 and 2"
   )
 })
 
@@ -887,7 +911,10 @@ test_that("a census exports with zero variance or a classed refusal", {
             as_svrepdesign(s, type = type)
           },
           warning = function(w) {
-            warned <<- c(warned, grep("^samplyr_", class(w), value = TRUE))
+            warned <<- c(
+              warned,
+              grep("^samplyr_warning_", class(w), value = TRUE)
+            )
             invokeRestart("muffleWarning")
           },
           message = function(m) invokeRestart("muffleMessage")
@@ -1007,22 +1034,25 @@ test_that("a stratum taken whole adds no replicate variance", {
     "rwyb"
   )) {
     for (mse in c(FALSE, TRUE)) {
-      design <- suppressWarnings(withr::with_seed(
-        1,
-        if (
-          type %in%
-            c(
-              "bootstrap",
-              "subbootstrap",
-              "mrbbootstrap",
-              "rwyb"
-            )
-        ) {
-          as_svrepdesign(s, type = type, replicates = 50, mse = mse)
-        } else {
-          as_svrepdesign(s, type = type, mse = mse)
-        }
-      ))
+      design <- suppressWarnings(
+        withr::with_seed(
+          1,
+          if (
+            type %in%
+              c(
+                "bootstrap",
+                "subbootstrap",
+                "mrbbootstrap",
+                "rwyb"
+              )
+          ) {
+            as_svrepdesign(s, type = type, replicates = 50, mse = mse)
+          } else {
+            as_svrepdesign(s, type = type, mse = mse)
+          }
+        ),
+        classes = "samplyr_warning_replicate_wr_first_stage"
+      )
       expect_null(design$selfrep)
       expect_lt(variance(design, ~y_whole), 1e-20)
       if (identical(type, "JKn")) {
@@ -1068,7 +1098,7 @@ test_that("mrbbootstrap keeps the stage below a census first stage", {
     16 * (1 / 2) * stats::var(y) / 2
   }))
   expect_gt(closed, 0)
-  linearized <- suppressWarnings(as_svydesign(s))
+  linearized <- as_svydesign(s)
   expect_equal(
     as.numeric(stats::vcov(survey::svytotal(~y, linearized))),
     closed,
@@ -1198,7 +1228,7 @@ test_that("the replicates keep stage 2's correction inside a certainty PSU", {
   frame$mos <- ifelse(frame$psu > 16, 400, 10 + frame$psu)
   frame$y <- ifelse(frame$psu > 16, (frame$id * 37) %% 23 + 5, 0)
   for (method in c("pps_brewer", "pps_multinomial")) {
-    s <- suppressWarnings(execute(
+    s <- execute(
       sampling_design() |>
         add_stage() |>
         cluster_by(psu) |>
@@ -1207,9 +1237,12 @@ test_that("the replicates keep stage 2's correction inside a certainty PSU", {
         draw(n = 4),
       frame,
       seed = 1
-    ))
+    )
     expect_setequal(unique(s$psu[s$.certainty_1]), 17:20)
-    design <- suppressWarnings(as_svrepdesign(s, type = "JKn"))
+    design <- suppressWarnings(
+      as_svrepdesign(s, type = "JKn"),
+      classes = "samplyr_warning_replicate_wr_first_stage"
+    )
     expect_equal(
       total_var(design),
       closed(s, frame, 17:20),
@@ -1501,11 +1534,11 @@ test_that("one unit drawn from several is refused with a class by every export",
   for (name in names(cases)) {
     design <- cases[[name]][[1]]
     frame <- cases[[name]][[2]]
-    s <- suppressWarnings(execute(design, frame, seed = 1))
+    s <- execute(design, frame, seed = 1)
     report <- variance_estimators(design, frame)
     for (type in names(exports)) {
       expect_error(
-        suppressWarnings(exports[[type]](s)),
+        exports[[type]](s),
         class = "samplyr_error_export_one_unit",
         info = paste(name, type)
       )
@@ -1675,6 +1708,26 @@ bootstrap_singleton_frame <- function() {
   )
 }
 
+test_that("a refusal raised inside the conversion keeps its own message", {
+  skip_if_not_installed("survey")
+  # The certainty EA becomes a stratum of its households, and one is drawn.
+  eas <- data.frame(ea = 1:8, size = c(200, 20, 22, 25, 30, 18, 24, 27))
+  frame <- merge(data.frame(ea = rep(eas$ea, each = 6), hh = 1:48), eas)
+  design <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 4, method = "pps_brewer", mos = size, certainty_size = 100) |>
+    add_stage() |>
+    draw(n = 1)
+  s <- suppressWarnings(suppressMessages(execute(design, frame, seed = 1)))
+  err <- tryCatch(as_svrepdesign(s, type = "bootstrap"), error = identity)
+  expect_s3_class(err, "samplyr_error_svrep_conversion_failed")
+  expect_identical(err$call[[1]], quote(as_svrepdesign))
+  expect_match(conditionMessage(err), "first-stage", fixed = TRUE)
+  expect_no_match(conditionMessage(err), "failed to convert", fixed = TRUE)
+  expect_identical(names(err$body), c("i", "x", "i"))
+})
+
 test_that("a bootstrap refuses a first-stage stratum of one sampled unit", {
   skip_if_not_installed("survey")
   frame <- bootstrap_singleton_frame()
@@ -1688,13 +1741,16 @@ test_that("a bootstrap refuses a first-stage stratum of one sampled unit", {
       stratify_by(g) |>
       cluster_by(id) |>
       draw(n = takes[[case]])
-    s <- suppressMessages(execute(design, frame, seed = 1))
-    report <- suppressWarnings(variance_estimators(design, frame))
+    s <- suppressMessages(
+      execute(design, frame, seed = 1),
+      classes = "samplyr_message_singleton_pool"
+    )
+    report <- variance_estimators(design, frame)
     for (type in c("bootstrap", "mrbbootstrap")) {
       for (lonely in c("fail", "adjust")) {
         withr::with_options(list(survey.lonely.psu = lonely), {
           expect_error(
-            suppressWarnings(as_svrepdesign(s, type = type)),
+            as_svrepdesign(s, type = type),
             class = "samplyr_error_svrep_conversion_failed"
           )
         })
@@ -1722,11 +1778,11 @@ test_that("a bootstrap refuses a first-stage stratum of one sampled unit", {
     stratify_by(g) |>
     cluster_by(id) |>
     draw(n = 2)
-  s <- suppressMessages(execute(design, frame, seed = 1))
+  s <- execute(design, frame, seed = 1)
   for (type in c("bootstrap", "mrbbootstrap")) {
     se <- survey::SE(survey::svytotal(
       ~y,
-      suppressWarnings(as_svrepdesign(s, type = type, replicates = 50))
+      as_svrepdesign(s, type = type, replicates = 50)
     ))
     expect_true(is.finite(se) && se > 0)
   }
@@ -1745,13 +1801,16 @@ test_that("a bootstrap refuses a unit taken with certainty that keeps one unit b
     draw(n = 3, method = "pps_brewer", mos = size) |>
     add_stage() |>
     draw(n = 1)
-  s <- suppressMessages(execute(one_below, frame, seed = 2))
+  s <- suppressMessages(
+    execute(one_below, frame, seed = 2),
+    classes = "samplyr_message_certainty_selected"
+  )
   expect_true(1L %in% s$psu)
   expect_error(
-    suppressWarnings(as_svrepdesign(s, type = "bootstrap")),
+    as_svrepdesign(s, type = "bootstrap"),
     class = "samplyr_error_svrep_conversion_failed"
   )
-  report <- suppressWarnings(variance_estimators(one_below, frame))
+  report <- variance_estimators(one_below, frame)
   expect_identical(
     report$status[report$call == 'as_svrepdesign(x, type = "bootstrap")'],
     "refused"
@@ -1759,10 +1818,16 @@ test_that("a bootstrap refuses a unit taken with certainty that keeps one unit b
 
   two_below <- one_below
   two_below$stages[[2]]$draw_spec$n <- 2
-  s <- suppressMessages(execute(two_below, frame, seed = 2))
+  s <- suppressMessages(
+    execute(two_below, frame, seed = 2),
+    classes = "samplyr_message_certainty_selected"
+  )
   se <- survey::SE(survey::svytotal(
     ~y,
-    suppressWarnings(as_svrepdesign(s, type = "bootstrap", replicates = 50))
+    suppressWarnings(
+      as_svrepdesign(s, type = "bootstrap", replicates = 50),
+      classes = "samplyr_warning_replicate_wr_first_stage"
+    )
   ))
   expect_true(is.finite(se) && se > 0)
 })
@@ -1779,18 +1844,43 @@ test_that("the multistage bootstrap refuses a later stratum of one unit", {
     add_stage() |>
     stratify_by(z) |>
     draw(n = c(u = 1, r = 3))
-  s <- suppressMessages(execute(design, frame, seed = 3))
+  s <- suppressMessages(
+    execute(design, frame, seed = 3),
+    classes = "samplyr_message_singleton_pool"
+  )
   expect_error(
-    suppressWarnings(as_svrepdesign(s, type = "mrbbootstrap")),
+    as_svrepdesign(s, type = "mrbbootstrap"),
     class = "samplyr_error_svrep_conversion_failed"
   )
   # The bootstrap reads the first stage only, where no stratum is lonely.
-  expect_no_error(suppressWarnings(as_svrepdesign(s, type = "bootstrap")))
-  report <- suppressWarnings(variance_estimators(design, frame))
+  expect_no_error(suppressWarnings(
+    as_svrepdesign(s, type = "bootstrap"),
+    classes = c("samplyr_warning_replicate_first_stage_fpc", "simpleWarning")
+  ))
+  report <- variance_estimators(design, frame)
   row <- report[report$call == 'as_svrepdesign(x, type = "mrbbootstrap")', ]
   expect_match(
     row$sample_risk,
     "samplyr_error_svrep_conversion_failed",
     fixed = TRUE
   )
+})
+
+test_that("a replicated continuation carries the same added columns in every replicate", {
+  area_block <- data.frame(ea = rep(1:6, each = 2L), block = 1:12)
+  listing <- data.frame(ea = rep(1:6, each = 4L), hh = 1:24)
+  design <- sampling_design() |>
+    cluster_by(ea) |>
+    draw(n = 2) |>
+    add_stage() |>
+    draw(n = 2)
+  areas <- execute(design, area_block, stages = 1, seed = 1, reps = 8)
+  # One value per area in seven replicates, several in replicate 1.
+  areas$mixed <- ifelse(areas$.replicate == 1L, areas$block, areas$ea)
+  # One value per area within each replicate, a different one in each.
+  areas$by_rep <- areas$ea * 10L + areas$.replicate
+  s <- execute(areas, listing, seed = 4)
+  expect_false("mixed" %in% names(s))
+  expect_identical(s$by_rep, s$ea * 10L + s$.replicate)
+  expect_setequal(unique(s$.replicate), 1:8)
 })

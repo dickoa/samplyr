@@ -878,9 +878,9 @@
 #' Survey Sampling*. Springer.
 #'
 #' Valliant, R., Dever, J. A. and Kreuter, F. (2018). *Practical Tools for
-#' Designing and Weighting Survey Samples*. 2nd edition. Springer.
+#' Designing and Weighting Survey Samples*, 2nd ed. Springer.
 #'
-#' Wolter, K. M. (2007). *Introduction to Variance Estimation*. 2nd edition.
+#' Wolter, K. M. (2007). *Introduction to Variance Estimation*, 2nd ed.
 #' Springer.
 #'
 #' @seealso [as_svydesign()], [as_svrepdesign()], [joint_expectation()],

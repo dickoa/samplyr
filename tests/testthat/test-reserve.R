@@ -721,7 +721,9 @@ test_that("summary() and the frame digest report the reserve per pool", {
 test_that("a design without a reserve draws the same units as before", {
   # Hashes recorded before execution learned to list a reserve. The ids,
   # their order and the panel or replicate columns must not move.
-  q <- function(expr) suppressWarnings(suppressMessages(expr))
+  q <- function(expr) {
+    suppressWarnings(expr, classes = "samplyr_warning_size_capped")
+  }
   ids <- function(s, extra = character(0)) {
     df <- as.data.frame(s)
     rlang::hash(df[c("ea_id", ".sample_id", extra)])
@@ -1085,9 +1087,10 @@ test_that("settling is refused once settled, without a reserve, or with other in
   )
   plain <- sampling_design() |> draw(n = 3) |> execute(settle_frame(), seed = 1)
   plain$code <- 1
+  # Without a reserve the codes are recorded, which a last stage refuses.
   expect_error(
     execute(plain, response_status = code),
-    class = "samplyr_error_execute_argument"
+    class = "samplyr_error_disposition_stage"
   )
 })
 
@@ -1143,6 +1146,26 @@ test_that("a stage below a first-stage reserve waits for its settlement", {
   replayed <- replay_design(read_design(path), list(frame, frame))
   expect_identical(replayed$hh_id, full$hh_id)
   expect_equal(replayed$.weight, full$.weight)
+})
+
+test_that("a frame column named like a hit column leaves a first-stage reserve's pools alone", {
+  # A stage-1 pool has no earlier hit, so a column `.draw_` cannot split it.
+  frame <- data.frame(cl = rep(1:8, each = 3), id = 1:24, y = 1:24)
+  labelled <- frame
+  labelled$.draw_ <- frame$cl %% 2 + 1L
+  design <- sampling_design() |> cluster_by(cl) |> draw(n = 3, reserve = 2)
+  settle <- function(frame) {
+    listed <- execute(design, frame, seed = 2)
+    take <- unique(listed$cl[listed$.reserve_1 == 0L])
+    listed$code <- ifelse(listed$.reserve_1 == 0L, 1, NA)
+    listed$code[listed$cl == take[1]] <- 2
+    as.data.frame(execute(listed, response_status = code))
+  }
+  plain <- settle(frame)
+  with_column <- settle(labelled)
+  expect_true(all(is.finite(with_column$.weight)))
+  expect_identical(with_column$cl, plain$cl)
+  expect_equal(with_column$.weight, plain$.weight)
 })
 
 test_that("a settlement replays from its receipt", {
@@ -1237,12 +1260,12 @@ test_that("a settlement records the attempted units its sample drops", {
     draw(n = 2, reserve = 2) |>
     add_stage() |>
     draw(n = 2)
-  first <- suppressWarnings(execute(
+  first <- execute(
     design,
     settle_frame(),
     seed = 1,
     stages = 1
-  ))
+  )
   first$code <- ifelse(
     first$.reserve_1 == 0L,
     ifelse(first$ea_id == min(first$ea_id), 4, 1),
@@ -1250,10 +1273,10 @@ test_that("a settlement records the attempted units its sample drops", {
   )
   rank_one <- first$.reserve_1 == 1L
   first$code[rank_one] <- 1
-  first <- suppressWarnings(execute(first, response_status = code))
+  first <- execute(first, response_status = code)
   held <- attr(first, "metadata")$reserve_settlement$units
   expect_gt(nrow(held$rows), 0L)
-  continued <- suppressWarnings(execute(first, settle_frame(), seed = 2))
+  continued <- execute(first, settle_frame(), seed = 2)
   record <- attr(continued, "metadata")$reserve_settlement
   expect_true(record$carried)
   expect_identical(record$units, held)
@@ -1365,12 +1388,12 @@ test_that("the weighting-loss verbs and varcomp() wait for the settlement", {
     class = "samplyr_error_reserve_unsettled"
   )
 
-  # A stage 1 whose reserve stage is still to be drawn holds no list.
+  # A stage 1 whose reserve stage is still to be drawn holds no list, and
+  # its weights wait for that stage.
   stage1 <- execute(settle_design(), export_frame(), stages = 1, seed = 15) |>
     suppressWarnings()
   expect_identical(unsettled_reserve_stages(stage1), integer(0))
-  w <- stage1$.weight
-  expect_equal(effective_n(stage1), sum(w)^2 / sum(w^2))
+  expect_error(effective_n(stage1), class = "samplyr_error_sample_incomplete")
 
   # Settled, Kish's effective size is read from the respondents' weights.
   settled <- settled_sample()
@@ -1567,7 +1590,10 @@ test_that("the added rows carry their codes in the column's type", {
     listed <- export_listed()
     listed$code <- as(set_codes(listed, export_codes(no_respondent_codes)))
     settled <- execute(listed, response_status = code)
-    data <- suppressWarnings(as_svydesign(settled))$variables
+    data <- suppressWarnings(
+      as_svydesign(settled),
+      classes = "samplyr_warning_reserve_no_respondent"
+    )$variables
     data$code[is.na(data$.sample_id) & data$ea_id == 3L]
   }
   expect_identical(placeholder_code(identity), c(4, 4, 2, 2))
@@ -1636,7 +1662,10 @@ test_that("a pool of unknowns shares its estimate among its units", {
   # among the six as eligible non-interviews, and 10 / 6 ineligible ones,
   # which one row with no recorded household carries.
   settled <- settled_sample(list(main = c(3, 3, 3), reserve = c(3, 3, 3)))
-  svy <- suppressWarnings(as_svydesign(settled))
+  svy <- suppressWarnings(
+    as_svydesign(settled),
+    classes = "samplyr_warning_reserve_no_respondent"
+  )
   rows <- pool_3(svy)
   expect_identical(rows$code, c(rep(2, 6), 4))
   expect_equal(rows$.weight, c(rep(4 / 3 * 10 * 5 / 6 / 6, 6), 4 / 3 * 10 / 6))
@@ -1662,7 +1691,7 @@ test_that("a pool of unknowns shares its estimate among its units", {
   pools <- attr(settled, "metadata")$reserve_settlement$pools
   expect_identical(pools$eligible_rule[3], "strata")
   expect_equal(pools$eligible[3], 0)
-  rows <- pool_3(suppressWarnings(as_svydesign(settled)))
+  rows <- pool_3(as_svydesign(settled))
   expect_identical(rows$code, rep(4, 6))
   expect_equal(rows$.weight, rep(4 / 3 * 10 / 6, 6))
 })
@@ -1705,7 +1734,10 @@ test_that("svrep moves a pool's nonrespondent weight to the respondents of its s
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
   settled <- settled_sample(no_respondent_codes)
-  rep <- suppressWarnings(as_svrepdesign(settled, type = "JKn"))
+  rep <- suppressWarnings(
+    as_svrepdesign(settled, type = "JKn"),
+    classes = "samplyr_warning_reserve_no_respondent"
+  )
   adjusted <- svrep::redistribute_weights(
     rep,
     reduce_if = code == 2,
@@ -1733,7 +1765,10 @@ test_that("svrep moves a pool's nonrespondent weight to the respondents of its s
     "All replicates contained NAs"
   )
   expect_false(anyNA(coef(survey::svytotal(~hh_id, adjusted, na.rm = TRUE))))
-  svy <- suppressWarnings(as_svydesign(settled))
+  svy <- suppressWarnings(
+    as_svydesign(settled),
+    classes = "samplyr_warning_reserve_no_respondent"
+  )
   expect_true(is.na(coef(survey::svytotal(~hh_id, svy))))
   expect_warning(
     as_svydesign(settled),
@@ -1784,9 +1819,15 @@ test_that("respondents calibrate through indicators that are 0 on the added rows
   # A placeholder keeps its weight, or the 0 svrep leaves it.
   settled <- settled_sample(no_respondent_codes)
   totals <- c(even = 30, odd = 25)
-  svy <- suppressWarnings(as_svydesign(settled))
+  svy <- suppressWarnings(
+    as_svydesign(settled),
+    classes = "samplyr_warning_reserve_no_respondent"
+  )
   calibrates(with_parity(svy), totals)
-  rep <- suppressWarnings(as_svrepdesign(settled, type = "JKn"))
+  rep <- suppressWarnings(
+    as_svrepdesign(settled, type = "JKn"),
+    classes = "samplyr_warning_reserve_no_respondent"
+  )
   adjusted <- svrep::redistribute_weights(
     rep,
     reduce_if = code == 2,
@@ -1929,7 +1970,8 @@ test_that("a primary unit taken with certainty settles as a stratum of its own",
       draw(n = 4, method = "pps_brewer", mos = mos) |>
       add_stage() |>
       draw(n = 3, reserve = 3) |>
-      execute(frame, seed = 1)
+      execute(frame, seed = 1),
+    classes = "samplyr_message_certainty_selected"
   )
   expect_identical(unique(listed$psu[listed$.certainty_1]), 1L)
   settle <- function(sure_codes) {
@@ -2016,7 +2058,7 @@ zoned_settled <- function(m) {
     draw(n = plan, method = "pps_brewer", mos = N) |>
     add_stage() |>
     draw(n = plan, reserve = 3)
-  listed <- suppressWarnings(execute(design, frame, seed = 4))
+  listed <- execute(design, frame, seed = 4)
   refused <- sort(unique(listed$psu_id[!listed$.certainty_1]))[1]
   code <- rep(NA, nrow(listed))
   for (p in unique(listed$psu_id)) {
@@ -2202,8 +2244,14 @@ test_that("frame columns named like pool statistics keep their values", {
     execute(listed, response_status = code)
   }
   same_export <- function(codes) {
-    a <- suppressWarnings(as_svydesign(settled_sample(codes)))
-    b <- suppressWarnings(as_svydesign(renamed(codes)))
+    a <- suppressWarnings(
+      as_svydesign(settled_sample(codes)),
+      classes = "samplyr_warning_reserve_no_respondent"
+    )
+    b <- suppressWarnings(
+      as_svydesign(renamed(codes)),
+      classes = "samplyr_warning_reserve_no_respondent"
+    )
     expect_identical(b$variables$eligible, a$variables$region)
     expect_identical(b$variables$n_respondents, a$variables$ea_id)
     expect_equal(b$variables$.weight, a$variables$.weight)
@@ -2542,8 +2590,10 @@ census_parents <- function(method = "srswor", n_ea = 3L, y = NULL) {
   } else {
     draw(first, n = n_ea, method = method, mos = mos)
   }
-  listed <- suppressMessages(
-    execute(first |> add_stage() |> draw(n = 3, reserve = 2), frame, seed = 4)
+  listed <- execute(
+    first |> add_stage() |> draw(n = 3, reserve = 2),
+    frame,
+    seed = 4
   )
   settle_take(listed)
 }
@@ -2636,8 +2686,10 @@ test_that("added rows under a census parent join its stratum", {
     } else {
       draw(first, n = 3, method = method, mos = mos)
     }
-    listed <- suppressMessages(
-      execute(first |> add_stage() |> draw(n = 3, reserve = 2), frame, seed = 4)
+    listed <- execute(
+      first |> add_stage() |> draw(n = 3, reserve = 2),
+      frame,
+      seed = 4
     )
     # In EA 1 one main unit is ineligible, and in EA 2 nobody responds.
     rank <- listed$.reserve_2
@@ -2646,8 +2698,11 @@ test_that("added rows under a census parent join its stratum", {
     listed$code[in_1[1]] <- 4
     in_2 <- listed$ea == 2L
     listed$code[in_2] <- 2
-    settled <- suppressWarnings(execute(listed, response_status = code))
-    svy <- suppressWarnings(as_svydesign(settled))
+    settled <- execute(listed, response_status = code)
+    svy <- suppressWarnings(
+      as_svydesign(settled),
+      classes = "samplyr_warning_reserve_no_respondent"
+    )
     # One stratum per EA, and every row of an EA, added or not, in it.
     by_ea <- unique(data.frame(
       ea = svy$variables$ea,
@@ -2664,15 +2719,13 @@ test_that("expected hits and settled weights of 1 are no census", {
   # A with-replacement stage 1 whose every EA expects one hit.
   frame <- expand.grid(hh = 1:10, ea = 1:3)
   frame$y <- (frame$hh * 7 + frame$ea * 3) %% 11
-  listed <- suppressMessages(
-    sampling_design() |>
-      add_stage() |>
-      cluster_by(ea) |>
-      draw(n = 3, method = "srswr") |>
-      add_stage() |>
-      draw(n = 3, reserve = 2) |>
-      execute(frame, seed = 6)
-  )
+  listed <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 3, method = "srswr") |>
+    add_stage() |>
+    draw(n = 3, reserve = 2) |>
+    execute(frame, seed = 6)
   settled <- settle_take(listed)
   expect_identical(unique(settled$.weight_1), 1)
   expect_equal(
@@ -2747,8 +2800,14 @@ test_that("a replay rebuilds the response status its export codes", {
     receipt <- jsonlite::fromJSON(path)$execution$settlement
     expect_identical(receipt$column, "code", info = kind)
     replayed <- replay_design(read_design(path), export_frame())
-    original <- suppressWarnings(as_svydesign(settled))
-    again <- suppressWarnings(as_svydesign(replayed))
+    original <- suppressWarnings(
+      as_svydesign(settled),
+      classes = "samplyr_warning_reserve_no_respondent"
+    )
+    again <- suppressWarnings(
+      as_svydesign(replayed),
+      classes = "samplyr_warning_reserve_no_respondent"
+    )
     a <- original$variables
     b <- again$variables
     expect_identical(nrow(b), nrow(a), info = kind)
@@ -2788,9 +2847,9 @@ test_that("a user column named after the added rows' unit column is kept", {
       s$code[which(s$.reserve_1 == 0)[1]] <- "ineligible"
       s$code[s$.reserve_1 == 1] <- "interview"
     }
-    suppressWarnings(execute(s, response_status = code))
+    execute(s, response_status = code)
   }
-  export <- function(x) suppressWarnings(as_svydesign(x))
+  export <- function(x) as_svydesign(x)
   checked <- character(0)
   for (drop in c(FALSE, TRUE)) {
     base <- export(settle(list(), drop))
@@ -2835,7 +2894,7 @@ test_that("a user column named after the added rows' unit column is kept", {
   s$.reserve_unit <- ifelse(s$.reserve_1 == 0, "interview", NA_character_)
   s$.reserve_unit[which(s$.reserve_1 == 0)[1]] <- "ineligible"
   s$.reserve_unit[s$.reserve_1 == 1] <- "interview"
-  svy <- export(suppressWarnings(execute(s, response_status = .reserve_unit)))
+  svy <- export(execute(s, response_status = .reserve_unit))
   base <- export(settle(list(), TRUE))
   added <- is.na(svy$variables$.sample_id)
   expect_identical(svy$variables$.reserve_unit[added], "ineligible")
@@ -2968,7 +3027,8 @@ test_that("the reserve note reads the rates each plan used", {
       sampling_design() |>
         stratify_by(stratum) |>
         cluster_by(ea) |>
-        draw(n = free, reserve = reserve)
+        draw(n = free, reserve = reserve),
+      classes = "samplyr_warning_reserve_plan_rates"
     )
   }
   msg <- plan_message(
@@ -3006,7 +3066,10 @@ test_that("a slack indicator with a low rate warns", {
     !is.null(w)
   }
   fielded <- function(design) {
-    suppressWarnings(design)$stages[[1]]$draw_spec$n
+    suppressWarnings(
+      design,
+      classes = "samplyr_warning_reserve_plan_rates"
+    )$stages[[1]]$draw_spec$n
   }
 
   # n_alloc_joint(): the target of z has slack, but its rate is read.
@@ -3279,7 +3342,10 @@ test_that("a status factor with an empty level is written and read back", {
   # read.csv() gives an empty field its own level.
   listed$status <- factor(words[floor(codes)], levels = c("", words))
   settled <- execute(listed, response_status = status)
-  json <- suppressWarnings(design_json(settled))
+  json <- suppressWarnings(
+    design_json(settled),
+    classes = "samplyr_warning_no_fingerprint"
+  )
   expect_true(grepl("\"levels\":[\"\",", json, fixed = TRUE))
   expect_s3_class(read_design(json), "sampling_design")
 })
@@ -3310,7 +3376,10 @@ test_that("a stack refuses the ineligible row of a pool of unknowns", {
     membership = c(A = "in_A", B = "in_B")
   )
   expect_error(
-    suppressWarnings(as_svrepdesign(stack, type = "auto")),
+    suppressWarnings(
+      as_svrepdesign(stack, type = "auto"),
+      classes = "samplyr_warning_reserve_no_respondent"
+    ),
     class = "samplyr_error_stack_frames_membership"
   )
 })

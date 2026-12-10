@@ -167,7 +167,10 @@
 #' \eqn{E[n] = \sum \min(\pi_i, 1)}{E[n] = sum(min(pi_i, 1))} can be less
 #' than \eqn{f \cdot N}{f * N} when large units dominate the MOS
 #' distribution. Use `certainty_size` or `certainty_prop` to handle these
-#' dominant units explicitly.
+#' dominant units explicitly. The excess is not given to other units, so
+#' `frac = 1` takes every unit only when the MOS is constant, as `n = N`
+#' does. `draw(frac = 1, method = "srswor")` without `mos` takes every
+#' unit.
 #'
 #' Declaring certainty units does more than remove them. The remainder is
 #' re-resolved over the reduced target and the reduced MOS total, so the
@@ -339,6 +342,15 @@ NULL
 #'     reach is refused at execution.
 #'     A named vector or a data frame gives the sizes itself, so it is
 #'     refused alongside `alloc`.
+#'     `Inf` takes every unit of a stratum in the frame the stage runs on, so
+#'     a take-all stratum stays whole when the design is executed on a later
+#'     register where it has grown: `draw(n = c(small = 20, large = Inf))`.
+#'     Each of its units has chance one and stage weight one. The measure of
+#'     size does not set any chance there, so a unit of size zero or with a
+#'     missing size is taken too.
+#'     It is refused for a stage as a whole and for a method that can
+#'     select a unit more than once. To take every unit of a stage, use
+#'     `draw(frac = 1, method = "srswor")` without `mos`.
 #'   - A data frame: stratum-specific sizes, with every stratification column
 #'     of [stratify_by()] and an `n` column. For a take per parent unit,
 #'     stratify the stage by the parent's cluster id:
@@ -432,7 +444,11 @@ NULL
 #'   inclusion probabilities, or equal expected hits for `cube_wr`, without
 #'   it. A column name held in a variable is written
 #'   `.data[[v]]`, here and in `prn`, `aux` and `spread`. A quoted string is
-#'   refused.
+#'   refused. A unit of size zero is never selected in a stratum drawn by
+#'   size, and `execute()` warns about it (`samplyr_warning_mos_zero`). A
+#'   stratum whose `n` is `Inf` reads no size, so its sizes may be zero,
+#'   missing, or differ between the rows of a cluster. The column must
+#'   still exist and hold no negative or infinite value.
 #' @param prn Permanent random numbers for sample coordination, a bare
 #'   numeric column with values in the open interval (0, 1) and no missing
 #'   values. Supported by `"srswor"`, `"bernoulli"`, `"pps_poisson"`,
@@ -550,8 +566,18 @@ NULL
 #'   `nrow()` before analyzing a single realization.
 #'
 #'   A selected unit with no rows in the next frame is refused under
-#'   `"error"` and kept with nothing
-#'   under it otherwise. [execution_conditions] gives how such a unit is
+#'   `"error"` and kept with nothing under it otherwise. This holds for a
+#'   unit verified to have nothing to sample. A unit that could not be
+#'   listed or reached is nonresponse, which `on_empty` does not treat. It
+#'   is recorded with `response_status` ([units_not_fielded]). When every
+#'   selected unit is empty, the stage gives a sample of no rows, and its
+#'   export holds one zero row for each of them. The frame digest is not
+#'   extended to such a stage, with a warning.
+#'   `on_empty` belongs to the design, so a unit found empty only once the
+#'   earlier stages are drawn needs the design declared again with it. The
+#'   earlier stages executed again with the seed they were drawn with select
+#'   the same units.
+#'   [execution_conditions] gives how such a unit is
 #'   carried, and why a replicated execution with empty replicates cannot
 #'   be continued.
 #' @param on_capped What to do when a fixed take `n`, drawn without
@@ -579,12 +605,16 @@ NULL
 #' An allocation from [svyplan::n_alloc()] or [svyplan::n_alloc_joint()]
 #' that plans PSUs gives stage 1 its whole PSU counts (`n_1_int`) and each
 #' later stage k its whole take per parent unit (`take_k_int`), up to the
-#' plan's `stages`. A plan giving one size for a stage stratified without
+#' plan's `stages`. These are keyed by stratum, so each later stage repeats
+#' the `stratify_by()` of stage 1, since strata do not carry over from one
+#' stage to the next. A plan giving one size for a stage stratified without
 #' `alloc` is refused rather
 #' than taken in every stratum. A plan for a stage stratified by several
 #' variables is matched on those columns of its table, which svyplan
 #' carries from the frame's character and factor columns, and a plan
 #' without them is refused.
+#' A stratum that a one-stage allocation marks `take_all` is given as
+#' `Inf`, so it is enumerated in the frame the design runs on.
 #' A precision assessment from a `prec_*()` function is not a size and is
 #' refused. So is an [svyplan::n_panel()] plan, which sizes a whole panel,
 #' and the refusal names the count to pass instead. A fixed panel issues
@@ -905,9 +935,9 @@ draw <- function(
 
   current <- .data$current_stage
   if (current < 1 || current > length(.data$stages)) {
-    abort_samplyr(
+    abort_internal(
       "Invalid design state: no current stage",
-      class = "samplyr_error_internal"
+      call = current_env()
     )
   }
 
@@ -988,6 +1018,9 @@ draw <- function(
       ),
       class = "samplyr_error_svyplan_total_per_stratum"
     )
+  }
+  if (from_plan && !is_null(names(n)) && is_null(strata_vars)) {
+    abort_plan_unstratified(.data, current)
   }
   # A plan keys several strata only through the columns its table carries.
   if (
@@ -1160,7 +1193,13 @@ quo_is_null <- function(quo) {
 
 #' Parse bare variables from a data-masked draw argument
 #' @noRd
-parse_draw_variables <- function(quo, arg, class = NULL) {
+parse_draw_variables <- function(
+  quo,
+  arg,
+  class = NULL,
+  call = caller_env()
+) {
+  rlang::local_error_call(call)
   if (quo_is_null(quo)) {
     return(NULL)
   }
@@ -1175,7 +1214,7 @@ parse_draw_variables <- function(quo, arg, class = NULL) {
   unique(vapply(
     terms,
     function(term) {
-      draw_column_name(term, quo_get_env(quo), arg, class)
+      draw_column_name(term, quo_get_env(quo), arg, class, call = call)
     },
     character(1)
   ))
@@ -1213,8 +1252,14 @@ column_term_name <- function(term, env) {
 #' A string is refused here, where the mistake is made, rather than failing
 #' at execution as a missing column called `"households"`.
 #' @noRd
-draw_column_name <- function(term, env, arg, class = NULL) {
-  rlang::local_error_call(caller_env())
+draw_column_name <- function(
+  term,
+  env,
+  arg,
+  class = NULL,
+  call = caller_env()
+) {
+  rlang::local_error_call(call)
   name <- column_term_name(term, env)
   if (!is_null(name)) {
     return(name)
@@ -1416,7 +1461,8 @@ check_n_integer <- function(
     )
   }
   if (
-    n_is_expected_size(method, custom_spec, has_alloc) ||
+    length(n) == 0L ||
+      n_is_expected_size(method, custom_spec, has_alloc) ||
       is_integerish_numeric(n)
   ) {
     return(invisible(NULL))
@@ -1434,6 +1480,71 @@ check_n_integer <- function(
     class = "samplyr_error_alloc_n_integer",
     call = call
   )
+}
+
+#' Strata a size table takes whole
+#'
+#' `Inf` in a named `n` or an `n` table takes every unit of that stratum in
+#' the frame the stage runs on. Refused for a stage as a whole, for a total
+#' an allocation method splits, and for a method that can select a unit
+#' more than once. Returns the finite entries for the remaining checks.
+#' @noRd
+check_take_all <- function(
+  n,
+  method,
+  custom_spec,
+  has_alloc,
+  table = FALSE,
+  call = caller_env()
+) {
+  whole <- !is.na(n) & n == Inf
+  if (!any(whole)) {
+    return(n)
+  }
+  refuse <- function(message, extra = NULL) {
+    abort_samplyr(
+      c(
+        message,
+        "i" = "{.code Inf} goes in a named {.arg n} or an {.arg n} table, and
+               takes every unit of its stratum.",
+        extra
+      ),
+      class = "samplyr_error_alloc_n_non_finite",
+      call = call
+    )
+  }
+  if (!table && is_null(names(n))) {
+    refuse(
+      "{.arg n} must not be {.code Inf} for the whole stage.",
+      c(
+        "i" = "To take every unit of the stage, use
+               {.code draw(frac = 1, method = \"srswor\")} without
+               {.arg mos}."
+      )
+    )
+  }
+  if (has_alloc) {
+    refuse(
+      "{.arg n} is the total an allocation method splits, so it cannot hold
+       {.code Inf}."
+    )
+  }
+  replacement <- if (is_null(custom_spec)) {
+    builtin_traits[[method]]$replacement
+  } else if (identical(canonical_method_type(custom_spec$type), "wr")) {
+    "with"
+  }
+  if (identical(replacement, "with") || identical(replacement, "minimum")) {
+    refuse(
+      "{.val {method}} can select a unit more than once, so it takes no
+       stratum whole.",
+      c(
+        "i" = "A svyplan allocation gives its {.code take_all} strata as
+               {.code Inf}."
+      )
+    )
+  }
+  n[!whole]
 }
 
 #' @noRd
@@ -1457,10 +1568,9 @@ validate_draw_df <- function(
 
   if (check_keys) {
     if (is_null(strata_vars)) {
-      abort_samplyr(
+      abort_internal(
         "Internal error: {.arg strata_vars} must be provided",
-        call = call,
-        class = "samplyr_error_internal"
+        call = call
       )
     }
 
@@ -1524,10 +1634,26 @@ validate_draw_df <- function(
   }
 
   values <- df[[value_col]]
+  if (value_col == "n") {
+    values <- check_take_all(
+      values,
+      method,
+      custom_spec,
+      has_alloc,
+      table = TRUE,
+      call = call
+    )
+  }
   if (value_col %in% c("n", "frac")) {
-    if (!is_finite_numeric(values)) {
+    # Every stratum taken whole leaves no finite value to check.
+    whole_only <- value_col == "n" && length(values) == 0L && nrow(df) > 0L
+    if (!whole_only && !is_finite_numeric(values)) {
       abort_samplyr(
-        "{.arg {value_col}} values must be finite numbers (no NA/NaN/Inf)",
+        if (value_col == "n") {
+          "{.arg n} values must be numbers, with no NA, NaN or {.code -Inf}"
+        } else {
+          "{.arg frac} values must be finite numbers (no NA/NaN/Inf)"
+        },
         class = if (value_col == "n") {
           "samplyr_error_alloc_n_non_finite"
         } else {
@@ -1982,7 +2108,7 @@ validate_draw_args <- function(
   }
 
   if (warn_ignored && !is_pps && !is_balanced && !is_null(mos)) {
-    cli_warn(
+    warn_samplyr(
       "{.arg mos} is ignored for non-PPS methods",
       call = call,
       class = "samplyr_warning_draw_argument_ignored"
@@ -2136,9 +2262,12 @@ validate_draw_args <- function(
         call = call
       )
     }
-    if (!is_finite_numeric(n)) {
+    finite <- check_take_all(n, method, custom_spec, has_alloc, call = call)
+    if (
+      (length(finite) > 0L || length(n) == 0L) && !is_finite_numeric(finite)
+    ) {
       abort_samplyr(
-        "{.arg n} must not contain NA, NaN, or Inf",
+        "{.arg n} must not contain NA, NaN or {.code -Inf}",
         class = "samplyr_error_alloc_n_non_finite",
         call = call
       )
@@ -2181,7 +2310,7 @@ validate_draw_args <- function(
         call = call
       )
     }
-    check_n_integer(n, method, custom_spec, has_alloc, call = call)
+    check_n_integer(finite, method, custom_spec, has_alloc, call = call)
   }
 
   if (!is_null(frac) && !frac_is_df) {
@@ -2281,7 +2410,7 @@ validate_bounds <- function(
       )
     }
     if (warn_ignored && !has_alloc && !has_frac) {
-      cli_warn(
+      warn_samplyr(
         "{.arg min_n} applies only with {.arg frac} or with an allocation method in {.fn stratify_by}",
         class = "samplyr_warning_draw_argument_ignored"
       )
@@ -2306,7 +2435,7 @@ validate_bounds <- function(
       )
     }
     if (warn_ignored && !has_alloc && !has_frac) {
-      cli_warn(
+      warn_samplyr(
         "{.arg max_n} applies only with {.arg frac} or with an allocation method in {.fn stratify_by}",
         class = "samplyr_warning_draw_argument_ignored"
       )
@@ -2513,5 +2642,34 @@ take_none_hint <- function(arg, values = NULL) {
       arg,
       "}."
     )
+  )
+}
+
+#' Refuse a plan's per-stratum takes at a stage with no strata
+#'
+#' Names the stratification of the nearest earlier stage, which is the one a
+#' multistage allocation is keyed on.
+#' @noRd
+abort_plan_unstratified <- function(design, stage, call = caller_env()) {
+  earlier <- Filter(
+    Negate(is_null),
+    lapply(design$stages[seq_len(stage - 1L)], function(s) s$strata$vars)
+  )
+  vars <- if (length(earlier)) earlier[[length(earlier)]]
+  abort_samplyr(
+    c(
+      "This svyplan plan gives a sample size for each of its strata, and
+       stage {stage} has no strata to match them to.",
+      "i" = if (length(vars)) {
+        "Repeat the stratification at this stage,
+         {.code {paste0('stratify_by(', paste(vars, collapse = ', '), ')')}},
+         before {.fn draw}. Strata do not carry over from one stage to the
+         next."
+      } else {
+        "Add {.fn stratify_by} with the plan's strata before {.fn draw}."
+      }
+    ),
+    class = "samplyr_error_alloc_invalid_input_type",
+    call = call
   )
 }

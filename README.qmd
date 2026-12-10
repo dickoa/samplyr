@@ -478,10 +478,9 @@ sampling card. See `?execute` for details.
 `execute()` also reports when the frame could not deliver what the design
 asked for. A pool holding fewer units than the stage requested is selected
 whole, which makes the design non-self-weighting, so this is a warning rather
-than a silent adjustment. The `capped` column of
-`frame_summary(sample, detail = "pool")` names the affected pools.
-`?execution_conditions` lists every such condition and the payload it
-carries.
+than a silent adjustment. The warning names the pools, and its payload
+holds every one of them. `?execution_conditions` lists every such
+condition and the payload it carries.
 
 ## Checking a design before drawing
 

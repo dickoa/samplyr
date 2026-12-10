@@ -17,7 +17,8 @@ test_that("stratify_by() accepts multiple variables", {
 test_that("stratify_by() requires at least one variable", {
   expect_error(
     sampling_design() |> stratify_by(),
-    "At least one"
+    "At least one",
+    class = "samplyr_error_grouping_variables"
   )
 })
 
@@ -48,7 +49,8 @@ test_that("stratify_by() validates allocation method", {
 test_that("stratify_by() with neyman requires variance", {
   expect_error(
     sampling_design() |> stratify_by(region, alloc = "neyman"),
-    "variance"
+    "variance",
+    class = "samplyr_error_aux_required"
   )
 
   var_df <- data.frame(region = c("A", "B"), var = c(1, 2))
@@ -64,13 +66,15 @@ test_that("stratify_by() with optimal requires variance and cost", {
 
   expect_error(
     sampling_design() |> stratify_by(region, alloc = "optimal"),
-    "variance"
+    "variance",
+    class = "samplyr_error_aux_required"
   )
 
   expect_error(
     sampling_design() |>
       stratify_by(region, alloc = "optimal", variance = var_df),
-    "cost"
+    "cost",
+    class = "samplyr_error_aux_required"
   )
 
   expect_no_error(
@@ -82,13 +86,15 @@ test_that("stratify_by() with optimal requires variance and cost", {
 test_that("stratify_by() with power requires cv and importance", {
   expect_error(
     sampling_design() |> stratify_by(region, alloc = "power"),
-    "cv"
+    "cv",
+    class = "samplyr_error_aux_required"
   )
 
   expect_error(
     sampling_design() |>
       stratify_by(region, alloc = "power", cv = c(A = 0.2, B = 0.3)),
-    "importance"
+    "importance",
+    class = "samplyr_error_aux_required"
   )
 
   expect_no_error(
@@ -112,7 +118,8 @@ test_that("stratify_by() validates power exponent", {
         importance = c(A = 10, B = 20),
         power = -0.1
       ),
-    "between 0 and 1"
+    "between 0 and 1",
+    class = "samplyr_error_alloc_power_bounds"
   )
 
   expect_error(
@@ -124,7 +131,8 @@ test_that("stratify_by() validates power exponent", {
         importance = c(A = 10, B = 20),
         power = Inf
       ),
-    "single finite number"
+    "single finite number",
+    class = "samplyr_error_alloc_power_bounds"
   )
 })
 
@@ -134,7 +142,8 @@ test_that("stratify_by() validates auxiliary data frames", {
   expect_error(
     sampling_design() |>
       stratify_by(region, alloc = "neyman", variance = var_df),
-    "missing"
+    "missing",
+    class = "samplyr_error_aux_missing_columns"
   )
 
   # Missing value column
@@ -142,7 +151,8 @@ test_that("stratify_by() validates auxiliary data frames", {
   expect_error(
     sampling_design() |>
       stratify_by(region, alloc = "neyman", variance = var_df),
-    "var"
+    "var",
+    class = "samplyr_error_aux_missing_value_column"
   )
 })
 
@@ -153,7 +163,8 @@ test_that("stratify_by() rejects missing auxiliary key values", {
   expect_error(
     sampling_design() |>
       stratify_by(region, alloc = "neyman", variance = var_df),
-    "missing values in stratification keys"
+    "missing values in stratification keys",
+    class = "samplyr_error_aux_missing_key_values"
   )
 
   expect_error(
@@ -164,7 +175,8 @@ test_that("stratify_by() rejects missing auxiliary key values", {
         variance = c(A = 1, B = 2),
         cost = cost_df
       ),
-    "missing values in stratification keys"
+    "missing values in stratification keys",
+    class = "samplyr_error_aux_missing_key_values"
   )
 })
 
@@ -179,7 +191,8 @@ test_that("stratify_by() enforces finite numeric auxiliary values", {
           var = c(1, Inf)
         )
       ),
-    "finite numeric"
+    "finite numeric",
+    class = "samplyr_error_aux_non_finite_values"
   )
 
   expect_error(
@@ -190,7 +203,8 @@ test_that("stratify_by() enforces finite numeric auxiliary values", {
         variance = c(A = 1, B = 2),
         cost = data.frame(region = c("A", "B"), cost = c(5, NA))
       ),
-    "finite numeric"
+    "finite numeric",
+    class = "samplyr_error_aux_non_finite_values"
   )
 })
 
@@ -205,7 +219,8 @@ test_that("stratify_by() validates auxiliary value bounds", {
           var = c(1, -1)
         )
       ),
-    "non-negative"
+    "non-negative",
+    class = "samplyr_error_aux_variance_bounds"
   )
 
   expect_error(
@@ -216,7 +231,8 @@ test_that("stratify_by() validates auxiliary value bounds", {
         variance = c(A = 1, B = 2),
         cost = data.frame(region = c("A", "B"), cost = c(10, 0))
       ),
-    "positive"
+    "positive",
+    class = "samplyr_error_aux_cost_bounds"
   )
 
   expect_error(
@@ -227,7 +243,8 @@ test_that("stratify_by() validates auxiliary value bounds", {
         cv = c(A = 0, B = 0.2),
         importance = c(A = 10, B = 20)
       ),
-    "cv.*positive"
+    "cv.*positive",
+    class = "samplyr_error_aux_cv_bounds"
   )
 
   expect_error(
@@ -238,7 +255,8 @@ test_that("stratify_by() validates auxiliary value bounds", {
         cv = c(A = 0.1, B = 0.2),
         importance = c(A = 0, B = 20)
       ),
-    "importance.*positive"
+    "importance.*positive",
+    class = "samplyr_error_aux_importance_bounds"
   )
 })
 
@@ -319,7 +337,8 @@ test_that("stratify_by() rejects named vectors with multiple strat vars", {
         alloc = "neyman",
         variance = c(A = 1, B = 2)
       ),
-    "single stratification variable"
+    "single stratification variable",
+    class = "samplyr_error_aux_invalid_input_type"
   )
 })
 
@@ -327,13 +346,15 @@ test_that("stratify_by() rejects unnamed vectors", {
   expect_error(
     sampling_design() |>
       stratify_by(region, alloc = "neyman", variance = c(1, 2)),
-    "named numeric vector"
+    "named numeric vector",
+    class = "samplyr_error_aux_invalid_input_type"
   )
 
   expect_error(
     sampling_design() |>
       stratify_by(region, alloc = "neyman", variance = c(1, 2)),
-    "use names as stratum levels"
+    "use names as stratum levels",
+    class = "samplyr_error_aux_invalid_input_type"
   )
 })
 
@@ -342,7 +363,8 @@ test_that("stratify_by() errors on double stratification", {
     sampling_design() |>
       stratify_by(region) |>
       stratify_by(urban_rural),
-    "already defined"
+    "already defined",
+    class = "samplyr_error_stage_duplicate"
   )
 })
 
@@ -370,7 +392,8 @@ test_that("execute() rejects duplicate auxiliary keys if design is tampered", {
 
   expect_error(
     execute(design, frame, seed = 1),
-    "duplicate rows for the same stratum"
+    "duplicate rows for the same stratum",
+    class = "samplyr_error_aux_duplicate_keys"
   )
 })
 
@@ -391,7 +414,8 @@ test_that("execute() rejects duplicate keys in tampered custom n data frame", {
 
   expect_error(
     execute(design, frame, seed = 1),
-    "duplicate rows for the same stratum"
+    "duplicate rows for the same stratum",
+    class = "samplyr_error_alloc_duplicate_keys"
   )
 })
 
@@ -413,7 +437,8 @@ test_that("execute() rejects invalid keys/values in tampered custom frac data fr
 
   expect_error(
     execute(design_bad_keys, frame, seed = 1),
-    "missing values in stratification keys"
+    "missing values in stratification keys",
+    class = "samplyr_error_alloc_missing_key_values"
   )
 
   design_bad_vals <- design
@@ -424,7 +449,8 @@ test_that("execute() rejects invalid keys/values in tampered custom frac data fr
 
   expect_error(
     execute(design_bad_vals, frame, seed = 1),
-    "cannot exceed 1"
+    "cannot exceed 1",
+    class = "samplyr_error_alloc_frac_wor_bounds"
   )
 })
 
@@ -524,4 +550,36 @@ test_that("stratify_by() and cluster_by() take .data for a name held in a variab
     sampling_design() |> stratify_by("region"),
     class = "samplyr_error_grouping_variables"
   )
+})
+
+## Stratum values of every kind
+
+test_that("strata of any text, factor or single unit each take their own n", {
+  frame <- data.frame(
+    id = 1:100,
+    accented = rep(c("\u00cele-de-France", "Rh\u00f4ne-Alpes"), 50),
+    spaced = rep(c("New York", "Los Angeles"), 50),
+    factor = factor(rep(c("A", "B"), 50)),
+    lone = c("A", rep("B", 99))
+  )
+  for (column in c("accented", "spaced", "factor")) {
+    result <- sampling_design() |>
+      stratify_by(.data[[column]]) |>
+      draw(n = 10) |>
+      execute(frame, seed = 42)
+    expect_setequal(
+      as.character(result[[column]]),
+      as.character(unique(frame[[column]]))
+    )
+    expect_identical(as.vector(table(result[[column]])), c(10L, 10L))
+  }
+  lone <- suppressMessages(
+    sampling_design() |>
+      stratify_by(lone) |>
+      draw(n = 1) |>
+      execute(frame, seed = 42),
+    classes = "samplyr_message_singleton_pool"
+  )
+  expect_identical(as.vector(table(lone$lone)), c(1L, 1L))
+  expect_equal(lone$.weight[lone$lone == "A"], 1)
 })

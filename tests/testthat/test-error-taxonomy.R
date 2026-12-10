@@ -198,11 +198,11 @@ test_that("a malformed `n` is catchable at draw() and after read_design()", {
   }
 
   expect_error(
-    strata() |> draw(n = n_df(c(Inf, 2, 2))),
+    strata() |> draw(n = n_df(c(NA, 2, 2))),
     class = "samplyr_error_alloc_n_non_finite"
   )
   expect_error(
-    strata() |> draw(n = c(A = Inf, B = 2, C = 2)),
+    strata() |> draw(n = c(A = -Inf, B = 2, C = 2)),
     class = "samplyr_error_alloc_n_non_finite"
   )
   expect_error(
@@ -953,7 +953,8 @@ test_that("a per-domain per-stage svyplan plan is refused outside a cluster stag
   # The message pluralizes on the domain columns, so it must name them.
   expect_error(
     sampling_design() |> draw(n = plan),
-    regexp = "region"
+    regexp = "region",
+    class = "samplyr_error_svyplan_domains"
   )
 })
 
@@ -988,7 +989,7 @@ test_that("a negative variance is refused by both allocators that read it", {
   )
 })
 
-test_that("non-finite allocation target errors use standardized class", {
+test_that("non-finite allocation targets are refused by class, Neyman and optimal", {
   frame <- data.frame(
     id = 1:60,
     region = rep(c("A", "B"), each = 30),
@@ -1005,6 +1006,20 @@ test_that("non-finite allocation target errors use standardized class", {
 
   expect_error(
     execute(design_zero_factor, frame, seed = 1),
+    class = "samplyr_error_alloc_target_non_finite"
+  )
+
+  design_zero_optimal <- sampling_design() |>
+    stratify_by(
+      region,
+      alloc = "optimal",
+      variance = data.frame(region = c("A", "B"), var = c(0, 0)),
+      cost = data.frame(region = c("A", "B"), cost = c(1, 2))
+    ) |>
+    draw(n = 20)
+
+  expect_error(
+    execute(design_zero_optimal, frame, seed = 1),
     class = "samplyr_error_alloc_target_non_finite"
   )
 })
@@ -1052,19 +1067,25 @@ test_that("a misspelled reserved argument to execute() is named, not misdiagnose
   # Arguments after `...` match exactly, so near misses land in `...`.
   expect_error(
     execute(design, frame, seedd = 1),
+    "Did you mean.*seed",
     class = "samplyr_error_unknown_argument"
   )
-  expect_error(execute(design, frame, seedd = 1), "Did you mean.*seed")
 
   # The singular forms are the natural guess given add_stage().
   expect_error(
     execute(design, frame, seed = 1, stage = 1),
-    "Did you mean.*stages"
+    "Did you mean.*stages",
+    class = "samplyr_error_unknown_argument"
   )
-  expect_error(execute(design, frame, seed = 1, rep = 3), "Did you mean.*reps")
+  expect_error(
+    execute(design, frame, seed = 1, rep = 3),
+    "Did you mean.*reps",
+    class = "samplyr_error_unknown_argument"
+  )
   expect_error(
     execute(design, frame, seed = 1, panel = 2),
-    "Did you mean.*panels"
+    "Did you mean.*panels",
+    class = "samplyr_error_unknown_argument"
   )
 
   # A near miss holding a data frame would otherwise pass as an extra frame.
@@ -1074,7 +1095,11 @@ test_that("a misspelled reserved argument to execute() is named, not misdiagnose
   )
 
   # No close candidate: list them instead of guessing.
-  expect_error(execute(design, frame, junk = 42), "must be one of")
+  expect_error(
+    execute(design, frame, junk = 42),
+    "must be one of",
+    class = "samplyr_error_unknown_argument"
+  )
 
   # An unnamed non-frame keeps its positional diagnosis.
   expect_error(
@@ -1109,24 +1134,22 @@ test_that("execute() still accepts labeled frames and exact arguments", {
 test_that("a misspelled reserved argument to stratify_by() is named", {
   expect_error(
     sampling_design() |> stratify_by(region, allocc = "neyman"),
+    "Did you mean.*alloc",
     class = "samplyr_error_unknown_argument"
   )
   expect_error(
-    sampling_design() |> stratify_by(region, allocc = "neyman"),
-    "Did you mean.*alloc"
-  )
-  expect_error(
     sampling_design() |> stratify_by(region, varianc = 1),
-    "Did you mean.*variance"
+    "Did you mean.*variance",
+    class = "samplyr_error_unknown_argument"
   )
 
-  # A label that resembles no reserved argument is ignored.
-  frame <- data.frame(id = 1:40, region = rep(c("n", "s"), 20))
-  labeled <- sampling_design() |>
-    stratify_by(reg = region) |>
-    draw(n = 8) |>
-    execute(frame, seed = 1)
-  expect_equal(get_design(labeled)$stages[[1]]$strata$vars, "region")
+  # A name that resembles no reserved argument is refused too.
+  expect_error(
+    sampling_design() |> stratify_by(reg = region),
+    "`reg` is not an argument of this function",
+    fixed = TRUE,
+    class = "samplyr_error_unknown_argument"
+  )
 })
 
 ## The inventory: every class this package can raise is asserted somewhere
@@ -1550,11 +1573,11 @@ test_that("selection refusals carry a class", {
     class = "samplyr_warning_mos_zero"
   )
   expect_error(
-    suppressWarnings(execute(
+    execute(
       sampling_design() |> draw(n = 2, method = "pps_brewer", mos = z),
       frame,
       seed = 1
-    )),
+    ),
     class = "samplyr_error_mos_zero_sum"
   )
   expect_error(
@@ -1643,7 +1666,10 @@ test_that("joint expectations refuse what they cannot compute", {
     draw(n = 3, method = "pps_brewer", mos = m) |>
     execute(twins, seed = 1, frame_digest = "none")
   expect_error(
-    suppressWarnings(joint_expectation(sample, twins)),
+    suppressWarnings(
+      joint_expectation(sample, twins),
+      classes = "samplyr_warning_joint_frame_unverified"
+    ),
     class = "samplyr_error_joint_frame_key"
   )
 })
@@ -1871,4 +1897,59 @@ test_that("a zero take or an uncovered stratum points to filtering the frame", {
     class = "samplyr_error_aux_missing_coverage"
   )
   expect_no_match(text(cnd), cover_hint, fixed = TRUE)
+})
+
+test_that("warnings and messages inherit a samplyr parent class", {
+  capped <- sampling_design() |>
+    stratify_by(region) |>
+    draw(n = 4000)
+  w <- tryCatch(
+    execute(capped, bfa_eas, seed = 1, frame_digest = "none"),
+    warning = function(w) w
+  )
+  expect_equal(
+    class(w)[1:2],
+    c("samplyr_warning_size_capped", "samplyr_warning")
+  )
+
+  grouped <- dplyr::group_by(bfa_eas, region)
+  m <- tryCatch(
+    execute(sampling_design() |> draw(n = 5), grouped, seed = 1),
+    message = function(m) m
+  )
+  expect_equal(
+    class(m)[1:2],
+    c("samplyr_message_frame_ungrouped", "samplyr_message")
+  )
+})
+
+test_that("refusals of a settlement and of a replicated phase name execute()", {
+  frame <- data.frame(id = 1:30, g = rep(c("a", "b"), each = 15))
+  reserve <- execute(
+    sampling_design() |> draw(n = 4, reserve = 2),
+    frame,
+    seed = 1
+  )
+  reserve$status <- "interview"
+  err <- expect_error(
+    execute(reserve, response_status = "status"),
+    class = "samplyr_error_draw_string_column"
+  )
+  expect_identical(err$call[[1]], quote(execute))
+
+  replicated <- execute(
+    sampling_design() |> draw(n = 10),
+    frame,
+    seed = 1,
+    reps = 3
+  )
+  err <- expect_error(
+    execute(
+      sampling_design() |> draw(n = 2, method = "pps_brewer", mos = g),
+      replicated,
+      seed = 2
+    ),
+    class = "samplyr_error_frame_invalid"
+  )
+  expect_identical(err$call[[1]], quote(execute))
 })

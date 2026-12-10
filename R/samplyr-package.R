@@ -18,7 +18,8 @@
 #' compares the selection methods, [frame_input_grammar] says how frames
 #' and stage registers are passed, [sample_columns] lists the columns a
 #' sample carries and how its weights are computed, [reserve_lists] how
-#' units that fail in the field are replaced, [panel_assignment] how one
+#' units that fail in the field are replaced, [units_not_fielded] how a unit
+#' a stage could not field is kept, [panel_assignment] how one
 #' execution is split into rotation groups or subrounds,
 #' [execution_conditions] what [execute()] signals when a design cannot be
 #' realized as written, and [variance_estimation] how each method's variance

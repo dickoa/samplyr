@@ -2,12 +2,12 @@
 
 ## The replicate variance of the total of y, exact for the form.
 pmr_variance <- function(s, ...) {
-  rep <- suppressWarnings(as_svrepdesign(
+  rep <- as_svrepdesign(
     s,
     type = "gen_boot",
     systematic_variance = "approximate",
     variance_options = list(exact_vcov = TRUE, ...)
-  ))
+  )
   as.numeric(stats::vcov(survey::svytotal(~y, rep)))
 }
 
@@ -337,12 +337,12 @@ pmr_two_stage_design <- function(n) {
 }
 
 pmr_record <- function(s, form) {
-  rep <- suppressWarnings(as_svrepdesign(
+  rep <- as_svrepdesign(
     s,
     type = "fay_gen_rep",
     systematic_variance = "approximate",
     variance_options = list(minimum_replacement = form)
-  ))
+  )
   attr(rep, "samplyr_replication")[c(
     "minimum_replacement",
     "single_extra_hit_strata"

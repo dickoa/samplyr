@@ -174,7 +174,8 @@ test_that("permanent units keep a row per occasion in a one-visit window", {
     sampling_design() |>
       stratify_by(h) |>
       draw(n = 15, method = "pps_sps", mos = mos) |>
-      execute(frame, seed = 3, panels = monthly_schedule())
+      execute(frame, seed = 3, panels = monthly_schedule()),
+    classes = "samplyr_message_certainty_selected"
   )
   expect_true(any(master$.certainty_1))
   window <- execute(master, period = 1:3)
@@ -344,7 +345,8 @@ test_that("a primary unit taken with certainty represents itself", {
       add_stage() |>
       cluster_by(hh) |>
       draw(n = 2) |>
-      execute(frame, seed = 1, panels = schedule)
+      execute(frame, seed = 1, panels = schedule),
+    classes = "samplyr_message_certainty_selected"
   )
   expect_identical(unique(master$psu[master$.certainty_1]), 1L)
 
@@ -392,15 +394,18 @@ test_that("a unit taken with certainty and nothing below adds no variance", {
     panel = c(1, 2, 1, 2),
     active = c(TRUE, FALSE, FALSE, TRUE)
   )
-  masters <- suppressMessages(list(
-    psu = sampling_design() |>
-      cluster_by(psu) |>
-      draw(n = 5, method = "pps_brewer", mos = mos) |>
-      execute(eas, seed = 1, panels = schedule),
-    .sample_id = sampling_design() |>
-      draw(n = 7, method = "pps_brewer", mos = mos) |>
-      execute(elements, seed = 1, panels = schedule)
-  ))
+  masters <- suppressMessages(
+    list(
+      psu = sampling_design() |>
+        cluster_by(psu) |>
+        draw(n = 5, method = "pps_brewer", mos = mos) |>
+        execute(eas, seed = 1, panels = schedule),
+      .sample_id = sampling_design() |>
+        draw(n = 7, method = "pps_brewer", mos = mos) |>
+        execute(elements, seed = 1, panels = schedule)
+    ),
+    classes = "samplyr_message_certainty_selected"
+  )
   for (unit in names(masters)) {
     master <- masters[[unit]]
     expect_identical(unique(master[[unit]][master$.certainty_1]), 1L)
@@ -576,15 +581,13 @@ test_that("a primary unit taken by an SRS census represents itself", {
     } else {
       draw(first, n = 3, method = method, mos = mos)
     }
-    master <- suppressMessages(
-      first |>
-        add_stage() |>
-        cluster_by(hh) |>
-        draw(n = 4) |>
-        execute(frame, seed = 1, panels = schedule, panel_stage = 2)
-    )
+    master <- first |>
+      add_stage() |>
+      cluster_by(hh) |>
+      draw(n = 4) |>
+      execute(frame, seed = 1, panels = schedule, panel_stage = 2)
     for (occasions in list(1, 1:2)) {
-      window <- suppressMessages(execute(master, period = occasions))
+      window <- execute(master, period = occasions)
       est <- survey::svytotal(~y, as_svydesign(window))
       expect_equal(as.numeric(stats::coef(est)), 480, label = method)
       expect_equal(as.numeric(survey::SE(est)), 0, label = method)
@@ -604,17 +607,15 @@ test_that("a census rotated by panels at stage 1 is no census of an occasion", {
     panel = c(1, 2, 1, 2),
     active = c(TRUE, FALSE, FALSE, TRUE)
   )
-  master <- suppressMessages(
-    sampling_design() |>
-      add_stage() |>
-      cluster_by(ea) |>
-      draw(n = 8) |>
-      add_stage() |>
-      cluster_by(hh) |>
-      draw(n = 2) |>
-      execute(frame, seed = 1, panels = schedule, panel_stage = 1)
-  )
-  occasion <- suppressMessages(execute(master, period = 1))
+  master <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 8) |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 2) |>
+    execute(frame, seed = 1, panels = schedule, panel_stage = 1)
+  occasion <- execute(master, period = 1)
   expect_identical(length(unique(occasion$ea)), 4L)
   reference <- survey::svydesign(
     ids = ~ea,
@@ -657,7 +658,7 @@ test_that("a provisional window keeps one zero row per occasion of an empty unit
   second <- execute(first, listing, period = 2, seed = 12)
   window <- execute(second, period = 1:2)
   expect_true(isTRUE(attr(window, "metadata")$occasion$provisional))
-  svy <- suppressWarnings(as_svydesign(window))
+  svy <- as_svydesign(window)
   zero <- svy$variables[svy$variables$ea == empty, ]
   expect_identical(nrow(zero), 2L)
   expect_setequal(zero$.period, 1:2)

@@ -80,7 +80,11 @@ build_rwyb_svrepdesign <- function(
     },
     character(1)
   )
-  systematic <- systematic_approximated_stages(design, stages, df)
+  systematic <- systematic_approximated_stages(
+    design,
+    stages,
+    export_rows(x, design, stages, every_level = TRUE, notify = FALSE)
+  )
   check_systematic_variance(
     systematic,
     systematic_variance,
@@ -151,13 +155,12 @@ build_rwyb_svrepdesign <- function(
     prob <- entry$prob
     method <- methods[pos]
     wr <- method %in% c("SRSWR", "PPSWR")
-    # Declared certainties keep probability one, the draws none. An expected
-    # hit count of one is an ordinary draw.
-    # One draw per zone is read as with replacement (PPSWR) too.
+    # Declared certainties keep probability one, and an expected hit count of
+    # one is an ordinary draw. One draw per zone is read as PPSWR too.
     if (wr) {
       # A unit of probability one read in declared variance strata, as in a
       # stratum taken whole, is certain too.
-      flagged <- df[[paste0(".certainty_", i)]] %||% FALSE
+      flagged <- df[[stage_column("certainty", i)]] %||% FALSE
       declared <- entry$strata$certainty %||% FALSE
       prob[] <- as.numeric(rep_len(
         flagged %in% TRUE | declared %in% TRUE,
@@ -229,7 +232,7 @@ build_rwyb_svrepdesign <- function(
   }
   # Warn once every stage is known to export.
   if (any(methods == "PPSWOR")) {
-    cli_warn(
+    warn_samplyr(
       c(
         "RWYB uses an approximation for unequal-probability sampling without replacement.",
         "i" = "It does not reproduce the sampler's exact joint inclusion probabilities."
@@ -292,30 +295,6 @@ replicate_degrees <- function(factors, weights) {
     qr(rank_matrix, tol = 1e-5)$rank - 1L,
     distinct_rows = nrow(distinct)
   )
-}
-
-#' A later random-size stage whose empty pools execution did not record
-#'
-#' A selected unit whose pools all drew nothing has no row, and without the
-#' record it cannot be told from a unit never selected.
-#' @noRd
-empty_pools_unrecorded <- function(x, later_random_size) {
-  isTRUE(later_random_size) && is_null(attr(x, "metadata")$empty_pools)
-}
-
-#' Selected units of a stage that have no row, by the frame digest
-#'
-#' The digest, when kept, only checks that every selected unit is here. A
-#' zero row is a selected unit down to its record's stage.
-#' @noRd
-selected_units_missing <- function(digest, stage, unit, zero_from) {
-  stage_digest <- Filter(
-    function(s) identical(s$stage_id, stage),
-    digest$stages
-  )
-  selected <- is.na(zero_from) | zero_from > stage
-  length(stage_digest) > 0L &&
-    length(unique(unit[selected])) != sum(stage_digest[[1]]$pools$n_realized)
 }
 
 #' Only mechanisms whose variance interpretation is known may use RWYB
@@ -455,7 +434,7 @@ build_rwyb_twophase_svrepdesign <- function(
     compress = FALSE,
     lonely.psu = lonely.psu
   )
-  rows1 <- build_variance_input(phase1)$rows
+  rows1 <- build_variance_input(phase1, notify = FALSE)$rows
   design2 <- get_design(x)
   stages2 <- get_stages_executed(x)
   if (length(stages2) != 1L) {
@@ -522,9 +501,8 @@ build_rwyb_twophase_svrepdesign <- function(
     nrow(factors1) != nrow(rows1) ||
       !identical(ids1, rows1$.sample_id)
   ) {
-    abort_samplyr(
+    abort_internal(
       "The RWYB rows of phase 1 do not match its variance form's rows.",
-      class = "samplyr_error_internal",
       call = call
     )
   }

@@ -23,21 +23,24 @@ test_that("min_n must be a positive integer", {
     sampling_design() |>
       stratify_by(region, alloc = "proportional") |>
       draw(n = 100, min_n = -1),
-    "positive integer"
+    "positive integer",
+    class = "samplyr_error_draw_argument"
   )
 
   expect_error(
     sampling_design() |>
       stratify_by(region, alloc = "proportional") |>
       draw(n = 100, min_n = 2.5),
-    "positive integer"
+    "positive integer",
+    class = "samplyr_error_draw_argument"
   )
 
   expect_error(
     sampling_design() |>
       stratify_by(region, alloc = "proportional") |>
       draw(n = 100, min_n = c(2, 3)),
-    "single positive integer"
+    "single positive integer",
+    class = "samplyr_error_draw_argument"
   )
 })
 
@@ -46,14 +49,16 @@ test_that("max_n must be a positive integer", {
     sampling_design() |>
       stratify_by(region, alloc = "proportional") |>
       draw(n = 100, max_n = -1),
-    "positive integer"
+    "positive integer",
+    class = "samplyr_error_draw_argument"
   )
 
   expect_error(
     sampling_design() |>
       stratify_by(region, alloc = "proportional") |>
       draw(n = 100, max_n = 2.5),
-    "positive integer"
+    "positive integer",
+    class = "samplyr_error_draw_argument"
   )
 })
 
@@ -62,14 +67,16 @@ test_that("min_n and max_n reject non-finite values", {
     sampling_design() |>
       stratify_by(region, alloc = "proportional") |>
       draw(n = 100, min_n = NA_real_),
-    "single positive integer"
+    "single positive integer",
+    class = "samplyr_error_draw_argument"
   )
 
   expect_error(
     sampling_design() |>
       stratify_by(region, alloc = "proportional") |>
       draw(n = 100, max_n = Inf),
-    "single positive integer"
+    "single positive integer",
+    class = "samplyr_error_draw_argument"
   )
 })
 
@@ -78,7 +85,8 @@ test_that("min_n cannot exceed max_n", {
     sampling_design() |>
       stratify_by(region, alloc = "proportional") |>
       draw(n = 100, min_n = 50, max_n = 20),
-    "cannot be greater than"
+    "cannot be greater than",
+    class = "samplyr_error_draw_argument"
   )
 })
 
@@ -115,7 +123,8 @@ test_that("min_n errors when constraint is infeasible", {
       stratify_by(region, alloc = "proportional") |>
       draw(n = 100, min_n = 50) |>
       execute(frame, seed = 42),
-    "Cannot satisfy minimum"
+    "Cannot satisfy minimum",
+    class = "samplyr_error_alloc_min_infeasible"
   )
 })
 
@@ -128,7 +137,8 @@ test_that("max_n errors when constraint is infeasible", {
       stratify_by(region, alloc = "proportional") |>
       draw(n = 100, max_n = 10) |>
       execute(frame, seed = 42),
-    "Cannot satisfy maximum"
+    "Cannot satisfy maximum",
+    class = "samplyr_error_alloc_max_infeasible"
   )
 })
 
@@ -466,7 +476,13 @@ alloc_frame <- function(sizes, labels = LETTERS[seq_along(sizes)]) {
 # Capping reports itself with a message, tested at the end of this file, so
 # the allocation-number tests silence it.
 alloc_exec <- function(design, frame, ...) {
-  suppressMessages(execute(design, frame, ...))
+  suppressMessages(
+    execute(design, frame, ...),
+    classes = c(
+      "samplyr_message_allocation_capped",
+      "samplyr_message_singleton_pool"
+    )
+  )
 }
 
 test_that("saturating allocation still delivers the requested total", {
@@ -876,7 +892,10 @@ test_that("capping the allocation reports once per execution", {
   expect_equal(count_messages(execute(design, frame, seed = 1)), 1L)
 
   # Recomputing the allocation for joint probabilities is not a new one.
-  sample <- suppressMessages(execute(design, frame, seed = 1))
+  sample <- suppressMessages(
+    execute(design, frame, seed = 1),
+    classes = "samplyr_message_allocation_capped"
+  )
   expect_equal(count_messages(joint_expectation(sample, frame, stages = 1)), 0L)
 })
 
@@ -897,7 +916,8 @@ test_that("an allocation that fits reports nothing", {
       sampling_design() |>
         stratify_by(h, alloc = "proportional") |>
         draw(n = 2000) |>
-        execute(frame, seed = 1)
+        execute(frame, seed = 1),
+      classes = "samplyr_warning_census"
     ),
     class = "samplyr_message_allocation_capped"
   )

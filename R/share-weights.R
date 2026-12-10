@@ -201,6 +201,7 @@ share_weights <- function(
   check_single_replicate(x, "share_weights")
   check_sample_unmodified(x, "share_weights")
   check_reserve_settled(x, "share_weights", action = "share the weights of")
+  check_no_dispositions(x, "share_weights", "share the weights of")
   check_share_source_not_occasion(x)
   x <- normalize_extracted_replicate(x)
   check_weight_contract(
@@ -630,11 +631,11 @@ check_share_required <- function(absent, call = caller_env()) {
 #' rows of the result are target units.
 #' @noRd
 check_share_source_not_occasion <- function(x, call = caller_env()) {
-  occasion <- attr(x, "metadata")$occasion
+  occasion <- sample_occasion(x)
   if (is_null(occasion)) {
     return(invisible(NULL))
   }
-  realized <- sample_occasion_phrase(attr(x, "metadata"))
+  realized <- sample_occasion_phrase(x)
   abort_samplyr(
     c(
       "{.fn share_weights} does not take a materialized occasion.",

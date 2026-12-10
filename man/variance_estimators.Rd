@@ -70,7 +70,8 @@ repeats, such as a unit hit twice, which refuses the join. What the frame
 shows about the risk is part of the text, such as how many candidate
 units have nothing below them.
 
-For a design without \code{frame}, the frame checks are not run. A stratum
+For a design without \code{frame}, the frame checks are not run, and no row
+is decided by \code{"frame"}. A stratum
 that may take one unit, the pairing BRR needs, several rows per cluster
 and candidate units with nothing below them are then listed in
 \code{sample_risk}, and a stage that takes every unit is recognized only when
@@ -104,7 +105,8 @@ for a design.
 Materialized occasions and shared-weight samples are refused, as \code{x} or as
 \code{frame}, and so is a design with a reserve, or its sample. Their exports
 follow rules of their own, so the report of the design they come from
-does not describe them.
+does not describe them. A sample with units recorded as not fielded is
+reported for its export by ultimate clusters (\link{units_not_fielded}).
 
 The report reads the same rules the exports apply, and a test compares it
 with the conditions the exports actually raise on executed samples. It
@@ -149,7 +151,7 @@ sample surveys with special attention to Poisson sampling.
 \emph{International Statistical Review}, 80(1), 127-148.
 
 Canty, A. J. and Davison, A. C. (1999). Resampling-based variance
-estimation for labour force surveys. \emph{The Statistician}, 48, 379-391.
+estimation for labour force surveys. \emph{The Statistician}, 48(3), 379-391.
 
 Fay, R. E. (1989). Theory and application of replicate weighting for
 variance calculations. \emph{Proceedings of the Section on Survey Research

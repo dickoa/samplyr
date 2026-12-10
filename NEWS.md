@@ -11,11 +11,13 @@ needed for weighting, replay, and export to the survey and srvyr packages.
   and run with `execute()`. The same design can be reused across frames.
 * Multi-stage designs run against one hierarchical frame or one register per
   stage. Stages can be executed one at a time, and `execute()` on a
-  partial sample runs the remaining stages. A sample passed as the frame
-  of a new design starts a second phase, whose rows keep the position of
-  the first-phase rows they came from, so the export links the phases
-  without a declared identifier, and the hit of a unit drawn more than
-  once, so a subsample within each hit exports as one phase.
+  partial sample runs the remaining stages. Either way the rows of a later
+  stage keep the columns of the units selected above them. A sample
+  passed as the frame of a new design starts a second phase, whose rows
+  keep the position of the first-phase rows they came from, so the export
+  links the phases without a declared identifier, and the hit of a unit
+  drawn more than once, so a subsample within each hit exports as one
+  phase.
 * Cluster ids may be numbered within the level above them, so town 1 of
   every county is its own unit. `cluster_by(nest = FALSE)` instead declares
   ids unique across strata and checks it.
@@ -24,6 +26,9 @@ needed for weighting, replay, and export to the survey and srvyr packages.
   drawing. Both name the pools too small for their take, and
   `validate_frame()` also names the strata an explicit size table gives a
   take that a parent does not hold.
+* `Inf` in a named `n` or an `n` table takes every unit of a stratum, so a
+  take-all stratum stays whole when a design runs on a later register. The
+  `take_all` strata of a svyplan allocation are read this way.
 * `draw(on_capped = "error")` refuses a stage before anything is drawn when
   a fixed take exceeds a pool the stage could reach. By default such a pool
   is taken whole, with a warning.
@@ -33,6 +38,11 @@ needed for weighting, replay, and export to the survey and srvyr packages.
   `execute(sample, response_status = col)` settles the lists from the
   field's AAPOR disposition codes and weights the respondents, as
   `?reserve_lists` describes.
+* A unit of an upper stage that the field could not reach, such as an EA
+  closed by insecurity, is recorded with `execute(sample, response_status =
+  col, unit_size = size)` before the next stage is drawn. The weights stay
+  unchanged, and the export keeps the unit as a row carrying its weight, so
+  the analysis can adjust for it, as `?units_not_fielded` describes.
 * `compare_designs()` compares two designs on one frame, by allocation or
   by the first-order inclusion probability or expected number of hits of
   every unit. A protocol requirement written as a design can be checked
@@ -46,7 +56,9 @@ needed for weighting, replay, and export to the survey and srvyr packages.
   each unit of a register, or its expected number of hits under a design
   drawn with or minimum replacement, without drawing.
 * Errors name the argument or frame column at fault and suggest the fix.
-  Every condition carries a stable class for programmatic handling.
+  Every condition carries a stable class for programmatic handling, and
+  errors, warnings and messages inherit `samplyr_error`, `samplyr_warning`
+  and `samplyr_message`.
 
 ## Selection methods
 
@@ -91,8 +103,8 @@ needed for weighting, replay, and export to the survey and srvyr packages.
   a window of several, such as a quarter of monthly subrounds or a rolling
   quarter, pooled into one sample. `rotation_program()` links the
   selections of a panel replenished across frame vintages, and
-  `stack_periods()` stacks periods or occasions for change estimation,
-  those of a master drawn one cohort at a time included.
+  `stack_periods()` stacks periods or occasions for change estimation.
+  Both take a master drawn one cohort at a time.
   `subrounds()` spreads a sample over the subrounds of one period visited
   once, such as the months of a yearly survey. The later stages can be
   drawn one occasion at a time as listing proceeds, a schedule's `visit`

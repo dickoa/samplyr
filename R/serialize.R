@@ -365,669 +365,6 @@ read_design <- function(file) {
   }
 }
 
-#' Replay an execution receipt
-#'
-#' Re-executes a design exactly as recorded in its execution receipt,
-#' passing the stored `seed`, `stages`, `panels`, and `reps` back to
-#' [execute()].
-#'
-#' @details
-#' Given the same frame and compatible recorded implementations, the replayed
-#' sample is identical to the original: the same rows in the same order, the
-#' same weights and design columns, and the same `.panel` and `.replicate`
-#' assignments. Only the execution timestamp differs. Replay restores the
-#' execution-time RNG configuration and then the caller's RNG state. It
-#' warns when recorded R or package versions differ.
-#'
-#' When the design was saved with a frame fingerprint, `frame` is compared
-#' against it before replaying. A differing frame still yields a valid sample,
-#' but not the recorded one, so the default is to error. Several frames are
-#' compared one by one, and a mismatch names the register by position and
-#' recorded label. A wrong number of frames is refused. After replaying, the row
-#' count is checked against the receipt's `n_selected`.
-#'
-#' A `chained` sample, produced by several [execute()] calls, is replayed call
-#' by call, each under its own seed, stages and RNG kind. The first call and
-#' each continuation read the frames given here, a new phase reads the phase
-#' replayed before it, and an occasion reads its replayed master. An occasion of
-#' a [rotation_program()] is rebuilt from the panels, visits and activation
-#' pools its receipt records, not from the selection's own schedule. A record
-#' whose panels and pools contradict each other, or an occasion recorded under a
-#' schedule other than its master's, is refused. Inherited panels and replicates
-#' are carried rather than declared again. A call recorded with `replicate`
-#' keeps that replicate of its replayed stack before its settlement or the next
-#' call, and a replicate the call did not draw is refused. The fingerprints
-#' cover every call's frames, and the row count is checked after each call. An
-#' earlier call run without a seed is refused. When a new phase was drawn from a
-#' sample modified after its execution, the record starts at that phase, and its
-#' frame must be the modified sample as the `tbl_sample` it was.
-#'
-#' A chained receipt that does not record its earlier calls (a continuation
-#' of a modified sample, or a file written before receipts recorded earlier
-#' calls) is refused. The refusal
-#' carries the final call's `seed` and `stages` as fields and gives the
-#' recipe. Rebuild the sample that call ran on by replaying its own receipt,
-#' or keep it when it was modified, since no receipt rebuilds a modified
-#' sample. Then run
-#' `execute(earlier, frame, seed = seed, stages = stages)` for a continuation,
-#' or `execute(design, earlier, seed = seed)` for a new phase. That
-#' reproduces the sample exactly under the same RNG kind, which the refusal
-#' names since a direct [execute()] does not set it.
-#'
-#' A shared-weight sample re-executes the source selection against `frame`,
-#' then re-applies the recorded transformation to `links` and `targets`.
-#' Those are not in the file, so replay checks the source and the result
-#' against the hashes the file records. A source that does not reproduce
-#' means `frame` is wrong, and a result that does not means `links` or
-#' `targets` is.
-#'
-#' A frame collection replays each component against its register, with
-#' `frame` a list named by component. Every component is checked before any
-#' runs. The results are stacked through [stack_frames()] rather than by
-#' restoring attributes, so a register that has lost the membership column,
-#' or whose key is no longer unique, is reported as that. Shared-weight
-#' samples and collections are accepted both from a file and live.
-#'
-#' For a registered custom method, the receipt records a fingerprint of the
-#' implementation (the formals and body of the registered `sample_fn` and
-#' `joint_fn`). Replay refuses when the currently registered function
-#' differs, since identical registry metadata does not imply the same
-#' selections. The fingerprint normalizes formatting and comments and does
-#' not cover the enclosing environment, so a registered function that reads
-#' from its environment can change behavior without changing its
-#' fingerprint.
-#'
-#' A panel assignment record naming an algorithm or schema version this
-#' samplyr does not know is refused. One
-#' that lacks what its stated version requires, or is not a set of named
-#' fields, is refused. Neither is replayed
-#' under the current law or repaired, since the assignment stage decides the
-#' assignment units and filling in a missing one would replay a different
-#' assignment.
-#'
-#' `vignette("serialization")` works through these cases with examples.
-#'
-#' @param x A `sampling_design` carrying an execution receipt, as
-#'   returned by [read_design()] for a file written from a
-#'   `tbl_sample`. A `tbl_sample` is also accepted and is replayed from
-#'   its own metadata, which is useful for verifying reproducibility
-#'   without a file round trip.
-#' @param frame The sampling frame the receipt refers to: a data frame
-#'   for a one-frame call, or the ordered list of stage frames for a
-#'   call that supplied one register per stage. For a sample built by
-#'   several calls, one element per call that read frames, in the form
-#'   `frame` takes in [write_design()].
-#' @param ... Must be empty. Arguments after it are matched by exact name.
-#' @param fingerprint How to respond when `frame` differs from the
-#'   fingerprint stored in the design file: `"error"` (default), `"warn"`,
-#'   `"inform"`, or `"ignore"`.
-#' @param links,targets The link table and the target register, for a
-#'   shared-weight sample only. Both are required there and refused
-#'   elsewhere, so a sample is never returned untransformed to a caller
-#'   expecting a transformation. The result is checked against the integrity
-#'   the file records.
-#'
-#' @return The replayed `tbl_sample`, or the rebuilt `frame_stack` for a
-#'   frame collection. When the receipt carries a frame digest, the replay
-#'   captures its own digest in the same mode (`"summary"` or `"full"`) and
-#'   compares pool sizes, targets, expected sizes and chances, plus chance
-#'   quantiles or every unit's chance, within rounding. The units selected,
-#'   and under `"full"` the units taken with certainty, must be the same
-#'   exactly, since a chance can cross to one within any rounding
-#'   tolerance. A difference warns with
-#'   `samplyr_warning_replay_digest`. That catches
-#'   a frame saved without its fingerprint, and a version of samplyr or its
-#'   dependencies that resolves the design differently. The comparison is
-#'   skipped under `fingerprint = "ignore"` and once a frame difference has
-#'   been reported.
-#'
-#' @examples
-#' sample <- sampling_design() |>
-#'   stratify_by(region) |>
-#'   draw(n = 100) |>
-#'   execute(bfa_eas, seed = 11, panels = 4)
-#'
-#' path <- tempfile(fileext = ".json")
-#' write_design(sample, path, frame = bfa_eas)
-#'
-#' replayed <- replay_design(read_design(path), bfa_eas)
-#' identical(replayed$ea_id, sample$ea_id)
-#' identical(replayed$.panel, sample$.panel)
-#'
-#' # One register per stage replays from the same ordered list
-#' regions <- dplyr::distinct(bfa_eas, region)
-#' two_stage <- sampling_design() |>
-#'   add_stage(label = "Regions") |>
-#'     cluster_by(region) |>
-#'     draw(n = 3) |>
-#'   add_stage(label = "EAs") |>
-#'     draw(n = 5)
-#'
-#' registers <- execute(two_stage, regions, bfa_eas, seed = 4)
-#' write_design(registers, path, frame = list(regions, bfa_eas))
-#' identical(
-#'   replay_design(read_design(path), list(regions, bfa_eas))$ea_id,
-#'   registers$ea_id
-#' )
-#'
-#' # A second phase replays both calls from the first phase's frame
-#' phase1 <- sampling_design() |>
-#'   stratify_by(region) |>
-#'   draw(n = 300) |>
-#'   execute(bfa_eas, seed = 7)
-#' phase2 <- sampling_design() |>
-#'   stratify_by(urban_rural) |>
-#'   draw(n = 60) |>
-#'   execute(phase1, seed = 8)
-#' write_design(phase2, path, frame = bfa_eas)
-#' identical(replay_design(read_design(path), bfa_eas)$ea_id, phase2$ea_id)
-#'
-#' unlink(path)
-#' @seealso [write_design()] and [read_design()] for the receipt
-#'   round trip, [validate_frame()] for checking a frame against a
-#'   design before executing.
-#' @family serialization
-#' @export
-replay_design <- function(
-  x,
-  frame,
-  ...,
-  fingerprint = c("error", "warn", "inform", "ignore"),
-  links = NULL,
-  targets = NULL
-) {
-  check_keyword_args(enquos(...), c("fingerprint", "links", "targets"))
-  fingerprint <- with_error_class(
-    rlang::arg_match(fingerprint),
-    "samplyr_error_replay_argument"
-  )
-
-  if (is_frame_stack(x) || is_frame_stack_design(x)) {
-    check_replay_link_args(links, targets, "a frame collection")
-    return(replay_frame_stack(x, frame, fingerprint))
-  }
-  if (is_shared_sample_design(x) || is_shared_weight_sample(x)) {
-    return(replay_shared_sample(x, frame, fingerprint, links, targets))
-  }
-  check_replay_link_args(links, targets, "an ordinary sample or design")
-  if (is_tbl_sample(x)) {
-    x <- normalize_extracted_replicate(x)
-    design <- get_design(x)
-    receipt <- encode_execution(x)
-    final <- occasion_draw_final_call(x)
-    frame_record <- if (is_null(final)) {
-      get_frame_schedule(x)
-    } else {
-      frame_record_or_default(final$frame_schedule, final$stages)
-    }
-    frame_info <- NULL
-    execution_environment <- final$execution_environment %||%
-      attr(x, "metadata")$execution_environment
-    recorded_digest <- get_frame_digest(x)
-  } else if (is_sampling_design(x)) {
-    design <- x
-    receipt <- attr(x, "execution")
-    frame_record <- frame_record_or_default(
-      receipt$frames,
-      as.integer(unlist(receipt$stages_executed))
-    )
-    frame_info <- attr(x, "frame_info")
-    execution_environment <- attr(
-      x,
-      "design_tools"
-    )$samplyr$execution$environment
-    recorded_digest <- receipt$frame_digest
-  } else {
-    abort_samplyr(
-      "{.arg x} must be a {.cls sampling_design} or a {.cls tbl_sample}",
-      class = "samplyr_error_design_expected"
-    )
-  }
-
-  if (is_null(receipt)) {
-    abort_samplyr(
-      c(
-        "{.arg x} carries no execution receipt.",
-        "i" = "Receipts are written by {.fn write_design} when given an
-               executed {.cls tbl_sample}, and restored by
-               {.fn read_design}."
-      ),
-      class = "samplyr_error_no_receipt"
-    )
-  }
-
-  seed <- receipt$seed
-  if (is_null(seed)) {
-    abort_samplyr(
-      c(
-        "The execution receipt has no seed, so the sample cannot be
-         reproduced.",
-        "i" = "Re-run {.fn execute} with {.arg seed} before saving."
-      ),
-      class = "samplyr_error_receipt_no_seed"
-    )
-  }
-
-  calls <- NULL
-  if (isTRUE(receipt$chained) && !is_null(receipt[["earlier_calls"]])) {
-    earlier <- if (is_tbl_sample(x)) {
-      execution_chain(x)$calls
-    } else {
-      decode_execution_chain(receipt[["earlier_calls"]], design)
-    }
-    input_hash <- if (
-      is_tbl_sample(x) &&
-        length(earlier) == 0L &&
-        identical(decode_chr(receipt$transition), "phase") &&
-        is_tbl_sample(attr(x, "metadata")$prev_phase$sample)
-    ) {
-      frame_content_hash(attr(x, "metadata")$prev_phase$sample)
-    }
-    calls <- c(
-      earlier,
-      list(list(
-        transition = decode_chr(receipt$transition),
-        seed = seed,
-        stages = frame_record_or_default(
-          frame_record,
-          unlist(receipt$stages_executed)
-        )$stages,
-        n_selected = receipt$n_selected,
-        reps = receipt$reps,
-        replicate = receipt[["replicate"]],
-        panels = receipt$panels,
-        panel_assignment = receipt$panel_assignment,
-        frames = frame_record_or_default(
-          frame_record,
-          unlist(receipt$stages_executed)
-        ),
-        occasion = receipt$occasion,
-        settlement = receipt$settlement,
-        rng = execution_environment$rng,
-        design = design,
-        input_hash = input_hash
-      ))
-    )
-    check_chain_seeds(calls)
-  } else if (isTRUE(receipt$chained)) {
-    recipe <- chained_replay_recipe(
-      seed,
-      frame_record_or_default(
-        frame_record,
-        unlist(receipt$stages_executed)
-      )$stages,
-      execution_environment$rng,
-      modified = isTRUE(receipt$earlier_modified)
-    )
-    abort_samplyr(
-      c(
-        "This sample was produced by more than one {.fn execute} call
-         (stage continuation or multi-phase).",
-        "i" = "The receipt records only the final call and cannot
-               reproduce the sample by itself.",
-        recipe$bullets
-      ),
-      class = "samplyr_error_receipt_chained",
-      seed = recipe$seed,
-      stages = recipe$stages
-    )
-  }
-
-  check_custom_methods_match_record(design, strict = TRUE)
-  for (cl in calls) {
-    check_custom_methods_match_record(cl$design, strict = TRUE)
-  }
-  check_replay_environment(execution_environment)
-
-  chain_frames <- NULL
-  frames <- if (is_null(calls)) {
-    normalize_replay_frames(frame_record, frame)
-  } else {
-    chain_frames <- flatten_chain_frames(
-      frame,
-      chain_frame_counts(calls)
-    )$frames
-    as_frame_list(chain_frames)
-  }
-
-  # A frame already reported as different explains any digest difference.
-  check_digest <- !identical(fingerprint, "ignore")
-  if (!identical(fingerprint, "ignore")) {
-    diffs <- fingerprint_diffs(frame_info, frames)
-    if (length(diffs) > 0) {
-      check_digest <- FALSE
-      msg <- c(
-        "{.arg frame} differs from the
-         {cli::qty(length(frames))}frame{?s} recorded with the design:",
-        setNames(diffs, rep("*", length(diffs))),
-        "i" = "The replay yields a valid sample from this frame, but
-               not the recorded one."
-      )
-      if (identical(fingerprint, "error")) {
-        abort_samplyr(
-          msg,
-          class = "samplyr_error_replay_frame_mismatch"
-        )
-      } else if (identical(fingerprint, "warn")) {
-        cli_warn(msg, class = "samplyr_warning_replay_frame_mismatch")
-      } else {
-        cli::cli_inform(msg, class = "samplyr_message_replay_frame_mismatch")
-      }
-    }
-  }
-
-  # Capture what the recording captured, so the two digests compare in full.
-  digest_mode <- recorded_digest$privacy$mode
-  if (
-    !(is.character(digest_mode) &&
-      length(digest_mode) == 1L &&
-      digest_mode %in% c("summary", "full"))
-  ) {
-    digest_mode <- "summary"
-  }
-
-  if (!is_null(calls)) {
-    result <- replay_execution_chain(
-      calls,
-      chain_frames,
-      frame_digest = digest_mode,
-      fingerprint = fingerprint
-    )
-    if (check_digest) {
-      check_replay_digest(recorded_digest, get_frame_digest(result))
-    }
-    return(result)
-  }
-
-  stages <- as.integer(unlist(receipt$stages_executed))
-  if (length(stages) == 0) {
-    stages <- NULL
-  }
-  reps <- if (!is_null(receipt$reps)) as.integer(receipt$reps) else NULL
-  # Validate the assignment law before decoding replay arguments.
-  record <- prepare_receipt_record(receipt$panel_assignment, "A replay")
-  # Replay scheduled masters from their full schedule.
-  panels <- decode_panel_argument(receipt, record)
-  # Preserve the scheduled small-pool policy.
-  small_pool <- decode_small_pool_argument(record, panels)
-  # The assignment stage identifies panel units.
-  panel_stage <- decode_panel_stage_argument(record)
-
-  result <- with_replay_rng(
-    execution_environment$rng,
-    execute(
-      design,
-      frames,
-      stages = stages,
-      seed = as.integer(seed),
-      panels = panels,
-      panel_stage = panel_stage,
-      small_pool = small_pool,
-      reps = reps,
-      frame_digest = digest_mode
-    )
-  )
-  result <- replay_extract_replicate(result, receipt[["replicate"]], reps)
-  result <- replay_reserve_settlement(result, receipt$settlement)
-
-  n_recorded <- receipt$n_selected
-  if (!is_null(n_recorded) && nrow(result) != as.integer(n_recorded)) {
-    cli_warn(
-      c(
-        "The replayed sample has {nrow(result)} row{?s}; the receipt
-       recorded {n_recorded}.",
-        "i" = "The frame likely differs from the one used originally."
-      ),
-      class = "samplyr_warning_replay_rows"
-    )
-  }
-  if (check_digest) {
-    check_replay_digest(recorded_digest, get_frame_digest(result))
-  }
-
-  result
-}
-
-#' Compare a replayed sample's frame digest with the recorded one
-#'
-#' The row count alone passed a replay that drew the same units with other
-#' probabilities, after the way `frac` resolves for a custom random-size method
-#' changed. The digest records each pool's size, target, expectation,
-#' realization and chance, and either every unit's chance or chance quantiles
-#' per pool, so comparing them catches a change in what was drawn or how,
-#' whatever caused it. The replay captures in the recorded mode so that the unit
-#' chances of a full digest are compared too. For a design saved without its
-#' frame it is also the only check that the frame is the recorded one. Nothing
-#' is compared when either side has no complete digest, as with `frame_digest =
-#' "none"`, under `fingerprint = "ignore"`, or once a frame difference has been
-#' reported.
-#' @noRd
-check_replay_digest <- function(recorded, replayed) {
-  complete <- function(d) !is_null(d) && identical(d$status, "complete")
-  if (!complete(recorded) || !complete(replayed)) {
-    return(invisible(NULL))
-  }
-  same <- function(a, b) {
-    isTRUE(all.equal(
-      as.numeric(a),
-      as.numeric(b),
-      tolerance = 1e-9,
-      check.attributes = FALSE
-    ))
-  }
-  diffs <- character()
-  if (length(recorded$stages) != length(replayed$stages)) {
-    diffs <- cli::format_inline(
-      "{length(recorded$stages)} stage record{?s} at execution,
-       {length(replayed$stages)} in the replay"
-    )
-  }
-  fields <- c("N", "n_target", "n_expected", "n_realized", "chance")
-  for (k in seq_len(min(length(recorded$stages), length(replayed$stages)))) {
-    a <- recorded$stages[[k]]
-    b <- replayed$stages[[k]]
-    if (NROW(a$pools) != NROW(b$pools)) {
-      diffs <- c(
-        diffs,
-        cli::format_inline(
-          "stage {k}: {NROW(a$pools)} pool{?s} at execution,
-         {NROW(b$pools)} in the replay"
-        )
-      )
-      next
-    }
-    for (field in intersect(
-      fields,
-      intersect(names(a$pools), names(b$pools))
-    )) {
-      if (!same(a$pools[[field]], b$pools[[field]])) {
-        diffs <- c(diffs, cli::format_inline("stage {k}: {.field {field}}"))
-      }
-    }
-    if (
-      !is_null(a$units$chance) &&
-        !is_null(b$units$chance) &&
-        !same(a$units$chance, b$units$chance)
-    ) {
-      diffs <- c(diffs, cli::format_inline("stage {k}: unit chances"))
-    }
-    # A chance can cross to one within any tolerance, so these are exact.
-    if (
-      !is_null(a$units$is_certainty) &&
-        !is_null(b$units$is_certainty) &&
-        !identical(
-          as.logical(a$units$is_certainty),
-          as.logical(b$units$is_certainty)
-        )
-    ) {
-      diffs <- c(diffs, cli::format_inline("stage {k}: certainty units"))
-    }
-    if (!same_digest_selection(a$selected, b$selected)) {
-      diffs <- c(diffs, cli::format_inline("stage {k}: selected units"))
-    }
-    # A summary digest keeps chance quantiles per pool instead of units.
-    qa <- a$chance_distribution
-    qb <- b$chance_distribution
-    if (
-      !is_null(qa) &&
-        !is_null(qb) &&
-        (NROW(qa) != NROW(qb) ||
-          !same(qa$chance, qb$chance) ||
-          !same(qa$n_units, qb$n_units))
-    ) {
-      diffs <- c(diffs, cli::format_inline("stage {k}: chance distribution"))
-    }
-  }
-  if (length(diffs) > 0) {
-    cli_warn(
-      c(
-        "The replay does not match the digest recorded at execution:",
-        setNames(diffs, rep("*", length(diffs))),
-        "i" = "The replay drew with other pool sizes or probabilities. Either
-             the frame differs, or this version of samplyr or its
-             dependencies resolves the design differently from the one that
-             recorded it."
-      ),
-      class = "samplyr_warning_replay_digest"
-    )
-  }
-  invisible(NULL)
-}
-
-#' Whether two digests record the same units selected
-#'
-#' Each selection is a pool, a unit within it and an occurrence, and a
-#' replicate where the sample has them, compared as sets. Either side
-#' without a record of its selection compares equal.
-#' @noRd
-same_digest_selection <- function(a, b) {
-  if (is_null(a) || is_null(b)) {
-    return(TRUE)
-  }
-  cols <- intersect(
-    c("replicate", "pool_id", "unit_id", "occurrence", "key"),
-    intersect(names(a), names(b))
-  )
-  if (length(cols) == 0L || NROW(a) != NROW(b)) {
-    return(NROW(a) == NROW(b))
-  }
-  key <- function(d) {
-    sort(do.call(paste, c(lapply(d[cols], as.character), sep = "\r")))
-  }
-  identical(key(a), key(b))
-}
-
-#' Require the replay to supply the frames the recorded call was given
-#'
-#' How to reproduce a sample built by more than one `execute()` call
-#'
-#' A receipt holds the final call only. What that call needs is the sample it
-#' ran on, rebuilt from that sample's own receipt, and the final call's seed
-#' and stages, which the receipt does hold. A continuation's final call starts
-#' after stage 1. A new phase starts again at stage 1, on the earlier phase as
-#' its frame. A direct `execute()` does not set the recorded RNG kind the way
-#' `replay_design()` does, so the recipe names it.
-#' @noRd
-chained_replay_recipe <- function(seed, stages, rng = NULL, modified = FALSE) {
-  stages <- as.integer(unlist(stages))
-  stages_txt <- if (
-    length(stages) > 1L &&
-      identical(stages, seq(min(stages), max(stages)))
-  ) {
-    paste0(min(stages), ":", max(stages))
-  } else if (length(stages) == 1L) {
-    as.character(stages)
-  } else {
-    paste0("c(", paste(stages, collapse = ", "), ")")
-  }
-  continuation <- length(stages) > 0L && min(stages) > 1L
-  call_txt <- if (continuation) {
-    paste0(
-      "execute(earlier, frame, seed = ",
-      seed,
-      ", stages = ",
-      stages_txt,
-      ")"
-    )
-  } else {
-    paste0("execute(design, earlier, seed = ", seed, ")")
-  }
-  bullets <- c(
-    "i" = if (continuation && modified) {
-      "The sample this call continued, {.var earlier}, was modified after
-       its execution, so no receipt rebuilds it. Keep that modified sample."
-    } else if (continuation) {
-      "Rebuild the sample this call continued, {.var earlier}, with
-       {.fn replay_design} from its own receipt, written with
-       {.fn write_design} before this call."
-    } else {
-      "Rebuild the earlier phase, {.var earlier}, with {.fn replay_design}
-       from its own receipt, written with {.fn write_design} before this
-       call."
-    },
-    "i" = paste0(
-      "Then run this call again: {.code ",
-      call_txt,
-      "}",
-      if (continuation) ", with the frame this call was given." else "."
-    )
-  )
-  kind <- unlist(rng[c("kind", "normal_kind", "sample_kind")])
-  if (length(kind) == 3L) {
-    kind_txt <- paste0(
-      "RNGkind(\"",
-      kind[[1]],
-      "\", \"",
-      kind[[2]],
-      "\", \"",
-      kind[[3]],
-      "\")"
-    )
-    bullets <- c(
-      bullets,
-      "i" = paste0(
-        "{.fn execute} does not set the recorded RNG kind, as ",
-        "{.fn replay_design} does. It was {.code ",
-        kind_txt,
-        "}."
-      )
-    )
-  }
-  list(bullets = bullets, seed = seed, stages = stages)
-}
-
-#' A receipt from separately supplied registers cannot be replayed against one
-#' frame: the stages would all draw from it and select different units. The
-#' count is checked before any fingerprint so the caller learns the shape is
-#' wrong rather than that three frames' worth of content disagrees.
-#' @noRd
-normalize_replay_frames <- function(record, frame, call = caller_env()) {
-  frames <- as_frame_list(frame, call = call)
-  if (length(frames) == record$n_supplied) {
-    return(frames)
-  }
-  abort_samplyr(
-    c(
-      "The receipt records {record$n_supplied} supplied frame{?s};
-       {length(frames)} {?was/were} given.",
-      "x" = "Frames map to stages by position, so replay needs the same
-             frames in the same order.",
-      if (identical(record$mode, "separate_frames")) {
-        c(
-          "i" = "This sample was drawn from one register per stage:
-               {.code replay_design(x, list(<frame 1>, ...))}."
-        )
-      } else {
-        c(
-          "i" = "This sample was drawn from one frame covering every stage."
-        )
-      }
-    ),
-    class = "samplyr_error_replay_frame_count",
-    call = call
-  )
-}
-
 #' Verify that registered methods a design names are present and still
 #' advertise the metadata the design recorded.
 #'
@@ -1108,7 +445,7 @@ check_custom_methods_match_record <- function(
       )
     }
 
-    cli_warn(
+    warn_samplyr(
       c(
         "Registered method {.val {spec$method}} carries a different
          implementation than the design recorded.",
@@ -1121,49 +458,6 @@ check_custom_methods_match_record <- function(
     )
   }
   invisible(design)
-}
-
-#' Warn when implementation versions differ from the execution receipt.
-#' @noRd
-check_replay_environment <- function(recorded, call = caller_env()) {
-  if (is_null(recorded)) {
-    return(invisible(NULL))
-  }
-  current <- capture_execution_environment()
-  pairs <- list(
-    R = c(recorded$language$version, current$language$version),
-    samplyr = c(recorded$packages$samplyr, current$packages$samplyr),
-    sondage = c(recorded$packages$sondage, current$packages$sondage),
-    svyplan = c(recorded$packages$svyplan, current$packages$svyplan)
-  )
-  differences <- character()
-  for (label in names(pairs)) {
-    pair <- decode_chr(pairs[[label]])
-    if (length(pair) == 2 && !identical(pair[[1]], pair[[2]])) {
-      differences <- c(
-        differences,
-        sprintf(
-          "%s: recorded %s, current %s",
-          label,
-          pair[[1]],
-          pair[[2]]
-        )
-      )
-    }
-  }
-  if (length(differences) > 0) {
-    cli_warn(
-      c(
-        "The replay environment differs from the recorded execution:",
-        setNames(differences, rep("*", length(differences))),
-        "i" = "Replay will be attempted, but an identical realization is
-               not guaranteed."
-      ),
-      call = call,
-      class = "samplyr_warning_replay_environment"
-    )
-  }
-  invisible(recorded)
 }
 
 #' Evaluate replay under its recorded RNG configuration, restoring the
@@ -1270,219 +564,20 @@ build_design_json <- function(
       call = call
     )
   }
-  json <- jsonlite::toJSON(
+  json <- json_shortest_numbers(jsonlite::toJSON(
     payload,
     auto_unbox = TRUE,
     dataframe = "rows",
-    digits = NA,
+    digits = I(17),
     na = "null",
     null = "null",
     pretty = pretty
-  )
+  ))
   validate_design_document(
     jsonlite::fromJSON(json, simplifyVector = FALSE),
     call = call
   )
   json
-}
-
-#' Refuse link arguments where they describe nothing
-#'
-#' Accepting and ignoring them would let a user replay an ordinary sample
-#' while believing a transformation was re-applied, and get an untransformed
-#' result that looks like the one they asked for.
-#' @noRd
-check_replay_link_args <- function(
-  links,
-  targets,
-  subject,
-  call = caller_env()
-) {
-  given <- c("links", "targets")[c(!is_null(links), !is_null(targets))]
-  if (length(given) == 0) {
-    return(invisible(NULL))
-  }
-  # Each bullet needs its own `qty()` context.
-  abort_samplyr(
-    c(
-      "{cli::qty(length(given))}{.arg {given}} {?is/are} not used when
-       replaying {subject}.",
-      "i" = "{cli::qty(length(given))}{?It describes/They describe} a
-             {.fn share_weights} transformation, and this object carries
-             none."
-    ),
-    class = "samplyr_error_replay_argument",
-    call = call
-  )
-}
-
-#' Replay a shared-weight sample from its source and its recorded call
-#'
-#' Two steps and two checkpoints. The source selection is re-executed against
-#' `frame` and checked against the integrity the transformation recorded for
-#' it, so a register that has changed is reported as that. Then the
-#' transformation is re-applied to the supplied links and targets and the
-#' result is checked against its own recorded integrity, which is what catches
-#' a link table or a target register that is not the one used originally.
-#'
-#' It goes back through `share_weights()` rather than replaying the stored
-#' operator. The operator addresses rows by position, so replaying it would
-#' assume the supplied tables match a layout nothing has checked. Re-running
-#' the verb holds the inputs to every rule the first call was held to.
-#' @noRd
-replay_shared_sample <- function(
-  x,
-  frame,
-  fingerprint,
-  links,
-  targets,
-  call = caller_env()
-) {
-  spec <- if (is_shared_sample_design(x)) {
-    attr(x, "transformation")
-  } else {
-    record <- attr(x, "metadata")$weight_share
-    check_weight_share_record_writable(record, "replay_design", call = call)
-    c(
-      record$call[c("by", "to", "within", "multiplicity", "target_scope")],
-      record[c("source_integrity", "result_integrity")]
-    )
-  }
-  if (is_null(links) || is_null(targets)) {
-    abort_samplyr(
-      c(
-        "{.arg links} and {.arg targets} must both be given to replay a
-         shared-weight sample.",
-        "i" = "The file records the selection and the transformation's
-               arguments. The link table and the target register are supplied
-               here, the way {.arg frame} is, so that neither is written into
-               it.",
-        "i" = "Supply the same tables the transformation was built from. The
-               result is checked against the integrity the file records."
-      ),
-      class = "samplyr_error_replay_argument",
-      call = call
-    )
-  }
-
-  source_design <- if (is_shared_sample_design(x)) {
-    # Strip the collection class before ordinary replay.
-    structure(x, class = setdiff(class(x), "shared_sample_design"))
-  } else {
-    attr(x, "metadata")$weight_share$source_sample
-  }
-  source_sample <- replay_design(
-    source_design,
-    frame,
-    fingerprint = fingerprint
-  )
-  check_replayed_integrity(
-    verify_sample_integrity(source_sample, spec$source_integrity),
-    spec$source_integrity,
-    "source",
-    call = call
-  )
-
-  result <- rlang::inject(share_weights(
-    source_sample,
-    targets = targets,
-    links = links,
-    by = spec$by,
-    to = spec$to,
-    within = !!decode_within_marker(spec$within),
-    multiplicity = !!decode_multiplicity_marker(spec$multiplicity),
-    target_scope = spec$target_scope
-  ))
-  check_replayed_integrity(
-    verify_sample_integrity(result, spec$result_integrity),
-    spec$result_integrity,
-    "result",
-    call = call
-  )
-  result
-}
-
-#' The `within` and `multiplicity` markers, rebuilt as expressions
-#'
-#' `share_weights()` takes these as a bare column and as a marker call, so
-#' they go back as the expressions they were written as rather than as the
-#' strings they are stored as.
-#' @noRd
-decode_within_marker <- function(within) {
-  rlang::local_error_call(caller_env())
-  switch(
-    within$mode,
-    singleton = NULL,
-    cluster = rlang::sym(within$col),
-    extended = rlang::call2("extend_links", rlang::sym(within$col)),
-    abort_samplyr(
-      "Unknown {.arg within} mode {.val {within$mode}}",
-      class = "samplyr_error_design_file_malformed"
-    )
-  )
-}
-
-#' @noRd
-decode_multiplicity_marker <- function(multiplicity) {
-  rlang::local_error_call(caller_env())
-  switch(
-    multiplicity$mode,
-    supplied = rlang::sym(multiplicity$col),
-    complete_links = rlang::call2("complete_links"),
-    weighted_links = rlang::call2(
-      "weighted_links",
-      rlang::sym(multiplicity$col),
-      total = rlang::sym(multiplicity$total_col)
-    ),
-    # Decode the legacy stored mode to `complete_links()`.
-    complete_weighted_links = rlang::call2(
-      "weighted_links",
-      rlang::sym(multiplicity$col),
-      total = rlang::call2("complete_links")
-    ),
-    abort_samplyr(
-      "Unknown {.arg multiplicity} mode {.val {multiplicity$mode}}",
-      class = "samplyr_error_design_file_malformed"
-    )
-  )
-}
-
-#' Report a replay that did not reproduce what the file recorded
-#'
-#' Two call sites with different causes, so the message names which stage
-#' disagreed. A source mismatch means the register is not the one selected
-#' from. A result mismatch means the links or the targets are not the ones
-#' the transformation was built from.
-#' @noRd
-check_replayed_integrity <- function(
-  verdict,
-  recorded,
-  stage,
-  call = caller_env()
-) {
-  if (is_null(recorded) || identical(verdict, "ok")) {
-    return(invisible(NULL))
-  }
-  bullets <- if (identical(stage, "source")) {
-    c(
-      "x" = "The replayed selection is not the one the transformation was
-             built from.",
-      "i" = "{.arg frame} is not the register the source sample was drawn
-             from, or it has changed since."
-    )
-  } else {
-    c(
-      "x" = "The transformation replayed, but not to the sample the file
-             records.",
-      "i" = "{.arg links} or {.arg targets} is not the table the
-             transformation was built from. The selection itself matched."
-    )
-  }
-  abort_samplyr(
-    c("Replaying this shared-weight sample did not reproduce it.", bullets),
-    class = "samplyr_error_replay_weight_share_mismatch",
-    call = call
-  )
 }
 
 #' @noRd
@@ -1579,49 +674,6 @@ encode_weight_share_call <- function(record) {
     source_integrity = integrity_for_file(record$source_integrity),
     result_integrity = integrity_for_file(record$result_integrity)
   )
-}
-
-#' Replay every component of a collection and stack the results
-#'
-#' Takes both kinds: a collection read back from a file, and a live one, for
-#' the same reason `replay_design()` takes both a restored design and an
-#' executed sample.
-#'
-#' The collection is rebuilt through `stack_frames()` rather than by restoring
-#' the attributes directly, so a replay is held to every structural rule a
-#' first call was: a register that no longer carries the membership column, or
-#' whose key has stopped being unique, is reported as that rather than
-#' returned as a collection nothing else will accept.
-#' @noRd
-replay_frame_stack <- function(x, frame, fingerprint, call = caller_env()) {
-  # Validate collection inputs before replaying components.
-  check_overlap_spec_portable(attr(x, "overlaps"), "replay_design", call = call)
-  names_x <- names(x)
-  frames <- frame_stack_component_frames(
-    frame,
-    names_x,
-    "replay_design",
-    required = TRUE,
-    call = call
-  )
-  # Gate every component before any selection runs.
-  if (is_frame_stack(x)) {
-    for (nm in names_x) {
-      check_weight_contract_serialize(x[[nm]], "replay_design", call = call)
-    }
-  }
-  components <- lapply(names_x, function(nm) {
-    replay_design(x[[nm]], frames[[nm]], fingerprint = fingerprint)
-  })
-  names(components) <- names_x
-
-  # Restore a stored key as the bare column, or c() of them, it was given.
-  rlang::inject(stack_frames(
-    !!!components,
-    membership = attr(x, "membership"),
-    key = !!frame_key_expr(attr(x, "key")),
-    overlaps = attr(x, "overlaps")
-  ))
 }
 
 #' Encode a frame collection as one document
@@ -1816,8 +868,8 @@ design_payload <- function(
       x
     )$execution_environment %||%
       attr(x, "metadata")$execution_environment
-    if (is_null(execution$seed)) {
-      cli_warn(
+    if (is_null(execution$seed) && !identical(execution$random_stream, FALSE)) {
+      warn_samplyr(
         c(
           "{.arg x} was executed without a seed.",
           "i" = "The execution receipt cannot reproduce the sample. Re-run
@@ -1830,12 +882,14 @@ design_payload <- function(
       unseeded <- vapply(
         execution[["earlier_calls"]],
         function(entry) {
-          !identical(entry$transition, "occasion") && is_null(entry$seed)
+          !identical(entry$transition, "occasion") &&
+            is_null(entry$seed) &&
+            !identical(entry$random_stream, FALSE)
         },
         logical(1)
       )
       if (any(unseeded)) {
-        cli_warn(
+        warn_samplyr(
           c(
             "An earlier {.fn execute} call behind {.arg x} ran without a
            seed.",
@@ -1856,7 +910,7 @@ design_payload <- function(
         execution_environment$rng,
         modified = isTRUE(execution$earlier_modified)
       )
-      cli_warn(
+      warn_samplyr(
         c(
           "{.arg x} was produced by more than one {.fn execute} call
            (stage continuation or multi-phase).",
@@ -1871,7 +925,7 @@ design_payload <- function(
       )
     }
     if (isTRUE(execution$modified)) {
-      cli_warn(
+      warn_samplyr(
         c(
           "{.arg x} was modified after execution (rows or design columns
          changed).",
@@ -1924,8 +978,12 @@ design_payload <- function(
     )
     frame <- flat$frames
     frame_label <- flat$labels
+    check_start_frames(frame, encoded_chain_calls(execution), call = call)
   } else if (!is_null(frame)) {
     supplied <- normalize_frame_input(frame, call = call)
+    if (is_tbl_sample(x) && !isTRUE(execution$chained)) {
+      check_start_frames(supplied$frames, call = call)
+    }
     check_serialization_frame_count(
       x,
       design,
@@ -1938,7 +996,7 @@ design_payload <- function(
       is_null(frame) &&
       is_null(recorded_fingerprints(attr(design, "portable_frame_info")))
   ) {
-    cli_warn(
+    warn_samplyr(
       c(
         "{.arg x} is being saved without a frame fingerprint.",
         "i" = "The receipt can be replayed, but {.fn replay_design} cannot
@@ -1975,37 +1033,9 @@ design_payload <- function(
   payload
 }
 
-
 ## Sampling method vocabulary
 
 # Common identifiers retain distinctions missing from the broader DDI terms.
-
-#' @noRd
-sampling_method_dictionary <- local({
-  dictionary <- NULL
-  function() {
-    if (is_null(dictionary)) {
-      registry <- jsonlite::fromJSON(
-        system.file(
-          "schema",
-          "sampling-methods-v2.json",
-          package = "samplyr",
-          mustWork = TRUE
-        ),
-        simplifyVector = FALSE
-      )
-      dictionary <<- setNames(
-        registry$methods,
-        vapply(
-          registry$methods,
-          function(x) x$implementations$samplyr,
-          character(1)
-        )
-      )
-    }
-    dictionary
-  }
-})
 
 #' @noRd
 encode_method <- function(spec) {
@@ -2112,7 +1142,7 @@ encode_stage <- function(stage) {
   if (!is_null(stage$draw_spec)) {
     spec <- stage$draw_spec
     draw <- list()
-    draw$n <- encode_value(spec$n)
+    draw$n <- encode_size(spec$n)
     draw$frac <- encode_value(spec$frac)
     draw$method <- encode_method(spec)
     draw$mos <- spec$mos
@@ -2216,7 +1246,7 @@ encode_value <- function(x) {
     return(NULL)
   }
   if (is.data.frame(x)) {
-    return(x)
+    return(encode_key_columns(x))
   }
   if (!is.atomic(x)) {
     abort_samplyr(
@@ -2232,6 +1262,61 @@ encode_value <- function(x) {
     return(x)
   }
   I(x)
+}
+
+#' A table with its date-time columns written as their key text
+#'
+#' The frame side labels a date-time key with `key_value_text()`, so the file
+#' writes the same text, the date alone at midnight and the fraction of a
+#' second kept.
+#' @noRd
+encode_key_columns <- function(x) {
+  for (col in names(x)[vapply(x, inherits, logical(1), "POSIXt")]) {
+    x[[col]] <- key_value_text(x[[col]])
+  }
+  x
+}
+
+#' A stage size, with a stratum taken whole written `"Inf"`
+#'
+#' JSON has no infinity, so a named size or a table's `n` column carries the
+#' string `"Inf"`, as `reserve` does.
+#' @noRd
+encode_size <- function(x) {
+  whole <- function(v) is.numeric(v) & !is.na(v) & v == Inf
+  if (is.data.frame(x) && any(whole(x[["n"]]))) {
+    x[["n"]] <- lapply(x[["n"]], function(v) if (whole(v)) "Inf" else v)
+    return(encode_key_columns(x))
+  }
+  if (is.atomic(x) && !is_null(names(x)) && any(whole(x))) {
+    return(lapply(as.list(x), function(v) if (whole(v)) "Inf" else v))
+  }
+  encode_value(x)
+}
+
+#' @noRd
+decode_size <- function(x) {
+  rlang::local_error_call(caller_env())
+  inf <- function(e) if (identical(e, "Inf")) Inf else e
+  if (is.list(x) && length(x) > 0L && all(vapply(x, is.list, logical(1)))) {
+    x <- lapply(x, function(r) {
+      if (identical(r$n, "Inf")) {
+        r$n <- Inf
+      }
+      r
+    })
+  } else if (is.list(x)) {
+    x <- lapply(x, inf)
+  }
+  out <- decode_value(x)
+  n <- if (is.data.frame(out)) out[["n"]] else out
+  if (!is_null(n) && !is.numeric(n)) {
+    abort_samplyr(
+      "Design file contains a stage size that is not a number or {.val Inf}.",
+      class = "samplyr_error_design_file_malformed"
+    )
+  }
+  out
 }
 
 ## Control expressions
@@ -2549,99 +1634,6 @@ design_requirements <- function(design) {
   reqs
 }
 
-#' Portable structural fingerprint. Content hashes and native column classes
-#' live in the tool namespace because their canonicalization is implementation
-#' dependent.
-#' @noRd
-portable_frame_fingerprint <- function(frame) {
-  fingerprint <- list()
-  fingerprint$row_count <- nrow(frame)
-  fingerprint$column_count <- ncol(frame)
-  fingerprint$columns <- lapply(names(frame), function(col) {
-    list(name = col, type = portable_column_type(frame[[col]]))
-  })
-  fingerprint
-}
-
-#' @noRd
-portable_column_type <- function(x) {
-  if (inherits(x, "POSIXt")) {
-    return("date_time")
-  }
-  if (inherits(x, "Date")) {
-    return("date")
-  }
-  if (inherits(x, "difftime")) {
-    return("duration")
-  }
-  if (is.ordered(x)) {
-    return("ordered_categorical")
-  }
-  if (is.factor(x)) {
-    return("categorical")
-  }
-  if (is.logical(x)) {
-    return("boolean")
-  }
-  if (is.integer(x)) {
-    return("integer")
-  }
-  if (is.numeric(x)) {
-    return("number")
-  }
-  if (is.character(x)) {
-    return("string")
-  }
-  if (is.raw(x)) {
-    return("binary")
-  }
-  if (is.list(x)) {
-    return("composite")
-  }
-  "tool_specific"
-}
-
-#' @noRd
-samplyr_frame_fingerprint <- function(frame, frame_label) {
-  out <- list()
-  if (!is_null(frame_label) && !is.na(frame_label)) {
-    out$source <- list(kind = "r_expression", value = frame_label)
-  }
-  out$columns <- lapply(names(frame), function(col) {
-    list(name = col, class = I(class(frame[[col]])))
-  })
-  out$hash <- list(
-    algorithm = "rlang::hash",
-    value = frame_content_hash(frame)
-  )
-  out
-}
-
-#' Content hash of a frame for fingerprinting
-#'
-#' Hashes a plain named list of the frame's columns, sorted by name in
-#' radix (locale-independent) order. Designs execute by column name, so
-#' the data-frame wrapper (tibble vs data.frame class, row names,
-#' grouping) and the column order must not contribute: frames differing
-#' only in those respects are the same population. Row order does
-#' contribute, because replaying a seed against reordered rows selects
-#' different units.
-#'
-#' `columns` restricts the hash to a subset of columns. The frame
-#' digest uses this for the role-scoped fingerprint, which must not be
-#' invalidated by analysis columns added later.
-#' @noRd
-frame_content_hash <- function(frame, columns = NULL) {
-  nms <- names(frame)
-  if (!is_null(columns)) {
-    nms <- intersect(nms, columns)
-  }
-  ord <- nms[order(nms, method = "radix")]
-  cols <- lapply(ord, function(nm) hash_ready(frame[[nm]]))
-  names(cols) <- ord
-  rlang::hash(cols)
-}
-
 ## Execution receipts
 
 #' @param call The public call the receipt is being written for, so a record
@@ -2652,11 +1644,12 @@ frame_content_hash <- function(frame, columns = NULL) {
 encode_execution <- function(sample, call = caller_env()) {
   # One replicate of a stack is replayed from the stack, then kept.
   sample <- normalize_extracted_replicate(sample)
+  check_disposition_sizes(sample, call = call)
   meta <- attr(sample, "metadata") %||% list()
-  if (isTRUE(meta[["occasion"]]$provisional)) {
+  if (isTRUE(sample_occasion(sample)$provisional)) {
     abort_samplyr(
       c(
-        if (schedule_has_cohorts(meta$panel_assignment$schedule)) {
+        if (schedule_has_cohorts(sample_panel_record(sample)$schedule)) {
           "An occasion of a master whose panels open several cohorts has no
            receipt, since such a master is never complete."
         } else {
@@ -2676,8 +1669,8 @@ encode_execution <- function(sample, call = caller_env()) {
       c(
         "A window of several occasions has no receipt.",
         "i" = "Write the master instead. {.code execute(master,
-               {occasion_code(meta$panel_assignment$schedule,
-               meta[[\"occasion\"]]$occasion)})} gives the window again."
+               {occasion_code(sample_panel_record(sample)$schedule,
+               sample_occasion(sample)$occasion)})} gives the window again."
       ),
       class = "samplyr_error_serialize_occasion_window",
       call = call
@@ -2685,6 +1678,9 @@ encode_execution <- function(sample, call = caller_env()) {
   }
   receipt <- list()
   receipt$seed <- attr(sample, "seed")
+  if (is_null(receipt$seed) && identical(meta$random_stream, FALSE)) {
+    receipt$random_stream <- FALSE
+  }
   receipt$stages_executed <- I(as.integer(get_stages_executed(sample)))
   receipt$n_selected <- meta$n_selected %||% nrow(sample)
   if (!is_null(meta$executed_at)) {
@@ -2705,9 +1701,9 @@ encode_execution <- function(sample, call = caller_env()) {
   if (!is_null(meta$panels)) {
     receipt$panels <- as.integer(meta$panels)
   }
-  if (!is_null(meta$panel_assignment)) {
+  if (!is_null(sample_panel_record(sample))) {
     receipt$panel_assignment <- encode_panel_assignment(
-      meta$panel_assignment,
+      sample_panel_record(sample),
       call = call
     )
   }
@@ -2717,12 +1713,17 @@ encode_execution <- function(sample, call = caller_env()) {
       get_stages_executed(sample)
     )
   )
-  if (!is_null(meta[["occasion"]])) {
-    receipt$occasion <- encode_occasion(meta[["occasion"]])
+  if (!is_null(sample_occasion(sample))) {
+    receipt$occasion <- encode_occasion(sample_occasion(sample))
   }
-  if (settled_here(meta$reserve_settlement)) {
-    receipt$settlement <- encode_reserve_settlement(meta$reserve_settlement)
+  if (settled_here(sample_reserve_settlement(sample))) {
+    receipt$settlement <- encode_reserve_settlement(
+      sample_reserve_settlement(sample)
+    )
   }
+  receipt$disposition <- encode_disposition(
+    disposition_recorded_here(sample_dispositions(sample))
+  )
   # The last occasion's draw is the final call.
   final <- occasion_draw_final_call(sample)
   if (!is_null(final)) {
@@ -2740,7 +1741,7 @@ encode_execution <- function(sample, call = caller_env()) {
   # A chain records every earlier call it can replay.
   if (
     !is_null(meta$continued_from) ||
-      !is_null(meta$prev_phase) ||
+      !is_null(sample_prev_phase(sample)) ||
       !is_null(final)
   ) {
     receipt$chained <- TRUE
@@ -2814,6 +1815,66 @@ replay_extract_replicate <- function(
 #' @noRd
 settled_here <- function(record) {
   !is_null(record) && !isTRUE(record$carried)
+}
+
+#' The record of a call that recorded units, rather than carried them
+#' @noRd
+disposition_recorded_here <- function(records) {
+  here <- Filter(function(r) !isTRUE(r$carried), records %||% list())
+  if (length(here) == 0L) NULL else here[[1L]]
+}
+
+#' Refuse a record that holds no sizes of its units not fielded
+#'
+#' Replay restores the sizes from the file, so a record made before they
+#' were kept cannot be written. Earlier phases are read too.
+#' @noRd
+check_disposition_sizes <- function(sample, call = caller_env()) {
+  for (record in sample_dispositions(sample)) {
+    if (is_null(record$sizes)) {
+      abort_samplyr(
+        c(
+          "{.fn write_design} cannot write the record of stage
+           {record$stage}, which holds no sizes of the units not fielded.",
+          "i" = "Record the codes again with
+                 {.code execute(sample, response_status = , unit_size = )}.",
+          "i" = "{.fn saveRDS} preserves the object whole."
+        ),
+        class = "samplyr_error_serialize_unsupported",
+        call = call
+      )
+    }
+  }
+  prev <- sample_prev_phase(sample)$sample
+  if (is_tbl_sample(prev)) {
+    check_disposition_sizes(prev, call = call)
+  }
+  invisible(NULL)
+}
+
+#' The codes of every unit of a recorded stage, in `.sample_id` order
+#'
+#' Replay draws the same units from the seed and records them again, so the
+#' categories are written with the name and type of the response status
+#' column and the name of the size column.
+#' @noRd
+encode_disposition <- function(record) {
+  if (is_null(record)) {
+    return(NULL)
+  }
+  type <- record$column_type
+  list(
+    stage = as.integer(record$stage),
+    codes = I(as.integer(record$codes)),
+    column = record$column,
+    column_type = c(
+      list(kind = type$kind),
+      if (!is_null(type$levels)) list(levels = I(as.character(type$levels))),
+      if (!is_null(type$words)) list(words = isTRUE(type$words))
+    ),
+    unit_size = record$unit_size,
+    sizes = I(as.double(record$sizes))
+  )
 }
 
 #' The outcome category of every listed unit, in `.sample_id` order
@@ -3569,7 +2630,7 @@ decode_design_payload <- function(payload, call = caller_env()) {
         if (inherits(e, "samplyr_error_digest_version")) {
           stop(e)
         }
-        cli_warn(
+        warn_samplyr(
           c(
             "The frame digest stored with this design could not be read
            and was dropped.",
@@ -3615,8 +2676,11 @@ decode_design_body <- function(body, tool_stages, call = caller_env()) {
       )
       check_variance_strata_method(stage$strata, stage$draw_spec, call = call)
     }
+    # The allocation inputs stratify_by() accepts, as execute() checks them.
+    validate_stored_strata(stage$strata, call = call)
     stage
   })
+  check_decoded_certainty_take(stages, call = call)
   design <- new_sampling_design(
     title = decode_chr(body$title),
     stages = stages,
@@ -3664,7 +2728,7 @@ decode_stage <- function(
       tool_method = tool_stage$method
     )
     draw_spec <- new_draw_spec(
-      n = decode_value(draw$n),
+      n = decode_size(draw$n),
       frac = decode_value(draw$frac),
       method = method$name,
       mos = decode_chr(draw$mos),
@@ -3788,6 +2852,30 @@ decode_method <- function(
       abort_samplyr(
         "Unknown samplyr method {.val {name}} must use common method
          {.val tool_specific}.",
+        call = call,
+        class = "samplyr_error_design_file_malformed"
+      )
+    }
+    registered <- c(
+      "registry_type",
+      "fixed_size",
+      "variance_family",
+      "implementation",
+      "supports_strata"
+    )
+    stated <- registered[vapply(
+      tool_method[registered],
+      function(v) any(!is.na(unlist(v))),
+      logical(1)
+    )]
+    if (!is_null(known) && length(stated) > 0L) {
+      abort_samplyr(
+        c(
+          "Built-in method {.val {name}} carries fields of a registered
+           method.",
+          "x" = "It states {.field {stated}}, which only a method
+                 registered with {.fn sondage::register_method} records."
+        ),
         call = call,
         class = "samplyr_error_design_file_malformed"
       )
@@ -4185,4 +3273,161 @@ decode_flag <- function(x) {
     return(NULL)
   }
   as.logical(unlist(x))
+}
+
+#' Capture the implementation state that affects a sample realization
+#' @noRd
+capture_execution_environment <- function() {
+  rng <- RNGkind()
+  list(
+    language = list(
+      name = "R",
+      version = as.character(getRversion())
+    ),
+    packages = list(
+      samplyr = loaded_version("samplyr"),
+      sondage = loaded_version("sondage"),
+      svyplan = loaded_version("svyplan")
+    ),
+    rng = list(
+      kind = unname(rng[[1]]),
+      normal_kind = unname(rng[[2]]),
+      sample_kind = unname(rng[[3]])
+    )
+  )
+}
+
+#' Require the replay to supply the frames the recorded call was given
+#'
+#' How to reproduce a sample built by more than one `execute()` call
+#'
+#' A receipt holds the final call only. What that call needs is the sample it
+#' ran on, rebuilt from that sample's own receipt, and the final call's seed
+#' and stages, which the receipt does hold. A continuation's final call starts
+#' after stage 1. A new phase starts again at stage 1, on the earlier phase as
+#' its frame. A direct `execute()` does not set the recorded RNG kind the way
+#' `replay_design()` does, so the recipe names it.
+#' @noRd
+chained_replay_recipe <- function(seed, stages, rng = NULL, modified = FALSE) {
+  stages <- as.integer(unlist(stages))
+  stages_txt <- if (
+    length(stages) > 1L &&
+      identical(stages, seq(min(stages), max(stages)))
+  ) {
+    paste0(min(stages), ":", max(stages))
+  } else if (length(stages) == 1L) {
+    as.character(stages)
+  } else {
+    paste0("c(", paste(stages, collapse = ", "), ")")
+  }
+  continuation <- length(stages) > 0L && min(stages) > 1L
+  call_txt <- if (continuation) {
+    paste0(
+      "execute(earlier, frame, seed = ",
+      seed,
+      ", stages = ",
+      stages_txt,
+      ")"
+    )
+  } else {
+    paste0("execute(design, earlier, seed = ", seed, ")")
+  }
+  bullets <- c(
+    "i" = if (continuation && modified) {
+      "The sample this call continued, {.var earlier}, was modified after
+       its execution, so no receipt rebuilds it. Keep that modified sample."
+    } else if (continuation) {
+      "Rebuild the sample this call continued, {.var earlier}, with
+       {.fn replay_design} from its own receipt, written with
+       {.fn write_design} before this call."
+    } else {
+      "Rebuild the earlier phase, {.var earlier}, with {.fn replay_design}
+       from its own receipt, written with {.fn write_design} before this
+       call."
+    },
+    "i" = paste0(
+      "Then run this call again: {.code ",
+      call_txt,
+      "}",
+      if (continuation) ", with the frame this call was given." else "."
+    )
+  )
+  kind <- unlist(rng[c("kind", "normal_kind", "sample_kind")])
+  if (length(kind) == 3L) {
+    kind_txt <- paste0(
+      "RNGkind(\"",
+      kind[[1]],
+      "\", \"",
+      kind[[2]],
+      "\", \"",
+      kind[[3]],
+      "\")"
+    )
+    bullets <- c(
+      bullets,
+      "i" = paste0(
+        "{.fn execute} does not set the recorded RNG kind, as ",
+        "{.fn replay_design} does. It was {.code ",
+        kind_txt,
+        "}."
+      )
+    )
+  }
+  list(bullets = bullets, seed = seed, stages = stages)
+}
+
+#' Write each number of a JSON text with the fewest digits that read back
+#' to the same double
+#'
+#' The text comes from `toJSON(digits = I(17))`, which reads back exactly
+#' but writes 0.1 as 0.10000000000000001. A number that 15 digits restore is
+#' written as `toJSON(digits = NA)` writes it, the others with 16 digits or
+#' as written. "Restore" means as jsonlite parses the text, the reader of a
+#' design file. Strings are matched whole, so digits inside them are left
+#' alone.
+#' @noRd
+json_shortest_numbers <- function(json) {
+  token <- paste0(
+    "\"(?:[^\"\\\\]|\\\\.)*\"",
+    "|-?[0-9]+(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?"
+  )
+  at <- gregexpr(token, json, perl = TRUE)
+  found <- regmatches(json, at)[[1]]
+  long <- !startsWith(found, "\"") & nchar(gsub("[^0-9]", "", found)) > 15L
+  if (!any(long)) {
+    return(json)
+  }
+  # Equal as the reader parses them, which can differ from as.numeric().
+  read_back <- function(x) {
+    jsonlite::parse_json(
+      paste0("[", paste(x, collapse = ","), "]"),
+      simplifyVector = TRUE
+    )
+  }
+  value <- read_back(found[long])
+  text <- strsplit(
+    gsub("^\\[|\\]$", "", jsonlite::toJSON(value, digits = NA)),
+    ",",
+    fixed = TRUE
+  )[[1]]
+  redo <- read_back(text) != value
+  if (any(redo)) {
+    text[redo] <- sprintf("%.16g", value[redo])
+    redo <- redo & read_back(text) != value
+  }
+  text[redo] <- found[long][redo]
+  found[long] <- text
+  out <- as.character(json)
+  regmatches(out, at) <- list(found)
+  attributes(out) <- attributes(json)
+  out
+}
+
+#' The version of a loaded package, written as `packageVersion()` writes it
+#'
+#' The loaded namespace is the code that runs. An update installed during
+#' the session changes the version on disk, not that code.
+#' @noRd
+loaded_version <- function(pkg) {
+  as.character(package_version(unname(getNamespaceVersion(pkg))))
 }

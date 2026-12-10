@@ -924,10 +924,8 @@ compare_expectations <- function(
   }
   # Both resolved the same register, so its rows align.
   if (!identical(rx$keys, ry$keys)) {
-    abort_samplyr(
-      "Internal error: the two designs resolved different registers.",
-      call = NULL,
-      class = "samplyr_error_internal"
+    abort_internal(
+      "Internal error: the two designs resolved different registers."
     )
   }
 

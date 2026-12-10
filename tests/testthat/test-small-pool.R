@@ -162,7 +162,8 @@ test_that("a promoted pool appears in every occasion with its weight intact", {
       seed = 5,
       panels = small_pool_schedule(),
       small_pool = "permanent"
-    )
+    ),
+    classes = "samplyr_warning_panel_small_pool"
   )
   total <- sum(master$.weight * master$y)
 
@@ -182,7 +183,8 @@ test_that("promotion does not make a pool selection-certain", {
       seed = 5,
       panels = small_pool_schedule(),
       small_pool = "permanent"
-    )
+    ),
+    classes = "samplyr_warning_panel_small_pool"
   )
   joint <- joint_expectation(master, period = c(1L, 2L))
   expect_true(all(joint$class == "rotating"))
@@ -238,7 +240,8 @@ test_that("an occasion cannot revisit the policy its master froze", {
       seed = 5,
       panels = small_pool_schedule(),
       small_pool = "permanent"
-    )
+    ),
+    classes = "samplyr_warning_panel_small_pool"
   )
   expect_error(
     execute(master, period = 1, small_pool = "error"),
@@ -269,7 +272,8 @@ test_that("replay reproduces a promoted master rather than refusing it", {
       seed = 5,
       panels = small_pool_schedule(),
       small_pool = "permanent"
-    )
+    ),
+    classes = "samplyr_warning_panel_small_pool"
   )
   record <- attr(master, "metadata")$panel_assignment
   expect_identical(record$small_pool_policy, "permanent")
@@ -278,7 +282,8 @@ test_that("replay reproduces a promoted master rather than refusing it", {
   write_design(master, path, frame = small_pool_frame())
 
   suppressWarnings(
-    replayed <- replay_design(read_design(path), small_pool_frame())
+    replayed <- replay_design(read_design(path), small_pool_frame()),
+    classes = "samplyr_warning_panel_small_pool"
   )
   expect_identical(replayed$.panel, master$.panel)
 
@@ -301,7 +306,8 @@ test_that("an all-permanent occasion exports as the single-phase design it is", 
       seed = 5,
       panels = small_pool_schedule(),
       small_pool = "permanent"
-    )
+    ),
+    classes = "samplyr_warning_panel_small_pool"
   )
   occasion <- execute(master, period = 1)
 
@@ -379,7 +385,8 @@ test_that("a mixed occasion keeps its second phase", {
       seed = 5,
       panels = small_pool_schedule(),
       small_pool = "permanent"
-    )
+    ),
+    classes = "samplyr_warning_panel_small_pool"
   )
   activations <- vapply(
     attr(master, "metadata")$panel_assignment$pools,

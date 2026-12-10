@@ -19,10 +19,10 @@
 #'   [add_stage()], or [cluster_by()]), before the stage's [draw()].
 #' @param ... Stratification variables as bare column names, or as
 #'   `.data[[v]]` for a name held in a variable. Names held in a character
-#'   vector `v` are spliced with `!!!rlang::syms(v)`. A name given here is a
-#'   label and does not rename the variable. A label resembling one
-#'   of the arguments below (`allocc`, `varianc`) is refused, because those
-#'   arguments follow `...` and are matched exactly.
+#'   vector `v` are spliced with `!!!rlang::syms(v)`. A named argument here
+#'   is refused, because the arguments below follow `...` and are matched
+#'   exactly, so a misspelled one (`allocc`) or one of another verb (`n`)
+#'   would otherwise be read as a variable.
 #' @param alloc Character string naming the allocation method. With a method,
 #'   `n` in [draw()] is the *total* sample size to distribute. One of:
 #'   - `NULL` (default): No allocation. `n` in [draw()] is *per stratum*
@@ -280,9 +280,9 @@
 #' subnational areas. *The American Statistician*, 42(3), 174-177.
 #'
 #' Valliant, R., Dever, J. A. and Kreuter, F. (2018). *Practical Tools for
-#' Designing and Weighting Survey Samples*. 2nd edition. Springer.
+#' Designing and Weighting Survey Samples*, 2nd ed. Springer.
 #'
-#' Wolter, K. M. (2007). *Introduction to Variance Estimation*. 2nd edition.
+#' Wolter, K. M. (2007). *Introduction to Variance Estimation*, 2nd ed.
 #' Springer.
 #'
 #' @seealso
@@ -338,27 +338,11 @@ stratify_by <- function(
   ))
   is_bare_name <- !is.na(vars)
   if (any(!is_bare_name)) {
-    # Suggest prefix matches only after the name is known to be invalid.
-    offending <- (names(vars_quo) %||% rep("", length(vars_quo)))[!is_bare_name]
-    meant <- NULL
-    for (nm in offending) {
-      meant <- suggest_reserved_arg(
-        nm,
-        stratify_reserved_args,
-        prefix = TRUE
-      )
-      if (!is_null(meant)) {
-        break
-      }
-    }
     abort_samplyr(
       c(
         "{.fn stratify_by} variables must be column names: bare, or
          {.code .data[[v]]} for a name held in a variable.",
         "x" = "Tidy-select helpers and expressions are not supported.",
-        if (!is_null(meant)) {
-          c("i" = cli::format_inline("Did you mean {.arg {meant}}?"))
-        },
         "i" = "Example: {.code stratify_by(region, strata)}",
         "i" = "For names held in a character vector {.code v}, write
                {.code stratify_by(!!!rlang::syms(v))}."
@@ -434,9 +418,9 @@ stratify_by <- function(
 
   current <- .data$current_stage
   if (current < 1 || current > length(.data$stages)) {
-    abort_samplyr(
+    abort_internal(
       "Invalid design state: no current stage",
-      class = "samplyr_error_internal"
+      call = current_env()
     )
   }
 
@@ -452,13 +436,15 @@ stratify_by <- function(
   .data
 }
 
-#' Catch a misspelled reserved argument before it is read as a variable
+#' Catch a misplaced or misspelled argument before it is read as a variable
 #'
 #' The reserved arguments of `stratify_by()` and `cluster_by()` sit after
-#' `...`, so a near miss such as `allocc` or `Nest` is captured as a grouping
-#' variable and then reported as a bad variable expression. Naming the
-#' argument is the useful diagnosis. Names that resemble no reserved argument
-#' are left alone: they are ignored labels, as in `stratify_by(reg = region)`.
+#' `...`, so a near miss such as `allocc` or `Nest`, or an argument of
+#' another verb such as `min_n`, is captured as a grouping variable and then
+#' reported as a bad variable expression. Naming the argument is the useful
+#' diagnosis. Every name is refused, since a name on a column would
+#' otherwise be dropped, as in `cluster_by(ea, mos = size)`, which would
+#' cluster on `ea` and `size`.
 #' @noRd
 check_grouping_dots <- function(
   vars_quo,
@@ -471,21 +457,41 @@ check_grouping_dots <- function(
 
   for (i in seq_along(vars_quo)) {
     name <- nms[[i]]
-    if (!nzchar(name) || is.null(suggest_reserved_arg(name, reserved))) {
+    if (!nzchar(name)) {
       next
     }
+    near <- suggest_reserved_arg(name, reserved)
+    bullets <- stray_arg_bullets(name, reserved)
+    # An exact argument of another verb beats a near miss here.
+    owner <- design_verb_owning(name, fn)
+    expanded <- suggest_reserved_arg(name, reserved, prefix = TRUE)
+    if (!is.null(owner)) {
+      bullets[["i"]] <- cli::format_inline(
+        "{.arg {name}} is an argument of {.fn {owner}}."
+      )
+    } else if (is.null(near) && !is.null(expanded)) {
+      bullets[["i"]] <- cli::format_inline("Did you mean {.arg {expanded}}?")
+    }
     abort_samplyr(
-      c(
-        "{.fn {fn}} received an unexpected argument.",
-        stray_arg_bullets(name, reserved),
-        "i" = hint
-      ),
+      c("{.fn {fn}} received an unexpected argument.", bullets, "i" = hint),
       class = "samplyr_error_unknown_argument",
       call = call
     )
   }
 
   invisible(vars_quo)
+}
+
+#' The other design verb a named argument belongs to, if any
+#' @noRd
+design_verb_owning <- function(name, fn) {
+  verbs <- setdiff(c("draw", "stratify_by", "cluster_by", "add_stage"), fn)
+  for (verb in verbs) {
+    if (name %in% setdiff(names(formals(verb)), c(".data", "..."))) {
+      return(verb)
+    }
+  }
+  NULL
 }
 
 #' The named arguments of `stratify_by()` after its dots
@@ -509,7 +515,8 @@ parse_variance_strata <- function(quo, vars, call = caller_env()) {
   cols <- parse_draw_variables(
     quo,
     "variance_strata",
-    class = "samplyr_error_variance_strata_argument"
+    class = "samplyr_error_variance_strata_argument",
+    call = call
   )
   check_variance_strata_spec(cols, vars, call = call)
 }
@@ -892,6 +899,53 @@ coerce_aux_input <- function(
       "i" = "Named vectors are only supported with one stratification variable."
     ),
     class = "samplyr_error_aux_invalid_input_type",
+    call = call
+  )
+}
+
+#' Refuse variance strata on a stage that does not draw fixed counts
+#'
+#' The collapsed estimator's expectation is known under fixed counts
+#' without replacement drawn independently in each stratum. A contrast
+#' between the units a random-size draw happened to take is not its
+#' variance, a draw balanced over all strata at once can make the contrast
+#' smaller than the variance, and stages drawn with replacement are not
+#' covered yet.
+#' @noRd
+check_variance_strata_method <- function(
+  strata,
+  draw_spec,
+  call = caller_env()
+) {
+  if (is_null(strata$variance_strata) || is_null(draw_spec)) {
+    return(invisible(NULL))
+  }
+  random <- is_random_size_method(draw_spec)
+  joint <- identical(draw_spec$method, "cube") ||
+    isTRUE(draw_spec$method_supports_strata)
+  if (!random && !joint && !is_multi_hit_method(draw_spec)) {
+    return(invisible(NULL))
+  }
+  abort_samplyr(
+    c(
+      "{.arg variance_strata} needs a stage drawn with fixed counts without
+       replacement, independently in each stratum.",
+      "x" = if (random) {
+        "{.val {draw_spec$method}} draws a random number of units, and a
+         contrast between the units one draw happened to take is not its
+         variance."
+      } else if (joint) {
+        "{.val {draw_spec$method}} draws all strata at once, so the strata
+         of a group are not drawn independently and the contrast between
+         them can fall below their variance."
+      } else {
+        "{.val {draw_spec$method}} can select a unit more than once, which
+         variance strata do not cover yet."
+      },
+      "i" = "Remove {.arg variance_strata}, or draw the stage with a
+             fixed-size method without replacement."
+    ),
+    class = "samplyr_error_variance_strata_unsupported",
     call = call
   )
 }

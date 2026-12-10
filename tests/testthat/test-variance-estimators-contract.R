@@ -7,7 +7,15 @@
 ## row names is run. A row reported supported or approximate must export and
 ## raise only the classes it names; a refused row must stop with its class.
 
-contract_quiet <- function(expr) suppressMessages(suppressWarnings(expr))
+contract_quiet <- function(expr) {
+  suppressMessages(
+    expr,
+    classes = c(
+      "samplyr_message_certainty_selected",
+      "samplyr_message_singleton_pool"
+    )
+  )
+}
 
 # The row's call, run on the sample, with few replicates where the type
 # takes a count.
@@ -39,7 +47,13 @@ contract_problems <- function(label, sample) {
   problems
 }
 
-contract_run <- function(design, frame = ve_frame(), seed = 1, ...) {
+# A phase 2 takes a seed no phase 1 here takes, seeks included.
+contract_run <- function(
+  design,
+  frame = ve_frame(),
+  seed = if (is_tbl_sample(frame)) 201L else 1L,
+  ...
+) {
   contract_quiet(execute(design, frame, seed = seed, ...))
 }
 
