@@ -7,43 +7,37 @@
 sampling_design(title = NULL)
 }
 \arguments{
-\item{title}{Optional character string providing a title for the design.
-Useful for documentation and printing purposes.}
+\item{title}{Optional character string, the title of the design. It is
+printed with the design and stored in the design file.}
 }
 \value{
-A \code{sampling_design} object that can be piped to other design
+A \code{sampling_design} object, to pipe to the other design
 functions.
 }
 \description{
-\code{sampling_design()} is the entry point for creating survey sampling
-specifications. It creates an empty design object that can be built
-up using pipe-able verbs like \code{\link[=stratify_by]{stratify_by()}}, \code{\link[=cluster_by]{cluster_by()}},
-\code{\link[=draw]{draw()}}, and \code{\link[=add_stage]{add_stage()}}.
+\code{sampling_design()} creates an empty sampling design. Use \code{\link[=stratify_by]{stratify_by()}},
+\code{\link[=cluster_by]{cluster_by()}}, \code{\link[=draw]{draw()}} and \code{\link[=add_stage]{add_stage()}} to specify the design, and
+\code{\link[=execute]{execute()}} to select units from a frame.
 }
 \details{
-The sampling design paradigm separates the specification of a sampling
-plan from its execution. This allows designs to be:
-\itemize{
-\item Reused across different data frames
-\item Partially executed (e.g., stage by stage)
-\item Inspected and validated before execution
-\item Documented and shared
-}
-
-The design specification is frame-independent: it describes \emph{how} to sample,
-not \emph{what} to sample from.
+A design is specified separately from the frame and from its execution.
+It states how units are selected, not the frame they are selected from.
+The same design can therefore be executed on different frames, executed
+one stage at a time, checked with \code{\link[=validate_frame]{validate_frame()}} before selection,
+and saved with \code{\link[=write_design]{write_design()}}.
 }
 \section{Design flow}{
 
-A design is a sequence of stages, and each stage is written in this order:
+A design is a sequence of stages, and each stage is written in this
+order:
 \enumerate{
 \item \code{\link[=stratify_by]{stratify_by()}} and \code{\link[=cluster_by]{cluster_by()}}, each optional and used at most once,
 in either order.
 \item \code{\link[=draw]{draw()}}, required, which closes the stage.
 }
 
-\code{\link[=add_stage]{add_stage()}} then opens the next stage, and \code{\link[=execute]{execute()}} runs the design.
-A single-stage design needs no \code{add_stage()}.
+\code{\link[=add_stage]{add_stage()}} then starts the next stage, and \code{\link[=execute]{execute()}} selects the
+sample. Omit \code{add_stage()} in a single-stage design.
 
 \if{html}{\out{<div class="sourceCode r">}}\preformatted{sampling_design() |>
   stratify_by(...) |>
@@ -52,27 +46,29 @@ A single-stage design needs no \code{add_stage()}.
   execute(frame)
 }\if{html}{\out{</div>}}
 
-\code{draw()} reads the stage's strata and clusters when it is called. They decide
-which forms of \code{n}, \code{frac} and the certainty thresholds are valid, whether
-\code{min_n} and \code{max_n} apply, and how an svyplan plan is taken. Once a stage has
-its \code{draw()}, a \code{stratify_by()}, a \code{cluster_by()} or a second \code{draw()} on it
-is refused. The same holds for a design from \code{\link[=read_design]{read_design()}} or
-\code{\link[=get_design]{get_design()}}, whose last stage is closed. Extend it with \code{add_stage()}.
+\code{\link[=draw]{draw()}} reads the strata and clusters of the stage when it is called. They
+determine which forms of \code{n}, \code{frac} and the certainty thresholds are valid,
+whether \code{min_n} and \code{max_n} apply, and how an svyplan plan is read. After the
+\code{\link[=draw]{draw()}} of a stage, \code{\link[=stratify_by]{stratify_by()}}, \code{\link[=cluster_by]{cluster_by()}} or a second \code{\link[=draw]{draw()}} on
+that stage stops with an error. In a design restored with \code{\link[=read_design]{read_design()}},
+complete an unfinished stage with \code{\link[=draw]{draw()}}, and use \code{\link[=add_stage]{add_stage()}} once the
+last stage is complete. The last stage of a design from \code{\link[=get_design]{get_design()}} is
+complete, so extend that design with \code{\link[=add_stage]{add_stage()}}.
 }
 
 \examples{
-# Simple random sample of 100 EAs
+## Simple random sample of 100 EAs
 sampling_design() |>
   draw(n = 100) |>
   execute(bfa_eas, seed = 1)
 
-# Stratified sample with proportional allocation
+## Stratified sample with proportional allocation
 sampling_design(title = "Burkina Faso EA Survey") |>
   stratify_by(region, alloc = "proportional") |>
   draw(n = 400) |>
   execute(bfa_eas, seed = 2)
 
-# Two-stage cluster sample of districts and EAs
+## Two-stage cluster sample of districts and EAs
 zwe_frame <- zwe_eas |>
   dplyr::mutate(district_hh = sum(households), .by = district)
 

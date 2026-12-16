@@ -100,7 +100,7 @@ test_that("below one expected hit it draws what pps_systematic draws", {
   }
 })
 
-test_that("a stratified draw takes each stratum's number of hits", {
+test_that("a stratified draw gives each stratum its number of hits", {
   frame <- mr_frame()
   s <- execute(
     sampling_design() |>
@@ -145,7 +145,7 @@ test_that("a PSU hit twice gets one second-stage draw per hit", {
   expect_gt(length(hit_twice), 0L)
 })
 
-test_that("the method is refused where minimum replacement does not apply", {
+test_that("the method is an error where minimum replacement does not apply", {
   skip_if_not_installed("survey")
   frame <- mr_frame()
   expect_error(
@@ -206,7 +206,7 @@ test_that("a design and its sample survive JSON and replay", {
 
 ## Joint expected hits
 
-test_that("structural zeros sit in the population matrix, not the sample's", {
+test_that("structural zeros are in the population matrix, not the sample's", {
   full <- sondage::joint_expected_hits(
     sondage::unequal_prob_wr(rep(0.5, 4), method = "systematic_mr")
   )
@@ -237,7 +237,7 @@ test_that("the matrix is sondage's, exact and free of nsim and seed", {
   je <- joint_expectation(s, frame)$stage_1
   expect_equal(je, unname(full[ids, ids]), tolerance = 0)
 
-  # A unit with whole part c of its expected hits f has E(n^2) = f(2c + 1) -
+  # A unit with integer part c of its expected hits f has E(n^2) = f(2c + 1) -
   # c(c + 1).
   f <- hits[ids]
   c0 <- floor(f)
@@ -252,7 +252,7 @@ test_that("the matrix is sondage's, exact and free of nsim and seed", {
   expect_identical(.Random.seed, before)
 })
 
-test_that("the joint matrix needs the order the sample was drawn in", {
+test_that("the joint matrix requires the order the sample was drawn in", {
   frame <- mr_frame()
   s <- execute(mr_design(), frame, seed = 1)
   expect_error(
@@ -336,15 +336,15 @@ test_that("random groups repeat the selection and need no warning", {
   )
 })
 
-test_that("the report says the frame order sets the direction of the error", {
+test_that("the report states that the frame order determines the direction of the error", {
   report <- variance_estimators(mr_design(), mr_frame())
-  expect_match(report$note[1], "overstates or understates", fixed = TRUE)
+  expect_match(report$note[1], "too large or too small", fixed = TRUE)
   expect_no_match(report$note[1], "conservative")
 })
 
 ## Help page example
 
-test_that("the draw() example repeats the largest EA as its comment says", {
+test_that("the draw() example repeats the largest EA as its comment states", {
   poura <- subset(bfa_eas, commune == "Poura")
   largest <- poura$ea_id[which.max(poura$households)]
   expected_hits <- 8 * max(poura$households) / sum(poura$households)
@@ -359,7 +359,7 @@ test_that("the draw() example repeats the largest EA as its comment says", {
 
 test_that("fixed hit counts still get a with-replacement variance", {
   skip_if_not_installed("survey")
-  # Sizes 2, 1 and 1 with a take of 4 give every unit a whole number of
+  # Sizes 2, 1 and 1 with a sample size of 4 give every unit a whole number of
   # expected hits, so the counts never vary and the total has no variance.
   frame <- data.frame(id = 1:3, size = c(2, 1, 1), y = c(1, 3, 7))
   design <- sampling_design() |>

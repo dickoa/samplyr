@@ -181,7 +181,7 @@ test_that("a cluster a random-size stage emptied keeps its place in the pool", {
   )
 })
 
-test_that("a first stage with replacement holds the stages below it", {
+test_that("a first stage with replacement contains the stages below it", {
   frame <- data.frame(
     psu = rep(1:6, each = 4),
     y = c(
@@ -256,7 +256,7 @@ test_that("a certainty primary unit passes a multiplier of one down", {
   expect_false(any(first$active[big]))
 })
 
-test_that("a noncertainty singleton is refused by class", {
+test_that("a noncertainty singleton is an error by class", {
   frame <- data.frame(h = rep(c("a", "b"), c(5, 6)), y = 1:11)
   expect_message(
     s <- sampling_design() |>
@@ -289,11 +289,11 @@ test_that("first-order quantities are tagged by their kind", {
 
 ## Routing of each method to its kernel
 
+# Two strata of six units. The expected SYG value uses joint
+# probabilities from enumerating every Sampford sample of each stratum
+# (rung 2), so the matrix sondage gives and the matching of its units
+# to the sample are both checked.
 test_that("a Sampford stage gets SYG from the pool's exact joint probabilities", {
-  # Two strata of six units. The expected SYG value uses joint
-  # probabilities from enumerating every Sampford sample of each stratum
-  # (rung 2), so the matrix sondage gives and the matching of its units
-  # to the sample are both checked.
   frame <- data.frame(
     h = rep(c("a", "b"), each = 6),
     size = c(3, 6, 4.5, 7.5, 5, 4, 2, 2, 5, 3, 4, 4),
@@ -324,21 +324,24 @@ test_that("a Sampford stage gets SYG from the pool's exact joint probabilities",
     checked <- checked + 1L
   }
   expect_equal(checked, 4L)
-  # The default digest summarizes the chances, so the exact form is refused.
+  # The default digest summarizes the values, so the exact form is an error.
   s <- sampling_design() |>
     stratify_by(h) |>
     draw(n = 3, method = "pps_sampford", mos = size) |>
     execute(frame, seed = 1)
-  expect_error(
+  err <- expect_error(
     build_variance_input(s),
     class = "samplyr_error_variance_joint_unavailable"
   )
+  text <- gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err)))
+  expect_match(text, "Stage 1's joint probabilities cannot", fixed = TRUE)
+  expect_match(text, "the inclusion probability of every unit", fixed = TRUE)
+  expect_no_match(text, "hits")
 })
 
 test_that("a CPS stage gets SYG from the pool's exact joint probabilities", {
-  # CPS is defined by working weights. They are solved here from the target
-  # probabilities by the fixed point w <- w * pik / pi(w), and every sample
-  # is enumerated (rung 2).
+  # CPS working weights are solved from the targets by the fixed point
+  # w <- w * pik / pi(w), and every sample is enumerated (rung 2).
   frame <- data.frame(size = c(3, 6, 4.5, 7.5, 5, 4), y = c(4, 9, 1, 7, 3, 6))
   pik <- 3 * frame$size / sum(frame$size)
   w <- pik
@@ -405,7 +408,7 @@ test_that("an equal-probability systematic stage gets the SRSWOR form", {
   expect_equal(input_variance(s), 30^2 * (1 - 6 / 30) * stats::var(s$y) / 6)
 })
 
-test_that("methods without a kernel are refused by class", {
+test_that("methods without a kernel are an error by class", {
   frame <- data.frame(
     id = 1:40,
     size = rep(1:4, 10),
@@ -471,7 +474,7 @@ test_that("joint probabilities that do not match the units are refused", {
   )
 })
 
-test_that("a frame column named like a hit column leaves a first stage's units alone", {
+test_that("a frame column named like a hit column leaves a first stage's units unchanged", {
   # The variance cannot depend on a column the design does not name.
   set.seed(1)
   frame <- data.frame(
@@ -495,7 +498,7 @@ test_that("a frame column named like a hit column leaves a first stage's units a
 
 ## Stages below an empty parent unit
 
-## PSU 3 has no element, so a sample that selects it holds a zero-weight
+## PSU 3 has no element, so a sample that selects it has a zero-weight
 ## placeholder row for it. The placeholder counts in the stage-1 term with a
 ## total of zero and takes no part in any stage-2 term.
 
@@ -585,7 +588,7 @@ test_that("an element stage with repeated hits below an empty parent is traced",
     draw(d, n = 4, method = "pps_chromy", mos = size, on_empty = "silent")
   })
   d <- as.data.frame(s)
-  # Rung 1: the approximate form reads each unit with an extra hit as a
+  # Rung 1: the approximate form treats each unit with an extra hit as a
   # draw with replacement of value y / E, E the unit's expected hits.
   N <- 4
   n <- 3

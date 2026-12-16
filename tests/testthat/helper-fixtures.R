@@ -85,7 +85,7 @@ fix_pps_systematic_mr <- sampling_design() |>
 # village cycling 2-12. Purely arithmetic (no RNG, no stored data):
 # the frame, and every count derived from it, is reproducible from
 # this code alone. Villages with at most 3 compounds become stage-3
-# whole takes under the reference design (n = 3).
+# take-all pools under the reference design (n = 3).
 synth_three_stage_frame <- function() {
   vil_counts <- c(4L, 5L, 6L, 7L)
   comp_cycle <- c(2L, 4L, 6L, 9L, 12L, 3L, 8L)
@@ -138,7 +138,8 @@ condition_header <- function(cnd) {
   if (is.call(call)) deparse(call[[1]]) else ""
 }
 
-# The chance a master row's block gives the set of `panels`, from the record.
+# The probability a master row's block gives the set of `panels`, from the
+# record.
 block_chance <- function(master, panels) {
   record <- attr(master, "metadata")$panel_assignment
   df <- as.data.frame(master)

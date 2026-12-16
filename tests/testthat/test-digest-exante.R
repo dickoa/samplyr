@@ -12,7 +12,7 @@ exante_two_stage <- function() {
     draw(n = 3)
 }
 
-test_that("the ex-ante digest resolves what execution would resolve", {
+test_that("the preview has the first-order values and pools that execution records", {
   design <- exante_two_stage()
   d <- samplyr::exante_digest(design, test_frame)
   expect_identical(d$status, "complete")
@@ -28,7 +28,7 @@ test_that("the ex-ante digest resolves what execution would resolve", {
   expect_identical(sum(st1$pools$n_realized), 0L)
   expect_null(st1$selected)
 
-  # Brewer chances are the inclusion probabilities of six clusters at n = 2.
+  # Brewer's values are the inclusion probabilities of six clusters at n = 2.
   cl_mos <- test_frame$mos[seq(1, 120, by = 5)]
   for (p in 1:4) {
     u <- st1$units[st1$units$pool_id == p, ]
@@ -97,7 +97,7 @@ test_that("stratum allocation and per-stratum sizes are replayed", {
   expect_equal(sum(d_df$stages[[1]]$pools$n_target), 30)
 })
 
-test_that("varying element chances come back as a quantile profile", {
+test_that("varying first-order values of elements are stored as quantiles", {
   design <- sampling_design() |>
     draw(n = 10, method = "pps_brewer", mos = mos)
   d <- samplyr::exante_digest(design, test_frame)
@@ -108,7 +108,7 @@ test_that("varying element chances come back as a quantile profile", {
   expect_identical(sum(dist$n_units), 120L)
   expect_equal(sum(dist$chance * dist$n_units), 10, tolerance = 1e-9)
 
-  # Deterministic chances: the executed digest binned the same vector.
+  # Deterministic values: the executed digest binned the same vector.
   ed <- samplyr::get_frame_digest(fix_pps_brewer)
   expect_equal(
     dist$chance,
@@ -150,7 +150,7 @@ test_that("ex-ante mixed compact and varying pools preserve pool sizes", {
   )
 })
 
-test_that("certainty and with-replacement designs resolve ex-ante", {
+test_that("designs with certainty units or drawn with replacement are resolved before the draw", {
   frame_cert <- data.frame(
     cluster = rep(sprintf("c%d", 1:5), each = 2),
     mos = rep(c(1000, 10, 10, 10, 10), each = 2)
@@ -171,7 +171,7 @@ test_that("certainty and with-replacement designs resolve ex-ante", {
   expect_equal(sum(st$pools$n_expected), 15, tolerance = 1e-9)
 })
 
-test_that("realization-dependent designs are refused", {
+test_that("a design whose pools depend on the realization is rejected", {
   wr_parent <- sampling_design() |>
     add_stage() |>
     cluster_by(cluster) |>
@@ -183,7 +183,8 @@ test_that("realization-dependent designs are refused", {
     class = "samplyr_error_exante_unsupported"
   )
 
-  # The preview refuses an unexecutable design with the class execute() uses.
+  # The preview stops with an error on an unexecutable design, with the class
+  # of execute().
   element_parent <- sampling_design() |>
     add_stage() |>
     draw(n = 50) |>
@@ -212,7 +213,7 @@ test_that("realization-dependent designs are refused", {
   )
 })
 
-test_that("a phase-2 design resolves ex-ante over a phase-1 sample", {
+test_that("a second-phase design is resolved before the draw on a first-phase sample", {
   phase1 <- sampling_design() |>
     draw(n = 60) |>
     execute(test_frame, seed = 1)
@@ -226,7 +227,7 @@ test_that("a phase-2 design resolves ex-ante over a phase-1 sample", {
   expect_equal(sum(st$pools$n_target), 20)
 })
 
-test_that("the synthetic three-stage design resolves ex-ante", {
+test_that("the synthetic three-stage design is resolved before the draw", {
   frame <- synth_three_stage_frame()
   design <- synth_three_stage_design()
   d <- samplyr::exante_digest(design, frame)
@@ -264,7 +265,7 @@ test_that("the synthetic three-stage design resolves ex-ante", {
   )
 })
 
-test_that("probability declarations gate the ex-ante digest", {
+test_that("the ex-ante digest depends on the declared probabilities tier", {
   on.exit(sondage::unregister_method("exante_exact"), add = TRUE)
   on.exit(sondage::unregister_method("exante_weight"), add = TRUE)
   sondage::register_method(
@@ -290,7 +291,8 @@ test_that("probability declarations gate the ex-ante digest", {
   dist <- d$stages[[1]]$chance_distribution
   expect_equal(sum(dist$chance * dist$n_units), 10, tolerance = 1e-9)
 
-  # draw() refuses a method of unknown probabilities before the digest.
+  # draw() stops with an error on a method of unknown probabilities before the
+  # digest.
   expect_error(
     sampling_design() |>
       draw(n = 10, method = "pps_exante_weight", mos = mos),
@@ -332,7 +334,7 @@ test_that("a preview reports what the design would do, without drawing", {
 
   # No realization exists, so these are NA rather than a measured zero.
   expect_true(all(is.na(preview$n_realized)))
-  expect_true(all(is.na(preview$take_rate)))
+  expect_true(all(is.na(preview$realized_sampling_rate)))
   expect_false(anyNA(recorded$n_realized))
 
   # The same holds at the pool and unit detail levels.
@@ -343,7 +345,7 @@ test_that("a preview reports what the design would do, without drawing", {
   )
   expect_identical(names(pool_preview), names(pool_recorded))
   expect_true(all(is.na(pool_preview$n_realized)))
-  expect_true(all(is.na(pool_preview$take_rate)))
+  expect_true(all(is.na(pool_preview$realized_sampling_rate)))
   expect_false(anyNA(pool_recorded$n_realized))
 
   unit_preview <- frame_summary(design, test_frame, detail = "unit")
@@ -358,7 +360,7 @@ test_that("a preview reports what the design would do, without drawing", {
   expect_false(anyNA(unit_recorded$is_selected))
 })
 
-test_that("a preview draws nothing and leaves the RNG alone", {
+test_that("a preview selects no unit and leaves .Random.seed unchanged", {
   design <- exante_two_stage()
 
   # No withr::with_seed(), which restores the stream and would hide an advance.
@@ -413,7 +415,7 @@ test_that("a multistage stage row is the expected size, not the candidate total"
   expect_equal(unique(pools$n_target[pools$stage == 2]), 5)
 })
 
-test_that("the preview weights three stages through the ancestry", {
+test_that("a preview of three stages weights each pool by the probabilities of its parent units", {
   frame <- data.frame(
     cl = rep(sprintf("c%03d", seq_len(100)), each = 20),
     hh = rep(sprintf("h%04d", seq_len(400)), each = 5),
@@ -434,7 +436,7 @@ test_that("the preview weights three stages through the ancestry", {
   expect_identical(nrow(execute(design, frame, seed = 5)), 60L)
 })
 
-test_that("the preview cannot accept a frame execute() refuses", {
+test_that("a preview rejects a frame that execute() rejects", {
   design <- sampling_design() |> draw(n = 1)
 
   duplicated_names <- data.frame(a = 1:3, b = 4:6)
@@ -531,7 +533,7 @@ test_that("each stage records the frame it would select from", {
   )
 })
 
-test_that("the preview takes registers as well as one hierarchy", {
+test_that("a preview accepts stage registers as well as one data frame", {
   design <- exante_two_stage()
   hierarchy <- frame_summary(design, test_frame, detail = "stage")
   listed <- frame_summary(design, list(test_frame), detail = "stage")
@@ -557,7 +559,7 @@ test_that("the preview takes registers as well as one hierarchy", {
   )
 })
 
-test_that("frame decides preview, whatever x already carries", {
+test_that("with frame, the report is a preview even when x has a digest", {
   design <- exante_two_stage()
   sample <- execute(design, test_frame, seed = 8)
 
@@ -566,13 +568,13 @@ test_that("frame decides preview, whatever x already carries", {
   # Without a frame it reports what happened.
   expect_false(anyNA(frame_summary(sample)$n_realized))
 
-  # An unexecuted design without a frame has no digest, and says what to do.
+  # A design without a frame has no digest, and the error names `frame`.
   bare <- sampling_design() |> draw(n = 5)
   err <- expect_error(frame_summary(bare), class = "samplyr_error_no_digest")
   expect_match(cli::ansi_strip(conditionMessage(err)), "frame")
 })
 
-test_that("capped agrees between the preview and the execution", {
+test_that("capped is the same in the preview and in the execution", {
   # Neyman over bfa_eas leaves n_expected and n_target 7e-15 apart in "Est".
   design <- sampling_design() |>
     stratify_by(region, alloc = "neyman", variance = bfa_eas_variance) |>
@@ -597,7 +599,7 @@ test_that("capped agrees between the preview and the execution", {
   )
 })
 
-test_that("an empty register is summarized with no pool, whatever the take", {
+test_that("an empty register has no pool, for every sample size", {
   empty <- data.frame(
     id = integer(),
     h = character(),
@@ -633,14 +635,14 @@ test_that("an empty register is summarized with no pool, whatever the take", {
     expect_identical(summary$n_expected, rep(0, nrow(summary)))
     expect_identical(nrow(exante_expectation(design, empty, key = id)), 0L)
   }
-  # A stratum the take names is still checked on a register with rows.
+  # A stratum named in the sizes is still checked on a register with rows.
   expect_error(
     frame_summary(stratified(n = c(A = 2)), data.frame(id = 1:3, h = "B")),
     class = "samplyr_error_alloc_unknown_strata"
   )
 })
 
-test_that("a wrapper that passes its call is named by an ex-ante error", {
+test_that("an ex-ante error names a wrapper that passes its call", {
   design <- sampling_design() |> stratify_by(region) |> draw(n = 2)
   wrapper <- function(frame) {
     exante_digest(design, frame, call = rlang::current_env())

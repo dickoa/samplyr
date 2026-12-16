@@ -26,13 +26,13 @@ round_sample_size <- function(x, round_method = "up") {
 #' Size of one `frac` pool, bounded by `min_n` and `max_n`
 #'
 #' The rule of SPSS CSPLAN (`RATE` with `MINSIZE`/`MAXSIZE`) and SAS
-#' SURVEYSELECT (`SAMPRATE=` with `NMIN=`/`NMAX=`): each pool takes its
-#' rounded `N * frac`, raised to `min_n` and capped at `max_n`, with no fixed
-#' total and nothing moved between pools. Without replacement a `min_n` above
-#' the pool makes it a census. A random-size method, built in or registered
-#' with `fixed_size = FALSE`, keeps its expected size `N * frac` unrounded,
-#' and the bounds apply to that expectation. `alloc` refuses `frac`, so these
-#' bounds never meet an allocation.
+#' SURVEYSELECT (`SAMPRATE=` with `NMIN=`/`NMAX=`): the sample size of each pool
+#' is its rounded `N * frac`, raised to `min_n` and capped at `max_n`, with no
+#' fixed total and no units moved between pools. Without replacement a `min_n`
+#' above the pool makes it a census. A random-size method, built in or
+#' registered with `fixed_size = FALSE`, keeps its expected size `N * frac`
+#' unrounded, and the bounds apply to that expectation. `alloc` rejects `frac`,
+#' so these bounds never apply to an allocation.
 #' @noRd
 frac_pool_size <- function(
   N,
@@ -167,17 +167,17 @@ round_preserve_total_bounded <- function(x, n, min_vals, max_vals) {
   a
 }
 
-#' Bounded allocation that preserves the method's own factors
+#' Bounded allocation that preserves the method's factors
 #'
 #' Solves `n_h = clamp(lambda * factor_h, lower_h, upper_h)` for the scale
 #' that reaches the total, then integerizes while preserving the total. With
 #' `report_tie`, the result keeps the `tied` attribute of the rounding.
 #'
 #' The clamped total is piecewise linear in `lambda`, with a breakpoint where
-#' each stratum leaves its lower bound and where it reaches its upper bound.
-#' The breakpoints are found in logs, so a ratio of factors beyond the range
-#' of a double still orders them. A binary search over them finds the
-#' segment holding the total, which is solved in closed form.
+#' each stratum moves off its lower bound and where it reaches its upper bound.
+#' The breakpoints are found in logs, so a ratio of factors beyond the range of
+#' a double still orders them. A binary search over them finds the segment that
+#' contains the total, which is solved in closed form.
 #'
 #' @noRd
 allocate_bounded <- function(factors, total, lower, upper, report_tie = FALSE) {
@@ -212,7 +212,7 @@ allocate_bounded <- function(factors, total, lower, upper, report_tie = FALSE) {
     }
     t <- if (left > 0L) points[[left]] else -Inf
 
-    # Strata between their breakpoints share what the others leave.
+    # Strata between their breakpoints share the remainder of the total.
     free <- rise <= t & stop > t
     alloc <- ifelse(stop <= t, hi, lo)
     if (any(free)) {
@@ -298,8 +298,8 @@ join_aux_to_strata <- function(
   if (length(missing_vars) > 0) {
     abort_samplyr(
       c(
-        "{.arg {arg_name}} is missing stratification variable{?s}:",
-        "x" = "{.val {missing_vars}}"
+        "{.arg {arg_name}} must contain every stratification variable.",
+        "x" = "Missing column{?s}: {.val {missing_vars}}."
       ),
       class = paste0("samplyr_error_", class_prefix, "_missing_columns"),
       call = call
@@ -308,7 +308,7 @@ join_aux_to_strata <- function(
 
   if (!value_col %in% names(aux_df)) {
     abort_samplyr(
-      "{.arg {arg_name}} must contain a {.val {value_col}} column",
+      "{.arg {arg_name}} must contain a {.val {value_col}} column.",
       class = paste0("samplyr_error_", class_prefix, "_missing_value_column"),
       call = call
     )
@@ -321,8 +321,8 @@ join_aux_to_strata <- function(
     missing_key_cols <- key_vars[vapply(key_df, anyNA, logical(1))]
     abort_samplyr(
       c(
-        "Data frame for {.arg {arg_name}} has missing values in stratification keys.",
-        "x" = "Columns with missing values: {.val {missing_key_cols}}"
+        "The stratification columns of {.arg {arg_name}} must not contain missing values.",
+        "x" = "Columns with missing values: {.val {missing_key_cols}}."
       ),
       class = paste0("samplyr_error_", class_prefix, "_missing_key_values"),
       call = call
@@ -333,14 +333,14 @@ join_aux_to_strata <- function(
   if (nrow(dup_keys) > 0) {
     dup_labels <- format_key_labels(dup_keys, key_vars)
     dup_msg <- if (arg_name %in% c("n", "frac")) {
-      "Data frame for {.arg {arg_name}} has duplicate rows for the same stratum."
+      "The data frame {.arg {arg_name}} must have one row per stratum."
     } else {
-      "{.arg {arg_name}} has duplicate rows for the same stratum."
+      "{.arg {arg_name}} must have one row per stratum."
     }
     abort_samplyr(
       c(
         dup_msg,
-        "x" = "Duplicate keys: {format_pool_sample(dup_labels)}"
+        "x" = "Strata with several rows: {format_pool_sample(dup_labels)}."
       ),
       class = paste0("samplyr_error_", class_prefix, "_duplicate_keys"),
       call = call
@@ -367,13 +367,13 @@ join_aux_to_strata <- function(
       coverage_msg <- paste0(
         "{.arg ",
         arg_name,
-        "} does not cover all strata in the frame."
+        "} must give a value for every stratum of the frame."
       )
     }
     abort_samplyr(
       c(
         coverage_msg,
-        "x" = "Missing {missing_label} for: {format_pool_sample(missing_labels)}",
+        "x" = "No {missing_label} for: {format_pool_sample(missing_labels)}.",
         if (class_prefix == "alloc") take_none_hint(arg_name)
       ),
       class = paste0("samplyr_error_", class_prefix, "_missing_coverage"),
@@ -387,11 +387,12 @@ join_aux_to_strata <- function(
   joined
 }
 
-#' Stratum sample sizes, whatever order the strata arrive in
+#' Stratum sample sizes, regardless of the order of the strata
 #'
 #' Largest-remainder rounding gives a tied extra unit to the first stratum
-#' it meets. Selection lists strata in frame order, the digest in frame order
-#' within each parent, and the frame path of `joint_expectation()` sorted, so
+#' it meets. Strata are listed in frame order at selection, in frame order
+#' within each parent in the digest, and sorted in the frame path of
+#' `joint_expectation()`, so
 #' the allocation is computed in the radix order of the stratum labels and
 #' returned in the caller's order. Every path then gets the same `n_h`, and
 #' so does a permuted frame. Factors sort by label, not by level, so
@@ -427,7 +428,7 @@ calculate_stratum_sizes <- function(
   out
 }
 
-#' A stratum a size table takes whole, `Inf`, gets its count in the frame
+#' A take-all stratum of a size table, `Inf`, gets its count in the frame
 #' @noRd
 take_all_count <- function(n, N_h) {
   whole <- !is.na(n) & n == Inf
@@ -465,8 +466,8 @@ allocate_strata <- function(
     if (length(target) != H || any(!is.finite(target))) {
       abort_samplyr(
         c(
-          "Could not compute finite stratum allocation targets for {.val {alloc_name}} allocation.",
-          "x" = "Computed targets contain NA/NaN/Inf.",
+          "The targets of the {.val {alloc_name}} allocation must be finite.",
+          "x" = "The computed targets contain NA, NaN or infinite values.",
           if (!is_null(hint)) c("i" = hint)
         ),
         class = "samplyr_error_alloc_target_non_finite"
@@ -497,9 +498,9 @@ allocate_strata <- function(
     if (sum(lower) > n_total) {
       abort_samplyr(
         c(
-          "Cannot satisfy minimum sample size constraint",
-          "x" = "Minimum allocation requires n >= {sum(lower)}",
-          "i" = "Total sample size n = {n_total}"
+          "The total sample size must be at least the sum of the minimum sizes.",
+          "x" = "The minimum sizes sum to {sum(lower)}, and {.arg n} is {n_total}.",
+          "i" = "Increase {.arg n}, or decrease {.arg min_n}."
         ),
         class = "samplyr_error_alloc_min_infeasible",
         call = NULL
@@ -545,9 +546,9 @@ allocate_strata <- function(
       } else {
         abort_samplyr(
           c(
-            "Cannot satisfy maximum sample size constraint",
-            "x" = "Maximum allocation allows at most n = {sum(upper)}",
-            "i" = "Total sample size n = {n_total}"
+            "The total sample size must not exceed the sum of the maximum sizes.",
+            "x" = "The maximum sizes sum to {sum(upper)}, and {.arg n} is {n_total}.",
+            "i" = "Decrease {.arg n}, or increase {.arg max_n}."
           ),
           class = "samplyr_error_alloc_max_infeasible",
           call = NULL
@@ -601,7 +602,7 @@ allocate_strata <- function(
 
   n_is_df <- is.data.frame(n_total)
   frac_is_df <- is.data.frame(frac)
-  # A random-size method reads n as an expected size, which may be fractional.
+  # With a random-size method, n is an expected size, which may be fractional.
   expected_size <- is_null(alloc) && is_random_size_method(draw_spec)
 
   stratum_info$.n_h <- if (n_is_df) {
@@ -611,20 +612,23 @@ allocate_strata <- function(
       key_vars = strata_spec$vars,
       arg_name = "n",
       value_col = "n",
-      coverage_msg = "Custom {.arg n} data frame does not cover all strata in the frame.",
+      coverage_msg = "The data frame {.arg n} must give a value for every stratum of the frame.",
       missing_label = "allocation"
     )
 
     n_values <- take_all_count(stratum_info$n, stratum_info$.N_h)
     if (!is_finite_numeric(n_values)) {
       abort_samplyr(
-        "{.arg n} values must be finite numbers (no NA/NaN/Inf)",
+        "The values of {.arg n} must be finite numbers.",
         class = "samplyr_error_alloc_n_non_finite"
       )
     }
     if (any(n_values <= 0)) {
       abort_samplyr(
-        c("{.arg n} values must be positive", take_none_hint("n", n_values)),
+        c(
+          "The values of {.arg n} must be positive.",
+          take_none_hint("n", n_values)
+        ),
         class = "samplyr_error_alloc_n_bounds"
       )
     }
@@ -633,7 +637,7 @@ allocate_strata <- function(
     } else {
       if (!is_integerish_numeric(n_values)) {
         abort_samplyr(
-          "{.arg n} values must be integer-valued",
+          "The values of {.arg n} must be whole numbers.",
           class = "samplyr_error_alloc_n_integer"
         )
       }
@@ -646,21 +650,21 @@ allocate_strata <- function(
       key_vars = strata_spec$vars,
       arg_name = "frac",
       value_col = "frac",
-      coverage_msg = "Custom {.arg frac} data frame does not cover all strata in the frame.",
+      coverage_msg = "The data frame {.arg frac} must give a value for every stratum of the frame.",
       missing_label = "allocation"
     )
 
     frac_values <- stratum_info$frac
     if (!is_finite_numeric(frac_values)) {
       abort_samplyr(
-        "{.arg frac} values must be finite numbers (no NA/NaN/Inf)",
+        "The values of {.arg frac} must be finite numbers.",
         class = "samplyr_error_alloc_frac_non_finite"
       )
     }
     if (any(frac_values <= 0)) {
       abort_samplyr(
         c(
-          "{.arg frac} values must be positive",
+          "The values of {.arg frac} must be positive.",
           take_none_hint("frac", frac_values)
         ),
         class = "samplyr_error_alloc_frac_bounds"
@@ -668,7 +672,7 @@ allocate_strata <- function(
     }
     if (is_wor_method(draw_spec) && any(frac_values > 1)) {
       abort_samplyr(
-        "{.arg frac} cannot exceed 1 for without-replacement methods",
+        "{.arg frac} must not exceed 1 with a method without replacement.",
         class = "samplyr_error_alloc_frac_wor_bounds"
       )
     }
@@ -680,8 +684,8 @@ allocate_strata <- function(
         if (is_null(strata_ids)) {
           abort_samplyr(
             c(
-              "Named {.arg n} vectors are only supported for single stratification variables.",
-              "i" = "Use a data frame for multi-variable stratification: {.val {strata_spec$vars}}"
+              "A named {.arg n} requires a single stratification variable.",
+              "i" = "Give {.arg n} as a data frame with the columns {.val {c(strata_spec$vars, \"n\")}}."
             ),
             class = "samplyr_error_alloc_invalid_input_type",
             call = NULL
@@ -699,8 +703,8 @@ allocate_strata <- function(
           missing <- strata_ids[is.na(matched)]
           abort_samplyr(
             c(
-              "Named {.arg n} does not cover all strata in the frame.",
-              "x" = "Missing allocation for: {format_pool_sample(missing)}",
+              "A named {.arg n} must give a value for every stratum of the frame.",
+              "x" = "No allocation for: {format_pool_sample(missing)}.",
               take_none_hint("n")
             ),
             class = "samplyr_error_alloc_missing_coverage",
@@ -717,8 +721,8 @@ allocate_strata <- function(
         if (is_null(strata_ids)) {
           abort_samplyr(
             c(
-              "Named {.arg frac} vectors are only supported for single stratification variables.",
-              "i" = "Use a data frame for multi-variable stratification: {.val {strata_spec$vars}}"
+              "A named {.arg frac} requires a single stratification variable.",
+              "i" = "Give {.arg frac} as a data frame with the columns {.val {c(strata_spec$vars, \"frac\")}}."
             ),
             class = "samplyr_error_alloc_invalid_input_type",
             call = NULL
@@ -736,8 +740,8 @@ allocate_strata <- function(
           missing <- strata_ids[is.na(frac_matched)]
           abort_samplyr(
             c(
-              "Named {.arg frac} does not cover all strata in the frame.",
-              "x" = "Missing allocation for: {format_pool_sample(missing)}",
+              "A named {.arg frac} must give a value for every stratum of the frame.",
+              "x" = "No allocation for: {format_pool_sample(missing)}.",
               take_none_hint("frac")
             ),
             class = "samplyr_error_alloc_missing_coverage",
@@ -783,7 +787,7 @@ allocate_strata <- function(
           !is.numeric(q) || length(q) != 1 || !is.finite(q) || q < 0 || q > 1
         ) {
           abort_samplyr(
-            "{.arg power} must be a single finite number between 0 and 1",
+            "{.arg power} must be a single finite number between 0 and 1.",
             class = "samplyr_error_alloc_power_bounds"
           )
         }
@@ -805,13 +809,13 @@ allocate_strata <- function(
 
         if (any(stratum_info$cv <= 0)) {
           abort_samplyr(
-            "{.arg cv} values must be positive",
+            "The values of {.arg cv} must be positive.",
             class = "samplyr_error_aux_cv_bounds"
           )
         }
         if (any(stratum_info$importance <= 0)) {
           abort_samplyr(
-            "{.arg importance} values must be positive",
+            "The values of {.arg importance} must be positive.",
             class = "samplyr_error_aux_importance_bounds"
           )
         }
@@ -821,9 +825,8 @@ allocate_strata <- function(
         if (!is.finite(total_factor) || total_factor <= 0) {
           abort_samplyr(
             c(
-              "Could not compute {.val power} allocation targets.",
-              "x" = "sum(cv * importance^power) must be greater than 0.",
-              "i" = "Ensure {.arg cv} and {.arg importance} are positive for at least one stratum."
+              "The factors {.code cv * importance^power} of the {.val power} allocation, and their sum, must be finite and positive.",
+              "i" = "The products or their sum can exceed the numeric range. Rescale {.arg cv} or {.arg importance} by a common factor, which does not change the allocation."
             ),
             class = "samplyr_error_alloc_target_non_finite"
           )
@@ -846,7 +849,7 @@ allocate_strata <- function(
         )
         if (any(stratum_info$var < 0)) {
           abort_samplyr(
-            "{.arg variance} values must be non-negative",
+            "The values of {.arg variance} must be nonnegative.",
             class = "samplyr_error_aux_variance_bounds"
           )
         }
@@ -856,9 +859,8 @@ allocate_strata <- function(
         if (!is.finite(total_factor) || total_factor <= 0) {
           abort_samplyr(
             c(
-              "Could not compute {.val neyman} allocation targets.",
-              "x" = "sum(N_h * sqrt(variance)) must be greater than 0.",
-              "i" = "Ensure at least one stratum has positive {.arg variance}."
+              "The {.val neyman} allocation requires a finite positive sum of {.code N_h * sqrt(variance)}.",
+              "i" = "At least one stratum must have a positive {.arg variance}."
             ),
             class = "samplyr_error_alloc_target_non_finite"
           )
@@ -889,13 +891,13 @@ allocate_strata <- function(
         )
         if (any(stratum_info$var < 0)) {
           abort_samplyr(
-            "{.arg variance} values must be non-negative",
+            "The values of {.arg variance} must be nonnegative.",
             class = "samplyr_error_aux_variance_bounds"
           )
         }
         if (any(stratum_info$cost <= 0)) {
           abort_samplyr(
-            "{.arg cost} values must be positive",
+            "The values of {.arg cost} must be positive.",
             class = "samplyr_error_aux_cost_bounds"
           )
         }
@@ -907,9 +909,8 @@ allocate_strata <- function(
         if (!is.finite(total_factor) || total_factor <= 0) {
           abort_samplyr(
             c(
-              "Could not compute {.val optimal} allocation targets.",
-              "x" = "sum(N_h * sqrt(variance) / sqrt(cost)) must be greater than 0.",
-              "i" = "Ensure at least one stratum has positive {.arg variance} and positive {.arg cost}."
+              "The {.val optimal} allocation requires a finite positive sum of {.code N_h * sqrt(variance / cost)}.",
+              "i" = "At least one stratum must have a positive {.arg variance}. When the products or their sum exceed the numeric range, rescale {.arg variance} or {.arg cost} by a common factor, which does not change the allocation."
             ),
             class = "samplyr_error_alloc_target_non_finite"
           )
@@ -931,9 +932,9 @@ allocate_strata <- function(
   if (any(zero)) {
     abort_samplyr(
       c(
-        "Allocation gives zero inclusion probability to nonempty strata.",
-        "x" = "Zero allocation for: {format_pool_sample(format_key_labels(stratum_info[zero, , drop = FALSE], strata_label_vars(strata_spec)))}.",
-        "i" = "Increase the total sample size or use {.code min_n = 1} for allocation. To exclude a population deliberately, restrict the frame before sampling."
+        "Every stratum with units must receive at least one unit, so that its units have a positive inclusion probability.",
+        "x" = "Strata with no unit allocated: {format_pool_sample(format_key_labels(stratum_info[zero, , drop = FALSE], strata_label_vars(strata_spec)))}.",
+        "i" = "Set {.code min_n = 1} in {.fn draw}, with a total sample size of at least {sum(stratum_info$.N_h > 0)}, one unit per stratum with units. To exclude a stratum from the population, remove its units from the frame."
       ),
       class = "samplyr_error_zero_allocation"
     )

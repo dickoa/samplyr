@@ -36,8 +36,8 @@ vec_cast_index <- function(x, arg, call = caller_env()) {
     abort_samplyr(
       c(
         "{.arg {arg}} must be whole numbers with no missing values.",
-        "i" = "It indexes rows of a table, so a fractional or missing value
-               names no row."
+        "i" = "These are row numbers, and a fractional or missing value
+               identifies no row."
       ),
       class = "samplyr_error_share_operator_malformed",
       call = call
@@ -58,9 +58,9 @@ vec_cast_count <- function(x, arg, call = caller_env()) {
   as.integer(x)
 }
 
-#' Refuse an operator that cannot be a weight-sharing map
+#' Stop with an error for an operator that is not a weight-sharing map
 #'
-#' A repeated (target, source) pair is refused because it would count that
+#' A repeated (target, source) pair is rejected, because it would count that
 #' source weight twice with no diagnostic.
 #' @noRd
 validate_share_operator <- function(op, call = caller_env()) {
@@ -82,8 +82,7 @@ validate_share_operator <- function(op, call = caller_env()) {
     abort_samplyr(
       c(
         "{.field share} must be finite numbers with no missing values.",
-        "i" = "A missing coefficient would propagate into the target weight
-               rather than being reported."
+        "i" = "A missing coefficient would make the target weight missing."
       ),
       class = "samplyr_error_share_operator_malformed",
       call = call
@@ -93,7 +92,7 @@ validate_share_operator <- function(op, call = caller_env()) {
     abort_samplyr(
       c(
         "{.field share} must be non-negative.",
-        "i" = "Links carry a non-negative importance. A negative coefficient
+        "i" = "The importance of a link is nonnegative. A negative coefficient
                would subtract one unit's representation from another's."
       ),
       class = "samplyr_error_share_operator_malformed",
@@ -129,7 +128,7 @@ validate_share_operator <- function(op, call = caller_env()) {
     if (any(dup)) {
       abort_samplyr(
         c(
-          "The operator carries {sum(dup)} repeated
+          "The operator contains {sum(dup)} repeated
            {cli::qty(sum(dup))}{?pair/pairs} of target and source row.",
           "x" = "A pair appearing twice contributes its source weight twice.",
           "i" = "Combine repeated links into one entry whose {.field share}
@@ -242,7 +241,7 @@ weight_share_generated_cols <- list(
   quantitative = c(".link_weight", ".cluster_link_weight")
 )
 
-#' Build the record a transformed sample carries
+#' Build the record of a transformed sample
 #'
 #' Stores the normalized operator and row keys, never the user's expressions.
 #' `attach_weight_share_record()` fills the two fields that describe the result.
@@ -353,11 +352,11 @@ check_weight_share_record_supported <- function(
       c(
         "{what} is computed from the weight-share transformation, and this
          sample's transformation record is not a record.",
-        "x" = "The sample carries {describe_record_value(record)} where the
+        "x" = "The sample contains {describe_record_value(record)} where the
                transformation belongs.",
         "i" = "A transformation record is a set of named fields. A bare value
-               states neither the algorithm it was made under nor the version
-               that fixes what its fields mean."
+               contains neither the algorithm nor the version that defines
+               its fields."
       ),
       class = "samplyr_error_weight_share_record_malformed",
       call = call
@@ -372,10 +371,10 @@ check_weight_share_record_supported <- function(
     abort_samplyr(
       c(
         "{what} is computed under the {.val {weight_share_record_algorithm}}
-         weight-sharing law, which this record does not name.",
+         weight-sharing algorithm, which this record does not name.",
         "x" = "The record names {.val {algorithm %||% NA_character_}}.",
-        "i" = "The weights a transformation produces mean what they mean under
-               the algorithm that produced them."
+        "i" = "Shared weights are defined only by the algorithm that produced
+               them."
       ),
       class = "samplyr_error_weight_share_record_malformed",
       call = call
@@ -390,12 +389,13 @@ check_weight_share_record_supported <- function(
   if (!ok_version) {
     abort_samplyr(
       c(
-        "{what} needs a transformation record this build knows how to read.",
+        "{what} requires a transformation record of a version that this
+         version of samplyr reads.",
         "x" = "The record is at version {version %||% NA}.",
-        "i" = "This build reads
+        "i" = "This version of samplyr reads
                version{?s} {supported_weight_share_record_versions}.",
-        "i" = "A version outside that set describes fields whose meaning this
-               build has not been taught."
+        "i" = "The fields of other versions are not defined in this version
+               of samplyr."
       ),
       class = "samplyr_error_weight_share_record_unsupported",
       call = call
@@ -442,7 +442,7 @@ check_weight_share_record_fields <- function(
   if (length(missing) > 0) {
     abort_samplyr(
       c(
-        "{what} needs a complete transformation record.",
+        "{what} requires a complete transformation record.",
         "x" = "The record is missing {.field {missing}}."
       ),
       class = "samplyr_error_weight_share_record_malformed",
@@ -461,8 +461,8 @@ check_weight_share_record_fields <- function(
     if (length(empty) > 0) {
       abort_samplyr(
         c(
-          "{what} needs a transformation record that was attached to its
-           result.",
+          "{what} requires a transformation record that was attached to
+           its result.",
           "x" = "{.field {empty}} {?is/are} empty.",
           "i" = "These describe the transformed sample and are filled when the
                  transformation is attached to it."
@@ -476,8 +476,8 @@ check_weight_share_record_fields <- function(
   if (!is_valid_share_operator(record$operator)) {
     abort_samplyr(
       c(
-        "{what} needs the recorded operator, and this record does not carry
-         one.",
+        "{what} requires the recorded operator, which this record does not
+         contain.",
         "i" = "The operator is the transformation. Without it the target
                weights cannot be reproduced or applied to a replicate."
       ),
@@ -531,9 +531,9 @@ check_record_enum <- function(
   }
   abort_samplyr(
     c(
-      "{what} needs a transformation record whose {.field {field}} names a
-       mode this build reads.",
-      "x" = "The record carries {describe_record_value(value)}.",
+      "{what} requires a transformation record whose {.field {field}}
+       names a mode that this version of samplyr reads.",
+      "x" = "The record contains {describe_record_value(value)}.",
       "i" = "Known: {.val {allowed}}."
     ),
     class = "samplyr_error_weight_share_record_malformed",
@@ -561,11 +561,11 @@ is_valid_share_operator <- function(op) {
 
 ## Integrity of a transformed sample
 
-#' Columns whose values a transformed sample's integrity record covers
+#' Columns whose values are in the integrity record of a transformed sample
 #'
 #' Internal design columns, target keys (the operator is positional) and the
-#' generated link columns. The latter are listed explicitly because only a
-#' transformed sample holds them.
+#' generated link columns. The latter are listed explicitly, because only a
+#' transformed sample contains them.
 #' @noRd
 weight_share_protected_cols <- function(data, key_cols, generated_cols) {
   internal <- samplyr_internal_cols(data)
@@ -599,9 +599,8 @@ attach_weight_share_record <- function(result, record, call = caller_env()) {
         "Target rows must be uniquely identified by
          {.field {record$target_key_cols}}.",
         "x" = "{length(dup)} key value{?s} name{?s/} more than one row.",
-        "i" = "The transformation addresses target rows by position and
-               resolves them by key, so a key naming two rows cannot say which
-               weight belongs to which."
+        "i" = "The transformation finds target rows by key, so a key with two
+               rows does not identify the row of each weight."
       ),
       class = "samplyr_error_weight_share_duplicate_key",
       call = call
@@ -627,7 +626,7 @@ attach_weight_share_record <- function(result, record, call = caller_env()) {
 #' Put a transformed sample back into the order the operator was recorded in
 #'
 #' The integrity hash ignores row order but the operator is positional, so
-#' order is recovered from the keys rather than refused.
+#' the order is recovered from the keys and not rejected.
 #'
 #' @return An integer vector `pos` with `x[pos, ]` in recorded order.
 #' @noRd
@@ -638,8 +637,8 @@ align_share_rows <- function(x, record, fn_name, call = caller_env()) {
   if (anyNA(pos) || anyDuplicated(current) > 0L) {
     abort_samplyr(
       c(
-        "{.fn {fn_name}} cannot line this sample up with its recorded
-         transformation.",
+        "{.fn {fn_name}} cannot match the rows of this sample to its
+         recorded transformation.",
         "x" = if (anyDuplicated(current) > 0L) {
           "{.field {record$target_key_cols}} no longer identifies target rows
            uniquely."
@@ -650,8 +649,8 @@ align_share_rows <- function(x, record, fn_name, call = caller_env()) {
         "i" = "The recorded weights belong to specific target units. Rows may
                be reordered, but a row set that differs from the recorded one
                is a different table.",
-        "i" = "Share weights again from the source sample rather than
-               repairing the result."
+        "i" = "Share the weights again from the source sample instead of
+               editing the result."
       ),
       class = "samplyr_error_weight_share_misaligned",
       call = call
@@ -734,11 +733,11 @@ check_weight_share_alignment <- function(x, fn_name, call = caller_env()) {
       "{.fn {fn_name}} requires a transformed sample that still matches its
        recorded transformation.",
       bullets,
-      "i" = "The operator addresses rows by position, so the target weights and
-             every replicate built from them refer to rows that are no longer
-             there.",
-      "i" = "Share weights again from the source sample rather than repairing
-             the result."
+      "i" = "The recorded transformation refers to rows by position, so the
+             target weights and every replicate built from them refer to rows
+             that are no longer present.",
+      "i" = "Share the weights again from the source sample instead of
+             editing the result."
     ),
     class = "samplyr_error_weight_share_misaligned",
     call = call
@@ -753,10 +752,11 @@ weight_contract_label <- c(
   shared = "shared estimation weights"
 )
 
-#' Refuse a sample whose weights this operation is not defined for
+#' Stop with an error for a sample whose weights the operation does not
+#' accept
 #'
-#' Kept separate from `check_sample_unmodified()`, which reports corruption.
-#' Here the weights are deliberately a different quantity.
+#' Separate from `check_sample_unmodified()`, which reports a modified
+#' sample. Here the weights are a different quantity by design.
 #'
 #' @param allowed The contracts this operation is defined for.
 #' @param class The operation's condition class. The shared one is appended.
@@ -777,7 +777,7 @@ check_weight_contract <- function(
 
   bullets <- if (identical(contract, "shared")) {
     c(
-      "x" = "This sample's {.field .weight} holds
+      "x" = "This sample's {.field .weight} contains
              {weight_contract_label[['shared']]} produced by
              {.fn share_weights}, not inverse inclusion probabilities.",
       "i" = "Its rows are target units reached through links from the sampled
@@ -786,8 +786,8 @@ check_weight_contract <- function(
     )
   } else {
     c(
-      "x" = "{.fn {fn_name}} needs
-             {weight_contract_label[allowed]}, and this sample carries
+      "x" = "{.fn {fn_name}} requires
+             {weight_contract_label[allowed]}, and this sample contains
              {weight_contract_label[[contract]]}."
     )
   }
@@ -803,7 +803,7 @@ check_weight_contract <- function(
   )
 }
 
-## Consumer-specific refusals
+## Errors of each consumer
 
 #' @noRd
 check_weight_contract_joint <- function(x, fn_name, call = caller_env()) {
@@ -812,8 +812,9 @@ check_weight_contract_joint <- function(x, fn_name, call = caller_env()) {
     fn_name,
     class = "samplyr_error_joint_weight_contract",
     advice = c(
-      "i" = "Joint probabilities are a property of the selection, so ask the
-             source sample the transformation was built from.",
+      "i" = "Joint probabilities are a property of the selection, so call
+             {.fn joint_expectation} on the source sample of
+             {.fn share_weights}.",
       "i" = "The probability that two target units are both reached is a
              different quantity: it runs over every source unit linked to
              either of them."
@@ -838,7 +839,7 @@ check_weight_contract_varcomp <- function(x, fn_name, call = caller_env()) {
   )
 }
 
-#' Refuse a transformed sample as the starting point of more selection
+#' Stop with an error for a transformed sample used for a further selection
 #'
 #' Covers continuing the stored design and supplying the sample as a frame.
 #' @noRd
@@ -867,7 +868,7 @@ check_weight_contract_panel <- function(x, fn_name, call = caller_env()) {
     advice = c(
       "i" = "Panels and occasions are properties of the units that were selected,
              and the rows here are target units reached through links.",
-      # Do not advise an operation that also refuses occasions.
+      # Do not recommend an operation that also rejects occasions.
       "i" = "Weight sharing and occasion activation do not compose in either
              direction. Share weights from the master and analyze the result
              as one sample, or rotate panels and analyze each occasion without
@@ -877,10 +878,10 @@ check_weight_contract_panel <- function(x, fn_name, call = caller_env()) {
   )
 }
 
-#' Refuse a transformed sample as the subject of a receipt
+#' Stop with an error for a transformed sample written to a receipt
 #'
-#' The file would hold only the source selection and read back as an ordinary
-#' sample, so this refuses rather than warns.
+#' The file would contain only the source selection and be read back as an
+#' ordinary sample, so the function stops with an error and does not warn.
 #' @noRd
 check_weight_contract_serialize <- function(x, fn_name, call = caller_env()) {
   check_weight_contract(
@@ -891,8 +892,8 @@ check_weight_contract_serialize <- function(x, fn_name, call = caller_env()) {
       "i" = "The receipt reproduces the source selection only. Serialize the
              source sample the transformation was built from, and re-apply
              {.fn share_weights} to what {.fn replay_design} returns.",
-      "i" = "{.fn saveRDS} preserves this object whole, links and target rows
-             included."
+      "i" = "{.fn saveRDS} preserves the complete object, links and target
+             rows included."
     ),
     call = call
   )
@@ -919,7 +920,7 @@ is_shared_sample_design <- function(x) {
 
 ## Generated columns
 
-#' Refuse generated names the target data already uses
+#' Stop with an error for generated names that the target data already uses
 #'
 #' @param owner How to describe the table in the message.
 #' @noRd
@@ -937,11 +938,10 @@ check_generated_cols <- function(
   abort_samplyr(
     c(
       "{.fn {fn_name}} generates {cli::qty(length(clash))}{?a column/columns}
-       {.arg {owner}} already carries.",
+       {.arg {owner}} already contains.",
       "x" = "Already present: {.field {clash}}.",
       "i" = "Rename {cli::qty(length(clash))}{?it/them} in {.arg {owner}}.
-             Overwriting would replace your values with the transformation's
-             own."
+             Otherwise, the existing values would be replaced."
     ),
     class = "samplyr_error_generated_column_collision",
     call = call
@@ -1000,8 +1000,9 @@ report_share_coverage <- function(
     c(
       "{n} target cluster{?s} cannot be reached{where}.",
       "x" = "{.val {shown}}{if (n > length(shown)) ' and more' else ''}.",
-      "i" = "Constraint 2.1: a cluster with no link to any source population
-             is never surveyed, so totals are understated by its share.",
+      "i" = "A cluster with no link to a source population is never in the
+             sample, so totals are understated by its total (Lavall\u00e9e
+             2007, Constraint 2.1).",
       "i" = "This is a property of the links, not of the sample. Estimates
              describe the reachable part of the target population."
     ),

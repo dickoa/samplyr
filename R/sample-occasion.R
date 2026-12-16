@@ -8,7 +8,7 @@ occasion_draws_drawn <- function(draws) {
   vapply(draws, function(d) as.integer(d$occasion), integer(1))
 }
 
-#' The occasion record of a materialized sample, or `NULL` for any other
+#' The occasion record of an occasion returned by `execute()`, or `NULL`
 #' @noRd
 sample_occasion <- function(x) {
   attr(x, "metadata")[["occasion"]]
@@ -20,11 +20,11 @@ is_occasion_window <- function(x) {
   length(sample_occasion(x)$occasion) > 1L
 }
 
-#' The occasions of a materialized sample, named for a message
+#' The occasions of an occasion returned by `execute()`, for a message
 #' @noRd
 sample_occasion_phrase <- function(x) {
-  # A rotation program's part is numbered by the program, not by its own
-  # schedule, so it is named from the program's period and subround.
+  # A part of a rotation program is numbered by the program and not by its
+  # schedule, so it is named from the period and subround of the program.
   occasion <- sample_occasion(x)
   if (!is_null(occasion$selection)) {
     n_subrounds <- max(1L, as.integer(occasion$n_subrounds))
@@ -40,29 +40,30 @@ sample_occasion_phrase <- function(x) {
   occasion_phrase(occasion$occasion, sample_panel_record(x)$schedule)
 }
 
-#' Refuse a provisional occasion where its first phase would be read
+#' Stop with an error for a provisional occasion where its first phase is read
 #' @noRd
 check_occasion_not_provisional <- function(x, fn_name, call = caller_env()) {
   occasion <- sample_occasion(x)
   if (!isTRUE(occasion$provisional)) {
     return(invisible(NULL))
   }
-  # A master whose panels open several cohorts keeps drawing, so it never
-  # closes, even once its schedule is drawn.
+  # A master whose panels open several cohorts is drawn at each cohort, so it
+  # is never complete, even when its schedule is drawn.
   cohorts <- schedule_has_cohorts(sample_panel_record(x)$schedule)
   abort_samplyr(
     c(
-      "{.fn {fn_name}} does not take {sample_occasion_phrase(x)} of a master whose later stages are drawn one occasion
-       at a time.",
+      "{.fn {fn_name}} requires a complete master for
+       {sample_occasion_phrase(x)}, and the later stages of this master are
+       drawn one occasion at a time.",
       "x" = if (cohorts) {
-        "The master's panels open several cohorts, so its later stages are
-         drawn one cohort at a time and the master is never complete."
+        "The panels of the master open several cohorts, so its later stages
+         are drawn one cohort at a time and the master is never complete."
       } else {
-        "Some of the master's later stages are not drawn yet."
+        "Some later stages of the master are not drawn yet."
       },
       "i" = "The weights of this occasion are exact, and {.fn as_svydesign} and
-             {.fn as_svrepdesign} export it by ultimate clusters from its own
-             rows."
+             {.fn as_svrepdesign} export it by ultimate clusters from the rows
+             of the occasion."
     ),
     class = "samplyr_error_occasion_provisional",
     call = call
@@ -83,7 +84,7 @@ occasion_phrase <- function(occasions, schedule, upper = FALSE) {
   phrase
 }
 
-#' The panel assignment record a sample carries, or `NULL` when it has none
+#' The panel assignment record of a sample, or `NULL` when it has none
 #' @noRd
 sample_panel_record <- function(x) {
   attr(x, "metadata")$panel_assignment

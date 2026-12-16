@@ -3,7 +3,8 @@ poisson_shortfall_tolerance <- 0.95
 
 #' Report a per-pool selection diagnostic, aggregate it later
 #'
-#' Leaves signal per pool. `execute()` emits one aggregated condition per stage.
+#' Leaves signal per pool. `execute()` issues one aggregated condition per
+#' stage.
 #' @noRd
 signal_selection_event <- function(operation, ..., stage = NA_integer_) {
   rlang::signal(
@@ -82,7 +83,7 @@ tag_replicate_events <- function(expr, replicate) {
 
 #' Attach a stage to selection events raised by its leaves
 #'
-#' A population cap also carries the stage totals, which replace leaf sums.
+#' A population cap also includes the stage totals, which replace leaf sums.
 #' @noRd
 collect_stage_events <- function(expr, stage, draw_spec = NULL) {
   events <- list()
@@ -110,15 +111,17 @@ collect_stage_events <- function(expr, stage, draw_spec = NULL) {
   result
 }
 
-#' Report a stage that took every unit, with the cause a cap cannot see
+#' Report a stage at which every unit was selected, with a cause that the
+#' cap does not detect
 #'
 #' A population cap is signalled only where a request exceeds a pool. A
-#' fraction below 1, rounded up or raised to `min_n`, can empty every pool
-#' without that, and so can any take below the first stage when every pool
-#' holds one unit, which is how subsampling an earlier stage's units as a new
-#' stage looks. A take equal to every pool's size, or a fraction of exactly 1,
-#' asks for the census and is not reported. On a stage that also capped, the
-#' event joins the cap's and adds only its cause.
+#' fraction below 1, rounded up or raised to `min_n`, can select every unit
+#' of every pool without a cap, and so can any sample size below the first
+#' stage when every pool contains one unit, which is the case when an earlier
+#' stage's units are subsampled as a new stage. A sample size equal to every
+#' pool's size, or a fraction of exactly 1, requests the census and is not
+#' reported. On a stage that was also capped, the event is merged with the
+#' cap's event and adds only its cause.
 #' @noRd
 signal_stage_exhausted <- function(totals, draw_spec, stage) {
   if (
@@ -391,8 +394,8 @@ summarize_selection_events <- function(group) {
 #' Collapse one stage's per-replicate aggregates into the single report
 #'
 #' Counts come from the first replicate and pool keys are unioned. `varied`
-#' flags that the two came apart, and `n_keyed` keeps the first replicate's
-#' own count of keyed pools, which the counts beside it describe.
+#' flags that the replicates differ, and `n_keyed` keeps the first
+#' replicate's count of keyed pools, which the other counts describe.
 #' @noRd
 merge_replicate_aggregates <- function(per_replicate) {
   out <- per_replicate[[1]]
@@ -419,7 +422,7 @@ merge_replicate_aggregates <- function(per_replicate) {
   out
 }
 
-#' Did this stage select every unit it could reach?
+#' Was every unit within reach of this stage selected?
 #'
 #' Stage-local. Compares totals, not counts of saturated pools.
 #' @noRd
@@ -447,7 +450,7 @@ format_pool_sample <- function(keys, max_shown = 5L) {
   cli::format_inline("{.val {shown}}, and {hidden} more")
 }
 
-#' Render the pool list, and say so when replicates disagreed
+#' Render the pool list, and report when replicates disagreed
 #' @noRd
 pool_lines <- function(x, label) {
   pools <- format_pool_sample(x$pool_keys)
@@ -472,14 +475,17 @@ pool_lines <- function(x, label) {
 warn_size_capped <- function(stage, x) {
   warn_samplyr(
     c(
-      "Stage {stage}: sample size exceeded the pool population in
-       {x$n_capped} of {x$n_pools} pool{?s}.",
+      "Stage {stage}: the requested sample size exceeds the number of units in
+       {x$n_capped} of {x$n_pools} pool{?s}, and every unit of
+       {qty(x$n_capped)}{?that pool/those pools} is selected.",
       "x" = "Requested {x$n_requested}
              {plural_quantity(x$n_requested)}unit{?s}, selected {x$n_actual}.",
       pool_lines(x, "Capped pools"),
-      "i" = "The {.field pool_keys} field of this warning's {.field payload}
-             names every capped pool. {.code frame_summary(sample, detail =
-             \"pool\")} gives their sizes in its {.field capped} rows."
+      "i" = "Weights can differ across pools when some are sampled and others
+             are selected in full. Every capped pool is listed in the {.field
+             pool_keys} field of the warning's {.field payload}, and its size
+             in the {.field capped} rows of {.code frame_summary(sample, detail
+             = \"pool\")}."
     ),
     class = "samplyr_warning_size_capped",
     stage = stage,
@@ -493,16 +499,15 @@ warn_size_capped <- function(stage, x) {
 warn_census <- function(stage, x) {
   warn_samplyr(
     c(
-      "Stage {stage}: selected every unit available in the pools it
-       executed.",
+      "Stage {stage}: every unit of every pool is selected.",
       "x" = "Requested {x$n_requested}
              {plural_quantity(x$n_requested)}unit{?s}, selected all
              {x$n_actual} available.",
       pool_lines(x, "Exhausted pools"),
       census_cause_lines(x),
-      "i" = "This stage contributes no sampling variance. Earlier stages are
-             unaffected: the design as a whole is a census only if every
-             stage is."
+      "i" = "The sampling variance of this stage is zero. Earlier stages are
+             unaffected, and the design is a census only when every unit is
+             selected at every stage."
     ),
     class = "samplyr_warning_census",
     stage = stage,
@@ -511,24 +516,25 @@ warn_census <- function(stage, x) {
   )
 }
 
-#' Say why a stage that requested no more than its pools took them whole
+#' Report why every unit was selected at a stage that requested no more than
+#' its pools
 #' @noRd
 census_cause_lines <- function(x) {
   switch(
     x$cause %||% "",
     single_unit = c(
-      "i" = "Every pool holds a single unit, so each was taken whole.",
-      "i" = "If this stage was meant to subsample units an earlier stage
-             selected, execute that stage on its own and start a new design on
-             the result, which records a second phase."
+      "i" = "Every pool has a single unit, so each pool is selected in full.",
+      "i" = "To subsample the units selected at an earlier stage, execute that
+             stage alone and draw a new design from the result, which records a
+             second phase."
     ),
     frac = c(
-      "i" = "The fraction is below 1, but rounding it gave every pool its
-             whole size."
+      "i" = "The fraction is below 1, but after rounding the sample size of
+             every pool equals its size."
     ),
     min_n = c(
-      "i" = "The fraction is below 1, but rounding it or raising it to
-             {.arg min_n} gave every pool its whole size."
+      "i" = "The fraction is below 1, but after rounding or raising to {.arg
+             min_n} the sample size of every pool equals its size."
     ),
     NULL
   )
@@ -542,14 +548,14 @@ census_cause_lines <- function(x) {
 warn_nominal_capped <- function(stage, x) {
   warn_samplyr(
     c(
-      "Stage {stage}: target sample size exceeded the pool population in
-       {x$n_capped} of {x$n_pools} pool{?s}.",
+      "Stage {stage}: the target expected sample size exceeds the number of
+       units in {x$n_capped} of {x$n_pools} pool{?s}.",
       "x" = "Requested {x$n_requested}
-             {plural_quantity(x$n_requested)}unit{?s}, nominal target capped at
+             {plural_quantity(x$n_requested)}unit{?s}, target capped at
              {x$n_available}.",
       pool_lines(x, "Capped pools"),
-      "i" = "This is a random-size design: the realized size can still fall
-             below the capped target."
+      "i" = "With a random-size method, the realized sample size can be smaller
+             than the capped target."
     ),
     class = "samplyr_warning_nominal_cap",
     stage = stage,
@@ -565,8 +571,8 @@ warn_nominal_capped <- function(stage, x) {
 warn_poisson_shortfall <- function(stage, x) {
   warn_samplyr(
     c(
-      "Stage {stage}: PPS Poisson expected sample size fell short of the
-       reachable target in {x$n_pools} pool{?s}.",
+      "Stage {stage}: the expected sample size under {.val pps_poisson} is
+       below the reachable target in {x$n_pools} pool{?s}.",
       "x" = "Reachable {round(x$n_reachable, 1)} unit{?s}, expected
              {round(x$n_expected, 1)}.",
       "x" = "{x$n_clipped} unit{?s} ha{?s/ve} an inclusion probability
@@ -574,13 +580,13 @@ warn_poisson_shortfall <- function(stage, x) {
       pool_lines(x, "Affected pools"),
       "i" = if (isTRUE(x$certainty)) {
         "Lower {.arg certainty_size} or {.arg certainty_prop} so that more
-         dominant units are taken with certainty."
+         dominant units are selected with certainty."
       } else {
-        "Handle dominant units explicitly with {.arg certainty_size} or
+        "Select dominant units with certainty through {.arg certainty_size} or
          {.arg certainty_prop}."
       },
-      "i" = "See {.topic selection_methods} for the {.val pps_poisson}
-             contract."
+      "i" = "See {.topic selection_methods} for the target and expected sample
+             sizes under {.val pps_poisson}."
     ),
     class = "samplyr_warning_poisson_shortfall",
     stage = stage,
@@ -589,7 +595,7 @@ warn_poisson_shortfall <- function(stage, x) {
   )
 }
 
-#' Report units a fixed-size PPS draw took with certainty by their size
+#' Report units selected with certainty by their size in a fixed-size PPS draw
 #'
 #' A message, since certainty by size is part of the design, not a fault.
 #' @noRd
@@ -604,8 +610,9 @@ inform_certainty_selected <- function(stage, x) {
         "Stage {stage}: {x$n_certain} unit{?s} {?is/are} selected with
          certainty."
       },
-      "i" = "A unit whose share of its pool's size is above 1 / n has chance
-             1, and the rest of the take is spread over the other units.",
+      "i" = "A unit whose share of the total size of its pool is above 1 / n
+             has an inclusion probability of 1, and the rest of the sample size
+             is allocated to the other units.",
       pool_lines(x, "Pools"),
       "i" = "Set {.arg certainty_size} or {.arg certainty_prop} in
              {.fn draw} to state the rule in the design, or check before
@@ -620,16 +627,16 @@ inform_certainty_selected <- function(stage, x) {
 
 #' Report strata whose draw outside certainty is a single unit
 #'
-#' A message, since one unit per stratum can be the design. Counted per
-#' parent, which is the number of lonely strata survey will find. A later
-#' phase refuses declared variance strata, so its advice leaves them out.
+#' A message, because one unit per stratum can be the design. Counted per
+#' parent, which is the number of lonely strata that survey finds. A later
+#' phase rejects declared variance strata, so its advice omits them.
 #' @noRd
 inform_singleton_strata <- function(stage, x, later_phase = FALSE) {
   pools <- format_pool_sample(x$pool_keys)
   by_alloc <- !is_null(x$alloc) && !is.na(x$alloc)
   header <- paste0(
-    "Stage {stage}: {x$n_singleton} strat{?um/a} {?takes/take} a single unit
-     outside certainty",
+    "Stage {stage}: {x$n_singleton} strat{?um/a} {?has/have} a sample size of
+     one unit outside certainty",
     if (by_alloc) ", with sizes from {.code alloc = {.val {x$alloc}}}",
     if (!is_null(pools) && !isTRUE(x$varied)) ": {pools}" else "",
     "."
@@ -639,13 +646,13 @@ inform_singleton_strata <- function(stage, x, later_phase = FALSE) {
       header,
       if (isTRUE(x$varied)) pool_lines(x, "Strata with one unit"),
       "i" = if (later_phase) {
-        "Allocate at least two units outside certainty to each, with
-         {.code min_n = 2} in {.fn draw}. A second phase cannot group
-         strata for the variance."
+        "Allocate at least two units outside certainty to each, with {.code
+         min_n = 2} in {.fn draw}. In a second phase, strata cannot be
+         collapsed for the variance."
       } else {
-        "Allocate at least two units outside certainty to each, or
-         group such strata for the variance with
-         {.code stratify_by(variance_strata = )}."
+        "Allocate at least two units outside certainty to each, or collapse
+         such strata into variance strata with {.code
+         stratify_by(variance_strata = )}."
       }
     ),
     class = "samplyr_message_singleton_pool",
@@ -668,8 +675,8 @@ inform_absent_strata <- function(stage, x, candidate = FALSE) {
       "Stage {stage}: {x$n_absent} strat{?um/a} named in {.arg n}
        {?has/have} no units in {?its/their} {parent} parent.",
       pool_lines(x, "Absent strata"),
-      "i" = "Such a stratum takes nothing in that parent, so the parent's
-             take falls short of the table's total."
+      "i" = "No unit is selected from such a stratum in that parent, so the
+             sample size of the parent is smaller than the total of the table."
     ),
     class = "samplyr_message_absent_strata",
     stage = stage,
@@ -688,12 +695,11 @@ warn_empty_parents <- function(stage, x) {
       "Stage {stage}: {x$n_empty} selected unit{?s} of the previous stage
        {?has/have} no rows to sample from.",
       pool_lines(x, "Empty units"),
-      "i" = "Each contributes zero to every total, which keeps the estimates
-             unbiased when the unit truly has nothing to sample. A unit that
-             could not be listed or reached is nonresponse, not an empty
-             unit.",
-      "i" = "Set {.code on_empty = \"silent\"} in this stage's {.fn draw}
-             once empty units are expected."
+      "i" = "Each has a total of zero, so the estimates remain unbiased when
+             the unit has no eligible population. A unit that could not be
+             listed or reached is a nonresponse, not an empty unit.",
+      "i" = "Set {.code on_empty = \"silent\"} in this stage's {.fn draw} when
+             empty units are expected."
     ),
     class = "samplyr_warning_empty_parent",
     stage = stage,
@@ -706,10 +712,11 @@ warn_empty_parents <- function(stage, x) {
 inform_allocation_capped <- function(stage, x) {
   inform_samplyr(
     c(
-      "Allocation capped at the stratum population in {x$n_capped} of
-       {x$n_pools} strata.",
+      "The allocation exceeds the number of units in {x$n_capped} of
+       {x$n_pools} strata, and {qty(x$n_capped)}{?that stratum is/those
+       strata are} selected in full.",
       pool_lines(x, "Capped strata"),
-      "i" = "{x$n_moved} unit{?s} redistributed across the remaining strata."
+      "i" = "{x$n_moved} unit{?s} {?is/are} reallocated to the other strata."
     ),
     class = "samplyr_message_allocation_capped",
     stage = stage,

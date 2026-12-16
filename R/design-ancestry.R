@@ -15,7 +15,8 @@ collect_ancestor_cluster_vars <- function(design, stage_idx) {
 #' Stratum variables of the stages above, fixed within each of their units
 #'
 #' A later stage that stratifies by one of them again uses it to pick each
-#' parent's row of a take table, not as a category the parent must hold.
+#' parent's row of a table of sample sizes, not as a category the parent
+#' must have.
 #' @noRd
 collect_ancestor_strata_vars <- function(design, stage_idx) {
   if (stage_idx <= 1L) {
@@ -29,7 +30,7 @@ collect_ancestor_strata_vars <- function(design, stage_idx) {
   unique(vars)
 }
 
-#' Identity of the realized ancestor occurrence a stage's units sit inside
+#' Identity of the realized ancestor occurrence containing each unit of a stage
 #'
 #' Adds pool-qualified draw indices for with-replacement ancestors.
 #' @noRd
@@ -77,13 +78,13 @@ ancestor_cluster_levels <- function(design, stage_idx) {
 
 #' The stratification variables a pool's label shows
 #'
-#' Leaves out the variables that repeat the parent's own identifier.
+#' Omits the variables that repeat the parent's own identifier.
 #' @noRd
 strata_label_vars <- function(strata_spec) {
   strata_spec$label_vars %||% strata_spec$vars
 }
 
-#' Refuse an assignment whose units the sample can no longer tell apart
+#' Stop with an error when the units of an assignment cannot be distinguished
 #'
 #' A missing draw index would silently coarsen the identity.
 #' @noRd
@@ -95,18 +96,18 @@ abort_panel_missing_identity <- function(
 ) {
   abort_samplyr(
     c(
-      "Panel assignment needs {cli::qty(length(columns))}{?a column/columns}
-       this sample does not carry.",
+      "Panel assignment requires {cli::qty(length(columns))}{?a column/columns}
+       absent from the sample.",
       "x" = if (occurrence) {
-        "Stage {stage_num} selects with replacement, so its units are draw
-         occurrences, and {.field {columns}} is missing."
+        "Stage {stage_num} is drawn with replacement, so its units are hits,
+         and {.field {columns}} is missing."
       } else {
-        "Stage {stage_num} builds its assignment units and pools from
+        "The assignment units and pools of stage {stage_num} are built from
          {.field {columns}}."
       },
       "i" = if (occurrence) {
-        "Without the draw index, two selections of one cluster read as one
-         unit and would take one panel between them."
+        "Without the draw index, two hits of one cluster are treated as one
+         unit and are assigned one panel."
       },
       "i" = "Design columns are removed by modifying a sample after it was
              executed. Assign panels on the sample {.fn execute} returned."
@@ -122,7 +123,7 @@ extract_control_vars <- function(control_quos) {
     return(character(0))
   }
 
-  # all.vars() leaves out the functions called, such as desc() and serp(),
+  # all.vars() omits the functions called, such as desc() and serp(),
   # so a column named like one of them is still read.
   vars <- unique(unlist(lapply(control_quos, function(q) {
     all.vars(rlang::quo_get_expr(q))
@@ -145,12 +146,12 @@ reserve_stage_of <- function(design) {
 #' The unit identifiers a phase declares, which can link it to the other
 #'
 #' Only declared columns qualify. They link the phases when a phase-2 stage
-#' drew from a register of its own, whose rows carry no phase-1 row
+#' is drawn from a separate register, whose rows record no phase-1 row
 #' position. A `.draw_k` column numbers the hits of a multi-hit stage, but
-#' execution drops it from the frame of the next phase, so it can never link
-#' the phases. A unit hit twice then repeats its identifier, and
-#' `resolve_phase_bridge()` refuses the ambiguous join if phase 2 reaches
-#' it.
+#' execution removes it from the frame of the next phase, so it can never
+#' link the phases. A unit hit twice then repeats its identifier, and
+#' `resolve_phase_bridge()` stops with an error on the ambiguous match if
+#' phase 2 contains it.
 #' @noRd
 survey_key_vars <- function(design, stages_executed, df) {
   vars <- unlist(lapply(stages_executed, function(stage_idx) {
@@ -162,12 +163,12 @@ survey_key_vars <- function(design, stages_executed, df) {
 #' Phase 1's final-stage pool variables, when phase 2 subsamples within them
 #'
 #' A simple random subsample of a simple random sample is a simple random
-#' sample. So a phase 2 that draws by equal probability, without clusters,
-#' within each final-stage pool of a phase 1 whose final stage draws elements
-#' the same way, one phase-2 stratum per pool, is phase 1's multi-stage design
-#' with a smaller final take. Read on the phase-1 rows, which carry the
-#' phase-2 design's variables because they were its frame. `NULL` for any
-#' other shape.
+#' sample. So a phase 2 drawn with equal probability, without clusters, within
+#' each final-stage pool of a phase 1 whose final stage is drawn on elements the
+#' same way, one phase-2 stratum per pool, is phase 1's multi-stage design with
+#' a smaller final sample size. Read on the phase-1 rows, which contain the
+#' variables of the phase-2 design because they were its frame. `NULL` for any
+#' other structure.
 #' @noRd
 within_pool_subsample_vars <- function(design2, stages2, phase1) {
   if (!is_null(sample_prev_phase(phase1))) {
@@ -195,8 +196,8 @@ within_pool_subsample_vars <- function(design2, stages2, phase1) {
     return(NULL)
   }
 
-  # Above a stage that can repeat a unit, each hit is a pool of its own,
-  # which phase 2 names by the hit number it carries.
+  # Above a stage that can select a unit more than once, each hit is a
+  # separate pool, identified in phase 2 by its recorded hit number.
   hits <- phase_draw_columns(phase1)
   pool_vars <- unique(c(
     collect_ancestor_cluster_vars(design1, last),
@@ -221,11 +222,11 @@ within_pool_subsample_vars <- function(design2, stages2, phase1) {
   pool_vars
 }
 
-#' Design variables completed stages need to keep
+#' Design variables that the completed stages must keep
 #'
-#' Cluster ancestry is already required on the frame. Stratification is not:
-#' a school register can hold `school_type` while the class register has no
-#' reason to repeat it, and survey export still needs it on every row.
+#' Cluster ancestry is already required on the frame. Stratification is not,
+#' because a school register can contain `school_type` without the class
+#' register repeating it, and the survey export requires it on every row.
 #' @noRd
 prior_design_carry_vars <- function(design, stage_idx) {
   if (stage_idx <= 1L) {

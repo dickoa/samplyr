@@ -43,7 +43,7 @@ selected parent pool. For random-size methods, the target is an expectation.
 | Operation | Input | Result and statistical meaning |
 |---|---|---|
 | `sampling_design()` and specification verbs | Column names and selection rules | An inspectable specification, with no sample drawn |
-| `frame_summary(design, frame)` | Specification and registers | Resolved pool targets and chances, without random draws |
+| `frame_summary(design, frame)` | Specification and registers | Resolved pool targets and first-order values (inclusion probabilities or expected hits), without random draws |
 | `execute(design, frame)` | Specification and population register(s) | A realized sample with selection metadata and weights |
 | `execute(partial_sample, listing)` | An unfinished design's sample and its next register | Continuation with completed-stage probabilities retained |
 | `execute(new_design, previous_sample)` | A new design and an earlier realized sample | New phase with conditional selection factors compounded with prior weights |
@@ -51,10 +51,11 @@ selected parent pool. For random-size methods, the target is an expectation.
 | `as_svydesign(sample)` or `as_svrepdesign(sample)` | A supported sample and collected observations | An analysis representation, subject to the inference restrictions |
 
 The composition laws are that previews agree with execution's resolved
-chances, continuation under the same frame order and uninterrupted RNG stream
-agrees with one-call execution, and serialization preserves the declared
-specification. Weight interpretation must survive every transformation, and
-an export must preserve the required stage information or refuse the design.
+first-order values, continuation under the same frame order and uninterrupted
+RNG stream agrees with one-call execution, and serialization preserves the
+declared specification. Weight interpretation must survive every
+transformation, and an export must preserve the required stage information or
+stop with an error.
 Agreement of numerical targets does not turn approximate probabilities into
 exact ones. Phase-wise conditional factors also need not be unconditional
 marginal inclusion probabilities.
@@ -93,8 +94,8 @@ The following table summarizes what `samplyr` assumes and what the user must ver
 | Cluster variables constant within clusters | `cluster_by()`             | Validated at execution: MOS and strata variables may not vary within a cluster                       | Cluster ID, read within its strata and earlier-stage units, identifies the group                      |
 | Conditional selection laws | `add_stage()` | Stage \(k\) sampling depends only on the units selected at stage \(k - 1\) and its declared inputs | Later frame construction and selection depend on prior randomization only through selected ancestors and recorded design variables |
 | FPC records method-specific stage information | `execute()` | Stores a population or cluster count for WOR and `Inf` for WR or PMR. PPS WOR is converted to \(\pi_i\) at survey export | Frame size at execution is treated as the population, one of several definitions when a population changes between occasions |
-| Weights are inverse selection chances, unadjusted | All methods | Uses inclusion probabilities for WOR and expected hit counts for WR or PMR | Downstream adjustment is the analyst's responsibility |
-| PRN values are iid \(\text{U}(0, 1)\)      | `draw(prn = ...)`          | Validated: strictly in \((0, 1)\), no NAs, numeric. A stage reusing the PRNs of a stage above is refused | Independence and uniformity of the PRN column, and independence from the PRNs of the stages above |
+| Weights are inverse first-order values, unadjusted | All methods | Uses inclusion probabilities for WOR and expected hit counts for WR or PMR | Downstream adjustment is the analyst's responsibility |
+| PRN values are iid \(\text{U}(0, 1)\)      | `draw(prn = ...)`          | Validated: strictly in \((0, 1)\), no NAs, numeric. A stage reusing the PRNs of a stage above is an error | Independence and uniformity of the PRN column, and independence from the PRNs of the stages above |
 
 ## Notation
 
@@ -103,8 +104,8 @@ Throughout this vignette:
 - \(U = \{1, \ldots, N\}\): finite population (the frame).
 - \(S \subseteq U\): selected population units for a WOR design.
 - \(K_i\): number of realized hits for unit \(i\) in a WR or PMR design.
-- \(q_i\): stage chance, equal to \(\pi_i = \Pr(i \in S)\) for WOR and
-  \(E(K_i)\) for WR or PMR.
+- \(q_i\): stage first-order value, equal to \(\pi_i = \Pr(i \in S)\) for
+  WOR and \(E(K_i)\) for WR or PMR.
 - \(\pi_{kl} = \Pr(k \in S \text{ and } l \in S)\): joint (second-order)
   inclusion probability for WOR.
 - \(E(K_k K_l)\): joint expected hits for WR or PMR.
@@ -118,7 +119,7 @@ Throughout this vignette:
 
 For an ordinary selection, `execute()` produces **design weights only**. Calibration, trimming, and nonresponse adjustment are out of scope and belong in the estimation layer (`survey`, `srvyr`, or similar).
 
-Two declared transformations depart from that. Settling a reserve list, `execute(sample, response_status = col)`, estimates each pool's eligible units from the units the field worked and shares that estimate among the respondents, so its weights carry the substitution protocol and the nonresponse it absorbed (`?reserve_lists`). `share_weights()` produces **estimation weights** for a population other than the one that was sampled, and says so in the object it returns. Its semantics, and the contract that keeps the two kinds of weight apart, are the subject of a section below.
+Two declared transformations depart from that. Finalizing a reserve list, `execute(sample, response_status = col)`, estimates each pool's eligible units from the units the field worked and shares that estimate among the respondents, so its weights reflect the substitution protocol and the nonresponse it absorbed (`?reserve_lists`). `share_weights()` produces **estimation weights** for a population other than the one that was sampled, and records it in the object it returns. Its semantics, and the contract that keeps the two kinds of weight distinct, are the subject of a section below.
 
 ## What each verb means
 
@@ -171,7 +172,7 @@ with \(\lambda\) chosen so that \(\sum_h n_h = n\). The population size \(N_h\) 
 
 Saturated strata are fixed at their bound and removed from the problem, then \(\lambda\) is recomputed over the strata still free. Redistribution therefore follows the same factors \(w_h\) the method is defined by, which is what keeps a Neyman allocation Neyman after a stratum saturates: redistributing in proportion to unused capacity instead would silently change the criterion. When every free stratum has \(w_h = 0\) the criterion cannot distinguish them and the remainder is split equally in stratum order.
 
-One consequence is worth stating plainly: a named rule can be departed from when a stratum is too small to hold its share. With populations \((10, 490, 500)\) and \(n = 300\), `"equal"` yields 10/145/145, not 100/100/100. `execute()` reports this once per run.
+One consequence is worth stating plainly: a named rule can be departed from when a stratum is too small for its share. With populations \((10, 490, 500)\) and \(n = 300\), `"equal"` yields 10/145/145, not 100/100/100. `execute()` reports this once per run.
 
 The constrained real-valued targets are then rounded with largest-remainder (Hare-Niemeyer) rounding that preserves \(\sum n_h = n\) and stays inside every bound.
 
@@ -189,7 +190,7 @@ Any variable used in PPS size measures (`mos`) or in stratification must be cons
 
 `cluster_by()` is purely structural. It does not affect inclusion probabilities directly. They are determined by `draw()` applied to the cluster-level aggregates.
 
-Cluster ids may be numbered within the level above them. A unit is identified by its id together with the units earlier stages selected and the strata of its own stage, so town 1 of county A and town 1 of county B are two towns. `cluster_by(nest = FALSE)` instead declares the ids unique across strata and turns that into a check, which refuses a cluster coded into two strata instead of splitting it. `?cluster_by` gives the rules, including what a separate register for a later stage must carry.
+Cluster ids may be numbered within the level above them. A unit is identified by its id together with the units earlier stages selected and the strata of its stage, so town 1 of county A and town 1 of county B are two towns. `cluster_by(nest = FALSE)` instead declares the ids unique across strata and turns that into a check, which stops with an error on a cluster coded into two strata instead of splitting it. `?cluster_by` gives the rules, including what a separate register for a later stage must contain.
 
 ### `draw()`: specify the selection mechanism
 
@@ -220,15 +221,15 @@ Two of the seven attain that \(\pi_i\) only approximately. `pps_sps` and
 of the marginals: the quantity above is the **target** inclusion probability
 handed to the algorithm, and the realized inclusion probability is close to it
 but not equal, approaching it as \(n\) and \(N\) grow [@tille2020, sec. 5.11;
-@rosen1997a]. Both sit in the `"approximate"` probabilities tier. Everywhere
+@rosen1997a]. Both are in the `"approximate"` probabilities tier. Everywhere
 below that reads \(\pi_i\) off `.weight` inherits that distinction. The other
 five methods satisfy it exactly.
 
 **With-replacement and PMR** (`srswr`, `pps_multinomial`, `pps_chromy`, `pps_systematic_mr`):
 
-The quantity of interest is the expected number of hits \(E(n_i) = n p_i = n \, \text{mos}_i / \sum \text{mos}\). If unit \(i\) is selected \(k\) times, `samplyr` creates \(k\) rows with a `.draw` column indexing each occurrence. The weight on every output row is \(w_i = 1 / E(n_i) = 1 / (n p_i)\). For WR the draws are independent and this is the per-hit Hansen-Hurwitz estimator [@hansenhurwitz1943]. No finite population correction applies (FPC = \(\infty\)). A certainty rule (`certainty_size` or `certainty_prop`) takes each unit above it once, with weight 1 and `.certainty_k` set, and draws the remaining hits from the other units. An expected hit count of one is no certainty.
+The quantity of interest is the expected number of hits \(E(K_i) = n p_i = n \, \text{mos}_i / \sum \text{mos}\). If unit \(i\) is selected \(K_i\) times, `samplyr` creates \(K_i\) rows with a `.draw` column indexing each occurrence. The weight on every output row is \(w_i = 1 / E(K_i) = 1 / (n p_i)\). For WR the draws are independent and this is the per-hit Hansen-Hurwitz estimator [@hansenhurwitz1943]. No finite population correction applies (FPC = \(\infty\)). A certainty rule (`certainty_size` or `certainty_prop`) takes each unit above it once, with weight 1 and `.certainty_k` set, and draws the remaining hits from the other units. An expected hit count of one is no certainty.
 
-Chromy's sequential PPS [`pps_chromy`, @chromy1979] and systematic PPS with minimum replacement [`pps_systematic_mr`, @madow1949] are classified as *probability minimum replacement* (PMR): each unit receives \(\lfloor E(n_i) \rfloor\) or \(\lceil E(n_i) \rceil\) hits. Their occurrences are not independent WR draws. At survey export, samplyr uses the Hansen-Hurwitz approximation documented below. When all \(E(n_i) < 1\), the selection itself reduces to WOR.
+Chromy's sequential PPS [`pps_chromy`, @chromy1979] and systematic PPS with minimum replacement [`pps_systematic_mr`, @madow1949] are classified as *probability minimum replacement* (PMR): each unit receives \(\lfloor E(K_i) \rfloor\) or \(\lceil E(K_i) \rceil\) hits. Their occurrences are not independent WR draws. At survey export, samplyr uses the Hansen-Hurwitz approximation documented below. When all \(E(K_i) < 1\), the selection itself reduces to WOR.
 
 **Balanced and spatially balanced sampling** (`cube`, `cube_wr`, `lpm2`, `scps`):
 
@@ -236,7 +237,7 @@ The cube method [@devilletille2004] selects a fixed-size sample that satisfies (
 
 When stratified, the stratified cube algorithm [@chauvet2009] runs flight phases per stratum, then a global flight phase, then per-stratum landing phases.
 
-`cube_wr` is the cube method with replacement [@rubin2026]: a unit takes the whole part of its expected hits for sure, and the hits beyond it are balanced on `aux`. Its strata are drawn apart, and the stages below it must take every unit. `?selection_methods` gives its rules.
+`cube_wr` is the cube method with replacement [@rubin2026]: a unit receives the integer part of its expected hits deterministically, and the hits beyond it are balanced on `aux`. Its strata are drawn separately, and every unit must be selected at the stages below it. `?selection_methods` gives its rules.
 
 LPM2 and SCPS instead use the coordinates supplied through `spread`. They do not accept cube auxiliaries or count bounds. At most 2 stages may use a balanced-family method. Certainty rules are not accepted by the cube method, LPM2 or SCPS, and of the last two only SCPS accepts a PRN.
 
@@ -245,14 +246,14 @@ LPM2 and SCPS instead use the coordinates supplied through `spread`. They do not
 When `prn` is specified, the permanent random numbers are passed through to `sondage`. Selection becomes deterministic given the PRN values, so the
 `seed` argument to `execute()` has no effect on the selection outcome. For `scps` it is also fixed by the order in which the pool's units are visited.
 
-With `srswor`, each pool takes the \(n\) units with the smallest PRNs, which is a simple random sample when the PRNs are independent uniforms, the sequential simple random sampling of business registers [@ohlsson1995]. Draws on the same PRNs are nested: a larger \(n\) keeps every unit of a smaller one, and the units it adds are a simple random sample of the units not yet drawn. A phase-2 sample can thus grow in waves, each wave executing the same design with the cumulative sizes. A reserve list is released in PRN order, so its take is the sample drawn without a reserve.
+With `srswor`, each pool takes the \(n\) units with the smallest PRNs, which is a simple random sample when the PRNs are independent uniforms, the sequential simple random sampling of business registers [@ohlsson1995]. Equal PRNs are resolved in the row order supplied to the selection method. Draws on the same PRNs are nested: a larger \(n\) keeps every unit of a smaller one, and the units it adds are a simple random sample of the units not yet drawn. A phase-2 sample can thus grow in waves, each wave executing the same design with the cumulative sizes. A reserve list is released in PRN order, so its main sample is the sample drawn without a reserve.
 
 ### `add_stage()`: delimit stages
 
-`add_stage()` is syntactic: it closes the current stage and opens a new one. It carries no statistical content of its own. Stages are numbered
+`add_stage()` is syntactic: it closes the current stage and opens a new one. It has no statistical content. Stages are numbered
 \(1, 2, \ldots, K\) in definition order.
 
-### `execute()`: materialize the sample
+### `execute()`: draw the sample
 
 `execute()` binds the design to one or more frames and runs the selection:
 
@@ -261,13 +262,13 @@ With `srswor`, each pool takes the \(n\) units with the smallest PRNs, which is 
 3. The selection algorithm from `draw()` is invoked via `sondage`.
 4. The `.weight`, `.fpc`, `.draw`, and `.certainty` columns are computed where they apply and suffixed with the stage number (`?sample_columns`).
 
-The number of frames schedules the stages. `execute(design, hierarchy)` runs every stage against one table, and `execute(design, schools, classes, students)` gives each stage its own register, mapped by position. Any other count is refused. The frames may equally be held as a value with `execute(design, list(schools, classes, students))`. A name on a list element is a diagnostic label for that frame.
+The number of frames schedules the stages. `execute(design, hierarchy)` runs every stage against one table, and `execute(design, schools, classes, students)` gives each stage its own register, mapped by position. Any other count is an error. The frames may equally be passed as one value with `execute(design, list(schools, classes, students))`. A name on a list element is a diagnostic label for that frame.
 
-A register is supplied whole. samplyr restricts it to the units its parent stage selected and carries onto it the variables earlier stages introduced, so a class register needs neither pre-filtering to the sampled schools nor a copy of the school-level stratification column. A register that omits such a carried variable is fine. One whose own copy disagrees with the parent is an error.
+A register is supplied whole. samplyr restricts it to the units its parent stage selected and copies onto it the variables earlier stages introduced, so a class register needs neither pre-filtering to the sampled schools nor a copy of the school-level stratification column. A register that omits such a copied variable is fine. One whose copy disagrees with the parent is an error.
 
-`execute(design, psu_frame, stages = 1)` runs only the first stage and returns a `tbl_sample`. That object stores both the unchanged design and the realized PSU selection. Use it as the first argument of the later call and supply the new listing as the frame: `execute(psu_sample, listing_frame)`. Execution resumes at the next unexecuted stage, carries forward the PSU weights and FPC, and remains one multi-stage design.
+`execute(design, psu_frame, stages = 1)` runs only the first stage and returns a `tbl_sample`. That object stores both the unchanged design and the realized PSU selection. Use it as the first argument of the later call and supply the new listing as the frame: `execute(psu_sample, listing_frame)`. Execution resumes at the next unexecuted stage, keeps the PSU weights and FPC, and remains one multi-stage design.
 
-The `stages` argument may select any initial contiguous batch beginning at stage 1 and on a partial `tbl_sample`, it may select the next contiguous batch. Omitting it executes all remaining stages, with one exception. If more than one stage remains and a single frame is supplied, that frame could be the next stage's register or a hierarchy covering the rest. The two draw different samples, so `execute()` asks for `stages` rather than guessing.
+The `stages` argument may select any initial contiguous batch beginning at stage 1 and on a partial `tbl_sample`, it may select the next contiguous batch. Omitting it executes all remaining stages, with one exception. If more than one stage remains and a single frame is supplied, that frame could be the next stage's register or a hierarchy covering the rest. The two draw different samples, so `execute()` requires `stages` rather than guessing.
 
 The three spellings are one implementation. A three-stage design executed against one hierarchy, against three registers in a single call, or stage by stage as a continuation runs the same stage transition each time. All three draw the same sample, provided the continuation runs under a single RNG stream and names `stages` on every intermediate call:
 
@@ -328,7 +329,7 @@ all.equal(two_stage$.weight,
           two_stage$.weight_1 * two_stage$.weight_2)
 ```
 
-The warning is the design meeting the frame. Bulawayo is a single-district province, so a take of two districts selects the one that exists. `execute()` reports every pool it could not fill, once per stage, because a capped pool makes the design non-self-weighting. The weights above still compound exactly and Bulawayo's first-stage weight is simply 1.
+The warning is the design meeting the frame. Bulawayo is a single-district province, so a sample size of two districts selects the one that exists. `execute()` reports every pool it could not fill, once per stage, because a capped pool makes the design non-self-weighting. The weights above still compound exactly and Bulawayo's first-stage weight is simply 1.
 
 Over two phases, when a new phase-2 design is executed with the phase-1 `tbl_sample` as its frame, the phase-1 weight is stored internally and multiplied into the final `.weight`. The conditional phase-2 weight \(w_{\text{cond}} = w_{\text{overall}} / w_{\text{phase 1}}\) is computed during survey export for use with `survey::twophase()`.
 
@@ -360,7 +361,7 @@ $$
 \Pr(S^{(k)} \mid S^{(k-1)}) \text{ depends on } S^{(k-1)} \text{ only through the selected units or hits.}
 $$
 
-Below a stage with repeated hits, every hit draws on the same permanent random numbers unless the frame lists each hit apart, which breaks that independence. `?draw` (argument `prn`) gives the rule.
+Below a stage with repeated hits, every hit draws on the same permanent random numbers unless the frame lists each hit separately, which breaks that independence. `?draw` (argument `prn`) gives the rule.
 
 This is the standard assumption in multi-stage sampling theory
 [@cochran1977, ch. 11; @sarndal1992, ch. 4.3].
@@ -375,7 +376,7 @@ example, correctly attributes all variance to the later stages.
 A stage whose draws are independent with replacement is handled differently:
 later stages nested in it contribute nothing beyond the between-draw
 variability, which the Hansen-Hurwitz estimator already captures. That holds
-for its stochastic draws only. A unit it takes with certainty carries the
+for its stochastic draws only. A unit it selects with certainty keeps the
 variance of the stages below it, and the generalized forms for minimum
 replacement keep a separate term for the lower stages, as
 `?variance_estimation` describes.
@@ -401,12 +402,12 @@ $$
 w_i = \sum_j \frac{I(j \in S^A)}{\pi_j} \frac{L_{ji}}{L_i},
 $$
 
-the source weights carried across the links and divided by the
+the source weights passed across the links and divided by the
 **population** number of links \(L_i\) to that cluster. \(\pi_j\) is needed
-only for selected source units, which `.weight` already holds. \(L_i\) sums
+only for selected source units, which `.weight` already contains. \(L_i\) sums
 over the whole of \(U^A\), so counting a supplied link table asserts that the
 table is a complete population register. That assertion has no default:
-either name a column holding the population multiplicity, or state it with
+either name a column with the population multiplicity, or state it with
 `complete_links()`. `?share_weights` gives the target-cluster choices and
 weighted links.
 
@@ -422,9 +423,9 @@ not assert that the frames together cover the target population.
 ### The weight contract
 
 A shared weight is an estimation weight and is not generally the reciprocal
-of a target unit's inclusion probability. The design the object carries
+of a target unit's inclusion probability. The design stored in the object
 describes selection of the **source** population. The result records which
-kind of weight it holds, and every statistical consumer states what it does
+kind of weight it contains, and every statistical consumer states what it does
 about that record rather than treating the sample as ordinary.
 
 | Consumer | On a shared weight |
@@ -433,10 +434,10 @@ about that record rather than treating the sample as ordinary.
 | `as_svrepdesign()` | Supported. It replicates the source design and shares inside every replicate |
 | The data-manipulation methods | Preserve the record |
 | `as_svydesign()` | Supported. It exports one row per source-target contribution |
-| `joint_expectation()`, `varcomp()` | Refuse |
-| A further `execute()`, and the panel verbs | Refuse |
+| `joint_expectation()`, `varcomp()` | Error |
+| A further `execute()`, and the panel verbs | Error |
 
-Each refusal has its own condition class and all of them are also catchable as
+Each error has a specific condition class and all of them are also catchable as
 `samplyr_error_weight_contract`. Neither `as_tbl_sample()` nor an ordinary
 dplyr reconstruction can launder an estimation weight back into a design-weight
 sample.
@@ -453,7 +454,7 @@ the frames and names only the clusters no frame reaches.
 
 ### 1 Element sampling before later stages
 
-An unclustered element-sampling stage followed by further stages is not nested cluster sampling: the later selections operate on the realized element sample, not within larger units, so there is no hierarchy for the multi-stage variance recursion (or for replicate-weight resampling) to use. This is phase sampling. `execute()` refuses this shape (`samplyr_error_stage_parent_id`), and the supported path is a two-phase sample: execute the element stage under its first-phase design, execute a new second-phase design with that sample as its frame, and export with `as_svydesign()`, which uses `survey::twophase()`. A *final* unclustered stage is fully supported: it is exported with a synthesized row-identity `ids` term and its own FPC.
+An unclustered element-sampling stage followed by further stages is not nested cluster sampling: the later selections operate on the realized element sample, not within larger units, so there is no hierarchy for the multi-stage variance recursion (or for replicate-weight resampling) to use. This is phase sampling. `execute()` stops with an error on this shape (`samplyr_error_stage_parent_id`), and the supported path is a two-phase sample: execute the element stage under its first-phase design, execute a new second-phase design with that sample as its frame, and export with `as_svydesign()`, which uses `survey::twophase()`. A *final* unclustered stage is fully supported: it is exported with a synthesized row-identity `ids` term and a separate FPC.
 
 ### 2 Variance by selection method
 
@@ -464,7 +465,7 @@ stages are represented, and how certainty units form a take-all stratum are in
 
 ### 3 Panel assignments
 
-The `.panel` column is not passed to survey. Panels are randomized fixed-quota partitions for rotation or workload distribution. The full-sample weights in `.weight` are correct for the combined sample. Panel assignment is not an additional probability-sampling phase, so a single panel does not automatically have inclusion probability \(\pi_i / k\). Conditional on the frozen quotas, its probability is the block's realized quota over the block size. Multiplying one panel's weights by \(k\) is therefore not generally valid for population inference.
+The `.panel` column is not passed to survey. Panels are randomized fixed-quota partitions for rotation or workload distribution. The full-sample weights in `.weight` are correct for the combined sample. Panel assignment is not an additional probability-sampling phase, so a single panel does not automatically have inclusion probability \(\pi_i / k\). Conditional on the frozen quotas, the probability that a unit of the master sample is in a given panel is the block's realized quota over the block size. Multiplying one panel's weights by \(k\) is therefore not generally valid for population inference.
 
 ### 4 Design metadata
 
@@ -496,7 +497,7 @@ assigned at the first stage, the later stages can be drawn one subround at
 a time as listing proceeds, with
 `execute(master, listing, period = 1, subround = s)`. The call that draws
 the last subround returns the same design as one continuation of every
-unit, and `?execute` states the rules.
+unit, and `?panel_assignment` states the rules.
 
 None of these replenishes the sample. A program that draws refreshment
 selections against later frame vintages is a registry of separate executions, not
@@ -508,15 +509,15 @@ and small pools.
 
 `samplyr` passes permanent random numbers through to `sondage` without transformation. PRN-compatible methods (`srswor`, `bernoulli`, `pps_poisson`, `pps_sps`, `pps_pareto`, `scps`) produce a deterministic selection given the PRN values, and for `scps` the visiting order. When PRN is supplied, the `seed` argument to `execute()` does not affect selection.
 
-Each stage of a design needs PRNs of its own, because the chance of a unit
-is the product of its stage chances only when each stage draws independently
+Each stage of a design needs separate PRNs, because the first-order value of
+a unit is the product of its stage values only when each stage draws independently
 of the stages above it. A stage whose PRN equals, on any row, the value its
-unit was selected on at a stage above is refused with
-`samplyr_error_prn_shared`, whatever the column is called, unless either
-stage takes that unit with certainty, as a census does. Under replacement an
+unit was selected on at a stage above is an error,
+`samplyr_error_prn_shared`, for any column name, unless either
+stage selects that unit with certainty, as a census does. Under replacement an
 expected hit count of one is not certainty, so only the units a certainty rule
-takes are exempt there. A row no selection can reach, because a stage gives
-it or a unit above it a chance of zero, is exempt as well. PRNs are
+selects are exempt there. A row no selection can reach, because a stage gives
+it or a unit above it a probability of zero, is exempt as well. PRNs are
 continuous uniforms, so a tie is a copy. A later phase drawn from a sample is
 checked in the same way against the PRNs the rows of that sample were
 selected on, in the phase before it and in every earlier one. The sample
@@ -527,14 +528,14 @@ coordination is unaffected.
 Below a stage drawn with replacement or with minimum replacement, a unit hit
 more than once is subsampled once per hit. A listing without the `.draw_k`
 columns lists the unit once, so a stage drawn on PRNs selects the same units
-in each of those subsamples. Each subsample still has the right chances, so
+in each of those subsamples. Each subsample still has the right probabilities, so
 the weights are unaffected. The variance of the estimator is not, because
 the variance estimators of a multi-stage design treat the subsamples of two
 hits as independent, and they can then understate it. When the variance
 matters, list the unit once per hit with its `.draw_k` column and give each
-hit its own PRNs, or draw that stage without `prn`. A later phase drawn on
+hit separate PRNs, or draw that stage without `prn`. A later phase drawn on
 PRNs from such a sample meets the same dependence when the rows of two hits
-of a unit carry the same numbers.
+of a unit have the same numbers.
 
 Positive and negative coordination across survey rounds is a user-level
 workflow, not a package feature. `samplyr` passes PRNs to the selection
@@ -558,7 +559,7 @@ stratified by region, of 40 and 20 EAs per region, shared 6 EAs on average
 with independent PRNs, 32 after the shift by \(\pi\), and none after the
 reversal. `scps` is coordinated by the reversal as well [@grafstrom2018].
 `srswor` takes the \(n\) smallest PRNs of each pool, so the reversal keeps
-two of its samples apart whenever their sizes add up to no more than the
+two of its samples disjoint whenever their sizes add up to no more than the
 pool.
 
 Reversing twice gives back the original PRNs, so a series of surveys under

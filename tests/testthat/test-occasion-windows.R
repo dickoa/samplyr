@@ -61,8 +61,8 @@ with_occasions <- function(window, unit) {
 
 ## A window where each unit is active once
 
-test_that("a one-visit window reads each occasion at its own chance", {
-  # 15 per stratum leaves a partial block, so the quotas are uneven.
+test_that("a one-visit window uses the inclusion probability of each occasion", {
+  # 15 per stratum gives a partial block, so the quotas are uneven.
   master <- window_master(n = 15)
   window <- execute(master, period = 1:2)
   active <- list(c(1L, 4L), c(2L, 5L))
@@ -108,9 +108,9 @@ test_that("a one-visit window is the average of its occasions", {
   }
 })
 
-test_that("a window counts each occasion once whatever its panels", {
+test_that("a window counts each occasion once for any panels", {
   # One panel in the first period and three in the second: the second period
-  # holds three times the rows and still counts for half of the window.
+  # has three times the rows and still counts for half of the window.
   frame <- data.frame(id = 1:80)
   schedule <- data.frame(panel = 1:4, period = c(1L, 2L, 2L, 2L))
   for (seed in 1:3) {
@@ -130,7 +130,7 @@ test_that("a window counts each occasion once whatever its panels", {
   }
 })
 
-test_that("a period whose subrounds hold different panels is read by occasion", {
+test_that("a period whose subrounds have different panels is used by occasion", {
   frame <- window_frame()
   schedule <- data.frame(panel = 1:3, period = 1L, subround = c(1L, 2L, 2L))
   master <- sampling_design() |>
@@ -187,8 +187,8 @@ test_that("permanent units keep a row per occasion in a one-visit window", {
   at <- match(rows$.sample_id, master$.sample_id)
   expect_equal(rows$.weight, master$.weight[at] / 3)
 
-  # Every panel at chance one is not the master's design: units repeat.
-  # The units taken with certainty add no variance, so the rest give it.
+  # Every panel at probability 1 is not the master's design: units repeat.
+  # Certainty units add no variance, so the rest give it.
   skip_if_not_installed("survey")
   svy <- as_svydesign(window)
   df <- with_occasions(window, ".sample_id")
@@ -208,7 +208,7 @@ test_that("permanent units keep a row per occasion in a one-visit window", {
 
 ## Export
 
-test_that("a window exports by ultimate clusters with the unit as cluster", {
+test_that("a window is exported by ultimate clusters with the unit as cluster", {
   skip_if_not_installed("survey")
   master <- window_master(n = 20, schedule = overlap_schedule(), seed = 2)
   window <- execute(master, period = 1:2)
@@ -226,9 +226,8 @@ test_that("a window exports by ultimate clusters with the unit as cluster", {
     nest = TRUE,
     data = df
   )
-  # Units seen twice are one cluster, so the degrees of freedom count units,
-  # in 3 strata by 3 sets of occasions (the first, the second or both) by 2
-  # groups of blocks.
+  # Units seen twice are one cluster, so the degrees of freedom count units, in
+  # 3 strata by 3 sets of occasions (first, second, both) by 2 block groups.
   n_units <- length(unique(window$.sample_id))
   expect_identical(survey::degf(svy), n_units - 18L)
   expect_equal(
@@ -243,7 +242,7 @@ test_that("a window exports by ultimate clusters with the unit as cluster", {
   )
 })
 
-test_that("a window's standard error leaves out the differences between occasions", {
+test_that("the standard error of a window excludes the differences between occasions", {
   skip_if_not_installed("survey")
   # 12 per stratum fill the blocks evenly, so a stratum's weights are equal
   # within each month and a shift of one month's outcome adds no spread.
@@ -258,11 +257,10 @@ test_that("a window's standard error leaves out the differences between occasion
   )
 })
 
-test_that("a window's standard error leaves out the differences between blocks", {
+test_that("the standard error of a window excludes the differences between blocks", {
   skip_if_not_installed("survey")
-  # 15 per stratum fill two blocks unevenly, so a month's weights differ
-  # between blocks. Within a block and month they are equal, and a constant
-  # outcome then has no spread to report.
+  # 15 per stratum fill two blocks unevenly, so weights differ between blocks
+  # and are equal within a block and month, where a constant has no spread.
   window <- execute(window_master(n = 15), period = 1:2)
   window$y <- 1
   svy <- as_svydesign(window)
@@ -270,12 +268,12 @@ test_that("a window's standard error leaves out the differences between blocks",
   expect_equal(as.vector(survey::SE(survey::svytotal(~y, svy))), 0)
 })
 
-test_that("a window's merged strata take ratio residuals", {
+# 18 units over 4 panels fill blocks of 5, 5, 4 and 4, so the blocks merged
+# in a stratum have different multipliers. An outcome equal to each row's
+# auxiliary, one over its master weight, makes every unit's total its
+# multiplier, which the ratio residuals remove entirely.
+test_that("the merged strata of a window use ratio residuals", {
   skip_if_not_installed("survey")
-  # 18 units over 4 panels fill blocks of 5, 5, 4 and 4, so the blocks merged
-  # in a stratum carry different multipliers. An outcome equal to each row's
-  # auxiliary, one over its master weight, makes every unit's total its
-  # multiplier, which the ratio residuals remove entirely.
   master <- window_master(n = 18, schedule = overlap_schedule(), seed = 2)
   window <- execute(master, period = 1:4)
   at <- match(window$.sample_id, master$.sample_id)
@@ -323,7 +321,7 @@ test_that("a clustered window keeps its primary units as clusters", {
   )
 })
 
-test_that("a primary unit taken with certainty represents itself", {
+test_that("a primary unit selected with certainty represents itself", {
   skip_if_not_installed("survey")
   withr::local_options(survey.lonely.psu = "fail")
   # EA 1 is taken with certainty, so it is active at every occasion.
@@ -350,8 +348,8 @@ test_that("a primary unit taken with certainty represents itself", {
   )
   expect_identical(unique(master$psu[master$.certainty_1]), 1L)
 
-  # Its households are the clusters of a stratum of its own, in an occasion and
-  # in a window, where it would otherwise stand alone among its occasions.
+  # Its households are the clusters of a separate stratum, in an occasion and
+  # in a window, where it would otherwise be alone among its occasions.
   for (occasions in list(1, 1:2)) {
     window <- execute(master, period = occasions)
     df <- if (length(occasions) > 1L) {
@@ -380,7 +378,7 @@ test_that("a primary unit taken with certainty represents itself", {
   }
 })
 
-test_that("a unit taken with certainty and nothing below adds no variance", {
+test_that("a certainty unit contributes no variance when there is no later stage", {
   skip_if_not_installed("survey")
   withr::local_options(survey.lonely.psu = "fail")
   # EA 1, or element 1, is taken with certainty.
@@ -417,7 +415,7 @@ test_that("a unit taken with certainty and nothing below adds no variance", {
         transform(as.data.frame(window), occasions = "1")
       }
       # The unit is the same in every sample, so the others give the whole
-      # variance. In a window it would stand alone among its occasions.
+      # variance. In a window it would be alone among its occasions.
       reference <- survey::svydesign(
         ids = stats::as.formula(paste0("~", unit)),
         strata = ~occasions,
@@ -451,7 +449,7 @@ test_that("a unit taken with certainty and nothing below adds no variance", {
 
 ## What a window is not
 
-test_that("a window is refused where it has no meaning yet", {
+test_that("a window is rejected where it is not defined", {
   master <- window_master(n = 20, schedule = overlap_schedule(), seed = 2)
   window <- execute(master, period = 2:3)
 
@@ -468,7 +466,7 @@ test_that("a window is refused where it has no meaning yet", {
     class = "samplyr_error_serialize_occasion_window"
   )
 
-  # A window needs every stage drawn, and a listing draws one period.
+  # A window requires every stage drawn, and a listing draws one period.
   incomplete <- sampling_design() |>
     add_stage() |>
     stratify_by(h) |>
@@ -561,7 +559,7 @@ test_that("summary() of an occasion describes the occasion, with or without a di
   }
 })
 
-test_that("a primary unit taken by an SRS census represents itself", {
+test_that("a primary unit selected by an SRS census represents itself", {
   skip_if_not_installed("survey")
   withr::local_options(survey.lonely.psu = "fail")
   # Every EA is taken and the outcome is constant within each, so an
@@ -598,7 +596,7 @@ test_that("a primary unit taken by an SRS census represents itself", {
 test_that("a census rotated by panels at stage 1 is no census of an occasion", {
   skip_if_not_installed("survey")
   withr::local_options(survey.lonely.psu = "fail")
-  # Every EA is taken, but each occasion holds the EAs of its panel only, so
+  # Every EA is selected, but each occasion has the EAs of its panel only, so
   # the EAs vary between occasions and stay the clusters.
   frame <- expand.grid(hh = 1:4, ea = 1:8)
   frame$y <- frame$ea * 10

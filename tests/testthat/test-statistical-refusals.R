@@ -6,7 +6,7 @@ test_that("deterministic zero allocations fail in validation, preview and execut
   design <- sampling_design() |>
     stratify_by(h, alloc = "proportional") |>
     draw(n = 3)
-  # Raised six calls down, the refusal still names the verb called.
+  # Raised six calls down, the error still names the verb called.
   cnd <- expect_error(
     validate_frame(design, frame),
     class = "samplyr_error_zero_allocation"
@@ -14,7 +14,7 @@ test_that("deterministic zero allocations fail in validation, preview and execut
   expect_identical(condition_header(cnd), "validate_frame")
   cnd <- expect_error(
     frame_summary(design, frame),
-    "zero inclusion probability",
+    "must receive at least one unit",
     class = "samplyr_error_zero_allocation"
   )
   expect_identical(condition_header(cnd), "frame_summary")
@@ -120,7 +120,7 @@ test_that("occasion and phase exports use current observations including missing
       sum(s$.weight * s$y, na.rm = TRUE)
     )
   }
-  # The ultimate-cluster export of an occasion is built on its own rows.
+  # The ultimate-cluster export of an occasion is built on its rows.
   occasion$y <- 100 + occasion$id
   occasion$y[2] <- NA_real_
   out <- as_svydesign(occasion)$variables
@@ -151,7 +151,7 @@ test_that("two-phase export cannot silently use fixed-size Poisson variance", {
   expect_error(as_svydesign(phase2), class = "samplyr_error_twophase_poisson")
 })
 
-test_that("a phase 2 drawn with replacement is refused whatever it hit", {
+test_that("a phase 2 drawn with replacement is rejected with any hits", {
   skip_if_not_installed("survey")
   frame <- data.frame(id = 1:20, y = 1)
   phase1 <- sampling_design() |> draw(n = 8) |> execute(frame, seed = 2)
@@ -168,7 +168,7 @@ test_that("a phase 2 drawn with replacement is refused whatever it hit", {
       )
     }
     rows <- variance_estimators(s, phase1)
-    expect_identical(rows$status[1], "refused")
+    expect_identical(rows$status[1], "unsupported")
     expect_identical(rows$class[1], "samplyr_error_twophase_phase2_wr")
   }
   # More draws than phase-1 rows, and a declared phase-1 identifier.
@@ -180,7 +180,7 @@ test_that("a phase 2 drawn with replacement is refused whatever it hit", {
     draw(n = 20, method = "srswr") |>
     execute(phase1, seed = 3)
   expect_error(as_svydesign(more), class = "samplyr_error_twophase_phase2_wr")
-  # Whole phase-1 clusters drawn with replacement.
+  # Complete phase-1 clusters drawn with replacement.
   villages <- expand.grid(hh = 1:3, v = 1:10)
   villages$y <- 1
   phase1 <- sampling_design() |>
@@ -201,7 +201,7 @@ test_that("a phase 2 drawn with replacement is refused whatever it hit", {
   expect_equal(unname(survey::SE(total)), 0, ignore_attr = TRUE)
 })
 
-test_that("a Poisson phase is refused before the phases are linked", {
+test_that("a Poisson phase is rejected before the phases are linked", {
   skip_if_not_installed("survey")
   # Neither phase declares a shared identifier, so the link would fail too.
   frame <- data.frame(psu = rep(1:10, each = 8), id = 1:80, y = 1)

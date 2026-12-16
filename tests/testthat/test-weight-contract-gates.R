@@ -7,7 +7,7 @@
 
 # Every S3 method on tbl_sample, with what it does about a shared weight.
 # "preserve" is a decision, not an omission: a data-manipulation method must
-# carry the transformation record through rather than refuse it or drop it.
+# keep the transformation record rather than stop with an error or drop it.
 tbl_sample_verdicts <- c(
   "[" = "preserve",
   "names<-" = "preserve",
@@ -39,9 +39,9 @@ test_that("every registered tbl_sample method has a recorded verdict", {
   expect_setequal(as.character(methods), names(tbl_sample_verdicts))
 })
 
-## Refusals: each names its own operation and is catchable on its own
+## Errors: each names its operation and is catchable separately
 
-test_that("the linearized survey exports take a shared-weight sample", {
+test_that("the linearized survey exports accept a shared-weight sample", {
   skip_if_not_installed("survey")
   # Rows are source-target contributions, so the design is the source's.
   shared <- shared_weight_sample()
@@ -59,12 +59,12 @@ test_that("the replicate exports accept a shared-weight sample", {
   skip_if_not_installed("survey")
   shared <- shared_weight_sample()
 
-  # survey refuses JKn for this unstratified source, so JK1 is used.
+  # survey does not accept JKn for this unstratified source, so JK1 is used.
   expect_no_error(as_svrepdesign(shared, type = "JK1"))
   expect_s3_class(as_svrepdesign(shared, type = "JK1"), "svyrep.design")
 })
 
-test_that("joint_expectation and varcomp refuse with their own classes", {
+test_that("joint_expectation and varcomp stop with an error with their classes", {
   shared <- shared_weight_sample()
 
   expect_error(
@@ -77,7 +77,7 @@ test_that("joint_expectation and varcomp refuse with their own classes", {
   )
 })
 
-test_that("further selection refuses a shared-weight sample, by either route", {
+test_that("further selection stops with an error on a shared-weight sample, by either route", {
   shared <- shared_weight_sample()
 
   # Continuing the stored design.
@@ -92,7 +92,7 @@ test_that("further selection refuses a shared-weight sample, by either route", {
   )
 })
 
-test_that("panel and occasion operations refuse a shared-weight sample", {
+test_that("panel and occasion operations stop with an error on a shared-weight sample", {
   shared <- shared_weight_sample()
 
   expect_error(
@@ -100,7 +100,7 @@ test_that("panel and occasion operations refuse a shared-weight sample", {
     class = "samplyr_error_panel_weight_contract"
   )
 
-  # The message must not point to the operation that refuses the other way.
+  # The message must not point to the operation that is an error the other way.
   expect_error(
     execute(shared, period = 1),
     regexp = "do not compose in either direction",
@@ -108,7 +108,7 @@ test_that("panel and occasion operations refuse a shared-weight sample", {
   )
 })
 
-test_that("share_weights() refuses a materialized occasion", {
+test_that("share_weights() rejects an occasion", {
   master <- occasion_share_master()
   occasion <- execute(master, period = 1)
 
@@ -136,11 +136,11 @@ test_that("share_weights() refuses a materialized occasion", {
 
   expect_error(
     share(occasion),
-    regexp = "realizes period 1,",
+    regexp = "contains period 1,",
     class = "samplyr_error_share_weights_occasion"
   )
 
-  # The master is accepted, and its panel assignment is not carried over.
+  # The master is accepted, and its panel assignment is not kept.
   from_master <- share(master)
   expect_s3_class(from_master, "tbl_sample")
   expect_identical(nrow(from_master), nrow(master))
@@ -148,7 +148,7 @@ test_that("share_weights() refuses a materialized occasion", {
   expect_null(attr(from_master, "metadata")$occasion)
   expect_false(".panel" %in% names(from_master))
 
-  # The result is an ordinary shared sample, which the occasion route refuses.
+  # The result is an ordinary shared sample, an error in the occasion route.
   expect_error(
     execute(from_master, period = 1),
     class = "samplyr_error_panel_weight_contract"
@@ -167,12 +167,12 @@ test_that("stack_periods() reports non-occasion arguments instead of failing to 
   # The second argument is a real occasion, so the first is reported alone.
   expect_error(
     stack_periods(ordinary, execute(occasion_share_master(), period = 1)),
-    regexp = "Argument 1 is not a materialized period or occasion",
+    regexp = "Argument 1 is not a period or an occasion returned by",
     class = "samplyr_error_stack_periods_input"
   )
 })
 
-test_that("every refusal carries the family class as well as its own", {
+test_that("every error has the family class as well as its specific class", {
   shared <- shared_weight_sample()
   calls <- list(
     function() joint_expectation(shared, bfa_eas),
@@ -188,7 +188,7 @@ test_that("every refusal carries the family class as well as its own", {
   }
 })
 
-test_that("a refusal is not reported as tampering", {
+test_that("an error is not reported as tampering", {
   shared <- shared_weight_sample()
 
   # The transformation minted its own integrity record.
@@ -230,7 +230,7 @@ test_that("print and summary work on a shared-weight sample", {
 
 ## Preservation: no route launders an estimation weight back to a design weight
 
-test_that("dplyr verbs carry the transformation record through", {
+test_that("dplyr verbs keep the transformation record", {
   shared <- shared_weight_sample()
 
   expect_identical(
@@ -271,7 +271,7 @@ test_that("stripping and restoring the class does not launder the contract", {
   )
 })
 
-test_that("vctrs restoration carries the record or drops the class entirely", {
+test_that("vctrs restoration keeps the record or drops the class entirely", {
   shared <- shared_weight_sample()
 
   doubled <- vctrs::vec_rbind(shared, shared)
@@ -293,7 +293,7 @@ test_that("dropping .weight demotes to a plain tibble rather than a design sampl
 
 ## Ordinary samples notice nothing
 
-test_that("an ordinary sample passes every gate the shared one is refused by", {
+test_that("an ordinary sample passes every gate that stops the shared one with an error", {
   skip_if_not_installed("survey")
   ordinary <- shared_weight_source()
 

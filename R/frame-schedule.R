@@ -24,8 +24,8 @@ frame_token <- function(frame_index, frame_label = NULL) {
 #' The base contract every `stages` argument shares
 #'
 #' Shared by `execute()`, `validate_frame()`, `joint_expectation()` and
-#' `frame_summary()`. Each verb layers its own rules on the result.
-#' Duplicates are refused, not collapsed.
+#' `frame_summary()`. Each function adds its own rules to the result.
+#' Duplicates are rejected, not collapsed.
 #' @param allowed The stage numbers this caller accepts.
 #' @param what A plural noun phrase naming `allowed`, used verbatim.
 #' @return The distinct stage numbers, sorted, as integers.
@@ -107,7 +107,7 @@ resolve_execute_stages <- function(
     remaining <- setdiff(seq_len(n_stages), executed)
     if (length(remaining) == 0) {
       abort_samplyr(
-        "All stages have been executed",
+        "Every stage of the design is already executed.",
         call = call,
         class = "samplyr_error_stage_selector"
       )
@@ -126,7 +126,10 @@ resolve_execute_stages <- function(
     already_done <- intersect(stages, executed)
     if (length(already_done) > 0) {
       abort_samplyr(
-        "Stage{?s} {already_done} already executed",
+        c(
+          "{.arg stages} must name stages that are not yet executed.",
+          "x" = "Stage{?s} {already_done} {?is/are} already executed."
+        ),
         call = call,
         class = "samplyr_error_stage_selector"
       )
@@ -137,7 +140,8 @@ resolve_execute_stages <- function(
       abort_samplyr(
         c(
           "{.arg stages} must continue from stage {next_expected}.",
-          "i" = "Stage(s) {executed_str} already executed; next stage must be {next_expected}."
+          "i" = "Executed stages: {executed_str}. The next stage is
+                 {next_expected}."
         ),
         call = call,
         class = "samplyr_error_stage_selector"
@@ -147,7 +151,8 @@ resolve_execute_stages <- function(
     abort_samplyr(
       c(
         "{.arg stages} must start at stage 1 when executing from a design.",
-        "i" = "To continue from a previous sample, pass the {.cls tbl_sample} instead of the design."
+        "i" = "To continue a sample, pass the {.cls tbl_sample} in place of
+               the design."
       ),
       call = call,
       class = "samplyr_error_stage_selector"
@@ -157,7 +162,7 @@ resolve_execute_stages <- function(
   expected <- seq.int(stages[1], stages[length(stages)])
   if (!identical(stages, expected)) {
     abort_samplyr(
-      "{.arg stages} must be contiguous (no gaps)",
+      "{.arg stages} must be consecutive stages, without gaps.",
       call = call,
       class = "samplyr_error_stage_selector"
     )
@@ -165,11 +170,11 @@ resolve_execute_stages <- function(
   stages
 }
 
-#' Refuse a continuation that cannot say which stage a single frame belongs to
+#' Stop with an error for a continuation whose single frame has no stage
 #'
-#' With two or more stages left, one frame is a register for the next stage or
-#' a shared hierarchy. Guessing drew from the wrong register, so the caller
-#' says which.
+#' With two or more stages left, one frame is a register for the next stage
+#' or a shared hierarchy. A guess can select from the wrong register, so the
+#' caller must specify which.
 #' @noRd
 check_continuation_ambiguity <- function(
   design,
@@ -184,10 +189,11 @@ check_continuation_ambiguity <- function(
   span <- paste0(remaining[1], ":", remaining[length(remaining)])
   abort_samplyr(
     c(
-      "{.arg stages} is required: {length(remaining)} stages remain and one
-       frame was supplied.",
-      "x" = "One frame cannot say whether it is a register for
-             {stage_token(design, next_stage)} or a hierarchy for all of them.",
+      "{.arg stages} is required when {length(remaining)} stages remain and
+       one frame is given.",
+      "x" = "With one frame, {.fn execute} cannot determine whether it is the
+             register of {stage_token(design, next_stage)} or a frame of every
+             remaining stage.",
       "i" = "Use {.code stages = {next_stage}} for a register covering only
              {stage_token(design, next_stage)}.",
       "i" = "Use {.code stages = {span}} for one frame that already contains
@@ -198,9 +204,11 @@ check_continuation_ambiguity <- function(
   )
 }
 
-#' Require a parent identity on any stage another stage samples within
+#' Require a parent identity on any stage within which another stage is
+#' sampled
 #'
-#' Without `cluster_by()` the child frame silently widens to the whole stratum.
+#' Without `cluster_by()`, the child frame would extend to the entire stratum
+#' without a message.
 #' @noRd
 check_stage_parent_identity <- function(
   design,
@@ -222,16 +230,16 @@ check_stage_parent_identity <- function(
     child <- min(stages[stages > stage_idx])
     abort_samplyr(
       c(
-        "{stage_token(design, stage_idx)} must declare its sampling units with
-         {.fn cluster_by} before {stage_token(design, child)} can sample
-         within them.",
-        "x" = "It selects elements, so there is no unit identifier to link
-               {stage_token(design, child)} to the units it selected.",
+        "{stage_token(design, stage_idx)} requires {.fn cluster_by}, so that
+         units of {stage_token(design, child)} are selected within its
+         selected units.",
+        "x" = "Elements are selected at {stage_token(design, stage_idx)}, so
+               no unit identifier links {stage_token(design, child)} to them.",
         "i" = "Add {.code cluster_by(<unit id>)} to
                {stage_token(design, stage_idx)}.",
-        "i" = "To subsample the selected elements instead, execute
-               {stage_token(design, stage_idx)} on its own and start a new
-               design on the result, which records a second phase."
+        "i" = "To subsample the selected elements, execute
+               {stage_token(design, stage_idx)} alone and execute a new design
+               on the result, which records a second phase."
       ),
       class = "samplyr_error_stage_parent_id",
       call = call
@@ -242,7 +250,7 @@ check_stage_parent_identity <- function(
 
 #' Keep phase linkage in the first frame position
 #'
-#' A `tbl_sample` is the previous phase of the whole execution. Later
+#' A `tbl_sample` is the previous phase of the entire execution. Later
 #' positions are stage registers.
 #' @noRd
 check_phase_frame_position <- function(frames, labels, call = caller_env()) {
@@ -255,12 +263,12 @@ check_phase_frame_position <- function(frames, labels, call = caller_env()) {
     }
     abort_samplyr(
       c(
-        "{frame_token(i, labels[i])} is a {.cls tbl_sample}, but only the
-         first frame may be one.",
+        "Only the first frame can be a {.cls tbl_sample}, and
+         {frame_token(i, labels[i])} is one.",
         "x" = "A {.cls tbl_sample} frame is the previous phase of the whole
-               execution, not the register for one stage.",
-        "i" = "For a later stage, pass an ordinary data frame listing that
-               stage's units.",
+               execution, not the register of one stage.",
+        "i" = "For a later stage, pass a data frame of the units of that
+               stage.",
         "i" = "For a new phase, pass the previous sample as the first frame."
       ),
       class = "samplyr_error_phase_frame_position",
@@ -301,17 +309,19 @@ build_frame_schedule <- function(
     abort_samplyr(
       if (draws) {
         c(
-          "This call executes {n_stages} stage{?s} but received
-           {n_frames} frame{?s}.",
-          "i" = "Supply one frame covering every stage, or one frame per
+          "The number of frames must be one or the number of stages.",
+          "x" = "This call executes {n_stages} stage{?s}, and {n_frames}
+                 frame{?s} {cli::qty(n_frames)}{?was/were} given.",
+          "i" = "Give one frame that contains every stage, or one frame per
                  stage.",
-          "i" = "Stages being executed: {stage_names}."
+          "i" = "Stages executed: {stage_names}."
         )
       } else {
         c(
-          "This call reads {n_stages} stage{?s} without drawing but
-           received {n_frames} frame{?s}.",
-          "i" = "Supply one frame covering every stage, or one frame per
+          "The number of frames must be one or the number of stages.",
+          "x" = "This call reads {n_stages} stage{?s} without selection, and
+                 {n_frames} frame{?s} {cli::qty(n_frames)}{?was/were} given.",
+          "i" = "Give one frame that contains every stage, or one frame per
                  stage.",
           "i" = "Stages read: {stage_names}."
         )
@@ -355,7 +365,7 @@ build_frame_schedule <- function(
   )
 }
 
-#' Every frame column a stage selects on
+#' Every frame column read for the selection of a stage
 #'
 #' Shared by preflight and stage validation. A column omitted here is found
 #' missing only after earlier stages have drawn.
@@ -383,7 +393,7 @@ stage_required_vars <- function(stage_spec) {
   vars[!duplicated(vars)]
 }
 
-#' Describe columns by the role their stage gives them
+#' Describe columns by their role at their stage
 #' @noRd
 role_bullets <- function(vars) {
   roles <- names(vars) %||% rep("", length(vars))
@@ -401,9 +411,10 @@ role_bullets <- function(vars) {
   )
 }
 
-#' Check every frame for the columns its stage needs, before sampling
+#' Check every frame for the columns required at its stage, before sampling
 #'
-#' Checks presence only, before stage 1 consumes the RNG stream. Values are
+#' Checks presence only, before any random number is used at stage 1. Values
+#' are
 #' validated at the stage, where the linked frame is known.
 #' @noRd
 check_scheduled_frame_vars <- function(design, entries, call = caller_env()) {
@@ -415,7 +426,7 @@ check_scheduled_frame_vars <- function(design, entries, call = caller_env()) {
     stage_idx <- entry$stage
     stage_spec <- design$stages[[stage_idx]]
     # Preflight the phase frame after generated columns are stripped, with
-    # the row positions and hit numbers the new phase carries.
+    # the row positions and hit numbers of the new phase.
     available <- setdiff(names(frame), samplyr_internal_cols(frame))
     if (is_tbl_sample(frame)) {
       available <- c(
@@ -431,12 +442,11 @@ check_scheduled_frame_vars <- function(design, entries, call = caller_env()) {
       abort_samplyr(
         c(
           "{frame_token(entry$frame_index, entry$frame_label)}, used for
-           {stage_token(design, stage_idx)}, is missing
+           {stage_token(design, stage_idx)}, must contain
            {.field {missing_ancestry}}.",
-          "x" = "Linking a stage to the units its parent selected needs the
-                 complete ancestry: {.field {ancestry}}.",
-          "i" = "Add the missing ancestry to the frame, or supply a frame that
-                 already carries the parent identifiers."
+          "x" = "A stage is linked to the units selected above it by the
+                 identifiers of every stage above: {.field {ancestry}}.",
+          "i" = "Add the missing identifiers to the frame."
         ),
         class = "samplyr_error_frame_missing_ancestry",
         stage = stage_idx,
@@ -445,7 +455,7 @@ check_scheduled_frame_vars <- function(design, entries, call = caller_env()) {
     }
 
     required <- stage_required_vars(stage_spec)
-    # Completed-stage strata may arrive by carry-forward.
+    # Strata of completed stages may be copied from the earlier design.
     carried <- prior_design_carry_vars(design, stage_idx)
     required <- required[!required %in% carried]
     missing <- required[!required %in% available]
@@ -453,10 +463,10 @@ check_scheduled_frame_vars <- function(design, entries, call = caller_env()) {
       abort_samplyr(
         c(
           "{frame_token(entry$frame_index, entry$frame_label)}, used for
-           {stage_token(design, stage_idx)}, is missing
+           {stage_token(design, stage_idx)}, must contain
            {.field {missing}}.",
           stats::setNames(role_bullets(missing), rep("x", length(missing))),
-          "i" = "{stage_token(design, stage_idx)} selects on
+          "i" = "The selection at {stage_token(design, stage_idx)} uses
                  {.field {unname(required)}}.",
           # `mos = v` names a column v. A name held in v needs the pronoun.
           if (
@@ -466,7 +476,7 @@ check_scheduled_frame_vars <- function(design, entries, call = caller_env()) {
             )
           ) {
             c(
-              "i" = "A column name held in a variable is written
+              "i" = "A column name stored in a variable is written
                      {.code .data[[v]]}, as in {.code mos = .data[[v]]}."
             )
           }
@@ -544,7 +554,7 @@ schedule_record <- function(schedule) {
   )
 }
 
-#' The frame record a sample carries, or the historical one-frame default
+#' The frame record of a sample, or the one-frame default
 #' @noRd
 get_frame_schedule <- function(x) {
   if (!is_tbl_sample(x)) {
@@ -556,9 +566,9 @@ get_frame_schedule <- function(x) {
   )
 }
 
-#' The frame record of an executed sample, or the historical one-frame default
+#' The frame record of an executed sample, or the one-frame default
 #'
-#' Samples and receipts from before the record existed used one frame.
+#' Samples and receipts without the record used one frame.
 #' @noRd
 frame_record_or_default <- function(record, stages) {
   if (!is_null(record)) {

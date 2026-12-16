@@ -17,30 +17,31 @@ compare_designs(
 )
 }
 \arguments{
-\item{x, y}{Two \code{sampling_design} objects, each with a complete \code{\link[=draw]{draw()}} on
-every stage. A design restored with \code{\link[=read_design]{read_design()}} is one. An executed
-sample is refused.}
+\item{x, y}{Two \code{sampling_design} objects whose stages all end with
+\code{\link[=draw]{draw()}}, such as a design restored with \code{\link[=read_design]{read_design()}}. An executed
+sample is rejected.}
 
-\item{frame}{The register both designs are resolved on, a data frame.}
+\item{frame}{The register on which both designs are resolved, a data
+frame.}
 
 \item{...}{Must be empty. Arguments after it are matched by exact name.}
 
-\item{key}{The column of \code{frame} identifying the population unit, bare
-or as \code{.data[[v]]}, or several with \code{c()} that together identify it,
-such as \code{c(region, ea_id)}. Needed at the expectation level, where the unit
-table carries it, and optional at the allocation level, which matches
-pools by the rows they hold. Given, it must identify each row once,
-have no missing values, and not share a name with a column the unit
-table adds (\code{expectation_x}, \code{expectation_y}, \code{abs_diff}, \code{rel_diff},
-\code{agree}).}
+\item{key}{The column of \code{frame} that identifies the population unit,
+bare or as \code{.data[[v]]}, or several columns with \code{c()} that identify it
+together, such as \code{c(region, ea_id)}. Required at the expectation
+level, where it is a column of the unit table, and optional at the
+allocation level, where pools are matched by their rows. It must
+identify each row once, have no missing values, and not have the name
+of a column added to the unit table (\code{expectation_x}, \code{expectation_y},
+\code{abs_diff}, \code{rel_diff}, \code{agree}).}
 
-\item{level}{What to compare, \code{"allocation"} (default) or
+\item{level}{The comparison: \code{"allocation"}, the default, or
 \code{"expectations"}.}
 
 \item{atol, rtol}{Absolute and relative tolerances. Two values \code{a} and \code{b}
 agree when \code{abs(a - b) <= atol + rtol * max(abs(a), abs(b))}. They
-apply to expected pool sizes and to the values of the expectation
-level. Requested takes are compared exactly.}
+apply to the expected pool sizes and to the values compared at the
+expectation level. The requested sample sizes are compared exactly.}
 
 \item{allow_approximate}{Passed to \code{\link[=exante_expectation]{exante_expectation()}} at the
 expectation level. Both designs must then have the same probability
@@ -48,134 +49,140 @@ tier.}
 }
 \value{
 An object of class \code{samplyr_design_comparison}, a list with
-\itemize{
-\item \code{verdict}: \code{"agree"}, \code{"differ"} or \code{"unresolved"}.
-\item \code{level}: the level compared.
-\item \code{expectation_quality}: at the expectation level, the tier both
-designs share, \code{"exact"} or \code{"approximate"}, and \code{NA} otherwise. With
-\code{"approximate"}, what agrees is the targets of the methods, which they
-meet only to an approximation, and the print says so.
-\item \code{expectation_kind}: at the expectation level, a character vector
-named \code{x} and \code{y} with each design's kind, \code{"inclusion_probability"}
-or \code{"expected_hits"} (see \code{\link[=exante_expectation]{exante_expectation()}}), and \code{NA} for both
-otherwise. It does not enter the verdict.
-\item \code{checks}: a tibble with one row per check, with \code{stage} (\code{NA} for a
-check of the whole design), \code{check}, \code{status} (\code{"agree"}, \code{"differ"},
-\code{"unresolved"} or \code{"not_run"}), \code{x} and \code{y} and \code{detail}. \code{x} and \code{y}
-hold each design's count of units or pools, or its take: the total at
-the first stage and the range per pool at a later one, which is \code{NA}
-for a random size. They are \code{NA} for a check that did not run and at
-the expectation level.
-\item \code{pools}: at the allocation level, one row per pool the two designs
-share, with \code{stage}, \code{pool_key}, \code{N}, \code{n_target_x}, \code{n_target_y},
-\code{n_expected_x}, \code{n_expected_y} and \code{agree}.
-\item \code{units}: at the expectation level, one row per register row, with the
-key columns, \code{expectation_x}, \code{expectation_y}, \code{abs_diff}, \code{rel_diff}
-and \code{agree}.
-\item \code{specification}: two rows per stage the designs both have, with
+these elements.
+
+\describe{
+\item{\code{verdict}}{\code{"differ"} when a check differs, \code{"unresolved"} when
+no check differs and one could not run, and \code{"agree"} otherwise.}
+\item{\code{level}}{The level compared.}
+\item{\code{expectation_quality}}{At the expectation level, the tier of both
+designs, \code{"exact"} or \code{"approximate"}, and \code{NA} otherwise. With
+\code{"approximate"}, the values compared are the targets of the methods,
+which the methods reach only approximately, and the printed result
+states it.}
+\item{\code{expectation_kind}}{At the expectation level, a character vector
+named \code{x} and \code{y} with the kind of each design,
+\code{"inclusion_probability"} or \code{"expected_hits"}, as in
+\code{\link[=exante_expectation]{exante_expectation()}}, and \code{NA} otherwise. It does not enter the
+verdict.}
+\item{\code{checks}}{A tibble with one row per check: \code{stage}, \code{NA} for a
+check of the whole design, \code{check}, \code{status} (\code{"agree"}, \code{"differ"},
+\code{"unresolved"} or \code{"not_run"}), \code{x}, \code{y} and \code{detail}. \code{x} and \code{y}
+give the number of units or pools of each design, or its sample size:
+the total at the first stage, and the range over pools at a later
+stage, which is \code{NA} for a random size. They are \code{NA} for a check
+that did not run and at the expectation level.}
+\item{\code{pools}}{At the allocation level, one row per pool of both
+designs, with \code{stage}, \code{pool_key}, \code{N}, \code{n_target_x}, \code{n_target_y},
+\code{n_expected_x}, \code{n_expected_y} and \code{agree}.}
+\item{\code{units}}{At the expectation level, one row per row of the
+register, with the key columns, \code{expectation_x}, \code{expectation_y},
+\code{abs_diff}, \code{rel_diff} and \code{agree}.}
+\item{\code{specification}}{Two rows per stage of both designs, with
 \code{stage}, \code{aspect} (\code{"method"} or \code{"mos"}), \code{x}, \code{y} and \code{status},
 and one more row for each of \code{reserve}, \code{control}, \code{aux}, \code{spread}
-and \code{prn} that either stage sets in \code{\link[=draw]{draw()}}, and for
-\code{variance_strata} that either sets in \code{\link[=stratify_by]{stratify_by()}}. \code{x} and \code{y} hold the
+and \code{prn} set in \code{\link[=draw]{draw()}} by either design, and for
+\code{variance_strata} set in \code{\link[=stratify_by]{stratify_by()}}. \code{x} and \code{y} give the
 setting as written, such as \code{"serp(region, province)"} or
-\code{"c(income, bound(region))"}, and \code{NA} where it is unset.
-The status is \code{"same"}, \code{"differ"}, or for two measures of size in
-different columns, \code{"proportional"} when one is a constant multiple
-of the other on every row of \code{frame}. It does not enter the verdict.
+\code{"c(income, bound(region))"}, and \code{NA} when it is not set. The status
+is \code{"same"}, \code{"differ"}, or, for two measures of size in different
+columns, \code{"proportional"} when one is a constant multiple of the
+other on every row of \code{frame}. It does not enter the verdict.}
 }
-
-The verdict is \code{"differ"} when any check differs, \code{"unresolved"} when
-none differs but one could not run, and \code{"agree"} otherwise.
 }
 \description{
-Resolves both designs on the same register, without drawing, and reports
-where they agree and where they part. The allocation level matches the
-sampling units, pools and takes of the two designs at every stage, and
-reports differences in expected pool size. The expectation level asks
-whether they give every unit the same first-order inclusion probability,
-or the same expected number of hits when a design can select a unit more
-than once.
-}
-\details{
-The allocation level ignores the selection method and the measure of
-size. A design written with the default \code{srswor} can therefore stand for a
-requirement of a protocol, such as five districts in every region, and be
-compared with a design that draws the districts with probability
-proportional to size. The expectation level compares the designs as they
-would select.
+\code{compare_designs()} resolves two designs on the same register, without
+selecting any unit, and reports where they agree and where they differ.
+At the allocation level, it compares the sampling units, the pools and
+the sample sizes of each stage, and the expected size of each pool. At
+the expectation level, it compares the first-order inclusion probability
+of every unit, or its expected number of hits when a design can select a
+unit more than once.
 
-At either level, the method and the measure of size of each stage are
-set side by side in \code{specification}, outside the verdict, and the print
-lists those that differ under \verb{Outside the verdict}. Two designs can
-agree on their probabilities with different methods, and a requirement
-written with the default method differs from the design that meets it by
-construction, so the list describes the two specifications without
-judging them.
+The allocation level compares the sizes resolved from each design, so
+the method and the measure of size enter it only through those sizes. A
+method of random size, such as \code{pps_poisson}, and a measure of size that
+caps probabilities can change the expected size of a pool and make the
+allocations differ. A design written with the default \code{srswor} can
+therefore state a requirement of a protocol, such as five districts in
+every region, and be compared with a design that selects a fixed number
+of districts with probability proportional to size. The expectation level
+compares the first-order values of the two designs.
 
-The list also holds a control sort, balancing variables, spatial
+At both levels, \code{specification} lists the method and the measure of size
+of each stage of the two designs, and the printed result lists those that
+differ under "Outside the verdict". Two designs can have the same
+probabilities with different methods, and a requirement written with the
+default method always has a method different from the design that meets
+it, so these rows do not enter the verdict.
+
+The list also contains a control sort, balancing variables, spatial
 coordinates and permanent random numbers when either design sets them.
-They leave the first-order probabilities unchanged, so neither level can
-see them, although a sort changes which samples are possible and how the
-sample spreads. The printed row for a sort says when the method of the
+They do not change the first-order probabilities, so neither level
+detects them, although a sort changes the possible samples and how the
+sample is spread. The printed row of a sort shows when the method of the
 stage does not spread the sample over the sorted variables.
 }
 \section{Allocation}{
-Pools are matched by the frame rows they hold, never by the names of the
+Pools are matched by their rows of the frame, not by the names of the
 stratification variables. \code{stratify_by(province, urban_rural)} and
-\code{stratify_by(urban_rural)} under a province parent form the same pools,
-and \code{cluster_by(region, province)} and \code{cluster_by(province)} form the
-same units when province ids are nested in regions. When the units of a
-stage differ, its pools and takes are not compared. When the pools
-differ, the check names the pools of \code{x} that \code{y} splits or merges.
+\code{stratify_by(urban_rural)} under a province parent unit form the same
+pools, and \code{cluster_by(region, province)} and \code{cluster_by(province)}
+form the same units when the province identifiers are nested in regions.
+When the units of a stage differ, its pools and sample sizes are not
+compared. When the pools differ, the check names the pools of \code{x} that
+are split or merged in \code{y}.
 
-A pool agrees when both designs give it the same take and the same
-expected size. A reserve in \code{\link[=draw]{draw()}} lengthens each pool's list without
-changing its take, so two designs that differ only by a reserve differ
-here, and the check says the lists differ.
+A pool agrees when it has the same sample size and the same expected
+size in both designs. A reserve in \code{\link[=draw]{draw()}} adds units to the list of
+each pool without changing its sample size, so two designs that differ
+only by a reserve differ here, and the check reports that the lists differ.
 
 Below a stage drawn with replacement or with minimum replacement, a pool
-is described for one hit of its parent: its take and its expected size
-are those of each selection of that parent.
+is described for one hit of its parent unit: its sample size and its
+expected size are those of each selection of that parent unit.
 
-Two designs on the same frame see the same pools, so a comparison cannot
-find a category the frame lacks. A province without urban EAs forms one
-pool in both designs, and they agree. \code{\link[=execute]{execute()}} and \code{\link[=validate_frame]{validate_frame()}}
-report such a parent with \code{samplyr_message_absent_strata} when the
-requirement names its strata in an explicit \code{n} table.
+Both designs are resolved on the pools of the same frame, so a
+comparison does not detect a category absent from the frame. A province
+without urban EAs forms one pool in both designs, and they agree.
+\code{\link[=execute]{execute()}} and \code{\link[=validate_frame]{validate_frame()}} give a message for such a parent unit
+when the requirement names its strata in a table of sizes in \code{n}.
 }
 
 \section{Expectations}{
 Each design is resolved with \code{\link[=exante_expectation]{exante_expectation()}}, and the two values
 of every unit are compared. A unit with a value of zero in one design and
-a positive one in the other can be drawn by one design only. The check
-\code{coverage} reports such units, whatever the tolerances, and the check
+a positive value in the other can be selected by one design only. The
+check \code{coverage} reports such units for any tolerance, and the check
 \code{expectations} applies the tolerances to the other units. With
-approximate expectations the check is named \code{target_coverage}, because
-it compares the targets of the methods. A relative
-difference is computed only where both values are positive. A verdict of agreement says that the first-order values agree
-on this frame. It says nothing about joint inclusion probabilities,
-variances or the selection algorithm, which can differ between designs
-that agree.
+approximate expectations, the check is named \code{target_coverage}, because
+it compares the targets of the methods. A relative difference is computed
+only where both values are positive.
+
+Agreement means that the first-order values are equal on this frame.
+Joint inclusion probabilities, variances and the selection algorithm can
+differ between designs that agree.
 
 A design drawn with replacement or with minimum replacement is compared
-on its expected hits. Such a design and one drawn without replacement
-agree when their values agree, since equal values give equal weights.
+on its expected hits. Such a design and a design without replacement
+agree when their values agree, because equal values give equal weights.
 The kind of each design does not enter the verdict. When the two kinds
-differ, the print lists them outside the verdict, as \code{kind}.
+differ, the printed result lists them under "Outside the verdict", as
+\code{kind}.
 }
 
-\section{What is not compared}{
-A check that cannot run is reported as \code{"unresolved"} with the reason,
-never as agreement: an allocation check between designs with different
-numbers of stages, methods whose probabilities are unknown, mixed
-probability tiers, a stage that sets \code{on_capped = "error"} on a frame
-with short pools, a pool drawn by size with too few units of positive
-size, a stage that reuses the permanent random numbers of a stage above,
-a stage below a reserve that is not settled, and a register with no
-units. The expectation check compares each row's final value,
-so it runs whatever the number of stages. A simple random sample of 8 from 80 agrees with 4 of 8
-equal EAs and 2 of their 10 units each, since every row has probability
-0.1 under both.
+\section{Checks that cannot run}{
+A check that cannot run is reported as \code{"unresolved"}, with the reason,
+and never as an agreement. This happens for an allocation check between
+designs with different numbers of stages, methods whose probabilities are
+unknown, different probability tiers, a stage with \code{on_capped = "error"}
+and a pool smaller than its sample size, a pool drawn by size with too
+few units of positive size, a stage that reuses the permanent random
+numbers of a stage above, a stage below a reserve, and a register with no
+units. The expectation check compares the final value of each row, so it
+runs for any number of stages. A simple random sample of 8 from 80 units
+agrees with a sample of 4 of 8 EAs of 10 units and 2 units in each,
+because every unit has probability 0.1 in both.
 }
 
 \examples{
@@ -186,28 +193,30 @@ frame <- data.frame(
   household = 1:120
 )
 
-# A protocol asks for two districts in every region. A sketch design
-# states that requirement in the grammar, with the default method.
+## A requirement and a design that meets it
+# The protocol requires two districts in every region. A design with the
+# default method states this requirement.
 requirement <- sampling_design() |>
   stratify_by(region) |>
   cluster_by(district) |>
   draw(n = 2)
 
-# The design as written draws districts with PPS.
+# The design selects the districts with PPS.
 written <- sampling_design() |>
   stratify_by(region) |>
   cluster_by(district) |>
   draw(n = 2, method = "pps_brewer", mos = size)
 compare_designs(requirement, written, frame, key = household)
 
-# A design that shares four districts across the regions departs from it.
+## A design that does not meet the requirement
+# Four districts allocated equally over three regions.
 shared <- sampling_design() |>
   stratify_by(region, alloc = "equal") |>
   cluster_by(district) |>
   draw(n = 4, method = "pps_brewer", mos = size)
 compare_designs(requirement, shared, frame, key = household)
 
-# A design and its own file give the same inclusion probabilities.
+## A design and its file give the same inclusion probabilities
 path <- tempfile(fileext = ".json")
 write_design(written, path)
 compare_designs(
@@ -216,14 +225,6 @@ compare_designs(
 )
 unlink(path)
 
-}
-\references{
-Hansen, M. H. and Hurwitz, W. N. (1943). On the theory of sampling from
-finite populations. \emph{Annals of Mathematical Statistics}, 14(4), 333-362.
-\doi{10.1214/aoms/1177731356}
-
-\enc{Särndal}{Sarndal}, C.-E., Swensson, B. and Wretman, J. (1992).
-\emph{Model Assisted Survey Sampling}. Springer.
 }
 \seealso{
 \code{\link[=exante_expectation]{exante_expectation()}} for the values of one design,

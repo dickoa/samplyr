@@ -1,106 +1,121 @@
 #' Columns generated on an executed sample
 #'
-#' [execute()] returns a `tbl_sample`: the selected rows of the frame plus a
-#' set of generated columns recording how each row was selected. `k` is the
-#' stage index, so a two-stage design carries `.weight_1` and `.weight_2`.
-#' The literal names `.weight_k` and `.fpc_k` are not themselves reserved.
-#' The names below are matched exactly, so a column of the frame or one
-#' added later, such as `.weight_adj`, is an ordinary column that can be
-#' edited, dropped, and carried into a later phase.
+#' [execute()] returns a `tbl_sample`: the selected rows of the frame and
+#' generated columns that record how each row was selected. `k` is the index
+#' of the stage, so a two-stage sample contains `.weight_1` and `.weight_2`.
+#' The names below are matched exactly, and the literal names `.weight_k`
+#' and `.fpc_k` are not reserved. A column of the frame or a column added
+#' later, such as `.weight_adj`, is an ordinary column that can be edited,
+#' dropped and kept in a later phase.
 #'
-#' The generated columns are:
-#'   - `.sample_id`: Identifier of each output row, numbered from 1 at
-#'     execution. Under WR or PMR, separate occurrences of one population
-#'     unit have different values. A settled reserve and a materialized occasion
-#'     keep the numbers of the sample they read, so the rows they drop leave
-#'     gaps and each kept row still names the same unit.
-#'   - `.weight`: Sampling weight. This is inverse inclusion probability for
-#'     WOR and inverse expected hits per output row for WR or PMR.
-#'   - `.weight_1`, `.weight_2`, ...: Per-stage sampling weights
-#'     (\eqn{1/q_i^{(k)}}{1/q_i(k)}), where \eqn{q}{q} is an inclusion
-#'     probability for WOR or an expected hit count for WR or PMR. In a
-#'     single-phase multi-stage sample their product equals `.weight`. In a
-#'     multi-phase sample `.weight` additionally includes earlier-phase
-#'     weights.
-#'   - `.fpc_1`, `.fpc_2`, ...: Per-stage finite population correction
-#'     values. The meaning depends on the method and context:
-#'     - An equal-probability stage without replacement (`srswor`,
-#'       `systematic`) records \eqn{N_h}, the stratum population size, or
-#'       \eqn{N} without strata. The sampling fraction \eqn{f = n / N} is
-#'       derived from it when the variance is computed.
-#'     - A PPS stage without replacement (`pps_brewer`, `pps_cps` and the
-#'       others) records \eqn{N_h} too. It is converted to
-#'       \eqn{\pi_i = 1/w_i}{pi_i = 1/w_i} at survey export, because
-#'       `survey::svydesign()` expects inclusion probabilities for
-#'       unequal-probability stages.
-#'     - A clustered stage counts the clusters of the stratum or group, not
-#'       the ultimate units.
-#'     - A stage drawn with replacement or minimum replacement (`srswr`,
-#'       `pps_multinomial`, `pps_chromy`, `pps_systematic_mr`, `cube_wr`)
-#'       records \eqn{\infty}{Inf}. Its exports use no finite population
-#'       correction and the Hansen-Hurwitz variance treatment, which is
-#'       approximate for minimum replacement and for `cube_wr`.
+#' @details
+#' The generated columns are listed below. WR denotes a selection with
+#' replacement and PMR a selection with minimum replacement.
 #'
-#'     In a multi-stage design, each stage has its own `.fpc_k`. At survey
-#'     export (`as_svydesign()`), these are assembled into a multi-level FPC
-#'     formula (e.g., `~ .fpc_1 + .fpc_2`).
-#'   - `.draw_1`, `.draw_2`, ...: Occurrence index per stage (WR/PMR methods
-#'     only). For WR it identifies an independent draw. For PMR it indexes the
-#'     realized occurrences, which need not be independent.
-#'   - `.certainty_1`, `.certainty_2`, ...: Whether the unit's resolved
-#'     inclusion probability is one, so that it is self-representing and
-#'     contributes no variance at that stage. TRUE whether the probability
-#'     came from a `certainty_size`/`certainty_prop` rule or was capped at one
-#'     by the probability calculation. Present for unequal-probability and
-#'     balanced stages. In a WR or PMR stage it is TRUE only for a unit a
-#'     `certainty_size` or `certainty_prop` rule took once, since the
-#'     recorded chance there is an expected hit, and a hit expected once is
-#'     no certainty.
-#'   - `.reserve_1`, `.reserve_2`, ...: At the stage that sets `reserve` in
-#'     [draw()], the unit's place in its pool's list: 0 for the take, and 1,
-#'     2, ... for the reserve units in the order they are released. The
-#'     stage's `.weight_k` is then the inverse of the whole list's chance.
-#'   - `.zone_1`: The zone a PSU was drawn from, when stage 1 fields a
-#'     certainty plan solved with `svyplan::n_alloc_joint(n_psu_per_zone = )`.
-#'     Zones are numbered within each stratum, one or two PSUs are drawn
-#'     from each, and certainty PSUs have `NA`. With two per zone the survey
-#'     export uses stratum by zone as the variance strata.
-#'   - `.variance_group_1`: The variance group of the PSU's zone, when the
-#'     plan draws one PSU per zone. svyplan fixes the groups before
-#'     selection, two or three zones each, numbered across strata, and
-#'     certainty PSUs have `NA`. The survey export uses the groups as the
-#'     variance strata.
-#'   - `.phase1_row`: In a sample drawn from an earlier phase's sample, the
-#'     position of the earlier-phase row each row came from, which
-#'     [as_svydesign()] joins the phases on. A third phase numbers the rows
-#'     of the second in `.phase2_row`. A sample whose later stage drew from
-#'     a register of its own does not carry it.
-#'   - `.phase1_draw_1`, `.phase1_draw_2`, ...: In a sample drawn from an
-#'     earlier phase's sample, the hit number (`.draw_k`) of the earlier
-#'     phase's row, for each of its stages that can take a unit more than
-#'     once. A design stratifies by it to draw within each hit, as
-#'     [as_svydesign()] describes.
-#'   - `.stage`: The last stage executed, the same on every row. It is 1
-#'     after `execute(..., stages = 1)` and 2 once a continuation runs the
-#'     second stage. A new phase counts its own stages, so it starts at 1.
-#'   - `.replicate`: Replicate identifier (only when `reps` is specified)
-#'   - `.panel`: Panel assignment (only when `panels` is specified), described
-#'     in [panel_assignment]
-#'   - `.period`, `.subround`: The occasion a row was observed at, in a
-#'     window of several occasions materialized with
-#'     `execute(master, period = , subround = )`
-#'   - `.visit`: The interview number of the row's unit within its cohort, in
-#'     a materialized occasion, from the schedule's `visit`. In an occasion of
-#'     a [rotation_program()], it counts the program's active occasions of the
-#'     unit's panel, whatever schedule the selection was drawn with. Permanent
-#'     units have `NA`.
-#'   - Stage and stratum identifiers as appropriate
+#' \describe{
+#'   \item{`.sample_id`}{The identifier of each output row, numbered from 1
+#'     at execution. Under WR or PMR, the hits of one population unit have
+#'     different values. A finalized reserve and an occasion returned from a
+#'     master keep the numbers of the sample from which they are built, so
+#'     the rows they drop leave gaps and each kept row has the number of the
+#'     same unit.}
+#'   \item{`.weight`}{The sampling weight: the inverse of the inclusion
+#'     probability without replacement, and the inverse of the expected
+#'     number of hits per output row under WR or PMR.}
+#'   \item{`.weight_1`, `.weight_2`, ...}{The sampling weights by stage,
+#'     \eqn{1 / q_i^{(k)}}{1/q_i(k)}, where \eqn{q} is an inclusion
+#'     probability without replacement and an expected number of hits under
+#'     WR or PMR. In a sample of one phase, their product equals `.weight`.
+#'     In a sample of several phases, `.weight` also includes the weights of
+#'     the earlier phases.}
+#'   \item{`.fpc_1`, `.fpc_2`, ...}{The finite population correction of
+#'     each stage. The survey export, [as_svydesign()], combines them into a
+#'     formula of several levels, such as `~ .fpc_1 + .fpc_2`. The value
+#'     depends on the method:
+#'     \itemize{
+#'       \item An equal-probability stage without replacement (`srswor`,
+#'         `systematic`) records N_h, the population size of the stratum, or
+#'         N without strata. The sampling fraction f = n / N is computed from
+#'         it with the variance.
+#'       \item A PPS stage without replacement (`pps_brewer`, `pps_cps` and
+#'         the others) also records N_h. It is converted to
+#'         \eqn{\pi_i = 1 / w_i}{pi_i = 1/w_i} at the survey export, because
+#'         `survey::svydesign()` requires inclusion probabilities for a stage
+#'         with unequal probabilities.
+#'       \item At a cluster stage, the value counts the clusters of the
+#'         stratum or group, not the ultimate units.
+#'       \item A stage drawn with replacement or minimum replacement
+#'         (`srswr`, `pps_multinomial`, `pps_chromy`, `pps_systematic_mr`,
+#'         `cube_wr`) records `Inf`. Its linearized export uses no finite
+#'         population correction and the Hansen-Hurwitz variance, an
+#'         approximation for minimum replacement and for `cube_wr`. The
+#'         replicate exports offer other estimators, as described in
+#'         [variance_estimation].
+#'     }}
+#'   \item{`.draw_1`, `.draw_2`, ...}{The hit number at each stage, for WR
+#'     and PMR methods only. Under WR it identifies an independent draw.
+#'     Under PMR it numbers the realized hits, which are not necessarily
+#'     independent.}
+#'   \item{`.certainty_1`, `.certainty_2`, ...}{Whether the resolved
+#'     inclusion probability of the unit is one, so that the unit represents
+#'     itself and contributes no variance at that stage. It is `TRUE` both
+#'     for a unit selected by a `certainty_size` or `certainty_prop` rule
+#'     and for a unit whose probability was capped at one. The column is
+#'     present at stages with unequal probabilities and at balanced stages.
+#'     At a WR or PMR stage, it is `TRUE` only for a unit selected once by a
+#'     `certainty_size` or `certainty_prop` rule, because at such a stage,
+#'     one expected hit does not imply selection with certainty.}
+#'   \item{`.reserve_1`, `.reserve_2`, ...}{At the stage that sets `reserve`
+#'     in [draw()], the place of the unit in the list of its pool: 0 for the
+#'     main sample, and 1, 2, ... for the reserve units in release order.
+#'     The `.weight_k` of the stage is then the inverse of the probability
+#'     of the whole list.}
+#'   \item{`.zone_1`}{The zone from which a PSU was selected, when stage 1
+#'     uses a certainty plan solved with
+#'     `svyplan::n_alloc_joint(n_psu_per_zone = )`. Zones are numbered
+#'     within each stratum, one or two PSUs are selected in each, and
+#'     certainty PSUs have `NA`. With two PSUs per zone, the survey export
+#'     uses stratum by zone as the variance strata.}
+#'   \item{`.variance_stratum_1`}{The variance stratum of the zone of the PSU,
+#'     when the plan selects one PSU per zone. svyplan forms these strata
+#'     before selection, with two or three zones each, numbered across
+#'     strata, and certainty PSUs have `NA`. The survey export uses them as
+#'     the variance strata.}
+#'   \item{`.phase1_row`}{In a sample drawn from the sample of an earlier
+#'     phase, the position of the row of the earlier phase from which each
+#'     row comes. [as_svydesign()] joins the phases on it. A third phase
+#'     numbers the rows of the second in `.phase2_row`. A sample whose later
+#'     stage is drawn from a separate register does not contain it.}
+#'   \item{`.phase1_draw_1`, `.phase1_draw_2`, ...}{In a sample drawn from
+#'     the sample of an earlier phase, the hit number (`.draw_k`) of the row
+#'     of the earlier phase, for each of its stages that can select a unit
+#'     more than once. To draw within each hit, stratify by it, as described
+#'     in [as_svydesign()].}
+#'   \item{`.stage`}{The last stage executed, the same on every row. It is 1
+#'     after `execute(..., stages = 1)` and 2 once a continuation executes
+#'     the second stage. A new phase counts its own stages, so it starts at
+#'     1.}
+#'   \item{`.replicate`}{The replicate identifier, only when `reps` is
+#'     given.}
+#'   \item{`.panel`}{The panel assignment, only when `panels` is given, as
+#'     described in [panel_assignment].}
+#'   \item{`.period`, `.subround`}{The occasion at which a row is observed,
+#'     in a window of several occasions returned with
+#'     `execute(master, period = , subround = )`.}
+#'   \item{`.visit`}{The interview number of the unit within its cohort, in
+#'     an occasion returned from a master, from the `visit` of the schedule.
+#'     In an occasion of a [rotation_program()], it counts the active
+#'     occasions of the panel of the unit in the program, with any schedule
+#'     of the selection. Permanent units have `NA`.}
+#' }
+#'
+#' The sample also contains the identifiers of the stages and strata.
 #'
 #' # How the weights are computed
 #'
 #' Let \eqn{q_i^{(k)}}{q_i(k)} be the resolved selection quantity at stage
 #' \eqn{k}: the first-order inclusion probability \eqn{\pi_i^{(k)}}{pi_i(k)}
-#' for a method without replacement, the expected hit count
+#' for a method without replacement, and the expected number of hits
 #' \eqn{E(K_i^{(k)})}{E(K_i(k))} for WR and PMR methods. The stage weight is
 #' \eqn{w_i^{(k)} = 1 / q_i^{(k)}}{w_i(k) = 1 / q_i(k)}:
 #'
@@ -108,33 +123,36 @@
 #' - Under stratified SRS, \eqn{w_i = N_h / n_h}{w = N_h/n_h} within stratum
 #'   \eqn{h}.
 #' - Under PPS without replacement, \eqn{w_i = 1 / \pi_i}{w_i = 1/pi_i}, with
-#'   \eqn{\pi_i}{pi_i} from the measure of size by
+#'   \eqn{\pi_i}{pi_i} computed from the measure of size by
 #'   `sondage::inclusion_prob()`.
 #' - With replacement or minimum replacement,
-#'   \eqn{w_i = 1 / E(n_i)}{w_i = 1/E(n_i)} with
-#'   \eqn{E(n_i) = n \cdot p_i}{E(n_i) = n * p_i}. A unit selected \eqn{k}
-#'   times appears \eqn{k} times, each with the same weight.
+#'   \eqn{w_i = 1 / E(K_i)}{w_i = 1/E(K_i)} with
+#'   \eqn{E(K_i) = n \cdot p_i}{E(K_i) = n * p_i}. A unit selected
+#'   \eqn{K_i}{K_i} times appears \eqn{K_i}{K_i} times, each with the same
+#'   weight.
 #'
 #' For every built-in method except `"pps_sps"` and `"pps_pareto"`, the
-#' resolved quantity is the design's true first-order inclusion probability
-#' or expected hit count. Those two, and registered methods declared
-#' `probabilities = "approximate"`, honor it only to a documented
-#' approximation, so `.weight` is the inverse of a target probability. That
-#' is standard practice for these methods and the deviation is typically
-#' small, but it is a bias of the method. The tier is recorded per stage in
-#' the frame digest, reported by [frame_summary()] as the `probabilities`
-#' column, and flagged by `summary()`.
+#' resolved quantity is the first-order inclusion probability or expected
+#' number of hits of the design. For these two methods, and for registered
+#' methods declared with `probabilities = "approximate"`, it is a target
+#' that the method reaches only approximately, so `.weight` is the inverse
+#' of a target probability. This is the usual practice for these methods.
+#' The difference is usually small, but it is a bias of the method. The
+#' probability tier is recorded by stage in the frame digest, reported by
+#' [frame_summary()] in the `probabilities` column, and marked by
+#' [summary()][summary.tbl_sample].
 #'
-#' Across \eqn{K} stages the weight is the product of the stage weights,
-#' each resolved within the clusters selected at earlier stages:
+#' Across \eqn{K} stages, the weight is the product of the stage weights,
+#' each resolved within the clusters selected at the earlier stages:
 #' \deqn{w_i = \prod_{k=1}^{K} \frac{1}{q_i^{(k \mid S^{(k-1)})}}}{w_i = prod_k 1 / q_i(k | S(k-1))}
-#' For an all-WOR design this is the inverse of the overall inclusion
-#' probability. A WR or PMR stage contributes an occurrence-level factor. For
-#' example, 5 of 30 EAs in a region and then 12 of 50 households in each
-#' selected EA give \eqn{(30/5) \times (50/12) = 25}{(30/5) * (50/12) = 25}.
+#' For a design without replacement at every stage, this is the inverse of
+#' the overall inclusion probability. A WR or PMR stage contributes a factor
+#' for each hit. For example, 5 of 30 EAs in a region and then 12 of 50
+#' households in each selected EA give
+#' \eqn{(30/5) \times (50/12) = 25}{(30/5) * (50/12) = 25}.
 #'
-#' A new phase executed on an earlier phase's sample multiplies the phase-1
-#' weight by the conditional phase-2 weight,
+#' A new phase executed on the sample of an earlier phase multiplies the
+#' phase-1 weight by the conditional phase-2 weight,
 #' \eqn{w_i = w_i^{(1)} \times w_i^{(2 \mid 1)}}{w_i = w_i(1) * w_i(2 | 1)},
 #' which gives the double-expansion estimator, the \eqn{\pi^*}{pi*} estimator
 #' of \enc{Särndal}{Sarndal}, Swensson and Wretman (1992, sec. 9.3).
@@ -145,9 +163,9 @@
 #'
 #' @name sample_columns
 #' @family reference topics
-#' @seealso [execute()] which produces them, [frame_summary()] for the
-#'   population structure behind them, [as_svydesign()] for how they are
-#'   translated for \pkg{survey}
+#' @seealso [execute()], which generates them, [frame_summary()] for the
+#'   population structure of the sample, [as_svydesign()] for their use in
+#'   the export to \pkg{survey}.
 NULL
 
 #' Create a new sampling_design object
@@ -432,7 +450,7 @@ is_tbl_sample <- function(x) {
 
 #' Coerce to a tbl_sample
 #'
-#' Restores the `tbl_sample` class on a data frame that carries sampling
+#' Restores the `tbl_sample` class on a data frame that has sampling
 #' attributes (`design`, `stages_executed`) but has lost its class, for
 #' example after a tidyr operation such as [tidyr::uncount()].
 #'
@@ -463,7 +481,7 @@ is_tbl_sample <- function(x) {
 #' For an operational multi-stage listing, keep the unmodified partial sample
 #' as the first argument to [execute()] and pass the expanded plain object only
 #' as its frame. Restoring the listing itself is not required. A plain object
-#' that still carries sample provenance is rejected as the frame of a fresh
+#' that still has sample provenance is rejected as the frame of a fresh
 #' design execution, because that would rerun stage 1.
 #'
 #' Other operations strip both class and attributes and are
@@ -475,7 +493,7 @@ is_tbl_sample <- function(x) {
 #' @param x A data frame with sampling attributes.
 #' @param ... Must be empty.
 #'
-#' @return A `tbl_sample`, or an error if `x` does not carry the
+#' @return A `tbl_sample`, or an error if `x` does not have the
 #'   required attributes.
 #'
 #' @examples
@@ -515,7 +533,7 @@ as_tbl_sample.data.frame <- function(x, ...) {
     abort_samplyr(
       c(
         "Cannot coerce to {.cls tbl_sample}.",
-        "i" = "The object does not carry the required sampling attributes."
+        "i" = "The object does not have the required sampling attributes."
       ),
       class = "samplyr_error_tbl_sample_missing_attributes"
     )
@@ -537,7 +555,7 @@ as_tbl_sample.data.frame <- function(x, ...) {
 #' the original design object used to create the sample, including all stage
 #' specifications, labels, stratification, clustering, and draw settings.
 #' One difference is possible: at a stage whose cluster ids repeat across its
-#' strata, the cluster key also holds the strata it was read within, and
+#' strata, the cluster key also contains the strata it was read within, and
 #' prints as `town (within county)`. See [cluster_by()].
 #'
 #' This is especially useful for:
@@ -628,8 +646,8 @@ get_stages_executed <- function(x) {
 #' drop or duplicate rows) keep the class but mark the sample as
 #' modified: the stored design then no longer describes the data, so
 #' design-based computations ([as_svydesign()], [joint_expectation()],
-#' [design_effect()]) refuse the sample and point to survey-side
-#' domain analysis instead. Dropping an internal design column
+#' [design_effect()]) stop with an error on the sample and point to
+#' survey-side domain analysis instead. Dropping an internal design column
 #' (for example `select()` without `.fpc_1`) is marked the same way,
 #' because the export would silently change (a missing FPC column
 #' falls back to no finite population correction). Reordering rows,
@@ -830,13 +848,13 @@ dplyr_row_slice.tbl_sample <- function(data, i, ...) {
 
 #' Extract one replicate of a stack with `filter()`
 #'
-#' When random-size draws leave one replicate of a stack with rows, a
-#' filter to it keeps every row, so the row set does not show the choice.
-#' A filter whose conditions name `.replicate` and whose result holds one
-#' replicate is then marked as an extraction of it, which the integrity
-#' record verifies as for any other replicate. Other filters, reorderings
-#' and base subsetting keep the stack. `.by` and `.preserve` are not
-#' conditions: grouping by `.replicate` selects nothing.
+#' When only one replicate of a stack has rows after random-size draws, a filter
+#' to it keeps every row, so the choice is not visible in the row set. A filter
+#' whose conditions name `.replicate` and whose result contains one replicate is
+#' then marked as an extraction of it, and checked against the integrity record
+#' as any other replicate. Other filters, reorderings and base subsetting keep
+#' the stack. `.by` and `.preserve` are not conditions: grouping by `.replicate`
+#' selects nothing.
 #'
 #' @exportS3Method dplyr::filter
 #' @noRd
@@ -857,7 +875,7 @@ filter.tbl_sample <- function(.data, ...) {
   out
 }
 
-#' Whether a filter result holds one replicate of a stack with several
+#' Whether a filter result contains one replicate of a stack with several
 #' @noRd
 takes_one_replicate <- function(out, data) {
   is_tbl_sample(out) &&
@@ -877,12 +895,15 @@ takes_one_replicate <- function(out, data) {
 #' @param x A `tbl_sample` object.
 #' @param value New column names
 #' @return A tbl_sample, marked as modified if an internal design
-#'   column was renamed
+#'   column was renamed, or a plain tibble if `.weight` was renamed
 #' @export
 #' @keywords internal
 `names<-.tbl_sample` <- function(x, value) {
   internal_cols <- samplyr_internal_cols(x)
   out <- NextMethod()
+  if (is_tbl_sample(out) && !".weight" %in% names(out)) {
+    return(demote_to_tibble(out))
+  }
   if (is_tbl_sample(out) && !all(internal_cols %in% names(out))) {
     out <- mark_sample_modified(out, "columns")
   }
@@ -893,7 +914,7 @@ takes_one_replicate <- function(out, data) {
 #'
 #' mutate() and friends funnel through dplyr_col_modify(). Overwriting
 #' or dropping an internal design column (`.weight`, `.weight_k`,
-#' `.fpc_k`, `.draw_k`, `.certainty_k`, `.zone_k`, `.variance_group_k`,
+#' `.fpc_k`, `.draw_k`, `.certainty_k`, `.zone_k`, `.variance_stratum_k`,
 #' `.reserve_k`, `.replicate`, `.sample_id`, `.panel`) breaks the link
 #' between the data and the stored design, so the result is marked as
 #' modified. Adding or changing ordinary data columns is unaffected.

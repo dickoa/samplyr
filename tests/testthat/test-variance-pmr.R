@@ -192,7 +192,7 @@ test_that("a pair never selected together has no exact form", {
 
 ## T3. One stage
 
-test_that("a single-stage Chromy sample takes both forms on its extra hits", {
+test_that("the three forms apply to the extra hits of a single-stage Chromy sample", {
   skip_if_not_installed("survey")
   frame <- pmr_frame()
   mu <- 6 * frame$size / sum(frame$size)
@@ -219,10 +219,21 @@ test_that("a single-stage Chromy sample takes both forms on its extra hits", {
   # The reading with replacement needs the hits' units only.
   summary_digest <- execute(design, frame, seed = 3)
   expect_equal(pmr_variance(summary_digest), wr_by_hand(z[extra]))
-  expect_error(
+  err <- expect_error(
     pmr_variance(summary_digest, minimum_replacement = "syg"),
     class = "samplyr_error_variance_joint_unavailable"
   )
+  text <- gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err)))
+  expect_match(text, "Stage 1's joint expected hits cannot", fixed = TRUE)
+  expect_match(text, "the expected number of hits of every unit", fixed = TRUE)
+  expect_no_match(text, "probabilit")
+  parent <- gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err$parent)))
+  expect_match(
+    parent,
+    "The expected hits of stage 1 were recorded",
+    fixed = TRUE
+  )
+  expect_match(parent, "record the expected hits of every unit", fixed = TRUE)
 })
 
 test_that("repeated hits of an element stage are traced through the digest", {
@@ -244,7 +255,7 @@ test_that("repeated hits of an element stage are traced through the digest", {
   expect_equal(pmr_variance(s), wr_by_hand((frame$y / mu)[s$id]))
 })
 
-test_that("a pool of whole expected hits has no variance at its stage", {
+test_that("a pool of integer expected hits has no variance at its stage", {
   skip_if_not_installed("survey")
   frame <- data.frame(id = 1:4, size = c(4, 4, 2, 2), y = c(3, 8, 1, 6))
   for (method in c("pps_chromy", "pps_systematic_mr")) {
@@ -268,7 +279,7 @@ test_that("a pool of whole expected hits has no variance at its stage", {
     draw(n = 2) |>
     execute(clusters, seed = 2)
   df <- as.data.frame(s)
-  # Each hit keeps the variance of its own draw of 2 from 5.
+  # Each hit keeps the variance of its draw of 2 from 5.
   within <- tapply(df$.weight * df$y, df$.draw_1, function(u) {
     2 * (1 - 2 / 5) * sum((u - mean(u))^2)
   })
@@ -279,8 +290,8 @@ test_that("a pool of whole expected hits has no variance at its stage", {
 ## T4. Two stages
 
 ## The variance by hand: the stage-1 term of each stratum on the units
-## holding an extra hit, and each hit's own SRS variance times the
-## multiplier of its unit. A stratum with one extra hit reads every hit as a
+## with an extra hit, and each hit's SRS variance times the
+## multiplier of its unit. A stratum with one extra hit treats every hit as a
 ## draw.
 pmr_two_stage_by_hand <- function(df, frame, form, n = c(a = 3, b = 3)) {
   total <- 0
@@ -324,7 +335,7 @@ pmr_two_stage_by_hand <- function(df, frame, form, n = c(a = 3, b = 3)) {
   list(variance = unname(total), fallbacks = fallbacks)
 }
 
-## Region a's fractional parts sum to one with 3 draws, so it holds a single
+## Region a's fractional parts sum to one with 3 draws, so it has a single
 ## extra hit on every sample, and to two with 4 draws. Region b's sum to two.
 pmr_two_stage_design <- function(n) {
   sampling_design() |>
@@ -373,7 +384,7 @@ test_that("a stratified two-stage Chromy sample matches the forms by hand", {
           hand$variance,
           info = paste(take, seed, form)
         )
-        # Region a reads every hit as a draw in the first take only.
+        # Region a treats every hit as a draw with 3 draws only.
         expect_identical(hand$fallbacks, if (take == "several") 0 else 1)
         expect_identical(
           pmr_record(s, form),
@@ -398,7 +409,7 @@ test_that("a stratified two-stage Chromy sample matches the forms by hand", {
   )
 })
 
-test_that("the exact form is refused where a single unit holds the extra hit", {
+test_that("the exact form is an error where a single unit has the extra hit", {
   skip_if_not_installed("survey")
   frame <- pmr_cluster_frame()
   s <- execute(
@@ -413,13 +424,13 @@ test_that("the exact form is refused where a single unit holds the extra hit", {
     class = "samplyr_error_variance_singleton"
   )
   expect_snapshot(pmr_variance(s, minimum_replacement = "syg"), error = TRUE)
-  # A sample without such a stage records nothing.
+  # A sample without such a stage has no record.
   srs <- sampling_design() |> draw(n = 5) |> execute(pmr_frame(), seed = 1)
   expect_null(pmr_record(srs, "syg")$minimum_replacement)
 })
 
 ## Oracle, rung 2: expected hits c(1.1, 1.2, 1.3, 0.4) with 4 draws. One
-## unit takes the single extra hit, unit k with probability f_k, so the four
+## unit receives the single extra hit, unit k with probability f_k, so the four
 ## samples and their probabilities are written here. The estimator is the
 ## same on each, and its variance over them is the design variance.
 test_that("one extra hit has no exact form, and the reading with replacement is above the truth", {
@@ -543,15 +554,15 @@ test_that("the forms survive a row permutation, a continuation and a replay", {
   }
 })
 
-## T5. What stays refused
+## T5. What remains unsupported
 
-test_that("a systematic walk with one extra hit is refused for its method", {
+test_that("a systematic walk with one extra hit is an error for its method", {
   skip_if_not_installed("survey")
   frame <- data.frame(id = 1:4, size = c(1.1, 1.2, 1.3, 0.4), y = c(0, 0, 3, 4))
   s <- sampling_design() |>
     draw(n = 4, method = "pps_systematic_mr", mos = size) |>
     execute(frame, seed = 1, frame_digest = "full")
-  # The walk has no exact form at all, which is the refusal that wins.
+  # The walk has no exact form, and that error takes precedence.
   expect_error(
     pmr_variance(s, minimum_replacement = "syg"),
     class = "samplyr_error_variance_method_unsupported"
@@ -598,38 +609,123 @@ test_that("systematic minimum replacement takes the reading with replacement onl
   })
 })
 
-test_that("a registered method whose hits leave the whole part or one more is refused", {
+test_that("hits outside the minimum-replacement bounds are not supported", {
   skip_if_not_installed("survey")
-  on.exit(sondage::unregister_method("test_heap"), add = TRUE)
-  heap <- function(hits, n = NULL, prn = NULL, ...) {
-    rep(which.max(hits), round(sum(hits)))
+  on.exit(sondage::unregister_method("test_mpmr"), add = TRUE)
+  multinomial <- function(hits, n = NULL, prn = NULL, ...) {
+    sample.int(length(hits), n, replace = TRUE, prob = hits)
   }
-  sondage::register_method(
-    "test_heap",
-    "wr",
-    sample_fn = heap,
-    variance_family = "pmr",
-    probabilities = "exact"
-  )
+  register <- function(family) {
+    sondage::register_method(
+      "test_mpmr",
+      "wr",
+      sample_fn = multinomial,
+      variance_family = family,
+      probabilities = "exact"
+    )
+  }
+  register("pmr")
+  frame <- pmr_frame()
   s <- sampling_design() |>
-    draw(n = 6, method = "pps_test_heap", mos = size) |>
-    execute(pmr_frame(), seed = 1)
-  expect_identical(nrow(s), 6L)
-  expect_error(
+    draw(n = 6, method = "pps_test_mpmr", mos = size) |>
+    execute(frame, seed = 1)
+  mu <- 6 * frame$size / sum(frame$size)
+  hits <- tabulate(s$id, 10)
+  expect_identical(sum(hits), 6L)
+  expect_true(any(hits < floor(mu) | hits > ceiling(mu)))
+  refusal <- expect_error(
     as_svrepdesign(s, type = "gen_boot"),
     class = "samplyr_error_variance_method_unsupported"
   )
+  expect_match(
+    conditionMessage(refusal),
+    "is registered with `variance_family = \"pmr\"`",
+    fixed = TRUE
+  )
+  expect_match(
+    gsub("\\s+", " ", conditionMessage(refusal)),
+    "Unregister the method with `sondage::unregister_method(\"test_mpmr\")`",
+    fixed = TRUE
+  )
+  # The recovery of the message: register again with the family of the
+  # selection, then draw and execute again.
+  sondage::unregister_method("test_mpmr")
+  register("wr")
+  again <- sampling_design() |>
+    draw(n = 6, method = "pps_test_mpmr", mos = size) |>
+    execute(frame, seed = 1)
+  expect_identical(again$id, s$id)
+  rep <- as_svrepdesign(again, type = "gen_boot")
+  expect_s3_class(rep, "svyrep.design")
+  # Every hit is a draw with replacement: the weights are 1 / mu per hit.
+  expect_equal(again$.weight, 1 / mu[again$id])
 })
 
-test_that("a registered method has no exact form, whatever its joint expected hits", {
+test_that("a registered minimum-replacement method is reported as the built-in one", {
+  skip_if_not_installed("survey")
+  on.exit(sondage::unregister_method("test_chromy"), add = TRUE)
+  chromy <- function(hits, n = NULL, prn = NULL, ...) {
+    sondage::unequal_prob_wr(hits, method = "chromy")$sample
+  }
+  sondage::register_method(
+    "test_chromy",
+    "wr",
+    sample_fn = chromy,
+    variance_family = "pmr",
+    probabilities = "exact"
+  )
+  samples <- lapply(c("pps_chromy", "pps_test_chromy"), function(method) {
+    sampling_design() |>
+      draw(n = 6, method = method, mos = size) |>
+      execute(pmr_frame(), seed = 4)
+  })
+  expect_identical(samples[[2]]$id, samples[[1]]$id)
+  reports <- lapply(samples, variance_estimators)
+  expect_identical(reports[[2]]$status, reports[[1]]$status)
+  expect_identical(reports[[2]]$class, reports[[1]]$class)
+  note <- reports[[2]]$note
+  names(note) <- reports[[2]]$estimator
+  expect_match(
+    note[["Taylor linearization"]],
+    "The minimum-replacement draw at stage 1 is treated as drawn with",
+    fixed = TRUE
+  )
+  expect_match(
+    note[["Bootstrap"]],
+    "as in every export except the generalized replicates and random groups",
+    fixed = TRUE
+  )
+
+  warned <- expect_warning(
+    as_svrepdesign(samples[[2]], type = "bootstrap", replicates = 20),
+    class = "samplyr_warning_replicate_wr_first_stage"
+  )
+  expect_match(
+    gsub("\\s+", " ", conditionMessage(warned)),
+    paste(
+      "Under \"bootstrap\", as in `as_svydesign()`, minimum replacement is",
+      "treated this way"
+    ),
+    fixed = TRUE
+  )
+  expect_no_warning(as_svrepdesign(samples[[2]], type = "gen_boot"))
+
+  # As a first phase, the registered method has the built-in's report.
+  phase2 <- sampling_design() |> draw(n = 3)
+  twophase <- lapply(samples, function(s) variance_estimators(phase2, s))
+  expect_identical(twophase[[2]]$status, twophase[[1]]$status)
+  expect_identical(twophase[[2]]$class, twophase[[1]]$class)
+})
+
+# Four units at 1.5 expected hits. Each has one hit, and one extra hit
+# goes to unit 1 or 2 and one to unit 3 or 4. Two units of a pair never
+# have an extra hit together, while their joint expected hits are
+# positive, so Sen-Yates-Grundy on the extra hits would be 0 on each of
+# the four samples. The variance of the total is 2.
+test_that("a registered method has no exact form, for any joint expected hits", {
   skip_if_slow()
   skip_if_not_installed("survey")
   on.exit(sondage::unregister_method("test_booked"), add = TRUE)
-  # Four units at 1.5 expected hits. Each holds one hit, and one extra hit
-  # goes to unit 1 or 2 and one to unit 3 or 4. Two units of a pair never
-  # hold an extra hit together, while their joint expected hits are
-  # positive, so Sen-Yates-Grundy on the extra hits would be 0 on each of
-  # the four samples. The variance of the total is 2.
   frame <- data.frame(id = 1:4, size = 1, y = c(1, 4, 2, 5))
   outcome <- c(1L, 3L)
   booked <- function(hits, n = NULL, prn = NULL, ...) sort(c(1:4, outcome))
@@ -684,9 +780,8 @@ test_that("a registered method has no exact form, whatever its joint expected hi
   # The four samples have the same probability.
   expect_gt(mean(approximate), truth)
 
-  # The refusal is for the method. It does not wait for joint expected
-  # hits the method never gave, and it wins over the refusal of a stratum
-  # with a single extra hit.
+  # The error concerns the method, needs no joint expected hits, and takes
+  # precedence over the error of a stratum with a single extra hit.
   sondage::unregister_method("test_booked")
   sondage::register_method(
     "test_booked",
@@ -749,5 +844,52 @@ test_that("the report names the reading of a minimum-replacement stage", {
   report <- variance_estimators(s)
   rows <- report[grepl("as_svrepdesign\\(.*gen_boot", report$call), ]
   expect_identical(rows$status, "approximate")
-  expect_match(rows$note, "beyond the whole part")
+  expect_match(rows$note, "beyond the integer part")
+})
+
+test_that("the first-stage warning names the minimum-replacement options", {
+  skip_if_not_installed("survey")
+  on.exit(sondage::unregister_method("test_chromy_warn"), add = TRUE)
+  sondage::register_method(
+    "test_chromy_warn",
+    "wr",
+    sample_fn = function(hits, n = NULL, prn = NULL, ...) {
+      sondage::unequal_prob_wr(hits, method = "chromy")$sample
+    },
+    variance_family = "pmr",
+    probabilities = "exact"
+  )
+  texts <- lapply(c("pps_chromy", "pps_test_chromy_warn"), function(method) {
+    s <- sampling_design() |>
+      draw(n = 6, method = method, mos = size) |>
+      execute(pmr_frame(), seed = 4)
+    w <- expect_warning(
+      as_svrepdesign(s, type = "bootstrap", replicates = 10),
+      class = "samplyr_warning_replicate_wr_first_stage"
+    )
+    gsub("\\s+", " ", cli::ansi_strip(conditionMessage(w)))
+  })
+  for (text in texts) {
+    expect_match(
+      text,
+      "by default, the extra hits are treated as drawn with replacement",
+      fixed = TRUE
+    )
+    expect_no_match(text, "The dependence is included", fixed = TRUE)
+  }
+  for (text in texts) {
+    expect_match(
+      text,
+      "where a single unit has an extra hit, every hit is treated this way",
+      fixed = TRUE
+    )
+  }
+  expect_match(texts[[1]], "minimum_replacement = \"syg\"", fixed = TRUE)
+  expect_match(texts[[1]], "expected hits of every unit", fixed = TRUE)
+  expect_match(
+    texts[[1]],
+    "stops with an error on a stratum with a single extra hit",
+    fixed = TRUE
+  )
+  expect_no_match(texts[[2]], "syg", fixed = TRUE)
 })

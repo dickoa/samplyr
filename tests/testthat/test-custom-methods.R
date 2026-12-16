@@ -99,7 +99,7 @@ test_that("draw() validates frac <= 1 for custom WOR methods", {
 
   expect_error(
     sampling_design() |> draw(frac = 1.5, method = "pps_test_wor", mos = size),
-    "cannot exceed 1",
+    "must be at most 1",
     class = "samplyr_error_alloc_frac_wor_bounds"
   )
 })
@@ -392,7 +392,7 @@ joint_route_row <- function(s, frame) {
   as.list(rows[rows$estimator == "Linearization, joint probabilities", ])
 }
 
-test_that("a registered method without joint_fn is refused, typed", {
+test_that("a registered method without joint_fn is a typed error", {
   on.exit(sondage::unregister_method("test_wor"), add = TRUE)
   on.exit(sondage::unregister_method("test_wr"), add = TRUE)
   on.exit(sondage::unregister_method("test_cube"), add = TRUE)
@@ -428,12 +428,12 @@ test_that("a registered method without joint_fn is refused, typed", {
     for (frame in list(custom_frame, NULL)) {
       expect_error(
         joint_expectation(s, frame),
-        "Joint inclusion probabilities are unavailable.*registered without",
+        "Joint inclusion probabilities are not available.*registered without",
         class = "samplyr_error_joint_method_unsupported"
       )
     }
     row <- joint_route_row(s, custom_frame)
-    expect_identical(row$status, "refused")
+    expect_identical(row$status, "unsupported")
     expect_identical(row$class, "samplyr_error_joint_method_unsupported")
     expect_match(row$note, "registered without joint_fn")
   }
@@ -444,7 +444,7 @@ test_that("a registered method without joint_fn is refused, typed", {
   for (frame in list(custom_frame, NULL)) {
     expect_error(
       joint_expectation(wr, frame),
-      "Joint expected hits are unavailable.*registered without",
+      "Joint expected hits are not available.*registered without",
       class = "samplyr_error_joint_method_unsupported"
     )
   }
@@ -480,7 +480,7 @@ test_that("a registered joint_fn supplies the matrix and is not called approxima
   expect_identical(row$note, NA_character_)
 })
 
-test_that("joint_expectation() refuses a method no longer registered", {
+test_that("joint_expectation() stops with an error on a method no longer registered", {
   on.exit(sondage::unregister_method("test_wor"), add = TRUE)
   sondage::register_method(
     "test_wor",
@@ -534,7 +534,8 @@ test_that("joint_expectation() forwards nsim to registered WR joint_fn", {
 test_that("nsim goes only to a registered joint_fn that declares it", {
   on.exit(sondage::unregister_method("test_wr_plain"), add = TRUE)
   seen <- new.env(parent = emptyenv())
-  # No nsim among the formals: sondage refuses one given to such a method.
+  # No nsim among the formals: sondage stops with an error on one given to such
+  # a method.
   joint_fn <- function(hits, sample_idx = NULL, ...) {
     seen$extra <- names(list(...))
     if (!is.null(sample_idx)) {
@@ -561,7 +562,7 @@ test_that("nsim goes only to a registered joint_fn that declares it", {
   expect_no_error(joint_expectation(result, nsim = 37L))
   expect_false("nsim" %in% seen$extra)
 
-  # A built-in method takes nsim and reads none.
+  # A built-in method accepts nsim and does not use it.
   chromy <- sampling_design() |>
     draw(n = 10, method = "pps_chromy", mos = size) |>
     execute(custom_frame, seed = 1, frame_digest = "full")
@@ -721,6 +722,7 @@ test_that("custom random-size WOR cannot use fixed-size bootstrap as an escape h
 
   expect_error(
     as_svrepdesign(result, type = "subbootstrap", replicates = 20),
+    "random-size method",
     class = "samplyr_error_poisson_replicates"
   )
   if (requireNamespace("svrep", quietly = TRUE)) {
@@ -978,12 +980,12 @@ test_that("a method declaring spread still requires coordinates", {
   expect_error(
     sampling_design() |>
       draw(n = 10, method = "balanced_test_both", aux = size),
-    "requires.*spread",
+    "`spread` coordinates are required",
     class = "samplyr_error_draw_method_argument"
   )
   expect_error(
     sampling_design() |> draw(n = 10, method = "balanced_test_both"),
-    "requires.*spread",
+    "`spread` coordinates are required",
     class = "samplyr_error_draw_method_argument"
   )
   expect_error(
@@ -997,7 +999,7 @@ test_that("a method declaring spread still requires coordinates", {
     samplyr_error_draw_method_argument = function(e) e
   )
   expect_s3_class(builtin, "samplyr_error_draw_method_argument")
-  expect_match(conditionMessage(builtin), "requires.*spread")
+  expect_match(conditionMessage(builtin), "`spread` coordinates are required")
   expect_no_match(conditionMessage(builtin), "register the function again")
 })
 
@@ -1027,7 +1029,7 @@ test_that("a second registration without spread draws with aux alone", {
   expect_error(
     sampling_design() |>
       draw(n = 10, method = "balanced_test_opt_spread", aux = size),
-    "requires.*spread",
+    "`spread` coordinates are required",
     class = "samplyr_error_draw_method_argument"
   )
 
@@ -1044,7 +1046,7 @@ test_that("a second registration without spread draws with aux alone", {
   expect_equal(s_aux$.weight, s_cube$.weight)
 })
 
-test_that("a spread-only registration still refuses aux", {
+test_that("a spread-only registration still does not accept aux", {
   on.exit(sondage::unregister_method("test_spread"), add = TRUE)
   sondage::register_method(
     "test_spread",
@@ -1059,12 +1061,12 @@ test_that("a spread-only registration still refuses aux", {
   expect_error(
     sampling_design() |>
       draw(n = 10, method = "balanced_test_spread", aux = size, spread = id),
-    "does not support ordinary auxiliary",
+    "are not supported with",
     class = "samplyr_error_draw_method_argument"
   )
 })
 
-test_that("a registered spatial method keeps the spread refusal", {
+test_that("a registered spatial method keeps the spread error", {
   on.exit(sondage::unregister_method("test_sp"), add = TRUE)
   sondage::register_method(
     "test_sp",
@@ -1085,7 +1087,7 @@ test_that("a registered spatial method keeps the spread refusal", {
     class = "samplyr_error_joint_method_unsupported"
   )
   row <- joint_route_row(s, custom_frame)
-  expect_identical(row$status, "refused")
+  expect_identical(row$status, "unsupported")
   expect_match(row$note, "declared constraints")
 })
 
@@ -1211,7 +1213,7 @@ test_that("the joint route honors on_empty for a random-size method", {
   )
 })
 
-test_that("the joint route refuses a fixed-size draw off a stratum's take", {
+test_that("the joint route stops with an error on a fixed-size draw off a stratum's sample size", {
   on.exit(sondage::unregister_method("test_strata"), add = TRUE)
   register_toy_strata(function(pik, aux = NULL, strata = NULL, ...) {
     seq_len(round(sum(pik)))
@@ -1259,7 +1261,7 @@ test_that("a design file keeps a method on the joint route", {
   )
 })
 
-test_that("custom balanced methods export like the built-in cube", {
+test_that("custom balanced methods are exported like the built-in cube", {
   skip_if_not_installed("survey")
   on.exit(sondage::unregister_method("test_cube"), add = TRUE)
   sondage::register_method(
@@ -1305,7 +1307,7 @@ test_that("custom balanced methods respect the two-stage limit", {
 
   expect_error(
     execute(three_stage, custom_frame, seed = 1),
-    "at most 2 stages",
+    "At most two stages of a design can use a balanced method",
     class = "samplyr_error_draw_method_argument"
   )
 })
@@ -1323,7 +1325,7 @@ test_that("custom balanced methods count as WOR for frac validation", {
   expect_error(
     sampling_design() |>
       draw(frac = 1.5, method = "balanced_test_cube", mos = size),
-    "cannot exceed 1",
+    "must be at most 1",
     class = "samplyr_error_alloc_frac_wor_bounds"
   )
 
@@ -1374,14 +1376,14 @@ test_that("frac > 1 follows the declared type, not the method name", {
   # Custom WOR methods still reject frac > 1
   expect_error(
     sampling_design() |> draw(frac = 1.5, method = "pps_test_wor", mos = size),
-    "cannot exceed 1",
+    "must be at most 1",
     class = "samplyr_error_alloc_frac_wor_bounds"
   )
 
   # Built-in behavior unchanged on both sides
   expect_error(
     sampling_design() |> draw(frac = 1.5, method = "srswor"),
-    "cannot exceed 1",
+    "must be at most 1",
     class = "samplyr_error_alloc_frac_wor_bounds"
   )
   s_builtin <- sampling_design() |>
@@ -1392,7 +1394,7 @@ test_that("frac > 1 follows the declared type, not the method name", {
 
 ## Declared variance_family (sondage register_method)
 
-test_that("draw() carries a declared variance_family into the draw_spec", {
+test_that("draw() passes a declared variance_family to the draw_spec", {
   on.exit(sondage::unregister_method("test_pois"), add = TRUE)
   on.exit(sondage::unregister_method("test_wor"), add = TRUE)
   sondage::register_method(
@@ -1415,7 +1417,7 @@ test_that("draw() carries a declared variance_family into the draw_spec", {
     draw(n = 20, method = "pps_test_pois", mos = size, prn = prn_col)
   expect_identical(design$stages[[1]]$draw_spec$method_variance, "poisson")
 
-  # Undeclared methods carry NULL: consumers fall back to inference
+  # Undeclared methods have NULL: consumers fall back to inference
   design_undeclared <- sampling_design() |>
     draw(n = 10, method = "pps_test_wor", mos = size)
   expect_null(design_undeclared$stages[[1]]$draw_spec$method_variance)
@@ -1490,7 +1492,7 @@ test_that("a declared variance_family overrides stage-kind inference", {
   )
 
   # An undeclared family falls back to type/fixed inference, and an
-  # unknown one is refused, since inferring over it could misread it.
+  # unknown one is an error, since an inference from it could be wrong.
   expect_identical(
     kind_for(method = "pps_x", method_type = "wor", method_fixed = TRUE),
     "pps_wor"
@@ -1528,7 +1530,7 @@ test_that("declared poisson family exports like the built-in pps_poisson", {
     execute(custom_frame, seed = 7)
   expect_identical(sort(s_custom$id), sort(s_builtin$id))
 
-  # The declaration gives exact Poisson linearization instead of a refusal
+  # The declaration gives exact Poisson linearization instead of an error
   se_custom <- as.numeric(
     survey::SE(survey::svytotal(~id, as_svydesign(s_custom)))
   )
@@ -1539,7 +1541,7 @@ test_that("declared poisson family exports like the built-in pps_poisson", {
   expect_equal(se_custom, se_builtin, tolerance = 1e-10)
 })
 
-test_that("declared unsupported family refuses linearization, keeps bootstrap", {
+test_that("a declared unsupported family makes linearization an error and keeps bootstrap", {
   skip_if_not_installed("survey")
   on.exit(sondage::unregister_method("test_unsup"), add = TRUE)
   # The declared family overrides the pps_wor inference for fixed-size WOR
@@ -1645,8 +1647,8 @@ drift_design_file <- function() {
   path
 }
 
-test_that("execute() refuses a restored design whose method contract moved", {
-  # The sample carries the recorded variance_family, so a new one is refused.
+test_that("execute() stops with an error on a restored design whose method contract changed", {
+  # The sample has the recorded variance_family, so a new one is an error.
   on.exit(try(sondage::unregister_method("drift"), silent = TRUE), add = TRUE)
   register_drift_method()
   path <- drift_design_file()
@@ -1664,8 +1666,8 @@ test_that("execute() refuses a restored design whose method contract moved", {
   )
 })
 
-test_that("execute() warns, and does not refuse, on implementation drift alone", {
-  # The declared contract still holds, so the sample means what it says.
+test_that("execute() warns, without an error, on implementation drift alone", {
+  # The declared contract is still met, so the sample is valid.
   on.exit(try(sondage::unregister_method("drift"), silent = TRUE), add = TRUE)
   register_drift_method()
   path <- drift_design_file()
@@ -1683,7 +1685,7 @@ test_that("execute() warns, and does not refuse, on implementation drift alone",
   expect_identical(nrow(result), 20L)
 })
 
-test_that("replay_design() still refuses implementation drift", {
+test_that("replay_design() still stops with an error on implementation drift", {
   # A replay reproduces one specific sample, so this drift is fatal.
   on.exit(try(sondage::unregister_method("drift"), silent = TRUE), add = TRUE)
   register_drift_method()
@@ -1713,7 +1715,7 @@ test_that("an unchanged registration passes both paths silently", {
   )
 })
 
-test_that("replay_design() refuses a method that is no longer registered", {
+test_that("replay_design() stops with an error on a method that is no longer registered", {
   on.exit(try(sondage::unregister_method("drift"), silent = TRUE), add = TRUE)
   register_drift_method()
   path <- drift_design_file()
@@ -1782,7 +1784,7 @@ test_that("a custom random-size frac keeps its expected size unrounded", {
     )
   }
 
-  # Rounding gave 3 units and chance 0.3 while the target read 2.6.
+  # Rounding gave 3 units and probability 0.3 while the target was 2.6.
   expect_equal(
     take(frac = 0.26),
     list(n_target = 2.6, n_expected = 2.6, chance = 0.26, drawn = 0.26)
@@ -1866,7 +1868,7 @@ test_that("built-in methods keep their frac behavior", {
 
 ## A fractional n is an expected size for random-size methods
 
-test_that("random-size methods take a fractional n as their expected size", {
+test_that("random-size methods accept a fractional n as their expected size", {
   register_frac_rs()
   frame <- data.frame(id = 1:10, size = 1)
   designs <- list(
@@ -1943,7 +1945,7 @@ test_that("a fractional n keeps certainty, joint probabilities and replay", {
   expect_equal(replayed$.weight, s$.weight)
 })
 
-test_that("fixed-size methods and allocation still need a whole n", {
+test_that("fixed-size methods and allocation still require a whole number n", {
   frame <- data.frame(id = 1:30, st = rep(c("a", "b"), c(10, 20)))
   refused <- list(
     function() sampling_design() |> draw(n = 2.6),
@@ -1973,7 +1975,7 @@ test_that("fixed-size methods and allocation still need a whole n", {
     cnd <- expect_error(f(), class = "samplyr_error_alloc_n_integer")
     expect_match(
       cli::ansi_strip(conditionMessage(cnd)),
-      "Only a random-size method without `alloc`",
+      "can be fractional only for a random-size method without `alloc`",
       fixed = TRUE
     )
   }
@@ -1982,9 +1984,10 @@ test_that("fixed-size methods and allocation still need a whole n", {
 ## A variance family this version does not read
 
 # sondage may add families before samplyr reads them. Every entry point
-# must refuse one rather than infer a variance from the method's type.
+# must stop with an error rather than infer a variance from the method's
+# type.
 
-test_that("draw() refuses a declared variance family it does not read", {
+test_that("draw() stops with an error on a declared variance family it does not use", {
   on.exit(sondage::unregister_method("test_wor"), add = TRUE)
   sondage::register_method(
     "test_wor",
@@ -2002,9 +2005,14 @@ test_that("draw() refuses a declared variance family it does not read", {
     },
     .package = "sondage"
   )
-  expect_error(
+  cnd <- expect_error(
     sampling_design() |> draw(n = 10, method = "pps_test_wor", mos = size),
     class = "samplyr_error_unknown_variance_family"
+  )
+  expect_match(
+    conditionMessage(cnd),
+    "sondage::unregister_method(\"test_wor\")",
+    fixed = TRUE
   )
 })
 
@@ -2036,7 +2044,7 @@ test_that("a design file with an unknown variance family is refused", {
   )
 })
 
-test_that("stage-kind inference refuses an unknown family, never infers", {
+test_that("stage-kind inference stops with an error on an unknown family", {
   spec <- samplyr:::new_draw_spec(
     method = "pps_x",
     method_type = "wor",
@@ -2054,7 +2062,7 @@ test_that("stage-kind inference refuses an unknown family, never infers", {
 # A registered method of each new class gets the treatment of the built-ins
 # of that class: systematic ones the systematic policy, balanced ones
 # Brewer's approximation as the cube, and spatial and minimum-replacement
-# ones the refusals lpm2 and pps_chromy get.
+# ones the errors of lpm2 and pps_chromy.
 
 toy_systematic_fn <- function(pik, n = NULL, prn = NULL, ...) {
   sondage::unequal_prob_wor(pik, method = "systematic")$sample
@@ -2173,7 +2181,7 @@ test_that("each new class maps to the stage kind of its built-ins", {
   )
 })
 
-test_that("a registered systematic method carries the systematic policy", {
+test_that("a registered systematic method has the systematic policy", {
   skip_if_not_installed("survey")
   register_new_families()
   samples <- new_family_samples()
@@ -2230,7 +2238,7 @@ test_that("registered spatial and minimum-replacement methods are treated as the
   register_new_families()
   samples <- new_family_samples()
   # A registered minimum-replacement method is read with replacement on
-  # its extra hits, every hit here, since no unit expects a whole one.
+  # its extra hits, every hit here, since every expected hit count is below one.
   s <- samples$pmr
   expect_lt(max(1 / s$.weight), 1)
   boot <- as_svrepdesign(
@@ -2250,7 +2258,7 @@ test_that("registered spatial and minimum-replacement methods are treated as the
       info = name
     )
   }
-  # A registered spatial method takes the local mean form on its `spread`.
+  # A registered spatial method has the local mean form on its `spread`.
   s <- samples$spatial
   fay <- as_svrepdesign(s, type = "fay_gen_rep")
   z <- s$size * s$.weight
@@ -2277,7 +2285,7 @@ test_that("the report agrees with the exports for the new classes", {
   }
   row <- status("pmr", "gen_boot")
   expect_identical(row$status, "approximate")
-  expect_match(row$note, "beyond the whole part", fixed = TRUE)
+  expect_match(row$note, "beyond the integer part", fixed = TRUE)
   row <- status("spatial", "gen_boot")
   expect_identical(row$status, "approximate")
   expect_match(row$note, "local mean", fixed = TRUE)
@@ -2288,11 +2296,11 @@ test_that("the report agrees with the exports for the new classes", {
   expect_match(row$class, "samplyr_warning_systematic_variance", fixed = TRUE)
 })
 
-## A registered method that selects a unit with no chance
+## A registered method that selects a unit of inclusion probability zero
 
-# sondage does not check the chances of what a registered sample_fn
-# returns, so a selected unit of chance zero would reach samplyr's weights
-# as 1 / 0. Every entry point refuses it before the weights are stored.
+# sondage does not check the probabilities of the units a registered sample_fn
+# returns, so a selected unit of probability zero would reach samplyr's weights
+# as 1 / 0. Every entry point stops with an error before the weights are stored.
 
 zero_chance_wor <- function(pik, n = NULL, prn = NULL, ...) {
   zero <- which(pik == 0)[1]
@@ -2309,8 +2317,9 @@ zero_chance_frame <- function() {
   data.frame(id = 1:8, size = c(0, 5, 3, 4, 6, 2, 5, 3), y = 1:8)
 }
 
-test_that("a selected unit of chance zero is refused, without replacement or with", {
-  # sondage refuses the sample first, and samplyr reports it as its own.
+test_that("a selected unit of probability zero is an error, without replacement or with", {
+  # sondage stops with an error first, and samplyr reports it as its own
+  # error.
   on.exit(sondage::unregister_method("test_zero"), add = TRUE)
   on.exit(sondage::unregister_method("test_zero_wr"), add = TRUE)
   sondage::register_method(
@@ -2340,21 +2349,21 @@ test_that("a selected unit of chance zero is refused, without replacement or wit
   }
 })
 
-test_that("samplyr's own guard refuses a weight of a zero chance", {
+test_that("samplyr's own guard stops with an error on an infinite or missing weight", {
   # The second line of defense, for a selection that reached the weights
   # without sondage's check.
   expect_error(
     check_selected_chances(c(2, Inf), 1, "pps_x"),
-    class = "samplyr_error_zero_chance_selected"
+    class = "samplyr_error_selected_weight_invalid"
   )
   expect_error(
     check_selected_chances(c(2, NA), 1, "srswor"),
-    class = "samplyr_error_zero_chance_selected"
+    class = "samplyr_error_selected_weight_invalid"
   )
   expect_no_error(check_selected_chances(c(2, 1.5), 1, "srswor"))
 })
 
-test_that("a design file executed with a re-registered method is refused too", {
+test_that("a design file executed with a re-registered method is an error too", {
   on.exit(sondage::unregister_method("test_zero"), add = TRUE)
   sondage::register_method(
     "test_zero",
@@ -2394,10 +2403,10 @@ test_that("a design file executed with a re-registered method is refused too", {
   )
 })
 
-## A registered balanced method that also takes coordinates got the form
-## of its family with the spread ignored. No variance of a sample both
-## balanced and spread is derived, so every export with a form refuses it.
-test_that("a draw both balanced and spread is refused whatever its family", {
+## A registered balanced method that also takes coordinates got the form of its
+## family with the spread ignored. No variance of a sample both balanced and
+## spread is derived, so every export with a form stops with an error.
+test_that("a draw both balanced and spread is an error for every family", {
   skip_if_slow()
   skip_if_not_installed("survey")
   sondage::register_method(
@@ -2434,12 +2443,104 @@ test_that("a draw both balanced and spread is refused whatever its family", {
     variance_estimators(design, custom_frame)
   )) {
     rows <- match(calls, report$call)
-    expect_identical(report$status[rows], rep("refused", 3L))
+    expect_identical(report$status[rows], rep("unsupported", 3L))
     expect_identical(report$class[rows], rep(class, 3L))
   }
   # The generic bootstrap does not read the design's constraints.
   expect_s3_class(
     as_svrepdesign(s, type = "subbootstrap"),
     "svyrep.design"
+  )
+})
+
+test_that("an unsupported family is reported before hits are checked", {
+  skip_if_not_installed("survey")
+  on.exit(sondage::unregister_method("test_multi"), add = TRUE)
+  sondage::register_method(
+    "test_multi",
+    "wr",
+    sample_fn = function(hits, n = NULL, prn = NULL, ...) {
+      sample.int(length(hits), n, replace = TRUE, prob = hits)
+    },
+    variance_family = "unsupported",
+    probabilities = "exact"
+  )
+  frame <- data.frame(
+    id = 1:10,
+    size = c(40, 3, 5, 2, 6, 4, 30, 10, 12, 8),
+    y = (1:10)^2
+  )
+  design <- sampling_design() |>
+    draw(n = 6, method = "pps_test_multi", mos = size)
+  # Expected hits above 1 with the sizes of the frame, and 0.6 with equal
+  # sizes.
+  expected <- list(max = 6 * 40 / 120, equal = 0.6)
+  for (case in names(expected)) {
+    units <- frame
+    if (case == "equal") {
+      units$size <- rep(1, 10)
+    }
+    one <- execute(design, units, seed = 1)
+    expect_equal(max(1 / one$.weight), expected[[case]], info = case)
+    err <- expect_error(
+      as_svrepdesign(one, type = "gen_boot"),
+      class = "samplyr_error_variance_method_unsupported"
+    )
+    expect_match(conditionMessage(err), "subbootstrap", fixed = TRUE)
+    expect_s3_class(
+      as_svrepdesign(one, type = "subbootstrap"),
+      "svyrep.design"
+    )
+    two <- sampling_design() |> draw(n = 4) |> execute(one, seed = 2)
+    err <- expect_error(
+      as_svrepdesign(two, type = "gen_boot"),
+      class = "samplyr_error_variance_method_unsupported"
+    )
+    expect_no_match(conditionMessage(err), "subbootstrap", fixed = TRUE)
+    expect_match(conditionMessage(err), "ultimate-cluster", fixed = TRUE)
+  }
+})
+
+test_that("the subbootstrap is not advised for a two-phase sample", {
+  skip_if_not_installed("survey")
+  on.exit(sondage::unregister_method("test_both_spread"), add = TRUE)
+  sondage::register_method(
+    "test_both_spread",
+    "balanced",
+    sample_fn = function(pik, aux = NULL, spread = NULL, ...) {
+      sample.int(length(pik), round(sum(pik)))
+    },
+    supports_aux = TRUE,
+    supports_spread = TRUE,
+    variance_family = "unsupported",
+    probabilities = "exact"
+  )
+  frame <- data.frame(
+    psu = rep(1:40, each = 2),
+    size = rep(11:50, each = 2),
+    y = 1:80
+  )
+  first <- sampling_design() |>
+    draw(
+      n = 30,
+      method = "balanced_test_both_spread",
+      aux = size,
+      spread = c(psu, y)
+    ) |>
+    execute(frame, seed = 5)
+  err <- expect_error(
+    as_svrepdesign(first, type = "fay_gen_rep"),
+    class = "samplyr_error_variance_method_unsupported"
+  )
+  expect_match(conditionMessage(err), "subbootstrap", fixed = TRUE)
+  second <- sampling_design() |> draw(n = 10) |> execute(first, seed = 8)
+  err <- expect_error(
+    as_svrepdesign(second, type = "fay_gen_rep"),
+    class = "samplyr_error_variance_method_unsupported"
+  )
+  expect_no_match(conditionMessage(err), "subbootstrap", fixed = TRUE)
+  expect_error(
+    as_svrepdesign(second, type = "subbootstrap"),
+    class = "samplyr_error_svrep_twophase_unsupported"
   )
 })

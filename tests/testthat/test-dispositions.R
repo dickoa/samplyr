@@ -1,6 +1,6 @@
 ## Units a stage could not field, recorded with response_status
 
-# Two regions of 12 EAs. The listing holds exactly the households the frame
+# Two regions of 12 EAs. The listing contains exactly the households the frame
 # counts, so a PPS draw on `households` gives every household of a region
 # the same weight.
 disp_frame <- function() {
@@ -43,7 +43,7 @@ disp_stage1 <- function(...) {
   s1
 }
 
-test_that("recording keeps the units fielded and leaves weights unchanged", {
+test_that("a recorded sample contains the fielded units with their weights unchanged", {
   s1 <- disp_stage1()
   recorded <- execute(s1, response_status = ea_result, unit_size = households)
   worked <- s1$ea_result == "interview"
@@ -70,12 +70,12 @@ test_that("recording keeps the units fielded and leaves weights unchanged", {
   )
 })
 
-test_that("the export carries each unit not fielded at its weight times its size", {
+test_that("each unit not fielded is exported at its weight times its size", {
   skip_if_not_installed("survey")
   frame <- disp_frame()
   s1 <- disp_stage1()
   recorded <- execute(s1, response_status = ea_result, unit_size = households)
-  # The listing holds the fielded EAs only.
+  # The listing contains the fielded EAs only.
   listing <- disp_listing(frame)
   listing <- listing[listing$ea_id %in% recorded$ea_id, ]
   s2 <- execute(recorded, listing, seed = 12)
@@ -98,7 +98,7 @@ test_that("the export carries each unit not fielded at its weight times its size
   # Every household of a region weighs its region's households over 20.
   expect_equal(v$.weight[!added], unname(region_total[v$region[!added]] / 20))
   expect_equal(sum(weights(svy)), sum(frame$households))
-  # Each placeholder is a primary unit of its own, in its stratum.
+  # Each placeholder is a separate primary unit, in its stratum.
   psu <- svy$cluster[[1]]
   expect_false(any(psu[added] %in% psu[!added]))
   expect_identical(anyDuplicated(psu[added]), 0L)
@@ -139,7 +139,7 @@ test_that("redistribution by stratum gives the DHS cluster response rate", {
   expect_equal(sum(w[v$ea_result %in% c("noninterview", "unknown")]), 0)
 })
 
-test_that("AAPOR codes and factors are read as the reserve reads them", {
+test_that("AAPOR codes and factors are read as for a reserve", {
   s1 <- disp_stage1()
   numeric_codes <- c(
     interview = 1,
@@ -209,7 +209,7 @@ disp_three <- function() {
   )
 }
 
-test_that("units not fielded at two stages sit at their level in the export", {
+test_that("units not fielded at two stages are exported at their stage", {
   skip_if_not_installed("survey")
   three <- disp_three()
   svy <- as_svydesign(three$sample)
@@ -280,7 +280,7 @@ test_that("sequential redistribution multiplies the factors of each level", {
 
 ## Routes
 
-test_that("recording is refused where its rows cannot be placed", {
+test_that("recording is rejected where the rows of the units not fielded cannot be placed", {
   s1 <- disp_stage1()
   # The design's last stage.
   plain <- sampling_design() |>
@@ -313,7 +313,7 @@ test_that("recording is refused where its rows cannot be placed", {
   # Without a size, or with a size that is not a column.
   expect_error(
     execute(s1, response_status = ea_result),
-    "needs `unit_size`",
+    "`unit_size` is required to record stage",
     class = "samplyr_error_execute_argument"
   )
   expect_error(
@@ -323,7 +323,7 @@ test_that("recording is refused where its rows cannot be placed", {
   )
   expect_error(
     execute(s1, unit_size = households),
-    "goes with",
+    "requires `response_status`",
     class = "samplyr_error_execute_argument"
   )
   expect_error(
@@ -349,7 +349,7 @@ test_that("a sample drawn in panels is not recorded", {
   )
 })
 
-test_that("a reserve stage is settled, so unit_size is refused there", {
+test_that("unit_size is rejected at a stage with a reserve, which is finalized", {
   frame <- disp_frame()
   listed <- sampling_design() |>
     add_stage() |>
@@ -361,12 +361,12 @@ test_that("a reserve stage is settled, so unit_size is refused there", {
   listed$code <- ifelse(listed$.reserve_1 == 0L, 1, NA)
   expect_error(
     execute(listed, response_status = code, unit_size = households),
-    "not used when a reserve is settled",
+    "not used when a reserve is finalized",
     class = "samplyr_error_execute_argument"
   )
 })
 
-test_that("codes and sizes a record cannot use are refused, naming the units", {
+test_that("invalid codes and sizes are rejected, with the units named", {
   s1 <- disp_stage1()
   bad <- s1
   bad$ea_result[1] <- "refused"
@@ -398,7 +398,7 @@ test_that("codes and sizes a record cannot use are refused, naming the units", {
   )
 })
 
-test_that("exports that build the stages one by one are refused", {
+test_that("exports that build the stages one by one are rejected", {
   skip_if_not_installed("survey")
   recorded <- execute(
     disp_stage1(),
@@ -413,7 +413,7 @@ test_that("exports that build the stages one by one are refused", {
       class = "samplyr_error_disposition_export"
     )
   }
-  # A second phase saved before a recorded sample was refused as phase 1.
+  # A second phase saved before a recorded sample was an error as phase 1.
   phase2 <- sampling_design() |>
     draw(n = 10) |>
     execute(execute(disp_stage1(), disp_listing(), seed = 12), seed = 13)
@@ -441,7 +441,7 @@ test_that("exports that build the stages one by one are refused", {
   )
 })
 
-test_that("a recorded sample replays from its receipt", {
+test_that("a recorded sample is replayed from its receipt", {
   skip_if_not_installed("survey")
   frame <- disp_frame()
   listing <- disp_listing(frame)
@@ -461,7 +461,7 @@ test_that("a recorded sample replays from its receipt", {
     weights(as_svydesign(s2))
   )
 
-  # Without its record, the first call no longer leaves the EAs out, and
+  # Without its record, the first call no longer excludes the EAs, and
   # the listing has no rows for them.
   doc <- jsonlite::read_json(path)
   doc$execution$earlier_calls[[1]]$disposition <- NULL
@@ -481,7 +481,7 @@ test_that("a recorded sample replays from its receipt", {
     class = "samplyr_error_frame_missing_parent"
   )
   # The full listing has rows for them, so the replay draws households in
-  # EAs that were not fielded and says the row count changed.
+  # EAs that were not fielded and reports that the row count changed.
   warned <- character(0)
   hints <- character(0)
   drifted <- withCallingHandlers(
@@ -504,7 +504,7 @@ test_that("a recorded sample replays from its receipt", {
   )
 })
 
-test_that("a single-call receipt stripped of its record names the receipt", {
+test_that("the error for a single-call receipt without its record names the receipt", {
   frame <- data.frame(ea = 1:9, size = 5L)
   areas <- sampling_design() |>
     add_stage() |>
@@ -540,7 +540,7 @@ test_that("a single-call receipt stripped of its record names the receipt", {
   expect_match(hints, "receipt was edited", fixed = TRUE)
 })
 
-test_that("summary gives the realized rate and the pools left short", {
+test_that("summary() gives the realized rate and the pools with fewer than two fielded units", {
   recorded <- execute(
     disp_stage1(a = c(1, 2, 2, 3)),
     response_status = ea_result,
@@ -556,7 +556,7 @@ test_that("summary gives the realized rate and the pools left short", {
   expect_output(print(summary(recorded)), "resp_rate_1  0.571", fixed = TRUE)
 })
 
-test_that("summary gives no rate when every unit is ineligible", {
+test_that("summary() gives no rate when every unit is ineligible", {
   s1 <- disp_stage1()
   s1$ea_result <- "ineligible"
   recorded <- execute(s1, response_status = ea_result, unit_size = households)
@@ -572,7 +572,7 @@ test_that("summary gives no rate when every unit is ineligible", {
   expect_false(any(grepl("NaN", printed, fixed = TRUE)))
 })
 
-test_that("a listing missing a fielded EA points to the record route", {
+test_that("the error for a listing missing a fielded EA points to recording", {
   s1 <- disp_stage1()
   listing <- disp_listing()
   listing <- listing[listing$ea_id != s1$ea_id[1], ]
@@ -583,7 +583,7 @@ test_that("a listing missing a fielded EA points to the record route", {
   )
 })
 
-test_that("each draw of a unit drawn with replacement is recorded apart", {
+test_that("each hit of a unit drawn with replacement is recorded separately", {
   skip_if_not_installed("survey")
   frame <- data.frame(ea_id = 1:6, households = c(10, 20, 30, 40, 50, 60))
   listing <- disp_listing(frame)
@@ -603,12 +603,12 @@ test_that("each draw of a unit drawn with replacement is recorded apart", {
   svy <- as_svydesign(s2)
   added <- is.na(svy$variables$hh_id)
   expect_identical(svy$variables$ea_id[added], twice)
-  # One draw out of 5 of a PPS unit carries the frame total over 5.
+  # One draw out of 5 of a PPS unit has the weight of the frame total over 5.
   expect_equal(svy$variables$.weight[added], sum(frame$households) / 5)
   expect_equal(sum(weights(svy)), sum(frame$households))
 })
 
-test_that("recorded EAs and a settled household reserve export together", {
+test_that("recorded EAs and a finalized household reserve are exported together", {
   skip_if_not_installed("survey")
   frame <- data.frame(
     ea_id = 1:20,
@@ -643,8 +643,8 @@ disp_recorded <- function(...) {
   execute(disp_stage1(...), response_status = ea_result, unit_size = households)
 }
 
-# A sample saved before its record was carried: the continuation names the
-# record in `continued_from` but holds none.
+# A sample saved before its record was kept: the continuation names the
+# record in `continued_from` but contains none.
 strip_records <- function(x) {
   meta <- attr(x, "metadata")
   meta$dispositions <- NULL
@@ -652,7 +652,7 @@ strip_records <- function(x) {
   x
 }
 
-test_that("replicates of a recorded sample carry its record", {
+test_that("replicates of a recorded sample keep its record", {
   skip_if_not_installed("survey")
   frame <- disp_frame()
   listing <- disp_listing(frame)
@@ -691,7 +691,7 @@ test_that("replicates of a recorded sample carry its record", {
   }
 })
 
-test_that("a replicated stage below a record carries it to the next stage", {
+test_that("the record is kept through a replicated stage to the next stage", {
   skip_if_not_installed("survey")
   frame <- disp_frame()
   listing <- disp_listing(frame)
@@ -726,7 +726,7 @@ test_that("a replicated stage below a record carries it to the next stage", {
   expect_equal(sum(weights(as_svydesign(one))), 2 * sum(frame$households))
 })
 
-test_that("replicates of a settled reserve carry its settlement", {
+test_that("replicates of a finalized reserve keep its finalization", {
   skip_if_not_installed("survey")
   frame <- data.frame(ea_id = 1:12, households = 30)
   listed <- sampling_design() |>
@@ -753,7 +753,7 @@ test_that("replicates of a settled reserve carry its settlement", {
   }
 })
 
-test_that("a new phase is drawn from a recorded sample, and refused at export", {
+test_that("a new phase can be drawn from a recorded sample but not exported", {
   skip_if_not_installed("survey")
   listing <- disp_listing()
   recorded <- execute(disp_recorded(), listing, seed = 12)
@@ -770,11 +770,11 @@ test_that("a new phase is drawn from a recorded sample, and refused at export", 
     variance_estimators(phase2),
     variance_estimators(phase_design, frame = recorded)
   )) {
-    applies <- report$status != "not applicable"
-    expect_true(all(report$status[applies] == "refused"))
+    applies <- report$status != "not_applicable"
+    expect_true(all(report$status[applies] == "unsupported"))
     for (key in names(keys)) {
       row <- report[report$estimator == keys[[key]], ]
-      if (row$status != "not applicable") {
+      if (row$status != "not_applicable") {
         expect_null(
           ve_disagreement(row, ve_outcome(key, phase2, NULL)),
           label = key
@@ -813,7 +813,7 @@ test_that("a new phase is drawn from a recorded sample, and refused at export", 
   expect_identical(variance_estimators(phase2), variance_estimators(plain))
 })
 
-test_that("panels are refused on a recorded sample, given or stored", {
+test_that("panels are rejected on a recorded sample, given or stored", {
   frame <- disp_frame()
   listing <- disp_listing(frame)
   recorded <- disp_recorded()
@@ -825,7 +825,7 @@ test_that("panels are refused on a recorded sample, given or stored", {
       class = "samplyr_error_disposition_stage"
     )
   }
-  # A master saved with a record before the refusal existed.
+  # A master saved with a record before the error existed.
   s1 <- disp_stage1()
   master <- execute(s1, listing, seed = 12, panels = calendar)
   meta <- attr(master, "metadata")
@@ -838,7 +838,7 @@ test_that("panels are refused on a recorded sample, given or stored", {
   )
 })
 
-test_that("a record with no fielded unit is refused before the next stage", {
+test_that("a record with no fielded unit is rejected before the next stage", {
   for (code in c("noninterview", "unknown", "ineligible")) {
     s1 <- disp_stage1()
     s1$ea_result <- code
@@ -853,7 +853,7 @@ test_that("a record with no fielded unit is refused before the next stage", {
   }
 })
 
-test_that("a continuation that lost its record is refused", {
+test_that("a continuation without its record is rejected", {
   skip_if_not_installed("survey")
   frame <- disp_frame()
   recorded <- disp_recorded()
@@ -900,7 +900,7 @@ test_that("a continuation that lost its record is refused", {
   )
 })
 
-test_that("a record where every unit was fielded exports as if never recorded", {
+test_that("a record where every unit was fielded is exported as if not recorded", {
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
   frame <- disp_frame()
@@ -938,7 +938,7 @@ test_that("a record where every unit was fielded exports as if never recorded", 
       list(type = "mrbbootstrap", replicates = 20)
     )
     for (args in types) {
-      # A refusal of the unrecorded sample must be the same refusal.
+      # An error on the unrecorded sample must be the same error.
       rep_total <- function(x) {
         set.seed(5)
         tryCatch(
@@ -958,7 +958,7 @@ test_that("a record where every unit was fielded exports as if never recorded", 
   }
 })
 
-test_that("a recorded sample exports once its last stage is drawn", {
+test_that("a recorded sample is exported once its last stage is drawn", {
   skip_if_not_installed("survey")
   recorded <- disp_recorded()
   expect_error(
@@ -973,7 +973,7 @@ test_that("a recorded sample exports once its last stage is drawn", {
   )
 })
 
-test_that("an occasion of a master saved with a record names the occasion", {
+test_that("the error for an occasion of a master saved with a record names the occasion", {
   skip_if_not_installed("survey")
   frame <- disp_frame()
   listing <- disp_listing(frame)
@@ -994,7 +994,7 @@ test_that("an occasion of a master saved with a record names the occasion", {
   )
 })
 
-test_that("every next step of a recorded sample succeeds or refuses by class", {
+test_that("every next step of a recorded sample succeeds or fails with its class", {
   # The set of states and steps is pinned, and each outcome with it.
   skip_if_not_installed("survey")
   frame <- disp_frame()
@@ -1190,7 +1190,7 @@ test_that("the export warns of a pool with no fielded unit and names it", {
   )
 })
 
-test_that("an unfielded certainty unit keeps its weight in every replicate", {
+test_that("a certainty unit not fielded has its full weight in every replicate", {
   skip_if_not_installed("survey")
   frame <- data.frame(
     ea_id = 1:12,
@@ -1236,13 +1236,13 @@ test_that("an unfielded certainty unit keeps its weight in every replicate", {
     # For a total, the jackknife of ultimate clusters is the linearization.
     expect_equal(se(rep), se(taylor), info = type)
   }
-  # The bootstraps leave the unit out of the resampling.
+  # The bootstraps exclude the unit from the resampling.
   for (type in c("bootstrap", "subbootstrap")) {
     rep <- as_svrepdesign(s2, type = type, replicates = 20)
     held <- which(rep$variables$ea_id == 1)
     expect_equal(unique(weights(rep, "analysis")[held, ]), 60, info = type)
   }
-  # Beside its certainty unit, region B draws one unit: a stratum of one.
+  # With its certainty unit, region B draws one unit: a stratum of one.
   expect_message(
     lone <- record_certainty(c(A = 3, B = 2)),
     class = "samplyr_message_singleton_pool"
@@ -1253,7 +1253,7 @@ test_that("an unfielded certainty unit keeps its weight in every replicate", {
   )
 })
 
-test_that("the report of a recorded sample reads only the resampled strata", {
+test_that("the report of a recorded sample covers only the resampled strata", {
   skip_if_not_installed("survey")
   record <- function(
     n,
@@ -1329,7 +1329,7 @@ test_that("the report of a recorded sample reads only the resampled strata", {
       )
       label <- paste(case, type)
       expect_identical(exported, !type %in% refused[[case]], info = label)
-      expect_identical(status == "refused", !exported, info = label)
+      expect_identical(status == "unsupported", !exported, info = label)
     }
   }
 })
@@ -1349,7 +1349,7 @@ test_that("the JKn row of a recorded sample follows survey.lonely.psu", {
     add_stage() |>
     draw(n = 3) |>
     execute(frame, stages = 1, seed = 12)
-  # Stratum B holds a drawn singleton, A a census unit not fielded.
+  # Stratum B has a drawn singleton, A a census unit not fielded.
   areas$status <- ifelse(areas$h == "A", "noninterview", "interview")
   recorded <- execute(areas, response_status = status, unit_size = size)
   s <- suppressMessages(execute(recorded, listing, seed = 13))
@@ -1362,21 +1362,21 @@ test_that("the JKn row of a recorded sample follows survey.lonely.psu", {
       samplyr_error_svrep_conversion_failed = function(e) NULL
     )
     expect_identical(is_null(jkn), policy == "fail", info = policy)
-    expect_identical(status == "refused", is_null(jkn), info = policy)
+    expect_identical(status == "unsupported", is_null(jkn), info = policy)
     if (!is_null(jkn)) {
       se <- survey::SE(survey::svytotal(~y, jkn, na.rm = TRUE))
       expect_true(is.finite(se) && se > 0, info = policy)
     }
     sub <- report$status[report$estimator == "Rescaled bootstrap"]
-    expect_identical(sub, "refused", info = policy)
+    expect_identical(sub, "unsupported", info = policy)
   }
 })
 
-test_that("a drawn stratum of one primary unit is refused alike by report and export", {
+test_that("a drawn stratum of one primary unit is rejected by both report and export", {
   skip_if_not_installed("survey")
   skip_if_slow()
   # Stratum B draws one PSU, C draws n_c. A recorded sample adds a census
-  # unit not fielded in A, which the replicates leave out.
+  # unit not fielded in A, which the replicates exclude.
   singleton_sample <- function(n_c, recorded) {
     frame <- data.frame(
       ea = 1:17,
@@ -1430,14 +1430,14 @@ test_that("a drawn stratum of one primary unit is refused alike by report and ex
             },
             samplyr_error_svrep_conversion_failed = function(e) FALSE
           )
-          # JKn keeps a contrast under "adjust", or beside a larger stratum
+          # JKn keeps a contrast under "adjust", or with a larger stratum
           # under the policies that drop a singleton's contrasts.
           expected <- identical(type, "JKn") &&
             (policy == "adjust" || (policy != "fail" && n_c == 4))
           status <- report$status[report$estimator == estimator[[type]]]
           label <- paste(recorded, n_c, policy, type)
           expect_identical(exported, expected, info = label)
-          expect_identical(status == "refused", !exported, info = label)
+          expect_identical(status == "unsupported", !exported, info = label)
         }
       }
     }
@@ -1470,7 +1470,7 @@ test_that("a recorded Poisson sample reports no error class on the rows it expor
   recorded <- execute(areas, response_status = status, unit_size = size)
   s <- execute(recorded, listing, seed = 13, frame_digest = "none")
   report <- variance_estimators(s)
-  exported <- report[report$status != "refused", ]
+  exported <- report[report$status != "unsupported", ]
   expect_setequal(
     exported$estimator,
     c(
@@ -1486,7 +1486,7 @@ test_that("a recorded Poisson sample reports no error class on the rows it expor
   expect_s3_class(as_svydesign(s), "survey.design2")
   boot <- as_svrepdesign(s, type = "bootstrap", replicates = 20)
   expect_s3_class(boot, "svyrep.design")
-  # The same draw without a record keeps the ordinary Poisson refusals.
+  # The same draw without a record keeps the ordinary Poisson errors.
   ordinary <- variance_estimators(execute(
     design,
     list(frame, listing),
@@ -1581,7 +1581,7 @@ test_that("variance_estimators() agrees with every export of a recorded sample",
     for (key in names(keys)) {
       row <- report[report$estimator == keys[[key]], ]
       # A row that does not apply describes no export.
-      if (identical(row$status, "not applicable")) {
+      if (identical(row$status, "not_applicable")) {
         next
       }
       expect_null(
@@ -1692,7 +1692,7 @@ test_that("a record without sizes is neither written nor read", {
   )
 })
 
-test_that("a size column that is a factor is refused by class alone", {
+test_that("a size column that is a factor is rejected by class alone", {
   s1 <- disp_stage1()
   s1$households <- factor(s1$households)
   expect_no_warning(expect_error(
@@ -1720,7 +1720,7 @@ test_that("a census unit not fielded is a certainty stratum under SRS", {
     recorded <- execute(s1, response_status = status, unit_size = size)
     execute(recorded, listing, seed = 13)
   }
-  # Stratum A is one area taken whole and not fielded.
+  # Stratum A is one take-all area, not fielded.
   census <- build(
     data.frame(ea = 1:9, h = c("A", rep("B", 8L)), size = 5L),
     c(A = Inf, B = 3)
@@ -1742,9 +1742,8 @@ test_that("a census unit not fielded is a certainty stratum under SRS", {
   }
   # For a total, the jackknife of ultimate clusters is the linearization.
   expect_equal(se(jkn), se(taylor))
-  # Closed form: the weights of every row sum to the 45 households in every
-  # sample, so a total over all rows, the placeholder included, has no
-  # variance. survey reads the placeholder's stratum as a census.
+  # Closed form: the weights sum to the 45 households in every sample, so the
+  # total has no variance. survey treats the placeholder's stratum as a census.
   withr::local_options(survey.lonely.psu = "fail")
   every_row <- function(svy) survey::svytotal(~ I(0 * .weight + 1), svy)
   expect_equal(as.numeric(coef(every_row(taylor))), 45)
@@ -1816,7 +1815,7 @@ test_that("a PPS certainty unit not fielded adds no variance to the Taylor expor
   )
 })
 
-test_that("a one-stage pool a settled reserve worked whole adds no variance", {
+test_that("a one-stage pool of a finalized reserve worked in full adds no variance", {
   skip_if_not_installed("survey")
   withr::local_options(survey.lonely.psu = "fail")
   settle <- function(census_n, nonrespondent = NULL) {
@@ -1871,7 +1870,7 @@ test_that("a one-stage pool a settled reserve worked whole adds no variance", {
   expect_gt(as.numeric(survey::SE(total(as_svydesign(partial), ~y))), 0)
 })
 
-test_that("a record where every unit was fielded analyzes as the sample never recorded", {
+test_that("a record where every unit was fielded gives the same analysis as no record", {
   skip_if_not_installed("survey")
   frame <- data.frame(
     ea = 1:24,
@@ -1931,7 +1930,7 @@ test_that("a record where every unit was fielded analyzes as the sample never re
   }
   expect_equal(stacked(fielded)$.weight, stacked(ordinary)$.weight)
 
-  # A unit not fielded is still refused.
+  # A unit not fielded is still an error.
   areas$status[1] <- "noninterview"
   held <- execute(
     execute(areas, response_status = status, unit_size = size),

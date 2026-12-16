@@ -144,7 +144,7 @@ ve_designs <- function() {
       draw(n = 3) |>
       add_stage() |>
       draw(n = 1, method = "systematic"),
-    # Each stratum holds one certainty cluster, so one cluster is drawn.
+    # Each stratum has one certainty cluster, so one cluster is drawn.
     systematic_certain_plus_one = sampling_design() |>
       stratify_by(stratum) |>
       cluster_by(cluster) |>
@@ -293,7 +293,7 @@ ve_allowed <- function(row) {
   regmatches(text, gregexpr("samplyr_(error|warning)_[a-z0-9_]+", text))[[1]]
 }
 
-# A report row and an export outcome disagree when a refusal was not raised,
+# A report row and an export outcome disagree when an error was not raised,
 # a stated class was not raised, or something else was.
 ve_disagreement <- function(row, outcome) {
   allowed <- ve_allowed(row)
@@ -302,8 +302,8 @@ ve_disagreement <- function(row, outcome) {
   } else {
     strsplit(row$class, ", ", fixed = TRUE)[[1]]
   }
-  if (identical(row$status, "refused")) {
-    # A risk the sample realizes can refuse before the stated refusal.
+  if (identical(row$status, "unsupported")) {
+    # A risk the sample realizes can stop with an error before the stated one.
     risks <- setdiff(allowed, stated)
     if (!identical(outcome$error, stated[1]) && !outcome$error %in% risks) {
       return(paste(

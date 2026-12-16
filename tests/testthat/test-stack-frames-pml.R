@@ -41,9 +41,8 @@ pml_by_hand <- function(
   theta,
   ratio = TRUE
 ) {
-  # Skinner and Rao (1996, sec. 3) scale each frame's weights to its size.
-  # `ratio = FALSE` keeps the weights as given, to show what a fixture
-  # would do without that step.
+  # Skinner and Rao (1996, sec. 3) scale each frame's weights to its size, and
+  # `ratio = FALSE` keeps the weights as given, to show the effect of the step.
   if (ratio) {
     w_a <- w_a * size_a / sum(w_a)
     w_b <- w_b * size_b / sum(w_b)
@@ -74,7 +73,7 @@ pml_export <- function(stack, ...) {
 }
 
 ## Frame A, of 210 units, is drawn with unequal probabilities, so its
-## weights need not sum to its size. Frame B holds 540 units.
+## weights need not sum to its size. Frame B contains 540 units.
 pml_pps_stack <- function() {
   pop <- withr::with_seed(11, {
     pop <- data.frame(id = 1:600, in_a = 1:600 <= 210, in_b = 1:600 > 60)
@@ -164,9 +163,8 @@ test_that("two censuses give the population total", {
 
 test_that("the default factor minimizes the variance of the overlap size", {
   skip_if_not_installed("survey")
-  # Lohr (2009, eq. 7), with each frame's estimate of the overlap size on
-  # its ratio weights, N times the ratio of overlap units to all units,
-  # whose replicate variance survey::svyratio() gives.
+  # Lohr (2009, eq. 7): each frame's overlap size is N times its weighted ratio
+  # of overlap units, with the replicate variance of survey::svyratio().
   overlap_variance <- function(rep, flag, size) {
     rep <- stats::update(
       rep,
@@ -269,7 +267,7 @@ test_that("every replicate recomputes the weights from its own domain sizes", {
   expect_setequal(checked, c("srswor", "pps"))
 })
 
-## T3. What it refuses
+## T3. What it does not support
 
 test_that("the estimator states what it needs of a stack", {
   skip_if_not_installed("survey")
@@ -356,12 +354,10 @@ test_that("the estimator states what it needs of a stack", {
   )
 })
 
-test_that("replicates that empty a domain of the estimator are refused", {
+test_that("replicates that empty a domain of the estimator are rejected", {
   skip_if_not_installed("survey")
-  # Frame a alone holds ids 1 to 3, the overlap 4 to 6 and frame b alone
-  # 7 to 9. A sample of a with one unit alone loses that domain in the
-  # jackknife replicate that deletes it, and the estimator would divide by
-  # a zero total there.
+  # Ids 1 to 3 are in a only, 4 to 6 in both, 7 to 9 in b only. A domain of one
+  # unit is lost in the jackknife replicate that deletes it, a zero total.
   pop <- data.frame(id = 1:9, in_a = 1:9 <= 6, in_b = 1:9 >= 4, y = 1:9)
   draw_a <- function(seed) {
     execute(
@@ -489,10 +485,9 @@ test_that("a frame drawn with unequal probabilities keeps every weight positive"
   }
 })
 
-test_that("the root stays inside both frame sizes whatever the weights", {
-  # Invariant sweep: for any positive weights in the four domains and theta
-  # inside (0, 1), the overlap estimate lies in (0, min(N_A, N_B)), no
-  # factor is negative and each frame's units sum to its size.
+test_that("the root stays inside both frame sizes for every set of weights", {
+  # Invariant sweep: for positive domain weights and theta in (0, 1), the
+  # overlap is in (0, min(N_A, N_B)), no factor is negative and sizes are kept.
   frame <- rep(1:2, each = 4)
   overlap <- rep(c(FALSE, FALSE, TRUE, TRUE), 2)
   plain_beyond <- 0L
@@ -532,15 +527,14 @@ test_that("the root stays inside both frame sizes whatever the weights", {
           min(sizes))
     }
   })
-  # The sweep holds weights on which the root as given would pass a size.
+  # The sweep contains weights on which the root as given would pass a size.
   expect_gt(plain_beyond, 0L)
 })
 
-test_that("a theta of 0 or 1 that leaves a frame's own units without weight is refused", {
+test_that("a theta of 0 or 1 that leaves a frame's own units without weight is rejected", {
   skip_if_not_installed("survey")
-  # Frame A holds 20 units, 10 of them in frame B's 90. At theta = 0 the
-  # overlap estimate is min(N_A, N_ab^B), so a sample of B with two or more
-  # overlap units in nine gives N_ab^B >= 20 = N_A.
+  # Frame A has 20 units, 10 in frame B's 90. At theta = 0 the overlap is
+  # min(N_A, N_ab^B), and two overlap units in nine give N_ab^B >= 20 = N_A.
   pop <- data.frame(id = 1:100, in_a = 1:100 <= 20, in_b = 1:100 > 10)
   pop$y <- pop$id
   sample_a <- execute(

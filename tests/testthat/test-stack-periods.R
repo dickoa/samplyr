@@ -129,20 +129,20 @@ test_that("occasions carrying different analysis columns still stack", {
 
 ## The guards, in the order the contract states them
 
-test_that("fewer than two occasions, or something that is not an occasion, refuses", {
+test_that("fewer than two occasions, or an input that is not an occasion, is rejected", {
   master <- stack_master()
   w1 <- execute(master, period = 1)
 
   expect_error(stack_periods(w1), class = "samplyr_error_stack_periods_input")
   expect_error(
     stack_periods(w1, master),
-    "Argument 2 is not a materialized period or occasion.",
+    "Argument 2 is not a period or an occasion returned by `execute()`.",
     fixed = TRUE,
     class = "samplyr_error_stack_periods_input"
   )
   expect_error(
     stack_periods(master, master),
-    "Arguments 1 and 2 are not materialized periods or occasions.",
+    "Arguments 1 and 2 are not periods or occasions returned by `execute()`.",
     fixed = TRUE,
     class = "samplyr_error_stack_periods_input"
   )
@@ -156,7 +156,7 @@ test_that("fewer than two occasions, or something that is not an occasion, refus
   )
 })
 
-test_that("an occasion edited after execution refuses", {
+test_that("an occasion edited after execution is rejected", {
   master <- stack_master()
   w1 <- execute(master, period = 1)
   w2 <- execute(master, period = 2)
@@ -168,7 +168,7 @@ test_that("an occasion edited after execution refuses", {
   )
 })
 
-test_that("occasions of different masters refuse, though nothing structural differs", {
+test_that("occasions of different masters are rejected, with the same structure", {
   # Two executions of one design produce identical .sample_id values.
   a <- stack_master(seed = 11)
   b <- stack_master(seed = 99)
@@ -192,7 +192,7 @@ test_that("occasions of different masters refuse, though nothing structural diff
   )
 })
 
-test_that("an occasion with no retained master refuses", {
+test_that("an occasion without its master is rejected", {
   master <- stack_master()
   w1 <- execute(master, period = 1)
   w2 <- execute(master, period = 2)
@@ -217,7 +217,7 @@ test_that("an occasion with no retained master refuses", {
   expect_identical(condition_header(cnd), "stack_periods")
 })
 
-test_that("an unreadable assignment record refuses", {
+test_that("an assignment record that cannot be read is rejected", {
   master <- stack_master()
   w1 <- execute(master, period = 1)
   w2 <- execute(master, period = 2)
@@ -231,7 +231,7 @@ test_that("an unreadable assignment record refuses", {
   )
 })
 
-test_that("a data column named for a generated one refuses", {
+test_that("a data column with the name of a generated column is rejected", {
   # None is reserved, and vctrs would rename them to panel...3 and panel...8.
   master <- stack_master()
   for (column in c(
@@ -262,7 +262,7 @@ test_that("the stack is not a sample and does not export as one", {
   expect_null(attr(tab, "design"))
 })
 
-test_that("masters of different frames refuse, at the same seed and schedule", {
+test_that("masters of different frames are rejected, with the same seed and schedule", {
   # Identical design, seed, schedule and protected integrity record over
   # disjoint frames. Only the in-memory hashes of the id column differ.
   design <- sampling_design() |> stratify_by(region) |> draw(n = 60)
@@ -288,7 +288,7 @@ test_that("masters of different frames refuse, at the same seed and schedule", {
   )
 })
 
-test_that("selections of a rotation program are refused", {
+test_that("selections of a rotation program are rejected", {
   master <- stack_master()
   schedule <- data.frame(
     selection = rep(c("a", "b"), each = 8),
@@ -317,7 +317,7 @@ test_that("selections of a rotation program are refused", {
   )
 })
 
-test_that("provenance damaged the same way in every occasion is refused", {
+test_that("an occasion record damaged the same way in every occasion is rejected", {
   # Consistent damage defeats the cross-occasion agreement check.
   master <- stack_master()
   damage <- list(
@@ -357,7 +357,7 @@ test_that("provenance damaged the same way in every occasion is refused", {
   }
 })
 
-test_that("operations samplyr calls harmless do not invent a new realization", {
+test_that("adding a column or reordering the rows keeps the realization", {
   # The fingerprint is frozen at the realization.
   master <- stack_master()
   w1 <- execute(master, period = 1)
@@ -375,7 +375,7 @@ test_that("operations samplyr calls harmless do not invent a new realization", {
   )
 })
 
-test_that("materializing an occasion does not depend on reading the frame digest", {
+test_that("returning an occasion does not depend on the frame digest", {
   # The fingerprint reads the stored digest, not get_frame_digest().
   master <- stack_master()
   metadata <- attr(master, "metadata")
@@ -395,7 +395,7 @@ test_that("materializing an occasion does not depend on reading the frame digest
 
 ## The agreement check reports rather than failing on a type
 
-test_that("a field that is not a scalar is reported, not raised on", {
+test_that("a field that is not a single value gives the mismatch error", {
   record <- function(unit, period) {
     list(
       occasion = period,
@@ -440,7 +440,7 @@ test_that("a field that is not a scalar is reported, not raised on", {
   )
 })
 
-test_that("a period that reads a certainty unit at each subround stacks by occasion", {
+test_that("a period with a certainty unit at each subround is stacked by occasion", {
   frame <- data.frame(id = 1:30, m = c(rep(50, 2), rep(1, 28)))
   schedule <- data.frame(
     panel = rep(1:2, times = 4),
@@ -474,9 +474,8 @@ test_that("a period that reads a certainty unit at each subround stacks by occas
 
 test_that("the change multipliers of the help give the period contrast", {
   skip_if_not_installed("survey")
-  # Oracle: closed form (rung 1). SRSWOR of 12 from 24 in three panels of 4
-  # gives each occasion weight 6. Period 1 is panel 1; period 2 averages
-  # panel 2 and panel 3, one per subround, so its total is 3 times theirs.
+  # Oracle: closed form (rung 1). SRSWOR of 12 from 24 in 3 panels gives weight
+  # 6, and period 2 averages panels 2 and 3, so its total is 3 times theirs.
   schedule <- data.frame(
     panel = 1:3,
     period = c(1L, 2L, 2L),

@@ -25,8 +25,8 @@ rotating_months <- function(period = TRUE) {
   schedule
 }
 
-# Fifteen monthly panels kept in every quarter, so the schedule cannot tell
-# groups apart and every quarter reaches every panel.
+# Fifteen monthly panels kept in every quarter, so the schedule cannot
+# distinguish groups and every quarter reaches every panel.
 retained_months <- function() {
   schedule <- expand.grid(panel = 1:15, subround = 1:3, period = 1:4)
   schedule$active <- schedule$subround == (schedule$panel - 1) %% 3 + 1
@@ -76,7 +76,7 @@ test_that("a period column gives rotation groups and subrounds", {
   expect_identical(spec$block_size, 12L)
 })
 
-test_that("panels the schedule cannot tell apart form one group", {
+test_that("panels the schedule cannot distinguish form one group", {
   spec <- samplyr:::normalize_panel_input(retained_months())
 
   expect_identical(spec$reporting$group, rep(1L, 15))
@@ -149,7 +149,7 @@ test_that("a table with a period ignores its wave", {
   )
 })
 
-test_that("periods may hold different numbers of subrounds", {
+test_that("periods may have different numbers of subrounds", {
   # Weekly fieldwork in quarters of 13 and 14 weeks. Panel j is interviewed
   # in week j of each quarter, so panel 14 only in the second.
   weeks <- rbind(
@@ -174,7 +174,7 @@ test_that("periods may hold different numbers of subrounds", {
     class = "samplyr_error_occasion_undeclared"
   )
 
-  # Panels 1 to 13 return in the second quarter, so the window reads one
+  # Panels 1 to 13 return in the second quarter, so the window has one
   # part per quarter, each by its share of the 27 weeks.
   both <- execute(master, period = 1:2)
   meta <- attr(both, "metadata")$occasion
@@ -193,7 +193,7 @@ test_that("periods may hold different numbers of subrounds", {
 
 ## Pools and labels
 
-test_that("a pool needs a unit in each period, not at each subround", {
+test_that("a pool requires a unit in each period, not at each subround", {
   expect_error(
     period_master(n = 3, schedule = rotating_months(period = FALSE)),
     class = "samplyr_error_panel_small_pool"
@@ -264,7 +264,7 @@ test_that("every period reaches every pool and adds up to its size", {
   }
 })
 
-test_that("a month without a unit of a pool is refused for its window", {
+test_that("a month without a unit of a pool is rejected for its window", {
   master <- suppressMessages(
     period_master(n = 1, schedule = retained_months()),
     classes = "samplyr_message_singleton_pool"
@@ -283,7 +283,7 @@ test_that("a month without a unit of a pool is refused for its window", {
   for (t in which(refused)) {
     err <- expect_error(
       execute(master, period = 1, subround = t),
-      "Materialize the whole period",
+      "Return the whole period",
       class = "samplyr_error_panel_small_pool"
     )
     expect_identical(deparse(conditionCall(err)[[1]]), "execute")
@@ -294,7 +294,7 @@ test_that("a month without a unit of a pool is refused for its window", {
   expect_equal(as.vector(tapply(window$.weight, window$h, sum)), rep(200, 3))
 })
 
-test_that("a window without a unit of a pool is refused as a window", {
+test_that("a window without a unit of a pool is rejected as a window", {
   master <- period_master(n = 3, seed = 1)
 
   rolling <- expect_error(
@@ -304,8 +304,8 @@ test_that("a window without a unit of a pool is refused as a window", {
   expect_match(
     cli::ansi_strip(conditionMessage(rolling)),
     paste(
-      "This window, period 1 subrounds 2 and 3, cannot be materialized:",
-      "it holds no unit of pool"
+      "This window, period 1 subrounds 2 and 3, cannot be returned:",
+      "it has no unit of pool"
     ),
     fixed = TRUE
   )
@@ -320,7 +320,7 @@ test_that("a window without a unit of a pool is refused as a window", {
     cli::ansi_strip(conditionMessage(partial)),
     paste(
       "This window, period 1 subrounds 2 and 3, and period 2, cannot be",
-      "materialized: its part in period 1 subrounds 2 and 3 holds no",
+      "returned: its part in period 1 subrounds 2 and 3 has no",
       "unit of pool"
     ),
     fixed = TRUE
@@ -328,7 +328,7 @@ test_that("a window without a unit of a pool is refused as a window", {
   expect_match(conditionMessage(partial), "whole periods")
 })
 
-test_that("a window of whole periods needs a unit in each period only", {
+test_that("a window of complete periods requires a unit in each period only", {
   master <- period_master(n = 3, seed = 1)
   df <- as.data.frame(master)
   in_window <- function(quarters) {
@@ -363,7 +363,7 @@ test_that("a window of whole periods needs a unit in each period only", {
 })
 
 test_that("a pool that misses a month has its quarter read together", {
-  # Five units a stratum over the quarter's six panels leave stratum c a unit
+  # Five units a stratum over the quarter's six panels give stratum c a unit
   # in every month and the other two a month without one.
   master <- period_master(n = 5, seed = 2)
   record <- attr(master, "metadata")$panel_assignment
@@ -380,8 +380,8 @@ test_that("a pool that misses a month has its quarter read together", {
   })
   quarter_panels <- sort(unlist(month_panels))
   full <- tapply(window$.subround, window$h, function(s) length(unique(s)))
-  # A stratum with a unit in every month reads each month at its own chance.
-  # One that misses a month reads the quarter's panels together.
+  # A stratum with a unit in every month uses each month's probability. One
+  # that misses a month uses the quarter's panels together.
   expect_true(any(full == 3L) && any(full < 3L))
   for (h in names(full)) {
     rows <- which(window$h == h)
@@ -405,8 +405,8 @@ test_that("a pool that misses a month has its quarter read together", {
   }
 })
 
-test_that("a pool that misses an uneven month is refused", {
-  # Month 3 holds two panels and the others one, so which month a pool of
+test_that("a pool without a unit in an uneven month is rejected", {
+  # Month 3 has two panels and the others one, so which month a pool of
   # two units misses depends on the schedule, not on its labels alone.
   uneven <- data.frame(panel = 1:4, period = 1L, subround = c(1L, 2L, 3L, 3L))
   master <- period_master(n = 2, schedule = uneven)
@@ -419,8 +419,8 @@ test_that("a pool that misses an uneven month is refused", {
 
 ## The labels must treat the subrounds of a collapsed period alike
 
-# Panel 3 stays in period 2 with panels 1 and 2, and panel 4 leaves, so the
-# group of panels 1 to 3 holds two panels at subround 1 and one at 2.
+# Panel 3 stays in period 2 with panels 1 and 2, and panel 4 exits, so the
+# group of panels 1 to 3 has two panels at subround 1 and one at 2.
 uneven_group <- function() {
   rbind(
     data.frame(panel = 1:4, period = 1L, subround = c(1L, 1L, 2L, 2L)),
@@ -428,8 +428,8 @@ uneven_group <- function() {
   )
 }
 
-# Panels 1 and 2 hold one subround each in period 1, and panel 3, alone in
-# period 2, takes subround 1 in the spread's count.
+# Panels 1 and 2 have one subround each in period 1, and panel 3, alone in
+# period 2, has subround 1 in the spread's count.
 later_group <- function() {
   rbind(
     data.frame(panel = 1:2, period = 1L, subround = 1:2, active = TRUE),
@@ -447,7 +447,7 @@ swapped_months <- function() {
   )
 }
 
-# The chance that a pool of m units misses each subround of period p, over
+# The probability that a pool of m units misses each subround of period p, over
 # every order of the labels the spread starts from.
 miss_chance <- function(schedule, p, m) {
   spec <- samplyr:::normalize_panel_input(schedule)
@@ -480,13 +480,13 @@ miss_chance <- function(schedule, p, m) {
   rowMeans(missed)
 }
 
-test_that("the spread misses a subround by chance only where the rule allows", {
+test_that("a subround without a unit of a pool occurs only where the rule allows", {
   expect_identical(miss_chance(uneven_group(), 1, 2), c(0.25, 0))
   expect_identical(miss_chance(later_group(), 1, 2), c(2, 1) / 3)
   expect_identical(miss_chance(swapped_months(), 2, 1), c(0.5, 0.5))
 })
 
-test_that("a period whose subrounds the labels treat apart is refused", {
+test_that("a period whose subrounds are labeled separately is rejected", {
   for (schedule in list(uneven_group(), later_group())) {
     master <- period_master(n = 2, schedule = schedule)
     err <- expect_error(
@@ -495,7 +495,7 @@ test_that("a period whose subrounds the labels treat apart is refused", {
     )
     expect_match(
       conditionMessage(err),
-      "rotation groups do not hold their panels alike"
+      "rotation groups do not have the same number of panels"
     )
   }
 })
@@ -544,8 +544,8 @@ test_that("a panel that returns inside a period is read occasion by occasion", {
   expect_match(
     cli::ansi_strip(conditionMessage(err)),
     paste(
-      "This window, periods 1 and 2, cannot be materialized: period 1",
-      "subround 2 holds no unit of pool"
+      "This window, periods 1 and 2, cannot be returned: period 1",
+      "subround 2 has no unit of pool"
     ),
     fixed = TRUE
   )
@@ -555,13 +555,13 @@ test_that("a panel that returns inside a period is read occasion by occasion", {
 test_that("a window's lone units share one stratum, and the design's keep theirs", {
   skip_if_not_installed("survey")
   withr::local_options(survey.lonely.psu = "fail")
-  # Six units a stratum over two quarters leave some units alone in their
+  # Six units a stratum over two quarters put some units alone in their
   # cell. They share one stratum, so the export makes no lonely stratum.
   window <- execute(period_master(n = 6, seed = 1), period = 1:2)
   expect_no_warning(svy <- as_svydesign(window))
   expect_true(is.finite(as.vector(survey::SE(survey::svytotal(~y, svy)))))
 
-  # A stratum the window itself leaves with one unit keeps the design advice.
+  # A stratum with one unit in the window keeps the design advice.
   quarter <- execute(period_master(n = 3, seed = 1), period = 1)
   design <- expect_warning(
     as_svydesign(quarter),
@@ -575,9 +575,8 @@ test_that("a window's lone units share one stratum, and the design's keep theirs
 test_that("units alone in their occasions share a stratum by their visits", {
   skip_if_not_installed("survey")
   withr::local_options(survey.lonely.psu = "fail")
-  # Twelve units a stratum over twelve panels put each unit of a two-quarter
-  # window alone in its set of occasions. They fall back to the count of
-  # their occasions, which units of the stratum share.
+  # With twelve units a stratum over twelve panels, each unit of a two-quarter
+  # window is alone, and the count of its occasions, shared, is used instead.
   window <- execute(period_master(n = 12, seed = 1), period = 1:2)
   expect_no_warning(svy <- as_svydesign(window))
   expect_true(is.finite(unname(survey::SE(survey::svytotal(~y, svy)))))
@@ -586,7 +585,7 @@ test_that("units alone in their occasions share a stratum by their visits", {
 ## Naming occasions
 
 test_that("period and subround are read as pairs", {
-  # With full blocks every subround holds a unit of each pool.
+  # With full blocks every subround has a unit of each pool.
   master <- period_master(n = 12, seed = 1)
   occasions <- function(...) {
     meta <- attr(execute(master, ...), "metadata")$occasion
@@ -624,7 +623,7 @@ test_that("period and subround are read as pairs", {
   )
 })
 
-test_that("a request that names no occasion of the schedule is refused", {
+test_that("a request that names no occasion of the schedule is rejected", {
   master <- period_master(n = 6, seed = 1)
 
   expect_error(
@@ -660,12 +659,12 @@ test_that("a request that names no occasion of the schedule is refused", {
   )
   expect_error(
     execute(master, wave = 2),
-    "names an occasion by",
+    "An occasion is given by",
     class = "samplyr_error_unknown_argument"
   )
 })
 
-test_that("a schedule without subrounds takes subround 1 or none", {
+test_that("a schedule without subrounds accepts subround 1 or none", {
   master <- period_master(n = 12, schedule = rotating_months(period = FALSE))
 
   one <- execute(master, period = 3, subround = 1)
@@ -694,7 +693,7 @@ test_that("a joint expectation names its two occasions as pairs", {
 
   expect_error(
     joint_expectation(master, period = c(1, 2)),
-    "holds several subrounds",
+    "has several subrounds",
     class = "samplyr_error_occasions_not_a_pair"
   )
   expect_error(
@@ -709,7 +708,7 @@ test_that("a joint expectation names its two occasions as pairs", {
 
 ## Stacking periods and occasions
 
-test_that("whole periods stack once per unit at their own subround", {
+test_that("complete periods stack once per unit at their subround", {
   master <- period_master(n = 6, seed = 1)
   q1 <- execute(master, period = 1)
   q2 <- execute(master, period = 2)
@@ -736,7 +735,7 @@ test_that("single occasions stack at the occasion level", {
   expect_identical(unique(paste(tab$period, tab$subround)), c("1 1", "1 2"))
 })
 
-test_that("a stack is refused across levels and for other windows", {
+test_that("a stack is rejected across levels and for other windows", {
   master <- period_master(n = 12, seed = 1)
 
   expect_error(
@@ -805,7 +804,7 @@ test_that("a master with periods replays from its design file", {
   )
 })
 
-test_that("a record without subrounds in its schedule is refused", {
+test_that("a record without subrounds in its schedule is rejected", {
   record <- attr(period_master(n = 3), "metadata")$panel_assignment
   record$schedule$subround <- NULL
 
@@ -839,10 +838,9 @@ test_that("an svyplan schedule with subrounds checks each period", {
   expect_identical(attr(master, "metadata")$panel_assignment$version, 8L)
 })
 
-test_that("kept primary units are told apart by their visits", {
-  # Every group is active every quarter, and only cohort timing differs.
-  # The startup panels run from the shortest first cohort to the whole
-  # life, and the last two differ only after the horizon, so they are one.
+test_that("kept primary units are distinguished by their visits", {
+  # Every group is active every quarter. The last two startup panels differ
+  # only after the horizon, so they form one group.
   plan <- monthly_plan(retain_psus = TRUE, policy = "truncate_lives")
   spec <- samplyr:::normalize_panel_input(plan)
 

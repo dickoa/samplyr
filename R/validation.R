@@ -1,168 +1,161 @@
 #' Validate a frame against a design
 #'
 #' @description
-#' Checks if a data frame contains all required variables for a sampling
-#' design and reports any issues.
+#' `validate_frame()` checks that [execute()] accepts a frame for a design,
+#' without selecting any unit. It stops with an error that names the
+#' problem, and gives messages for the conditions that [execute()] reports
+#' without stopping.
 #'
-#' It is one of five checks that run before anything is drawn, each for
-#' its own question:
+#' Four other functions check a design before the draw:
 #'
-#' | Function | Question it answers |
-#' |---|---|
-#' | `validate_frame()` | Would [execute()] accept this frame for this design? |
-#' | [frame_summary()] | Which pools, takes and chances does the design resolve on the frame? |
-#' | [exante_expectation()] | What chance, or expected number of hits, does each unit of a register have? |
-#' | [compare_designs()] | Do two designs give the same allocation or the same chances on one frame? |
-#' | [variance_estimators()] | Which variance estimators can the design's sample be exported to? |
+#' - [frame_summary()] gives the pools, sample sizes and first-order values
+#'   (inclusion probabilities or expected numbers of hits) of the design on
+#'   the frame.
+#' - [exante_expectation()] gives the inclusion probability, or the
+#'   expected number of hits, of each unit of a register.
+#' - [compare_designs()] compares the allocations or the first-order values
+#'   of two designs on one frame.
+#' - [variance_estimators()] lists the variance estimators available for
+#'   the sample of the design.
 #'
-#' @param design A `sampling_design` object, or a `tbl_sample`. A fully
-#'   executed sample validates its stored design and compares its frame
-#'   digest (when present) against `frame`. A partial sample validates
-#'   the frame that would continue it, against the units it selected.
-#' @param frame A data frame to validate, or an ordered list of stage
-#'   frames: one per stage, in the order [execute()] would receive them.
-#'   Each entry may itself be hierarchical. A data frame and a
-#'   one-element list are the same input, as they are in [execute()],
-#'   and every check here is one [execute()] runs before it samples: a
-#'   frame this accepts is a frame execution accepts.
+#' @param design A `sampling_design`, or a `tbl_sample`. For a sample whose
+#'   stages are all executed, `validate_frame()` validates its design and
+#'   compares its frame digest, if any, with `frame`. For a partial sample,
+#'   it validates the frame that would continue it, against the units it
+#'   selected.
+#' @param frame A data frame, or a list of stage frames in the order that
+#'   [execute()] receives them. Each entry can contain several stages. A
+#'   data frame and a list of one data frame are the same input, as in
+#'   [execute()].
 #' @param ... Must be empty. Arguments after it are matched by exact name.
-#' @param stages Which stage(s) to validate against. Defaults to all
-#'   stages, and for a partial `tbl_sample` to every remaining stage,
-#'   matching [execute()]. Where one frame cannot say whether it is the
-#'   next stage's register or a hierarchy covering the rest, `stages` is
-#'   required, again as in [execute()].
-#' @param fingerprint How to report differences between `frame` and
-#'   what was recorded earlier: the frame fingerprint stored in a
-#'   design file (designs restored with [read_design()] when saved
-#'   with `frame =`) and the frame digest recorded at execution (when
-#'   `design` is a `tbl_sample`, or a restored design whose receipt
-#'   carries one). One of `"inform"` (default, emits a message),
-#'   `"warn"`, or `"ignore"`. Both comparisons are informational and
-#'   never fail validation, because a design remains executable on any
-#'   frame that passes the variable checks.
+#' @param stages The stages to validate. By default, every stage, and for a
+#'   partial `tbl_sample`, every remaining stage, as in [execute()]. When one
+#'   frame could be the register of the next stage or contain all remaining
+#'   stages, `stages` is required, as in [execute()].
+#' @param fingerprint How differences between `frame` and the earlier
+#'   records are reported: `"inform"`, the default, gives a message,
+#'   `"warn"` a warning, and `"ignore"` nothing. The records are the frame
+#'   fingerprint of a design restored with [read_design()] from a file
+#'   written with `frame`, and the frame digest of an executed sample or of a
+#'   restored design whose receipt contains one. A difference never stops
+#'   the validation, because a design can be executed on any frame that
+#'   passes the other checks.
 #'
-#' @return Invisibly returns `TRUE` if validation passes.
-#'   Throws an informative error if validation fails.
+#' @return `TRUE`, invisibly, when the frame passes. Otherwise
+#'   `validate_frame()` stops with an error.
 #'
 #' @details
-#' Validation checks include:
-#' - Presence of required stratification variables
-#' - Presence of required clustering variables
-#' - Presence of measure of size (MOS) variables for PPS sampling
-#' - Non-empty frame
-#' - Finite, non-negative values for MOS variables
-#' - In every candidate pool of a stage drawn by size, after any certainty
-#'   selection, a positive total measure of size, and for a draw without
-#'   replacement other than `pps_poisson`, whose probabilities sum to the take,
-#'   at least as many units of positive size as the take
-#' - At a stage with a `reserve`, a take of at least 2 in every candidate
-#'   pool that holds more units than its take, whether the take comes from
-#'   `n`, `frac` or an allocation
+#' `validate_frame()` runs the checks that [execute()] runs before it
+#' selects units:
 #'
-#' A fixed-size stage drawn without replacement whose take exceeds the
-#' population of a candidate pool is not an error by default, because
-#' [execute()] takes every unit of that pool and warns. A stage that sets
-#' `on_capped = "error"` in [draw()] is refused here, as [execute()] refuses it.
-#' Otherwise `validate_frame()` names such pools in a message of class
-#' `samplyr_message_capped_pools`, with the `stage` and a `payload` holding
-#' `pool_keys`, `n_capped` and `n_pools`. A candidate pool is one the stage
-#' would draw from if its parent were selected, so the message does not depend
-#' on the seed. The labels are the `pool_key` column of `frame_summary(design,
-#' frame, detail = "pool")`.
+#' - The frame is not empty and contains the stratification, cluster and
+#'   size variables of each stage.
+#' - The measures of size are finite and nonnegative.
+#' - In every candidate pool of a stage drawn by size, after the certainty
+#'   units are set aside, the total measure of size is positive, and for a
+#'   method without replacement other than `pps_poisson`, the number of
+#'   units with a positive size is at least the sample size.
+#' - At a stage with a `reserve`, the main sample size is at least 2 in
+#'   every candidate pool that it does not select in full, whether the size
+#'   comes from `n`, `frac` or an allocation.
 #'
-#' In the same way, a candidate parent that lacks a stratum an explicit `n`
-#' names is reported with `samplyr_message_absent_strata`, the message
-#' [execute()] raises for a selected parent (see [execution_conditions]).
+#' A candidate pool is a pool that the stage would sample if its parent unit
+#' were selected, so the result does not depend on the seed. A fixed-size
+#' stage without replacement whose sample size exceeds the population of a
+#' candidate pool stops with an error when the stage sets
+#' `on_capped = "error"` in [draw()]. Otherwise [execute()] selects every
+#' unit of the pool, and `validate_frame()` gives a message that names the
+#' pools with the labels of the `pool_key` column of
+#' `frame_summary(design, frame, detail = "pool")`. A candidate parent unit
+#' without a stratum named in `n` also gives a message, the same as
+#' [execute()] gives for a selected parent unit. Both messages are described
+#' in [execution_conditions].
 #'
-#' For designs restored with [read_design()], if the design file carries a
-#' frame fingerprint, `validate_frame()` also compares it against `frame`
-#' and reports what changed (rows, columns, column types, or content).
+#' For a design restored with [read_design()] from a file that contains a
+#' frame fingerprint, `validate_frame()` reports the changes of the frame:
+#' rows, columns, column types or content. With a frame digest, from an
+#' executed sample or a file written from one, it also compares the
+#' fingerprint of the columns used by the design, so analysis columns added
+#' later are ignored, the size of the frame, and the population of each pool
+#' that the digest records: at stage 1 over the whole frame, and at later
+#' stages under the recorded parent units. The report names the stages and
+#' pools that changed.
 #'
-#' When a frame digest is available (an executed `tbl_sample`, or a
-#' design file written from one), the structural comparison goes
-#' further: the role-scoped fingerprint (analysis columns added later
-#' do not trigger it), the frame size, and per-pool population sizes
-#' recomputed from `frame` at every stage the digest can anchor
-#' (stage 1 over the universe and later stages under the recorded
-#' parents). The report says where the frame drifted, not merely that
-#' it did.
+#' # Stage frames
 #'
-#' # Ordered stage frames
+#' With a list of stage frames, `validate_frame()` also checks the number of
+#' frames, the columns that each stage uses, the cluster-level variables
+#' that must be constant within a unit, the types of the identifiers that
+#' link a stage to the stage above, and identifier values that match no
+#' parent unit.
 #'
-#' A data frame means one hierarchy. A list means separately supplied
-#' stage frames, and `validate_frame()` then checks everything
-#' [execute()] checks before it draws: the frame count, the columns
-#' each stage selects on, cluster-level variables that must be constant
-#' within a unit, ancestry types that must be joinable, and ancestry
-#' values that name no parent.
+#' The values are checked on every unit that a stage can reach, not only on
+#' the parent units of one draw. Missing, `NA` or mistyped strata, cluster
+#' identifiers, measures of size and other columns used by a stage are
+#' rejected. [execute()] runs the same check at every later stage before
+#' the draw, so whether a frame is accepted does not depend on the seed.
+#' Both functions also reject a size in `n` or `frac` for a stratum that no
+#' reachable unit belongs to. A table that describes strata only, such as
+#' `variance`, can have extra rows, and so can a table of sample sizes keyed
+#' by the identifier of a parent unit, for the parent units not selected.
 #'
-#' Values are judged on every unit a stage could reach, not on the parents a
-#' draw happens to select. Missing, `NA` or mistyped strata, clusters,
-#' measures of size and the other columns a stage reads are refused.
-#' [execute()] runs the
-#' same check on every later stage before it draws, so whether a frame is
-#' accepted never depends on the seed. Both also refuse a size in `n` or `frac`
-#' for a stratum no reachable unit belongs to, which would otherwise be dropped
-#' without a word. Tables that only describe strata, such as `variance`, may
-#' hold extra rows, and so may a take table keyed by a parent's identifier, for
-#' the parents a continuation did not select.
-#'
-#' It also checks candidate coverage, and is stricter there than
-#' execution: a unit reachable at one stage with no rows in the
-#' register the next stage samples from is refused. [execute()] only warns,
-#' because the sample it happens to draw may never need that unit. The
-#' two agree on realized parents, which fail in both.
+#' With the default `on_empty = "error"` in the [draw()] of the next stage,
+#' a unit that a stage can reach and that has no rows in the register of
+#' the next stage is an error in `validate_frame()`. [execute()] gives a
+#' warning instead, and stops with an error only when a selected unit has
+#' no rows in the next register. With `on_empty = "warn"` or `"silent"`,
+#' both functions accept such a unit, and a selected unit without rows
+#' gives an empty selection.
 #'
 #' # Continuing a partial sample
 #'
-#' When `design` is a `tbl_sample` with stages left to run,
-#' `validate_frame()` checks the supplied frames against the units that
-#' sample actually selected, through the same transition the
-#' continuation would use: complete ancestry, joinable key types, no
-#' missing parent identifiers, and a row for every selected parent. It
-#' accepts the same shapes [execute()] does, so one register per
-#' remaining stage works here as it does there. The recorded fingerprint
-#' and frame digest are not compared, because they describe the frame
-#' the executed stages drew from rather than the register the next stage
-#' needs.
+#' When `design` is a `tbl_sample` with stages left to execute,
+#' `validate_frame()` checks the frames against the units the sample
+#' selected, with the checks of the continuation: complete identifiers of
+#' the stages above, compatible key types, no missing identifier of a
+#' parent unit, and, under `on_empty = "error"`, rows for every selected
+#' parent unit. It accepts the
+#' same frames as [execute()], such as one register for each remaining
+#' stage. The fingerprint and the frame digest are not compared, because
+#' they describe the frame of the executed stages, not the register of the
+#' next stage.
 #'
 #' # Preparing a second phase
 #'
-#' When `frame` is itself a `tbl_sample` (that is, the design is being
-#' prepared as phase 2 of a two-phase sample), `validate_frame()` also
-#' pre-flights the two-phase export requirements. It warns when the
-#' phase-1 sample was modified after execution, since both exports then
-#' refuse the second phase. Rows drawn from the phase-1 sample link to it
-#' by position, so they need no identifier. When a later stage of phase 2
-#' draws from a register of its own, the link is the compound of every
-#' identifier either phase declares with [cluster_by()] that both samples
-#' carry, which is the bridge [as_svydesign()] builds, and it warns when
-#' neither phase declares an identifier the phase-1 sample carries and when
-#' the identifiers together do not uniquely identify phase-1 rows. Problems
-#' are reported as warnings rather than errors, because selection and
-#' weighting work without linkage. Only the export needs it.
+#' When `frame` is a `tbl_sample`, the design is a second phase, and
+#' `validate_frame()` also checks the requirements of the two-phase export.
+#' It gives a warning when the first-phase sample was modified after
+#' execution, because both exports then stop with an error on the second
+#' phase. Rows selected from the first-phase sample are linked to it by
+#' position, and require no identifier. When a later stage of the second
+#' phase uses a separate register, the link is the combination of the
+#' identifiers declared with [cluster_by()] in either phase and present in
+#' both samples, as in [as_svydesign()]. `validate_frame()` gives a warning
+#' when no declared identifier is present in the first-phase sample, and
+#' when the identifiers do not identify the first-phase rows. These are
+#' warnings, because selection and weighting do not use the link, and only
+#' the export requires it.
 #'
-#' A previous-phase sample also carries identifiers that later stages
-#' must keep. One that varies inside a sampling unit cannot be carried,
-#' and is refused here for the same reason [execute()] refuses it: a
-#' clustered stage keeps one representative row, so by the time anything
-#' downstream looks, the disagreement is gone.
+#' An identifier of the first-phase sample that varies within a sampling
+#' unit of the second phase is rejected, as in [execute()], because a
+#' clustered stage keeps one row per unit and the other values would be
+#' lost.
 #'
 #' @examples
-#' # A design stratified by region, with PPS on household counts
+#' ## A stratified PPS design
 #' design <- sampling_design() |>
 #'   stratify_by(region) |>
 #'   cluster_by(ea_id) |>
 #'   draw(n = 10, method = "pps_brewer", mos = households)
 #'
-#' # Validate against bfa_eas (should pass)
+#' ## A frame that passes
 #' validate_frame(design, bfa_eas)
 #'
-#' # Create a frame missing required variables (will fail)
+#' ## A frame without the variables of the design
 #' bad_frame <- data.frame(id = 1:100, value = rnorm(100))
 #' try(validate_frame(design, bad_frame))
 #'
-#' # Validate only specific stages of a multi-stage design
+#' ## Some stages of a two-stage design
 #' zwe_frame <- zwe_eas |>
 #'   dplyr::mutate(district_hh = sum(households), .by = district)
 #'
@@ -173,27 +166,26 @@
 #'   add_stage(label = "EAs") |>
 #'     draw(n = 10)
 #'
-#' # Validate stage 1 only
 #' validate_frame(multi_design, zwe_frame, stages = 1)
 #'
-#' # One register per stage: a list, in the order execute() receives them
+#' ## One register per stage, as a list in stage order
 #' districts <- zwe_frame |>
 #'   dplyr::distinct(district, district_hh)
 #' validate_frame(multi_design, list(districts, zwe_eas))
 #'
-#' # A partial sample validates the register that would continue it
+#' ## The register that continues a partial sample
 #' stage1 <- execute(multi_design, districts, stages = 1, seed = 5)
 #' validate_frame(stage1, zwe_eas)
 #'
-#' # Designs restored from a file also check the stored frame fingerprint
+#' ## The frame fingerprint of a restored design
 #' path <- tempfile(fileext = ".json")
 #' write_design(design, path, frame = bfa_eas)
 #' restored <- read_design(path)
 #'
-#' # Same frame, no message
+#' # The same frame gives no message.
 #' validate_frame(restored, bfa_eas)
 #'
-#' # A modified frame passes validation with an informational message
+#' # A modified frame passes, with a message.
 #' validate_frame(restored, bfa_eas[-1, ])
 #' unlink(path)
 #'
@@ -267,18 +259,18 @@ remaining_stages <- function(sample) {
 
 #' Walk the candidate population through every stage transition
 #'
-#' The deterministic counterpart of an execution. Every candidate is treated as
-#' selected, so each register is linked and carried exactly as it would be, and
-#' what a stage will actually see is available to validate. Without this,
-#' validation judges raw registers and contradicts execution in both
-#' directions: it rejects a register that legitimately omits a carried stratum,
-#' and accepts one whose copy of that stratum disagrees.
+#' The deterministic counterpart of an execution. Every candidate is treated
+#' as selected, so each register is linked and its columns copied as in an
+#' execution, and the rows of each stage are available to validate. A
+#' check of the raw registers would contradict execution in both directions:
+#' it would reject a register that omits a copied stratum, which is valid,
+#' and accept one whose copy of that stratum disagrees.
 #'
 #' @param previous_sample The realized sample a continuation extends, or `NULL`
 #'   for a design start, where the first register is the population.
 #' @param tolerate_gaps Link a candidate parent with no rows in the next
-#'   register to nothing instead of refusing it. `execute()` tolerates such a
-#'   gap until a unit it selects falls in one.
+#'   register to nothing instead of stopping with an error. `execute()`
+#'   accepts such a gap until a selected unit falls in one.
 #' @param check A function of the entry index and its effective frame, run on
 #'   each frame before the next one is linked to it, or `NULL`. A defect in a
 #'   stage's frame is then reported as itself, not as the linkage failure it
@@ -424,9 +416,9 @@ validate_frame_registers <- function(
     warn_samplyr(
       c(
         "The phase-1 sample was modified after execution.",
-        "i" = "A second phase drawn from it is selected, but
-             {.fn as_svydesign} and {.fn as_svrepdesign} refuse it, except
-             random groups of replicates."
+        "i" = "A second phase can be drawn from it, but {.fn as_svydesign}
+             and {.fn as_svrepdesign} stop with an error on that phase, except
+             for random groups of replicates."
       ),
       class = "samplyr_warning_modified_sample"
     )
@@ -470,8 +462,8 @@ validate_frame_registers <- function(
     previous_sample = previous_sample,
     call = call
   )
-  # A certainty plan holds for the register it was solved on, as execute()
-  # checks.
+  # A certainty plan is valid for the register on which it was solved, as
+  # execute() checks.
   validate_certainty_bridge(design, schedule, call = call)
 
   # Judge each stage on its effective linked frame.
@@ -552,10 +544,11 @@ validate_frame_registers <- function(
   invisible(TRUE)
 }
 
-#' Whether a stage takes one constant number of rows from each parent
+#' Whether the same number of rows is selected from each parent at a stage
 #'
 #' Such a stage has one pool per parent, so `check_stage_targets()` compares
-#' the take with each parent's row count instead of resolving each pool.
+#' the sample size with each parent's row count instead of resolving each
+#' pool.
 #' @noRd
 is_constant_take <- function(spec, by_size) {
   draw <- spec$draw_spec
@@ -573,16 +566,16 @@ is_constant_take <- function(spec, by_size) {
     is_null(draw$certainty_prop)
 }
 
-#' Check every candidate pool's take without simulating a selection
+#' Check every candidate pool's sample size without simulating a selection
 #'
-#' Rejects deterministic exclusions. Returns the pools whose fixed take
-#' without replacement exceeds their population (`capped`), the pools drawn
-#' by size with no positive measure of size (`zero_mos`) or with fewer units
-#' of positive size than a take their probabilities must sum to
-#' (`short_mos`), and
-#' the strata an explicit `n` names that a parent lacks (`absent`), all named
-#' as execution names them. Under an allocation method, `allocation` holds the
-#' sizes it gave in each parent.
+#' Rejects deterministic exclusions. Returns the pools whose fixed sample
+#' size without replacement exceeds their population (`capped`), the pools
+#' drawn by size with no positive measure of size (`zero_mos`) or with fewer
+#' units of positive size than the sample size their probabilities must sum
+#' to (`short_mos`), and the strata identified in an explicit `n` that a
+#' parent lacks (`absent`), all identified as `execute()` identifies them.
+#' Under an allocation method, `allocation` contains the sizes allocated in
+#' each parent.
 #' @noRd
 check_stage_targets <- function(design, stage_idx, frame) {
   rlang::local_error_call(caller_env())
@@ -707,7 +700,7 @@ check_stage_targets <- function(design, stage_idx, frame) {
     } else {
       list(seq_len(nrow(units)))
     }
-    # A cohort sizes its take on the whole listing, as the draw does.
+    # A cohort's sample size is computed on the entire listing, as in the draw.
     parent_draw <- resolve_parent_draw_spec(draw, units)
     sizes <- if (length(strata)) {
       info <- calculate_stratum_sizes(
@@ -729,7 +722,7 @@ check_stage_targets <- function(design, stage_idx, frame) {
         key_labels(info, strata_label_vars(spec$strata))
       )
     }
-    # A rate or an allocation can give a reserve pool a take below 2.
+    # A rate or an allocation can give a reserve pool a sample size below 2.
     if (!is_null(draw$reserve)) {
       thin <- which(sizes < 2 & lengths(groups) > sizes)
       thin_reserve$n_pools <- thin_reserve$n_pools + length(groups)
@@ -831,7 +824,8 @@ check_stage_targets <- function(design, stage_idx, frame) {
           mos_vals <- mos_vals[cert$remaining_idx]
           take <- min(max(cert$n_remaining, 0), length(mos_vals))
         }
-        # The take sondage spreads over the pool, after any certainty.
+        # The sample size that sondage allocates over the pool, after any
+        # certainty.
         findings[j] <- mos_shortfall(mos_vals, take, route)
       }
       zero_mos$n_pools <- zero_mos$n_pools + length(groups)
@@ -909,17 +903,18 @@ inform_allocation <- function(stage_idx, x) {
     if (length(x$sizes) > shown) {
       takes <- paste0(takes, ", and ", length(x$sizes) - shown, " more")
     }
-    header <- "Stage {stage_idx}: {.code {alloc_text}} shares
-               {.code {n_text}} across {length(x$sizes)} strat{?um/a}."
-    detail <- c("i" = paste0("Stratum takes: ", cli_literal(takes), "."))
+    header <- "Stage {stage_idx}: {.code {alloc_text}} allocates {.code
+               {n_text}} to {length(x$sizes)} strat{?um/a}."
+    detail <- c(
+      "i" = paste0("Sample sizes by stratum: ", cli_literal(takes), ".")
+    )
   } else {
     range <- range(x$sizes)
-    header <- "Stage {stage_idx}: {.code {alloc_text}} shares
-               {.code {n_text}} across the strata of each of {x$n_parents}
-               parents."
+    header <- "Stage {stage_idx}: {.code {alloc_text}} allocates {.code
+               {n_text}} to the strata of each of {x$n_parents} parent units."
     detail <- c(
       "i" = cli::format_inline(
-        "Stratum takes range from {range[[1]]} to {range[[2]]}."
+        "Sample sizes by stratum range from {range[[1]]} to {range[[2]]}."
       )
     )
   }
@@ -927,18 +922,19 @@ inform_allocation <- function(stage_idx, x) {
     NULL
   } else if (x$n_parents == 1L) {
     c(
-      "i" = "Strata with equal remainders were served by larger target,
-             then in the order of their labels. The {.field tied} column of
-             {.code frame_summary(design, frame, detail = \"pool\")} marks
-             them."
+      "i" = "Among strata with equal remainders, the remaining units were
+             allocated first to larger targets, then in the order of the
+             stratum labels. These strata are marked in the {.field tied}
+             column of {.code frame_summary(design, frame, detail = \"pool\")}."
     )
   } else {
     c(
       "i" = cli::format_inline(
-        "In {x$n_tied} parent{?s}, strata with equal remainders were served
-       by larger target, then in the order of their labels. The
-       {.field tied} column of {.code frame_summary(design, frame, detail =
-       \"pool\")} marks them."
+        "In {x$n_tied} parent unit{?s}, among strata with equal remainders, the
+         remaining units were allocated first to larger targets, then in the
+         order of the stratum labels. These strata are marked in the {.field
+         tied} column of {.code frame_summary(design, frame, detail =
+         \"pool\")}."
       )
     )
   }
@@ -955,7 +951,8 @@ inform_allocation <- function(stage_idx, x) {
   invisible(NULL)
 }
 
-#' Refuse a stage under `on_capped = "error"` that has short candidate pools
+#' Stop with an error for a stage under `on_capped = "error"` with candidate
+#' pools smaller than the sample size
 #'
 #' `capped` is what `check_stage_targets()` found for the stage. Call before
 #' any random number is used.
@@ -972,14 +969,13 @@ refuse_capped_stage <- function(
   }
   abort_samplyr(
     c(
-      "Stage {stage_idx}: the take exceeds the pool population in
+      "Stage {stage_idx}: the sample size exceeds the number of units in
        {capped$n_capped} of {capped$n_pools} candidate pool{?s}.",
-      pool_lines(capped, "Short pools"),
-      "i" = "The stage sets {.code on_capped = \"error\"}, so nothing was
-             drawn.",
-      "i" = "Lower the take, merge the short pools in the frame, or set
-             {.code on_capped = \"warn\"} to take every unit of a short
-             pool."
+      pool_lines(capped, "Pools with too few units"),
+      "i" = "The stage has {.code on_capped = \"error\"}, so no unit was
+             selected.",
+      "i" = "Reduce the sample size, merge these pools in the frame, or set
+             {.code on_capped = \"warn\"} to select every unit of such a pool."
     ),
     class = "samplyr_error_size_capped",
     call = call,
@@ -989,10 +985,11 @@ refuse_capped_stage <- function(
   )
 }
 
-#' Refuse a stage whose certainty units exceed a candidate pool's take
+#' Stop with an error for a stage whose certainty units exceed a candidate
+#' pool's sample size
 #'
 #' `overflow` is what `check_stage_targets()` found under
-#' `certainty_overflow = "error"`, which `execute()` refuses with the same
+#' `certainty_overflow = "error"`, which `execute()` rejects with the same
 #' class when it reaches the pool.
 #' @noRd
 refuse_certainty_overflow <- function(
@@ -1005,12 +1002,13 @@ refuse_certainty_overflow <- function(
   }
   abort_samplyr(
     c(
-      "Stage {stage_idx}: the units taken with certainty exceed the take in
-       {overflow$n_found} of {overflow$n_pools} candidate pool{?s}.",
+      "Stage {stage_idx}: the number of certainty units exceeds the sample
+       size in {overflow$n_found} of {overflow$n_pools} candidate pool{?s}.",
       pool_lines(overflow, "Pools"),
-      "i" = "Increase {.arg n}, raise the certainty threshold, or use
-             {.code certainty_overflow = \"allow\"} to take such a pool
-             whole above its target."
+      "i" = "Increase {.arg n} or raise the certainty threshold. When every
+             unit of such a pool is a certainty unit,
+             {.code certainty_overflow = \"allow\"} selects the pool in
+             full."
     ),
     class = "samplyr_error_certainty_overflow",
     call = call,
@@ -1019,10 +1017,11 @@ refuse_certainty_overflow <- function(
   )
 }
 
-#' Refuse a stage drawn by size with a candidate pool it cannot draw from
+#' Stop with an error for a stage drawn by size with a candidate pool that
+#' cannot be drawn from
 #'
 #' `targets` is what `check_stage_targets()` found for the stage.
-#' `execute()` refuses the same pools, with the same classes, when it
+#' `execute()` rejects the same pools, with the same classes, when it
 #' reaches them.
 #' @noRd
 refuse_mos_pools <- function(stage_idx, targets, call = caller_env()) {
@@ -1033,8 +1032,8 @@ refuse_mos_pools <- function(stage_idx, targets, call = caller_env()) {
         "Stage {stage_idx}: no unit with a positive measure of size is left
          to draw in {zero$n_found} of {zero$n_pools} candidate pool{?s}.",
         pool_lines(zero, "Pools without size"),
-        "i" = "A draw by size needs a positive measure of size in every
-               pool it draws from, after any certainty selection."
+        "i" = "A draw by size requires a positive total measure of size in
+               every pool, after the certainty units are set aside."
       ),
       class = "samplyr_error_mos_zero_sum",
       call = call,
@@ -1046,16 +1045,17 @@ refuse_mos_pools <- function(stage_idx, targets, call = caller_env()) {
   if (few$n_found > 0L) {
     abort_samplyr(
       c(
-        "Stage {stage_idx}: the take exceeds the number of units with a
-         positive measure of size in {few$n_found} of {few$n_pools}
-         candidate pool{?s}.",
-        pool_lines(few, "Pools short of sized units"),
-        "i" = "A unit of size zero is never selected, so probabilities
-               that sum to the take need as many units of positive size,
-               after any certainty selection. Only {.val pps_poisson} caps
-               them instead, and its expected size falls short."
+        "Stage {stage_idx}: the sample size exceeds the number of units with a
+         positive measure of size in {few$n_found} of {few$n_pools} candidate
+         pool{?s}.",
+        pool_lines(few, "Pools with too few units of positive size"),
+        "i" = "A unit of size zero is never selected, so inclusion
+               probabilities that sum to the sample size require as many units
+               of positive size, after certainty selection. Only under {.val
+               pps_poisson} are the probabilities capped instead, and the
+               expected sample size is then below the target."
       ),
-      class = "samplyr_error_mos_positive_short",
+      class = "samplyr_error_mos_too_few_positive",
       call = call,
       stage = stage_idx,
       payload = few
@@ -1064,10 +1064,11 @@ refuse_mos_pools <- function(stage_idx, targets, call = caller_env()) {
   invisible(NULL)
 }
 
-#' Refuse every strict stage of a schedule before anything is drawn
+#' Stop with an error for every strict stage of a schedule before any draw
 #'
-#' `frames` holds the effective frame of each stage in `stage_ids`. A stage
-#' with a reserve is judged too, since a pool's take below 2 stops its draw.
+#' `frames` contains the effective frame of each stage in `stage_ids`. A
+#' stage with a reserve is checked too, because a pool sample size below 2
+#' stops its draw with an error.
 #' @noRd
 refuse_capped_stages <- function(
   design,
@@ -1089,10 +1090,11 @@ refuse_capped_stages <- function(
   invisible(NULL)
 }
 
-#' Refuse a reserve stage with a candidate pool whose take is below 2
+#' Stop with an error for a reserve stage with a candidate pool whose sample
+#' size is below 2
 #'
 #' `thin` is what `check_stage_targets()` found for the stage. A rate or an
-#' allocation sets the take per pool, so `draw()` cannot see it.
+#' allocation sets the sample size per pool, so `draw()` cannot check it.
 #' @noRd
 refuse_reserve_take <- function(stage_idx, thin, call = caller_env()) {
   if (thin$n_found == 0L) {
@@ -1100,12 +1102,13 @@ refuse_reserve_take <- function(stage_idx, thin, call = caller_env()) {
   }
   abort_samplyr(
     c(
-      "Stage {stage_idx}: a {.arg reserve} needs a take of at least 2 in
-       every pool, and the take is below 2 in {thin$n_found} of
-       {thin$n_pools} candidate pool{?s}.",
+      "Stage {stage_idx}: with {.arg reserve}, the main sample size must be
+       at least 2 in every pool that it does not select in full, and it is
+       below 2 in {thin$n_found} of {thin$n_pools} candidate pool{?s}.",
       pool_lines(thin, "Pools"),
-      "i" = "With a take of 1, a list that stops at its first unit leaves
-             the settlement weight at 0 / 0.",
+      "i" = "With a main sample size of 1, the weight computed when the
+             sample is finalized is 0 / 0 if fieldwork stops at the first
+             unit of the list.",
       "i" = "Raise the rate or the stage's {.arg min_n}, or merge the small
              pools in the frame."
     ),
@@ -1124,29 +1127,30 @@ inform_capped_pools <- function(stage_idx, x) {
   }
   inform_samplyr(
     c(
-      "Stage {stage_idx}: the take exceeds the pool population in
+      "Stage {stage_idx}: the sample size exceeds the number of units in
        {x$n_capped} of {x$n_pools} candidate pool{?s}.",
-      pool_lines(x, "Short pools"),
-      "i" = "{.fn execute} takes every unit of a short pool and warns.
-             Inspect with {.code frame_summary(design, frame, detail =
-             \"pool\")}."
+      pool_lines(x, "Pools with too few units"),
+      "i" = "Under {.code on_capped = \"warn\"}, {.fn execute} selects every
+             unit of such a pool, with a warning. See {.code
+             frame_summary(design, frame, detail = \"pool\")} for the pools."
     ),
-    class = "samplyr_message_capped_pools",
+    class = "samplyr_message_size_capped",
     stage = stage_idx,
     payload = x
   )
   invisible(NULL)
 }
 
-#' Require each cluster to sit inside one stratum under `nest = FALSE`
+#' Require each cluster to lie inside one stratum under `nest = FALSE`
 #'
 #' `cluster_by(town, nest = FALSE)` declares town ids unique across the
 #' strata of the stage. Ids numbered within each stratum (town 1 in every
 #' county) contradict that, and so does a cluster coded into two strata. The
 #' generic invariant check reports either as a stratum column that varies,
-#' and a multi-stage execution reports it first as a carry conflict at stage
-#' 2. This check runs before both and names the cause. Under `nest = TRUE`
-#' the stage was resolved within its strata and never reaches the refusal.
+#' and a multi-stage execution reports it first as a copy conflict at stage
+#' 2. This check runs before both and identifies the cause. Under
+#' `nest = TRUE` the stage was resolved within its strata and this error is
+#' never reached.
 #'
 #' `frame` is the stage's effective frame, the rows it can reach: rows under a
 #' parent the stage above cannot select can never form a cluster.
@@ -1180,7 +1184,7 @@ check_clusters_within_strata <- function(
     .subset(frame, unique(c(unit_vars, strata_vars))),
     n = nrow(frame)
   ))
-  # Missing keys and strata have their own refusals.
+  # Missing keys and strata have separate errors.
   pairs <- pairs[stats::complete.cases(pairs), , drop = FALSE]
   units <- pairs[, unit_vars, drop = FALSE]
   spanning <- vctrs::vec_duplicate_detect(units)
@@ -1195,14 +1199,15 @@ check_clusters_within_strata <- function(
     c(
       "Cluster ids in {.field {cluster_vars}} repeat across strata of
        {.field {strata_vars}} in {frame_token(entry$frame_index, entry$frame_label)}.",
-      "x" = "{stage_token(design, entry$stage)} declares them unique with
-             {.code nest = FALSE}, so cluster {.val {example}} would join rows
-             from {n_strata} strata.",
+      "x" = "With {.code nest = FALSE} at {stage_token(design, entry$stage)},
+             the ids must be unique, and cluster {.val {example}} would contain
+             rows from {n_strata} strata.",
       "i" = "Clusters found in more than one stratum:
              {format_pool_sample(format_key_preview(offenders))}.",
       "i" = "If the ids are numbered within each stratum, drop
              {.code nest = FALSE}.",
-      "i" = "If a cluster really spans strata, give it one stratum in the frame."
+      "i" = "If a cluster is coded into several strata by error, give it one
+             stratum in the frame."
     ),
     class = "samplyr_error_frame_cluster_invariant",
     call = call
@@ -1211,11 +1216,11 @@ check_clusters_within_strata <- function(
 
 #' Require cluster-level design variables to be constant within each unit
 #'
-#' A register supplied on its own is not yet restricted to one parent, so the
-#' unit is the full ancestry plus this stage's cluster: `C1` under one school
-#' and `C1` under another are different classes, and grouping on the local
-#' identifier alone would compare their values. `frame` is the stage's
-#' effective frame, so rows no selection can reach are not judged.
+#' A separately supplied register is not yet restricted to one parent, so
+#' the unit is the full ancestry plus this stage's cluster: `C1` under one
+#' school and `C1` under another are different classes, and grouping on the
+#' local identifier alone would compare their values. `frame` is the stage's
+#' effective frame, so rows no selection can reach are not checked.
 #' @noRd
 check_register_cluster_invariants <- function(
   design,
@@ -1272,9 +1277,9 @@ check_register_cluster_invariants <- function(
     c(
       "{.field {varying}} {?is/are} not constant within {.field {unit_vars}}
        in {frame_token(entry$frame_index, entry$frame_label)}.",
-      "x" = "{stage_token(design, entry$stage)} selects on one row per unit,
-             so a value that varies inside a unit makes the selection depend
-             on which row comes first.",
+      "x" = "At {stage_token(design, entry$stage)}, units are selected on
+             one row per unit, so a value that varies within a unit makes the
+             selection depend on the order of the rows.",
       "i" = "Give each unit one value, or drop the column from this frame."
     ),
     class = "samplyr_error_frame_cluster_invariant",
@@ -1285,26 +1290,26 @@ check_register_cluster_invariants <- function(
 #' Pre-flight two-phase export linkage when the frame is a tbl_sample.
 #'
 #' Executing a design on a tbl_sample creates a phase-2 sample. Selection
-#' and weighting need nothing extra, but as_svydesign() must join phase-2
-#' rows back to phase-1 rows, and this reports before execution what that
-#' join will find.
+#' and weighting require nothing extra, but as_svydesign() must join phase-2
+#' rows back to phase-1 rows, and this check reports before execution the
+#' result of that join.
 #'
 #' The phases declare their sampling units independently: phase 1 by PSU,
-#' phase 2 by household and person, with neither obliged to redeclare the
-#' other's. The bridge is therefore every identifier either phase declares
-#' that both samples carry, taken together as one compound key, which is
-#' what resolve_phase_bridge() builds at export. Requiring the two
+#' phase 2 by household and person, and neither must declare the other's
+#' again. The bridge is therefore every identifier declared in either phase
+#' that both samples contain, taken together as one compound key, which is
+#' the key resolve_phase_bridge() builds at export. Requiring the two
 #' declarations to intersect would reject the ordinary case where they
-#' name different levels of the same hierarchy.
+#' identify different levels of the same hierarchy.
 #'
-#' Only a phase whose later stages draw from registers of their own needs
-#' this. A phase drawn from the phase-1 sample alone keeps each phase-1
-#' row's position, which links the phases without any identifier.
+#' Only a phase whose later stages are drawn from separate registers
+#' requires this. A phase drawn from the phase-1 sample alone keeps each
+#' phase-1 row's position, which links the phases without any identifier.
 #'
 #' Warnings, not errors: validation still passes because the phase-2
 #' sample itself is valid without linkage. A subsample within phase 1's
-#' final-stage pools exports as phase 1's design, linked by pool, so it needs
-#' no row identifier.
+#' final-stage pools is exported as phase 1's design, linked by pool, so it
+#' requires no row identifier.
 #' @noRd
 check_phase_linkage <- function(design, frame) {
   if (!is_tbl_sample(frame)) {
@@ -1334,12 +1339,12 @@ check_phase_linkage <- function(design, frame) {
   if (length(bridge) == 0) {
     warn_samplyr(
       c(
-        "Neither phase declares a unit identifier the phase-1 sample
-         carries.",
+        "No unit identifier declared in either phase is a column of the
+         phase-1 sample.",
         "i" = "Executing a design on a {.cls tbl_sample} creates a
-               phase-2 sample. Selection and weights work without
-               identifiers, but {.fn as_svydesign} needs them to link
-               the phases for two-phase variance estimation.",
+               phase-2 sample. Selection and weights do not use
+               identifiers, but {.fn as_svydesign} requires them to link the
+               phases for the two-phase variance.",
         "i" = "Declare the sampling units of either phase with
                {.fn cluster_by}. The phases need not declare the same
                units."
@@ -1367,16 +1372,14 @@ check_phase_linkage <- function(design, frame) {
   invisible(NULL)
 }
 
-#' Judge every later stage on every unit it could reach, before any draw
+#' Check every later stage on every unit it can reach, before any draw
 #'
-#' Selection checks a later stage's values only inside the parents it
-#' selected. A register with NA strata in 4 of 20 PSUs then failed on some
-#' seeds and passed on others, and trying seeds until one passed conditioned
-#' the sample on the defect. The walk treats every candidate as selected,
-#' as `validate_frame()` does, and applies the same checks. Gaps between
-#' registers stay tolerated, as they are at execution. The first scheduled
-#' stage is left to execution, which already judges it whole or on the
-#' parents a continuation realized.
+#' Selection checks a later stage's values only inside the selected parents,
+#' so a defect in some parents would pass or fail depending on the seed. The
+#' walk treats every candidate as selected, as `validate_frame()` does, and
+#' applies the same checks. Gaps between registers are still accepted, as at
+#' execution. The first scheduled stage is checked by `execute()`, on the
+#' entire register or on the parents realized by a continuation.
 #' @noRd
 preflight_later_stages <- function(
   schedule,
@@ -1477,8 +1480,8 @@ preflight_later_stages <- function(
     selected = sample,
     call = call
   )
-  # Refuse a later stage's undrawable pools before any draw, whichever parents
-  # are selected. The first stage refuses its own as it draws.
+  # Reject a later stage's undrawable pools before any draw, regardless of the
+  # selected parents. The first stage's pools are checked during its draw.
   for (i in seq_along(schedule$entries)) {
     stage_idx <- schedule$entries[[i]]$stage
     draw <- design$stages[[stage_idx]]$draw_spec
@@ -1497,29 +1500,28 @@ preflight_later_stages <- function(
   invisible(NULL)
 }
 
-#' Refuse a size given for a stratum the stage cannot reach
+#' Stop with an error for a size given for a stratum the stage cannot reach
 #'
-#' `n` and `frac` name the strata they size. A name that matches no stratum
-#' was dropped without a word, so a typo in one label went unnoticed as long
-#' as the true label had its own entry. Judged against every unit the stage
-#' can reach: the supplied register for the first scheduled stage, which is
-#' the population at a design start, and the linked candidates after it. A
-#' later stage runs per parent, and a stratum absent from one parent is
-#' normal, so no per-parent check could do this. Tables that describe strata
-#' (`variance`, `cost`, `cv`, `importance`) may be reused across designs and
-#' are not judged.
+#' `n` and `frac` identify the strata by name. A name that matches no stratum
+#' is an error, so that a typo in a label is reported. Every unit within
+#' reach of the stage is checked: the supplied register for the first scheduled
+#' stage, which is the population at a design start, and the linked
+#' candidates after it. A later stage is executed per parent, and a stratum
+#' absent from one parent is normal, so no per-parent check can do this.
+#' Tables that describe strata (`variance`, `cost`, `cv`, `importance`) may
+#' be reused across designs and are not checked.
 #'
-#' A continuation's register usually lists the selected parents only, while
-#' a take table keyed by the parent's identifier may cover every parent of
-#' the first stage. An entry for a parent the sample did not select names a
-#' real stratum no unit can reach, so it is not judged. Entries under the
-#' selected parents still are, at every stage the continuation runs. Labels
-#' are read among the strata the stage can reach, its linked candidates, so
-#' the rows of a parent the sample did not select cannot make a label name
-#' several strata. A label naming a stratum the supplied register holds
-#' under such a parent is not judged either.
+#' A continuation's register usually contains the selected parents only,
+#' whereas a sample size table keyed by the parent's identifier may cover
+#' every parent of the first stage. An entry for an unselected parent
+#' identifies a real stratum that no unit can reach, so it is not checked.
+#' Entries under the selected parents are checked, at every stage the
+#' continuation executes. Labels are read among the strata the stage can
+#' reach, its linked candidates, so the rows of an unselected parent cannot
+#' make a label match several strata. A label of a stratum that the supplied
+#' register contains under such a parent is not checked either.
 #' @param selected The sample a continuation extends, or NULL. Its executed
-#'   stages say which ancestors are selected, not the columns it carries.
+#'   stages indicate which ancestors are selected, not the columns it has.
 #' @noRd
 check_schedule_strata_known <- function(
   schedule,
@@ -1543,8 +1545,8 @@ check_schedule_strata_known <- function(
 }
 
 #' @param frame The units the stage can reach.
-#' @param supplied The register the stage was given, when it holds more
-#'   units than it can reach, or NULL.
+#' @param supplied The register supplied for the stage, when it contains
+#'   more units than the stage can reach, or NULL.
 #' @noRd
 check_stage_strata_known <- function(
   design,
@@ -1567,7 +1569,7 @@ check_stage_strata_known <- function(
   present_keys <- make_group_key(present, strata_vars)
 
   # Only strata keyed by an ancestor already selected. One selected in this
-  # call stays judged, even when an expanded sample carries its column.
+  # call is still checked, even when an expanded sample has its column.
   parent_vars <- intersect(
     strata_vars,
     collect_ancestor_cluster_vars(design, stage_idx)
@@ -1595,7 +1597,7 @@ check_stage_strata_known <- function(
   if (!is_null(supplied) && !all(strata_vars %in% names(supplied))) {
     supplied <- NULL
   }
-  # A later stage draws within each parent, and reads a label there.
+  # A later stage is drawn within each parent, and its label is read there.
   ancestors <- intersect(
     collect_ancestor_cluster_vars(design, stage_idx),
     names(frame)
@@ -1903,7 +1905,7 @@ digest_frame_drift <- function(digest, design, frame, parts = FALSE) {
     )
   }
 
-  # Compare resolved chances and role-scoped fingerprints.
+  # Compare resolved inclusion probabilities and role-scoped fingerprints.
   chance <- digest_chance_drift(digest, design, frame)
   if (parts) {
     return(as_parts(
@@ -1919,8 +1921,8 @@ digest_frame_drift <- function(digest, design, frame, parts = FALSE) {
     all_diffs <- c(
       all_diffs,
       cli::format_inline(
-        "resolved selection chances are unchanged in the
-         {chance$n_compared} comparable pool{?s}"
+        "the first-order values are unchanged in the {chance$n_compared}
+         pool{?s} compared"
       )
     )
   }
@@ -1939,7 +1941,7 @@ digest_frame_drift <- function(digest, design, frame, parts = FALSE) {
 #' @noRd
 drift_pool_rows <- function(frame, st, scope_keys = NULL, key_of_pool = NULL) {
   strata <- st$strata %||% character(0)
-  # Key text, so a stratum reads alike whatever its storage and scipen.
+  # Key text, so a stratum label is the same regardless of storage and scipen.
   frame_labels <- lapply(strata, function(v) key_value_text(frame[[v]]))
   pool_labels <- lapply(strata, function(v) key_value_text(st$pools[[v]]))
   scoped <- !is_null(scope_keys)
@@ -1980,17 +1982,18 @@ drift_pool_rows <- function(frame, st, scope_keys = NULL, key_of_pool = NULL) {
   }
 }
 
-#' Compare recorded selection chances against the design's ex-ante
-#' resolution over a frame
+#' Compare recorded inclusion probabilities or expected hits against the
+#' design's ex-ante resolution over a frame
 #'
-#' Pools are lined up by parent ancestry key (recorded side: the selected-trace
-#' keys, while the ex-ante side uses the keys the builder retains) plus stratum
-#' labels, so only pools the recorded digest can anchor are compared: stage-1
-#' pools always, later pools under selected parents. Each side's retained
-#' representation is expanded to a sorted chance vector. Pools whose sizes
-#' differ are left to the recount. Designs the ex-ante builder refuses
-#' (with-replacement or element-level parents) skip the comparison silently: the
-#' structural checks have already run.
+#' Pools are matched by parent ancestry key (recorded side: the
+#' selected-trace keys, while the ex-ante side uses the keys the builder
+#' retains) plus stratum labels, so only pools recorded in the digest are
+#' compared: stage-1 pools always, later pools under selected parents. Each
+#' side's retained representation is expanded to a sorted vector of values.
+#' Pools whose sizes differ are reported by the recount. For designs the
+#' ex-ante builder rejects (with-replacement or element-level parents), the
+#' comparison is skipped without a message, because the structural checks
+#' have already run.
 #'
 #' @return list(diffs = character per-stage drift lines,
 #'   n_compared = number of pools compared).
@@ -2101,7 +2104,7 @@ digest_chance_drift <- function(digest, design, frame) {
       diffs <- c(
         diffs,
         cli::format_inline(
-          "{label}: selection chances differ in {n_drifted} of
+          "{label}: first-order values differ in {n_drifted} of
            {n_stage} comparable pool{?s} (largest difference
            {signif(max_diff, 2)})"
         )
@@ -2122,7 +2125,7 @@ digest_chance_drift <- function(digest, design, frame) {
   list(diffs = diffs, n_compared = n_compared)
 }
 
-#' The rows of a stage's unit chances or chance bins that belong to a pool
+#' The rows of a stage's unit values or value bins that belong to a pool
 #'
 #' Grouped once by pool id. A missing id, or ids of another type than the
 #' pool's, are compared row by row as before, since `==` then reads them
@@ -2157,7 +2160,7 @@ chance_rows_by_pool <- function(stg) {
 
 #' Compare a frame against a stored fingerprint and report differences
 #'
-#' Designs restored with read_design() carry the fingerprint written by
+#' Designs restored with read_design() have the fingerprint written by
 #' write_design(..., frame =) in the "frame_info" attribute. The
 #' comparison is informational only. Executing a design on a different
 #' frame is a supported workflow, so a mismatch must never fail
@@ -2172,7 +2175,7 @@ check_frame_fingerprint <- function(design, frames, fingerprint) {
     return(invisible(NULL))
   }
 
-  # Leave differing counts to the detail bullet.
+  # Differing counts are reported in the detail bullet.
   msg <- c(
     "{cli::qty(length(frames))}Frame{?s} differ{?s/} from what was recorded
      when the design was saved:",
@@ -2189,12 +2192,12 @@ check_frame_fingerprint <- function(design, frames, fingerprint) {
   invisible(NULL)
 }
 
-#' Say how much of a continuation's register lies under unselected parents
+#' Report how much of a continuation's register lies under unselected parents
 #'
-#' A listing often covers more than the units the sample selected, and
-#' `execute()` sets the rest aside without a word, which is right for
-#' execution. Asked to judge the register, `validate_frame()` says so once,
-#' since rows the user expected to be sampled from may be among them.
+#' A listing often covers more than the selected units, and `execute()`
+#' excludes the other rows without a message, which is correct for
+#' execution. `validate_frame()`, which checks the register, reports them
+#' once, because rows the user expected to be sampled from may be among them.
 #' @noRd
 inform_unselected_rows <- function(schedule, effective, partial_sample) {
   if (is_null(partial_sample) || length(schedule$entries) == 0L) {
@@ -2219,10 +2222,10 @@ inform_unselected_rows <- function(schedule, effective, partial_sample) {
   invisible(NULL)
 }
 
-#' Refuse a call that draws below a reserve that is not settled
+#' Stop with an error for a draw below a reserve that is not finalized
 #'
-#' A later stage drawn inside every listed unit would also draw inside
-#' reserve units the field never released.
+#' A later stage drawn inside every listed unit would also be drawn inside
+#' reserve units never released to the field.
 #' @noRd
 check_reserve_order <- function(
   design,
@@ -2244,19 +2247,19 @@ check_reserve_order <- function(
   below <- stages[stages > k]
   abort_samplyr(
     c(
-      "Stage {k} lists a reserve, so the stages below it wait until it is
-       settled.",
+      "Stage {k} has a reserve, so the stages below it are drawn after
+       the reserve is finalized.",
       "x" = "This call would draw {cli::qty(length(below))}stage{?s}
-             {below} inside every listed unit, including reserve units the
-             field never released.",
+             {below} in every unit of the list, including reserve units that
+             were never released in the field.",
       "i" = if (listed_now) {
-        "Execute through stage {k} with {.code stages = {k}}, settle it
-         with {.code execute(sample, response_status = col)}, then continue
-         from the settled sample."
+        "Execute through stage {k} with {.code stages = {k}}, finalize the
+         reserve with {.code execute(sample, response_status = col)}, then
+         continue from the finalized sample."
       } else {
-        "Settle the reserve with
+        "Finalize the reserve with
          {.code execute(sample, response_status = col)}, then continue from
-         the settled sample."
+         the finalized sample."
       }
     ),
     class = "samplyr_error_reserve_unsettled",
@@ -2299,8 +2302,8 @@ frame_record_problem <- function(rec, frame, differs) {
 
 #' Why a frame whose fingerprint differs cannot be used, or NULL when it can
 #'
-#' `order_matters = FALSE` skips the row-order rule, for a reader of
-#' first-order chances only.
+#' `order_matters = FALSE` skips the row-order rule, for a function that reads
+#' first-order values only.
 #' @noRd
 joint_frame_difference <- function(
   digest,
@@ -2326,8 +2329,8 @@ joint_frame_difference <- function(
   }
   if (length(chance$diffs) > 0) {
     return(paste(
-      "Its selection chances differ from the ones the sample was drawn",
-      "with, so a design value changed."
+      "Its first-order values differ from those of the draw of the sample,",
+      "so a design value changed."
     ))
   }
   if (!order_matters) {
@@ -2368,8 +2371,8 @@ joint_order_dependent <- function(draw_spec) {
 
 #' Does joint_expectation() compute a matrix for this stage?
 #'
-#' A method with joint probabilities of its own, or a registered one, whose
-#' `joint_fn` gives them. Other stages are returned as `NULL`.
+#' A method with its own joint probabilities, or a registered one, whose
+#' `joint_fn` computes them. Other stages are returned as `NULL`.
 #' @noRd
 stage_has_joint_matrix <- function(draw_spec) {
   draw_spec$method %in% jip_methods || !is_null(draw_spec$method_type)

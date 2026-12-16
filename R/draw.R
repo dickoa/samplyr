@@ -1,13 +1,13 @@
 #' Selection methods
 #'
-#' The eighteen selection methods samplyr ships, what each one requires, and
-#' how registered methods extend the set. [draw()] chooses among them with
-#' its `method` argument.
+#' The eighteen built-in selection methods, the inputs that each one requires,
+#' and the names of registered methods. The `method` argument of [draw()]
+#' selects one of them.
 #'
-#' Eighteen methods are built in, in three families: equal probability, PPS
-#' (probability proportional to size, all requiring `mos`), and balanced.
+#' The built-in methods form three families: equal probability, PPS
+#' (probability proportional to size, which requires `mos`), and balanced.
 #'
-#' | Method              | Replacement | Size   | `mos`    | Also takes      |
+#' | Method              | Replacement | Size   | `mos`    | Also accepts    |
 #' |---------------------|-------------|--------|----------|-----------------|
 #' | `srswor`            | Without     | Fixed  | -        | `prn`           |
 #' | `srswr`             | With        | Fixed  | -        | -               |
@@ -28,202 +28,179 @@
 #' | `lpm2`              | Without     | Fixed  | Optional | `spread`        |
 #' | `scps`              | Without     | Fixed  | Optional | `spread`, `prn` |
 #'
-#' Every method takes either `n` or `frac`, except `pps_cps`, which requires
-#' `n`. For fixed-size methods, `frac` follows the `round` parameter (ceiling
-#' by default). Bernoulli and PPS Poisson use an unrounded expected target.
-#' `prn` in the last column marks the methods that accept permanent random
-#' numbers for coordination, and it is always optional. `cube` takes `aux`
-#' optionally, whereas `lpm2` and `scps` require `spread`.
+#' Every method is drawn with `n` or `frac`, except `pps_cps`, which requires
+#' `n`. For a fixed-size method, `round` controls how [draw()] converts `frac`
+#' to an integer sample size (up by default), and `bernoulli` and `pps_poisson`
+#' use the unrounded expected size. `prn` is always optional. `aux` is optional
+#' for `cube` and `cube_wr`, and `spread` is required for `lpm2` and `scps`.
 #'
 #' # What each method does
 #'
-#' - `srswor`, the default, is simple random sampling.
-#' - `srswr` allows a unit to be drawn more than once.
-#' - `systematic` selects at a fixed interval.
-#' - `bernoulli` makes an independent trial for each unit.
-#' - `pps_systematic` is order-sensitive, with exact first-order
-#'   probabilities. Sorted with `control`, it spreads the sample over the
-#'   sorted variables.
-#' - `pps_brewer` is Brewer's general method for any `n`, with exact
-#'   first-order probabilities, and joint probabilities that are exact for
-#'   two draws per stratum or in a stratum small enough to enumerate, and
-#'   approximate beyond. `PPS_BREWER` in SAS
-#'   and SPSS selects two units per stratum.
-#' - `pps_cps` has the highest entropy and exact joint probabilities.
-#' - `pps_sampford` has exact Sampford joint probabilities. It is the
-#'   `PPS_SAMPFORD` method of SAS and SPSS.
-#' - `pps_poisson` is the PPS analog of Bernoulli sampling.
-#' - `pps_sps` (sequential Poisson) and `pps_pareto` meet their probability
-#'   targets only approximately.
-#' - `pps_multinomial` allows any number of hits, with the Hansen-Hurwitz
-#'   estimator.
-#' - `pps_chromy` is sequential and order-sensitive, the method of SAS
-#'   `PPS_SEQ`.
-#' - `pps_systematic_mr` is systematic PPS without the cap at 1, the method
-#'   of SAS `PPS_SYS`. `pps_systematic` caps each chance at 1 and takes a
-#'   large unit once, whereas `pps_systematic_mr` hits it once per sampling
-#'   interval its size spans.
-#' - `cube` is the cube method of Deville and \enc{Tillé}{Tille} (2004),
-#'   which balances the sample on `aux` so that Horvitz-Thompson estimates
-#'   of auxiliary totals match or nearly match population totals, with
-#'   equal or unequal (`mos`) inclusion probabilities. Stratified, it uses
-#'   the stratified cube algorithm (Chauvet 2009). `"balanced"` is a
-#'   compatibility alias for it, and at most two stages of a design may use
-#'   a balanced-family method.
-#' - `cube_wr` is the cube method with replacement of Rubin and Chauvet
-#'   (2026), for a sample balanced on `aux` whose units can be hit several
-#'   times. A unit takes the whole part of its expected hits for sure, and
-#'   the hits beyond it are balanced. It can take more than one hit beyond
-#'   the whole part, so the draw is not of minimum replacement. Strata are
-#'   drawn apart. The stages below it must take every unit
-#'   (`draw(frac = 1)`), and `spread`, `prn`, count bounds and certainty
-#'   rules are not taken.
-#' - `lpm2` and `scps` spread the sample in space.
+#' - `srswor`, the default: simple random sampling without replacement.
+#' - `srswr`: simple random sampling with replacement, so a unit can be
+#'   drawn more than once.
+#' - `systematic`: selection at a fixed interval from a random start.
+#' - `bernoulli`: an independent trial for each unit, with equal
+#'   probabilities.
+#' - `pps_systematic`: systematic PPS, with exact inclusion probabilities. The
+#'   selection depends on the frame order, so with a frame sorted by `control`,
+#'   the sample is spread across the sorted order.
+#' - `pps_brewer`: Brewer's method for any sample size, with exact
+#'   inclusion probabilities. The joint probabilities are exact with two
+#'   draws per stratum or in a stratum small enough to enumerate, and
+#'   approximate otherwise. `PPS_BREWER` in SAS and SPSS selects two units
+#'   per stratum.
+#' - `pps_cps`: conditional Poisson sampling, the design of maximum entropy,
+#'   with exact joint probabilities.
+#' - `pps_sampford`: Sampford's method, with exact joint probabilities. It is
+#'   the `PPS_SAMPFORD` method of SAS and SPSS.
+#' - `pps_poisson`: Poisson sampling, the PPS form of `bernoulli`.
+#' - `pps_sps` (sequential Poisson) and `pps_pareto`: order sampling, whose
+#'   inclusion probabilities reach their targets only approximately.
+#' - `pps_multinomial`: PPS with replacement, with any number of hits per
+#'   unit and the Hansen-Hurwitz estimator.
+#' - `pps_chromy`: Chromy's sequential method, which depends on the frame
+#'   order. It is the `PPS_SEQ` method of SAS.
+#' - `pps_systematic_mr`: systematic PPS without the limit of one hit per
+#'   unit, the `PPS_SYS` method of SAS. Under `pps_systematic`, the
+#'   inclusion probability of a large unit is limited to 1 and the unit is
+#'   selected once. Under `pps_systematic_mr`, the unit receives one hit for
+#'   each sampling interval that its size covers.
+#' - `cube`: the cube method of Deville and \enc{Tillé}{Tille} (2004). The
+#'   sample is balanced on `aux`, so that the Horvitz-Thompson estimates of the
+#'   auxiliary totals equal or nearly equal the population totals, with equal or
+#'   unequal (`mos`) inclusion probabilities. In a stratified draw, the
+#'   stratified cube algorithm is used (Chauvet 2009). `"balanced"` is an alias
+#'   of `"cube"`. At most two stages of a design can use a balanced method.
+#' - `cube_wr`: the cube method with replacement of Rubin and Chauvet
+#'   (2026), for a sample balanced on `aux` in which a unit can receive
+#'   several hits. Each unit receives the integer part of its expected hits
+#'   deterministically, and the hits beyond it are balanced. A unit can
+#'   receive more than one hit beyond the integer part, so the method is not
+#'   of minimum replacement. Each stratum is drawn separately. The stages
+#'   below a `cube_wr` stage must select every unit (`draw(frac = 1)`), and
+#'   `spread`, `prn`, count bounds and certainty rules are not accepted.
+#' - `lpm2` and `scps`: spatially balanced sampling on the `spread`
+#'   coordinates.
 #'
-#' `Minimum` in the Replacement column is probability minimum replacement.
-#' `pps_chromy` and `pps_systematic_mr` draw a unit either
-#' \eqn{\lfloor E \rfloor}{floor(E)} or \eqn{\lceil E \rceil}{ceiling(E)}
-#' times, where \eqn{E} is its expected number of hits, so a unit is never hit
-#' more often than its size warrants. When every \eqn{E} is below 1,
-#' `pps_systematic_mr` draws the units `pps_systematic` draws from the same
-#' seed.
+#' Minimum replacement, in the Replacement column, gives each unit either
+#' `floor(E)` or `ceiling(E)` hits, where `E` is its expected number of
+#' hits, so a unit never receives more hits than its size implies. When
+#' every `E` is below 1, `pps_systematic_mr` selects the same units as
+#' `pps_systematic` with the same seed.
 #'
 #' # Choosing a PPS method
 #'
 #' When a protocol names the method, use that method.
 #'
-#' Otherwise a general fixed-size method is the usual choice. `pps_brewer`,
-#' `pps_cps` and `pps_sampford` select any number of units, ignore the frame
-#' order and give every pair of units a positive joint probability, so the
-#' variance can be estimated from the design. The joint probabilities are
-#' exact for CPS and Sampford, and for Brewer with two draws per stratum or
-#' in a stratum small enough to enumerate, and approximate for Brewer
-#' beyond.
+#' Otherwise, a general fixed-size method is the usual choice. With
+#' `pps_brewer`, `pps_cps` and `pps_sampford`, any number of units can be
+#' selected and the selection does not depend on the frame order. In a pool with
+#' at least two units drawn outside certainty, every pair of units with positive
+#' inclusion probabilities has a positive joint probability, so the variance can
+#' be estimated from the design.
 #'
-#' `pps_systematic`, `pps_systematic_mr` and `pps_chromy` depend on the
-#' frame order. Sorted with `control`, they spread the sample over the
-#' sorted variables, which is why many household survey protocols use them.
-#' Both systematic methods can give some pairs of units a joint probability
-#' of zero, which rules out a design-unbiased variance estimator, and a
-#' frame whose order resonates with the sampling interval can make their
-#' standard errors far too small. [as_svydesign()] uses Brewer's
-#' approximation for a `pps_systematic` stage, treats a `pps_systematic_mr`
-#' stage as drawn with replacement, and warns for both. A `pps_chromy`
-#' stage is treated as drawn with replacement too ([variance_estimation]).
+#' `pps_systematic`, `pps_systematic_mr` and `pps_chromy` depend on the frame
+#' order. With a frame sorted by `control`, the sample is spread across the
+#' sorted order, which is why many household survey protocols use them. Under
+#' the two systematic methods, some pairs of units can have a joint probability
+#' of zero, for which no design-unbiased variance estimator exists, and the
+#' standard errors can be far too small when the frame order has a period equal
+#' to the sampling interval. [as_svydesign()] uses Brewer's approximation for a
+#' `pps_systematic` stage and reads a `pps_systematic_mr` or `pps_chromy` stage
+#' as drawn with replacement, as [variance_estimation] describes.
 #'
-#' `pps_poisson`, `pps_sps` and `pps_pareto` take permanent random numbers,
-#' for samples coordinated across occasions or surveys.
+#' [draw()] accepts permanent random numbers (`prn`) with `pps_poisson`,
+#' `pps_sps` and `pps_pareto`, for samples coordinated across occasions or
+#' surveys. In small
+#' pools, the inclusion probabilities of order sampling depart from the
+#' targets, less for `pps_pareto` than for `pps_sps`. An estimator built on
+#' the targets can be biased by these departures, by an amount that depends on
+#' the study variable, so check it on the variables of the survey. For
+#' coordinated samples from small pools, prefer `pps_pareto`.
 #'
 #' # Spreading the sample
 #'
-#' A protocol that sorts the frame by geography wants the sample spread over
-#' the areas it sorts by. samplyr reaches that spread in four ways, and each
-#' pays for it differently.
+#' A sample can be spread over the areas of a frame in four ways, each with
+#' a different cost.
+#' - `control` with `pps_systematic`, `pps_systematic_mr` or `pps_chromy`:
+#'   an implicit stratification, with the variance limits given above.
+#' - Finer strata in [stratify_by()], down to two sampled units per stratum,
+#'   with a general method: every joint probability remains positive, with more
+#'   strata and smaller sample sizes in each.
+#' - `method = "cube"` with `aux = c(bound(province))`: the count in each
+#'   province is fixed to an integer adjacent to its expected count.
+#' - `method = "lpm2"` or `"scps"` with `spread`: a spatially balanced
+#'   sample.
 #'
-#' - `control` with `pps_systematic`, `pps_systematic_mr` or `pps_chromy`
-#'   gives implicit stratification, with the variance limits given above.
-#' - Finer strata in [stratify_by()], down to two units per stratum, with a
-#'   general method. Every joint probability stays positive, at the cost of
-#'   more strata and smaller takes in each.
-#' - `method = "cube"` with `aux = c(bound(province))` fixes the count in
-#'   each province to an integer adjacent to its expected count.
-#' - `method = "lpm2"` or `"scps"` with `spread` spreads the sample in space.
+#' Bounded `cube`, `lpm2` and `scps` keep exact inclusion probabilities, but
+#' have no joint probabilities and no linearization. To estimate their variance,
+#' use the generalized replicates, the generic `"subbootstrap"`, or
+#' `"mrbbootstrap"` when no size is given ([variance_estimation]). No method is
+#' best for every analysis.
 #'
-#' The last two keep exact first-order probabilities, but their joint
-#' probabilities and linearization are refused. Their variance comes from the
-#' generalized replicates, the generic `subbootstrap`, or `mrbbootstrap` when
-#' no size is given ([variance_estimation]). No method dominates the others,
-#' and the choice depends on the variance the analysis needs.
+#' # Inclusion probabilities and inference
 #'
-#' # Selection and inference
+#' A sample can be drawn with a method that has no exact variance estimator.
+#' [variance_estimation] gives the variance estimator of each method and how
+#' exact it is. The targets of SPS, Pareto and registered methods with
+#' approximate probabilities require `allow_approximate = TRUE` in
+#' [exante_expectation()] and [exante_overlaps()], and estimates built on them
+#' are not design-unbiased in general. These functions stop with an error for a
+#' method with unknown probabilities.
 #'
-#' Every method above draws a sample when its inputs are met, but selection
-#' support and variance support are separate contracts. [variance_estimation]
-#' gives how each method's variance is estimated and how exact it is.
+#' # Fixed and random sample size
 #'
-#' SPS, Pareto and custom approximate targets require
-#' `allow_approximate = TRUE` in [exante_expectation()] and
-#' [exante_overlaps()]. Estimates using these targets need not be
-#' design-unbiased. Unknown probabilities are refused. Probability and
-#' variance declarations by a custom-method author are contracts, not proofs.
-#'
-#' The two order-sampling methods part ways in small pools. Their realized
-#' inclusion probabilities depart from the targets as the take shrinks,
-#' and those of `pps_pareto` stay closer to them than those of `pps_sps`,
-#' so an estimator built on the targets is less biased. For coordinated
-#' samples from small pools, prefer `pps_pareto`.
-#'
-#' # Fixed vs random sample size
-#'
-#' Where the table says **Fixed**, `n` is the realized sample size. Where it
-#' says **Random**, `n` is the *expected* size. It is converted to
-#' `frac = n / N` (with `N` the stratum or frame size) and the realized count
+#' For a method of fixed size, `n` is the realized sample size. For `bernoulli`
+#' and `pps_poisson`, `n` is the expected size. [draw()] converts it to `frac =
+#' n / N`, with `N` the size of the stratum or frame, and the realized size
 #' varies around it.
 #'
-#' For `pps_poisson`, the raw inclusion probabilities are computed as
-#' \eqn{\pi_i = f \cdot x_i / \bar{x}}{pi_i = f * x_i / mean(x)} where
-#' \eqn{f} is `frac` and \eqn{x_i} is the MOS value. Any \eqn{\pi_i > 1}
-#' is clipped to 1, so the expected sample size
-#' \eqn{E[n] = \sum \min(\pi_i, 1)}{E[n] = sum(min(pi_i, 1))} can be less
-#' than \eqn{f \cdot N}{f * N} when large units dominate the MOS
-#' distribution. Use `certainty_size` or `certainty_prop` to handle these
-#' dominant units explicitly. The excess is not given to other units, so
-#' `frac = 1` takes every unit only when the MOS is constant, as `n = N`
-#' does. `draw(frac = 1, method = "srswor")` without `mos` takes every
-#' unit.
+#' For `pps_poisson`, the inclusion probabilities are
+#' `pi_i = min(f * x_i / mean(x), 1)`, where `f` is `frac` and `x_i` the
+#' measure of size. The excess of a probability limited to 1 is not given
+#' to the other units, so the expected sample size can be below `f * N`
+#' when large units dominate the measure of size, and `frac = 1` selects
+#' every unit only when the measure of size is constant. Declare such units
+#' with `certainty_size` or `certainty_prop`. The probabilities of the
+#' remaining units are then computed again on the reduced target and the
+#' reduced total of the measure of size. [draw()] gives the rule for `n`
+#' and `frac` with certainty units.
 #'
-#' Declaring certainty units does more than remove them. The remainder is
-#' re-resolved over the reduced target and the reduced MOS total, so the
-#' surviving chances can rise. The remaining expected take equals the reduced
-#' target only if no remaining probability needs clipping. See [draw()] for the
-#' certainty-adjusted `n` and `frac` contract.
+#' [execute()] warns once per stage when the expected size of a pool falls
+#' more than 5% below what the pool could reach, and gives the pools and
+#' the number of probabilities limited to 1. The Horvitz-Thompson
+#' estimates remain unbiased, because the weights are the inverses of the
+#' probabilities used in the draw.
 #'
-#' This is not silent. `execute()` warns with class
-#' `samplyr_warning_poisson_shortfall` once per stage when a pool's resolved
-#' expectation falls more than 5% below what that pool could reach, naming the
-#' pools affected and how many chances were clipped. The comparison is against
-#' the reachable target rather than the request, since a pool asked for more
-#' units than it holds has already had its target reduced by the population,
-#' which `samplyr_warning_nominal_cap` reports, and only the further
-#' reduction that saturation caused is charged here. A design reduced both
-#' ways gets both warnings.
-#'
-#' The shortfall is a gap between the nominal and realized design, not a bias.
-#' Horvitz-Thompson estimates from a saturated Poisson design remain unbiased,
-#' because the weights are the reciprocals of the resolved probabilities.
-#'
-#' When an allocation method is set in [stratify_by()] (`equal`, `proportional`,
-#' `neyman`, `optimal`, `power`), specify total sample size via `n`. Combining
-#' `alloc` with `frac` is not supported.
+#' With an allocation in [stratify_by()] (`equal`, `proportional`, `neyman`,
+#' `optimal`, `power`), give the total sample size with `n`. `alloc` cannot
+#' be combined with `frac`.
 #'
 #' # Registered methods
 #'
-#' A method registered with [sondage::register_method()] is named
-#' `"pps_<name>"` for `type = "wor"` or `type = "wr"`, and
-#' `"balanced_<name>"` for `type = "balanced_wor"`, where `mos` is
-#' optional. sondage still treats `type = "balanced"` as that type.
-#' `supports_aux = TRUE` permits ordinary balancing variables in `aux`, and
-#' `supports_spread = TRUE` requires coordinates in `spread`. To draw such
-#' a function without coordinates, register it again under another name,
-#' without `supports_spread = TRUE`. A method
-#' declaring both takes `aux` and `spread` together, for a sample that is
-#' balanced and well spread. Under [stratify_by()], a method declaring
-#' `supports_strata = TRUE` draws all strata in one call, as `"cube"` does,
-#' and any other registered method draws each stratum on its own.
+#' A method registered with [sondage::register_method()] is named `"pps_<name>"`
+#' for `type = "wor"` or `type = "wr"`, and `"balanced_<name>"` for `type =
+#' "balanced_wor"`, for which `mos` is optional. sondage also accepts `type =
+#' "balanced"` for that type. With `supports_aux = TRUE`, balancing variables
+#' are accepted in `aux`, and with `supports_spread = TRUE`, coordinates are
+#' required in `spread`. To draw such a method without coordinates, register it
+#' again under another name, without `supports_spread = TRUE`. A method that
+#' declares both is drawn with `aux` and `spread` together, for a sample that is
+#' balanced and spread. Under [stratify_by()], a method that declares
+#' `supports_strata = TRUE` is called once for all strata, as `"cube"` is, and
+#' any other registered method is called once per stratum.
 #'
-#' Its weights are `1 / pik`, the inclusion expectation (target inclusion
-#' probabilities, or expected hits for `type = "wr"`) samplyr hands to the
-#' method. A selected unit whose `pik` is zero has no weight, and execution
-#' refuses it (`samplyr_error_zero_chance_selected`). The `probabilities` tier
-#' declared at registration is `"exact"` (the design's first-order inclusion
-#' probabilities, or expected hits, equal `pik`), `"approximate"` (to a
-#' documented approximation, as in Pareto sampling), or `"unknown"`, the
-#' default. [draw()] refuses `"unknown"`, because `pik` is then a selection
-#' weight only and the weights would be systematically biased. The classic trap
-#' is `sample(prob = pik)`. With `replace = TRUE` its expected hits equal `pik`,
-#' a valid `type = "wr"` method, but its inclusion probabilities without
-#' replacement do not, so a `type = "wor"` wrapper's tier is unknown.
-#'
+#' The weights are `1 / pik`, where `pik` is the vector passed to the
+#' method: the target inclusion probabilities, or the expected hits for
+#' `type = "wr"`. A selected unit with `pik` equal to zero has no weight,
+#' and [execute()] stops with an error. The `probabilities` tier declared at
+#' registration must be `"exact"` or `"approximate"`, because the weights
+#' of a method with `"unknown"` probabilities would be biased, so [draw()]
+#' stops with an error for `"unknown"`. `sample(prob = pik)` without
+#' replacement is such a method: its inclusion probabilities are not `pik`.
+#' With replacement, its expected hits are `pik`, so it is a valid
+#' `type = "wr"` method.
 #'
 #' @references
 #' `srswor`, `srswr`, `systematic`, `bernoulli`, `pps_systematic`,
@@ -303,448 +280,360 @@
 #' @name selection_methods
 #' @family reference topics
 #' @seealso [draw()] to set a method on a stage,
-#'   [variance_estimation] for how each method's variance is estimated,
-#'   [joint_expectation()] for which methods yield exact second-order
-#'   quantities
+#'   [variance_estimation] for the variance estimator of each method,
+#'   [joint_expectation()] for the methods with exact joint quantities.
+#'
+#' In the book *Survey Sampling Design with R*:
+#' - [Selection methods](https://www.ahmadoudicko.com/sampling-design-r-book/chapters/appendix-c-methods.html), for a comparison of
+#'   the methods.
+#' - [Custom selection methods](https://www.ahmadoudicko.com/sampling-design-r-book/chapters/appendix-d-custom-methods.html), for a
+#'   registration with its variance family.
 NULL
 
 #' Specify how units are selected
 #'
 #' @description
-#' `draw()` sets the sample size or sampling fraction, the selection method,
-#' and whatever that method needs: a measure of size for PPS, auxiliary
-#' variables for balanced sampling, coordinates for spatial spread. Every
-#' stage in a sampling design ends with `draw()`, which closes it. A second
-#' `draw()`, or a [stratify_by()] or [cluster_by()] after it, is refused, and
-#' [sampling_design()] describes the stage grammar.
+#' `draw()` sets the sample size or sampling fraction and the selection method
+#' for the current stage, with the inputs required by the method: a measure of
+#' size for PPS, balancing variables for the cube method, coordinates for the
+#' spatial methods. It completes the stage. Use [add_stage()] to specify the
+#' next stage, or [execute()] to select units from a frame.
 #'
-#' What a scalar `n` counts depends on the stage:
+#' A selection pool is the set of units eligible for selection at a stage within
+#' one stratum and one selection of the parent unit. Stage 1 has one pool per
+#' stratum, or one pool if it is unstratified. At a later stage, each selection
+#' of a parent unit has one pool per stratum, so a parent unit selected twice
+#' above a stage stratified by sex has four pools.
 #'
-#' | Stage | `n = 5` takes |
-#' |---|---|
-#' | No [stratify_by()] | 5 units |
-#' | `stratify_by()` without `alloc` | 5 units in each stratum |
-#' | `stratify_by(alloc = )` | 5 units in all, shared across the strata |
-#' | A later stage | The same, within each selected parent unit |
+#' @param .data A `sampling_design` object from [sampling_design()],
+#'   [add_stage()], [stratify_by()] or [cluster_by()].
+#' @param n Sample size. A single value applies to the whole stage if it is
+#'   unstratified and to each stratum if it is stratified. With
+#'   `stratify_by(alloc = )`, it is the total allocated across strata. At a
+#'   later stage, these rules apply within each selected parent unit. For a
+#'   random-size method, `n` is the target expected sample size, converted to
+#'   `frac = n / N`. Other forms:
+#'   - A named vector of sample sizes by stratum, for a single stratification
+#'     variable: `draw(n = c(small = 20, large = Inf))`.
+#'   - A data frame with every stratification column and an `n` column. For a
+#'     sample size per parent unit, stratify the stage by the parent identifier:
+#'     `add_stage() |> stratify_by(ea_id) |> draw(n = sizes)`. Rows for parent
+#'     units that were not selected are not checked, so a mistyped identifier is
+#'     not detected.
+#'   - A size or plan object from svyplan ("Sizes from svyplan").
 #'
-#' @param .data A `sampling_design` object (piped from [sampling_design()],
-#'   [add_stage()], [stratify_by()], or [cluster_by()]).
-#' @param n Sample size. Can be:
-#'   - A scalar: the size taken in each stratum when [stratify_by()] has no
-#'     `alloc`, or the total shared across the strata when it has one. At a
-#'     later stage either meaning applies within each selected parent, so a
-#'     total is a total per parent, not one for the whole survey.
-#'   - A named vector: stratum-specific sizes (for single stratification
-#'     variable). A numeric stratum is named by its number as
-#'     `as.character()` writes it, as svyplan names its
-#'     sizes, and the same holds for a character column of a data frame.
-#'     A name, or a data frame row, for a stratum the stage cannot
-#'     reach is refused at execution.
-#'     A named vector or a data frame gives the sizes itself, so it is
-#'     refused alongside `alloc`.
-#'     `Inf` takes every unit of a stratum in the frame the stage runs on, so
-#'     a take-all stratum stays whole when the design is executed on a later
-#'     register where it has grown: `draw(n = c(small = 20, large = Inf))`.
-#'     Each of its units has chance one and stage weight one. The measure of
-#'     size does not set any chance there, so a unit of size zero or with a
-#'     missing size is taken too.
-#'     It is refused for a stage as a whole and for a method that can
-#'     select a unit more than once. To take every unit of a stage, use
-#'     `draw(frac = 1, method = "srswor")` without `mos`.
-#'   - A data frame: stratum-specific sizes, with every stratification column
-#'     of [stratify_by()] and an `n` column. For a take per parent unit,
-#'     stratify the stage by the parent's cluster id:
-#'     `add_stage() |> stratify_by(ea_id) |> draw(n = take)`. The table may
-#'     cover every parent of the design, and a continuation on a listing of
-#'     the selected parents uses only their rows. Entries for parents the
-#'     sample did not select are not checked, so a mistyped identifier that
-#'     matches no selected parent passes unnoticed.
-#'   - A svyplan size or plan object, a certainty-aware
-#'     [svyplan::n_alloc_joint()] plan with a `psu` register included. Each
-#'     stage takes its own size from the plan, as the section "Sizes from
-#'     svyplan" describes, and a precision assessment or an
-#'     [svyplan::n_panel()] plan is refused.
+#'   Stratum values are matched as `as.character()` writes them. When you supply
+#'   sizes as a named vector or a data frame, omit `alloc`.
 #'
-#'   Fixed-size methods and allocation methods need whole units. For
-#'   random-size methods (`bernoulli`, `pps_poisson`, or a custom method
-#'   registered with `fixed_size = FALSE`), `n` is the **expected** sample
-#'   size, converted to `frac = n / N`, and may be fractional (`n = 2.6`)
-#'   when no allocation method is given. At a later stage it is the expected
-#'   take in each parent unit, whatever the parent's size.
-#'   [selection_methods] explains the fixed versus random distinction and the
-#'   warning raised when `pps_poisson` falls short of `n`.
-#' @param frac Sampling fraction: a scalar for all strata, a named vector of
-#'   stratum-specific fractions, or a data frame with every stratification
-#'   column and a `frac` column. Give `n` or `frac`, not both.
-#' @param ... These dots are for future extensions and must be empty.
-#'   Arguments after `...` must be named in full, so a positional fourth
-#'   argument is refused rather than taken for `min_n`.
-#' @param min_n Minimum sample size per stratum, `NULL` (no minimum) by
-#'   default. With `frac`, a stratum whose rounded `N_h * frac` falls short
-#'   is raised to `min_n`. With an allocation method, a stratum assigned
-#'   fewer units is raised to `min_n` and the other strata give up the
-#'   difference. For without-replacement designs a `min_n` above a
-#'   stratum's population makes that stratum a census. `min_n` counts the
-#'   stratum's whole take, certainty units included, so a stratum can hold
-#'   fewer than `min_n` units drawn outside certainty, and `execute()` names
-#'   one left with a single such unit (`samplyr_message_singleton_pool`).
-#'   Allocations that give a nonempty stratum zero units are refused.
-#'   `min_n = 1` requests positive allocations explicitly. For minimums that
-#'   differ by stratum, compute the sizes and pass them as a named `n` or a
-#'   data frame.
-#' @param max_n Maximum sample size per stratum, `NULL` (no maximum) by
-#'   default. With `frac`, a stratum's rounded take is capped at `max_n`.
-#'   With an allocation method, a stratum assigned more is capped and the
-#'   surplus goes to the other strata.
+#'   With a size of `Inf`, [execute()] selects every unit of the stratum in the
+#'   frame it receives, with inclusion probability 1, so the stratum is
+#'   enumerated in full whenever [execute()] runs the design. The measure of
+#'   size has no effect on selection in that stratum, but is still checked (see
+#'   `mos`). `Inf` is not accepted for a whole stage or for a method that can
+#'   select a unit more than once. To select every unit of a stage, use
+#'   `draw(frac = 1, method = "srswor")` without `mos`.
 #'
-#'   With `frac`, the bounds follow SPSS CSPLAN (`RATE` with `MINSIZE` and
-#'   `MAXSIZE`) and SAS SURVEYSELECT (`SAMPRATE=` with `NMIN=` and `NMAX=`).
-#'   Each stratum, or each parent unit at a later stage, is bounded on its
-#'   own after `round`, with no fixed total. A random-size method bounds its
-#'   expected size. With `n` and no allocation method, the bounds are
-#'   ignored with a warning.
+#'   `n` must be a whole number for a fixed-size method or an allocation method.
+#'   With a random-size method and no allocation method, `n` can be fractional
+#'   ([selection_methods]).
+#' @param frac Sampling fraction: a single value, a named vector by stratum, or
+#'   a data frame with every stratification column and a `frac` column. Give `n`
+#'   or `frac`, not both.
+#' @param ... Must be empty. Arguments after `...` must be named in full.
+#' @param min_n,max_n Minimum and maximum sample size per pool. `NULL` (no
+#'   bound) by default.
+#'   - With `frac`, each pool is bounded separately after rounding, with no
+#'     fixed total, as `MINSIZE` and `MAXSIZE` in SPSS CSPLAN and `NMIN=` and
+#'     `NMAX=` in SAS SURVEYSELECT. For a random-size method, the bounds apply
+#'     to the target expected sample size.
+#'   - With an allocation method, the sample size moved by a bound is
+#'     reallocated over the other strata ("Population bounds and redistribution"
+#'     in [stratify_by()]).
+#'   - With `n` and no allocation method, the bounds are ignored with a warning.
 #'
-#'   Under an allocation method the bounds narrow a range the stratum
-#'   population already caps. The
-#'   "Population bounds and redistribution" section of [stratify_by()] gives
-#'   how the surplus is shared and why with-replacement methods differ.
-#'   `frame_summary(design, frame, detail = "pool")` reports the per-stratum
-#'   target each bound produces, without selecting or consuming random
-#'   numbers.
-#' @param reserve Number of reserve units listed after the main take of
-#'   each pool, `NULL` (no reserve) by default, a whole number of at least 1, or
-#'   `Inf` to list every unit of the pool. Each pool lists its take plus
-#'   `reserve` units in a random order, the take first and the reserve in
-#'   release order. `n` and `frac` keep their meaning, the take to be
-#'   interviewed, and a pool too small for the whole list lists what it has. A
-#'   svyplan plan given as `n` with a rate below 1 for the units the reserve
-#'   replaces warns (`samplyr_warning_reserve_plan_rates`), since its take can
-#'   already make up for them. A reserve needs `method = "srswor"` or
-#'   `"systematic"` and a take of at least 2 in every pool, which [execute()]
-#'   and [validate_frame()] check for a take given by `frac`, an allocation or a
-#'   plan, before anything is drawn. One stage of a design can carry a reserve,
-#'   and panels cannot be assigned at that stage.
+#'   Each nonempty stratum must receive at least one unit from the allocation,
+#'   and `min_n = 1` ensures it. `min_n` includes the certainty units, so fewer
+#'   than `min_n` units of a stratum can be drawn outside certainty. If `min_n`
+#'   exceeds the population of a stratum and the method is without replacement,
+#'   every unit of the stratum is selected. For bounds that differ by stratum,
+#'   pass the sample sizes as a named `n` or a data frame.
+#'   `frame_summary(design, frame, detail = "pool")` reports the sample size of
+#'   each pool before selection.
+#' @param reserve Number of reserve units to select in each pool in addition to
+#'   the main sample: a whole number of at least 1, `Inf` for every unit of the
+#'   pool, or `NULL` (no reserve, the default). For each pool, [execute()]
+#'   selects the main sample and `reserve` additional units in random order.
+#'   `.reserve_k` gives the release rank of each unit: 0 for the main sample,
+#'   then 1, 2, ... for the reserve units in the order they are released. The
+#'   rows of the sample are not sorted by this rank. `n` and `frac` still define
+#'   the main sample only. If a pool contains fewer units than the main sample
+#'   plus the reserve, all units in the pool are returned.
 #'
-#'   The executed sample holds the whole list, ranked in `.reserve_k`, and
-#'   is exported only once [execute()] settles it. [reserve_lists] describes
-#'   the field protocol, the list's weights, the settlement and how to size
-#'   the reserve.
-#' @param method Selection method, `"srswor"` by default.
-#'   [selection_methods] lists the eighteen built-ins with what each one
-#'   requires and the paper behind each.
+#'   `reserve` requires `method = "srswor"` or `"systematic"`. An `n` below 2 is
+#'   not accepted with it. A size from `frac`, an allocation or a plan must be
+#'   at least 2 in every pool, unless it selects the whole pool, and
+#'   [validate_frame()] and [execute()] check this before selection. The sample
+#'   can be exported only after [execute()] finalizes it with the fieldwork
+#'   outcomes ([reserve_lists]).
+#' @param method Selection method, `"srswor"` by default. The eighteen built-in
+#'   methods and their requirements are listed in [selection_methods]. A method
+#'   registered with [sondage::register_method()] is named `"pps_<name>"` or
+#'   `"balanced_<name>"`, and its `probabilities` tier must be `"exact"` or
+#'   `"approximate"` ("Registered methods" in [selection_methods]).
+#' @param mos Measure of size, a bare column name. Required for the PPS methods.
+#'   Optional for `cube`, `cube_wr`, `lpm2`, `scps` and registered `balanced_`
+#'   methods. Without `mos`, equal inclusion probabilities are used, or equal
+#'   expected numbers of hits for `cube_wr`. A unit of size zero is not selected
+#'   in a stratum drawn by size, and [execute()] warns. The column must exist
+#'   and must not contain negative or infinite values, even in a stratum with `n
+#'   = Inf`, where sizes can be zero, missing, or differ between the rows of a
+#'   cluster.
 #'
-#'   A method registered with [sondage::register_method()] is named
-#'   `"pps_<name>"` or `"balanced_<name>"`. "Registered methods" in
-#'   [selection_methods] gives what its registration declares and why
-#'   `draw()` refuses one whose `probabilities` tier is `"unknown"`.
+#'   A column name stored in a variable is written `.data[[v]]`, here and in
+#'   `prn`, `aux` and `spread`, including inside `c()`: `aux = c(.data[[v1]],
+#'   .data[[v2]])`.
+#' @param prn Permanent random numbers for sample coordination (Ohlsson 1995): a
+#'   bare numeric column with values strictly between 0 and 1 and no missing
+#'   value. Accepted with `"srswor"`, `"bernoulli"`, `"pps_poisson"`,
+#'   `"pps_sps"`, `"pps_pareto"` and `"scps"`. The sample is then determined by
+#'   the PRN values, so samples drawn on the same PRNs are positively
+#'   coordinated, and `seed` has no effect on the selection. Under `"srswor"`,
+#'   the units with the smallest PRNs are selected in each pool.
 #'
-#' @param mos Measure of size, a bare column name. Required for built-in PPS
-#'   methods and registered `pps_` methods. Optional for `cube`, `cube_wr`,
-#'   `lpm2`, `scps`, and registered `balanced_` methods, which use equal
-#'   inclusion probabilities, or equal expected hits for `cube_wr`, without
-#'   it. A column name held in a variable is written
-#'   `.data[[v]]`, here and in `prn`, `aux` and `spread`. A quoted string is
-#'   refused. A unit of size zero is never selected in a stratum drawn by
-#'   size, and `execute()` warns about it (`samplyr_warning_mos_zero`). A
-#'   stratum whose `n` is `Inf` reads no size, so its sizes may be zero,
-#'   missing, or differ between the rows of a cluster. The column must
-#'   still exist and hold no negative or infinite value.
-#' @param prn Permanent random numbers for sample coordination, a bare
-#'   numeric column with values in the open interval (0, 1) and no missing
-#'   values. Supported by `"srswor"`, `"bernoulli"`, `"pps_poisson"`,
-#'   `"pps_sps"`, `"pps_pareto"`, and `"scps"`. The sample is then
-#'   deterministic for a given set of PRN values, which coordinates samples
-#'   across survey occasions. With `"srswor"` each pool takes the units with
-#'   the smallest PRNs, ties going to the earlier row, so draws on the same
-#'   PRNs are nested in `n` and a reserve is released in PRN order.
-#'   With `"scps"` it is also fixed by the order the pool's units are
-#'   visited in, the frame's row order or the `control` order, so
-#'   coordinated draws need the same order. Keeping two samples apart
-#'   needs an update of the PRNs that depends on the method, `1 - prn` for
-#'   `"srswor"`, `"pps_sps"`, `"pps_pareto"` and `"scps"`. `vignette("design-semantics")`
-#'   gives the rules. PRNs are continuous uniforms. The chances of the
-#'   stages of a design multiply only when each stage draws independently
-#'   of the stages above it, so each stage needs PRNs of its own. A stage
-#'   whose PRN equals, on any row, the one its unit was selected on at a
-#'   stage above is refused, whatever the column is called, unless either
-#'   stage takes that unit with certainty, as a census does, or no
-#'   selection can reach the row. A later phase is checked against the PRNs
-#'   its rows were selected on, in every phase before it. Below a stage that
-#'   can select a unit more than once, every hit of a unit draws on the
-#'   same PRNs unless the frame lists each hit apart, so the sample keeps
-#'   its weights but has no variance export.
-#' @param aux Cube balancing declarations for `method = "cube"`, balancing
-#'   variables for `"cube_wr"`, which takes no [bound()] marker, or ordinary
-#'   balancing variables for a registered balanced method that declares
-#'   `supports_aux = TRUE`. Bare numeric columns, such as
-#'   `aux = c(income, pop_density)`, request approximate Horvitz-Thompson
-#'   total balance. A [bound()] marker requests adjacent-integer count bounds
-#'   for every observed category, as in
-#'   `aux = c(income, bound(region), bound(urban_rural))`, with a separate
-#'   `bound()` for each marginal constraint. With `cluster_by()`, ordinary
-#'   auxiliary values are summed to cluster level, while bound variables
+#'   Use independent PRNs for random selections at different stages. A unit
+#'   selected with certainty at either stage does not depend on its PRN. Before
+#'   selection, [execute()] stops with an error if a candidate row has the PRN
+#'   value on which its unit was selected at a stage above, even if that value
+#'   would leave the row outside the sample. A different column or value does
+#'   not by itself make two stages independent. See `vignette("design-semantics")` for the rules of
+#'   each method, the further exemptions of this check, and the update of the
+#'   PRNs for negative coordination, which reduces the overlap of two samples.
+#' @param aux Balancing variables for `method = "cube"`, `"cube_wr"`, or a
+#'   balanced method registered with `supports_aux = TRUE`. Bare numeric
+#'   columns, as in `aux = c(income, pop_density)`, are balancing variables: the
+#'   Horvitz-Thompson estimates of their totals approximately equal the
+#'   population totals. With `"cube"`, [bound()] declares bounds on the sample
+#'   count of each category of a variable: `aux = c(income, bound(region))`.
+#'   Under [cluster_by()], numeric values are summed to cluster level, and
+#'   `bound()` variables must be constant within each cluster.
+#' @param spread Spatial coordinates, required for `method = "lpm2"`, `"scps"`,
+#'   and a balanced method registered with `supports_spread = TRUE`. Bare
+#'   numeric columns, as in `spread = c(longitude, latitude)`, finite, with no
+#'   missing value and on comparable scales. Under [cluster_by()], coordinates
 #'   must be constant within each cluster.
-#' @param spread Spatial coordinates for `method = "lpm2"` or `"scps"`, or
-#'   for a registered balanced method declaring `supports_spread = TRUE`,
-#'   which requires them. Bare numeric columns such as
-#'   `spread = c(longitude, latitude)`, finite, with no missing values, and
-#'   placed on comparable scales. With `cluster_by()`, coordinates must be
-#'   constant within each cluster.
-#' @param round Rounding when `frac` is converted to the sample size of a
-#'   fixed-size method. One of:
-#'   - `"up"` (default): ceiling, the SAS SURVEYSELECT default.
+#' @param round Rounding of `frac * N` to the sample size of a fixed-size
+#'   method:
+#'   - `"up"` (default): ceiling, the default of SAS SURVEYSELECT.
 #'   - `"down"`: floor.
-#'   - `"nearest"`: nearest integer, halves up, as SPSS rounds a rate.
+#'   - `"nearest"`: nearest integer, with halves rounded up, as SPSS CSPLAN
+#'     rounds a rate.
 #'
-#'   An `n` given directly is not rounded. A product within floating-point
-#'   error of an integer counts as that integer, so `frac = 0.07` of 100
-#'   units draws 7 under every rule. After rounding, every stratum or group
-#'   receives at least 1 unit. When that takes every pool whole, [execute()]
-#'   warns with `samplyr_warning_census`. A random-size method, built in or
-#'   registered with `fixed_size = FALSE`, takes the expected size
-#'   `N * frac` unrounded, which may be fractional or below 1.
-#'
-#' @param control <[`data-masking`][dplyr::dplyr_data_masking]> Variables for
-#'   sorting the frame before selection. Can be:
-#'   - A single variable: `control = region`
-#'   - Multiple variables: `control = c(region, district)`
-#'   - With [serp()] for serpentine sorting: `control = serp(region, district)`
-#'   - With [dplyr::desc()] for descending: `control = c(region,
+#'   After rounding, at least one unit is selected in each pool. A product
+#'   within rounding error of an integer is treated as that integer. For a
+#'   random-size method, the target expected sample size is `N * frac`, not
+#'   rounded. An `n` given directly is not rounded either.
+#' @param control <[`data-masking`][dplyr::dplyr_data_masking]> Variables by
+#'   which the frame is ordered before selection:
+#'   - one variable: `control = region`
+#'   - nested variables: `control = c(region, district)`
+#'   - serpentine order with [serp()]: `control = serp(region, district)`
+#'   - descending order with [dplyr::desc()]: `control = c(region,
 #'     desc(population))`
-#'   - Mixed: `control = c(region, serp(district, commune), desc(size))`
+#'   - a combination: `control = c(region, serp(district, commune), desc(size))`
 #'
-#'   Character values sort by their bytes in UTF-8, as in the C locale, so
-#'   the order and the sample do not depend on the session locale. Missing
-#'   values sort last, also under `desc()`. Ties keep the frame's order. See
-#'   the "Control sorting" section.
+#'   Character values are sorted by their bytes in UTF-8, as in the C locale, so
+#'   the sample does not depend on the session locale. Missing values come last,
+#'   even under `desc()`, and tied rows remain in frame order. See "Control
+#'   sorting".
+#' @param certainty_size,certainty_prop Thresholds for certainty selection with
+#'   a PPS method. Give one of the two:
+#'   - `certainty_size`: units with a measure of size at or above this value are
+#'     selected with certainty. Equivalent to `CERTSIZE=` in SAS SURVEYSELECT.
+#'   - `certainty_prop`: units whose share of the total size of the pool (`mos_i
+#'     / sum(mos)`) is at or above this value, strictly between 0 and 1, are
+#'     selected with certainty. The shares are computed again without the
+#'     certainty units until no other unit reaches the threshold.
 #'
-#' @param certainty_size For PPS methods, units with MOS >= this value are
-#'   selected with certainty (probability 1), and once under a method that
-#'   can take a unit more than once. A scalar
-#'   for all strata, or a data frame with the stratification columns and a
-#'   `certainty_size` column. Certainty units are removed from the frame
-#'   before probability sampling, which draws the remaining sample size.
-#'   Mutually exclusive with `certainty_prop`. Equivalent to SAS
-#'   SURVEYSELECT `CERTSIZE=`.
+#'   Each is a single value, or a data frame with the stratification columns and
+#'   a column of the same name. A certainty unit is selected with probability 1,
+#'   and once under a method that can select a unit more than once. The rest of
+#'   the sample size is drawn from the other units.
+#' @param certainty_overflow What happens when the number of certainty units of
+#'   a pool exceeds its sample size:
+#'   - `"error"` (default): [execute()] stops with an error.
+#'   - `"allow"`: every unit of the pool is selected with stage weight 1,
+#'     provided that every unit of the pool is a certainty unit.
 #'
-#' @param certainty_prop For PPS methods, units whose
-#'   MOS share (MOS_i / sum(MOS)) >= this value are selected with certainty.
-#'   A scalar strictly between 0 and 1, or a data frame with the
-#'   stratification columns and a `certainty_prop` column. Shares are
-#'   recomputed after removing certainty units, until no new unit qualifies.
-#'   Mutually exclusive with `certainty_size`.
-#'
-#' @param certainty_overflow What to do when certainty units exceed the
-#'   target sample size of a sampling pool (a stratum within its parent,
-#'   when applicable). One of:
+#'   If the certainty units reach or exceed the sample size of a pool that has
+#'   other units, [execute()] stops with an error under either value, because
+#'   the other units would have inclusion probability zero.
+#' @param on_empty What happens when no unit is selected by a random-size method
+#'   in a stratum or in the whole stage, or when a unit selected at the previous
+#'   stage has no rows in the frame of this stage, such as a household with no
+#'   eligible member:
 #'   - `"error"` (default): stop with an error.
-#'   - `"allow"`: permit a census above the target only when every unit in
-#'     that pool is certain. All units in the pool get stage weight 1.
-#'
-#'   Under either setting, certainty units that exactly exhaust or exceed
-#'   the target are refused if any noncertainty units remain in the pool,
-#'   because those units would have zero inclusion probability.
-#'
-#' @param on_empty What to do when this stage selects nothing or has nothing
-#'   to select from: a random-size method (`bernoulli`, `pps_poisson`, or a
-#'   custom method registered with `fixed_size = FALSE`) that selects zero
-#'   units in a stratum or the whole frame, or a unit selected at the
-#'   previous stage with no rows in this stage's frame, such as a household
-#'   with no eligible member. One of:
-#'   - `"error"` (default): stop with an error. Zero selections usually
-#'     signal a design problem, such as a sampling fraction or a stratum
-#'     that is too small.
 #'   - `"warn"`: warn and keep the empty selection.
-#'   - `"silent"`: keep the empty selection without a message, at the
-#'     draw or at export.
+#'   - `"silent"`: keep the empty selection without a message.
 #'
-#'   An empty selection is a valid realization of a random-size design. It
-#'   contributes zero to Horvitz-Thompson totals, so estimates over repeated
-#'   executions remain unbiased. Later stages of a multi-stage design then
-#'   have nothing to select from, and the sample is empty. `"warn"` and
-#'   `"silent"` are meant for simulation and replicated runs, so check
-#'   `nrow()` before analyzing a single realization.
+#'   An empty selection is a valid outcome of a random-size design. It
+#'   contributes zero to Horvitz-Thompson totals, which remain unbiased over
+#'   repeated executions. `"warn"` and `"silent"` are intended for simulations
+#'   and replicated executions, so check `nrow()` before analyzing a single
+#'   sample. A unit that could not be listed or reached is nonresponse, not an
+#'   empty unit, and is recorded with `response_status` ([units_not_fielded]).
+#'   See [execution_conditions] for how an empty unit is recorded and exported.
+#' @param on_capped What happens when a fixed sample size drawn without
+#'   replacement exceeds the number of units of a pool, such as 12 households
+#'   requested in an EA with 10 listed households:
+#'   - `"warn"` (default): select every unit of the pool and warn. The inclusion
+#'     probabilities are computed with this rule, so the weights remain valid.
+#'   - `"error"`: stop before selection, and report the stage and the pools.
 #'
-#'   A selected unit with no rows in the next frame is refused under
-#'   `"error"` and kept with nothing under it otherwise. This holds for a
-#'   unit verified to have nothing to sample. A unit that could not be
-#'   listed or reached is nonresponse, which `on_empty` does not treat. It
-#'   is recorded with `response_status` ([units_not_fielded]). When every
-#'   selected unit is empty, the stage gives a sample of no rows, and its
-#'   export holds one zero row for each of them. The frame digest is not
-#'   extended to such a stage, with a warning.
-#'   `on_empty` belongs to the design, so a unit found empty only once the
-#'   earlier stages are drawn needs the design declared again with it. The
-#'   earlier stages executed again with the seed they were drawn with select
-#'   the same units.
-#'   [execution_conditions] gives how such a unit is
-#'   carried, and why a replicated execution with empty replicates cannot
-#'   be continued.
-#' @param on_capped What to do when a fixed take `n`, drawn without
-#'   replacement, exceeds the units of a pool, such as a take of 12
-#'   households in an EA that lists 10. One of:
-#'   - `"warn"` (default): take every unit of the pool and warn with
-#'     `samplyr_warning_size_capped` (or `samplyr_warning_census` when every
-#'     pool of the stage is exhausted). The inclusion probabilities describe
-#'     that take-all rule, so the weights stay valid.
-#'   - `"error"`: refuse before anything is drawn, naming the stage and the
-#'     short pools.
+#'   `"error"` requires `n` and a fixed-size method without replacement. See
+#'   [execution_conditions] for the pools covered by the check.
 #'
-#'   `"error"` is refused with a random-size method, a method with
-#'   replacement, or `frac`, where no fixed take can fall short.
-#'   [execution_conditions] gives which pools the check covers and when it
-#'   runs.
-#'
-#' @return A modified `sampling_design` object with selection parameters specified.
+#' @return A `sampling_design` object with the stage completed, to pass to
+#'   [add_stage()] or [execute()].
 #'
 #' @details
 #' # Sizes from svyplan
 #'
-#' A svyplan size or plan object is converted through svyplan's documented
-#' coercions, stage by stage for cluster and stratified multi-stage plans.
-#' An allocation from [svyplan::n_alloc()] or [svyplan::n_alloc_joint()]
-#' that plans PSUs gives stage 1 its whole PSU counts (`n_1_int`) and each
-#' later stage k its whole take per parent unit (`take_k_int`), up to the
-#' plan's `stages`. These are keyed by stratum, so each later stage repeats
-#' the `stratify_by()` of stage 1, since strata do not carry over from one
-#' stage to the next. A plan giving one size for a stage stratified without
-#' `alloc` is refused rather
-#' than taken in every stratum. A plan for a stage stratified by several
-#' variables is matched on those columns of its table, which svyplan
-#' carries from the frame's character and factor columns, and a plan
-#' without them is refused.
-#' A stratum that a one-stage allocation marks `take_all` is given as
-#' `Inf`, so it is enumerated in the frame the design runs on.
-#' A precision assessment from a `prec_*()` function is not a size and is
-#' refused. So is an [svyplan::n_panel()] plan, which sizes a whole panel,
-#' and the refusal names the count to pass instead. A fixed panel issues
-#' `ceiling(plan$n_issued)` units. A rotating panel is issued selection by
-#' selection, and how many units its startup takes depends on its `start`
-#' and `rotation`, which [svyplan::design_schedule()] resolves. Each
-#' selection's `operational_issue` in the schedule's `selections` table is
-#' the count to draw, a count of PSUs when the schedule was built with
-#' `take`, and with subrounds the sum of each panel's rounded issue.
-#' [rotation_program()] checks the count against the schedule.
+#' A size or plan object from svyplan is converted stage by stage, with the
+#' coercions documented in svyplan. From an allocation of [svyplan::n_alloc()]
+#' or [svyplan::n_alloc_joint()] that plans PSUs, `draw()` reads the number of
+#' PSUs per stratum (`.n_1`) at stage 1 and the sample size per parent unit
+#' (`.take_k`) at each later stage k, from the integer solution. These sizes
+#' are given by stratum, and strata are declared stage by stage, so repeat the
+#' `stratify_by()` of stage 1 at each later stage. A plan with a single size
+#' cannot be used at a stage stratified without `alloc`. For a stage
+#' stratified by several variables, the plan must contain those columns,
+#' copied from the character and factor columns of the frame. A stratum marked
+#' `take_all` in a one-stage allocation is given `n = Inf`.
 #'
-#' ```r
-#' issue <- with(schedule$selections, setNames(operational_issue, selection))
-#' startup <- sampling_design() |> draw(n = issue[["startup"]])
-#' ```
+#' A precision object from a `prec_*()` function and an [svyplan::n_panel()]
+#' plan are not sample sizes. For a panel, pass the number of units to select:
+#' `ceiling(plan$n_issued)` for a fixed panel, and for a rotating panel the
+#' `integer_issue` of each selection in the `selections` table of
+#' [svyplan::design_schedule()], a number of PSUs when the schedule was built
+#' with `take`. [rotation_program()] checks these numbers against the schedule.
+#' The planning choices are described in `vignette("joint-allocation", package =
+#' "svyplan")`.
 #'
-#' The planning choices are covered in
-#' `vignette("joint-allocation", package = "svyplan")`.
+#' # Certainty-aware plans from svyplan
 #'
-#' A certainty-aware [svyplan::n_alloc_joint()] plan, solved with a `psu`
-#' register carrying `psu_id`, is given at a clustered stage 1 stratified by
-#' the plan's one stratum column, and again at stage 2 for the per-PSU
-#' takes. The takes may also come lower, below stages that keep one unit of
-#' each PSU, such as `draw(n = 1)` of a segment per EA, and are then taken
-#' inside that unit. Stage 1 takes every certainty PSU and draws exactly the
-#' plan's remainder per stratum. A plan solved with `n_psu_per_zone = 2`
-#' draws two PSUs from each of its zones instead, records the zone in
-#' `.zone_1`, and exports one variance stratum per zone. With
-#' `n_psu_per_zone = 1` it draws one PSU per zone, records the plan's
-#' variance group in `.variance_group_1`, and exports the groups as variance
-#' strata ([variance_estimation]). Stage 1's method must be
-#' `pps_systematic`, `pps_brewer`, `pps_cps` or `pps_sampford`, with `mos`
-#' equal to the register's `N`. The frame's PSU ids are matched to `psu_id`
-#' by value, so both must be numbers or both labels, and 64-bit integer ids
-#' (bit64) are matched exactly. A design file holds such ids only from
-#' -2^53 to 2^53 ([write_design()]). The take stage selects
-#' by `srswor` or `systematic`, and stratifying there requires an `alloc`
-#' method. Arguments the plan owns (`frac`, `certainty_size`,
-#' `certainty_prop`, `min_n`, `max_n`, and at stage 1 `alloc`) are refused
-#' alongside it. [svyplan::merge_psus()] merges PSUs smaller than the take.
+#' For a certainty-aware [svyplan::n_alloc_joint()] plan built with a `psu`
+#' register that has `psu_id`, pass the plan as `n` at stage 1 and again at the
+#' stage where units are sampled within PSUs. At stage 1, use [cluster_by()] and
+#' stratify by the stratum column of the plan. Units can be sampled within PSUs
+#' at stage 2, or at a lower stage below stages with one unit selected per PSU,
+#' such as `draw(n = 1)` of a segment per EA.
+#'
+#' At stage 1, [execute()] selects every certainty PSU and draws the remaining
+#' number of PSUs in each stratum. With `n_psu_per_zone = 2`, two PSUs are drawn
+#' per zone, and `.zone_1` identifies the zone, which is exported as a variance
+#' stratum. With `n_psu_per_zone = 1`, one PSU is drawn per zone, and
+#' `.variance_stratum_1` identifies the variance stratum formed by collapsing
+#' zones ([variance_estimation]). The following requirements apply to such a
+#' plan.
+#'
+#' - The method of stage 1 must be `pps_systematic`, `pps_brewer`, `pps_cps` or
+#'   `pps_sampford`, with `mos` equal to the `N` of the register.
+#' - The PSU identifiers of the frame are matched to `psu_id` by value, so both
+#'   must be numbers or both labels. 64-bit integer identifiers (bit64) are
+#'   matched exactly. See [write_design()] for the range stored in a design
+#'   file.
+#' - At the stage where units are sampled within PSUs, the method must be
+#'   `srswor` or `systematic`, and an `alloc` method is required if the stage is
+#'   stratified.
+#' - `frac`, `certainty_size`, `certainty_prop`, `min_n`, `max_n`, and at stage
+#'   1 `alloc`, cannot be combined with the plan.
+#'
+#' [svyplan::merge_psus()] merges the PSUs that are smaller than the sample size
+#' per PSU.
 #'
 #' # Certainty selection
 #'
-#' In PPS without-replacement sampling, very large units can have
-#' theoretical inclusion probabilities above 1. Certainty selection takes
-#' them with probability 1 before sampling the remainder, and marks them in
-#' the `.certainty_k` column described in [sample_columns]. It is available
-#' for the WOR PPS methods (`pps_systematic`, `pps_brewer`, `pps_cps`,
-#' `pps_sampford`, `pps_poisson`, `pps_sps`, `pps_pareto`), for the methods
-#' that can take a unit more than once (`pps_multinomial`, `pps_chromy`,
+#' In PPS sampling without replacement, the target inclusion probability `n *
+#' mos_i / sum(mos)` of a large unit can exceed 1. Under certainty selection,
+#' such units are given probability 1 and the rest of the sample is drawn from
+#' the other units. The certainty units are marked in `.certainty_k`
+#' ([sample_columns]). Certainty selection is available for the PPS methods
+#' without replacement (`pps_systematic`, `pps_brewer`, `pps_cps`,
+#' `pps_sampford`, `pps_poisson`, `pps_sps`, `pps_pareto`), for the methods that
+#' can select a unit more than once (`pps_multinomial`, `pps_chromy`,
 #' `pps_systematic_mr`), and for methods registered with `type = "wor"` or
-#' `"wr"`. A pool censused under
-#' `certainty_overflow = "allow"` has stage weight 1, but in a multi-stage
-#' design the final `.weight` can still exceed 1 because it compounds all
-#' stage weights.
+#' `"wr"`.
 #'
-#' Without a declared rule, the fixed-size methods spread `n` by
-#' `sondage::inclusion_prob()`. A unit whose share of its pool's size is above
-#' `1 / n` gets chance 1, and the rest of the take is spread over the other
-#' units, repeatedly until no chance exceeds 1. Such units are selected with
-#' certainty, marked in `.certainty_k`, and counted in `n`. [execute()] reports
-#' them with `samplyr_message_certainty_selected`. Rounding can leave a chance
-#' that is whole in exact arithmetic slightly off, as for a unit whose share is
-#' exactly `1 / n`, so a chance within about 1e-10 of a whole number of at least
-#' one is taken as that number, for inclusion probabilities and expected hits
-#' alike. The other chances of its pool are scaled so that the pool keeps its
-#' take. Where they cannot keep it, a balanced draw is refused and the other
-#' methods take the chances as computed. Poisson sampling, whose size is random,
-#' takes them as computed in every case. `certainty_size` and
-#' `certainty_prop` state a rule in the design instead, which also lets the
-#' threshold sit below 1. A unit drawn with chance 0.98 is in practice a
-#' certainty unit with an unstable weight.
+#' Without a certainty rule, the inclusion probabilities of a fixed-size method
+#' are computed with `sondage::inclusion_prob()`. A unit whose share of the
+#' total size of the pool is above `1 / n` is given probability 1, and the rest
+#' of the sample size is spread over the other units, until no probability
+#' exceeds 1. These units are selected with certainty, marked in `.certainty_k`,
+#' counted in `n` and reported by [execute()]. Use `certainty_size` or
+#' `certainty_prop` to declare the rule in the design instead. A unit whose
+#' inclusion probability would be below 1 can also be selected with certainty by
+#' a declared rule.
 #'
-#' A method that can take a unit more than once needs no rule, since a large
-#' unit gets several hits, each with a subsample of its own at the next
-#' stage. Under `certainty_size` or `certainty_prop` such a unit is taken
-#' once instead, with weight 1, and the remaining `n - n_c` hits are drawn by
-#' the method over the remaining sizes, where a unit can still be hit more
-#' than once. A certainty PSU then has one subsample at the next stage. When
-#' the size measure counts the units below, a take of `m` per hit is
-#' self-weighting, and a certainty PSU keeps the same weight if its take is
-#' `m` times its size over the remainder's interval, the remaining size
-#' total divided by `n - n_c`. The export treats the certainty units as a
-#' take-all stratum and the remaining hits as drawn with replacement.
-#' `pps_systematic_mr` with `certainty_size` corresponds to SAS SURVEYSELECT
-#' `METHOD=PPS_SYS` with `CERTSIZE=`, and `pps_multinomial` to
-#' `METHOD=PPS_WR`. SAS has no `CERTSIZE=P=` for these methods, and no
-#' certainty option for its Chromy method.
+#' A method that can select a unit more than once requires no rule. A large unit
+#' can then be selected several times, with a separate subsample at the next
+#' stage for each hit. With `certainty_size` or `certainty_prop`, such a unit is
+#' selected once, with weight 1, and the remaining `n - n_c` hits are drawn from
+#' the other units, where a unit can still be selected more than once. A
+#' certainty PSU then has one subsample at the next stage. In the export, the
+#' certainty units form a take-all stratum and the other hits are treated as
+#' drawn with replacement. `pps_systematic_mr` with `certainty_size` corresponds
+#' to `METHOD=PPS_SYS` with `CERTSIZE=` in SAS SURVEYSELECT, and
+#' `pps_multinomial` to `METHOD=PPS_WR`.
 #'
-#' With `pps_poisson`, both `n` and `frac` give a target expected total
-#' that includes certainty units, `frac` as the unrounded `frac * N` over
-#' the original pool. After `n_cert` certainty units are
-#' selected, the remaining probabilities are
-#' `pmin(1, (target - n_cert) * mos / sum(mos))` over the remaining units'
-#' sizes. Thus `n = 5` and `frac = 0.5` on ten units give the same
-#' probabilities, with or without a certainty rule. Clipping at one does not
-#' redistribute the excess to other units, so the expected size can fall
-#' below the target. [frame_summary()] reports both `n_target` and
-#' `n_expected`.
+#' For `pps_poisson`, `n` or `frac` gives the target expected sample size,
+#' certainty units included. The rest of the target is shared among the other
+#' units in proportion to `mos`, and a probability above 1 is set to 1 without
+#' redistributing the excess. The expected sample size after this step,
+#' `n_expected` in [frame_summary()], can therefore be below the target
+#' `n_target` ("Fixed and random sample size" in [selection_methods]).
 #'
 #' # Control sorting
 #'
-#' Control sorting orders the frame before selection, giving implicit
-#' stratification with the systematic and sequential methods (`systematic`,
-#' `pps_systematic`, `pps_systematic_mr`, `pps_chromy`), where the sample
-#' spreads evenly across the sorted variables. Other methods accept `control`
-#' but get no implicit stratification from it. The sort can change which units a
-#' given seed draws, but the sample does not spread over the sorted variables. A
-#' coordinated `pps_sps` draw with `prn`, for example, keeps nothing of a sort
-#' by district. "Spreading the sample" in [selection_methods] compares the sort
-#' with the other ways to spread a sample.
+#' Use `control` to order the units before selection. For the systematic and
+#' sequential methods (`systematic`, `pps_systematic`, `pps_systematic_mr`,
+#' `pps_chromy`), sorting is a form of implicit stratification. Units are
+#' selected at regular intervals along the sort order, of the cumulated
+#' measure of size for the PPS methods, which can spread the sample over the
+#' sorted variables. With the other methods, `control` is
+#' accepted and the sort can change which units are selected for a given seed,
+#' but the sample is not spread along it. With [stratify_by()], the frame is
+#' sorted within each stratum.
 #'
-#' Nested sorting (the default, `control = c(var1, var2, var3)`) sorts
-#' ascending by each variable in turn. Serpentine sorting
-#' (`control = serp(var1, var2, var3)`) alternates direction at each
-#' hierarchy level, which minimizes the jumps between adjacent units. For a
-#' geographic hierarchy, the last district of region 1 is then adjacent to
-#' the last district of region 2.
-#'
-#' With [stratify_by()], sorting is applied within each stratum, combining
-#' explicit stratification for variance control with implicit
-#' stratification for sample spread.
+#' Nested sorting (`control = c(var1, var2)`) is in ascending order by each
+#' variable in turn. In serpentine sorting ([serp()], Williams and Chromy 1980),
+#' the direction alternates at each level, so units adjacent in the sorted frame
+#' are also close in the hierarchy. See "Spreading the sample" in
+#' [selection_methods] for a comparison of control sorting with the other ways
+#' to spread a sample.
 #'
 #' @examples
-#' # Simple random sample of 100 EAs
-#' sampling_design() |>
+#' ## Simple random sample of 100 EAs
+#' srs <- sampling_design() |>
 #'   draw(n = 100) |>
 #'   execute(bfa_eas, seed = 1)
+#' nrow(srs)
+#' summary(srs$.weight)
 #'
-#' # Stratified with different sizes per stratum (data frame)
+#' ## A size per stratum or a total allocated across strata
+#' # The same total of 52 EAs, as 4 per region or allocated across the 13
+#' # regions in proportion to their number of EAs.
+#' per_region <- sampling_design() |>
+#'   stratify_by(region) |>
+#'   draw(n = 4) |>
+#'   execute(bfa_eas, seed = 12)
+#' allocated <- sampling_design() |>
+#'   stratify_by(region, alloc = "proportional") |>
+#'   draw(n = 52) |>
+#'   execute(bfa_eas, seed = 12)
+#' table(per_region$region)
+#' table(allocated$region)
+#'
+#' ## Sample sizes from a data frame
 #' region_sizes <- data.frame(
 #'   region = levels(bfa_eas$region),
 #'   n = c(20, 12, 25, 18, 22, 16, 14, 15, 20, 18, 12, 10, 8)
@@ -754,16 +643,18 @@ NULL
 #'   draw(n = region_sizes) |>
 #'   execute(bfa_eas, seed = 123)
 #'
-#' # PPS with certainty selection: EAs above 800 households are taken for
-#' # sure, the rest drawn with probability proportional to size
+#' ## PPS with certainty selection
+#' # EAs with 800 households or more are selected with certainty, and the
+#' # others with probability proportional to size.
 #' sampling_design() |>
 #'   stratify_by(region) |>
 #'   draw(n = 100, method = "pps_brewer", mos = households,
 #'        certainty_size = 800) |>
 #'   execute(bfa_eas, seed = 3)
 #'
-#' # Systematic PPS on a frame sorted by province and commune, as many
-#' # household survey protocols ask, which spreads the EAs over both
+#' ## Systematic PPS on a sorted frame
+#' # The EAs of each stratum are selected at regular intervals of the
+#' # cumulated households, along the frame sorted by province and commune.
 #' sampling_design() |>
 #'   stratify_by(region, urban_rural) |>
 #'   cluster_by(ea_id) |>
@@ -771,15 +662,17 @@ NULL
 #'        control = c(province, commune)) |>
 #'   execute(bfa_eas, seed = 7)
 #'
-#' # Bernoulli sampling with expected n (converted to frac = 500/N)
+#' ## Bernoulli sampling with an expected sample size
+#' # n = 500 is converted to frac = 500 / N.
 #' sampling_design() |>
 #'   draw(n = 500, method = "bernoulli") |>
 #'   execute(bfa_eas, seed = 42)
 #'
-#' # Systematic PPS with minimum replacement (SAS PPS_SYS). The largest EA
-#' # of Poura holds more than an eighth of its households, so it expects
-#' # 1.74 of 8 hits and is drawn once or twice, here twice. Each hit is a
-#' # row, numbered by `.draw_1`, with weight 1 / 1.74.
+#' ## Systematic PPS with minimum replacement
+#' # The largest EA of Poura has more than an eighth of its households, so its
+#' # expected number of hits is 1.74 out of 8, and it is selected once or
+#' # twice, here twice. Each hit is a row, numbered by `.draw_1`, with weight
+#' # 1 / 1.74.
 #' poura <- subset(bfa_eas, commune == "Poura")
 #' poura_sample <- sampling_design() |>
 #'   draw(n = 8, method = "pps_systematic_mr", mos = households) |>
@@ -787,17 +680,6 @@ NULL
 #' as.data.frame(poura_sample)[c("ea_id", "households", ".draw_1", ".weight")]
 #'
 #' @references
-#' Deville, J.-C. and \enc{Tillé}{Tille}, Y. (2004). Efficient balanced
-#' sampling: the cube method. *Biometrika*, 91(4), 893-912.
-#'
-#' \enc{Grafström}{Grafstrom}, A. (2012). Spatially correlated Poisson
-#' sampling. *Journal of Statistical Planning and Inference*, 142(1),
-#' 139-147. \doi{10.1016/j.jspi.2011.07.003}
-#'
-#' \enc{Grafström}{Grafstrom}, A., \enc{Lundström}{Lundstrom}, N. L. P. and
-#' Schelin, L. (2012). Spatially balanced sampling through the pivotal method.
-#' *Biometrics*, 68(2), 514-520. \doi{10.1111/j.1541-0420.2011.01699.x}
-#'
 #' Ohlsson, E. (1995). Coordination of samples using permanent random
 #' numbers. In Cox, B. G. et al. (eds.), *Business Survey Methods*, 153-169.
 #' Wiley. \doi{10.1002/9781118150504.ch9}
@@ -807,12 +689,10 @@ NULL
 #' Conference*, 392-396.
 #'
 #' @seealso
-#' [sampling_design()] for creating designs,
-#' [stratify_by()] for stratification,
-#' [cluster_by()] for clustering,
-#' [execute()] for running designs,
-#' [serp()] for serpentine sorting,
-#' [variance_estimation] for how each method's variance is estimated
+#' [sampling_design()] for the stage grammar, [stratify_by()] and
+#' [cluster_by()] for the stage structure, [execute()] to select units,
+#' [selection_methods] for the methods, [variance_estimation] for the variance
+#' of each method.
 #'
 #' @family design specification
 #' @export
@@ -857,8 +737,8 @@ draw <- function(
       "on_empty",
       "on_capped"
     ),
-    # An allocation is declared with the strata it splits the take over,
-    # and panels with the sample they partition.
+    # An allocation is declared with the strata over which it divides the
+    # sample size, and panels with the sample they partition.
     elsewhere = c(
       alloc = "stratify_by",
       variance = "stratify_by",
@@ -1006,15 +886,14 @@ draw <- function(
   ) {
     abort_samplyr(
       c(
-        "{.fn draw} got one sample size ({n}) from an svyplan plan at a stage
-         stratified by {.val {strata_vars}} with no {.arg alloc}.",
-        "x" = "Without {.arg alloc} a single {.arg n} is taken in every
-               stratum, which multiplies the planned size by the number of
-               strata.",
-        "i" = "Add {.arg alloc} to {.fn stratify_by} to distribute it, or
-               plan per stratum with {.fn svyplan::n_alloc}.",
-        "i" = "To take {n} in every stratum on purpose, pass
-               {.code n = {n}}."
+        "The svyplan plan gives one sample size ({n}), and this stage is
+         stratified by {.val {strata_vars}} without {.arg alloc}.",
+        "x" = "Without {.arg alloc}, a single {.arg n} is the sample size of
+               each stratum, so the planned size would be multiplied by the
+               number of strata.",
+        "i" = "Add {.arg alloc} to {.fn stratify_by} to allocate it across the
+               strata, or plan per stratum with {.fn svyplan::n_alloc}.",
+        "i" = "To select {n} units in each stratum, pass {.code n = {n}}."
       ),
       class = "samplyr_error_svyplan_total_per_stratum"
     )
@@ -1022,7 +901,7 @@ draw <- function(
   if (from_plan && !is_null(names(n)) && is_null(strata_vars)) {
     abort_plan_unstratified(.data, current)
   }
-  # A plan keys several strata only through the columns its table carries.
+  # A plan keys several strata only through the columns of its table.
   if (
     from_plan &&
       !is.data.frame(n) &&
@@ -1032,20 +911,19 @@ draw <- function(
     problem <- svyplan_strata_key_problem(as.data.frame(plan), strata_vars)
     abort_samplyr(
       c(
-        "This svyplan plan does not name the strata of this stage, which is
+        "The svyplan plan does not identify the strata of this stage, which is
          stratified by {.val {strata_vars}}.",
         "x" = if (!is_null(problem$missing)) {
           "The plan's table has no column {.val {problem$missing}}."
         } else {
-          "Columns {.val {strata_vars}} of the plan's table do not tell its
-           strata apart."
+          "Columns {.val {strata_vars}} of the plan's table do not distinguish
+           its strata."
         },
-        "i" = "svyplan carries the frame's character and factor columns into
-               the plan. An integer code, such as a region number, is
-               carried once converted with {.fn factor} in the svyplan
-               frame.",
-        "i" = "Or stratify by the one column the plan was built on, for
-               example a combined {.code paste(region, urban_rural)}."
+        "i" = "Only the character and factor columns of the frame are copied
+               into the plan. Convert an integer code, such as a region number,
+               with {.fn factor} in the frame passed to svyplan.",
+        "i" = "Or stratify by the single column used to build the plan, such as
+               a combined {.code paste(region, urban_rural)}."
       ),
       class = "samplyr_error_svyplan_multivariable_strata"
     )
@@ -1096,8 +974,8 @@ draw <- function(
     certainty_plan = certainty_plan,
     parent_vars = collect_ancestor_cluster_vars(.data, current)
   )
-  # A count that passed as whole, such as (0.3 / 0.1) * 10, is stored whole,
-  # so every method and allocation reads the same number.
+  # A count accepted as a whole number, such as (0.3 / 0.1) * 10, is stored
+  # as one, so every method and allocation reads the same number.
   if (!n_is_expected_size(method, custom_spec, has_alloc)) {
     n <- round_whole_counts(n)
   }
@@ -1157,10 +1035,10 @@ draw <- function(
   .data
 }
 
-#' Refuse a reserve on more than one stage
+#' Stop with an error for a reserve on more than one stage
 #'
-#' A settlement closes one stage's lists. Version 1 settles one stage per
-#' design, so a second reserve has no settlement to go with it.
+#' Finalization closes the lists of one stage. Version 1 finalizes one stage
+#' per design, so a second reserve could not be finalized.
 #' @noRd
 check_one_reserve_stage <- function(stages, call = caller_env()) {
   has_reserve <- vapply(
@@ -1178,8 +1056,8 @@ check_one_reserve_stage <- function(stages, call = caller_env()) {
   )
   abort_samplyr(
     c(
-      "Only one stage of a design can carry a {.arg reserve}.",
-      "x" = "Stages {.val {labels}} each set one."
+      "Only one stage of a design can have a {.arg reserve}.",
+      "x" = "{.arg reserve} is set at stages {.val {labels}}."
     ),
     call = call,
     class = "samplyr_error_draw_argument"
@@ -1223,8 +1101,8 @@ parse_draw_variables <- function(
 #' The column one term of a data-masked argument names
 #'
 #' A bare name, `.data$x`, or `.data[[v]]` with `v` evaluated in `env`, the
-#' forms every verb that takes columns accepts. `NULL` for anything else,
-#' which the caller refuses in its own words.
+#' forms accepted by every verb that takes columns. `NULL` for anything else,
+#' which the caller rejects with its own message.
 #' @noRd
 column_term_name <- function(term, env) {
   if (is.symbol(term)) {
@@ -1249,7 +1127,7 @@ column_term_name <- function(term, env) {
 
 #' The column a data-masked draw argument names
 #'
-#' A string is refused here, where the mistake is made, rather than failing
+#' A string is rejected here, where the mistake is made, instead of failing
 #' at execution as a missing column called `"households"`.
 #' @noRd
 draw_column_name <- function(
@@ -1267,17 +1145,17 @@ draw_column_name <- function(
   if (is.character(term) && length(term) == 1L) {
     abort_samplyr(
       c(
-        "{.arg {arg}} takes a column, not a string.",
-        "i" = "Write {.code {arg} = {term}}, or {.code {arg} = .data[[v]]}
-               when the column name is held in a variable {.var v}."
+        "{.arg {arg}} must be a column name, not a string.",
+        "i" = "Write {.code {arg} = {term}}, or {.code {arg} = .data[[v]]} when
+               the column name is stored in a variable {.var v}."
       ),
       class = class %||% "samplyr_error_draw_string_column"
     )
   }
   abort_samplyr(
     c(
-      "{.arg {arg}} must name columns: bare names, or {.code .data[[v]]}
-       for a name held in a variable.",
+      "{.arg {arg}} must contain column names: bare names, or {.code
+       .data[[v]]} for a name stored in a variable.",
       "x" = "Got {.code {as_label(term)}}."
     ),
     class = class %||% "samplyr_error_draw_argument"
@@ -1416,8 +1294,8 @@ resolve_draw_method <- function(method, call = rlang::caller_env()) {
 #' Whether `n` is an expected size, which may be fractional
 #'
 #' A random-size method, built in or registered with `fixed_size = FALSE`,
-#' takes `n` as its expected sample size, so 2.6 is a valid request. A
-#' fixed-size method and an allocation method need whole units.
+#' reads `n` as its expected sample size, so 2.6 is a valid request. A
+#' fixed-size method and an allocation method require whole units.
 #' @noRd
 n_is_expected_size <- function(method, custom_spec, has_alloc) {
   !has_alloc &&
@@ -1426,9 +1304,9 @@ n_is_expected_size <- function(method, custom_spec, has_alloc) {
 
 #' Whole counts stored as whole numbers
 #'
-#' A plain numeric vector, or the `n` column of a table, is rounded. Values
-#' reaching here passed the integer check, so rounding moves them by less
-#' than its tolerance. Anything else, such as a svyplan plan, is returned.
+#' A plain numeric vector, or the `n` column of a table, is rounded. The
+#' values passed the integer check, so rounding changes them by less than the
+#' tolerance. Anything else, such as a svyplan plan, is returned.
 #' @noRd
 round_whole_counts <- function(x) {
   if (is.data.frame(x) && is.double(x[["n"]])) {
@@ -1439,7 +1317,7 @@ round_whole_counts <- function(x) {
   x
 }
 
-#' Refuse a fractional `n` where whole units are required
+#' Stop with an error for a fractional `n` where whole units are required
 #' @noRd
 check_n_integer <- function(
   n,
@@ -1469,24 +1347,24 @@ check_n_integer <- function(
   }
   abort_samplyr(
     c(
-      if (table) {
-        "{.arg n} values must be integer-valued"
+      if (table || length(n) > 1L) {
+        "The values of {.arg n} must be whole numbers."
       } else {
-        "{.arg n} must be integer-valued"
+        "{.arg n} must be a whole number."
       },
-      "i" = "Only a random-size method without {.arg alloc} takes a
-             fractional {.arg n}, as an expected sample size."
+      "i" = "{.arg n} can be fractional only for a random-size method without
+             {.arg alloc}, where it is the target expected sample size."
     ),
     class = "samplyr_error_alloc_n_integer",
     call = call
   )
 }
 
-#' Strata a size table takes whole
+#' Take-all strata of a size table
 #'
-#' `Inf` in a named `n` or an `n` table takes every unit of that stratum in
-#' the frame the stage runs on. Refused for a stage as a whole, for a total
-#' an allocation method splits, and for a method that can select a unit
+#' `Inf` in a named `n` or an `n` table selects every unit of that stratum in
+#' the frame of the stage. It is rejected for an entire stage, for a total
+#' divided by an allocation method, and for a method that can select a unit
 #' more than once. Returns the finite entries for the remaining checks.
 #' @noRd
 check_take_all <- function(
@@ -1505,8 +1383,8 @@ check_take_all <- function(
     abort_samplyr(
       c(
         message,
-        "i" = "{.code Inf} goes in a named {.arg n} or an {.arg n} table, and
-               takes every unit of its stratum.",
+        "i" = "{.code Inf} is accepted in a named {.arg n} or an {.arg n}
+               table, where every unit of its stratum is selected.",
         extra
       ),
       class = "samplyr_error_alloc_n_non_finite",
@@ -1517,16 +1395,15 @@ check_take_all <- function(
     refuse(
       "{.arg n} must not be {.code Inf} for the whole stage.",
       c(
-        "i" = "To take every unit of the stage, use
-               {.code draw(frac = 1, method = \"srswor\")} without
-               {.arg mos}."
+        "i" = "To select every unit of the stage, use {.code draw(frac = 1,
+               method = \"srswor\")} without {.arg mos}."
       )
     )
   }
   if (has_alloc) {
     refuse(
-      "{.arg n} is the total an allocation method splits, so it cannot hold
-       {.code Inf}."
+      "With an allocation method, {.arg n} is the total to allocate and cannot
+       be {.code Inf}."
     )
   }
   replacement <- if (is_null(custom_spec)) {
@@ -1536,11 +1413,11 @@ check_take_all <- function(
   }
   if (identical(replacement, "with") || identical(replacement, "minimum")) {
     refuse(
-      "{.val {method}} can select a unit more than once, so it takes no
-       stratum whole.",
+      "{.code Inf} is not accepted with {.val {method}}, which can select a
+       unit more than once.",
       c(
-        "i" = "A svyplan allocation gives its {.code take_all} strata as
-               {.code Inf}."
+        "i" = "In a svyplan allocation, the {.code take_all} strata have {.code
+               n = Inf}."
       )
     )
   }
@@ -1577,8 +1454,9 @@ validate_draw_df <- function(
     missing_vars <- setdiff(strata_vars, names(df))
     if (length(missing_vars) > 0) {
       message <- c(
-        "Data frame for {.arg {value_col}} is missing stratification variable{?s}:",
-        "x" = "{.val {missing_vars}}"
+        "The data frame {.arg {value_col}} must contain every stratification
+         variable.",
+        "x" = "Missing column{?s}: {.val {missing_vars}}."
       )
       if (value_col %in% c("n", "frac")) {
         abort_samplyr(
@@ -1592,7 +1470,7 @@ validate_draw_df <- function(
   }
 
   if (!value_col %in% names(df)) {
-    message <- "Data frame for {.arg {value_col}} must contain a {.val {value_col}} column"
+    message <- "The data frame {.arg {value_col}} must contain a {.val {value_col}} column."
     if (value_col %in% c("n", "frac")) {
       abort_samplyr(
         message,
@@ -1608,8 +1486,9 @@ validate_draw_df <- function(
     if (anyNA(key_df)) {
       missing_key_cols <- strata_vars[vapply(key_df, anyNA, logical(1))]
       message <- c(
-        "Data frame for {.arg {value_col}} has missing values in stratification keys.",
-        "x" = "Columns with missing values: {.val {missing_key_cols}}"
+        "The stratification columns of {.arg {value_col}} must not contain
+         missing values.",
+        "x" = "Columns with missing values: {.val {missing_key_cols}}."
       )
       if (value_col %in% c("n", "frac")) {
         abort_samplyr(
@@ -1621,7 +1500,7 @@ validate_draw_df <- function(
       abort_samplyr(message, call = call, class = "samplyr_error_draw_argument")
     }
     if (anyDuplicated(key_df) > 0) {
-      message <- "Data frame for {.arg {value_col}} has duplicate rows for the same stratum"
+      message <- "The data frame {.arg {value_col}} must have one row per stratum."
       if (value_col %in% c("n", "frac")) {
         abort_samplyr(
           message,
@@ -1645,14 +1524,15 @@ validate_draw_df <- function(
     )
   }
   if (value_col %in% c("n", "frac")) {
-    # Every stratum taken whole leaves no finite value to check.
+    # When every stratum is take-all, no finite value is left to check.
     whole_only <- value_col == "n" && length(values) == 0L && nrow(df) > 0L
     if (!whole_only && !is_finite_numeric(values)) {
       abort_samplyr(
         if (value_col == "n") {
-          "{.arg n} values must be numbers, with no NA, NaN or {.code -Inf}"
+          "The values of {.arg n} must be numbers, and not NA, NaN or
+           {.code -Inf}."
         } else {
-          "{.arg frac} values must be finite numbers (no NA/NaN/Inf)"
+          "The values of {.arg frac} must be finite numbers."
         },
         class = if (value_col == "n") {
           "samplyr_error_alloc_n_non_finite"
@@ -1667,7 +1547,10 @@ validate_draw_df <- function(
   if (value_col == "n") {
     if (any(values <= 0)) {
       abort_samplyr(
-        c("{.arg n} values must be positive", take_none_hint("n", values)),
+        c(
+          "The values of {.arg n} must be positive.",
+          take_none_hint("n", values)
+        ),
         class = "samplyr_error_alloc_n_bounds",
         call = call
       )
@@ -1686,7 +1569,7 @@ validate_draw_df <- function(
     if (any(values <= 0)) {
       abort_samplyr(
         c(
-          "{.arg frac} values must be positive",
+          "The values of {.arg frac} must be positive.",
           take_none_hint("frac", values)
         ),
         class = "samplyr_error_alloc_frac_bounds",
@@ -1701,7 +1584,7 @@ validate_draw_df <- function(
     }
     if (is_wor && any(values > 1)) {
       abort_samplyr(
-        "{.arg frac} cannot exceed 1 for without-replacement methods",
+        "{.arg frac} must be at most 1 for a method without replacement",
         class = "samplyr_error_alloc_frac_wor_bounds",
         call = call
       )
@@ -1711,10 +1594,12 @@ validate_draw_df <- function(
   invisible(NULL)
 }
 
-#' Refuse a named size vector whose names do not each name one stratum
+#' Stop with an error for a named size vector whose names do not each
+#' identify one stratum
 #'
-#' Allocation tables refuse duplicate keys. Indexing a named vector by name
-#' takes the first match, so a repeated name would drop a request silently.
+#' Allocation tables reject duplicate keys. Indexing a named vector by name
+#' returns the first match, so a repeated name would drop a request without
+#' a warning.
 #' @noRd
 check_allocation_names <- function(x, arg, call = caller_env()) {
   nms <- names(x)
@@ -1723,7 +1608,7 @@ check_allocation_names <- function(x, arg, call = caller_env()) {
   }
   if (anyNA(nms) || any(nms == "")) {
     abort_samplyr(
-      "Every element of a named {.arg {arg}} needs a stratum name.",
+      "Every element of a named {.arg {arg}} must have a stratum name.",
       class = "samplyr_error_alloc_invalid_input_type",
       call = call
     )
@@ -1770,29 +1655,30 @@ validate_draw_configuration <- function(
   alloc = NULL,
   call = rlang::caller_env()
 ) {
-  # A take stage stores no size: the plan supplies each pool's take.
+  # A `take` stage stores no size: the plan supplies each pool's sample size.
   provides_take <- identical(certainty_plan$role, "take")
   n_is_df <- is.data.frame(n)
   frac_is_df <- is.data.frame(frac)
 
   if (n_is_df || frac_is_df) {
     if (is_null(strata_vars)) {
-      # A table keyed on the parent's units is a take per parent.
+      # A table keyed on the parent's units has a sample size per parent.
       table <- if (n_is_df) n else frac
       arg <- if (n_is_df) "n" else "frac"
+      quantity <- if (n_is_df) "sample size" else "sampling fraction"
       keyed <- intersect(names(table), parent_vars)
       if (length(keyed) > 0L) {
         abort_samplyr(
           c(
-            "{.arg {arg}} is keyed on {.field {keyed}}, the units the
-             previous stage selected, but this stage is not stratified by
+            "{.arg {arg}} is keyed on {.field {keyed}}, the units selected at
+             the previous stage, but this stage is not stratified by
              {cli::qty(length(keyed))}{?it/them}.",
-            "i" = "A take per parent unit is a stratified stage: add
-                   {.code stratify_by({paste(keyed, collapse = ', ')})}
-                   before this {.fn draw}, and {.arg {arg}} then gives each
-                   unit its own take."
+            "i" = "For a {quantity} per parent unit, add {.code
+                   stratify_by({paste(keyed, collapse = ', ')})} before this
+                   {.fn draw}. {.arg {arg}} then gives the {quantity} of each
+                   unit."
           ),
-          class = "samplyr_error_draw_parent_keyed_take",
+          class = "samplyr_error_draw_keyed_by_parent",
           call = call
         )
       }
@@ -1910,11 +1796,11 @@ validate_draw_configuration <- function(
   invisible(NULL)
 }
 
-#' Check a reserve against the method and the take
+#' Check a reserve against the method and the sample size
 #'
-#' The settlement weight drops the unit that stopped the list, so a take of 1
-#' leaves 0 / 0. A take that comes from `frac`, an allocation or a plan is
-#' known only at execution.
+#' The finalization weight drops the unit that stopped the list, so a sample
+#' size of 1 gives 0 / 0. A sample size from `frac`, an allocation or a plan
+#' is known only at execution.
 #' @noRd
 validate_reserve <- function(
   reserve,
@@ -1940,8 +1826,8 @@ validate_reserve <- function(
   ) {
     abort_samplyr(
       c(
-        "{.arg reserve} must be a single whole number of at least 1, or
-         {.code Inf} to list every unit of the pool.",
+        "{.arg reserve} must be a single whole number of at least 1, or {.code
+         Inf} for every unit of the pool.",
         "x" = if (
           is.numeric(reserve) &&
             length(reserve) == 1L &&
@@ -1958,9 +1844,9 @@ validate_reserve <- function(
   if (!is_null(custom_spec) || !method %in% c("srswor", "systematic")) {
     abort_samplyr(
       c(
-        "A {.arg reserve} needs {.code method = \"srswor\"} or
-         {.code \"systematic\"}.",
-        "x" = "The stage draws with {.val {method}}."
+        "{.arg reserve} requires {.code method = \"srswor\"} or {.code
+         \"systematic\"}.",
+        "x" = "The method of this stage is {.val {method}}."
       ),
       call = call,
       class = "samplyr_error_reserve_method"
@@ -1973,10 +1859,12 @@ validate_reserve <- function(
   if (any(takes < 2)) {
     abort_samplyr(
       c(
-        "A {.arg reserve} needs a take of at least 2 in every pool.",
-        "x" = "{.arg n} sets a take of {.val {min(takes)}}.",
-        "i" = "With a take of 1, a list that stops at its first unit
-               leaves the settlement weight at 0 / 0."
+        "With {.arg reserve}, the main sample size must be at least 2 in every
+         pool.",
+        "x" = "{.arg n} gives a main sample size of {.val {min(takes)}}.",
+        "i" = "With a main sample size of 1, the weight computed when the
+               sample is finalized is 0 / 0 if fieldwork stops at the first
+               unit of the list."
       ),
       call = call,
       class = "samplyr_error_draw_argument"
@@ -1985,12 +1873,13 @@ validate_reserve <- function(
   invisible(NULL)
 }
 
-#' Refuse a strict shortfall policy where no fixed take can fall short
+#' Stop with an error for a strict capping policy where no fixed sample size
+#' can exceed a pool
 #'
 #' Only a fixed number of units drawn without replacement can exceed a pool.
 #' A random-size method has an expected size, a with-replacement method can
-#' take more units than a pool holds, and a rate never exceeds one, so
-#' `on_capped = "error"` would never act there.
+#' select more hits than a pool has units, and a rate never exceeds one, so
+#' `on_capped = "error"` would have no effect there.
 #' @noRd
 check_on_capped_applies <- function(
   on_capped,
@@ -2009,23 +1898,24 @@ check_on_capped_applies <- function(
     method_fixed = custom_spec$fixed_size
   )
   reason <- if (is_random_size_method(kind)) {
-    "{.val {method}} draws a random number of units, so it has no fixed
-     take to fall short of."
+    "With {.val {method}}, the sample size is random, so it has no fixed value
+     to compare with the pool size."
   } else if (is_multi_hit_method(kind)) {
-    "{.val {method}} draws with replacement, so a take can exceed the
-     units a pool holds."
+    "With {.val {method}}, units are selected with replacement, so the sample
+     size can exceed the number of units of a pool."
   } else if (plan_take) {
-    "{.arg n} is a certainty plan, which sets each PSU's take itself, so
-     the stage has no take of its own to check."
+    "{.arg n} is a certainty plan, and the sample size of each PSU is set by
+     the plan, so this stage has no separate sample size to check."
   } else if (is_null(n)) {
-    "{.arg frac} gives a rate, which never exceeds a pool."
+    "With {.arg frac}, the sample size is a fraction of the pool and cannot
+     exceed it."
   }
   if (is_null(reason)) {
     return(invisible(NULL))
   }
   abort_samplyr(
     c(
-      "{.code on_capped = \"error\"} applies to a fixed take {.arg n}
+      "{.code on_capped = \"error\"} requires a fixed sample size {.arg n}
        drawn without replacement.",
       "x" = reason
     ),
@@ -2084,8 +1974,9 @@ validate_draw_args <- function(
         "x" = "{.arg n} is a {if (n_is_df) 'table' else 'named vector'} of
                stratum sizes, while {method_txt} computes those sizes from a
                single total. One of the two would be ignored.",
-        "i" = "To draw these sizes, remove {.arg alloc} from {.fn stratify_by}.",
-        "i" = "To let {method_txt} split a total, pass one number{total_hint}."
+        "i" = "To use these sizes, remove {.arg alloc} from {.fn stratify_by}.",
+        "i" = "To allocate a total with {method_txt}, pass one
+               number{total_hint}."
       ),
       class = "samplyr_error_alloc_named_n_with_alloc",
       call = call
@@ -2101,7 +1992,7 @@ validate_draw_args <- function(
 
   if (is_pps && is_null(mos)) {
     abort_samplyr(
-      "PPS methods require {.arg mos} (measure of size)",
+      "{.arg mos} (measure of size) is required for PPS methods",
       call = call,
       class = "samplyr_error_draw_method_argument"
     )
@@ -2145,7 +2036,8 @@ validate_draw_args <- function(
       !isTRUE(custom_spec$supports_aux)
   ) {
     abort_samplyr(
-      "Method {.val {method}} does not support ordinary auxiliary balancing variables.",
+      "Numeric balancing variables in {.arg aux} are not supported with {.val
+       {method}}.",
       call = call,
       class = "samplyr_error_draw_method_argument"
     )
@@ -2172,7 +2064,8 @@ validate_draw_args <- function(
       c(
         "{.arg spread} requires a spatially balanced method.",
         "i" = "Use {.code method = \"lpm2\"} or {.code method = \"scps\"}.",
-        "i" = "Registered balanced methods may opt in with {.code supports_spread = TRUE}.",
+        "i" = "{.arg spread} is also accepted with a balanced method registered
+               with {.code supports_spread = TRUE}.",
         "x" = "Current method: {.val {method}}"
       ),
       call = call,
@@ -2186,7 +2079,7 @@ validate_draw_args <- function(
       )
     }
     abort_samplyr(
-      c("Method {.val {method}} requires {.arg spread} coordinates.", hint),
+      c("{.arg spread} coordinates are required for {.val {method}}.", hint),
       call = call,
       class = "samplyr_error_draw_method_argument"
     )
@@ -2195,7 +2088,8 @@ validate_draw_args <- function(
     method %in% spatial_balanced_methods && (!is_null(aux) || !is_null(bounds))
   ) {
     abort_samplyr(
-      "Method {.val {method}} cannot combine {.arg spread} with cube auxiliary or count-bound constraints.",
+      "{.arg spread} cannot be combined with {.arg aux} or {.fn bound} for
+       {.val {method}}.",
       call = call,
       class = "samplyr_error_draw_method_argument"
     )
@@ -2207,7 +2101,8 @@ validate_draw_args <- function(
   if (is_random_size) {
     if (!is_null(n) && !is_null(frac)) {
       abort_samplyr(
-        "Specify either {.arg n} (expected sample size) or {.arg frac}, not both",
+        "Specify either {.arg n} (target expected sample size) or {.arg frac},
+         not both",
         class = "samplyr_error_alloc_size_conflict",
         call = call
       )
@@ -2276,7 +2171,8 @@ validate_draw_args <- function(
       abort_samplyr(
         c(
           "Named {.arg n} requires stratification at this stage.",
-          "i" = "Add {.fn stratify_by} before this {.fn draw} (per-stage; stage-1 strata do not carry over), or pass a scalar."
+          "i" = "Strata are declared stage by stage. Add {.fn stratify_by} before
+                 this {.fn draw}, or pass a single value."
         ),
         class = "samplyr_error_alloc_invalid_input_type",
         call = call
@@ -2286,8 +2182,9 @@ validate_draw_args <- function(
     if (!is_null(names(n)) && length(strata_vars) > 1) {
       abort_samplyr(
         c(
-          "Named {.arg n} vectors are only supported for single stratification variables.",
-          "i" = "Use a data frame with columns {.val {strata_vars}} and {.val n}."
+          "A named {.arg n} requires a stage stratified by one variable.",
+          "i" = "Give {.arg n} as a data frame with the columns
+                 {.val {c(strata_vars, \"n\")}}."
         ),
         class = "samplyr_error_alloc_invalid_input_type",
         call = call
@@ -2295,7 +2192,7 @@ validate_draw_args <- function(
     }
     if (length(n) > 1 && (is_null(names(n)) || is_null(strata_vars))) {
       abort_samplyr(
-        "{.arg n} must be a scalar, a named vector, or a data frame",
+        "{.arg n} must be a single number, a named vector or a data frame.",
         class = "samplyr_error_alloc_invalid_input_type",
         call = call
       )
@@ -2303,7 +2200,7 @@ validate_draw_args <- function(
     if (any(n <= 0)) {
       abort_samplyr(
         c(
-          "{.arg n} must be positive",
+          "{.arg n} must be positive.",
           if (!is_null(names(n))) take_none_hint("n", n)
         ),
         class = "samplyr_error_alloc_n_bounds",
@@ -2316,14 +2213,14 @@ validate_draw_args <- function(
   if (!is_null(frac) && !frac_is_df) {
     if (!is.numeric(frac)) {
       abort_samplyr(
-        "{.arg frac} must be numeric or a data frame",
+        "{.arg frac} must be numeric or a data frame.",
         class = "samplyr_error_alloc_invalid_input_type",
         call = call
       )
     }
     if (!is_finite_numeric(frac)) {
       abort_samplyr(
-        "{.arg frac} must not contain NA, NaN, or Inf",
+        "{.arg frac} must contain finite numbers.",
         class = "samplyr_error_alloc_frac_non_finite",
         call = call
       )
@@ -2332,7 +2229,8 @@ validate_draw_args <- function(
       abort_samplyr(
         c(
           "Named {.arg frac} requires stratification at this stage.",
-          "i" = "Add {.fn stratify_by} before this {.fn draw} (per-stage; stage-1 strata do not carry over), or pass a scalar."
+          "i" = "Strata are declared stage by stage. Add {.fn stratify_by} before
+                 this {.fn draw}, or pass a single value."
         ),
         class = "samplyr_error_alloc_invalid_input_type",
         call = call
@@ -2340,7 +2238,7 @@ validate_draw_args <- function(
     }
     if (length(frac) > 1 && is_null(names(frac))) {
       abort_samplyr(
-        "{.arg frac} must be a scalar, a named vector, or a data frame",
+        "{.arg frac} must be a single number, a named vector or a data frame.",
         class = "samplyr_error_alloc_invalid_input_type",
         call = call
       )
@@ -2349,8 +2247,9 @@ validate_draw_args <- function(
     if (!is_null(names(frac)) && length(strata_vars) > 1) {
       abort_samplyr(
         c(
-          "Named {.arg frac} vectors are only supported for single stratification variables.",
-          "i" = "Use a data frame with columns {.val {strata_vars}} and {.val frac}."
+          "A named {.arg frac} requires a stage stratified by one variable.",
+          "i" = "Give {.arg frac} as a data frame with the columns
+                 {.val {c(strata_vars, \"frac\")}}."
         ),
         class = "samplyr_error_alloc_invalid_input_type",
         call = call
@@ -2359,7 +2258,7 @@ validate_draw_args <- function(
     if (any(frac <= 0)) {
       abort_samplyr(
         c(
-          "{.arg frac} must be positive",
+          "{.arg frac} must be positive.",
           if (!is_null(names(frac))) take_none_hint("frac", frac)
         ),
         class = "samplyr_error_alloc_frac_bounds",
@@ -2374,7 +2273,7 @@ validate_draw_args <- function(
     }
     if (is_wor && any(frac > 1)) {
       abort_samplyr(
-        "{.arg frac} cannot exceed 1 for without-replacement methods",
+        "{.arg frac} must be at most 1 for a method without replacement",
         class = "samplyr_error_alloc_frac_wor_bounds",
         call = call
       )
@@ -2597,10 +2496,11 @@ validate_prn <- function(
   if (identical(method, "srswor") && !sondage_srs_takes_prn()) {
     abort_samplyr(
       c(
-        "{.arg prn} with {.code method = \"srswor\"} needs a sondage that
-         draws simple random samples on permanent random numbers.",
-        "x" = "The installed sondage refuses them.",
-        "i" = "Install a current sondage, or draw without {.arg prn}."
+        "{.arg prn} with {.code method = \"srswor\"} requires a version of
+         sondage that supports permanent random numbers for simple random
+         sampling.",
+        "x" = "The installed version of sondage does not support them.",
+        "i" = "Update sondage, or omit {.arg prn}."
       ),
       call = call,
       class = "samplyr_error_draw_method_argument"
@@ -2619,16 +2519,16 @@ sondage_srs_takes_prn <- function() {
   isTRUE(spec$supports_prn)
 }
 
-#' The hint for a stratum meant to take no units, as in cut-off sampling
+#' The hint for a stratum with no selected units, as in cut-off sampling
 #'
 #' With `values`, the hint is given only when one of them is zero. Without,
-#' it is the form for a stratum the allocation leaves out.
+#' it is the form for a stratum excluded from the allocation.
 #' @noRd
 take_none_hint <- function(arg, values = NULL) {
   if (is_null(values)) {
     return(c(
-      "i" = "If a stratum takes no units on purpose, such as the take-none
-             class of a cut-off design, filter its units out of the frame."
+      "i" = "If no unit of a stratum is to be selected, such as the take-none
+             stratum of a cut-off design, remove its units from the frame."
     ))
   }
   if (!any(values == 0)) {
@@ -2636,19 +2536,20 @@ take_none_hint <- function(arg, values = NULL) {
   }
   c(
     "i" = paste0(
-      "To leave out a stratum that takes no units, such as the take-none ",
-      "class of a cut-off design, filter its units out of the frame and ",
-      "drop it from {.arg ",
+      "To exclude a stratum from which no unit is selected, such as the ",
+      "take-none stratum of a cut-off design, remove its units from the frame ",
+      "and its entry from {.arg ",
       arg,
       "}."
     )
   )
 }
 
-#' Refuse a plan's per-stratum takes at a stage with no strata
+#' Stop with an error for a plan's per-stratum sample sizes at a stage with
+#' no strata
 #'
-#' Names the stratification of the nearest earlier stage, which is the one a
-#' multistage allocation is keyed on.
+#' Identifies the stratification of the nearest earlier stage, which is the
+#' one on which a multistage allocation is keyed.
 #' @noRd
 abort_plan_unstratified <- function(design, stage, call = caller_env()) {
   earlier <- Filter(
@@ -2658,13 +2559,12 @@ abort_plan_unstratified <- function(design, stage, call = caller_env()) {
   vars <- if (length(earlier)) earlier[[length(earlier)]]
   abort_samplyr(
     c(
-      "This svyplan plan gives a sample size for each of its strata, and
-       stage {stage} has no strata to match them to.",
+      "The svyplan plan has a sample size for each of its strata, and stage
+       {stage} has no strata to match them.",
       "i" = if (length(vars)) {
-        "Repeat the stratification at this stage,
-         {.code {paste0('stratify_by(', paste(vars, collapse = ', '), ')')}},
-         before {.fn draw}. Strata do not carry over from one stage to the
-         next."
+        "Strata are declared stage by stage, so repeat the stratification at
+         this stage, {.code {paste0('stratify_by(', paste(vars, collapse = ',
+         '), ')')}}, before {.fn draw}."
       } else {
         "Add {.fn stratify_by} with the plan's strata before {.fn draw}."
       }

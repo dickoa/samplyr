@@ -1,24 +1,24 @@
-## Chances that are whole numbers in exact arithmetic
+## First-order values that are whole numbers in exact arithmetic
 
-## A unit whose share of the size makes its chance a whole number can get
-## a value slightly away from it. The balanced draws refused such a value,
-## and the variance export read whole parts with a rule of its own, so a
-## draw and its export could book different hits. A chance within about
-## 1e-10 of a whole number of at least one is now taken as that number, and
-## the pool keeps its take. Where it cannot, a balanced draw is refused and
-## the other methods take sondage's chances as they are.
+## A unit whose share of the size makes its first-order value a whole number
+## can get a value slightly away from it. The balanced draws stopped with an
+## error on such a value, and the variance export computed integer parts by a
+## separate rule, so a draw and its export could book different hits. A value
+## within about 1e-10 of a whole number of at least one is now set to that
+## number, and the pool keeps its sample size. Where it cannot, a balanced
+## draw is an error and the other methods use sondage's values unchanged.
 
-## The methods that set near-whole chances whole. Poisson's size is random,
-## so its chances are taken as they are.
+## The methods that round near-integer values. Poisson's size is random, so
+## its values are used unchanged.
 rounding_methods <- setdiff(
   c(pps_methods, balanced_methods, balanced_wr_methods),
   "pps_poisson"
 )
 
-## A frame of 12 units where unit 1's chance at a take of `n` is 5e-11
-## below `target`. That is farther than the rounding sondage itself reads
-## as whole and within the distance its balanced draws refuse, so the
-## value does not depend on how sondage rounds its chances.
+## A frame of 12 units where unit 1's value at a sample size of `n` is 5e-11
+## below `target`. That is farther than the rounding sondage itself treats as
+## an integer and within the distance its balanced draws do not accept, so
+## the value does not depend on how sondage rounds its values.
 near_whole_frame <- function(target, n = 5L) {
   frame <- withr::with_seed(
     1,
@@ -35,8 +35,8 @@ near_whole_frame <- function(target, n = 5L) {
   frame
 }
 
-test_that("setting chances to whole numbers keeps the pool's total", {
-  # Four chances 5e-11 below one each would add 2e-10 to a take of five.
+test_that("setting values to whole numbers keeps the pool's total", {
+  # Four values 5e-11 below one each would add 2e-10 to a sample size of five.
   x <- c(rep(1 - 5e-11, 4), 0.5 + 1e-10, 0.5 + 1e-10)
   got <- samplyr:::snap_whole_chances(x)
   expect_identical(got[1:4], rep(1, 4))
@@ -52,7 +52,8 @@ test_that("setting chances to whole numbers keeps the pool's total", {
   # Nothing near a whole number, nothing moves.
   x <- c(0.3, 0.7, 1, 2)
   expect_identical(samplyr:::snap_whole_chances(x), x)
-  # The units left take the take left, however far that moves them.
+  # The other units share the rest of the sample size, however far that moves
+  # them.
   x <- c(rep(1 - 5e-11, 5), 1e-9)
   got <- samplyr:::snap_whole_chances(x)
   expect_identical(got[1:5], rep(1, 5))
@@ -64,9 +65,9 @@ test_that("setting chances to whole numbers keeps the pool's total", {
   expect_null(samplyr:::snap_whole_chances(c(rep(1 - 5e-11, 5), 3e-10)))
 })
 
-test_that("a large pool spreads the rounding of many near-one chances", {
+test_that("a large pool spreads the rounding of many values near one", {
   skip_if_not_installed("survey")
-  # 30,000 chances 5e-11 below one move 1.5e-6, which the last two units
+  # 30,000 values 5e-11 below one move 1.5e-6, which the last two units
   # give up: 30,001 of 30,002.
   frame <- data.frame(
     id = seq_len(30002),
@@ -87,7 +88,7 @@ test_that("a large pool spreads the rounding of many near-one chances", {
     tolerance = 1e-12
   )
   # The same result where sum() accumulates in 64 bits, as on ARM64, which
-  # puts sum(pik) 5.6e-9 below the take.
+  # puts sum(pik) 5.6e-9 below the sample size.
   sum64 <- function(v) Reduce(`+`, v)
   expect_gt(abs(sum64(pik) - 30001), 1e-9)
   snap64 <- samplyr:::snap_whole_chances
@@ -115,10 +116,10 @@ test_that("a large pool spreads the rounding of many near-one chances", {
   expect_setequal(checked, c("cube", "cube_wr"))
 })
 
-test_that("a pool of chances near one keeps its take for every method", {
+test_that("a pool of values near one keeps its sample size for every method", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  # Six units and a take of five, four units 5e-11 below a chance of one.
+  # Six units and a sample size of five, four units 5e-11 below 1.
   e <- 5e-11
   frame <- data.frame(
     id = 1:6,
@@ -152,8 +153,8 @@ test_that("a pool of chances near one keeps its take for every method", {
       classes = "samplyr_message_certainty_selected"
     )
     chance <- 1 / s$.weight
-    # The four are set whole and the other two rescaled, except under
-    # Poisson, which draws with sondage's chances.
+    # The four are set to 1 and the other two rescaled, except under
+    # Poisson, which draws with sondage's values.
     want <- if (method %in% rounding_methods) {
       c(rep(1, 4), 0.5, 0.5)
     } else {
@@ -165,7 +166,7 @@ test_that("a pool of chances near one keeps its take for every method", {
       expect_identical(sum(s$id <= 4), 4L, info = method)
     }
     if (!method %in% c(balanced_methods, balanced_wr_methods)) {
-      # The joint probabilities take the chances the draw took.
+      # The joint probabilities use the values the draw used.
       joint <- joint_expectation(s)[[1]]
       expect_equal(
         joint_expectation(s, frame)[[1]],
@@ -182,10 +183,10 @@ test_that("a pool of chances near one keeps its take for every method", {
   )
 })
 
-test_that("a pool that cannot keep its take is refused only where rounding is needed", {
+test_that("a pool that cannot keep its sample size is an error only where rounding is needed", {
   skip_if_not_installed("survey")
   # Five units 5e-11 below one leave 2.5e-10 to the sixth, so setting them
-  # whole would leave it nothing.
+  # to 1 would leave it nothing.
   e <- 5e-11
   frame <- data.frame(
     id = 1:6,
@@ -213,8 +214,8 @@ test_that("a pool that cannot keep its take is refused only where rounding is ne
         info = method
       )
     } else {
-      # The other methods take sondage's chances, minimum replacement
-      # included, whose whole parts are then read by sondage's rule.
+      # The other methods use sondage's values, minimum replacement
+      # included, whose integer parts then follow sondage's rule.
       s <- execute(design, frame, seed = 1, frame_digest = "full")
       expect_equal(1 / s$.weight, pik[s$id], tolerance = 1e-14, info = method)
       if (method %in% pmr_methods) {
@@ -230,10 +231,9 @@ test_that("a pool that cannot keep its take is refused only where rounding is ne
   )
 })
 
-test_that("a minimum-replacement pool that keeps sondage's chances reads its whole parts by sondage's rule", {
-  # Unit 1 holds 2 - 1e-12 expected hits, beyond the 64 ulp sondage reads
-  # as whole: one booked hit and one extra hit. The five units 5e-11 below
-  # one leave too little to the last for the pool to be set whole.
+test_that("a minimum-replacement pool that keeps sondage's values has integer parts by sondage's rule", {
+  # Unit 1 has 2 - 1e-12 expected hits, past sondage's 64 ulp: one booked hit
+  # and one extra hit. Five units 5e-11 below one prevent rounding the pool.
   hits <- c(2 - 1e-12, rep(1 - 5e-11, 5), 2.51e-10)
   expect_null(samplyr:::snap_whole_chances(hits))
   frame <- data.frame(id = 1:7, size = hits, y = 1:7)
@@ -259,7 +259,7 @@ test_that("a minimum-replacement pool that keeps sondage's chances reads its who
   expect_setequal(checked, pmr_methods)
 })
 
-test_that("sondage refuses the chance the frame gives unit 1", {
+test_that("sondage does not accept the value the frame gives unit 1", {
   frame <- near_whole_frame(1)
   pik <- sondage::inclusion_prob(frame$size, 5L)
   expect_lt(abs(pik[1] - (1 - 5e-11)), 1e-13)
@@ -276,7 +276,7 @@ test_that("sondage refuses the chance the frame gives unit 1", {
   )
 })
 
-test_that("a chance a few ulp from a whole number is that number", {
+test_that("a value a few ulp from a whole number is that number", {
   x <- c(1 - 2^-52, 2 + 4 * 2^-52, 0.5, 3 - 1e-11, 1 - 5e-10, 1e-12, 0)
   # Each value alone, as a pool of one.
   expect_identical(
@@ -290,7 +290,7 @@ test_that("a chance a few ulp from a whole number is that number", {
   expect_equal(parts$frac[3], 1 - 5e-10, tolerance = 1e-14)
 })
 
-test_that("every method draws a unit whose chance is near a whole number", {
+test_that("every method draws a unit whose value is near a whole number", {
   skip_if_slow()
   skip_if_not_installed("survey")
   checked <- character(0)
@@ -317,7 +317,7 @@ test_that("every method draws a unit whose chance is near a whole number", {
         execute(design, frame, seed = seed, frame_digest = "full"),
         classes = "samplyr_message_certainty_selected"
       )
-      # A whole chance is booked: taken once, or both of its two hits.
+      # An integer value is booked: selected once, or both of its two hits.
       expect_identical(
         sum(s$id == 1L),
         as.integer(target),
@@ -345,9 +345,9 @@ test_that("every method draws a unit whose chance is near a whole number", {
   )
 })
 
-test_that("a minimum-replacement stage reads the whole parts its draw booked", {
-  # Unit 1 holds 2 - 5e-10 expected hits: one booked hit and one extra hit
-  # of chance near one. Unit 5 holds 1 + 5e-10: one booked hit.
+test_that("a minimum-replacement stage uses the integer parts its draw booked", {
+  # Unit 1 has 2 - 5e-10 expected hits: one booked hit and one extra hit
+  # of probability near one. Unit 5 has 1 + 5e-10: one booked hit.
   frame <- data.frame(
     id = 1:5,
     size = c(2 - 5e-10, 0.75, 0.75, 0.5, 1 + 5e-10),
@@ -382,9 +382,9 @@ test_that("a minimum-replacement stage reads the whole parts its draw booked", {
   expect_setequal(checked, pmr_methods)
 })
 
-test_that("the joint expected hits from the frame take the chances the draw took", {
-  # Unit 1 holds 2 - 5e-11 expected hits, beyond the 64 ulp that sondage
-  # reads as whole and within the distance the draw does: it is booked 2.
+test_that("the joint expected hits from the frame use the values the draw used", {
+  # Unit 1 has 2 - 5e-11 expected hits, beyond sondage's 64 ulp and within the
+  # distance of the draw: it is booked 2.
   frame <- data.frame(id = 1:5, size = c(2 - 5e-11, 0.75, 0.75, 0.5, 1 + 5e-11))
   checked <- character(0)
   for (method in pmr_methods) {
@@ -409,8 +409,8 @@ test_that("the joint expected hits from the frame take the chances the draw took
   expect_setequal(checked, pmr_methods)
 })
 
-test_that("a stage with a certainty rule takes the same chances in its joint", {
-  # Unit 1 is taken with certainty, and unit 2 then holds 2 - 5e-11 expected
+test_that("a stage with a certainty rule uses the same values in its joint", {
+  # Unit 1 is selected with certainty, and unit 2 then has 2 - 5e-11 expected
   # hits of the remaining five, booked as 2.
   frame <- data.frame(
     id = 1:6,

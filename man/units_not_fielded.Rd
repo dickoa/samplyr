@@ -9,12 +9,12 @@ closes or that the team cannot reach has no listing, so no households
 can be drawn in it. Dropping it from the sample loses its weight, and
 \code{on_empty} would count it as verified empty, which biases totals down.
 samplyr keeps such a unit in the sample with its code and its weight, so
-that the analysis can adjust for it. The adjustment itself belongs to
-the estimation layer, as for households that do not respond.
+that the analysis can adjust for it. The adjustment is done at
+estimation, as for households that do not respond.
 }
 \section{Workflow}{
 Execute the stages down to the one whose units were fielded, join the
-field's code for each unit, and record the codes:
+code of each unit from the field report, and record the codes:
 
 \if{html}{\out{<div class="sourceCode r">}}\preformatted{eas <- execute(design, bfa_eas, stages = 1, seed = 1)
 eas <- dplyr::left_join(eas, ea_report, by = "ea_id")
@@ -23,147 +23,100 @@ recorded <- execute(eas, response_status = ea_result,
 sample <- execute(recorded, listing, seed = 2)
 }\if{html}{\out{</div>}}
 
-The recorded sample keeps the units coded 1 with their weights
-unchanged, and holds the others for the export. The next stage is drawn
-in the units coded 1, so the listing needs no rows for the others. A
-unit missing from the listing without a code is still refused
-(\code{samplyr_error_frame_missing_parent}). \code{\link[=summary]{summary()}} prints the share of
-eligible units that were fielded, pooled over the stage, under the name
-of the svyplan argument for that stage, such as \code{resp_rate_1}, so the
-next round can plan its take. It lists the pools left with fewer than
-two fielded units, and the object it returns keeps the share of each
-pool.
+The recorded sample contains the units coded 1 with their weights unchanged,
+and keeps the others for the export. The next stage is drawn in the units
+coded 1. Supply listing rows for the units coded 1. A unit without a code
+that is missing from the listing still stops \code{\link[=execute]{execute()}} with an error.
+\code{\link[=summary]{summary()}} prints the share of eligible units that were fielded, a ratio of
+totals over the stage, under the name of the svyplan argument for that stage,
+such as \code{resp_rate_1}, for the plan of the next round. It lists the pools
+left with fewer than two fielded units, and the object it returns contains
+the share of each pool.
 
 \code{unit_size} names the column that counts the final units of each unit,
-such as the households of an EA. It weights the units not fielded in the
-export and is read on those units only. Name it explicitly even when the
-stage is drawn with probabilities proportional to a size, since a
-measure of size is not always a count of final units.
+such as the households of an EA. It is read on the units not fielded
+only, to compute their weight in the export. Name it even when the stage
+is drawn with probabilities proportional to a size, because a measure
+of size is not always a count of final units.
 }
 
 \section{Codes}{
 The codes are those of \link{reserve_lists}: AAPOR final dispositions read by
 their leading digit, or the words \code{"interview"}, \code{"noninterview"},
-\code{"unknown"} and \code{"ineligible"}. Every unit of the stage needs one, and
-the rows of a unit carry the same code.\tabular{ll}{
+\code{"unknown"} and \code{"ineligible"}. Every unit of the stage requires a code,
+and the rows of a unit must have the same code.\tabular{ll}{
    Code \tab Use for a unit of a stage \cr
    1 \tab fielded \cr
-   2 \tab eligible, not fielded, such as a refusal or an area closed by insecurity \cr
-   3 \tab not reached, and whether it is in scope is unknown \cr
-   4 \tab verified to hold no final units, such as an area with no dwellings left \cr
+   2 \tab eligible and not fielded \cr
+   3 \tab not reached, with eligibility unknown \cr
+   4 \tab verified to have no final units \cr
 }
 
 
-An area exists by construction, so an EA that was not reached is coded
-2, as the DHS program counts every selected cluster not interviewed in
-its cluster response rate (ICF 2012). Code 3 suits units whose status
-can stay unknown, such as a school never confirmed to be open, for which
-Valliant, Dever and Kreuter (2018, section 13.4) apply an
-unknown-eligibility adjustment before the nonresponse adjustment.
+Code 2 is for an area closed by insecurity or refused by local authorities,
+and code 4 for an area with no dwellings left. An area exists by
+construction, so an EA that was not reached is coded 2, as in the cluster
+response rate of the DHS program (ICF 2012). Code 3 is for units whose status
+can remain unknown, such as a school never confirmed to be open.
 }
 
 \section{Export}{
 Once the last stage is drawn, \code{\link[=as_svydesign]{as_svydesign()}} and \code{\link[=as_svrepdesign]{as_svrepdesign()}}
-export the sample by ultimate clusters, as a settled reserve is exported.
-Before, they refuse it. A sample where every unit was fielded exports as
-the same sample never recorded. Each unit coded 2, 3 or 4
-becomes one row with its frame columns and its code, and a weight equal
-to its weight through its stage times its \code{unit_size}. The columns of
-later stages and of joined outcomes hold \code{NA}. A unit of the first stage
-is a primary unit of its own in its stratum. A unit of a later stage sits
-in its primary unit. A unit taken with certainty has no first-stage
-variance. It is a census stratum of its own, with a finite population
-correction of one unit out of one in \code{\link[=as_svydesign]{as_svydesign()}}, and it keeps its
-full weight in every replicate.
+export the sample by ultimate clusters, as for a finalized reserve.
+Before the last stage is drawn, both stop with an error. A sample in
+which every unit was fielded is exported as if it had not been recorded.
+Each unit coded 2, 3 or 4 is exported as one row with its frame columns
+and its code, at its weight through its stage times its \code{unit_size}. The
+columns of later stages and of joined outcomes are \code{NA}. A unit of the
+first stage is a separate primary unit in its stratum, and a unit of a
+later stage is in its primary unit. A unit selected with certainty is a
+separate census stratum, with no first-stage variance, and has its full
+weight in every replicate.
 
 Until an adjustment moves it, the weight of those rows is left out of
-estimates, which therefore need \code{na.rm = TRUE}. The export warns of each
-pool where no unit was fielded and names it
-(\code{samplyr_warning_disposition_no_fielded}). With replicate weights,
-\code{\link[svrep:redistribute_weights]{svrep::redistribute_weights()}} moves it to the fielded units of a class
-in every replicate. Each class needs fielded units with a positive
-weight to take it, in the full sample and in every replicate. A
-bootstrap replicate can leave out every fielded unit of a class, even
-with two or more, and the weight of that class is then lost in that
-replicate. The check below stops on such a class before the adjustment.
-It builds one class identifier from the keys and passes it to the
-adjustment, so both read the same classes, and it stops first on a unit
-with a missing key, which would belong to no class:
-
-\if{html}{\out{<div class="sourceCode r">}}\preformatted{rep <- as_svrepdesign(sample, type = "bootstrap", replicates = 500)
-v <- rep$variables
-keys <- v[c("region", "urban_rural")]
-if (anyNA(keys)) \{
-  stop("A unit has a missing weighting class key")
-\}
-rep$variables$class <- vctrs::vec_group_id(keys)
-w <- cbind(weights(rep, type = "sampling"), weights(rep, type = "analysis"))
-give <- rowsum(
-  w * (v$ea_result \%in\% c("noninterview", "unknown")),
-  rep$variables$class
-)
-take <- rowsum(w * (v$ea_result \%in\% "interview"), rep$variables$class)
-short <- rownames(give)[rowSums(give > 0 & take == 0) > 0]
-if (length(short) > 0L) \{
-  print(unique(keys[rep$variables$class \%in\% short, ]))
-  stop("No fielded weight to take the weight of the classes above")
-\}
-rep <- svrep::redistribute_weights(
-  rep,
-  reduce_if = ea_result \%in\% c("noninterview", "unknown"),
-  increase_if = ea_result \%in\% "interview",
-  by = "class"
-)
-}\if{html}{\out{</div>}}
-
-A class it stops on is widened, for example by merging it with a
-neighboring class, which is a choice of the analysis.
-
-A unit coded 4 is neither reduced nor increased, so it keeps its weight
-and estimates the units with no final units. With the stage drawn with
-probabilities proportional to \code{unit_size}, and listings that find the
-sizes of the frame, the factor is the number of eligible units over the
-number fielded in the class, the cluster response rate of the DHS (ICF
-2012, section 1.13.4). The adjustment of Valliant, Dever and Kreuter
-(2018, section 13.7) applies to the units' own base weights, which
-differ under such a draw, and can be computed from \code{.weight_k}. The
-household adjustment follows, on the households' own codes.
+estimates, which require \code{na.rm = TRUE}. The export warns of each pool
+where no unit was fielded. With replicate weights,
+\code{\link[svrep:redistribute_weights]{svrep::redistribute_weights()}} moves that weight to the fielded units
+of a weighting class in every replicate. Each class must contain fielded
+units with a positive weight in the full sample and in every replicate,
+or the weight of the class is lost. A unit coded 4 is neither reduced nor
+increased, and keeps its weight.
 }
 
 \section{Several stages}{
-Each stage above the last can be recorded once, before the next stage is
-drawn: execute it, record it, then continue. The codes of each stage
-stay in their own column, and the adjustment runs one level at a time
-from the top, so that a unit's factor multiplies the factor of the units
-above it. A unit drawn more than once with replacement is coded per
-draw. The last stage is not recorded, since its rows stay in the sample
-with their codes, as \code{vignette("survey-analysis")} describes.
+Each stage above the last can be recorded once, before the next stage
+is drawn. The codes of each stage are kept in a separate column, and the
+adjustment is applied one stage at a time from the top. A unit drawn
+more than once with replacement is coded for each hit. The last stage is
+not recorded, because its rows remain in the sample with their codes, as
+described in \code{vignette("survey-analysis")}.
 
-Replicates that follow every stage, \code{"rwyb"}, \code{"mrbbootstrap"} and the
-generalized types, are refused, since a unit not fielded has no rows at
-the stages below it (\code{samplyr_error_disposition_export}). So are an
-occasion, \code{\link[=share_weights]{share_weights()}}, \code{\link[=stack_frames]{stack_frames()}} and \code{\link[=varcomp]{varcomp()}}, while a
-unit is not fielded. When every unit was fielded, those three run as on
-the sample never recorded.
-\code{\link[=variance_estimators]{variance_estimators()}} reports the types this export supports.
-\code{\link[=execute]{execute()}} does not record a sample drawn in panels, and draws no
-panels in a recorded sample (\code{samplyr_error_disposition_stage}).
-Replicates drawn with \code{reps} below the recorded stage carry the record,
-and a replicate taken with \code{dplyr::filter(sample, .replicate == r)}
-exports with it. A new phase can be drawn from a recorded sample, such
-as a subsample of its households, but its exports are refused
-(\code{samplyr_error_disposition_export}), as \code{\link[=variance_estimators]{variance_estimators()}} reports
-before the draw. When every unit was fielded, the new phase exports as
-it would without the record. \code{\link[=write_design]{write_design()}} records the codes and the
-sizes of the units not fielded, and \code{\link[=replay_design]{replay_design()}} rebuilds the
-recorded sample from them, so a size joined or corrected after the draw
-comes back on those units, the only ones whose size the export reads. A
-fielded unit holds the frame's value, \code{NA} for a column joined after the
-draw, so join it again to analyze it.
+While a unit is not fielded, the \code{"rwyb"}, \code{"mrbbootstrap"} and
+generalized replicates are not available, because they build the stages
+one by one and a unit not fielded has no rows at the stages below it.
+For the same reason an occasion, \code{\link[=share_weights]{share_weights()}}, \code{\link[=stack_frames]{stack_frames()}} and
+\code{\link[=varcomp]{varcomp()}} stop with an error. When every unit was fielded, they run as
+on a sample that was not recorded. \code{\link[=variance_estimators]{variance_estimators()}} reports the
+replicate types available. \code{\link[=execute]{execute()}} does not record a sample drawn
+in panels, and draws no panels in a recorded sample.
 
-A stage that lists a reserve is settled from its codes instead
-(\link{reserve_lists}), and the two can be combined in one sample: units
-recorded at one stage, a reserve settled at a later one.
+Replicates drawn with \code{reps} below the recorded stage keep the record,
+and a replicate kept with \code{dplyr::filter(sample, .replicate == r)} is
+exported with it. A new phase can be drawn from a recorded sample, such
+as a subsample of its households, but it cannot be exported while a
+unit is not fielded, as \code{\link[=variance_estimators]{variance_estimators()}} reports before the
+draw.
+
+\code{\link[=write_design]{write_design()}} records the codes and the sizes of the units not
+fielded, and \code{\link[=replay_design]{replay_design()}} rebuilds the recorded sample from them.
+A size joined or corrected after the draw is therefore restored on those
+units, the only ones whose size the export reads. A fielded unit has the
+value of the frame, \code{NA} for a column joined after the draw, so join it
+again before the analysis.
+
+A stage with a reserve is finalized from its codes instead
+(\link{reserve_lists}). One sample can combine both, with units recorded at
+one stage and a reserve finalized at a later stage.
 }
 
 \examples{
@@ -177,21 +130,21 @@ design <- sampling_design() |>
 frame <- bfa_eas[bfa_eas$households >= 10, ]
 eas <- execute(design, frame, stages = 1, seed = 2026)
 
-# The field report: one EA refused, one closed by insecurity
+## The field report: one EA refused, one closed by insecurity
 eas$ea_result <- "interview"
 eas$ea_result[c(3, 17)] <- "noninterview"
 recorded <- execute(eas, response_status = ea_result,
                     unit_size = households)
 summary(recorded)
 
-# The listing covers the fielded EAs only
+## The listing contains the fielded EAs only
 fielded <- as.data.frame(recorded)
 listing <- data.frame(ea_id = rep(fielded$ea_id, fielded$households))
 set.seed(1)
 listing$members <- 1 + rpois(nrow(listing), 4)
 households <- execute(recorded, listing, seed = 2027)
 
-# Fielded EAs in each class of the adjustment, at least two each
+## Fielded EAs in each class of the adjustment, at least two each
 table(recorded$region)
 
 if (requireNamespace("svrep", quietly = TRUE)) {
@@ -209,14 +162,16 @@ if (requireNamespace("svrep", quietly = TRUE)) {
 \references{
 ICF (2012). \emph{Demographic and Health Survey Sampling and Household
 Listing Manual}. MEASURE DHS, ICF International.
-
-Valliant, R., Dever, J. A. and Kreuter, F. (2018). \emph{Practical Tools for
-Designing and Weighting Survey Samples}, 2nd ed. Springer.
 }
 \seealso{
 \code{\link[=execute]{execute()}} for \code{response_status} and \code{unit_size},
 \link{reserve_lists} for a stage that substitutes, \code{\link[=as_svrepdesign]{as_svrepdesign()}} for
 export.
+
+For the weighting classes of the adjustment, the check of the
+replicates before it, and the adjustment over several stages, see
+\href{https://www.ahmadoudicko.com/sampling-design-r-book/chapters/16-excluded-areas.html#sec-eas-not-reached}{Recording the EAs not reached}
+in the book \emph{Survey Sampling Design with R}.
 
 Other reference topics:
 \code{\link{frame_input_grammar}},

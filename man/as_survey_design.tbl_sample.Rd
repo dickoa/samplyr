@@ -33,10 +33,12 @@ Random-size Poisson designs (\code{bernoulli}, \code{pps_poisson}) export to a
 \code{pps} survey design. These are summarized, grouped, and subset like any
 other srvyr design, with Horvitz-Thompson Poisson variances.
 
-A frame stack from \code{\link[=stack_frames]{stack_frames()}} is refused, since its linearized
+A frame stack from \code{\link[=stack_frames]{stack_frames()}} is rejected, since its linearized
 export is a survey multiple-frame design, which srvyr does not convert.
-\code{\link[srvyr:as_survey_rep]{as_survey_rep()}} gives its replicate-weight \code{tbl_svy}. A rotation occasion
-is refused as \code{\link[=as_svydesign]{as_svydesign()}} refuses it.
+\code{\link[srvyr:as_survey_rep]{as_survey_rep()}} gives its replicate-weight \code{tbl_svy}. An occasion of a
+scheduled master is converted when \code{\link[=as_svydesign]{as_svydesign()}} supports its export.
+An occasion of a rotation program is rejected, and its component samples
+are converted separately.
 }
 \examples{
 \dontshow{if (requireNamespace("srvyr", quietly = TRUE)) withAutoprint(\{ # examplesIf}

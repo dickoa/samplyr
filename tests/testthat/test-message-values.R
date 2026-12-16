@@ -14,7 +14,7 @@ mv_two_stage <- function() {
     draw(n = 2)
 }
 
-test_that("values are written in full whatever their storage", {
+test_that("values are written in full for every storage type", {
   withr::local_options(scipen = 0)
   expect_identical(
     shown_values(c(1e5, 0.123456789)),
@@ -62,7 +62,7 @@ test_that("linkage messages name a numeric parent in full", {
     }
   )
   expect_s3_class(err, "samplyr_error_frame_missing_parent")
-  expect_match(mv_text(err), "cannot sample within \"200000\"", fixed = TRUE)
+  expect_match(mv_text(err), "within \"200000\"", fixed = TRUE)
   expect_length(warnings, 1L)
   expect_match(
     warnings,
@@ -106,7 +106,7 @@ test_that("the certainty register names a PSU whose MOS differs in full", {
       targets = data.frame(name = "y", cv = 0.15),
       psu = psu
     ),
-    classes = "svyplan_single_draw"
+    classes = "svyplan_warning_lonely_psu"
   )
   frame <- psu
   frame$N[1:2] <- frame$N[1:2] + 1
@@ -134,7 +134,7 @@ test_that("the drift check counts a pool alike in integer and double", {
     validate_frame(s, integer_frame),
     class = "samplyr_message_digest_drift"
   )
-  # The column's storage changed, and each pool still holds its 10 units.
+  # The column's storage changed, and each pool still has its 10 units.
   expect_match(mv_text(msg), "fingerprint mismatch", fixed = TRUE)
   expect_false(grepl("units instead of", mv_text(msg), fixed = TRUE))
   expect_no_message(validate_frame(s, frame))

@@ -116,8 +116,8 @@ test_that("a long pool list is named in part and counted in full", {
     class = "samplyr_warning_size_capped"
   )
 
-  # The condition still carries every key, however many are printed, and
-  # its message says where they are.
+  # The condition still has every key, however many are printed, and
+  # its message states where they are.
   sample <- NULL
   events <- capture_capped(
     sample <- execute(many_pool_design(60), frame, seed = 1)
@@ -125,14 +125,14 @@ test_that("a long pool list is named in part and counted in full", {
   expect_setequal(events[[1]]$payload$pool_keys, sprintf("c%03d", 1:40))
   expect_match(
     cli::ansi_strip(conditionMessage(events[[1]])),
-    "The pool_keys field of this warning's payload names every capped pool",
+    "Every capped pool is listed in the pool_keys field of the warning's payload",
     fixed = TRUE
   )
   pools <- frame_summary(sample, detail = "pool")
   expect_identical(sum(pools$capped, na.rm = TRUE), 40L)
 })
 
-test_that("the full pool list survives frame_digest = \"none\"", {
+test_that("the full pool list is kept with frame_digest = \"none\"", {
   frame <- many_pool_frame(n_pools = 60, small = 40)
 
   events <- capture_capped(
@@ -374,7 +374,7 @@ test_that("a random-size shortfall is not marked capped", {
 })
 
 test_that("a random-size target above the population caps the nominal target", {
-  # Clamping every chance at 1 caps the target, not the selected count.
+  # Clamping every probability at 1 caps the target, not the selected count.
   frame <- data.frame(id = 1:10, m = seq(1, 5, length.out = 10))
 
   for (design in list(
@@ -454,7 +454,7 @@ test_that("an explicit per-stratum random-size target caps nominally", {
 })
 
 test_that("a fixed-size target above the population is still a population cap", {
-  # Asserted on the operation, since this exhausted frame reads as a census.
+  # Asserted on the operation, as this exhausted frame is reported as a census.
   frame <- data.frame(id = 1:10)
   design <- sampling_design() |> draw(n = 20)
 
@@ -529,7 +529,7 @@ test_that("every fixed-size path reaches the same class for the same request", {
 })
 
 test_that("a stage census is decided by exhaustion, not by saturated pools", {
-  # equal on sizes (1, 100) with n = 102 ends with both strata taken whole.
+  # equal on sizes (1, 100) with n = 102 ends with both strata selected in full.
   frame <- data.frame(
     stratum = rep(c("A", "B"), times = c(1, 100)),
     id = 1:101
@@ -552,7 +552,7 @@ test_that("a stage census is decided by exhaustion, not by saturated pools", {
   expect_equal(w$payload$n_available, 101)
 })
 
-test_that("a stage that leaves units behind is not a census", {
+test_that("a stage that does not select every unit is not a census", {
   w <- capture_one(
     execute(short_psu_design(), short_psu_frame(), seed = 1),
     "samplyr_warning_size_capped"
@@ -564,8 +564,8 @@ test_that("a stage that leaves units behind is not a census", {
   expect_lt(w$payload$n_actual, w$payload$n_available)
 })
 
-# 40 EAs, two of them with 3 households against a take of 5 or 3 per pool.
-# Each parent runs alone and only the two short ones signal, so their sums
+# 40 EAs, two of them with 3 households against a sample size of 5 or 3 per
+# pool. Each parent runs alone and only the two short ones signal, so their sums
 # read as a stage that took everything it reached.
 short_ea_frame <- function() {
   sizes <- c(rep(12, 38), 3, 3)
@@ -656,7 +656,7 @@ test_that("a clustered lower stage counts clusters, not their rows", {
   expect_equal(w$payload$n_actual, sum(pmin(table(hh$ea), 5)))
 })
 
-test_that("both readings of a population cap carry the same operation", {
+test_that("both readings of a population cap have the same operation", {
   census <- capture_one(
     execute(sampling_design() |> draw(n = 20), data.frame(id = 1:10), seed = 1),
     "samplyr_warning_census"
@@ -808,7 +808,7 @@ test_that("replicates that agree do not claim to have varied", {
 })
 
 test_that("certainty pools are counted in one replicate, as the units are", {
-  # Each PSU holds a unit of size 30 in 33, above half its pool, so each of
+  # Each PSU has a unit of size 30 in 33, above half its pool, so each of
   # the two PSUs drawn has one certainty unit. The replicates draw other PSUs.
   frame <- data.frame(
     psu = rep(1:4, each = 4),
@@ -870,7 +870,7 @@ test_that("a random-size allocation above the population is never a census", {
   )
 })
 
-test_that("the allocation path does not warn on its own", {
+test_that("the allocation path does not warn by itself", {
   frame <- data.frame(
     psu = rep(paste0("c", 1:3), each = 8),
     stratum = rep(rep(c("A", "B"), each = 4), 3),
@@ -895,8 +895,8 @@ test_that("the allocation path does not warn on its own", {
 
 ## A stage that took everything without a request above any pool
 
-# Six EAs of four households, three EAs then two households taken, so the
-# third stage runs on 6 pools that each hold one household.
+# Six EAs of four households, three EAs then two households selected, so the
+# third stage runs on 6 pools that each have one household.
 one_household_pools <- function() {
   frame <- data.frame(ea = rep(sprintf("e%d", 1:6), each = 4))
   frame$hh <- seq_len(nrow(frame))
@@ -956,7 +956,7 @@ test_that("a capped stage of single-unit pools reports one census with its cause
   )
 })
 
-test_that("a take of one in pools of one unit is a census", {
+test_that("a sample size of one in pools of one unit is a census", {
   expect_identical(
     count_conditions(
       execute(subsample_households(n = 1), one_household_pools(), seed = 1),
@@ -966,7 +966,7 @@ test_that("a take of one in pools of one unit is a census", {
   )
 })
 
-test_that("a fraction is a census only when it reaches every pool whole", {
+test_that("a fraction is a census only when it selects every pool in full", {
   frame <- data.frame(g = rep(1:5, each = 3), id = 1:15)
   partial <- sampling_design() |>
     stratify_by(g) |>
@@ -1003,7 +1003,7 @@ test_that("a fraction is a census only when it reaches every pool whole", {
   expect_no_match(conditionMessage(w), "min_n")
 })
 
-test_that("a take equal to every pool's size is not reported", {
+test_that("a sample size equal to every pool's size is not reported", {
   pairs <- data.frame(g = rep(1:3, each = 2), id = 1:6)
   singles <- data.frame(g = 1:3, id = 1:3)
 
@@ -1022,7 +1022,7 @@ test_that("a take equal to every pool's size is not reported", {
   }
 })
 
-test_that("a stage taking only some pools whole is not a census", {
+test_that("a stage selecting only some pools in full is not a census", {
   frame <- data.frame(g = rep(1:2, times = c(1, 4)), id = 1:5)
   design <- sampling_design() |>
     stratify_by(g) |>
@@ -1084,7 +1084,7 @@ test_that("random-size and with-replacement stages are not judged", {
   }
 })
 
-test_that("replicates report a stage taken whole once", {
+test_that("replicates report a take-all stage once", {
   expect_identical(
     count_conditions(
       execute(
@@ -1099,7 +1099,7 @@ test_that("replicates report a stage taken whole once", {
   )
 })
 
-test_that("the message for a stage taken whole names its cause", {
+test_that("the message for a take-all stage names its cause", {
   expect_snapshot({
     invisible(execute(
       subsample_households(
@@ -1208,7 +1208,7 @@ test_that("a cluster stage nested in a cluster stage keeps its parent", {
   expect_identical(w$payload$pool_keys, c("p1", "p2"))
 })
 
-test_that("a stage with no pools of its own is named by its parent alone", {
+test_that("a stage with no separate pools is named by its parent alone", {
   w <- capture_one(
     execute(short_psu_design(), short_psu_frame(), seed = 1),
     "samplyr_warning_size_capped"
@@ -1299,7 +1299,7 @@ test_that("the census and nominal-cap messages read as intended", {
   strat <- data.frame(stratum = rep(c("A", "B"), each = 5), id = 1:10)
 
   expect_snapshot({
-    # Whole frame taken: a census of a single-stage design.
+    # Complete frame selected: a census of a single-stage design.
     invisible(execute(
       sampling_design() |>
         stratify_by(stratum, alloc = "proportional") |>
@@ -1331,7 +1331,7 @@ test_that("the census and nominal-cap messages read as intended", {
 ## Strata that draw a single unit outside certainty
 #
 # A stratum needs two selections for a variance. The export warns once the
-# sample exists, and execute() says it while the allocation can change. It is
+# sample exists, and execute() reports it while the allocation can change. It is
 # a message, because one unit per stratum is sometimes the design.
 
 capture_singletons <- function(expr) {
@@ -1419,7 +1419,7 @@ test_that("certainty units do not count as the stratum's selections", {
   expect_no_match(conditionMessage(found[[1]]), "`alloc", fixed = TRUE)
 })
 
-test_that("a stratum of one unit, taken whole, is not reported", {
+test_that("a take-all stratum of one unit is not reported", {
   # Nothing is left to estimate in it, so it is no lonely stratum.
   frame <- data.frame(id = 1:21, st = rep(c("a", "b"), c(20, 1)))
   found <- capture_singletons(
@@ -1531,12 +1531,12 @@ test_that("a pool label steps down the hierarchy once per level", {
 
 ## Short candidate pools before drawing
 
-test_that("validate_frame() names the candidate pools a take cannot fill", {
+test_that("validate_frame() names the candidate pools a sample size cannot fill", {
   found <- capture_one(
     result <- withVisible(
       validate_frame(short_psu_design(), short_psu_frame())
     ),
-    "samplyr_message_capped_pools"
+    "samplyr_message_size_capped"
   )
   expect_identical(result, list(value = TRUE, visible = FALSE))
   expect_identical(found$stage, 2L)
@@ -1553,17 +1553,17 @@ test_that("validate_frame() names the candidate pools a take cannot fill", {
   stratified <- sampling_design() |> stratify_by(stratum) |> draw(n = 5)
   found <- capture_one(
     validate_frame(stratified, strata),
-    "samplyr_message_capped_pools"
+    "samplyr_message_size_capped"
   )
   expect_identical(found$stage, 1L)
   expect_identical(found$payload$pool_keys, "B")
 })
 
-test_that("validate_frame() is silent on pools a take fits or cannot cap", {
+test_that("validate_frame() is silent on pools a sample size fits or cannot cap", {
   quiet <- function(design, frame) {
     count_conditions(
       validate_frame(design, frame),
-      "samplyr_message_capped_pools"
+      "samplyr_message_size_capped"
     )
   }
   expect_identical(quiet(short_psu_design(take = 2), short_psu_frame()), 0L)
@@ -1599,7 +1599,7 @@ test_that("validate_frame() is silent on pools a take fits or cannot cap", {
 ## Strata an explicit n names that a parent lacks
 
 # Four districts of six villages, PHC and non-PHC alternating, except
-# district 4, which has no PHC village. Each village holds eight compounds.
+# district 4, which has no PHC village. Each village has eight compounds.
 absent_phc_frame <- function() {
   villages <- data.frame(
     district = rep(paste0("d", 1:4), each = 6),
@@ -1655,7 +1655,7 @@ test_that("validate_frame() reports the candidate parents lacking a stratum", {
   expect_identical(found$payload$pool_keys, "d4 > PHC")
 })
 
-test_that("strata a parent need not hold are not reported", {
+test_that("strata a parent need not contain are not reported", {
   count_absent <- function(design) {
     count_conditions(
       execute(design, absent_phc_frame(), seed = 1),
@@ -1773,7 +1773,7 @@ test_that("validate_frame() states the split of a shared n", {
   # Three equal remainders for two units: label order decided.
   expect_identical(x$n_tied, 1L)
   text <- conditionMessage(found[[1]])
-  expect_match(text, "`alloc = \"equal\"` shares `n = 5`", fixed = TRUE)
+  expect_match(text, "`alloc = \"equal\"` allocates `n = 5`", fixed = TRUE)
   expect_no_match(text, "would be taken in each stratum", fixed = TRUE)
   expect_match(text, "equal remainders", fixed = TRUE)
 
@@ -1791,7 +1791,7 @@ test_that("validate_frame() states the split of a shared n", {
 
 test_that("an equal remainder goes to the larger target first", {
   # 9 and 7 units share 8 as 4.5 and 3.5. The larger target gets the unit,
-  # whatever the labels, and the message says a tie was broken.
+  # for any labels, and the message reports that a tie was broken.
   village <- function(first, second) {
     data.frame(id = 1:16, kind = rep(c(first, second), c(9, 7)))
   }
@@ -1841,7 +1841,7 @@ test_that("a later stage reports its split across the candidate parents", {
   expect_identical(x$n_tied, 0L)
   expect_match(
     conditionMessage(found[[1]]),
-    "Stratum takes range from 1 to 3.",
+    "Sample sizes by stratum range from 1 to 3.",
     fixed = TRUE
   )
 })
@@ -1939,7 +1939,7 @@ strict_psu_design <- function(on_capped = "error") {
     draw(n = 10, on_capped = on_capped)
 }
 
-test_that("on_capped = \"error\" refuses before anything is drawn", {
+test_that("on_capped = \"error\" stops with an error before anything is drawn", {
   set.seed(99)
   before <- .Random.seed
   err <- expect_error(
@@ -1952,7 +1952,7 @@ test_that("on_capped = \"error\" refuses before anything is drawn", {
   expect_identical(err$payload$n_pools, 6L)
   expect_identical(err$payload$pool_keys, c("c1", "c2", "c3"))
 
-  # Every seed is refused, whether or not it would reach a short pool.
+  # Every seed is an error, whether or not it would reach a short pool.
   for (seed in 1:5) {
     expect_error(
       execute(strict_psu_design(), short_psu_frame(), seed = seed),
@@ -1985,7 +1985,7 @@ test_that("on_capped = \"warn\" keeps the take-all rule", {
   )
 })
 
-test_that("the strict policy refuses alike in validation and probabilities", {
+test_that("the strict policy stops with an error alike in validation and probabilities", {
   expect_error(
     validate_frame(strict_psu_design(), short_psu_frame()),
     class = "samplyr_error_size_capped"
@@ -2038,7 +2038,7 @@ test_that("an allocated total above the population counts as capped", {
   ))
 })
 
-test_that("on_capped = \"error\" is refused where no fixed take falls short", {
+test_that("draw() does not accept on_capped = \"error\" where no fixed sample size can be capped", {
   base <- sampling_design()
   for (design in list(
     function() base |> draw(n = 5, method = "bernoulli", on_capped = "error"),
@@ -2120,7 +2120,7 @@ inherited_region_frame <- function() {
   frame
 }
 
-test_that("a take looked up by an inherited stratum is no absence", {
+test_that("a sample size looked up by an inherited stratum is no absence", {
   frame <- inherited_region_frame()
   design <- sampling_design() |>
     add_stage() |>
@@ -2194,7 +2194,7 @@ test_that("the allocation report names only the strata held at their size", {
   expect_identical(report$payload$pool_keys, "a")
 })
 
-test_that("frame values holding braces print as they stand in messages", {
+test_that("frame values with braces print unchanged in messages", {
   skip_if_not_installed("survey")
   # cli reads braces in a message's text as code, so a label such as "{a}"
   # once stopped a run with "Could not evaluate cli {} expression".
@@ -2250,7 +2250,7 @@ test_that("frame values holding braces print as they stand in messages", {
   expect_match(conditionMessage(err), "{r} was dropped", fixed = TRUE)
 })
 
-test_that("a take above the integer range reports its exact total", {
+test_that("a sample size above the integer range reports its exact total", {
   frame <- data.frame(id = 1:20, g = rep(c("a", "b"), each = 10))
   design <- sampling_design() |>
     stratify_by(g) |>

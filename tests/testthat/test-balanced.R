@@ -153,12 +153,12 @@ test_that("clustered + stratified balanced works", {
   expect_equal(as.integer(counts), c(5L, 5L))
 })
 
-## On macOS ARM64, sum() adds in 64-bit doubles, and 30,000 chances of 0.1
-## miss 3,000 by more than sondage's whole-sum tolerance. Before sondage
-## summed each stratum by compensated summation, a stratified cube on such
-## strata warned and lost its fixed size there only. x86 adds in long
-## double, so this test can fail on the Mac runner only.
-test_that("stratified cube keeps whole takes on large equal-chance strata", {
+## On macOS ARM64, sum() adds in 64-bit doubles, and 30,000 inclusion
+## probabilities of 0.1 miss 3,000 by more than sondage's tolerance on an
+## integer sum. Before sondage summed each stratum by compensated summation, a
+## stratified cube on such strata warned and lost its fixed size there only. x86
+## adds in long double, so this test can fail on the Mac runner only.
+test_that("stratified cube keeps integer sample sizes in large equal-probability strata", {
   N_h <- 30000L
   plain_sum <- Reduce(`+`, rep(0.1, N_h))
   tolerance <- 64 * .Machine$double.eps * (N_h + 3000)
@@ -235,7 +235,7 @@ test_that("three-stage balanced errors", {
       add_stage("TSU") |>
       draw(n = 2, method = "balanced") |>
       execute(data.frame(id = 1:100), seed = 1),
-    "at most 2 stages",
+    "At most two stages of a design can use a balanced method",
     class = "samplyr_error_draw_method_argument"
   )
 })

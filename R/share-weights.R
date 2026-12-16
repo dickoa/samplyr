@@ -5,97 +5,128 @@
 #' Share design weights with a linked target population
 #'
 #' `share_weights()` applies the generalized weight share method
-#' (\enc{Lavallée}{Lavallee} 2007): it turns a sample of one population into a
-#' weighted sample of a second population linked to it. The rows of the result
-#' are units of the target population, not the units that were selected.
+#' (\enc{Lavallée}{Lavallee} 2007) to a sample of a source population, and
+#' returns a weighted sample of a target population linked to it. The rows
+#' of the result are units of the target population, not the selected
+#' units.
 #'
 #' @section The weight:
-#' Every target unit in a target cluster reached by the sample receives the
-#' same weight, which is the source weight carried across the links and
-#' divided by the population number of links to that cluster:
+#' Every target unit of a target cluster reached by the sample has the same
+#' weight, computed from the rows of the source sample:
 #'
-#' \deqn{w_i = \sum_j \frac{I(j \in S)}{\pi_j} \frac{L_{ji}}{L_i}}{w_i = sum_j (I(j in S) / pi_j) * (L_ji / L_i)}
+#' \deqn{w_i = \sum_r w_r \frac{L_{ri}}{L_i}}{w_i = sum_r w_r * L_ri / L_i}
 #'
-#' Assigning one weight per cluster is what makes unit-level and
-#' cluster-level estimates of the same total agree.
+#' The sum is over the selected source rows \eqn{r}, with \eqn{w_r} the
+#' design weight of the row. \eqn{L_{ri}}{L_ri} is the number of links from
+#' the source unit of row \eqn{r} to cluster \eqn{i}, or the total of their
+#' importances, and \eqn{L_i} is the same quantity summed over the whole
+#' source population. A unit selected more than once has one row per
+#' selection, and each row adds its weight.
+#'
+#' With one weight per cluster, the estimates of a total computed from the
+#' units and from the clusters agree.
 #'
 #' @section The denominator:
-#' `multiplicity` is where the statistical content sits, and it has no
-#' default. The denominator is defined over the *whole* source population,
-#' not over the sample, so counting the rows of a link table asserts that the
-#' table is a complete register. That assertion is the classic source of bias
-#' in this method, so it has to be made at the call site rather than guessed:
-#' either name a column of `targets` holding the population multiplicity, or
-#' state the assertion with [complete_links()].
+#' `multiplicity` has no default. The denominator `L_i` counts the links of
+#' the whole source population, not of the sample, so counting the rows of a
+#' link table assumes that the table is a complete register. An incomplete
+#' register biases the weights, so the assumption is stated in the call:
+#' name a column of `targets` that contains the population multiplicity, or
+#' state with [complete_links()] that `links` is complete.
 #'
-#' Links need not be counted. [weighted_links()] replaces the 0/1 indicator
-#' with a non-negative importance, which \enc{Lavallée}{Lavallee} section 4.5
-#' shows costs no theory as long as each target cluster totals more than zero.
-#' Counting is the case where every link counts for one.
+#' [weighted_links()] replaces the 0 or 1 indicator of a link with a
+#' nonnegative importance. The estimator stays unbiased when the importances
+#' of each target cluster have a positive total (\enc{Lavallée}{Lavallee}
+#' 2007, section 4.5). Counting links is the case where every importance is
+#' 1.
 #'
 #' @section Panels and occasions:
-#' A materialized occasion is refused. Its weights carry an activation factor
-#' whose randomization ran over the source units, and a target cluster can be
-#' reached from source units sitting in different panels, so there is no
-#' occasion the target unit belongs to and no factor to carry. Share weights
-#' from the master instead.
+#' An occasion is rejected. Its weights contain an activation factor
+#' computed over the source units, and a target cluster can be linked to
+#' source units of different panels, so no single activation factor applies
+#' to a target unit. Share the weights of the master instead. A master with
+#' a panel assignment is accepted, and the result has no panel assignment,
+#' because a panel belongs to a selected source unit. `execute()` with
+#' `period` stops with an error on the result.
 #'
-#' A master carrying a panel assignment is accepted, and its assignment
-#' record does not carry into the result for the same reason: a panel is a
-#' property of a selected source unit. The result is an ordinary shared
-#' sample, and `execute(<it>, period = )` is refused.
-#'
-#' A longitudinal panel that follows the people of the units selected at its
-#' first occasion is a different use, and it is supported. That sample is the
-#' source, and the people of each later occasion's reached households are the
-#' targets. When their keys and households carry the occasion, one call weights
-#' every occasion, and a change estimated from its export keeps the covariance
-#' between occasions. The second example shows it.
+#' A panel that follows the people of the units selected at its first
+#' occasion is supported. The sample is the source, and the people of the
+#' households reached at each later occasion are the targets. When their
+#' keys and households contain the occasion, one call weights every
+#' occasion, and a change estimated from the export keeps the covariance
+#' between occasions, as in the second example.
 #'
 #' @section Coverage:
-#' A target cluster with no link to the source population can never be
-#' reached, and the estimator understates totals by exactly its share. That is
-#' \enc{Lavallée}{Lavallee}'s Constraint 2.1, and it is detectable only when
-#' `targets` enumerates the population, so it is recorded rather than warned
-#' about here and reported at the analysis boundary.
+#' A target cluster with no link to the source population is never reached,
+#' and the expected estimate of a total omits the total of that cluster
+#' (\enc{Lavallée}{Lavallee} 2007, Constraint 2.1). This can be checked only
+#' when `targets` lists the whole target population, with
+#' `target_scope = "population"`. The result records it, and
+#' [summary()][summary.tbl_sample] reports it.
 #'
-#' A target unit inside a reached cluster with no link of its own is a
-#' different thing and is correct: it receives its cluster's weight. Producing
-#' a weight for exactly those units is one of the reasons to use this method.
+#' A target unit with no direct link, in a reached cluster, receives the
+#' weight of its cluster. This is correct, and is one of the reasons to use
+#' the method.
+#'
+#' @section Export:
+#' [as_svydesign()] exports the result with one row per contribution of a
+#' selected source unit to a target unit, weighted by the recorded
+#' coefficient times the design weight of the source unit. A source unit
+#' contributes to every target of the clusters that it reaches, including
+#' targets without a direct link to it. The export can have more rows than
+#' the result, and the weighted totals agree. A selected source unit linked to
+#' no target is exported as one row with weight 0 and `NA` in the target
+#' variables, with a warning, so estimates require `na.rm = TRUE`. The
+#' expanded rows represent the source design when its variance is computed
+#' from its selected units with replacement or with a sampling fraction,
+#' as for `"srswor"`, `"srswr"`, `"systematic"` and `"pps_multinomial"`.
+#' The export stops with an error for a first stage of random size and for
+#' a stage with an unequal-probability variance without replacement, such as
+#' `"pps_brewer"` or `"cube"`, and the restrictions of [as_svydesign()] on
+#' the source design also apply.
+#'
+#' [as_svrepdesign()] replicates the source design and shares the weights
+#' within each replicate, with the replicate types that [as_svrepdesign()]
+#' supports for the source design. A two-phase source requires the
+#' generalized replicates, `"gen_boot"` or `"fay_gen_rep"`.
 #'
 #' @param x An executed `tbl_sample`, the sample of the source population.
-#' @param targets The target register: one row per target unit, in the scope
-#'   named by `target_scope`. Required, because a link table holds only linked
-#'   units and so cannot describe a unit that has no link of its own.
-#' @param links The link table: one row per link between a source unit and a
-#'   target unit. Duplicate rows are refused, because a link counted twice
-#'   changes both the numerator and the denominator.
-#' @param by,to Named character vectors matching the source sample and the
-#'   target register to `links`, in the same direction as a dplyr join:
-#'   `c(local_column = "links_column")`. Each identifies the rows of its
-#'   side, a unit drawn more than once being told apart by its draw number,
-#'   since every sample row adds its weight to the targets it links to.
-#' @param within The target cluster, \enc{Lavallée}{Lavallee}'s \eqn{i}. Never
-#'   inferred. Give a bare column of `targets` for the ordinary clustered
-#'   method, `NULL` to make every target unit its own cluster, or
-#'   [extend_links()] to eliminate clusters by extending the links across them.
+#' @param targets The target register, with one row per target unit, in the
+#'   scope given by `target_scope`. Required, because a link table contains
+#'   only linked units and cannot list a unit that has no direct link.
+#' @param links The link table, with one row per link between a source unit
+#'   and a target unit. Each link must appear once, because a link counted
+#'   twice changes both the numerator and the denominator.
+#' @param by,to Named character vectors that match the source sample and the
+#'   target register to `links`, in the direction of a dplyr join:
+#'   `c(local_column = "links_column")`. `by` identifies the source unit at
+#'   the level of the links, and `share_weights()` uses the recorded draw
+#'   numbers to distinguish the rows of a unit selected more than once. `to`
+#'   must identify the rows of `targets`.
+#' @param within The target cluster, \enc{Lavallée}{Lavallee}'s \eqn{i}, which
+#'   is never inferred. A bare column of `targets` for the clustered method,
+#'   `NULL` to make every target unit its own cluster, or [extend_links()] to
+#'   remove the clusters by extending the links across them.
 #' @param ... Must be empty. Arguments after it are matched by exact name.
-#' @param multiplicity The population multiplicity \eqn{L_{ik}}{L_ik}: a bare column
-#'   of `targets`, or [complete_links()] to assert that `links` is the
-#'   complete population register and let samplyr count it. For links carrying
-#'   an importance rather than a presence, [weighted_links()].
-#' @param target_scope What `targets` is. `"reached"`, the default, claims
-#'   only a full roster of the clusters the sample reached. `"population"`
-#'   asserts that it enumerates the target population, and only that form
-#'   supports checking for clusters that can never be reached.
+#' @param multiplicity The population multiplicity \eqn{L_{ik}}{L_ik} of
+#'   each target unit \eqn{k} of cluster \eqn{i}, the number of its links
+#'   in the whole source population. Its total over the cluster is
+#'   \eqn{L_i} of the weight formula. A bare column of `targets`, or
+#'   [complete_links()] to state that `links` is the complete register of the
+#'   population, from which `share_weights()` counts it. For links with an
+#'   importance instead of a presence, [weighted_links()].
+#' @param target_scope The scope of `targets`. With `"reached"`, the
+#'   default, `targets` lists every unit of the clusters reached by the
+#'   sample. With `"population"`, it lists the whole target population, which
+#'   is required to check for clusters that are never reached.
 #'
-#' @return A `tbl_sample` whose rows are target units. `.weight` holds the
-#'   shared estimation weight, `.unit_links` the unit's population
-#'   multiplicity, and `.cluster_links` the cluster denominator used. Under
-#'   [weighted_links()] those two are `.link_weight` and
-#'   `.cluster_link_weight` instead, holding the same quantities on the
-#'   importance scale. Only the pair belonging to the scale in use is emitted.
-#'   The recorded design still describes selection from the source population.
+#' @return A `tbl_sample` whose rows are target units. `.weight` is the
+#'   shared estimation weight, `.unit_links` the population multiplicity of
+#'   the unit, and `.cluster_links` the denominator of its cluster. With
+#'   [weighted_links()], these two are `.link_weight` and
+#'   `.cluster_link_weight`, the same quantities as totals of importances,
+#'   and only the pair of the scale in use is returned. The recorded design
+#'   still describes the selection from the source population.
 #'
 #' @references
 #' \enc{Lavallée}{Lavallee}, P. (2007). *Indirect Sampling*. Springer.
@@ -106,7 +137,7 @@
 #'   draw(n = 8) |>
 #'   execute(dwellings, seed = 1)
 #'
-#' # Two people per dwelling, each linked to the one dwelling they live in.
+#' ## Two people per dwelling, each linked to the dwelling they live in
 #' people <- data.frame(
 #'   person_id = 1:40,
 #'   household = rep(1:20, each = 2)
@@ -123,16 +154,17 @@
 #'   multiplicity = complete_links()
 #' )
 #'
-#' # A panel follows the people of the selected dwellings. By occasion 2, person
-#' # 4 has moved in with person 5 of an unselected dwelling, and a baby is
-#' # born in household 1. Only people present at occasion 1 have links.
+#' ## A panel that follows the people of the selected dwellings
+#' # By occasion 2, person 4 has moved in with person 5 of a dwelling not
+#' # selected, and a baby is born in household 1. Only the people present at
+#' # occasion 1 have links.
 #' occasion_1 <- data.frame(person_id = 1:40, household = rep(1:20, each = 2))
 #' occasion_2 <- rbind(occasion_1, data.frame(person_id = 41, household = 1))
 #' occasion_2$household[occasion_2$person_id %in% c(4, 5)] <- 21
 #' followed <- occasion_1[occasion_1$household %in% sample$dwelling_id, ]
 #'
-#' # Keys carry the occasion, so one call weights both occasions, and a change
-#' # estimated from its as_svrepdesign() export keeps their covariance.
+#' # The keys contain the occasion, so one call weights both occasions, and a
+#' # change estimated from the as_svrepdesign() export keeps their covariance.
 #' occasions <- list(occasion_1, occasion_2)
 #' targets <- do.call(rbind, lapply(1:2, function(t) {
 #'   roster <- occasions[[t]]
@@ -161,7 +193,7 @@
 #' )
 #'
 #' # The new household has one link of weight 2.5 and two members present at
-#' # occasion 1.
+#' # occasion 1
 #' as.data.frame(panel)[panel$household == "2 21", c("key", ".weight")]
 #'
 #' @family weight sharing
@@ -200,7 +232,7 @@ share_weights <- function(
   }
   check_single_replicate(x, "share_weights")
   check_sample_unmodified(x, "share_weights")
-  check_reserve_settled(x, "share_weights", action = "share the weights of")
+  check_share_source_no_reserve(x)
   check_no_dispositions(x, "share_weights", "share the weights of")
   check_share_source_not_occasion(x)
   x <- normalize_extracted_replicate(x)
@@ -228,6 +260,17 @@ share_weights <- function(
 
   generated <- weight_share_generated_cols[[mult_spec$scale]]
   check_generated_cols(targets, generated, "share_weights")
+  reserved <- samplyr_reserved_names(names(targets))
+  if (length(reserved) > 0L) {
+    abort_samplyr(
+      c(
+        "{.arg targets} uses column names reserved by {.pkg samplyr}.",
+        "x" = "Reserved names: {.field {reserved}}",
+        "i" = "Rename these columns before calling {.fn share_weights}."
+      ),
+      class = "samplyr_error_frame_reserved_names"
+    )
+  }
 
   parts <- gwsm_compute(x, targets, links, by, to, within_spec, mult_spec)
 
@@ -286,7 +329,7 @@ share_weights <- function(
 #' Assert that a link table is the complete population register
 #'
 #' A declarative marker for [share_weights()]'s `multiplicity` argument. It
-#' states that `links` holds every link in the source population, not only the
+#' states that `links` contains every link in the source population, not only the
 #' links of the sampled units, and so authorizes samplyr to count it.
 #'
 #' It makes the same assertion inside [weighted_links()]'s `total` argument,
@@ -328,7 +371,7 @@ complete_links <- function() {
 #' name for normalized link constants and `survey::multiframe()` uses it for an
 #' unrelated frame-compositing factor, and a workflow can involve both.
 #'
-#' @param x A single non-negative column of `links` holding the importance of
+#' @param x A single non-negative column of `links` with the importance of
 #'   each link.
 #' @param total The population total of that importance for each target unit:
 #'   a column of `targets`, or [complete_links()] to assert that `links` is the
@@ -407,12 +450,12 @@ parse_within <- function(quo, targets, call = caller_env()) {
     abort_samplyr(
       c(
         "{.arg within} must be given.",
-        "i" = "It names the target cluster, and the method assigns one weight
-               to every unit of a cluster, which is what makes unit and
-               cluster estimates agree.",
+        "i" = "{.arg within} gives the target cluster, and every unit of a
+               cluster receives the same weight.",
         "i" = "Use a bare column of {.arg targets}, {.code NULL} to make every
                target unit its own cluster, or {.fn extend_links}.",
-        "i" = "It is never inferred: guessing wrong changes every weight."
+        "i" = "{.arg within} is never inferred, because a wrong cluster changes
+               every weight."
       ),
       class = "samplyr_error_share_weights_within",
       call = call
@@ -430,9 +473,9 @@ parse_within <- function(quo, targets, call = caller_env()) {
     if (is_null(ext_col)) {
       abort_samplyr(
         c(
-          "{.fn extend_links} takes exactly one column name.",
-          "i" = "The extension runs over a cluster, so it needs the column
-                 that says which cluster a target unit is in."
+          "{.fn extend_links} requires exactly one column name.",
+          "i" = "The links are extended within a cluster, so the column that
+                 gives the cluster of each target unit is required."
         ),
         class = "samplyr_error_share_weights_within",
         call = call
@@ -471,12 +514,11 @@ parse_multiplicity <- function(quo, call = caller_env()) {
         "{.arg multiplicity} must be given.",
         "i" = "It is the population number of links to a target unit, summed
                over the whole source population and not over the sample.",
-        "i" = "Name a column of {.arg targets} that holds it, or state
-               {.code multiplicity = complete_links()} to assert that
+        "i" = "Name a column of {.arg targets} that contains it, or give
+               {.code multiplicity = complete_links()} to state that
                {.arg links} is the complete population register.",
-        "i" = "Counting the supplied links without that assertion would make
-               it silently, and understate every weight whose links are only
-               partly recorded."
+        "i" = "Counting the links given, without that statement, would bias
+               every weight whose links are only partly recorded."
       ),
       class = "samplyr_error_share_weights_multiplicity",
       call = call
@@ -485,7 +527,7 @@ parse_multiplicity <- function(quo, call = caller_env()) {
   if (is_call(expr, "complete_links", ns = marker_namespaces)) {
     if (length(as.list(expr)) != 1L) {
       abort_samplyr(
-        "{.fn complete_links} takes no arguments.",
+        "{.fn complete_links} accepts no arguments.",
         class = "samplyr_error_share_weights_multiplicity",
         call = call
       )
@@ -520,11 +562,10 @@ parse_multiplicity <- function(quo, call = caller_env()) {
 
 #' Read `weighted_links(col, total = )`
 #'
-#' Two things have to be established and they are separate: which column of
-#' `links` carries the link importance, and where the population total of that
-#' importance comes from. The second is the same choice `complete_links()`
-#' makes for counts, and it is made the same way, because the bias it guards
-#' against is the same one.
+#' Two separate things are read: the column of `links` that contains the
+#' link importance, and the source of the population total of that
+#' importance. The second is the choice `complete_links()` makes for counts,
+#' made the same way, because it prevents the same bias.
 #' @noRd
 parse_weighted_links <- function(expr, env, call = caller_env()) {
   # Match marker formals to accept documented argument names.
@@ -539,10 +580,10 @@ parse_weighted_links <- function(expr, env, call = caller_env()) {
   if (is_null(value_col) || is_null(total_expr)) {
     abort_samplyr(
       c(
-        "{.fn weighted_links} takes a column of {.arg links} and a
+        "{.fn weighted_links} requires a column of {.arg links} and a
          {.arg total}.",
         "i" = "{.code weighted_links(importance, total = population_total)},
-               or {.code total = complete_links()} to assert that
+               or {.code total = complete_links()} to state that
                {.arg links} is the complete population register."
       ),
       class = "samplyr_error_share_weights_multiplicity",
@@ -599,8 +640,8 @@ check_share_required <- function(absent, call = caller_env()) {
   )
   abort_samplyr(
     c(
-      "{.fn share_weights} needs {cli::qty(length(absent))}{?an argument/
-       arguments} the call does not give.",
+      "{.fn share_weights} requires {cli::qty(length(absent))}{?an argument/
+       arguments} that the call does not give.",
       "x" = "Missing: {.arg {absent}}.",
       stats::setNames(
         vapply(
@@ -618,17 +659,16 @@ check_share_required <- function(absent, call = caller_env()) {
   )
 }
 
-#' Refuse a materialized occasion as the source of a transformation
+#' Stop with an error for an occasion used as the source of a transformation
 #'
-#' An occasion's `.weight` carries the activation factor `m_b / a_bt`, whose
-#' randomization ran over the source units of a block. Sharing from it would
-#' hand that factor to target units, and a target cluster can be reached from
-#' source units in different panels, so no single factor describes one. There
-#' is nothing to carry rather than something not yet built.
+#' The `.weight` of an occasion includes the activation factor `m_b / a_bt`,
+#' randomized over the source units of a block. Sharing from it would pass
+#' that factor to target units, and a target cluster can be linked to source
+#' units of different panels, so no single factor applies to it.
 #'
-#' The master is not refused. Its assignment record is dropped, which is the
-#' same fact stated once: a panel belongs to a selected source unit and the
-#' rows of the result are target units.
+#' The master is accepted. Its assignment record is dropped, for the same
+#' reason: a panel belongs to a selected source unit, and the rows of the
+#' result are target units.
 #' @noRd
 check_share_source_not_occasion <- function(x, call = caller_env()) {
   occasion <- sample_occasion(x)
@@ -638,16 +678,55 @@ check_share_source_not_occasion <- function(x, call = caller_env()) {
   realized <- sample_occasion_phrase(x)
   abort_samplyr(
     c(
-      "{.fn share_weights} does not take a materialized occasion.",
-      "x" = "This sample realizes {realized}, which is an
-             activation of a master rather than a selection of its own.",
+      "{.fn share_weights} does not accept an occasion.",
+      "x" = "This sample contains {realized}, returned from a master by
+             activation.",
       "i" = "A shared weight is one number per target unit, and a target
-             cluster can be reached from source units in different panels, so
-             the activation does not describe any target unit.",
-      "i" = "Share weights from the master:
+             cluster can be linked to source units of different panels, so no
+             single activation factor applies to a target unit.",
+      "i" = "Share the weights of the master:
              {.code share_weights(master, targets = ..., links = ...)}."
     ),
     class = "samplyr_error_share_weights_occasion",
+    call = call
+  )
+}
+
+#' Reject a source sample drawn with a reserve, finalized or not
+#'
+#' The weights of an unfinalized list describe the whole list, and the
+#' exports of shared weights cannot build a finalized stage.
+#' @noRd
+check_share_source_no_reserve <- function(x, call = caller_env()) {
+  stages <- unsettled_reserve_stages(x)
+  finalized <- holds_settled_reserve(x)
+  if (length(stages) == 0L && !finalized) {
+    return(invisible(NULL))
+  }
+  problem <- if (length(stages) > 0L) {
+    "{cli::qty(length(stages))}Stage{?s} {stages} {?has/have} a reserve that
+     is not finalized."
+  } else {
+    "The reserve of this sample was finalized with
+     {.code execute(sample, response_status = )}."
+  }
+  abort_samplyr(
+    c(
+      "{.fn share_weights} requires a source sample drawn without a reserve.",
+      "x" = problem,
+      "i" = "The exports of shared weights build the source design stage by
+             stage. The finite population correction of a finalized stage is
+             unknown, because its respondents are a random subset of a number
+             of respondents that was not observed.",
+      "i" = "Draw the source sample without a reserve. A finalized reserve is
+             exported by ultimate clusters with {.fn as_svydesign}, without
+             shared weights."
+    ),
+    class = if (length(stages) > 0L) {
+      "samplyr_error_reserve_unsettled"
+    } else {
+      "samplyr_error_reserve_full_export"
+    },
     call = call
   )
 }
@@ -665,7 +744,8 @@ check_share_table <- function(value, arg, call = caller_env()) {
     abort_samplyr(
       c(
         "{.arg {arg}} has no rows.",
-        "i" = "There is nothing to share weights with."
+        "i" = "{.fn share_weights} requires at least one row in
+               {.arg {arg}}."
       ),
       class = "samplyr_error_share_weights_input",
       call = call
@@ -676,10 +756,9 @@ check_share_table <- function(value, arg, call = caller_env()) {
 
 #' Read a `c(local = "links_column")` mapping
 #'
-#' dplyr's join direction, because it is a vocabulary users already have.
-#' Inferring keys from shared names is the implicit behavior `frame_ref`
-#' already refuses: two tables sharing a column name is not evidence that the
-#' column means the same thing in both.
+#' The join direction of dplyr, which users already know. Keys inferred from
+#' common names are rejected, as in `frame_ref`, because a column name
+#' common to two tables does not show that the column has the same meaning.
 #' @noRd
 parse_join_map <- function(
   map,
@@ -753,11 +832,10 @@ validate_share_inputs <- function(
   if (anyDuplicated(as.data.frame(links)[unname(c(by, to))]) > 0L) {
     abort_samplyr(
       c(
-        "{.arg links} carries duplicate links.",
+        "Each link must appear once in {.arg links}.",
         "x" = "Some source and target pair appears on more than one row.",
-        "i" = "A link counted twice raises that target's numerator and the
-               cluster's denominator, so it changes the weights without
-               anything reporting it.",
+        "i" = "A link counted twice increases the numerator of its target and
+               the denominator of its cluster, which changes the weights.",
         "i" = "Reduce {.arg links} to distinct pairs."
       ),
       class = "samplyr_error_share_weights_links",
@@ -765,8 +843,8 @@ validate_share_inputs <- function(
     )
   }
 
-  # A unit drawn more than once has a row per hit, told apart by its draw,
-  # of this phase or, carried by a later one, of an earlier phase.
+  # A unit drawn more than once has a row per hit, distinguished by its draw
+  # in this phase or, recorded by a later phase, in an earlier phase.
   draws <- hit_columns(names(x))
   src_keys <- make_group_key(as.data.frame(x), c(names(by), draws))
   if (anyDuplicated(src_keys) > 0L) {
@@ -791,8 +869,8 @@ validate_share_inputs <- function(
       c(
         "{.arg to} must identify target rows uniquely.",
         "x" = "{sum(duplicated(tgt_keys))} row{?s} repeat{?s/} a key.",
-        "i" = "The weight is attached to a target unit, so two rows with one
-               key leave no way to say which unit was meant."
+        "i" = "Each weight belongs to one target unit, so a key must identify
+               one row."
       ),
       class = "samplyr_error_share_weights_keys",
       call = call
@@ -865,8 +943,8 @@ check_weighted_links <- function(
     abort_samplyr(
       c(
         "{.fn weighted_links} and {.fn extend_links} cannot be combined.",
-        "x" = "Extending a link across a cluster has to state what importance
-               the extended link carries, and that convention is not fixed.",
+        "x" = "An extended link requires an importance, and samplyr defines
+               none for it.",
         "i" = "Use {.fn extend_links} with counted links, or keep the cluster
                and use {.fn weighted_links} with it."
       ),
@@ -936,11 +1014,11 @@ check_weighted_links <- function(
           "{.field {mult$total_col}} is smaller than the importance of the
            sampled links.",
           "x" = "{sum(too_low)} target row{?s} {?has/have} sampled links
-                 whose importances sum to more than {.field {mult$total_col}}
-                 declares.",
-          "i" = "{.field {mult$total_col}} totals the importances of every
-                 link in the source population, so it is at least the total
-                 of the links observed in the sample."
+                 whose importances sum to more than the value of
+                 {.field {mult$total_col}}.",
+          "i" = "{.field {mult$total_col}} is the total of the importances of
+                 every link in the source population, so it must be at least
+                 the total of the links in the sample."
         ),
         class = "samplyr_error_share_weights_multiplicity",
         call = call
@@ -981,7 +1059,7 @@ check_supplied_multiplicity <- function(
         "{.field {col}} must be whole numbers, zero or more, with no missing
          values.",
         "i" = "It is a count of links in the source population. For links
-               that carry an importance, use {.fn weighted_links}."
+               with an importance, use {.fn weighted_links}."
       ),
       class = "samplyr_error_share_weights_multiplicity",
       call = call
@@ -995,13 +1073,14 @@ check_supplied_multiplicity <- function(
     if (any(varies)) {
       abort_samplyr(
         c(
-          "{.field {col}} varies inside a target cluster.",
-          "x" = "{sum(varies)} cluster{?s} carr{?ies/y} more than one value.",
+          "{.field {col}} must be constant within each target cluster.",
+          "x" = "{sum(varies)} cluster{?s} {?has/have} more than one value.",
           "i" = "With {.fn extend_links} the multiplicity is that of the
                  extended structure, in which every unit of a cluster has the
                  same links, so it is constant within the cluster.",
           "i" = "Supply the extended multiplicity, or use
-                 {.fn complete_links} and let samplyr extend before counting."
+                 {.fn complete_links}, so that {.fn share_weights} counts the
+                 links after the extension."
         ),
         class = "samplyr_error_share_weights_multiplicity",
         call = call
@@ -1040,9 +1119,10 @@ check_supplied_multiplicity <- function(
       n_bad <- sum(too_low)
       abort_samplyr(
         c(
-          "{.field {col}} is smaller than the number of distinct sampled links.",
+          "{.field {col}} must be at least the number of distinct sampled
+           links.",
           "x" = "{n_bad} target row{?s} {?has/have} more distinct sampled links
-                 in {.arg links} than {.field {col}} declares.",
+                 in {.arg links} than the value of {.field {col}}.",
           "i" = "{.field {col}} counts links in the whole source population, so
                  it must be at least the count observed in the sample."
         ),
@@ -1063,7 +1143,7 @@ check_key_types <- function(local, links, map, arg, call = caller_env()) {
     if (!share_key_types_compatible(lhs, rhs)) {
       abort_samplyr(
         c(
-          "{.arg {arg}} matches columns of different types.",
+          "{.arg {arg}} must match columns of compatible types.",
           "x" = "{.field {names(map)[[i]]}} is {.cls {class(lhs)[[1]]}} and
                  {.field {unname(map)[[i]]}} is {.cls {class(rhs)[[1]]}}.",
           "i" = "Keys are compared as values, so a number and the text of that
@@ -1101,8 +1181,8 @@ check_no_missing_keys <- function(data, cols, label, call = caller_env()) {
     c(
       "Key columns of {label} have missing values.",
       "x" = "Missing in {.field {bad}}.",
-      "i" = "A missing key matches nothing, so the rows carrying it would
-             drop out of the transformation without being reported."
+      "i" = "A missing key matches no row, so the rows with a missing key
+             would be left out of the weights."
     ),
     class = "samplyr_error_share_weights_keys",
     call = call
@@ -1154,12 +1234,13 @@ gwsm_compute <- function(
   if (any(orphaned)) {
     abort_samplyr(
       c(
-        "{.arg links} reaches target units {.arg targets} does not contain.",
+        "{.arg links} contains target units that are not in
+         {.arg targets}.",
         "x" = "{sum(orphaned)} link{?s} from selected source units name{?s/} a
                target that is not in the register.",
-        "i" = "Every target a selected unit reaches has to be in
-               {.arg targets}, or its cluster is returned without all of its
-               members."
+        "i" = "Every target unit linked to a selected unit must be in
+               {.arg targets}, or its cluster would be returned without all
+               its units."
       ),
       class = "samplyr_error_share_weights_coverage",
       call = call
@@ -1196,6 +1277,39 @@ gwsm_compute <- function(
     within
   )
 
+  denom <- population$denominator[unlist(
+    cl_index$loc[contrib$cluster],
+    use.names = FALSE
+  )]
+  if (any(denom <= 0)) {
+    abort_samplyr(
+      c(
+        "A target cluster reached by the sample must have links in the
+         source population.",
+        "x" = "{sum(denom <= 0)} contribution{?s} would divide by zero.",
+        "i" = if (identical(mult$scale, "quantitative")) {
+          "The total importance of the links of a target cluster must be
+           positive (Lavall\u00e9e 2007, Constraint 4.1)."
+        } else {
+          "This cluster is linked to a selected unit, so the total of its
+           link importances in the population cannot be zero."
+        },
+        # Compare totals only when the caller supplied one.
+        "i" = if (mult$mode %in% c("supplied", "weighted_links")) {
+          "The total given for this cluster is zero, but the cluster is
+           linked to a selected unit."
+        } else {
+          "With {.fn complete_links}, the total of a cluster is the sum of
+           its importances in {.arg links}, and every importance of this
+           cluster is zero."
+        }
+      ),
+      class = "samplyr_error_share_weights_multiplicity",
+      call = call
+    )
+  }
+  # A link of importance 0 contributes nothing and reaches no cluster.
+  contrib <- lapply(contrib, function(v) v[contrib$count > 0])
   reached <- unique(contrib$cluster)
   kept <- cluster_of_target %in% reached
 
@@ -1205,34 +1319,7 @@ gwsm_compute <- function(
   target_row <- unlist(units_of, use.names = FALSE)
   source_row <- rep(contrib$source, reps)
   numer <- rep(contrib$count, reps)
-
   denom <- population$denominator[target_row]
-  if (any(denom <= 0)) {
-    abort_samplyr(
-      c(
-        "A reached target cluster has no links in the source population.",
-        "x" = "{sum(denom <= 0)} contribution{?s} would divide by zero.",
-        "i" = if (identical(mult$scale, "quantitative")) {
-          "Constraint 4.1: the total link importance over a target cluster
-           must be strictly positive."
-        } else {
-          "The sample reached this cluster, so its population link total
-           cannot be zero."
-        },
-        # Compare totals only when the caller supplied one.
-        "i" = if (mult$mode %in% c("supplied", "weighted_links")) {
-          "The supplied total disagrees with {.arg links}: the sample
-           reached this cluster, so something links to it."
-        } else {
-          "{.arg links} was asserted to be the complete population register,
-           so this cluster's total is the total of the importances recorded
-           for it, and every one of them is zero."
-        }
-      ),
-      class = "samplyr_error_share_weights_multiplicity",
-      call = call
-    )
-  }
 
   # Index operator rows against the result.
   position <- cumsum(kept)
@@ -1261,9 +1348,8 @@ gwsm_compute <- function(
 
 #' Population link totals: step 2, and the one that is not about the sample
 #'
-#' The denominator sums over the whole source population. Every branch here is
-#' either reading what the user supplied or counting a table they asserted is
-#' complete.
+#' The denominator sums over the whole source population. Each branch reads
+#' the values supplied by the user or counts a table declared complete.
 #' @noRd
 gwsm_population_links <- function(
   links,
@@ -1293,7 +1379,7 @@ gwsm_population_links <- function(
       per_cluster <- tabulate(pairs$cluster, nbins = n_clusters)
       per_cluster[cluster_of_target]
     }
-    # Every cluster member carries the cluster total.
+    # Every cluster member has the cluster total.
     return(list(
       unit = unit,
       denominator = unit,

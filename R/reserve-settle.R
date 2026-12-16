@@ -1,9 +1,9 @@
-## Settling a reserve list
+## Finalizing a reserve list
 
-#' Settle the reserve of an executed sample from its response status
+#' Finalize the reserve list of an executed sample from its response status
 #'
-#' The route of `execute(sample, response_status = col)`. Like an occasion, it
-#' takes no other execution input, since the list and its order are
+#' The route of `execute(sample, response_status = col)`. As for an occasion,
+#' no other execution argument is accepted, since the list and its order are
 #' already drawn.
 #' @noRd
 settle_reserve <- function(
@@ -36,8 +36,9 @@ settle_reserve <- function(
   if (length(supplied) > 0L) {
     abort_samplyr(
       c(
-        "{.arg response_status} settles a list that is already drawn, so it
-         takes no further execution input.",
+        "With {.arg response_status}, {.fn execute} reads the status column
+         of an executed sample, to finalize a reserve or to record units not
+         fielded, and accepts no other execution input.",
         "x" = "Also given: {supplied}."
       ),
       class = "samplyr_error_execute_argument",
@@ -47,7 +48,8 @@ settle_reserve <- function(
   if (!is_tbl_sample(sample)) {
     abort_samplyr(
       c(
-        "{.arg response_status} settles the reserve of an executed sample.",
+        "{.arg response_status} requires an executed sample, to finalize a
+         reserve or to record units not fielded.",
         "i" = "Execute the design first, then pass the sample with its
                response status column."
       ),
@@ -81,7 +83,7 @@ settle_reserve <- function(
       "unit_size"
     )
   }
-  # A stage without a reserve is recorded, the reserve stage is settled.
+  # A stage without a reserve is recorded, and a reserve stage finalized.
   settles <- !is.na(k) &&
     k %in% executed &&
     is_null(sample_occasion(sample)) &&
@@ -90,8 +92,8 @@ settle_reserve <- function(
     if (!is.na(k) && k %in% executed && !is_null(sample_occasion(sample))) {
       abort_samplyr(
         c(
-          "This sample holds no reserve to settle.",
-          "i" = "An occasion holds no settlement of its own. Settle the
+          "This sample has no reserve to finalize.",
+          "i" = "An occasion cannot be finalized separately. Finalize the
                  master."
         ),
         class = "samplyr_error_execute_argument",
@@ -103,9 +105,9 @@ settle_reserve <- function(
   if (!is_null(size)) {
     abort_samplyr(
       c(
-        "{.arg unit_size} is not used when a reserve is settled.",
-        "i" = "Stage {k} lists a reserve, whose settlement weights the units
-               from their codes."
+        "{.arg unit_size} is not used when a reserve is finalized.",
+        "i" = "Stage {k} has a reserve, and at finalization the weights of its
+               units are computed from their codes."
       ),
       class = "samplyr_error_execute_argument",
       call = call
@@ -114,9 +116,9 @@ settle_reserve <- function(
   if (!is_null(sample_reserve_settlement(sample))) {
     abort_samplyr(
       c(
-        "The reserve of stage {k} is already settled.",
-        "i" = "A list is settled once. To settle it again, settle the sample
-               the list was drawn in."
+        "The reserve of stage {k} is already finalized.",
+        "i" = "A list is finalized once. To finalize it again, finalize the
+               sample in which the list was drawn."
       ),
       class = "samplyr_error_reserve_already_settled",
       call = call
@@ -126,8 +128,8 @@ settle_reserve <- function(
     below <- executed[executed > k]
     abort_samplyr(
       c(
-        "Stages below the reserve were drawn before it was settled.",
-        "x" = "Stage {k} lists the reserve, and the sample also holds
+        "Stages below the reserve were drawn before it was finalized.",
+        "x" = "Stage {k} has the reserve, and the sample also contains
                {cli::qty(length(below))}stage{?s} {below}."
       ),
       class = "samplyr_error_reserve_unsettled",
@@ -149,9 +151,9 @@ settle_reserve <- function(
 
 #' The type of a response status column, as a replay rebuilds it
 #'
-#' A replay draws the list again from the frame, which holds no response
-#' status, so it rebuilds the column from the recorded categories in the
-#' type the settlement read: integer or double codes, the words or the
+#' `replay_design()` draws the list again from the frame, which contains no
+#' response status, so the column is rebuilt from the recorded categories in
+#' the type read at finalization: integer or double codes, the words or the
 #' digits of a character column, or the levels of a factor.
 #' @noRd
 reserve_status_type <- function(x) {
@@ -176,7 +178,7 @@ reserve_status_words <- function() {
 
 #' A response status column rebuilt from categories, in its recorded type
 #'
-#' Each unit takes its category: a code keeps only its leading digit, and
+#' Each unit is given its category: a code keeps only its leading digit, and
 #' a factor the first of its levels read as that category, or the
 #' category's word, added as a level, when none is.
 #' @noRd
@@ -239,13 +241,13 @@ reserve_outcome_category <- function(x) {
   list(category = category, bad = bad)
 }
 
-#' Settle one pool from its outcomes in release order
+#' Finalize one pool from its outcomes in release order
 #'
-#' `main` holds the categories of the take, all released. `reserve` holds
-#' the released reserve units in rank order. The stop rule is walked over the
-#' final outcomes, so units released after the stop are dropped. The
-#' eligible count drops the unit that stopped the list, which makes it
-#' unbiased over the release order.
+#' `main` has the categories of the main sample, all released. `reserve` has
+#' the released reserve units in rank order. The stop rule is applied in
+#' order over the final outcomes, so units released after the stop are
+#' dropped. The unit that stopped the list is excluded from the eligible
+#' count, which makes the count unbiased over the release order.
 #' @noRd
 settle_reserve_pool <- function(main, reserve, N, reserve_size) {
   b <- length(main)
@@ -291,11 +293,11 @@ settle_reserve_pool <- function(main, reserve, N, reserve_size) {
 
 #' Each pool's estimated eligible count, with or without respondents
 #'
-#' A pool with respondents keeps the estimate of its walk. Without one,
-#' nothing stopped the list, so s = 0 and the resolved units give the rate.
-#' A pool whose attempted units are all of unknown eligibility takes the
-#' resolved rate of the pools that share its strata, or counts every unit
-#' as eligible when none of them resolved a unit.
+#' A pool with respondents keeps the estimate of its walk. Without one, the
+#' list was not stopped, so s = 0 and the rate is computed from the resolved
+#' units. A pool whose attempted units are all of unknown eligibility is
+#' given the resolved rate of the pools in the same strata, or every unit is
+#' counted as eligible when no unit is resolved in those pools.
 #' @return list(eligible, rule), `rule` one of `"resolved"`, `"strata"` and
 #'   `"all"`.
 #' @noRd
@@ -382,10 +384,10 @@ reserve_pool_index <- function(data, design, k) {
   )
 }
 
-#' Settle a listed sample from outcome categories, one per row
+#' Finalize a listed sample from outcome categories, one per row
 #'
-#' Shared by `execute(sample, response_status = col)` and by replay, which
-#' reads the categories back from the receipt.
+#' Shared by `execute(sample, response_status = col)` and by `replay_design()`,
+#' which reads the categories back from the receipt.
 #' @noRd
 settle_reserve_codes <- function(
   sample,
@@ -411,8 +413,8 @@ settle_reserve_codes <- function(
   }
   flag(index$pool[parsed$bad], "codes")
 
-  # Units are numbered in order of appearance. A unit mixes codes when it
-  # holds more than one distinct pair of unit and code.
+  # Units are numbered in order of appearance. A unit has mixed codes when it
+  # has more than one distinct pair of unit and code.
   n_units <- max(c(index$unit, 0L))
   unit_row <- match(seq_len(n_units), index$unit)
   pairs <- vctrs::vec_unique(data.frame(unit = index$unit, code = category))
@@ -455,12 +457,12 @@ settle_reserve_codes <- function(
     abort_reserve_protocol(problems, index$labels, call = call)
   }
 
-  # Units kept by the walk: the take, and reserve ranks up to the stop.
+  # Units kept by the walk: the main sample, and reserve ranks up to the stop.
   kept_rank <- vapply(results, function(r) r$kept, integer(1))
   unit_kept <- unit_rank == 0L | unit_rank <= kept_rank[unit_pool]
   unit_respondent <- unit_kept & !is.na(unit_cat) & unit_cat == 1L
   # Attempted units the sample loses (ineligible, nonrespondent, unknown).
-  # Export rows stand for them, and a frame stack reads their membership.
+  # Export rows represent them, and stack_frames() reads their membership.
   held <- (unit_kept & !is.na(unit_cat) & unit_cat %in% 2:4)[index$unit]
   factor <- vapply(
     results,
@@ -480,7 +482,7 @@ settle_reserve_codes <- function(
 
   codes <- category[order(data$.sample_id)]
   codes[is.na(codes)] <- 0L
-  # Keys apart from the statistics, so that no frame column can collide.
+  # Keys separate from the statistics, so that no frame column can collide.
   keys <- tibble::as_tibble(index$keys)
   pools <- tibble::tibble(.rows = length(results))
   pool_stat <- function(name, type) {
@@ -513,12 +515,12 @@ settle_reserve_codes <- function(
   )
   pools$eligible <- estimate$eligible
   pools$eligible_rule <- estimate$rule
-  # A pool estimated to hold no eligible unit has no weight to place.
+  # A pool estimated to contain no eligible unit has no weight to distribute.
   pools$no_respondent <- pools$n_respondents == 0L & pools$eligible > 0
   # The stages above the reserve, which a unit with no respondent row keeps.
   first_row <- match(seq_along(results), index$pool)
   pools$upper_weight <- data$.weight[first_row] / weight_k[first_row]
-  # Whether the pool's primary unit was taken whole, by a certainty rule or
+  # Whether the pool's primary unit was selected with certainty, by a rule or
   # a census, read at a row that keeps its stage-1 weight.
   executed <- get_stages_executed(sample)
   pools$certainty <- if (k > executed[1]) {
@@ -555,16 +557,17 @@ settle_reserve_codes <- function(
   )
 }
 
-#' Refuse outcomes that break the release protocol, naming the pools
+#' Stop with an error for outcomes that violate the release protocol, naming
+#' the pools
 #' @noRd
 abort_reserve_protocol <- function(problems, labels, call = caller_env()) {
   reasons <- c(
     codes = "Some values are neither a code from 1 to 4, one of
              \"interview\", \"noninterview\", \"unknown\" or \"ineligible\",
              nor NA.",
-    mixed = "The rows of one listed unit carry different codes.",
-    main = "A unit of the take has no outcome, but every unit of the take is
-            released.",
+    mixed = "The rows of one listed unit have different codes.",
+    main = "A unit of the main sample has no outcome, but every unit of the
+            main sample is released.",
     gap = "The released reserve units are not ranks 1 to m in release order."
   )
   bullets <- character(0)
@@ -587,7 +590,7 @@ abort_reserve_protocol <- function(problems, labels, call = caller_env()) {
        reserve.",
       bullets,
       "i" = "The office releases reserve units in {.field .reserve_k} order,
-             one per failed unit, and every unit of the take is worked."
+             one per failed unit, and every unit of the main sample is worked."
     ),
     class = "samplyr_error_reserve_protocol",
     call = call
@@ -612,7 +615,7 @@ replay_reserve_settlement <- function(sample, record, call = caller_env()) {
   ) {
     abort_samplyr(
       c(
-        "The recorded settlement does not fit the replayed list.",
+        "The recorded finalization does not match the replayed list.",
         "x" = "It records {length(codes)} outcome{?s} at stage {k} for a list
                of {nrow(sample)} row{?s}, with categories 0 to 4."
       ),

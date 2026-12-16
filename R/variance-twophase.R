@@ -11,11 +11,11 @@
 #' block: diagonal plus low rank for SRSWOR, dense for a joint matrix q_kl.
 #' A census pool (q = 1) adds no second-phase variance.
 #'
-#' A phase-2 unit can hold whole blocks of a phase-1 term, as a panel of
-#' primary units holds the later stages of each. Two rows of such a block
-#' are selected together, so C is q there and the block enters scaled by
-#' the q of its unit. A phase-2 unit that cuts across a term's blocks is
-#' refused.
+#' A phase-2 unit can contain complete blocks of a phase-1 term, as a panel
+#' of primary units contains the later stages of each. Two rows of such a
+#' block are selected together, so C is q there and the block enters scaled
+#' by the q of its unit. A phase-2 unit that splits the blocks of a term is
+#' rejected.
 #' @param form1 The phase-1 form over the phase-1 rows.
 #' @param link The phase-1 row of each phase-2 row.
 #' @param unit2 The phase-2 unit of each phase-2 row, 1 to the number of units.
@@ -26,16 +26,17 @@
 #'   probabilities, in the order of the pool's units.
 #' @param unit1 The phase-2 sampling unit of every phase-1 row, or NULL
 #'   when it is not known. A phase-1 term whose units are those units, one
-#'   to one, and whose kernels vanish on constants takes the pair form.
+#'   to one, and whose kernels vanish on constants uses the pair form.
 #' @param twophase "syg" for the pair form where a term qualifies, "ht"
 #'   for the Horvitz-Thompson type diagonal everywhere.
 #' @param pool1 The phase-2 pool of every phase-1 row, coded as `pool2`,
 #'   NA outside every pool, or NULL when it is not known. Without it the
-#'   form carries no nested construction.
+#'   form has no nested construction.
 #' @param conditional_psd What to do when the conditional part of the
-#'   nested construction is indefinite: "refuse" leaves the form without
-#'   the construction, "project" sets its negative directions to zero, so
-#'   the construction's covariance is then at or above the form.
+#'   nested construction is indefinite: "no_projection" returns the form
+#'   without the construction, "projection" sets its negative directions to
+#'   zero, so the covariance of the construction is then at or above the
+#'   form.
 #'
 #' The pair form (Hidiroglou, Rao and Haziza 2009, eq. 12) writes a phase-1
 #' term on pairs,
@@ -44,7 +45,7 @@
 #' the form above and the diagonal q_k^2 sum_{l != k} w_kl / q_kl, in
 #' place of q_k Sigma_1,kk. Both are unbiased given phase 1.
 #' @return The form, with the attribute `twophase_terms`, the count of the
-#'   phase-1 terms taking each diagonal.
+#'   phase-1 terms using each diagonal.
 #' @noRd
 variance_twophase_form <- function(
   form1,
@@ -54,19 +55,19 @@ variance_twophase_form <- function(
   q,
   kind,
   q_joint = NULL,
-  psd = "refuse",
-  max_pool = 2000,
+  psd = "no_projection",
+  max_block = 2000,
   unit1 = NULL,
   twophase = "syg",
   pool1 = NULL,
-  conditional_psd = "refuse",
+  conditional_psd = "no_projection",
   conditional_terms = list(),
   call = rlang::caller_env()
 ) {
   n_rows <- length(link)
   n_units <- length(q)
   # The phase-1 unit of each phase-2 unit, per term, as (k, j) pairs. A
-  # phase-2 unit holding several units of a term is beyond these forms.
+  # phase-2 unit containing several units of a term is not covered here.
   fine <- logical(length(form1$terms))
   term_units <- lapply(seq_along(form1$terms), function(t) {
     term <- form1$terms[[t]]
@@ -81,9 +82,10 @@ variance_twophase_form <- function(
       abort_samplyr(
         c(
           "A second-phase unit spans several first-phase units.",
-          "i" = "Two-phase replicates need each second-phase unit inside one
-                 unit of a first-phase stage, or holding whole units of it,
-                 such as second-phase elements of first-phase clusters."
+          "i" = "Two-phase replicates require each second-phase unit to lie
+                 inside one unit of a first-phase stage, or to contain whole
+                 units of it, such as second-phase elements of first-phase
+                 clusters."
         ),
         class = "samplyr_error_genrep_unsupported",
         call = call
@@ -91,7 +93,7 @@ variance_twophase_form <- function(
     }
     pairs[order(pairs$k, pairs$j), , drop = FALSE]
   })
-  # The blocks of a term held within phase-2 units, each scaled by its q.
+  # The blocks of a term contained in phase-2 units, each scaled by its q.
   within <- lapply(which(fine), function(t) {
     term <- form1$terms[[t]]
     pairs <- term_units[[t]]
@@ -119,8 +121,8 @@ variance_twophase_form <- function(
   } else {
     rep(FALSE, length(form1$terms))
   }
-  # A term whose units hold several phase-2 units, or none as an empty
-  # parent does, takes the generalized pair form: pairs plus row sums.
+  # A term whose units contain several phase-2 units, or none as an empty
+  # parent does, uses the generalized pair form: pairs plus row sums.
   held <- lapply(form1$terms, variance_term_units_held, unit1 = unit1)
   generalized <- identical(twophase, "syg") &
     !identical(kind, "poisson") &
@@ -176,8 +178,8 @@ variance_twophase_form <- function(
       }
       return(form)
     }
-    # A phase-1 diagonal above one, as Sen-Yates-Grundy can have, leaves the
-    # diagonal shortcut, so the check sees each phase-1 component whole.
+    # A phase-1 diagonal above one, possible under Sen-Yates-Grundy, excludes
+    # the diagonal shortcut, so each phase-1 component is checked in full.
     component <- variance_twophase_components(
       term_units,
       locate,
@@ -185,14 +187,15 @@ variance_twophase_form <- function(
     )
     blocks <- lapply(unique(component), function(c) {
       k <- which(component == c)
-      if (length(k) > max_pool) {
+      if (length(k) > max_block) {
         abort_samplyr(
           c(
-            "The two-phase form of phase 2, component {c} has {length(k)}
-             units, more than the {max_pool} a dense block takes.",
-            "i" = "Raise {.field max_pool} in {.arg variance_options}."
+            "The two-phase form of phase 2, component {c}, has {length(k)}
+             units, more than the {.field max_block} of {max_block} for a dense
+             matrix.",
+            "i" = "Raise {.field max_block} in {.arg variance_options}."
           ),
-          class = "samplyr_error_variance_pool_too_large",
+          class = "samplyr_error_variance_block_too_large",
           call = call
         )
       }
@@ -236,7 +239,7 @@ variance_twophase_form <- function(
         diag1[k],
         where,
         psd,
-        max_pool,
+        max_block,
         call,
         paired = paired,
         row_sums = row_sums
@@ -255,7 +258,7 @@ variance_twophase_form <- function(
         pool2,
         where,
         psd,
-        max_pool,
+        max_block,
         call,
         paired = paired,
         with_syg = !identical(kind, "separate"),
@@ -287,7 +290,7 @@ variance_twophase_form <- function(
     as.integer
   )
   rows1 <- if (identical(kind, "srswor") && !any(fine)) {
-    variance_twophase_pool_rows(form1, pools, pool1, unit1, q, max_pool)
+    variance_twophase_pool_rows(form1, pools, pool1, unit1, q, max_block)
   }
   if (!is_null(rows1)) {
     moving <- !vapply(rows1, is_null, logical(1))
@@ -310,7 +313,7 @@ variance_twophase_form <- function(
         ),
         projected = FALSE
       )
-    } else if (any(moving) || identical(conditional_psd, "project")) {
+    } else if (any(moving) || identical(conditional_psd, "projection")) {
       variance_twophase_moving_conditional(
         form1,
         term,
@@ -319,7 +322,7 @@ variance_twophase_form <- function(
         rows1,
         unit2,
         n_rows,
-        max_pool,
+        max_block,
         conditional_psd,
         call
       )
@@ -342,11 +345,11 @@ variance_twophase_form <- function(
 #' The phase-1 rows behind each phase-2 stratum whose phase-1 count varies
 #'
 #' One row per phase-1 unit of the stratum. A stratum whose indicator has
-#' no variance under the phase-1 form, as a phase-1 stratum has, gets NULL:
+#' no variance under the phase-1 form, as for a phase-1 stratum, gets NULL:
 #' the mean of the phase-1 factors over its units is zero.
 #' @return A list along `pools`, or NULL when the strata cannot be read on
-#'   the phase-1 rows, hold a parent left empty, or do not hold the units
-#'   the phase-2 fractions imply.
+#'   the phase-1 rows, contain an empty parent, or do not contain the units
+#'   that the phase-2 fractions imply.
 #' @noRd
 variance_twophase_pool_rows <- function(
   form1,
@@ -354,7 +357,7 @@ variance_twophase_pool_rows <- function(
   pool1,
   unit1,
   q,
-  max_pool
+  max_block
 ) {
   if (
     is_null(pool1) ||
@@ -383,16 +386,16 @@ variance_twophase_pool_rows <- function(
   out
 }
 
-#' The conditional part when a phase-2 stratum's phase-1 count varies
+#' The conditional part when the phase-1 count of a phase-2 stratum varies
 #'
 #' The two-phase block over the phase-2 units minus M Sigma_1 M', with M
 #' the restriction to the phase-2 units, the centering within each stratum
-#' and, for the strata of `rows1`, the mean over the stratum's phase-1
-#' units. Dense, so limited to `max_pool`.
-#' @param psd "refuse" for no part when the difference is indefinite,
-#'   "project" for its nearest semidefinite matrix, with a warning.
+#' and, for the strata of `rows1`, the mean over the phase-1 units of the
+#' stratum. Dense, so limited to `max_block`.
+#' @param psd "no_projection" for no part when the difference is indefinite,
+#'   "projection" for its nearest semidefinite matrix, with a warning.
 #' @return A list with the `form` and whether it was `projected`, or NULL
-#'   when the difference is indefinite and refused, or too large.
+#'   when the difference is indefinite and not projected, or too large.
 #' @noRd
 variance_twophase_moving_conditional <- function(
   form1,
@@ -402,13 +405,13 @@ variance_twophase_moving_conditional <- function(
   rows1,
   unit2,
   n_rows,
-  max_pool,
+  max_block,
   psd,
   call
 ) {
   rank1 <- sum(variance_form_ranks(form1))
   n_units <- term$n_units
-  if (max(n_units, form1$n_rows, rank1) > max_pool) {
+  if (max(n_units, form1$n_rows, rank1) > max_block) {
     return(NULL)
   }
   factor1 <- variance_form_perturb(form1, diag(rank1))
@@ -492,17 +495,17 @@ variance_term_takes_pairs <- function(term, unit1) {
   ))
 }
 
-#' The pair form's diagonal minus the Horvitz-Thompson type one, over a
-#' component, summed over the terms that take pairs
+#' The diagonal of the pair form minus the Horvitz-Thompson type one, over
+#' a component, summed over the terms that use pairs
 #'
 #' For a term Sigma_t over the component's units, and r = 1 / q,
 #'   q_k^2 sum_{l != k} w_kl / q_kl - q_k Sigma_t,kk
 #' with 1 / q_kl = `pair(k, l)`, given as a function applying
-#' sum_l Sigma_t,kl x_kl for the off-diagonal weights it needs.
+#' sum_l Sigma_t,kl x_kl for the off-diagonal weights it requires.
 #' @param weight A function of the term's dense-free parts returning
 #'   sum_{l != k} Sigma_t,kl / q_kl for every unit k.
 #' @param row_sums Per term, NULL or the term's row sums over phase 1 by term
-#'   unit; a term with row sums r takes the generalized pair form, whose
+#'   unit; a term with row sums r uses the generalized pair form, whose
 #'   diagonal adds q_k r_k.
 #' @noRd
 variance_twophase_pair_shift <- function(
@@ -549,8 +552,9 @@ variance_twophase_pair_shift <- function(
   shift
 }
 
-#' The number of phase-2 units each unit of a phase-1 term holds, read on
-#' phase 1's rows, or zeros when the phase-2 unit of the rows is unknown
+#' The number of phase-2 units that each unit of a phase-1 term contains,
+#' read on the phase-1 rows, or zeros when the phase-2 unit of the rows is
+#' unknown
 #' @noRd
 variance_term_units_held <- function(term, unit1) {
   if (is_null(unit1) || length(unit1) != length(term$unit)) {
@@ -563,8 +567,9 @@ variance_term_units_held <- function(term, unit1) {
 
 #' A term's row sums over phase 1, by term unit
 #'
-#' For block B over units holding M_j phase-2 units each, B M: the row sums of
-#' the term written on the phase-2 units. A block that vanishes on constants
+#' With M_j the number of phase-2 units in term unit j, and M the vector of
+#' the M_j, the row sums of the term written on the phase-2 units are B M
+#' for each block B. A block that vanishes on constants
 #' over units of equal M has none.
 #' @noRd
 variance_term_row_sums <- function(term, counts) {
@@ -837,20 +842,20 @@ variance_blockdiag <- function(ws) {
   out
 }
 
-#' An SRSWOR phase-2 component's block, diagonal plus low rank
+#' The block of an SRSWOR phase-2 component, diagonal plus low rank
 #'
 #' Sigma_1|c (.) C + Sigma_2|c over the component's units, with, per pool h,
 #' C_h = delta_h J_h + (q_h - delta_h) I_h and Sigma_2|h = a_2 (I - J/m).
-#' The phase-1 part keeps its own columns, and each pool adds a copy of the
+#' The phase-1 part keeps its columns, and each pool adds a copy of the
 #' columns it touches scaled by delta_h - 1, and one column of ones.
 #'
 #' The conditional block is that form minus M Sigma_1|c M', with M the
-#' centering within each pool that is not taken whole. A phase-2 stratum of
+#' centering within each pool that is not a census. A phase-2 stratum of
 #' fixed size estimates its phase-1 count without error, which the phase-1
 #' factors restricted to the phase-2 rows do not reproduce and the centered
 #' ones do. When the difference is positive semidefinite, phase-2 factors
 #' built as the centered phase-1 factors plus an independent part with this
-#' block have the form's covariance, and stay aligned with phase 1.
+#' block have the covariance of the form, and stay aligned with phase 1.
 #' @return A list with the `block` and the `conditional` block, NULL when
 #'   the difference is indefinite.
 #' @noRd
@@ -864,7 +869,7 @@ variance_twophase_srs_component <- function(
   d1,
   where,
   psd,
-  max_pool,
+  max_block,
   call,
   paired = logical(0),
   row_sums = list()
@@ -873,8 +878,8 @@ variance_twophase_srs_component <- function(
   low <- variance_twophase_pool_lowrank(form1, term_units, locate, k)
   d <- low$d
   if (any(paired)) {
-    # 1 / q_kl is 1 / (q_k q_l), times delta_h within a pool not taken
-    # whole, so the sum over l != k is two products with the term.
+    # 1 / q_kl is 1 / (q_k q_l), times delta_h within a pool that is not a
+    # census, so the sum over l != k is two products with the term.
     delta <- rep(1, m)
     for (h in unique(pool)) {
       at <- which(pool == h)
@@ -924,7 +929,7 @@ variance_twophase_srs_component <- function(
     if (m_h < 2L) {
       abort_samplyr(
         c(
-          "A second-phase stratum has one sampled unit that was not taken
+          "A second-phase stratum has one sampled unit that was not selected
            with certainty.",
           "i" = "Its variance cannot be estimated from one unit. Collapse
                  the strata before sampling."
@@ -952,14 +957,14 @@ variance_twophase_srs_component <- function(
     ws[[length(ws) + 1L]] <- matrix(-a2 / m_h, 1, 1)
   }
   u <- do.call(cbind, us)
-  if (ncol(u) > max_pool) {
+  if (ncol(u) > max_block) {
     abort_samplyr(
       c(
-        "The two-phase form of {where} needs a low-rank part of {ncol(u)}
-         columns, more than {.field max_pool} ({max_pool}).",
-        "i" = "Raise {.field max_pool} in {.arg variance_options}."
+        "The two-phase form of {where} requires a low-rank part of {ncol(u)}
+         columns, more than {.field max_block} ({max_block}).",
+        "i" = "Raise {.field max_block} in {.arg variance_options}."
       ),
-      class = "samplyr_error_variance_pool_too_large",
+      class = "samplyr_error_variance_block_too_large",
       call = call
     )
   }
@@ -969,7 +974,7 @@ variance_twophase_srs_component <- function(
     variance_blockdiag(ws),
     where,
     psd = psd,
-    max_dense = max_pool,
+    max_dense = max_block,
     call = call
   )
   # M Sigma_1 M' = (M D M') + (M U) W (M U)', and M D M' is D plus a part of
@@ -1005,12 +1010,12 @@ variance_twophase_srs_component <- function(
         lapply(cw, function(w) -w)
       )),
       paste0(where, ", conditional part"),
-      psd = "refuse",
-      max_dense = max_pool,
+      psd = "no_projection",
+      max_dense = max_block,
       call = call
     ),
     samplyr_error_variance_indefinite = function(e) NULL,
-    samplyr_error_variance_pool_too_large = function(e) NULL
+    samplyr_error_variance_block_too_large = function(e) NULL
   )
   list(block = block, conditional = conditional)
 }
@@ -1018,8 +1023,8 @@ variance_twophase_srs_component <- function(
 #' A PPS phase-2 component's block, dense, from the pools' joint
 #' probabilities: Sigma_1|c (.) C plus Sen-Yates-Grundy within each pool
 #'
-#' With `with_syg = FALSE` the block is the phase-1 part alone, for a second phase
-#' whose conditional part is given apart.
+#' With `with_syg = FALSE` the block is the phase-1 part alone, for a second
+#' phase whose conditional part is given separately.
 #' @noRd
 variance_twophase_joint_component <- function(
   form1,
@@ -1032,21 +1037,21 @@ variance_twophase_joint_component <- function(
   pool2,
   where,
   psd,
-  max_pool,
+  max_block,
   call,
   paired = logical(0),
   with_syg = TRUE,
   row_sums = list()
 ) {
   m <- length(k)
-  if (m > max_pool) {
+  if (m > max_block) {
     abort_samplyr(
       c(
-        "The two-phase form of {where} has {m} units, more than the
-         {max_pool} a dense block takes.",
-        "i" = "Raise {.field max_pool} in {.arg variance_options}."
+        "The two-phase form of {where} has {m} units, more than the {.field
+         max_block} of {max_block} for a dense matrix.",
+        "i" = "Raise {.field max_block} in {.arg variance_options}."
       ),
-      class = "samplyr_error_variance_pool_too_large",
+      class = "samplyr_error_variance_block_too_large",
       call = call
     )
   }
@@ -1100,21 +1105,24 @@ variance_twophase_joint_component <- function(
 
 #' The two-phase form of an executed two-phase sample
 #'
-#' Phase 1 is read as a sample of its own (`build_variance_input()`), and
-#' phase 2, one stage drawn from phase 1's rows, through its stage weights,
+#' Phase 1 is read as a separate sample (`build_variance_input()`), and
+#' phase 2, one stage drawn from the phase-1 rows, through its stage weights,
 #' which are the phase-2 inclusion probabilities given phase 1.
+#' @param pps_joint,frame Passed to `build_variance_input()` for phase 1.
 #' @return A list with the `form`, the phase-2 `rows` and their `weight`.
 #' @noRd
 build_twophase_variance_form <- function(
   x,
-  psd = "refuse",
+  psd = "no_projection",
   systematic = "approximate",
-  max_pool = 2000,
+  max_block = 2000,
   balanced = "approximate",
   neighbors = 3L,
   pps_brewer = "auto",
+  pps_joint = TRUE,
+  frame = NULL,
   twophase = "syg",
-  conditional_psd = "refuse",
+  conditional_psd = "no_projection",
   call = rlang::caller_env()
 ) {
   refuse <- function(why) {
@@ -1128,11 +1136,17 @@ build_twophase_variance_form <- function(
     )
   }
   phase1 <- get_prev_phase(x)$sample
-  input1 <- build_variance_input(phase1, pps_brewer = pps_brewer, call = call)
+  input1 <- build_variance_input(
+    phase1,
+    pps_brewer = pps_brewer,
+    pps_joint = pps_joint,
+    frame = frame,
+    call = call
+  )
   if (any(vapply(input1$stages, function(s) !is_null(s$pmr), logical(1)))) {
     refuse(
-      "Its first phase has a stage drawn with minimum replacement or
-      balanced with replacement, which has no two-phase form here."
+      "Its first phase has a stage drawn with minimum replacement or balanced
+       with replacement, for which no two-phase form is available."
     )
   }
   form1 <- build_variance_form(
@@ -1141,6 +1155,7 @@ build_twophase_variance_form <- function(
     systematic = systematic,
     balanced = balanced,
     neighbors = neighbors,
+    two_phase = TRUE,
     call = call
   )
   design2 <- get_design(x)
@@ -1153,7 +1168,7 @@ build_twophase_variance_form <- function(
       form1,
       refuse,
       psd = psd,
-      max_pool = max_pool,
+      max_block = max_block,
       twophase = twophase,
       conditional_psd = conditional_psd,
       call = call
@@ -1163,15 +1178,15 @@ build_twophase_variance_form <- function(
   n1 <- nrow(as.data.frame(phase1))
   if (!phase_rows_linked(df2, ".phase1_row", n1)) {
     refuse(
-      "Its second-phase rows do not carry the first-phase rows they
-      came from."
+      "Its second-phase rows do not identify the first-phase rows they come
+       from."
     )
   }
   spec <- export_stage_spec(df2, design2, stages2, phase = 2L)
   entry <- spec$stage[[1]]
   draw <- design2$stages[[stages2]]$draw_spec
   kind <- variance_twophase_kind(draw, entry$kind)
-  # A spatial or balanced phase 2 takes its own form apart from phase 1.
+  # A spatial or balanced phase 2 has a form separate from phase 1.
   if (is_null(kind) && twophase_separate_family(draw)) {
     kind <- "separate"
   }
@@ -1179,7 +1194,7 @@ build_twophase_variance_form <- function(
     refuse(paste0(
       "Its second phase is drawn with ",
       draw$method,
-      ", which has no two-phase form here."
+      ", for which no two-phase form is available."
     ))
   }
   units <- twophase_phase2_units(df2, entry)
@@ -1241,7 +1256,7 @@ build_twophase_variance_form <- function(
       variance_frame_key(df2, entry$strata$user)
     )]
   }
-  # input1 holds phase 1's rows in the order of its draw.
+  # input1 contains the phase-1 rows in the order of its draw.
   link <- match(df2$.phase1_row, sample_draw_order(phase1))
   form <- variance_twophase_form(
     form1,
@@ -1252,7 +1267,7 @@ build_twophase_variance_form <- function(
     kind,
     q_joint = q_joint,
     psd = psd,
-    max_pool = max_pool,
+    max_block = max_block,
     unit1 = unit1,
     twophase = twophase,
     pool1 = pool1,
@@ -1263,26 +1278,29 @@ build_twophase_variance_form <- function(
   list(form = form, rows = df2, weight = df2$.weight, stages = input1$stages)
 }
 
-#' The two-phase form of a materialized occasion
+#' The two-phase form of an occasion returned by `execute(master, period = )`
 #'
 #' The master is phase 1. Given the frozen quotas, an occasion activates a
 #' simple random sample of the assignment units of each block, so phase 2
 #' is SRSWOR of those units stratified by block, with the activation
-#' probability the record holds. A block taken whole adds no variance.
-#' @return A list with the `form`, the occasion's `rows` among the master's
-#'   analysis rows, and their `weight`.
+#' probability that the record contains. A block whose units are all
+#' activated adds no variance.
+#' @param frame Passed to `build_variance_input()` for the master.
+#' @return A list with the `form`, the `rows` of the occasion among the
+#'   analysis rows of the master, and their `weight`.
 #' @noRd
 build_occasion_variance_form <- function(
   x,
-  psd = "refuse",
+  psd = "no_projection",
   systematic = "approximate",
-  max_pool = 2000,
+  max_block = 2000,
   balanced = "approximate",
   neighbors = 3L,
   minimum_replacement = "approximate",
   pps_brewer = "auto",
+  frame = NULL,
   twophase = "syg",
-  conditional_psd = "refuse",
+  conditional_psd = "no_projection",
   call = rlang::caller_env()
 ) {
   prev <- get_prev_phase(x)
@@ -1292,6 +1310,7 @@ build_occasion_variance_form <- function(
     master,
     minimum_replacement = minimum_replacement,
     pps_brewer = pps_brewer,
+    frame = frame,
     call = call
   )
   form1 <- build_variance_form(
@@ -1301,6 +1320,7 @@ build_occasion_variance_form <- function(
     balanced = balanced,
     neighbors = neighbors,
     minimum_replacement = minimum_replacement,
+    two_phase = TRUE,
     call = call
   )
   df1 <- input1$rows
@@ -1339,7 +1359,7 @@ build_occasion_variance_form <- function(
     prob[link][first],
     "srswor",
     psd = psd,
-    max_pool = max_pool,
+    max_block = max_block,
     unit1 = unit,
     twophase = twophase,
     pool1 = block,
@@ -1358,7 +1378,7 @@ build_occasion_variance_form <- function(
 #' The phase-2 strata, units and unit probabilities of a drawn phase 2
 #'
 #' One pool and one probability per unit, in the order of the units' ids,
-#' as the two-phase form reads them.
+#' as read in the two-phase form.
 #' @noRd
 twophase_phase2_units <- function(df2, entry) {
   strata <- if (length(entry$strata$user)) {
@@ -1382,10 +1402,10 @@ twophase_phase2_units <- function(df2, entry) {
   )
 }
 
-#' The phase-2 pools of one unit not taken with certainty, by SRSWOR
+#' The phase-2 pools of one unit not selected with certainty, by SRSWOR
 #'
-#' The ones the SRSWOR two-phase form refuses. `NULL` when the phase 2 is
-#' not a single SRSWOR stage, whose form decides otherwise.
+#' The pools that the SRSWOR two-phase form rejects. `NULL` when phase 2 is
+#' not a single SRSWOR stage, since its form then applies other rules.
 #' @noRd
 twophase_srs_singletons <- function(sample2) {
   design2 <- get_design(sample2)
@@ -1408,7 +1428,7 @@ twophase_srs_singletons <- function(sample2) {
   sum(sizes == 1L & !is_certainty_probability(q_pool))
 }
 
-#' The phase-2 kind a stage's method gives, or NULL
+#' The phase-2 kind of a stage's method, or NULL
 #' @noRd
 variance_twophase_kind <- function(draw, stage_kind) {
   declared <- draw$method_variance
@@ -1435,7 +1455,7 @@ variance_twophase_kind <- function(draw, stage_kind) {
 #'
 #' Every stage is drawn by SRSWOR, or by a method declaring the `"srs"`
 #' family, so that pairs of rows have a closed-form probability; only the
-#' first stage is stratified; and the last stage draws rows.
+#' first stage is stratified; and the last stage is drawn on rows.
 #' @param traits2 The second phase's stage traits.
 #' @noRd
 twophase_multistage_reason <- function(design2, traits2) {
@@ -1450,7 +1470,7 @@ twophase_multistage_reason <- function(design2, traits2) {
         t$name,
         " is drawn with ",
         t$method,
-        ". A second phase of several stages needs every stage drawn by",
+        ". A second phase of several stages requires every stage drawn by",
         " SRSWOR."
       ))
     }
@@ -1467,7 +1487,7 @@ twophase_multistage_reason <- function(design2, traits2) {
     return(paste0(
       "The second phase has several stages, and its last, ",
       last$name,
-      ", draws clusters. The last stage must draw rows."
+      ", is drawn on clusters. The last stage must be drawn on rows."
     ))
   }
   NULL
@@ -1475,11 +1495,11 @@ twophase_multistage_reason <- function(design2, traits2) {
 
 #' Pairwise probabilities of rows drawn in nested SRSWOR stages
 #'
-#' Two rows share each stage's probability down to the stage where their
-#' units part, take there the joint probability of two units of one parent,
-#' p (n - 1) / (N - 1), and below it each its own probability.
-#' @param prob,unit Matrices, rows by stages, of each stage's probability
-#'   and unit, for the rows of one first-stage stratum.
+#' Two rows share the probability of each stage down to the stage where
+#' their units differ, have there the joint probability of two units of one
+#' parent, p (n - 1) / (N - 1), and below it their respective probabilities.
+#' @param prob,unit Matrices, rows by stages, of the probability and the
+#'   unit of each stage, for the rows of one first-stage stratum.
 #' @noRd
 twophase_multistage_joint <- function(prob, unit) {
   m <- nrow(prob)
@@ -1512,9 +1532,9 @@ twophase_multistage_joint <- function(prob, unit) {
 #'
 #' The phase-1 part is the phase-1 form read on pairs of phase-2 rows, each
 #' divided by its pairwise probability, and the conditional part is the
-#' multistage form of phase 2 alone, built on phase 1's rows as its frame.
-#' Both are unbiased given phase 1. A first-phase stage whose units each hold
-#' several phase-2 rows takes the generalized pair form.
+#' multistage form of phase 2 alone, built on the phase-1 rows as its frame.
+#' Both are unbiased given phase 1. A first-phase stage whose units each
+#' contain several phase-2 rows uses the generalized pair form.
 #' @noRd
 build_twophase_multistage_form <- function(
   x,
@@ -1523,7 +1543,7 @@ build_twophase_multistage_form <- function(
   form1,
   refuse,
   psd,
-  max_pool,
+  max_block,
   twophase,
   conditional_psd,
   call
@@ -1541,8 +1561,8 @@ build_twophase_multistage_form <- function(
   df2 <- as.data.frame(x)
   if (!phase_rows_linked(df2, ".phase1_row", nrow(df1))) {
     refuse(
-      "Its second-phase rows do not carry the first-phase rows they
-      came from."
+      "Its second-phase rows do not identify the first-phase rows they come
+       from."
     )
   }
   spec <- export_stage_spec(df2, design2, stages2, phase = 2L)
@@ -1550,14 +1570,14 @@ build_twophase_multistage_form <- function(
   n2 <- nrow(df2)
   pool2 <- if (length(strata)) group_ids(df2, strata) else rep(1L, n2)
   sizes <- tabulate(pool2)
-  if (any(sizes > max_pool)) {
+  if (any(sizes > max_block)) {
     abort_samplyr(
       c(
         "The two-phase form of a second-phase stratum has {max(sizes)} rows,
-         more than the {max_pool} a dense block takes.",
-        "i" = "Raise {.field max_pool} in {.arg variance_options}."
+         more than the {.field max_block} of {max_block} for a dense matrix.",
+        "i" = "Raise {.field max_block} in {.arg variance_options}."
       ),
-      class = "samplyr_error_variance_pool_too_large",
+      class = "samplyr_error_variance_block_too_large",
       call = call
     )
   }
@@ -1590,7 +1610,7 @@ build_twophase_multistage_form <- function(
     "separate",
     q_joint = q_joint,
     psd = psd,
-    max_pool = max_pool,
+    max_block = max_block,
     unit1 = twophase_mask_placeholders(seq_len(nrow(rows1)), input1),
     twophase = twophase,
     pool1 = pool1,
@@ -1612,10 +1632,10 @@ twophase_mask_placeholders <- function(unit1, input1) {
   unit1
 }
 
-## A second phase whose own form is given apart
+## A second phase with a form separate from phase 1
 
 #' Whether a second phase is spatially balanced or balanced, the families
-#' whose two-phase form reads phase 2's own form apart from phase 1
+#' whose phase-2 form is read separately from phase 1 in the two-phase form
 #' @noRd
 twophase_separate_family <- function(draw) {
   is_null(draw$bounds) &&
@@ -1626,7 +1646,7 @@ twophase_separate_family <- function(draw) {
       identical(draw$method_variance, "balanced"))
 }
 
-#' The terms of phase 2's own form, built on phase 1's rows as its frame
+#' The terms of the phase-2 form, built on the phase-1 rows as its frame
 #'
 #' The sample with its link to phase 1 removed is a one-phase sample of the
 #' phase-1 rows, whose weights put y / pi1 in the form's variable. Its terms
@@ -1643,12 +1663,18 @@ twophase_conditional_terms <- function(
   meta <- attr(x2, "metadata")
   meta$prev_phase <- NULL
   attr(x2, "metadata") <- meta
-  input2 <- build_variance_input(x2, call = call)
+  # Phase 2 is drawn from the phase-1 rows, which give its cluster sums.
+  input2 <- build_variance_input(
+    x2,
+    frame = as.data.frame(get_prev_phase(x)$sample),
+    call = call
+  )
   form2 <- build_variance_form(
     input2,
-    psd = "refuse",
+    psd = "no_projection",
     balanced = balanced,
     neighbors = neighbors,
+    two_phase = TRUE,
     call = call
   )
   at <- match(df2$.sample_id, input2$rows$.sample_id)
@@ -1663,15 +1689,16 @@ twophase_conditional_terms <- function(
   })
 }
 
-#' A first-phase stage whose units each hold several second-phase units
+#' A first-phase stage whose units each contain several second-phase units
 #'
 #' Its term is not written on pairs of second-phase units, so the two-phase
-#' form keeps the Horvitz-Thompson type diagonal there, which most samples
-#' leave indefinite and the export then projects. Read from phase 1's rows,
-#' as the export reads them. A stage taken whole and units taken with
-#' certainty have no term.
-#' @param units2 The columns naming a second-phase unit, or NULL for rows.
-#' @return The stage's export entry, or NULL.
+#' form keeps the Horvitz-Thompson type diagonal there, which is indefinite
+#' on most samples and is then projected by the export. Read from the
+#' phase-1 rows, as read at export. A take-all stage and units
+#' selected with certainty have no term.
+#' @param units2 The columns that identify a second-phase unit, or NULL for
+#'   rows.
+#' @return The export entry of the stage, or NULL.
 #' @noRd
 twophase_unpaired_stage <- function(design1, stages1, df1, units2) {
   if (is_null(df1) || !all(units2 %in% names(df1))) {

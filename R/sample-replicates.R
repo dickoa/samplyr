@@ -39,7 +39,7 @@ check_single_replicate <- function(x, fn_name, call = caller_env()) {
   }
   if (anyNA(x$.replicate)) {
     abort_samplyr(
-      "{.field .replicate} column contains {.val NA} values.",
+      "{.field .replicate} must contain no {.code NA} values.",
       call = call,
       class = "samplyr_error_replicated_sample_unsupported"
     )
@@ -55,7 +55,8 @@ check_single_replicate <- function(x, fn_name, call = caller_env()) {
         "i" = if (is_null(first)) {
           "Every replicate is empty."
         } else {
-          "Filter first: {.code x |> filter(.replicate == {first})}"
+          "Select one replicate first, for example with
+           {.code dplyr::filter(x, .replicate == {first})}."
         }
       ),
       class = "samplyr_error_replicated_sample_unsupported",
@@ -68,8 +69,8 @@ check_single_replicate <- function(x, fn_name, call = caller_env()) {
 #' Test whether a row-modified sample is exactly one complete replicate
 #'
 #' Exempts `filter(.replicate == 1)` from the modified-rows check when the rows
-#' match their `.sample_id` block and stored per-replicate hash. It needs a
-#' row, since only a row names the replicate.
+#' match their `.sample_id` block and stored per-replicate hash. It requires
+#' a row, because only a row identifies the replicate.
 #' @noRd
 is_complete_replicate <- function(x) {
   meta <- attr(x, "metadata")
@@ -117,8 +118,8 @@ is_complete_replicate <- function(x) {
 #' A sample that records `extracted_from` was made one sample already. An
 #' unmade extraction is one complete replicate of a stack whose rows were
 #' changed, by `filter(.replicate == r)` or base indexing, since an
-#' unfiltered stack with empty replicates also holds one replicate's rows
-#' and stays a stack.
+#' unfiltered stack with empty replicates also contains the rows of one
+#' replicate and remains a stack.
 #' @noRd
 extracted_replicate_id <- function(x) {
   meta <- attr(x, "metadata")
@@ -141,9 +142,10 @@ extracted_replicate_id <- function(x) {
 #' How far a replicate's `.sample_id` runs past its digest's row numbers
 #'
 #' A digest numbers the selected rows of each replicate from 1, while
-#' `.sample_id` keeps the stack's numbering. The offset is recorded when the
-#' replicate becomes a sample of its own, since a settlement can drop its
-#' first rows afterwards, and read from the rows of an unmade extraction. It
+#' `.sample_id` keeps the numbering of the stack. The offset is recorded when
+#' the replicate becomes a separate sample, because finalizing it with
+#' fieldwork outcomes can remove its first rows, and is read from the rows of
+#' an unmade extraction. It
 #' is 0 for any other sample.
 #' @noRd
 replicate_sample_id_offset <- function(x) {
@@ -158,20 +160,21 @@ replicate_sample_id_offset <- function(x) {
   0L
 }
 
-#' Make one complete replicate of a stack a sample of its own
+#' Make one complete replicate of a stack a separate sample
 #'
-#' Used where a transformation rebuilds a sample's metadata: a settlement, a
-#' weight share, a continuation and a new phase. The stack's counts, seeds
-#' and modification mark leave the current state, its empty parents and
+#' Used where a transformation rebuilds the metadata of a sample: finalizing
+#' with fieldwork outcomes, weight sharing, a continuation and a new phase.
+#' The counts, seeds and modification mark of the stack are removed from the
+#' current state, its empty parents and
 #' frame digest are cut to the replicate, and the integrity record is
 #' rebuilt from the rows, so a later edit is caught as on any sample. Only
 #' `extracted_from` keeps the stack, for a receipt to replay. `.replicate`
 #' and `.sample_id` keep their stack values.
 #'
-#' A replay names the replicate it kept as `r`, since an empty replicate,
-#' which a replay on another frame can draw, has no row to name it. `r` is
-#' taken as given only for such an empty replicate. A replicate with rows is
-#' verified from them.
+#' A replay passes the replicate it kept as `r`, because an empty replicate,
+#' which a replay on another frame can select, has no row to identify it.
+#' `r` is used as given only for such an empty replicate. A replicate with
+#' rows is verified from them.
 #' @noRd
 normalize_extracted_replicate <- function(x, r = NULL) {
   meta <- attr(x, "metadata")
@@ -200,6 +203,10 @@ normalize_extracted_replicate <- function(x, r = NULL) {
       as.integer(min(x$.sample_id)) - 1L
     }
   )
+  # The seed the replicate drew from, for the seed-reuse check.
+  if (length(meta$replicate_seeds) >= r) {
+    meta$extracted_from$seed <- as.integer(meta$replicate_seeds[[r]])
+  }
   meta$reps <- NULL
   meta$replicate_rows <- NULL
   meta$replicate_seeds <- NULL
@@ -238,14 +245,14 @@ sample_prev_phase <- function(x) {
 #' A later phase drawn from a replicated phase 1 keeps the whole stack,
 #' and each of its replicates was drawn from its own replicate's rows, in
 #' stack order, which its `.phase1_row` numbers. One replicate filtered from
-#' it reads that replicate of phase 1, made a sample of its own, as the
-#' frame digest and the execution records are read.
+#' it reads that replicate of phase 1, as a separate sample, as the frame
+#' digest and the execution records are read.
 #'
-#' Only a stack is cut, as execute() decides with the same predicate when it
-#' carries the replicates on. A phase 1 that was already a sample of its own,
-#' such as one replicate taken from an earlier stack before new replicates
-#' were drawn from it, stays whole: the `.replicate` its rows keep numbers
-#' the earlier execution, not this one.
+#' Only a stack is cut, with the predicate that execute() uses to keep the
+#' replicates. A phase 1 that was already a separate sample, such as one
+#' replicate extracted from an earlier stack before new replicates were drawn
+#' from it, is not cut, because the `.replicate` of its rows refers to the
+#' earlier execution, not this one.
 #' @noRd
 get_prev_phase <- function(x, r = extracted_replicate_id(x)) {
   meta <- attr(x, "metadata")
@@ -268,8 +275,8 @@ get_prev_phase <- function(x, r = extracted_replicate_id(x)) {
 #'
 #' Keeps the selected traces of replicate `r`, with their `replicate` column,
 #' which `joint_expectation()` reads to place the rows, and recounts each
-#' pool's `n_realized` from them. A stage without replicate traces, as the
-#' stages a replicated multi-stage digest leaves out, is kept as recorded.
+#' pool's `n_realized` from them. A stage without replicate traces, such as
+#' a stage omitted from a replicated multi-stage digest, is kept as recorded.
 #' @noRd
 scope_digest_to_replicate <- function(digest, r) {
   if (is_null(digest) || length(digest$stages) == 0L) {

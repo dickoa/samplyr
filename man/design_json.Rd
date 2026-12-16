@@ -7,39 +7,36 @@
 design_json(x, frame = NULL, ..., pretty = FALSE)
 }
 \arguments{
-\item{x}{A \code{sampling_design}, a \code{tbl_sample} (the stored design is saved
-along with an execution receipt), a \code{frame_stack}, or a sample carrying
-shared weights.}
+\item{x}{A \code{sampling_design}, a \code{tbl_sample}, whose design is written with
+an execution receipt, a \code{frame_stack}, or a sample with shared weights.}
 
-\item{frame}{Optional sampling frame, fingerprinted (name, dimensions,
-column types, content hash) so it can be verified later. A data frame is
-the one frame the design was built against. An ordered list of data
-frames is the stage registers, in the order \code{\link[=execute]{execute()}} received them,
-each fingerprinted separately. A one-element list is one frame (see
-\link{frame_input_grammar}). The number of frames must be one the design
-could be executed with, and for an executed sample the number its
-receipt records. For a sample built by several calls, one element per
-call that read frames (the first call and each continuation), in call
-order: that call's frame, or the list of its registers. One data frame
-stands for all of them when each read that same frame. For a
-\code{frame_stack}, a list \strong{named} by component, holding what each
-component was drawn from, matched by name rather than position. For a
-shared-weight sample, the register the source selection was drawn from.
-\code{vignette("serialization")} states what the hash covers. The ordinary
-frame columns are never written, but an executed sample's receipt can
-still contain selected-unit identifiers in its frame digest.}
+\item{frame}{Optional. The frame, whose fingerprint (name, dimensions,
+column types and a hash of the content) is recorded so that it can be
+checked later. A data frame is the frame of the design. A list of data
+frames gives the stage registers in the order \code{\link[=execute]{execute()}} received
+them, each with its own fingerprint. A list of one data frame is one
+frame, as described in \link{frame_input_grammar}. The number of frames must
+be one with which the design can be executed, and for an executed
+sample, the number its receipt records. For a sample built by several
+calls, give one element per call that read frames, the first call and
+each continuation, in call order: the frame of that call, or the list
+of its registers. One data frame stands for all of them when every call
+read that frame. For a \code{frame_stack}, give a list named by component,
+with the frame of each component, matched by name. For a sample with
+shared weights, give the register of the source sample.
+\code{vignette("serialization")} gives what the hash covers.}
 
 \item{...}{These dots are for future extensions and must be empty.
-\code{pretty} follows \code{...}, so it is matched exactly and must be named.}
+\code{pretty} follows \code{...}, so it is matched by exact name.}
 
-\item{pretty}{Whether to pretty-print the JSON. Defaults to \code{TRUE} for
-files and \code{FALSE} for \code{\link[=design_json]{design_json()}}.}
+\item{pretty}{Whether to indent the JSON. Defaults to \code{TRUE} for files
+and \code{FALSE} for \code{\link[=design_json]{design_json()}}.}
 }
 \value{
 A JSON string (class \code{json}).
 }
 \description{
-Renders a design (or the design carried by a \code{tbl_sample}) as a JSON
+Renders a design (or the design stored in a \code{tbl_sample}) as a JSON
 string in the same format written by \code{\link[=write_design]{write_design()}}. Useful for
 storing designs in databases or sending them over APIs. \code{\link[=read_design]{read_design()}}
 accepts the resulting string as well as file paths.

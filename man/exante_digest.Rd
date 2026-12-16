@@ -28,8 +28,8 @@ resolves the first-order chances the design would use, exactly as
 execution resolves them: parents split before strata, stratum
 allocation replayed, chances from the same formulas the selection
 engine applies. Nothing is drawn and no random numbers are
-consumed: every pool carries chance_status \code{"design_resolved"},
-scope \code{"universe"} and \code{n_realized} 0, with no selected trace.
+consumed: every pool has \code{chance_status = "design_resolved"},
+\code{scope = "universe"} and \code{n_realized = 0}, with no selected trace.
 }
 \details{
 This is an extension API for packages that build on the digest
@@ -38,10 +38,10 @@ The list structure of the returned digest is internal and
 versioned: it may change between samplyr releases, so extension
 packages should pin a minimum samplyr version.
 
-A design whose pool structure depends on the realization is refused: a
-stage under a with-replacement parent (the occurrence count of each
-parent is random) or under an element-level stage (no unit registry to
-nest pools in).
+\code{exante_digest()} stops with an error on a design whose pool structure
+depends on the realization: a stage under a with-replacement parent (the
+occurrence count of each parent is random) or under an element-level stage
+(no unit registry to nest pools in).
 }
 \examples{
 design <- sampling_design() |>

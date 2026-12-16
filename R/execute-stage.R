@@ -1,8 +1,8 @@
 #' Run one stage and label anything it reports with the stage index
 #'
-#' A thin wrapper so the stage body stays one expression. Selection leaves
-#' signal per-pool diagnostics that only make sense aggregated, and this is the
-#' innermost frame that knows which stage they came from.
+#' A thin wrapper, so the stage body stays one expression. The selection
+#' functions signal per-pool diagnostics that are meaningful only in
+#' aggregate, and this is the innermost frame with the index of their stage.
 #' @noRd
 execute_single_stage <- function(
   frame,
@@ -19,8 +19,8 @@ execute_single_stage <- function(
   rlang::local_error_call(caller_env())
   call <- caller_env()
   collect_stage_events(
-    # sondage refuses a registered method's invalid sample, and the refusal
-    # reaches the caller as samplyr's.
+    # sondage rejects an invalid sample of a registered method, and the error
+    # is reported to the caller as samplyr's.
     tryCatch(
       execute_single_stage_impl(
         frame = frame,
@@ -228,8 +228,8 @@ execute_single_stage_impl <- function(
       if (".zone" %in% names(result)) {
         join_cols <- c(join_cols, ".zone")
       }
-      if (".variance_group" %in% names(result)) {
-        join_cols <- c(join_cols, ".variance_group")
+      if (".variance_stratum" %in% names(result)) {
+        join_cols <- c(join_cols, ".variance_stratum")
       }
       cluster_data <- result[, join_cols, drop = FALSE]
       result <- dplyr::inner_join(
@@ -327,12 +327,12 @@ execute_single_stage_impl <- function(
     result$.zone <- NULL
   }
 
-  if (".variance_group" %in% names(result)) {
+  if (".variance_stratum" %in% names(result)) {
     result[[stage_column(
-      "variance_group",
+      "variance_stratum",
       stage_num
-    )]] <- result$.variance_group
-    result$.variance_group <- NULL
+    )]] <- result$.variance_stratum
+    result$.variance_stratum <- NULL
   }
 
   if (!is_null(previous_sample) && ".weight" %in% names(previous_sample)) {
@@ -364,14 +364,13 @@ execute_single_stage_impl <- function(
   )
 }
 
-#' What one stage executed: its pools, the units in them, the units taken
+#' What one stage executed: its pools, the units in them, the units selected
 #'
-#' A lower stage runs once per selected parent, and each run reports only
-#' the pools it capped. Summed over those runs, a stage where 2 of 40 EAs
-#' ran short read as having exhausted everything it reached. These totals
-#' come from the stage's own linked frame and result, so the census test
-#' compares the whole stage. Pools are parent by stratum, units are rows or,
-#' at a clustered stage, distinct clusters within their parent.
+#' A lower stage is run once per selected parent, and only the pools capped in
+#' that run are reported. These totals come from the stage's own linked frame
+#' and result, so the census test covers the entire stage. Pools are parent by
+#' stratum, units are rows or, at a clustered stage, distinct clusters within
+#' their parent.
 #' @noRd
 stage_pool_totals <- function(
   frame,
@@ -409,7 +408,7 @@ stage_pool_sizes <- function(frame, split_vars, strata_vars, cluster_vars) {
   )
 }
 
-#' Detect columns to carry forward from a previous stage
+#' Detect columns to copy forward from a previous stage
 #' @noRd
 find_carry_forward_cols <- function(previous_sample) {
   nms <- names(previous_sample)
@@ -420,7 +419,7 @@ find_carry_forward_cols <- function(previous_sample) {
     stage_columns(nms, "certainty"),
     stage_columns(nms, "reserve"),
     stage_columns(nms, "zone"),
-    stage_columns(nms, "variance_group"),
+    stage_columns(nms, "variance_stratum"),
     intersect(".panel", nms),
     intersect("._prev_phase_weight", nms)
   )
@@ -442,7 +441,7 @@ attach_draw_assignments <- function(
   draw_assignments <- unique(
     previous_sample[, c(cluster_vars_prev, prev_draw_cols), drop = FALSE]
   )
-  # A listing that names the draws gives each draw its own rows. Without
+  # In a listing that names the draws, each draw has separate rows. Without
   # them, every draw of a unit samples all of its rows.
   given <- intersect(prev_draw_cols, names(frame))
   if (length(given) > 0L) {
@@ -504,11 +503,11 @@ check_register_draws <- function(
   )
 }
 
-#' Refuse a listing whose draws are not the draws of its units
+#' Stop with an error for a listing whose draws are not the draws of its units
 #'
-#' A row under a draw its unit did not have would be sampled as a draw of
-#' its own. A unit listed under some of its draws only would leave the
-#' others empty, although the unit is not.
+#' A row under a draw its unit did not have would be sampled as a separate
+#' draw. If a unit were listed under some of its draws only, the others would
+#' be empty, although the unit is not.
 #' @noRd
 check_listed_draws <- function(
   frame,
@@ -524,11 +523,11 @@ check_listed_draws <- function(
   if (nrow(unknown) > 0L) {
     abort_samplyr(
       c(
-        "The listing names {nrow(unknown)} draw{?s} the previous stage did
-         not make.",
+        "The listing has {nrow(unknown)} draw{?s} that {?was/were} not made at
+         the previous stage.",
         "x" = "Keyed on {.field {keys}}:
                {format_pool_sample(format_key_preview(unknown))}.",
-        "i" = "Keep the {.field {given}} values the sample gave each unit."
+        "i" = "Keep the {.field {given}} values of the sample."
       ),
       class = "samplyr_error_frame_draws",
       call = call
@@ -546,9 +545,9 @@ check_listed_draws <- function(
          the listing.",
         "x" = "Keyed on {.field {keys}}:
                {format_pool_sample(format_key_preview(unlisted))}.",
-        "i" = "A listing that keeps {.field {given}} lists every draw of a
-               unit. Without {.field {given}}, it lists each unit once and
-               every draw samples those rows."
+        "i" = "With {.field {given}}, the listing must have rows for every draw
+               of a listed unit. Without {.field {given}}, each unit is listed
+               once, and its rows are sampled for every draw."
       ),
       class = "samplyr_error_frame_draws",
       call = call
@@ -557,10 +556,11 @@ check_listed_draws <- function(
   invisible(NULL)
 }
 
-#' Refuse a selected unit that had no positive chance
+#' Stop with an error for a selected unit with an inclusion probability of
+#' zero
 #'
-#' A unit selected with chance zero gets an infinite weight, and no
-#' estimator can read it. The built-in methods never select one, so it
+#' A unit selected with probability zero has an infinite weight, which no
+#' estimator accepts. The built-in methods never select one, so it
 #' comes from a registered method's `sample_fn` or from a defect. Every
 #' route to a stage's selection passes here: execution, continuation and
 #' replay.
@@ -573,15 +573,14 @@ check_selected_chances <- function(weight, stage, method, call = caller_env()) {
   n <- sum(bad)
   abort_samplyr(
     c(
-      "Stage {stage} selected {n} unit{?s} with no positive chance of
-       selection.",
-      "x" = "A unit selected with chance zero would get an infinite weight.",
+      "At stage {stage}, {n} selected unit{?s} {?has/have} an invalid weight.",
+      "x" = "Each selected unit must have a finite, positive weight.",
       "i" = if (startsWith(method, "pps_") || startsWith(method, "balanced_")) {
-        "Method {.val {method}} returned {?it/them}. Check the sample
-         function its registration gives."
+        "Method {.val {method}} returned {?it/them}. Check the sample function
+         given to {.fn sondage::register_method}."
       }
     ),
-    class = "samplyr_error_zero_chance_selected",
+    class = "samplyr_error_selected_weight_invalid",
     call = call
   )
 }

@@ -18,7 +18,7 @@ test_that("validate_frame returns invisibly TRUE for a valid frame", {
   expect_invisible(validate_frame(design, good_frame))
 })
 
-test_that("validate_frame guards its inputs", {
+test_that("validate_frame() rejects invalid inputs", {
   design <- sampling_design() |>
     stratify_by(region) |>
     draw(n = 4)
@@ -134,7 +134,7 @@ test_that("validate_frame detects MOS problems", {
   )
 })
 
-test_that("validate_frame refuses a PPS pool with no positive size", {
+test_that("validate_frame() rejects a PPS pool with no positive size", {
   frame <- data.frame(
     id = 1:20,
     s = rep(c("a", "b"), each = 10),
@@ -181,7 +181,7 @@ test_that("validate_frame refuses a PPS pool with no positive size", {
   expect_true(validate_frame(sampling_design() |> draw(n = 2), frame))
 })
 
-test_that("a random-size draw follows the route of its probabilities", {
+test_that("a random-size draw is checked by the rule of its probabilities", {
   on.exit(sondage::unregister_method("sized_random"), add = TRUE)
   sondage::register_method(
     "sized_random",
@@ -194,7 +194,7 @@ test_that("a random-size draw follows the route of its probabilities", {
     }
   )
   frame <- data.frame(id = 1:10, size = c(5, 2, rep(0, 8)))
-  # A registered random-size method spreads its take by inclusion_prob().
+  # A registered random-size method spreads its sample size by inclusion_prob().
   for (design in list(
     sampling_design() |>
       draw(n = 3, method = "pps_sized_random", mos = size, on_empty = "silent"),
@@ -208,14 +208,14 @@ test_that("a random-size draw follows the route of its probabilities", {
   )) {
     expect_error(
       validate_frame(design, frame),
-      class = "samplyr_error_mos_positive_short"
+      class = "samplyr_error_mos_too_few_positive"
     )
     expect_error(
       suppressWarnings(
         execute(design, frame, seed = 1),
         classes = "samplyr_warning_mos_zero"
       ),
-      class = "samplyr_error_mos_positive_short"
+      class = "samplyr_error_mos_too_few_positive"
     )
   }
   # pps_poisson caps its probabilities instead, so the same take proceeds.
@@ -237,7 +237,7 @@ test_that("a random-size draw follows the route of its probabilities", {
   }
 })
 
-test_that("validate_frame refuses a take above the units of positive size", {
+test_that("validate_frame() rejects a sample size above the number of units of positive size", {
   on.exit(sondage::unregister_method("sized_wor"), add = TRUE)
   sondage::register_method(
     "sized_wor",
@@ -247,7 +247,7 @@ test_that("validate_frame refuses a take above the units of positive size", {
     },
     probabilities = "exact"
   )
-  # Two units carry all the size, and each design takes three.
+  # Two units have all the size, and each design selects three.
   frame <- data.frame(
     id = 1:10,
     size = c(5, 2, rep(0, 8)),
@@ -264,18 +264,18 @@ test_that("validate_frame refuses a take above the units of positive size", {
   for (design in designs) {
     expect_error(
       validate_frame(design, frame),
-      class = "samplyr_error_mos_positive_short"
+      class = "samplyr_error_mos_too_few_positive"
     )
     expect_error(
       suppressWarnings(
         execute(design, frame, seed = 1),
         classes = "samplyr_warning_mos_zero"
       ),
-      class = "samplyr_error_mos_positive_short"
+      class = "samplyr_error_mos_too_few_positive"
     )
   }
 
-  # The same holds for a registered method and a balanced one at zero size.
+  # The same applies to a registered method and a balanced one at zero size.
   frame$size <- 0
   for (design in designs[c(2, 4)]) {
     expect_error(
@@ -299,22 +299,23 @@ test_that("validate_frame refuses a take above the units of positive size", {
     frame
   ))
 
-  # The message counts the take, not the units of positive size.
+  # The message counts the sample size, not the units of positive size.
   expect_error(
     suppressWarnings(
       execute(designs[[1]], frame, seed = 1),
       classes = "samplyr_warning_mos_zero"
     ),
-    "Cannot draw 3 units by size from 2 units",
-    class = "samplyr_error_mos_positive_short"
+    "A draw of 3 units by size requires",
+    class = "samplyr_error_mos_too_few_positive"
   )
 
-  # Certainty takes the largest unit, and the rest of the take is short.
+  # Certainty selects the largest unit, and the rest of the sample size is
+  # short.
   certain <- sampling_design() |>
     draw(n = 3, method = "pps_brewer", mos = size, certainty_size = 4)
   err <- expect_error(
     validate_frame(certain, frame),
-    class = "samplyr_error_mos_positive_short"
+    class = "samplyr_error_mos_too_few_positive"
   )
   expect_identical(err$payload$n_found, 1L)
   frame$size[3] <- 1
@@ -334,7 +335,7 @@ test_that("validate_frame detects auxiliary variable NA values", {
   )
 })
 
-test_that("validate_frame and execute refuse infinite auxiliary values", {
+test_that("validate_frame() and execute() reject infinite auxiliary values", {
   design <- sampling_design() |>
     draw(n = 2, method = "cube", aux = size)
 
@@ -459,7 +460,7 @@ test_that("the fingerprint argument switches between warn and ignore", {
   )
 })
 
-test_that("designs without a fingerprint validate as before", {
+test_that("a design without a fingerprint is validated without a comparison", {
   expect_no_message(validate_frame(fp_design, good_frame[-1, ]))
 
   no_fp <- read_design(design_json(fp_design))
@@ -471,7 +472,7 @@ test_that("designs without a fingerprint validate as before", {
 # With a tbl_sample frame, validate_frame() warns about linkage problems that
 # would fail at as_svydesign() time, and validation still passes.
 
-test_that("plain data frame frames trigger no phase-linkage warning", {
+test_that("a data frame gives no phase-linkage warning", {
   design <- sampling_design() |>
     stratify_by(region) |>
     draw(n = 4)
@@ -479,7 +480,7 @@ test_that("plain data frame frames trigger no phase-linkage warning", {
   expect_no_warning(validate_frame(design, good_frame))
 })
 
-test_that("phase-2 design with shared unique id passes silently", {
+test_that("a second phase with a shared unique identifier passes without a warning", {
   frame <- data.frame(id = 1:100, x = rnorm(100))
   phase1 <- sampling_design() |>
     cluster_by(id) |>
@@ -564,7 +565,7 @@ test_that("phases that declare no unit link by row position", {
   expect_s3_class(as_svydesign(phase2), "twophase2")
 })
 
-test_that("a phase 2 of whole phase-1 clusters links by row position", {
+test_that("a phase 2 of complete phase-1 clusters links by row position", {
   # psu repeats across the retained rows, so it cannot be the join key.
   frame <- data.frame(
     psu = rep(1:10, each = 5),
@@ -613,7 +614,7 @@ na_psu_design <- function() {
     draw(n = 1)
 }
 
-test_that("a later-stage defect is refused whatever the seed", {
+test_that("a defect at a later stage is rejected with every seed", {
   frame <- na_psu_frame()
   for (seed in 1:20) {
     expect_error(
@@ -629,7 +630,7 @@ test_that("a later-stage defect is refused whatever the seed", {
   )
 })
 
-test_that("separate registers are judged on every reachable unit", {
+test_that("separate registers are checked on every reachable unit", {
   frame <- na_psu_frame()
   psus <- frame[!duplicated(frame$psu), c("psu", "m")]
   for (seed in 1:5) {
@@ -651,7 +652,7 @@ test_that("separate registers are judged on every reachable unit", {
   )
 })
 
-test_that("a defect two stages down is refused before stage 1 draws", {
+test_that("a defect two stages below is rejected before stage 1 is drawn", {
   frame <- na_psu_frame()
   frame$hh <- rep(1:2, length.out = 100)
   frame$st <- "A"
@@ -673,8 +674,9 @@ test_that("a defect two stages down is refused before stage 1 draws", {
   }
 })
 
-test_that("gaps between registers still only warn", {
-  # An empty parent is tolerated until a selected unit falls in it.
+test_that("units missing from the next register give a warning in execute()", {
+  # A parent unit without rows in the next register is accepted unless it
+  # is selected.
   frame <- na_psu_frame()
   frame$st <- "A"
   psus <- frame[!duplicated(frame$psu), c("psu", "m")]
@@ -692,7 +694,7 @@ test_that("gaps between registers still only warn", {
   expect_s3_class(s, "tbl_sample")
 })
 
-test_that("execute() and validate_frame() refuse frame defects by class", {
+test_that("execute() and validate_frame() reject frame defects with the same class", {
   pps <- sampling_design() |> draw(n = 3, method = "pps_brewer", mos = size)
   strata <- sampling_design() |> stratify_by(region) |> draw(n = 2)
   clusters <- sampling_design() |> cluster_by(psu) |> draw(n = 2)
@@ -748,7 +750,7 @@ test_that("execute() and validate_frame() refuse frame defects by class", {
   )
 })
 
-test_that("validate_frame reads a listing by hit as execute does", {
+test_that("validate_frame() reads a listing by hit as execute() does", {
   bern <- function(design, prn) {
     draw(
       design,
@@ -769,18 +771,18 @@ test_that("validate_frame reads a listing by hit as execute does", {
     bern(v)
   first <- execute(design, data.frame(psu = 1L), stages = 1, seed = 1)
   expect_identical(first$.draw_1, 1:2)
-  # Each hit lists the unit with a PRN of its own.
+  # Each hit lists the unit with a separate PRN.
   listing <- data.frame(psu = 1L, ssu = 1L, .draw_1 = 1:2, u = c(0.1, 0.2))
   expect_true(validate_frame(first, listing, stages = 2))
   expect_no_error(execute(first, listing, stages = 2, seed = 2))
-  # A value that varies inside one hit is refused by both.
+  # A value that varies inside one hit is an error in both.
   varying <- data.frame(
     psu = 1L,
     ssu = 1L,
     .draw_1 = c(1L, 1L, 2L, 2L),
     u = c(0.1, 0.3, 0.2, 0.2)
   )
-  # A hit the stage did not make, and a hit left out, are refused by both.
+  # A hit the stage did not make, and an omitted hit, are an error in both.
   unmade <- transform(listing, .draw_1 = 3:4)
   for (route in list(validate_frame, execute)) {
     expect_error(
@@ -789,7 +791,7 @@ test_that("validate_frame reads a listing by hit as execute does", {
     )
     expect_error(
       route(first, unmade, stages = 2),
-      "names 2 draws the previous stage did not make",
+      "has 2 draws that were not made at the previous stage",
       class = "samplyr_error_frame_draws"
     )
     expect_error(
@@ -811,7 +813,7 @@ strata_frame <- function() {
   )
 }
 
-test_that("a size for a stratum the frame lacks is refused, not dropped", {
+test_that("a size for a stratum absent from the frame is rejected", {
   frame <- strata_frame()
   designs <- list(
     named_n = sampling_design() |>
@@ -856,7 +858,7 @@ test_that("a size for a stratum the frame lacks is refused, not dropped", {
   expect_identical(nrow(s), 10L)
 })
 
-test_that("a later stage is judged on every parent it could reach", {
+test_that("a later stage is checked on every parent unit it can reach", {
   skip_if_slow()
   frame <- strata_frame()
   # z exists in PSU 12 only. Most parents lack it, and that is normal.
@@ -883,7 +885,7 @@ test_that("a later stage is judged on every parent it could reach", {
   }
 
   # A fraction keyed on every unit of the frame, as a take-all table is.
-  # Every pool holds one unit, so the half rounds up to all of them.
+  # Every pool has one unit, so the half rounds up to all of them.
   frame$ea <- frame$id
   by_ea <- data.frame(ea = frame$ea, frac = 0.5)
   design <- sampling_design() |>
@@ -900,7 +902,7 @@ test_that("a later stage is judged on every parent it could reach", {
   expect_s3_class(s, "tbl_sample")
 })
 
-test_that("a continuation is judged on the register it is given", {
+test_that("a continuation is checked on the register it is given", {
   frame <- strata_frame()
   design <- sampling_design() |>
     add_stage() |>
@@ -929,7 +931,7 @@ test_that("a continuation is judged on the register it is given", {
   expect_no_error(validate_frame(first, frame))
 })
 
-test_that("a take table over every parent continues on a selected listing", {
+test_that("a table of sizes over every parent unit applies to a selected listing", {
   # The table is set before stage 1. The listing covers the selected PSUs.
   areas <- data.frame(psu = 1:4)
   frame <- expand.grid(hh = 1:10, psu = 1:4)
@@ -981,7 +983,7 @@ test_that("a take table over every parent continues on a selected listing", {
   )
 })
 
-test_that("a take keyed by a selected ancestor holds through every remaining stage", {
+test_that("a size keyed by a selected ancestor applies at every remaining stage", {
   # Resuming stages 2 and 3 together must accept what resuming them one call
   # at a time accepts.
   areas <- data.frame(psu = 1:4)
@@ -1092,8 +1094,8 @@ test_that("a named size that misses a stratum has the table form's class", {
   )
 })
 
-test_that("validate_frame() and execute() refuse the same pools before drawing", {
-  # Certainty units beyond the take, at one stage, by stratum and at stage 2.
+test_that("validate_frame() and execute() reject the same pools before the draw", {
+  # Certainty units beyond the sample size: one stage, by stratum, stage 2.
   overflow <- list(
     one = list(
       sampling_design() |>
@@ -1138,7 +1140,7 @@ test_that("validate_frame() and execute() refuse the same pools before drawing",
   }
 
   # One EA whose households all have size 0, drawn on some seeds only: the
-  # refusal no longer depends on the seed.
+  # error no longer depends on the seed.
   frame <- data.frame(
     ea = rep(1:10, each = 5),
     hh = 1:50,
@@ -1166,7 +1168,7 @@ test_that("validate_frame() and execute() refuse the same pools before drawing",
   expect_true(any(drawn_ea_1) && !all(drawn_ea_1))
 })
 
-test_that("on_capped = 'error' on a certainty plan's take stage names the plan", {
+test_that("on_capped = 'error' at the sampled stage of a certainty plan names the plan", {
   plan <- certainty_plan_fixture()
   err <- expect_error(
     sampling_design() |>

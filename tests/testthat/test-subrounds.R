@@ -9,10 +9,10 @@ pps_12 <- function() {
     draw(n = 12, method = "pps_systematic", mos = households)
 }
 
-test_that("a certainty unit takes one period like any other", {
+test_that("a certainty unit belongs to one subround like any other unit", {
   skip_if_slow()
   # Poura's largest urban EA is certain at n = 12, so a count would keep
-  # it apart and leave the twelve panels unbalanced.
+  # it separate and leave the twelve panels unbalanced.
   certain_period <- integer(0)
   for (seed in 1:20) {
     sample <- suppressMessages(
@@ -26,7 +26,7 @@ test_that("a certainty unit takes one period like any other", {
   expect_gt(length(unique(certain_period)), 1L)
 })
 
-test_that("a count keeps certainty units in a pool of their own", {
+test_that("a count assigns certainty units in a separate pool", {
   sample <- suppressMessages(
     execute(pps_12(), poura_urban(), seed = 1, panels = 12),
     classes = c(
@@ -59,7 +59,7 @@ test_that("a subrounds record assigns certainty with one pool per stratum", {
   expect_identical(record$schedule$active, as.vector(diag(12) == 1))
 })
 
-test_that("strata allocated in multiples of k get equal subrounds", {
+test_that("strata allocated in multiples of k have equal subrounds", {
   sample <- sampling_design() |>
     stratify_by(region) |>
     draw(
@@ -74,7 +74,7 @@ test_that("strata allocated in multiples of k get equal subrounds", {
   expect_true(all(counts == 2L))
 })
 
-test_that("a stratum with fewer units than subrounds is refused", {
+test_that("a stratum with fewer units than subrounds is rejected", {
   frame <- data.frame(
     st = rep(c("a", "b"), c(30, 20)),
     id = 1:50
@@ -87,7 +87,7 @@ test_that("a stratum with fewer units than subrounds is refused", {
     error = identity
   )
   expect_s3_class(err, "samplyr_error_panel_small_pool")
-  expect_match(conditionMessage(err), "Every subround needs units")
+  expect_match(conditionMessage(err), "Every subround requires units")
   expect_match(
     cli::ansi_strip(conditionMessage(err)),
     "\"st = b (5)\"",
@@ -106,12 +106,12 @@ test_that("a stratum with fewer units than subrounds is refused", {
   )
 })
 
-test_that("subrounds() takes one whole number of at least 2", {
+test_that("subrounds() requires one whole number of at least 2", {
   expect_error(subrounds(1), class = "samplyr_error_panel_count")
   expect_error(subrounds(c(2, 3)), class = "samplyr_error_panel_count")
   expect_error(subrounds("a"), class = "samplyr_error_panel_count")
   expect_error(subrounds(2.5), class = "samplyr_error_panel_count")
-  # A count beyond R's integers is refused, not coerced to NA.
+  # A count beyond R's integers is an error, not coerced to NA.
   expect_no_warning(expect_error(
     subrounds(2^31),
     class = "samplyr_error_panel_count"
@@ -131,7 +131,7 @@ test_that("subrounds() takes one whole number of at least 2", {
   expect_error(format(subrounds(12), width = 20), class = "rlib_error_dots")
 })
 
-test_that("a rotation program refuses a selection split into subrounds", {
+test_that("a rotation program rejects a selection divided into subrounds", {
   sample <- suppressMessages(
     execute(pps_12(), poura_urban(), seed = 1, panels = subrounds(12)),
     classes = "samplyr_message_certainty_selected"
@@ -145,7 +145,7 @@ test_that("a rotation program refuses a selection split into subrounds", {
   )
 })
 
-test_that("subrounds below the first stage spread a unit's children", {
+test_that("subrounds below the first stage spread the units of one parent", {
   frame <- data.frame(
     psu = rep(1:6, each = 30),
     size = rep(c(500, 10, 10, 10, 10, 10), each = 30)
@@ -168,9 +168,9 @@ test_that("subrounds below the first stage spread a unit's children", {
   expect_true(all(per_psu == 3L))
 })
 
-## A period materialized by subround, and the header lines
+## A period drawn by subround, and the header lines
 
-test_that("each subround is an occasion of its own with exact weights", {
+test_that("each subround can be returned with its exact weights", {
   sample <- sampling_design() |>
     stratify_by(region) |>
     draw(
@@ -186,7 +186,7 @@ test_that("each subround is an occasion of its own with exact weights", {
     ids <- period$.sample_id
     expect_setequal(ids, sample$.sample_id[sample$.panel == t])
     # Each region's 24 EAs form one block of 2k units with two per period,
-    # so the activation chance is 2/24 and the factor 12.
+    # so the activation probability is 2/24 and the factor 12.
     full <- sample$.weight[match(ids, sample$.sample_id)]
     expect_equal(period$.weight, full * 12)
     seen <- c(seen, ids)
@@ -195,7 +195,7 @@ test_that("each subround is an occasion of its own with exact weights", {
   expect_setequal(seen, sample$.sample_id)
 })
 
-test_that("a certainty unit is in its own period only", {
+test_that("a certainty unit is only in the occasion of its subround", {
   sample <- suppressMessages(
     execute(pps_12(), poura_urban(), seed = 1, panels = subrounds(12)),
     classes = "samplyr_message_certainty_selected"
@@ -298,7 +298,7 @@ test_that("a subrounds sample round-trips and replays as subrounds", {
   expect_identical(tabulate(replayed$.panel, 12), rep(1L, 12))
 })
 
-## A count with certainty units says what it does with them
+## A count with certainty units reports what it does with them
 
 capture_panel_certainty <- function(expr) {
   found <- list()
@@ -423,7 +423,7 @@ test_that("uneven strata are named with their range", {
   )
 })
 
-test_that("many uneven strata are cut short", {
+test_that("a long list of uneven strata is truncated", {
   block <- subrounds_block(subrounds_by_region(25))
   expect_identical(block[2], "  even    0/13 strata")
   expect_match(block[3], "^  uneven  Boucle du Mouhoun 2 to 3, ")
@@ -484,9 +484,10 @@ test_that("periods of a first stage list their units before the next stage", {
   )
 })
 
-test_that("an occasion exports a certainty unit of its subround as a draw", {
+test_that("an occasion exports the certainty units of its subround as a sample without replacement", {
   skip_if_not_installed("survey")
-  # Every unit is certain, and each subround visits three of the twelve.
+  # Every unit is selected with certainty, and each subround has three of
+  # the twelve.
   frame <- data.frame(id = 1:12, y = seq(10, 120, 10), m = 10)
   master <- execute(
     sampling_design() |>
@@ -498,7 +499,7 @@ test_that("an occasion exports a certainty unit of its subround as a draw", {
   expect_true(all(master$.certainty_1))
   occasion <- execute(master, period = 1, subround = 1)
   expect_identical(nrow(occasion), 3L)
-  # The master varies not at all, and the subround draws 3 of the 12
+  # The master has no variance, and the subround is a sample of 3 of the 12
   # without replacement (closed form).
   expected <- 12^2 * (1 - 3 / 12) * stats::var(occasion$y) / 3
   svy <- as_svydesign(occasion)
@@ -536,13 +537,13 @@ test_that("an occasion exports a certainty unit of its subround as a draw", {
     tolerance = 1e-12
   )
 
-  # Beside units drawn at random, a certainty unit stays in its pool, so no
+  # With units drawn at random, a certainty unit stays in its pool, so no
   # drawn unit is left alone in a stratum.
   mixed <- data.frame(id = 1:40, m = c(rep(60, 4), rep(1, 36)))
   mixed$y <- c(200, 80, 150, 20, (1:36 * 7) %% 19)
   withr::local_options(survey.lonely.psu = "fail")
   drawn_alone <- logical(0)
-  # Seeds 8 and 14 leave one drawn unit beside two certainty units.
+  # Seeds 8 and 14 give one drawn unit with two certainty units.
   for (seed in c(1, 3, 8, 14)) {
     master <- suppressMessages(
       execute(

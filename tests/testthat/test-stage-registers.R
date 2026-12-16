@@ -1,5 +1,5 @@
 # One register per stage, and the continuation linkage between them.
-# Fixtures live in helper-stage-registers.R.
+# Fixtures are in helper-stage-registers.R.
 
 ## Golden equivalence
 #
@@ -100,7 +100,7 @@ test_that("the frame count must be one or one per executed stage", {
 })
 
 test_that("the frame count error names the stages being executed", {
-  # Labels are optional, so the message carries the position either way.
+  # Labels are optional, so the message gives the position in both cases.
   expect_error(
     execute(mf_design(), mf_schools(), mf_classes(), seed = 7),
     "stage 1 \"Schools\"",
@@ -125,13 +125,13 @@ test_that("a check before drawing words its frame errors as reading", {
   short <- list(mf_schools(), mf_classes())
   expect_error(
     execute(design, short, seed = 7),
-    "This call executes 3 stages",
+    "This call executes 3 stages, and",
     class = "samplyr_error_frame_count"
   )
   for (check in list(variance_estimators, frame_summary, validate_frame)) {
     expect_error(
       check(design, short),
-      "This call reads 3 stages without drawing",
+      "This call reads 3 stages without selection",
       class = "samplyr_error_frame_count"
     )
   }
@@ -140,7 +140,7 @@ test_that("a check before drawing words its frame errors as reading", {
   for (check in list(variance_estimators, frame_summary)) {
     expect_error(
       check(design, gap),
-      "the previous stage can select",
+      "that can be selected at the previous stage",
       class = "samplyr_error_frame_missing_parent"
     )
   }
@@ -322,7 +322,7 @@ test_that("ancestry types must be join-compatible", {
   )
 })
 
-test_that("compound keys survive punctuation and braces", {
+test_that("compound keys are kept with punctuation and braces", {
   # A key containing cli markup is data, not a template.
   schools <- mf_schools()
   schools$school_id <- c("S/1", "S{2}", "S 3", "S-4")
@@ -525,7 +525,7 @@ test_that("a continuation keeps the measure of size of every completed stage", {
   )
 })
 
-test_that("a lower register's own column of the same name is kept", {
+test_that("the column of a lower register with the same name is kept", {
   r <- mos_registers()
   # The segment register names its own measure mos, and stage 2 uses it.
   segments <- r$segments
@@ -537,7 +537,7 @@ test_that("a lower register's own column of the same name is kept", {
   own <- stats::setNames(segments$mos, seg_key)
   expect_identical(s2$mos, unname(own[paste(s2$ea, s2$segment)]))
 
-  # A household register holding a mos column of its own, which no stage
+  # A household register with a separate mos column, which no stage
   # selects on, keeps it without a conflict.
   households <- r$households
   households$mos <- 1L
@@ -549,7 +549,7 @@ test_that("a lower register's own column of the same name is kept", {
   expect_true("segment_count" %in% names(s))
 })
 
-test_that("every column with one value per selected unit is carried, in every form", {
+test_that("every column with one value per selected unit is copied, in every form", {
   r <- mos_registers()
   r$eas$gps <- sprintf("g%02d", 1:20)
   r$segments$seg_name <- paste(r$segments$ea, r$segments$segment, sep = "-")
@@ -576,7 +576,7 @@ test_that("every column with one value per selected unit is carried, in every fo
   expect_setequal(names(registers), names(one_frame))
 })
 
-test_that("a column that varies within a selected unit is not carried", {
+test_that("a column that varies within a selected unit is not copied", {
   r <- mos_registers()
   # Two rows per EA in the stage-1 register, which differ in `visit` only.
   eas <- r$eas[rep(seq_len(nrow(r$eas)), each = 2), ]
@@ -600,7 +600,7 @@ test_that("a column that varies within a selected unit is not carried", {
 
 test_that("an earlier stage's measure never stands in for this stage's", {
   r <- mos_registers()
-  # Stage 2 asks for mos, and the segment register does not have it.
+  # Stage 2 requires mos, and the segment register does not have it.
   s1 <- mos_design("mos") |> execute(r$eas, seed = 1, stages = 1)
   expect_error(
     execute(s1, r$segments, seed = 2, stages = 2),
@@ -608,7 +608,7 @@ test_that("an earlier stage's measure never stands in for this stage's", {
   )
 })
 
-test_that("a stratum introduced at a later stage also survives", {
+test_that("a stratum introduced at a later stage is also kept", {
   classes <- mf_classes()
   classes$track <- rep(c("Science", "Arts"), times = 4)
 
@@ -624,7 +624,8 @@ test_that("a stratum introduced at a later stage also survives", {
     add_stage("Students") |>
     draw(n = 2)
 
-  # Each school holds one class per track, so the class stage takes them all.
+  # Each school has one class per track, so all are selected at the class
+  # stage.
   expect_warning(
     sample <- execute(design, mf_schools(), classes, mf_students(), seed = 7),
     class = "samplyr_warning_census"
@@ -667,8 +668,8 @@ test_that("a disagreeing copy in the lower frame is an error", {
   )
 })
 
-test_that("carrying a variable does not reorder the frame it samples from", {
-  # Systematic selection reads frame order, so the join must not reorder rows.
+test_that("copying a variable does not reorder the frame of the stage", {
+  # Systematic selection depends on frame order, so the join keeps row order.
   design <- sampling_design() |>
     add_stage("Schools") |>
     stratify_by(school_type) |>
@@ -695,7 +696,7 @@ test_that("carrying a variable does not reorder the frame it samples from", {
   expect_identical(needs_join$.weight, no_join$.weight)
 })
 
-test_that("carry-forward handles non-syntactic strata names", {
+test_that("copying handles non-syntactic strata names", {
   schools <- mf_schools()
   names(schools)[names(schools) == "school_type"] <- "school type"
 
@@ -714,7 +715,7 @@ test_that("carry-forward handles non-syntactic strata names", {
   expect_true("school type" %in% names(sample))
 })
 
-test_that("an unstratified stage between stratified stages carries both", {
+test_that("an unstratified stage between stratified stages copies both strata", {
   classes <- mf_classes()
   students <- mf_students()
   students$sex <- rep(c("F", "M", "F"), times = 8)
@@ -807,7 +808,7 @@ test_that("a register missing parent ancestry fails as a samplyr error", {
   expect_false(grepl("undefined columns selected", conditionMessage(err)))
 })
 
-test_that("a stage-1 stratum held only in the school register survives", {
+test_that("a stage-1 stratum stored only in the school register is kept", {
   sample <- execute(
     mf_design(),
     mf_schools(),
@@ -824,7 +825,7 @@ test_that("a stage-1 stratum held only in the school register survives", {
   expect_false(any(grepl("\\.[xy]$", names(sample))))
 })
 
-test_that("normalized registers export to survey with carried strata", {
+test_that("normalized registers are exported to survey with the copied strata", {
   skip_if_not_installed("survey")
   # One school per type makes the strata lonely, which is tested elsewhere.
   withr::local_options(survey.lonely.psu = "adjust")
@@ -842,7 +843,7 @@ test_that("normalized registers export to survey with carried strata", {
 
 ## Execution paths, metadata and digest
 
-test_that("a carried column is not attributed to the frame it was joined onto", {
+test_that("a copied column is not attributed to the frame it was joined onto", {
   # school_type comes from the school register, never the class register.
   sample <- execute(
     mf_design(),
@@ -883,7 +884,7 @@ test_that("separate registers work in every digest mode", {
   }
 })
 
-test_that("each register is recorded as its own frame", {
+test_that("each register is recorded as a separate frame", {
   sample <- execute(
     mf_design(),
     mf_schools(),
@@ -1016,8 +1017,8 @@ test_that("compound ancestry keys are matched exactly, not as pasted text", {
     add_stage() |>
     draw(n = 1)
 
-  # Correct values must not be read as a conflict. Each school holds one
-  # class, so the class stage takes them all.
+  # Correct values must not be read as a conflict. Each school has one
+  # class, so all are selected at the class stage.
   agreeing <- students
   agreeing$school_type <- rep(c("P", "Q"), each = 2)
   expect_warning(
@@ -1075,7 +1076,7 @@ test_that("internal temporary columns do not collide with frame columns", {
   expect_true(all(wr$.prev_weight %in% frame$.prev_weight))
 })
 
-test_that("a previous-phase frame is fingerprinted as supplied", {
+test_that("a previous-phase frame is fingerprinted as given", {
   frame <- data.frame(psu = rep(1:8, each = 5), id = seq_len(40), y = 1)
   phase1 <- sampling_design() |>
     cluster_by(psu) |>
@@ -1138,7 +1139,7 @@ test_that("a single frame for a single stage is neither shared nor separate", {
 })
 
 test_that("clustered PRN and control variables must be cluster-constant", {
-  # Selection reads one row per cluster, so varying values depend on row order.
+  # Selection uses one row per cluster, so varying values depend on row order.
   frame <- data.frame(
     cluster = rep(1:6, each = 4),
     mos = rep(c(50, 40, 30, 20, 10, 5), each = 4),
@@ -1179,8 +1180,8 @@ test_that("clustered PRN and control variables must be cluster-constant", {
 
 ## Phase linkage and two-phase export
 
-test_that("phase-1 identifiers survive a normalized later register", {
-  # The element register carries hh but not psu.
+test_that("phase-1 identifiers are kept with a normalized later register", {
+  # The element register has hh but not psu.
   frame <- data.frame(
     psu = rep(1:10, each = 20),
     hh = rep(1:100, each = 2),
@@ -1207,7 +1208,7 @@ test_that("phase-1 identifiers survive a normalized later register", {
   expect_true(all(phase2$psu %in% phase1$psu))
 })
 
-test_that("a phase-2 unit spanning phase-1 PSUs is refused before any stage draws", {
+test_that("a phase-2 unit spanning phase-1 PSUs is rejected before any stage is drawn", {
   # Stage 1 reads the phase-1 sample, where a household now spans two PSUs.
   frame <- data.frame(
     psu = rep(1:10, each = 20),
@@ -1299,7 +1300,7 @@ test_that("continuing a phase keeps its link and does not reapply its weight", {
   expect_false("._prev_phase_weight" %in% names(continued))
 })
 
-test_that("phase-2 rows drawn from phase 1 link by position, whatever the keys", {
+test_that("phase-2 rows drawn from phase 1 link by position, with any keys", {
   skip_if_not_installed("survey")
   frame <- data.frame(
     psu = rep(1:10, each = 20),
@@ -1331,7 +1332,7 @@ test_that("phase-2 rows drawn from phase 1 link by position, whatever the keys",
         as_svydesign(phase2, method = "approx"),
         classes = c(
           "samplyr_warning_twophase_across_units",
-          "samplyr_warning_twophase_approx"
+          "samplyr_warning_twophase_approximation"
         )
       ),
       "twophase"
@@ -1356,7 +1357,7 @@ test_that("each phase numbers the rows of the phase it was drawn from", {
   )
 })
 
-test_that("register rows link by declared keys, and an ambiguous key refuses", {
+test_that("register rows link by declared keys, and an ambiguous key is rejected", {
   skip_if_not_installed("survey")
   households <- data.frame(village = rep(1:10, each = 5), hh = 1:50, x = 1)
   persons <- data.frame(
@@ -1380,7 +1381,7 @@ test_that("register rows link by declared keys, and an ambiguous key refuses", {
     class = "samplyr_warning_phase_linkage"
   )
   phase2 <- execute(design, list(phase1, persons), seed = 1)
-  # Persons come from their own register, so they carry no phase-1 row.
+  # Persons come from their own register, so they have no phase-1 row.
   expect_false(".phase1_row" %in% names(phase2))
   expect_match(
     variance_estimators(phase2)$sample_risk[1],
@@ -1417,6 +1418,46 @@ test_that("a mistyped or missing bridge key is reported as a bridge failure", {
     samplyr:::resolve_phase_bridge("psu", "hh", df1, df2_many),
     c("psu", "hh")
   )
+
+  # Integer and double keys are compatible.
+  df2_double <- data.frame(psu = c(1, 2), hh = c(1, 2))
+  expect_identical(
+    samplyr:::resolve_phase_bridge("psu", "hh", df1, df2_double),
+    c("psu", "hh")
+  )
+
+  # The keys match as combinations: (1, 2) is absent although 1 and 2 occur,
+  # and only the combinations of phase 2 must match one phase-1 row.
+  p1 <- data.frame(psu = c(1L, 2L, 2L), hh = c(1L, 2L, 2L))
+  cnd <- expect_error(
+    samplyr:::resolve_phase_bridge(
+      "psu",
+      "hh",
+      p1,
+      data.frame(psu = 1, hh = 2)
+    ),
+    class = "samplyr_error_twophase_bridge"
+  )
+  expect_match(conditionMessage(cnd), "Each combination of values")
+  expect_identical(
+    samplyr:::resolve_phase_bridge(
+      "psu",
+      "hh",
+      p1,
+      data.frame(psu = 1, hh = 1)
+    ),
+    c("psu", "hh")
+  )
+  cnd <- expect_error(
+    samplyr:::resolve_phase_bridge(
+      "psu",
+      "hh",
+      p1,
+      data.frame(psu = 2, hh = 2)
+    ),
+    class = "samplyr_error_twophase_bridge"
+  )
+  expect_match(conditionMessage(cnd), "must match exactly one phase-1 row")
 })
 
 test_that("two-phase export agrees with a hand-built survey reference", {
@@ -1444,10 +1485,10 @@ test_that("two-phase export agrees with a hand-built survey reference", {
     execute(phase1, seed = 2)
 
   # Phase 2 subsamples inside the PSUs, so survey's simple variance
-  # overstates, and the export says so while matching survey.
+  # overstates, and the export reports it while matching survey.
   expect_warning(
     exported <- quiet_across(as_svydesign(phase2, method = "simple")),
-    class = "samplyr_warning_twophase_approx"
+    class = "samplyr_warning_twophase_approximation"
   )
   expect_s3_class(exported, "twophase")
   # The default method must also survive a multistage phase 2.
@@ -1500,7 +1541,7 @@ test_that("two-phase export agrees with a hand-built survey reference", {
   }
 })
 
-test_that("a legacy mid-stage element sample is still refused at export", {
+test_that("a legacy element sample in the middle of a design is rejected at export", {
   skip_if_not_installed("survey")
   # This shape cannot be executed, so it is fabricated as a saved object.
   frame <- data.frame(
@@ -1639,7 +1680,7 @@ test_that("a previous-phase frame is preflighted on its stripped schema", {
   expect_identical(.Random.seed, before)
 })
 
-test_that("a phase key the previous phase does not carry is refused", {
+test_that("a phase key absent from the previous phase is rejected", {
   frame <- data.frame(
     psu = rep(1:8, each = 5),
     hh = rep(1:20, each = 2),
@@ -1668,7 +1709,7 @@ test_that("a phase key the previous phase does not carry is refused", {
   expect_identical(.Random.seed, before)
 })
 
-test_that("an ambiguous replicate is caught before any replicate draws", {
+test_that("an ambiguous replicate is caught before any replicate is drawn", {
   # Households nest inside PSUs, so only the edit below breaks replicate 2.
   frame <- data.frame(
     psu = rep(1:8, each = 6),
@@ -1906,7 +1947,7 @@ test_that("a continuation preflights one register per remaining stage", {
     class = "samplyr_error_frame_missing_ancestry"
   )
 
-  # One frame with two stages left cannot say which it is, in either verb.
+  # One frame with two stages left cannot identify the stage, in either verb.
   expect_error(
     validate_frame(stage1, list(mf_classes())),
     class = "samplyr_error_ambiguous_continuation"
@@ -1981,7 +2022,7 @@ test_that("the receipt records the frame mode and the stage mapping", {
   expect_identical(shared_record$stage_frame_index, rep(1L, 3))
 })
 
-test_that("a chained receipt takes the registers of every call, in call order", {
+test_that("a chained receipt records the registers of every call, in call order", {
   skip_if_slow()
   schools <- mf_schools()
   stage1 <- execute(mf_design(), schools, stages = 1, seed = 2)
@@ -2001,7 +2042,7 @@ test_that("a chained receipt takes the registers of every call, in call order", 
   path <- withr::local_tempfile(fileext = ".json")
   expect_error(
     write_design(continued, path, frame = list(mf_classes(), mf_students())),
-    class = "samplyr_error_serialization_frame_count"
+    class = "samplyr_error_serialize_frame_count"
   )
   frames <- list(schools, list(mf_classes(), mf_students()))
   write_design(continued, path, frame = frames)
@@ -2032,6 +2073,52 @@ test_that("a chained receipt takes the registers of every call, in call order", 
   expect_identical(
     lapply(as.data.frame(replayed), identity),
     lapply(as.data.frame(continued), identity)
+  )
+})
+
+# A later phase given a register with the earlier sample was counted as
+# reading no frame from the caller, so the writer and the replay refused the
+# frames of every call, and the replay drew the phase from the earlier
+# sample alone.
+test_that("a later phase with a register is written and replayed with it", {
+  ea_frame <- data.frame(ea = 1:10, mos = c(3, 5, 2, 8, 4, 6, 7, 3, 9, 5))
+  hh_frame <- data.frame(ea = rep(1:10, each = 6), hh = 1:60)
+  phase1 <- sampling_design() |>
+    cluster_by(ea) |>
+    draw(n = 6, method = "pps_brewer", mos = mos)
+  # fmt: skip
+  phase2 <- sampling_design() |>
+    add_stage() |>
+      cluster_by(ea) |>
+      draw(n = 4) |>
+    add_stage() |>
+      draw(n = 2)
+  p1 <- suppressMessages(execute(phase1, ea_frame, seed = 1))
+  p2 <- execute(phase2, list(p1, hh_frame), seed = 2)
+  same <- function(x) {
+    expect_identical(
+      lapply(as.data.frame(x), identity),
+      lapply(as.data.frame(p2), identity)
+    )
+  }
+  frames <- list(ea_frame, hh_frame)
+  same(suppressMessages(replay_design(p2, frames)))
+  same(suppressMessages(replay_design(p2, list(ea_frame, list(hh_frame)))))
+  path <- withr::local_tempfile(fileext = ".json")
+  write_design(p2, path, frame = frames)
+  expect_length(
+    attr(read_design(path), "portable_frame_info")[["fingerprints"]],
+    2L
+  )
+  same(suppressMessages(replay_design(read_design(path), frames)))
+  expect_error(
+    replay_design(read_design(path), list(ea_frame, p1, hh_frame)),
+    class = "samplyr_error_replay_frame_count"
+  )
+  # The frame of the first call does not stand for the register.
+  expect_error(
+    replay_design(read_design(path), ea_frame),
+    class = "samplyr_error_replay_frame_mismatch"
   )
 })
 
@@ -2075,7 +2162,7 @@ test_that("registers round trip through a design file and replay", {
   expect_identical(replayed$.weight, sample$.weight)
 })
 
-test_that("frame labels survive as diagnostics only", {
+test_that("frame labels are kept for diagnostics only", {
   schools <- mf_schools()
   classes <- mf_classes()
   students <- mf_students()
@@ -2156,7 +2243,7 @@ test_that("a receipt without frame-mode fields is read as one frame", {
   )
 })
 
-test_that("a sample carrying no frame record is read as one frame", {
+test_that("a sample without a frame record is read as one frame", {
   sample <- execute(mf_design(), mf_hierarchy(), seed = 7)
   metadata <- attr(sample, "metadata")
   metadata$frame_schedule <- NULL
@@ -2174,8 +2261,8 @@ test_that("a sample carrying no frame record is read as one frame", {
 
 ## Validation models the transitions execution performs
 
-test_that("a carried stratum absent from a lower register is not a defect", {
-  # Stage 2 is judged against the frame it sees, which carries the stratum.
+test_that("a copied stratum absent from a lower register is not a defect", {
+  # Stage 2 is checked against its frame, which has the stratum.
   design <- sampling_design() |>
     add_stage("Schools") |>
     stratify_by(school_type) |>
@@ -2197,12 +2284,12 @@ test_that("a carried stratum absent from a lower register is not a defect", {
     validate_frame(design, list(mf_schools(), mf_classes(), mf_students()))
   )
 
-  # The same holds for a continuation, whose next stage reads its own register.
+  # The same applies to a continuation, whose next stage uses its register.
   stage1 <- execute(design, mf_schools(), stages = 1, seed = 7)
   expect_true(validate_frame(stage1, mf_classes(), stages = 2))
 })
 
-test_that("a lower register that contradicts a carried variable is refused", {
+test_that("a lower register that contradicts a copied variable is rejected", {
   classes <- mf_classes()
   classes$school_type <- "Wrong"
 
@@ -2216,7 +2303,7 @@ test_that("a lower register that contradicts a carried variable is refused", {
   )
 })
 
-test_that("a phase-2 unit spanning phase-1 PSUs is refused by validation too", {
+test_that("a phase-2 unit spanning phase-1 PSUs is also rejected by validation", {
   frame <- data.frame(
     psu = rep(1:10, each = 20),
     hh = rep(1:100, each = 2),
@@ -2313,7 +2400,7 @@ test_that("a phase 2 of whole phase-1 villages, or villages then households, lin
   expect_setequal(checked, c("whole", "nested"))
 })
 
-test_that("a phase-2 unit spanning phase-1 villages is refused, naming them", {
+test_that("a phase-2 unit spanning phase-1 villages is rejected, and the error names them", {
   phase1 <- follow_up_phase1()
   districts <- sampling_design() |> cluster_by(district) |> draw(n = 2)
   expect_error(
@@ -2326,7 +2413,7 @@ test_that("a phase-2 unit spanning phase-1 villages is refused, naming them", {
   )
 })
 
-test_that("each hit of a multi-hit phase 1 is a primary unit of its own", {
+test_that("each hit of a phase 1 with repeated selections is a separate primary unit", {
   frame <- follow_up_frame()
   frame$mos <- rep(c(30, rep(1, 19)), each = 10)
   design1 <- sampling_design() |>
@@ -2355,9 +2442,9 @@ test_that("each hit of a multi-hit phase 1 is a primary unit of its own", {
   expect_identical(phase1$.draw_1[phase2$.phase1_row], phase2$.phase1_draw_1)
 })
 
-test_that("a register stage still needs the phase keys constant within its units", {
+test_that("a register stage requires the phase keys to be constant within its units", {
   phase1 <- follow_up_phase1()
-  # A dwelling of the register holds two households of phase 1.
+  # A dwelling of the register contains two households of phase 1.
   register <- data.frame(
     village = rep(sprintf("v%02d", 1:20), each = 10),
     hh = rep(1:10, 20),
@@ -2406,7 +2493,7 @@ test_that("a continuation reports gaps only among units it can reach", {
   )
 })
 
-test_that("a separate listing is refused when phase 1 weighted its parent's rows unequally", {
+test_that("a separate listing is rejected when the rows of a phase-1 parent have unequal weights", {
   frame <- expand.grid(ea = 1:10, hh = 1:10)
   frame$grp <- ifelse(frame$hh <= 5, "A", "B")
   phase1 <- sampling_design() |>
@@ -2419,7 +2506,7 @@ test_that("a separate listing is refused when phase 1 weighted its parent's rows
     draw(n = 4) |>
     add_stage("hh") |>
     draw(n = 3)
-  # The listing holds households phase 1 did not draw, and an EA's drawn
+  # The listing contains households not drawn in phase 1, and an EA's drawn
   # households weigh 1 or 2.5, so a listed household has no phase weight.
   expect_error(
     execute(design, phase1, frame, seed = 7),
@@ -2430,7 +2517,7 @@ test_that("a separate listing is refused when phase 1 weighted its parent's rows
     execute(staged, frame, seed = 8),
     class = "samplyr_error_phase_key_ambiguous"
   )
-  # Phase 1 drew whole EAs, so every listed household takes its EA's
+  # Phase 1 drew whole EAs, so every listed household has its EA's
   # weight: 10 / 5, then 5 / 2, then 10 / 3.
   eas <- sampling_design() |>
     cluster_by(ea) |>
@@ -2469,7 +2556,7 @@ test_that("a single unnamed list is the same call as separate frames", {
   expect_identical(mf_keys(dots), mf_keys(listed))
   expect_identical(dots$.weight, listed$.weight)
 
-  # The recorded mapping cannot tell the spellings apart either.
+  # The recorded mapping cannot distinguish the spellings either.
   expect_identical(
     attr(dots, "metadata")$frame_schedule,
     attr(listed, "metadata")$frame_schedule
@@ -2522,7 +2609,7 @@ test_that("inner names label frames and outer names stay arguments", {
   )
 })
 
-test_that("mixing a list with separate frames is refused", {
+test_that("a list combined with separate frames is rejected", {
   design <- mf_design()
   expect_error(
     execute(design, list(mf_schools(), mf_classes()), mf_students(), seed = 7),
@@ -2534,7 +2621,7 @@ test_that("mixing a list with separate frames is refused", {
   )
   expect_error(
     execute(design, list(), seed = 7),
-    "At least one data frame",
+    "At least one frame",
     class = "samplyr_error_frame_count"
   )
 })
@@ -2560,7 +2647,7 @@ test_that("the two-phase preflight runs for the list form too", {
   expect_no_warning(validate_frame(unlinked, no_bridge))
   expect_no_warning(validate_frame(unlinked, list(no_bridge)))
 
-  # A later stage drawn from a register of its own links by declared keys,
+  # A later stage drawn from a separate register links by declared keys,
   # which the list form checks too.
   persons <- data.frame(psu = rep(1:10, each = 6), person = 1:60)
   two_stage <- sampling_design() |>
@@ -2611,7 +2698,7 @@ test_that("a name inside the frame list is a label, not an argument", {
 
 ## Stage arguments are named exactly, never prefix-matched
 
-test_that("the singular stage is refused and names the plural", {
+test_that("the singular stage is rejected, and the error names the plural", {
   sample <- execute(
     mf_design(),
     mf_hierarchy(),
@@ -2793,15 +2880,15 @@ test_that("a fingerprint count that cannot match is reported, not skipped", {
     "1 frame supplied; 2 recorded"
   )
 
-  # The write side refuses to create either artifact.
+  # The write side stops with an error before creating either artifact.
   path <- withr::local_tempfile(fileext = ".json")
   expect_error(
     write_design(multi, path, frame = schools),
-    class = "samplyr_error_serialization_frame_count"
+    class = "samplyr_error_serialize_frame_count"
   )
   expect_error(
     write_design(one, path, frame = list(schools, classes)),
-    class = "samplyr_error_serialization_frame_count"
+    class = "samplyr_error_serialize_frame_count"
   )
 })
 
@@ -3118,7 +3205,7 @@ test_that("a continued scan reaches no unit under a declared-missing code", {
   expect_identical(collect(hh), collect(removed))
 })
 
-test_that("a parent drawn twice with replacement keeps its rows apart from a missing code", {
+test_that("a parent drawn twice with replacement keeps its rows separate from a missing code", {
   skip_if_not_installed("haven")
   listing <- dm_listing(dm_codes()$na_values)
   removed <- listing[!is.na(listing$psu_id), , drop = FALSE]
@@ -3162,7 +3249,7 @@ test_that("a compound ancestry with one component declared missing is incomplete
   expect_identical(got$.weight, want$.weight)
   expect_false(any(as.double(vctrs::vec_data(got$hh_id)) == 2))
 
-  # The scan names the households whose only persons carry the missing code.
+  # The scan names the households whose only persons have the missing code.
   refused <- dm_run(three_stages("error"), c(frames, list(person)))
   expect_s3_class(refused$out, "samplyr_error_frame_missing_parent")
   expect_length(refused$warnings, 1L)
@@ -3175,7 +3262,7 @@ test_that("a register gap under a declared-missing code is reported as one", {
   skip_if_not_installed("haven")
   listing <- dm_listing(dm_codes()$na_values)
   removed <- listing[!is.na(listing$psu_id), , drop = FALSE]
-  # Two of four PSUs, so some seed leaves PSU 1 out and only the scan sees it.
+  # Two of four PSUs, so some seed leaves PSU 1 out and only the scan finds it.
   design <- dm_design("error", n1 = 2)
   seen <- FALSE
   for (seed in 1:6) {
@@ -3187,7 +3274,8 @@ test_that("a register gap under a declared-missing code is reported as one", {
       class(want$out),
       info = paste("seed", seed)
     )
-    seen <- seen || any(grepl("do not cover every candidate", got$warnings))
+    seen <- seen ||
+      any(grepl("Some candidate units have no rows", got$warnings))
   }
   expect_true(seen)
   expect_error(
@@ -3196,7 +3284,7 @@ test_that("a register gap under a declared-missing code is reported as one", {
   )
 })
 
-test_that("a carried variable declared missing below disagrees with its parent", {
+test_that("a copied variable declared missing below does not match its parent", {
   skip_if_not_installed("haven")
   psu <- data.frame(psu_id = 1:4, region = c(1, 1, 2, 2))
   design <- sampling_design() |>
@@ -3226,7 +3314,7 @@ test_that("a carried variable declared missing below disagrees with its parent",
   }
 })
 
-test_that("the carried columns are judged on every unit of the register", {
+test_that("the copied columns are checked on every unit of the register", {
   # `tenure` varies inside EAs 1 to 3 only, so whether it held one value on
   # the selected EAs depended on the seed.
   eas <- data.frame(
@@ -3267,7 +3355,7 @@ test_that("the carried columns are judged on every unit of the register", {
   )
 })
 
-test_that("cohort draws carry the same unit columns for every panel", {
+test_that("cohort draws copy the same unit columns for every panel", {
   blocks <- data.frame(ea = rep(1:60, each = 2), block = 1:120)
   blocks$h <- rep(c("a", "b"), each = 60)
   blocks$zone <- rep(1:12, each = 10)
@@ -3317,7 +3405,7 @@ test_that("cohort draws carry the same unit columns for every panel", {
   }
 })
 
-test_that("a sample saved before the unit columns were recorded carries none", {
+test_that("a sample saved before the unit columns were recorded copies none", {
   eas <- data.frame(
     ea = rep(1:6, each = 2),
     district = rep(c("N", "S"), each = 6)

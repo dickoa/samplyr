@@ -2,7 +2,7 @@
 % Please edit documentation in R/subrounds.R
 \name{subrounds}
 \alias{subrounds}
-\title{Partition a sample into the subrounds of one period}
+\title{Divide a sample into the subrounds of one period}
 \usage{
 subrounds(k)
 }
@@ -14,93 +14,92 @@ A \code{samplyr_subrounds} object, for the \code{panels} argument of
 \code{\link[=execute]{execute()}}.
 }
 \description{
-\code{subrounds()} is used inside \code{execute(panels = )} to spread the selected
+\code{subrounds()} is passed to \code{execute(panels = )} to spread the selected
 units over the \code{k} subrounds of one reporting period, such as the months
-of a yearly survey, one round of twelve subrounds in the ILO's terms.
-Each unit is assigned to exactly one subround, certainty units included,
-and each stratum's units are spread as evenly as the count allows.
+of a yearly survey. Each unit, certainty units included, is assigned to
+one subround, and the units of each stratum are spread over the
+subrounds as evenly as the stratum size allows.
 \code{execute(sample, period = 1, subround = s)} returns the sample of
-subround \code{s} with its weights, and \code{execute(sample, period = 1)} the
-whole period. For rotation groups, which can be active at several
+subround \code{s} with its weights, and \code{execute(sample, period = 1)} returns
+the whole period. For rotation groups, which can be active at several
 occasions, pass a count or a schedule to \code{panels} instead (see
 \link{panel_assignment}).
 }
 \section{Subrounds and rotation groups}{
-\code{panels} takes three forms. A count, \code{panels = 12}, makes 12 rotation
-groups whose occasions a schedule or \code{\link[=rotation_program]{rotation_program()}} can declare
-later. A schedule makes rotation groups and declares their occasions. In
-both, a unit selected with certainty is kept apart from the rotating
-units and is active at every occasion. \code{panels = subrounds(12)} makes 12
-subrounds instead. A unit belongs to one subround only, whether or not it
-was selected with certainty, so it is visited once.
-
-The assignment is the one \link{panel_assignment} describes, randomized with
-fixed quotas within each stratum along the frame order, so every
-subround spreads over the stratum like the whole sample. The subrounds
-are recorded in the \code{.panel} column.
+With a count or a schedule, \code{panels} divides the sample into rotation
+groups, and a unit selected with certainty is active at every occasion.
+With \code{subrounds(k)}, every unit belongs to one subround, whether or not
+it was selected with certainty, so it is visited once. The assignment is
+the one described in \link{panel_assignment}, random with fixed quotas within
+each stratum, in blocks that follow the \code{control} order, so each
+subround is spread over the stratum as the whole sample is. The subround
+of a unit is recorded in \code{.panel}.
 }
 
-\section{Equal subrounds}{
-A stratum gets the same number of units in every subround when its
-sample size is a multiple of \code{k}. Survey programs that publish estimates
-by month allocate in such multiples, for example 24 EAs per district over
-12 months. Otherwise the counts differ by one between subrounds. A
-stratum with fewer than \code{k} units is refused, since some subround would
-hold none of its units and could not estimate it.
+\section{Sizes of the subrounds}{
+The units are assigned within pools: the strata of the assignment stage,
+and below stage 1 the strata within each selected parent. A pool has the
+same number of units in every subround when its size is a multiple of
+\code{k}, for example 24 EAs per district over 12 months. Otherwise the
+numbers differ by one between subrounds. A pool must have at least \code{k}
+units, so that every subround has a unit of each pool.
 }
 
 \section{Weights}{
-The full-sample \code{.weight} is valid for the combined sample, which is
-what \code{execute(sample, period = 1)} returns. A subround's own weights come
-from \code{execute(sample, period = 1, subround = s)}, which multiplies
-\code{.weight} by the exact inverse of the subround's activation chance, the
-block's quota for that subround over the block size. That factor is \code{k}
-when a stratum's units fill whole blocks evenly, and it differs from \code{k}
-otherwise, so multiplying by \code{k} by hand is not generally valid.
-\link[=summary.tbl_sample]{summary()} reports how evenly each stratum fills the
-subrounds.
+\code{.weight} is valid for the whole period, which
+\code{execute(sample, period = 1)} returns.
+\code{execute(sample, period = 1, subround = s)} multiplies \code{.weight} by the
+inverse of the activation probability of the subround, which is the
+quota of the subround in the block over the block size. This factor is
+\code{k} when the quota of the subround is one \code{k}th of its block, and
+differs from \code{k} otherwise, so multiplying the weights by \code{k} is not
+valid in general.
+\link[=summary.tbl_sample]{summary()} reports how evenly each stratum fills
+the subrounds.
 
-A subround exports to survey as one phase by ultimate clusters, whatever
-method drew the sample, EAs drawn by size included. \code{\link[=as_svydesign]{as_svydesign()}}
-describes the design. A subround of a sample drawn with equal
-probabilities also has a two-phase export, the activation as its second
-phase, with \code{as_svydesign(method = "full")}.
+\code{\link[=as_svydesign]{as_svydesign()}} exports a subround by ultimate clusters for every
+selection method, PPS included, as described in \link{panel_assignment}. With
+\code{as_svydesign(method = "full")}, a subround is exported as two phases,
+with the activation as the second phase. This requires every stage of the
+master to be drawn with equal probabilities and a fixed sample size, as
+with \code{"srswor"}, \code{"srswr"} or \code{"systematic"}, because \code{\link[survey:twophase]{survey::twophase()}}
+reads the inclusion probabilities of phase 1 from population counts.
 }
 
 \section{Subrounds in a multi-stage design}{
 Subrounds assigned at the first stage of a multi-stage design give the
-field teams their work plan. \code{dplyr::filter(sample, .panel == s)} lists
-the primary units of subround \code{s}, which is what the listing teams need.
-That table is a work list, not a sample to continue. Its weights describe
-the whole period without the subround's activation factor, and
-\code{\link[=as_svydesign]{as_svydesign()}} refuses a stage drawn from it.
+work plan of the field teams. \code{dplyr::filter(sample, .panel == s)} lists
+the primary units of subround \code{s} for the listing teams. That table is a
+work list, not a sample to continue. Its weights are those of the whole
+period, without the activation factor of the subround, and
+\code{\link[=as_svydesign]{as_svydesign()}} stops with an error on a stage drawn from it.
 
-The later stages are drawn from the sample itself, either for one
-subround with that subround's listing,
-\code{sample <- execute(sample, listing, period = 1, subround = s)}, or for
-every subround at once, \code{execute(sample, listing)}. The section "Drawing
-the later stages occasion by occasion" of \link{panel_assignment} states the
-rules of the first form. \code{execute(sample, period = 1, subround = s)} gives a
-subround's sample and weights once its later stages are drawn.
+The later stages are drawn from the sample itself, for one subround with
+its listing, \code{sample <- execute(sample, listing, period = 1, subround = s)},
+or for every subround at once, \code{execute(sample, listing)}. The section
+"Drawing the later stages occasion by occasion" of \link{panel_assignment}
+gives the rules of the first form. Once the later stages of a subround
+are drawn, \code{execute(sample, period = 1, subround = s)} returns its sample
+and weights.
 }
 
 \examples{
-# Spread 24 EAs per region over 12 months
+## Spread 24 EAs per region over 12 months
 monthly <- sampling_design() |>
   stratify_by(region) |>
   draw(n = 24, method = "pps_systematic", mos = households,
        control = c(province, commune)) |>
   execute(bfa_eas, seed = 1, panels = subrounds(12))
 
-# Every region has two EAs in each month
+## Every region has two EAs in each month
 table(monthly$region, monthly$.panel)[1:3, ]
 summary(monthly)
 
-# The sample of the third month, with its own weights
+## The sample of the third month, with its weights
 march <- execute(monthly, period = 1, subround = 3)
 nrow(march)
 
-# A unit taken with certainty is assigned to one subround like any other
+## A unit selected with certainty is assigned to one subround
 poura <- subset(bfa_eas, commune == "Poura" & urban_rural == "Urban")
 small <- sampling_design() |>
   draw(n = 12, method = "pps_systematic", mos = households) |>

@@ -19,112 +19,145 @@ share_weights(
 \arguments{
 \item{x}{An executed \code{tbl_sample}, the sample of the source population.}
 
-\item{targets}{The target register: one row per target unit, in the scope
-named by \code{target_scope}. Required, because a link table holds only linked
-units and so cannot describe a unit that has no link of its own.}
+\item{targets}{The target register, with one row per target unit, in the
+scope given by \code{target_scope}. Required, because a link table contains
+only linked units and cannot list a unit that has no direct link.}
 
-\item{links}{The link table: one row per link between a source unit and a
-target unit. Duplicate rows are refused, because a link counted twice
-changes both the numerator and the denominator.}
+\item{links}{The link table, with one row per link between a source unit
+and a target unit. Each link must appear once, because a link counted
+twice changes both the numerator and the denominator.}
 
-\item{by, to}{Named character vectors matching the source sample and the
-target register to \code{links}, in the same direction as a dplyr join:
-\code{c(local_column = "links_column")}. Each identifies the rows of its
-side, a unit drawn more than once being told apart by its draw number,
-since every sample row adds its weight to the targets it links to.}
+\item{by, to}{Named character vectors that match the source sample and the
+target register to \code{links}, in the direction of a dplyr join:
+\code{c(local_column = "links_column")}. \code{by} identifies the source unit at
+the level of the links, and \code{share_weights()} uses the recorded draw
+numbers to distinguish the rows of a unit selected more than once. \code{to}
+must identify the rows of \code{targets}.}
 
-\item{within}{The target cluster, \enc{Lavallée}{Lavallee}'s \eqn{i}. Never
-inferred. Give a bare column of \code{targets} for the ordinary clustered
-method, \code{NULL} to make every target unit its own cluster, or
-\code{\link[=extend_links]{extend_links()}} to eliminate clusters by extending the links across them.}
+\item{within}{The target cluster, \enc{Lavallée}{Lavallee}'s \eqn{i}, which
+is never inferred. A bare column of \code{targets} for the clustered method,
+\code{NULL} to make every target unit its own cluster, or \code{\link[=extend_links]{extend_links()}} to
+remove the clusters by extending the links across them.}
 
 \item{...}{Must be empty. Arguments after it are matched by exact name.}
 
-\item{multiplicity}{The population multiplicity \eqn{L_{ik}}{L_ik}: a bare column
-of \code{targets}, or \code{\link[=complete_links]{complete_links()}} to assert that \code{links} is the
-complete population register and let samplyr count it. For links carrying
-an importance rather than a presence, \code{\link[=weighted_links]{weighted_links()}}.}
+\item{multiplicity}{The population multiplicity \eqn{L_{ik}}{L_ik} of
+each target unit \eqn{k} of cluster \eqn{i}, the number of its links
+in the whole source population. Its total over the cluster is
+\eqn{L_i} of the weight formula. A bare column of \code{targets}, or
+\code{\link[=complete_links]{complete_links()}} to state that \code{links} is the complete register of the
+population, from which \code{share_weights()} counts it. For links with an
+importance instead of a presence, \code{\link[=weighted_links]{weighted_links()}}.}
 
-\item{target_scope}{What \code{targets} is. \code{"reached"}, the default, claims
-only a full roster of the clusters the sample reached. \code{"population"}
-asserts that it enumerates the target population, and only that form
-supports checking for clusters that can never be reached.}
+\item{target_scope}{The scope of \code{targets}. With \code{"reached"}, the
+default, \code{targets} lists every unit of the clusters reached by the
+sample. With \code{"population"}, it lists the whole target population, which
+is required to check for clusters that are never reached.}
 }
 \value{
-A \code{tbl_sample} whose rows are target units. \code{.weight} holds the
-shared estimation weight, \code{.unit_links} the unit's population
-multiplicity, and \code{.cluster_links} the cluster denominator used. Under
-\code{\link[=weighted_links]{weighted_links()}} those two are \code{.link_weight} and
-\code{.cluster_link_weight} instead, holding the same quantities on the
-importance scale. Only the pair belonging to the scale in use is emitted.
-The recorded design still describes selection from the source population.
+A \code{tbl_sample} whose rows are target units. \code{.weight} is the
+shared estimation weight, \code{.unit_links} the population multiplicity of
+the unit, and \code{.cluster_links} the denominator of its cluster. With
+\code{\link[=weighted_links]{weighted_links()}}, these two are \code{.link_weight} and
+\code{.cluster_link_weight}, the same quantities as totals of importances,
+and only the pair of the scale in use is returned. The recorded design
+still describes the selection from the source population.
 }
 \description{
 \code{share_weights()} applies the generalized weight share method
-(\enc{Lavallée}{Lavallee} 2007): it turns a sample of one population into a
-weighted sample of a second population linked to it. The rows of the result
-are units of the target population, not the units that were selected.
+(\enc{Lavallée}{Lavallee} 2007) to a sample of a source population, and
+returns a weighted sample of a target population linked to it. The rows
+of the result are units of the target population, not the selected
+units.
 }
 \section{The weight}{
 
-Every target unit in a target cluster reached by the sample receives the
-same weight, which is the source weight carried across the links and
-divided by the population number of links to that cluster:
+Every target unit of a target cluster reached by the sample has the same
+weight, computed from the rows of the source sample:
 
-\deqn{w_i = \sum_j \frac{I(j \in S)}{\pi_j} \frac{L_{ji}}{L_i}}{w_i = sum_j (I(j in S) / pi_j) * (L_ji / L_i)}
+\deqn{w_i = \sum_r w_r \frac{L_{ri}}{L_i}}{w_i = sum_r w_r * L_ri / L_i}
 
-Assigning one weight per cluster is what makes unit-level and
-cluster-level estimates of the same total agree.
+The sum is over the selected source rows \eqn{r}, with \eqn{w_r} the
+design weight of the row. \eqn{L_{ri}}{L_ri} is the number of links from
+the source unit of row \eqn{r} to cluster \eqn{i}, or the total of their
+importances, and \eqn{L_i} is the same quantity summed over the whole
+source population. A unit selected more than once has one row per
+selection, and each row adds its weight.
+
+With one weight per cluster, the estimates of a total computed from the
+units and from the clusters agree.
 }
 
 \section{The denominator}{
 
-\code{multiplicity} is where the statistical content sits, and it has no
-default. The denominator is defined over the \emph{whole} source population,
-not over the sample, so counting the rows of a link table asserts that the
-table is a complete register. That assertion is the classic source of bias
-in this method, so it has to be made at the call site rather than guessed:
-either name a column of \code{targets} holding the population multiplicity, or
-state the assertion with \code{\link[=complete_links]{complete_links()}}.
+\code{multiplicity} has no default. The denominator \code{L_i} counts the links of
+the whole source population, not of the sample, so counting the rows of a
+link table assumes that the table is a complete register. An incomplete
+register biases the weights, so the assumption is stated in the call:
+name a column of \code{targets} that contains the population multiplicity, or
+state with \code{\link[=complete_links]{complete_links()}} that \code{links} is complete.
 
-Links need not be counted. \code{\link[=weighted_links]{weighted_links()}} replaces the 0/1 indicator
-with a non-negative importance, which \enc{Lavallée}{Lavallee} section 4.5
-shows costs no theory as long as each target cluster totals more than zero.
-Counting is the case where every link counts for one.
+\code{\link[=weighted_links]{weighted_links()}} replaces the 0 or 1 indicator of a link with a
+nonnegative importance. The estimator stays unbiased when the importances
+of each target cluster have a positive total (\enc{Lavallée}{Lavallee}
+2007, section 4.5). Counting links is the case where every importance is
+1.
 }
 
 \section{Panels and occasions}{
 
-A materialized occasion is refused. Its weights carry an activation factor
-whose randomization ran over the source units, and a target cluster can be
-reached from source units sitting in different panels, so there is no
-occasion the target unit belongs to and no factor to carry. Share weights
-from the master instead.
+An occasion is rejected. Its weights contain an activation factor
+computed over the source units, and a target cluster can be linked to
+source units of different panels, so no single activation factor applies
+to a target unit. Share the weights of the master instead. A master with
+a panel assignment is accepted, and the result has no panel assignment,
+because a panel belongs to a selected source unit. \code{execute()} with
+\code{period} stops with an error on the result.
 
-A master carrying a panel assignment is accepted, and its assignment
-record does not carry into the result for the same reason: a panel is a
-property of a selected source unit. The result is an ordinary shared
-sample, and \verb{execute(<it>, period = )} is refused.
-
-A longitudinal panel that follows the people of the units selected at its
-first occasion is a different use, and it is supported. That sample is the
-source, and the people of each later occasion's reached households are the
-targets. When their keys and households carry the occasion, one call weights
-every occasion, and a change estimated from its export keeps the covariance
-between occasions. The second example shows it.
+A panel that follows the people of the units selected at its first
+occasion is supported. The sample is the source, and the people of the
+households reached at each later occasion are the targets. When their
+keys and households contain the occasion, one call weights every
+occasion, and a change estimated from the export keeps the covariance
+between occasions, as in the second example.
 }
 
 \section{Coverage}{
 
-A target cluster with no link to the source population can never be
-reached, and the estimator understates totals by exactly its share. That is
-\enc{Lavallée}{Lavallee}'s Constraint 2.1, and it is detectable only when
-\code{targets} enumerates the population, so it is recorded rather than warned
-about here and reported at the analysis boundary.
+A target cluster with no link to the source population is never reached,
+and the expected estimate of a total omits the total of that cluster
+(\enc{Lavallée}{Lavallee} 2007, Constraint 2.1). This can be checked only
+when \code{targets} lists the whole target population, with
+\code{target_scope = "population"}. The result records it, and
+\link[=summary.tbl_sample]{summary()} reports it.
 
-A target unit inside a reached cluster with no link of its own is a
-different thing and is correct: it receives its cluster's weight. Producing
-a weight for exactly those units is one of the reasons to use this method.
+A target unit with no direct link, in a reached cluster, receives the
+weight of its cluster. This is correct, and is one of the reasons to use
+the method.
+}
+
+\section{Export}{
+
+\code{\link[=as_svydesign]{as_svydesign()}} exports the result with one row per contribution of a
+selected source unit to a target unit, weighted by the recorded
+coefficient times the design weight of the source unit. A source unit
+contributes to every target of the clusters that it reaches, including
+targets without a direct link to it. The export can have more rows than
+the result, and the weighted totals agree. A selected source unit linked to
+no target is exported as one row with weight 0 and \code{NA} in the target
+variables, with a warning, so estimates require \code{na.rm = TRUE}. The
+expanded rows represent the source design when its variance is computed
+from its selected units with replacement or with a sampling fraction,
+as for \code{"srswor"}, \code{"srswr"}, \code{"systematic"} and \code{"pps_multinomial"}.
+The export stops with an error for a first stage of random size and for
+a stage with an unequal-probability variance without replacement, such as
+\code{"pps_brewer"} or \code{"cube"}, and the restrictions of \code{\link[=as_svydesign]{as_svydesign()}} on
+the source design also apply.
+
+\code{\link[=as_svrepdesign]{as_svrepdesign()}} replicates the source design and shares the weights
+within each replicate, with the replicate types that \code{\link[=as_svrepdesign]{as_svrepdesign()}}
+supports for the source design. A two-phase source requires the
+generalized replicates, \code{"gen_boot"} or \code{"fay_gen_rep"}.
 }
 
 \examples{
@@ -133,7 +166,7 @@ sample <- sampling_design() |>
   draw(n = 8) |>
   execute(dwellings, seed = 1)
 
-# Two people per dwelling, each linked to the one dwelling they live in.
+## Two people per dwelling, each linked to the dwelling they live in
 people <- data.frame(
   person_id = 1:40,
   household = rep(1:20, each = 2)
@@ -150,16 +183,17 @@ share_weights(
   multiplicity = complete_links()
 )
 
-# A panel follows the people of the selected dwellings. By occasion 2, person
-# 4 has moved in with person 5 of an unselected dwelling, and a baby is
-# born in household 1. Only people present at occasion 1 have links.
+## A panel that follows the people of the selected dwellings
+# By occasion 2, person 4 has moved in with person 5 of a dwelling not
+# selected, and a baby is born in household 1. Only the people present at
+# occasion 1 have links.
 occasion_1 <- data.frame(person_id = 1:40, household = rep(1:20, each = 2))
 occasion_2 <- rbind(occasion_1, data.frame(person_id = 41, household = 1))
 occasion_2$household[occasion_2$person_id \%in\% c(4, 5)] <- 21
 followed <- occasion_1[occasion_1$household \%in\% sample$dwelling_id, ]
 
-# Keys carry the occasion, so one call weights both occasions, and a change
-# estimated from its as_svrepdesign() export keeps their covariance.
+# The keys contain the occasion, so one call weights both occasions, and a
+# change estimated from the as_svrepdesign() export keeps their covariance.
 occasions <- list(occasion_1, occasion_2)
 targets <- do.call(rbind, lapply(1:2, function(t) {
   roster <- occasions[[t]]
@@ -188,7 +222,7 @@ panel <- share_weights(
 )
 
 # The new household has one link of weight 2.5 and two members present at
-# occasion 1.
+# occasion 1
 as.data.frame(panel)[panel$household == "2 21", c("key", ".weight")]
 
 }

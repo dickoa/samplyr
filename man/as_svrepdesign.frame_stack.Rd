@@ -17,29 +17,28 @@
 \arguments{
 \item{x}{A \code{frame_stack} from \code{\link[=stack_frames]{stack_frames()}}.}
 
-\item{...}{Passed to \code{\link[=as_svrepdesign]{as_svrepdesign()}} for every component and on to the
+\item{...}{Passed to \code{\link[=as_svrepdesign]{as_svrepdesign()}} for every component and to the
 replicate-weight generator, such as \code{replicates} or \code{fay.rho}. \code{mse} is
-refused.}
+not accepted.}
 
-\item{estimator}{\code{"constant"}, the default, or \code{"expected"}, which needs
-the \code{overlaps} declared on the stack. See \code{\link[=as_svydesign.frame_stack]{as_svydesign.frame_stack()}},
-which documents both. Here the expected estimator takes any number of
-frames, since nothing is delegated to \code{survey::multiframe()}. It also
-takes a frame drawn with replacement or with minimum replacement, whose
-overlaps are expected hits. Each selected row of a unit is then
-weighted by one over the sum of the unit's values across the frames,
-which is the expected number of rows the unit has in the stack. This
-is the estimator of Singh and Mecatti (2011, eq. 2) with the number of
-hits as the variable observed in each frame. It is unbiased for a
-total when the values are exact and their sum is positive for every
-unit of the population. \code{"pml"}
-is the pseudo-maximum-likelihood estimator for two frames of known
-sizes, described below, which only this export offers.}
+\item{estimator}{\code{"constant"}, the default, or \code{"expected"}, which requires
+the \code{overlaps} declared on the stack. \code{\link[=as_svydesign.frame_stack]{as_svydesign.frame_stack()}}
+describes both. In this export, the expected estimator accepts any number
+of frames, and frames drawn with replacement or minimum replacement, whose
+overlaps are expected hits. Each selected row of a unit then has a weight
+of one over the sum of the values of the unit across the frames, which is
+the expected number of rows of the unit in the stack. This is the
+estimator of Singh and Mecatti (2011, eq. 2) with the number of hits as
+the variable observed in each frame. It is unbiased for a total when the
+values are exact and their sum is positive for every unit of the
+population. \code{"pml"} is the pseudo-maximum-likelihood estimator for two
+frames of known sizes, described below, and is available in this export
+only.}
 
-\item{theta}{The compositing factor for the first frame's overlapping
-units, a single number in \verb{[0, 1]}, for two frames only. \code{NULL}, the
-default, is the multiplicity estimator and works for any number. With
-\code{estimator = "pml"} it is the factor of that estimator, and \code{NULL}
+\item{theta}{The compositing factor of the overlapping units of the first
+frame, a single number in \verb{[0, 1]}, for two frames only. \code{NULL}, the
+default, gives the multiplicity estimator for any number of frames. With
+\code{estimator = "pml"}, \code{theta} is the factor of that estimator, and \code{NULL}
 estimates it.}
 
 \item{type, systematic_variance}{Passed to \code{\link[=as_svrepdesign]{as_svrepdesign()}} for every
@@ -49,115 +48,125 @@ component.}
 A \code{svyrep.design} object from the survey package.
 }
 \description{
-Exports a \code{\link[=stack_frames]{stack_frames()}} collection to one \code{svyrep.design} whose
-replicate columns are grouped in blocks, one block per frame. In a column
-belonging to frame \code{q} only frame \code{q} varies and every other frame stays at
-its full-sample weight, so the combined variance is the sum of the frames'
-own contributions, which is what independent selection from each frame
-gives.
+\code{as_svrepdesign()} exports a \code{\link[=stack_frames]{stack_frames()}} collection to one
+\code{svyrep.design} whose replicate columns form one block per frame. In a
+column of the block of frame \code{q}, only the weights of frame \code{q} vary, and
+the other frames keep their full-sample weights. The combined variance is
+then the sum of the contributions of the frames, as for independent
+selections in each frame.
 
-Unlike the linearized route this takes any number of frames, exports a
-component whose weights were shared from another population, and lets each
-frame use the replicate method that suits its own design.
+Compared with \code{\link[=as_svydesign.frame_stack]{as_svydesign.frame_stack()}}, this export accepts any number
+of frames, components drawn in several stages, with replacement or with
+unequal probabilities, and components whose weights were shared from
+another population. With \code{type = "auto"}, a replicate method is chosen for
+the design of each frame. A two-phase component is not exported.
 
-It also exports a component settled from a reserve list, whose export adds
-rows for the ineligible units and nonrespondents the settlement dropped
-(\link{reserve_lists}). Each such row carries the key and membership of the
-unit it stands for and composites with that unit's factor. Those values
-are recorded when the list is settled, so the membership columns must be
-on the list by then.
+A component finalized from a reserve (\link{reserve_lists}) is exported with
+added rows for the ineligible units and nonrespondents removed at
+finalization. Each added row has the key and membership of the unit it
+represents and the compositing factor of that unit. These values are
+recorded when the reserve is finalized, so the membership columns must be
+in the sample at that time.
 }
 \section{The compositing factor}{
-\code{theta = NULL} is the multiplicity estimator: a unit reached by \code{m} frames
-contributes \code{1/m} of its weight through each of them. It is defined for any
-number of frames and needs nothing stated.
+\code{theta = NULL} gives the multiplicity estimator (Mecatti 2007). A unit in
+\code{m} frames contributes \code{1/m} of its weight through each of them. The
+estimator is defined for any number of frames and requires no factor.
 
-An explicit \code{theta} is Hartley's constant factor and applies to \strong{two}
-frames only, the first frame of the stack carrying \code{theta} of an
-overlapping unit's weight. Above two frames the factors are per domain
-rather than per frame, up to \code{2^K - 1} of them each summing to one over the
-frames in that domain, so a single number is not a partial answer but a
-wrong one. It is refused rather than recycled.
+An explicit \code{theta} is the constant factor of Hartley (1962) and applies to
+two frames only, with \code{theta} of the weight of an overlapping unit through
+the first frame of the stack. With more frames, the factors are defined per
+domain, up to \code{2^K - 1} of them, each summing to one over the frames of its
+domain. A single number does not define them, so \code{theta} must be \code{NULL} for
+a stack of more than two frames.
 }
 
-\section{Replicate methods may differ between frames}{
-\code{type = "auto"} picks a method per component, \code{"JKn"} for a stratified or
-PPS first stage and \code{"JK1"} otherwise, so the frames can take different
-jackknives. Each block keeps
-its own component's \code{scale} and \code{rscales}, folded together so the combined
-design carries \code{scale = 1}, and mixing methods costs nothing: the blocks do
-not interact.
+\section{Replicate methods by frame}{
+With \code{type = "auto"}, the method of each component is \code{"JKn"} for a
+stratified or PPS first stage and \code{"JK1"} otherwise, so the frames can have
+different jackknives. Each block keeps the \code{scale} and \code{rscales} of its
+component, combined so that the design has \code{scale = 1}. The contribution of
+a block depends only on its own columns, so the frames can use different
+methods.
 }
 
 \section{Centering}{
-Every block is centered at the full combined estimate, which is what makes
-the block contributions add up. \code{mse} is therefore not accepted: with
-mean-centering survey would center at the mean over \emph{all} columns and mix
-the blocks together.
+The export fixes \code{mse = TRUE} to center each block at the combined
+estimate, so the contributions of the blocks add up. \code{mse} is therefore
+not accepted as an argument. Centering at the mean would center at the
+mean over all columns and mix the blocks.
 }
 
 \section{Pseudo-maximum likelihood}{
 \code{estimator = "pml"} is the estimator of Skinner and Rao (1996) for two
-frames of known sizes \eqn{N_A}{N_A} and \eqn{N_B}{N_B}. Each frame's
-weights are first scaled to sum to its size, the ratio weights
+frames of known sizes \eqn{N_A}{N_A} and \eqn{N_B}{N_B}. The weights of each
+frame are first scaled to sum to its size, the ratio weights
 \eqn{w_i' = N_A w_i / \sum_{s_A} w_j}{w'_i = N_A w_i / sum(w_j over s_A)}
-of Skinner and Rao (1996, sec. 3), which leave weights that already sum
-to the frame's size unchanged. With \eqn{\hat N_a}{N_a} and
-\eqn{\hat N_{ab}^A}{N_ab^A} the counts these weights give for the first
-frame's sample outside and inside the overlap, and \eqn{\hat N_b}{N_b}
-and \eqn{\hat N_{ab}^B}{N_ab^B} those of the second, the size of the
-overlap is estimated by the smaller root
-\eqn{\hat N_{ab}}{N_ab} of
-\deqn{\left(\frac{\theta}{N_B} + \frac{1 - \theta}{N_A}\right) x^2 - \left(1 + \frac{\theta \hat N_{ab}^A}{N_B} + \frac{(1 - \theta) \hat N_{ab}^B}{N_A}\right) x + \theta \hat N_{ab}^A + (1 - \theta) \hat N_{ab}^B = 0,}{(theta / N_B + (1 - theta) / N_A) x^2 - (1 + theta N_ab^A / N_B + (1 - theta) N_ab^B / N_A) x + theta N_ab^A + (1 - theta) N_ab^B = 0,}
-and the ratio weights of the first frame are multiplied by \eqn{(N_A - \hat N_{ab})
-/ \hat N_a}{(N_A - N_ab) / N_a} outside the overlap and by \eqn{\theta \hat
-N_{ab} / (\theta \hat N_{ab}^A + (1 - \theta) \hat N_{ab}^B)}{theta N_ab /
-(theta N_ab^A + (1 - theta) N_ab^B)} inside it, with \eqn{N_B}{N_B},
-\eqn{\hat N_b}{N_b} and \eqn{1 - \theta}{1 - theta} for the second (Lohr
-2009, eq. 6). For \eqn{\theta}{theta} strictly between 0 and 1 the root
-lies strictly between zero and the smaller frame size, so every weight
-outside the overlap is positive. At \eqn{\theta = 0}{theta = 0} the root
-is the smaller of \eqn{N_A}{N_A} and \eqn{\hat N_{ab}^B}{N_ab^B}, which
-gives the first frame's units outside the overlap a weight of zero when
-the second frame's estimate reaches \eqn{N_A}{N_A}, and likewise at
-\eqn{\theta = 1}{theta = 1}. A sample in that case, in full or in a
-replicate, is refused. One set of weights serves every
-variable, and the weights of each frame's units sum to that frame's size.
+of Skinner and Rao (1996, sec. 3). Weights that already sum to the frame
+size are unchanged. Let \eqn{\hat N_a}{N_a} and \eqn{\hat N_{ab}^A}{N_ab^A}
+be the counts these weights give for the sample of the first frame outside
+and inside the overlap, and \eqn{\hat N_b}{N_b} and
+\eqn{\hat N_{ab}^B}{N_ab^B} those of the second. The estimated size of the
+overlap is the smaller root \eqn{\hat N_{ab}}{N_ab} of
+\eqn{a x^2 - b x + c = 0}{a x^2 - b x + c = 0}, with
+\deqn{a = \frac{\theta}{N_B} + \frac{1 - \theta}{N_A},}{a = theta / N_B + (1 - theta) / N_A,}
+\deqn{b = 1 + \frac{\theta \hat N_{ab}^A}{N_B} + \frac{(1 - \theta) \hat N_{ab}^B}{N_A},}{b = 1 + theta N_ab^A / N_B + (1 - theta) N_ab^B / N_A,}
+\deqn{c = \theta \hat N_{ab}^A + (1 - \theta) \hat N_{ab}^B.}{c = theta N_ab^A + (1 - theta) N_ab^B.}
+The ratio weights of the first frame are multiplied by
+\eqn{(N_A - \hat N_{ab}) / \hat N_a}{(N_A - N_ab) / N_a} outside the
+overlap and by \eqn{\theta \hat N_{ab} / (\theta \hat N_{ab}^A +
+(1 - \theta) \hat N_{ab}^B)}{theta N_ab / (theta N_ab^A + (1 - theta)
+N_ab^B)} inside it, with \eqn{N_B}{N_B}, \eqn{\hat N_b}{N_b} and
+\eqn{1 - \theta}{1 - theta} for the second frame (Lohr 2009, eq. 6).
 
-Every replicate recomputes the ratio weights, the counts, the root and the
-weights from its own weights, so the variance carries the estimation of the
-overlap. With \code{theta = NULL} the factor is the one that minimizes the variance of the estimated
-overlap size, \eqn{\hat N_a N_B v_B / (\hat N_a N_B v_B + \hat N_b N_A
-v_A)}{N_a N_B v_B / (N_a N_B v_B + N_b N_A v_A)} for \eqn{v_A}{v_A} and
-\eqn{v_B}{v_B} the replicate variances of \eqn{\hat N_{ab}^A}{N_ab^A} and
-\eqn{\hat N_{ab}^B}{N_ab^B} (Lohr 2009, eq. 7). It is estimated once and held
-across the replicates, and the design records it with the frame sizes in its
-\code{"samplyr_frame_stack"} attribute.
+For \eqn{\theta}{theta} strictly between 0 and 1, the root lies strictly
+between zero and the smaller frame size, so every weight outside the
+overlap is positive. At \eqn{\theta = 0}{theta = 0}, the root is the smaller
+of \eqn{N_A}{N_A} and \eqn{\hat N_{ab}^B}{N_ab^B}, which gives a weight of
+zero to the units of the first frame outside the overlap when the estimate
+of the second frame reaches \eqn{N_A}{N_A}, and likewise at
+\eqn{\theta = 1}{theta = 1}. The export stops with an error on such a
+sample, in the full sample or in a replicate. One set of weights serves
+every variable, and the weights of the units of each frame sum to the size
+of that frame.
+
+Each replicate recomputes the ratio weights, the counts, the root and the
+weights from its own weights, so the variance includes the estimation of
+the overlap size. With \code{theta = NULL}, the factor is the one that minimizes
+the variance of the estimated overlap size,
+\eqn{\hat N_a N_B v_B / (\hat N_a N_B v_B + \hat N_b N_A v_A)}{N_a N_B v_B /
+(N_a N_B v_B + N_b N_A v_A)}, where \eqn{v_A}{v_A} and \eqn{v_B}{v_B} are
+the replicate variances of \eqn{\hat N_{ab}^A}{N_ab^A} and
+\eqn{\hat N_{ab}^B}{N_ab^B} (Lohr 2009, eq. 7). The factor is estimated
+once and held fixed across the replicates, and it is recorded with the
+frame sizes in the \code{"samplyr_frame_stack"} attribute of the design.
 
 The estimator is design-consistent and not unbiased (Skinner and Rao
-1996). Its bias falls as the samples grow, and it can be large in small
+1996). Its bias decreases as the samples grow, and it can be large in small
 samples drawn with unequal probabilities, with or without replacement.
-Because one set of weights serves every variable, a variable close to
+Because one set of weights serves every variable, a variable nearly
 proportional to the size measure of a frame drawn with unequal
-probabilities can be estimated more precisely with \code{estimator = "constant"}, which keeps that frame's inverse-probability weights within
-each domain.
+probabilities can be estimated more precisely with
+\code{estimator = "constant"}, which keeps the inverse-probability weights of
+that frame within each domain.
 
-The frame sizes are the unit counts each component's frame digest
-records, so every component must be drawn in one stage of elements with
-a digest. Each
-sample must hold units inside and outside the overlap, and components
-with shared or settled weights are refused.
+The frame sizes are the unit counts recorded in the frame digest of each
+component, so every component must be drawn in one stage of elements and
+have a frame digest. Each sample must have units inside and outside the
+overlap, and the weights of a component must not be shared or adjusted at
+the finalization of a reserve.
 }
 
 \section{The returned data}{
-The rows are the components' rows in stack order, with \code{.frame} and
-\code{.domain} from \code{\link[=as.data.frame.frame_stack]{as.data.frame.frame_stack()}} in front. \code{.weight} holds the
-\strong{composited} weight, so it agrees with the design's own. Every other
-generated column is the component's and describes its selection alone.
+The rows are the rows of the components in stack order, with \code{.frame} and
+\code{.domain} from \code{\link[=as.data.frame.frame_stack]{as.data.frame.frame_stack()}} in front. \code{.weight} contains
+the composited weight, equal to the weight of the design. Every other
+generated column comes from the component and describes its selection only.
 }
 
 \examples{
 \dontshow{if (requireNamespace("survey", quietly = TRUE)) withAutoprint(\{ # examplesIf}
+set.seed(1)
 population <- data.frame(
   person_id = 1:200,
   spend = stats::rnorm(200, 100, 10),
@@ -178,6 +187,16 @@ frames <- stack_frames(
 
 rep_svy <- as_svrepdesign(frames, type = "bootstrap", replicates = 50)
 survey::svytotal(~spend, rep_svy)
+
+## Pseudo-maximum-likelihood estimate
+set.seed(3)
+pml <- as_svrepdesign(
+  frames,
+  estimator = "pml",
+  type = "bootstrap",
+  replicates = 50
+)
+survey::svytotal(~spend, pml)
 \dontshow{\}) # examplesIf}
 }
 \references{

@@ -1,100 +1,97 @@
 #' Define sampling units (clusters)
 #'
-#' `cluster_by()` specifies the sampling units (PSUs/clusters) for cluster
-#' or multi-stage sampling designs. Unlike [stratify_by()], which defines
-#' subgroups to sample *within*, `cluster_by()` defines units to sample
-#' *as a whole*.
+#' `cluster_by()` sets the sampling units of the current stage, for a cluster
+#' or multi-stage design. A stratum defined by [stratify_by()] is a subgroup
+#' within which units are selected, whereas a cluster defined by
+#' `cluster_by()` is selected as a whole, with all its rows.
 #'
 #' @param .data A `sampling_design` object (piped from [sampling_design()],
 #'   [add_stage()], or [stratify_by()]), before the stage's [draw()].
-#' @param ... Clustering variable(s) specified as bare column names that
-#'   identify the sampling units, or as `.data[[v]]` for a name held in a
-#'   variable. In most cases this is a single variable (e.g., school_id,
-#'   household_id). Names held in a character vector `v` are spliced with
-#'   `!!!rlang::syms(v)`. A named argument here is refused, as in
-#'   [stratify_by()].
-#' @param nest Whether cluster ids are read within the stage's strata. `TRUE`
-#'   (the default) makes town 1 of county A and town 1 of county B two
-#'   different units. `FALSE` declares the ids unique across the strata and
-#'   refuses a frame where they repeat. Without [stratify_by()] at the stage,
-#'   `nest` has no effect.
+#' @param ... Clustering variables as bare column names that identify the
+#'   sampling units, or as `.data[[v]]` for a name stored in a variable.
+#'   Usually a single variable, such as `ea_id`. Names stored in a character
+#'   vector `v` are spliced with `!!!rlang::syms(v)`. The arguments here must
+#'   be unnamed, as in [stratify_by()].
+#' @param nest Whether cluster ids are read within the strata of the stage.
+#'   With `TRUE` (the default), town 1 of county A and town 1 of county B are
+#'   two different units. With `FALSE`, the ids must be unique across the
+#'   strata, and [execute()] stops with an error when they repeat. Without
+#'   [stratify_by()] at the stage, `nest` has no effect.
 #'
 #' @return A modified `sampling_design` object with clustering specified.
 #'
 #' @details
-#' `cluster_by()` is purely structural. It defines *what* to sample, not *how*.
-#' The selection method and sample size are specified in [draw()].
-#'
-#' # Cluster vs. stratification
-#'
-#' - **Stratification** ([stratify_by()]): Sample *within* each group. All
-#'   groups represented in the sample
-#' - **Clustering** (`cluster_by()`): Sample *groups as units*. Only selected
-#'   groups appear in sample
+#' `cluster_by()` defines the units to select, and [draw()] sets the selection
+#' method and the sample size. With stratification, selection takes place
+#' separately within each stratum. With clustering, only the selected clusters
+#' are in the sample.
 #'
 #' # Multi-stage designs
 #'
-#' In multi-stage designs, each stage typically has its own clustering variable:
-#' - Stage 1: Select schools (`cluster_by(school_id)`)
-#' - Stage 2: Select classrooms within schools (`cluster_by(classroom_id)`)
-#' - Stage 3: Select students within classrooms (no clustering, sample individuals)
+#' In a multi-stage design, each stage usually has its own clustering
+#' variable. For example, schools are selected at stage 1 with
+#' `cluster_by(school_id)`, classrooms within the selected schools at stage 2
+#' with `cluster_by(classroom_id)`, and students within the selected
+#' classrooms at stage 3, with no `cluster_by()`.
 #'
 #' # Ids numbered within strata and parents
 #'
 #' Many frames number units within the level above them: towns 1, 2, 3 in
 #' every county, households 1, 2, 3 in every enumeration area. A unit is
-#' identified by its own id together with the strata of its stage and the
-#' units that earlier stages selected.
+#' identified by its own id, the strata of its stage and the units selected
+#' at the earlier stages.
 #'
-#' - A stage's units are always identified within the units of earlier
-#'   stages, so `classroom_id = 1` can appear in every school.
-#' - With `nest = TRUE`, a stage's ids are read within its own strata, so
-#'   `stratify_by(county) |> cluster_by(town)` selects towns as county and
-#'   town pairs. When the
-#'   ids already differ across strata the key stays as declared, and frames
-#'   for later stages can link by it alone. When they repeat, the strata join
-#'   the key, and a separate register for a later stage must then carry them
-#'   too. The executed design prints the result as `town (within county)`.
+#' - The units of a stage are always identified within the units selected at
+#'   earlier stages, so `classroom_id = 1` can appear in every school.
+#' - With `nest = TRUE`, the ids of a stage are read within its strata, so
+#'   `stratify_by(county) |> cluster_by(town)` selects towns as county and town
+#'   pairs. When the ids are unique across the strata of the stage within each
+#'   parent, the strata are not added to the key. When they repeat, the strata
+#'   are added to the key, and a separate frame for a later stage must then
+#'   contain them, with the identifiers of the earlier stages that such a frame
+#'   always contains. [get_design()] on the executed sample prints the key as
+#'   `town (within county)`.
 #'
-#' Nesting only uses the variables the design names. If town ids restart in
-#' every district but the stage is stratified by region alone, towns of
-#' different districts with the same id are merged into one unit. List each
-#' level the ids restart under, either as strata or in `cluster_by()`, for
+#' Nesting uses only the variables named in the design. If town ids restart
+#' in every district but the stage is stratified by region alone, towns of
+#' different districts with the same id are merged into one unit. Name each
+#' level under which the ids restart, as strata or in `cluster_by()`, for
 #' example `cluster_by(district, town)`.
 #'
-#' Set `nest = FALSE` when the ids are meant to be unique across strata.
-#' It then works as a check. A cluster coded into two strata, such as an
-#' enumeration area whose households were given different urban and rural
-#' codes, is refused instead of being split into two units with part of the
-#' rows each.
+#' With `nest = FALSE`, the ids are checked for uniqueness across strata.
+#' [execute()] then stops with an error for a cluster coded into two strata,
+#' such as an enumeration area whose households have different urban and
+#' rural codes, instead of splitting it into two units with part of the rows
+#' each.
 #'
 #' @section Order of operations:
 #' Within a stage, `cluster_by()` and [stratify_by()] are optional and come
 #' before [draw()], in either order. `draw()` is required and closes the
-#' stage, so `cluster_by()` after it is refused. [sampling_design()]
-#' describes the stage grammar and why the order matters.
+#' stage, so `cluster_by()` cannot follow it. The stage grammar, and the
+#' reason for the order, are described in [sampling_design()].
 #'
 #' @examples
-#' # Simple cluster sample: select 30 EAs
+#' ## Simple cluster sample: 30 EAs
 #' sampling_design() |>
 #'   cluster_by(ea_id) |>
 #'   draw(n = 30) |>
 #'   execute(zwe_eas, seed = 123)
 #'
-#' # Stratified cluster sample: 10 EAs per urban/rural
+#' ## Stratified cluster sample: 10 EAs in each of the urban and rural strata
 #' sampling_design() |>
 #'   stratify_by(urban_rural) |>
 #'   cluster_by(ea_id) |>
 #'   draw(n = 10) |>
 #'   execute(zwe_eas, seed = 1)
 #'
-#' # PPS cluster sample using households as measure of size
+#' ## PPS cluster sample with households as the measure of size
 #' sampling_design() |>
 #'   cluster_by(ea_id) |>
 #'   draw(n = 50, method = "pps_brewer", mos = households) |>
 #'   execute(zwe_eas, seed = 2026)
 #'
-#' # Town ids restart in every county: each county's town 1 is its own unit
+#' ## Town ids restart in every county: town 1 of each county is a separate
+#' ## unit
 #' towns <- data.frame(
 #'   county = rep(c("A", "B"), each = 6),
 #'   town = rep(1:3, times = 4),
@@ -106,7 +103,7 @@
 #'   draw(n = 2) |>
 #'   execute(towns, seed = 1)
 #'
-#' # Two-stage cluster sample
+#' ## Two-stage cluster sample
 #' zwe_frame <- zwe_eas |>
 #'   dplyr::mutate(district_hh = sum(households), .by = district)
 #'
@@ -170,10 +167,10 @@ cluster_by <- function(.data, ..., nest = TRUE) {
     abort_samplyr(
       c(
         "{.fn cluster_by} variables must be column names: bare, or
-         {.code .data[[v]]} for a name held in a variable.",
+         {.code .data[[v]]} for a name stored in a variable.",
         "x" = "Tidy-select helpers and expressions are not supported.",
         "i" = "Example: {.code cluster_by(ea_id)}",
-        "i" = "For names held in a character vector {.code v}, write
+        "i" = "For names stored in a character vector {.code v}, write
                {.code cluster_by(!!!rlang::syms(v))}."
       ),
       class = "samplyr_error_grouping_variables"
@@ -192,7 +189,12 @@ cluster_by <- function(.data, ..., nest = TRUE) {
 
   if (!is_null(.data$stages[[current]]$clusters)) {
     abort_samplyr(
-      "Clustering already defined for this stage. Use {.fn add_stage} to start a new stage.",
+      c(
+        "Clustering is already defined for this stage.",
+        "i" = "To use other clustering variables, change the existing
+                 {.fn cluster_by} call. To start the next stage, end this one
+                 with {.fn draw}, then call {.fn add_stage}."
+      ),
       class = "samplyr_error_stage_duplicate"
     )
   }

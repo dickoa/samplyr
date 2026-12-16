@@ -113,7 +113,7 @@ test_that("Fay's draws have orthogonal centered rows for any rank", {
   expect_setequal(checked, c(1L, 3L, 7L, 11L, 20L, 50L))
 })
 
-test_that("exact replicates need more replicates than the rank", {
+test_that("exact replicates require more replicates than the rank", {
   form <- factor_test_form()
   r <- sum(variance_form_ranks(form))
   expect_equal(r, 7L)
@@ -165,11 +165,11 @@ test_that("tau is the smallest value keeping weighted factors above the floor", 
 
 ## The stochastic bootstrap (rung 3)
 
+# One draw of R replicates estimates the variance with relative standard
+# error about sqrt(2 / R), 0.045 at R = 1000. Over ten seeds the mean
+# relative error has standard error about 0.014, and the band is four of
+# those. A single seed is within five of its standard errors.
 test_that("bootstrap replicate variances are unbiased within a band fixed in advance", {
-  # One draw of R replicates estimates the variance with relative standard
-  # error about sqrt(2 / R), 0.045 at R = 1000. Over ten seeds the mean
-  # relative error has standard error about 0.014, and the band is four of
-  # those. A single seed is held to five of its own.
   form <- factor_test_form()
   u <- c(3, -1, 2, 4, 0.5, -2)
   target <- drop(t(u) %*% variance_form_dense(form) %*% u)

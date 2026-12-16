@@ -8,124 +8,120 @@ stack_frames(..., membership, key, overlaps = NULL)
 }
 \arguments{
 \item{...}{Two or more named samples, one per frame, each an executed
-\code{tbl_sample}. The names are the frame names and they appear in the
-\code{.domain} labels, so none may contain \code{+}.}
+\code{tbl_sample}. The names are the frame names, used in the \code{.domain}
+labels, so a name must not contain \code{+}.}
 
-\item{membership}{A named character vector mapping every frame name to the
-column holding that frame's membership indicator, in the same direction
-as \code{c(frame_name = "column_name")}. Every component must contain every
-one of the columns. A unit selected in more than one component must
-have the same membership in each, matched by \code{key}, or the stack is
-refused. The
-membership of a unit selected in one component only has nothing to be
-compared with, so it is taken as given.}
+\item{membership}{A named character vector that maps each frame name to
+the column of its membership indicator, as \code{c(frame_name = "column_name")}. Every component must contain every one of the columns.
+A unit selected in more than one component, matched by \code{key}, must have
+the same membership in each, or the stack is rejected. The membership of
+a unit selected in one component only is used as given.}
 
-\item{key}{The column identifying the target-population unit, present in
-every component, bare or as \code{.data[[v]]}, or several with \code{c()} that
-together identify it, such as \code{c(region, ea_id)}. The same unit may be
-selected from several frames, so the key repeats across components on
-purpose. Within a component it must be unique, or unique per selection
-occurrence where the component replicates rows with replacement.}
+\item{key}{The column that identifies the unit of the target population,
+present in every component, bare or as \code{.data[[v]]}, or several columns
+with \code{c()} that together identify it, such as \code{c(region, ea_id)}. The
+same unit can be selected from several frames, so the key can repeat
+across components. Within a component, it must be unique, or unique per
+selection for a component drawn with replacement.}
 
-\item{overlaps}{Optional. The probability, or the weight, each sampled unit
-\emph{would have had} in every frame, including the frames it was not selected
-from. Name the columns holding them with \code{\link[=declared_overlaps]{declared_overlaps()}}, which
-states the scale, since it is never inferred from the values. Or name the
-registers with \code{\link[=exante_overlaps]{exante_overlaps()}} and let samplyr resolve the chances
-from each component's own design, exact by default (approximate targets
-need \code{allow_approximate = TRUE}) and checked against what the execution
-produced. For a frame drawn with replacement or with minimum
-replacement, the value is the unit's expected number of hits in that
-frame, or its reciprocal on the weight scale, and it is not bounded at
-one. For a partial sample the value is that of the stages it executed.
-Required by \code{estimator = "expected"} at
-export and unused by the default estimator, which reads membership
-alone.}
+\item{overlaps}{Optional. The probability, or the weight, that each
+sampled unit would have had in every frame, including the frames from
+which it was not selected. Name the columns that contain them with
+\code{\link[=declared_overlaps]{declared_overlaps()}}, which states the scale, since the scale is never
+inferred from the values. Or name the registers with \code{\link[=exante_overlaps]{exante_overlaps()}}
+to compute the probabilities from the design of each component, exact
+by default (approximate values require \code{allow_approximate = TRUE}) and
+checked against the execution. For a frame drawn with replacement or
+with minimum replacement, the value is the expected number of hits of
+the unit in that frame, or its reciprocal on the weight scale, and it
+can exceed one. For a partial sample, the value is that of the stages
+executed. Required by \code{estimator = "expected"} at export, and not used
+by the default estimator, which uses membership only.}
 }
 \value{
 An object of class \code{frame_stack}: a named list of the component
-samples, unchanged, carrying the membership mapping, the key, and any
-overlap record. It is not a \code{tbl_sample} and not a data frame. \code{[[}
-returns an intact component, and \code{\link[=as.data.frame]{as.data.frame()}} gives the row-bound
-inspection view.
+samples, unchanged, with the membership mapping, the key and the
+overlap record, if any. It is neither a \code{tbl_sample} nor a data frame.
+\code{[[} returns a component, and
+\code{\link[=as.data.frame.frame_stack]{as.data.frame()}} returns the rows of all
+components bound together.
 }
 \description{
-Collects two or more samples, each selected from a frame that covers part
-of one target population, into a single object that records which frames
-every sampled unit belongs to. Frame A and frame B are two registers of the
-same people, and a unit listed in both had two chances of being selected.
+\code{stack_frames()} combines two or more samples, each selected from a frame
+that covers part of one target population, into one object that records
+the frames to which each sampled unit belongs. For example, frame A and
+frame B are two registers of the same people, and a person listed in both
+is eligible for selection in both frames.
 
-The samples are selected independently: two designs, two frames, two seeds,
-two calls to \code{\link[=execute]{execute()}}. Nothing about selection is shared, so nothing is
-combined until here.
+The samples are selected independently, with two designs, two frames, two
+seeds and two calls to \code{\link[=execute]{execute()}}. They are combined only by
+\code{stack_frames()}.
 }
-\section{Membership is declared, and it is logical}{
-\code{membership} maps each frame's name to the column saying whether a unit
-belongs to that frame. Every component must carry all of the columns, not
-only its own: a unit selected from frame A has to say whether it was also
-listed in frame B, and that is the information compositing needs. An
-unresolved membership is an error rather than \code{NA}.
+\section{Membership}{
+\code{membership} gives, for each frame, the column that indicates whether a
+unit belongs to the frame. Every component must contain all of these
+columns, not only its own. A unit selected from frame A must have a value
+for frame B, because the estimators of multiple frames use it. A missing
+membership is an error.
 
-Membership columns must be \code{logical}. Integer \code{0} and \code{1} are refused
-rather than read, because numeric overlap information is a different input
-on a different scale.
-}
-
-\section{Independence is assumed, and two violations of it are detectable}{
-The variance of a stack adds the variances of its components, which holds
-only when the frames were sampled independently. Two components carrying
-the same recorded seed warn with \code{samplyr_warning_frame_seed_reused}. A
-component executed with \code{seed = NULL} records no seed and never warns, so
-a deterministic take-all component is exempt unless it was given a seed
-it did not use.
-
-Two components drawn on the same permanent random numbers select together
-whatever their seeds. They count as such when a unit they share holds the
-same PRN value in both and that value has more than six decimals, a tie
-that independent PRNs at full precision give with negligible probability.
-The units compared are the rows they selected outside certainty and, with
-\code{\link[=exante_overlaps]{exante_overlaps()}}, the register units that faced a random selection at
-a stage the component executed. A certainty, a unit of size zero or a
-stage that did not run draws nothing on a PRN. An expected hit count of
-one is not a certainty. They also count as such when more than half of
-the units they share hold the same value. The stack keeps its weights and
-point estimates, and its variance exports refuse it. A register other
-than the frame \code{\link[=execute]{execute()}} used cannot show which PRN the draw read, so a
-tie found only in such a register warns instead, as does a single tie on
-the PRN column of a sample that does not hold the values its draw used.
-A PRN one component
-recorded at selection is compared with the other component's register
-when that register is the frame \code{\link[=execute]{execute()}} used. When fewer units share
-a value of six decimals or fewer, which independent PRNs stored with few decimals can do
-by chance, the exports warn (\code{samplyr_warning_frame_stack_prn_shared}): if
-those units were drawn on shared numbers, the variance leaves out the
-covariance of their selections, and a unit with a large value can carry
-most of the variance.
-PRNs stored with six decimals or fewer cannot show a coordination that
-was intended, so a design that shares PRNs across frames should keep
-them at full precision, where a shared value is refused.
-None of these checks establishes independence. Distinct seeds and
-distinct PRN columns are not evidence of it: a PRN updated as \code{1 - prn},
-for instance, couples two frames without a shared value. A stack of
-coordinated frames needs a variance estimator that carries the covariance
-between them, which these exports do not.
+Membership columns must be logical. Integer 0 and 1 are rejected, because
+numeric overlap information is a different input, on a different scale.
 }
 
-\section{What it does not do}{
-It does not composite the weights. Which compositing factor to use, and
-whether it should follow Hartley, the multiplicity estimator or
-pseudo-maximum-likelihood, depends on the estimand and on the design
-effects, so it is an estimation-time choice rather than a property of the
-stack. The components keep their own design weights, unchanged.
+\section{Independence of the frames}{
+The variance of an additive estimator computed from a stack is the sum of
+the variances of the weighted contributions of its components, which
+holds only when the frames were sampled independently. Two checks
+detect a violation, and neither establishes independence.
 
-It does not assert that the frames together cover the target population.
-That is an assumption about the registers, not something this call can
-establish, which is why the verb is not named after the union. The
-estimates are those of the units some frame can select, and a study
-variable must measure the same quantity whichever frame selected the
-unit. With \code{\link[=exante_overlaps]{exante_overlaps()}}, the print counts the units of the
-registers whose chances sum to zero over the frames, which no estimate
-covers.
+Two components with the same recorded seed give a warning. A component
+executed with \code{seed = NULL} records no seed and is not checked, so a
+census executed without a seed gives no warning.
+
+Two components drawn on the same permanent random numbers are dependent
+samples, regardless of their seeds. \code{stack_frames()} compares the
+PRN values recorded at execution, the PRN column of a stage whose values
+are not recorded, and the registers given with \code{\link[=exante_overlaps]{exante_overlaps()}}. A
+register verified as the frame used by \code{\link[=execute]{execute()}} gives exact values for
+every unit of the frame, including the units it did not select. The
+components are treated as dependent when a recorded value of one equals,
+with more than six decimals, a recorded value of the other or a value of
+its verified register, when more than half of the units selected in both
+have equal values, or when the two verified registers have such equal
+values, even with no selected unit in common. The weights and point
+estimates are unchanged, and \code{\link[=as_svydesign.frame_stack]{as_svydesign()}}
+and \code{\link[=as_svrepdesign.frame_stack]{as_svrepdesign()}} stop with an error on
+the stack.
+
+Other equal values give a warning at export. This includes a value in a
+register that was not verified, a value in a PRN column that can have
+been edited after the draw, and a value with six decimals or fewer for a
+minority of the units. Independent PRNs rounded to a few decimal places
+can coincide, so after a warning, check how the PRNs were generated.
+Store PRNs shared across frames at full precision, so that the check
+detects them.
+
+Distinct seeds and distinct PRN columns do not show independence. A PRN
+updated as \code{1 - prn}, for example, makes two frames dependent without a
+common value. A stack of dependent frames requires a variance estimator
+that includes the covariance between them, which these exports do not
+compute.
+}
+
+\section{Weights and coverage}{
+\code{stack_frames()} does not combine the weights, and the components keep
+their design weights. The choice of an estimator, such as Hartley's
+estimator, the multiplicity estimator (Mecatti 2007) or the
+pseudo-maximum-likelihood estimator, depends on the estimand and on the
+design effects (Lohr 2021), so it is made at estimation.
+
+\code{stack_frames()} does not check that the frames together cover the target
+population. This is an assumption about the registers. The estimates
+cover the units with a positive probability of selection in at least one
+frame, and a study variable must measure the same quantity regardless of
+the frame from which the unit was selected. With \code{\link[=exante_overlaps]{exante_overlaps()}}, the
+printed stack gives the number of units of the registers whose
+probabilities sum to zero over the frames, which no estimate covers.
 }
 
 \examples{
@@ -163,7 +159,7 @@ Mecatti, F. (2007). A single frame multiplicity estimator for multiple
 frame surveys. \emph{Survey Methodology}, 33(2), 151-157.
 }
 \seealso{
-\code{\link[=as.data.frame.frame_stack]{as.data.frame.frame_stack()}} for the row-bound view,
+\code{\link[=as.data.frame.frame_stack]{as.data.frame.frame_stack()}} for the rows of all components,
 \code{\link[=share_weights]{share_weights()}} for reaching a linked population through one frame
 
 Other multiple frames:

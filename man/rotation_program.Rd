@@ -16,16 +16,16 @@ rotation_program(
 selection. Each must be unmodified and a single replicate, and complete
 unless it is a master whose panels open several cohorts.}
 
-\item{entry_period}{Integer vector of entry periods, named to match
+\item{entry_period}{Integer vector of entry periods, named as
 \code{selections}. Required with a data-frame \code{schedule} and omitted with an
 \code{svyplan_schedule}.}
 
-\item{schedule}{A data frame declaring which components are active at which
-occasion, or an \code{svyplan_schedule} from \code{\link[svyplan:design_schedule]{svyplan::design_schedule()}}.}
+\item{schedule}{A data frame of the components active at each occasion,
+or an \code{svyplan_schedule} from \code{\link[svyplan:design_schedule]{svyplan::design_schedule()}}.}
 
-\item{through}{Last period to register from an \code{svyplan_schedule}, or a
-period and a subround, \code{c(period = p, subround = s)}. Required for that
-route and unused with a data-frame schedule.}
+\item{through}{With an \code{svyplan_schedule}, the last period to register, or
+a period and a subround, \code{c(period = p, subround = s)}. Required with an
+\code{svyplan_schedule} and not used with a data-frame schedule.}
 }
 \value{
 A \code{rotation_program}, an object whose fields are internal.
@@ -34,118 +34,106 @@ with one element per active selection.
 }
 \description{
 A rotating panel that replenishes is drawn as a series of executions: a
-start-up master against the first frame vintage, then one refreshment
-selection against each later vintage. \code{rotation_program()} records which
-samples make up the program, when each entered, and which components are
-live at each occasion, so that \code{\link[=execute]{execute()}} can materialize an occasion
-across all of them.
+start-up master from the first version of the frame, then one
+refreshment selection from each later version. \code{rotation_program()}
+records the samples of the program, the period at which each enters, and
+the components active at each occasion, so that \code{\link[=execute]{execute()}} can return an
+occasion across all of them.
 }
 \section{Selections}{
 \code{selections} is a named list of executed samples, one per selection of
-units from a frame. A selection may be \emph{partitioned}, drawn with \code{panels}
-so that it carries \code{.panel} and a frozen assignment, or \emph{whole}, drawn
-without \code{panels}. A whole selection has one implicit panel numbered 1
-covering all its rows. Activating it is not a subsample, so its weights
-are unchanged.
+units from a frame. A selection is either divided into panels, drawn with
+\code{panels}, or drawn whole, without \code{panels}. A selection drawn whole has
+one panel, numbered 1, that contains all its rows. Its activation is not
+a subsample, so its weights are unchanged. A selection divided into
+\code{\link[=subrounds]{subrounds()}} cannot be registered, because a subround is visited once.
 
-A master whose panels open several cohorts of households, drawn with a
-schedule that has a \code{visit} column (see \link{panel_assignment}), is never
-complete and enters as it stands. Its occasion reads the cohorts drawn up
-to it, as \code{execute(master, period = p)} does, and an occasion whose
-cohort is not drawn yet is refused. Such a master enters at period 1, and
-the program's schedule must activate its panels where the master's own
-schedule does (\code{samplyr_error_program_cohort_schedule}). The program
-holds the master as it was registered, so register the program again
-after each cohort is drawn. An occasion of it has no receipt, as an
-occasion of the master has none, and the master is written instead.
+A master whose panels open several cohorts, drawn with a schedule that
+has a \code{visit} column (see \link{panel_assignment}), is never complete and is
+registered as it is. Its occasion uses the cohorts drawn up to that
+occasion, as \code{execute(master, period = p)} does, and \code{\link[=execute]{execute()}} stops
+with an error at an occasion whose cohort is not drawn yet. Such a master
+enters at period 1, and the schedule of the program must activate its
+panels at the occasions where the schedule of the master does. The
+program keeps the master as it was registered, so register the program
+again after each cohort is drawn. An occasion of such a master has no
+receipt, and the master is written instead.
 }
 
-\section{Entry periods}{
-With a data-frame schedule, \code{entry_period} names the period at which each
-selection's vintage enters the program. It is declared rather than
-inferred from first activity because a selection may be drawn early and
-held in reserve. An \code{svyplan_schedule} already records every entry
-period, so it supplies this field and redundant \code{entry_period} input is
-refused.
-}
+\section{Entry periods and schedule}{
+With a data-frame schedule, \code{entry_period} gives the period at which each
+selection enters the program. It is declared, not inferred from the first
+active occasion, because a selection can be drawn early and held in
+reserve. No selection is active before it enters.
 
-\section{Schedule}{
-\code{schedule} is a data frame with \code{selection} (a name from \code{selections}),
-integer \code{panel}, integer \code{period}, an optional integer \code{subround} and an
-optional logical \code{active}, read as a \code{panels} schedule is (see
-\link{panel_assignment}). A combination left out is inactive. For a program
-of one selection the \code{selection} column may be omitted. Activity need not
-be contiguous: a 4-8-4 rotation deliberately leaves and re-enters.
-
-The schedule is completed to the full grid only after the registry is
-known, because a selection's available panels come from its own receipt
-rather than from the schedule.
+\code{schedule} is a data frame with \code{selection}, a name from \code{selections},
+an integer \code{panel}, an integer \code{period}, an optional integer \code{subround}
+and an optional logical \code{active}, read as a schedule of \code{panels} (see
+\link{panel_assignment}). A combination that is absent is inactive. For a
+program of one selection, the \code{selection} column can be omitted. Activity
+can stop and start again, as in a 4-8-4 rotation (Smith, Lynn and Elliot
+2009, section 2.4.1). Every selection must be active at some occasion,
+every occasion must have an active selection, and the schedule must
+activate at least as many panels of a selection as the blocks of its
+assignment were built for.
 }
 
 \section{Planning schedules}{
-An \code{svyplan_schedule} registers the program as of \code{through}. Exactly the
-selections of \code{plan$selections} entering by then must be
-supplied, under the names the plan gives them (\code{startup}, \code{period_2},
-...). Later selections remain planned but unfielded. The executed
-receipts determine realized panel and issue counts, which are checked
-against the plan.
-
-The program's occasions are the plan's periods and subrounds, so a plan
-with \code{horizon = 8} and \code{subrounds = 3} has 24. \code{through = 2} registers
-through the last subround of period 2, and
-\code{through = c(period = 2, subround = 1)} through its first.
-\code{execute(program, period = 2, subround = 1)} materializes one occasion.
-Each selection is drawn with the number of panels the plan gives it in
-\code{plan$selections$panels}. With
-\code{subrounds = 3}, a selection after the start-up has one panel per
-subround and is drawn with \code{panels = 3}. Drawn whole, it is refused.
+With an \code{svyplan_schedule}, the entry periods come from the plan, and
+\code{entry_period} must be omitted. The program is registered through
+\code{through}, and the selections of \code{plan$selections} that enter by then are
+supplied under the names of the plan (\code{startup}, \code{period_2}, ...).
+\code{rotation_program()} checks the panel counts and the number of units
+selected against the plan. The occasions of the program are the periods
+and subrounds of the plan, so a plan with \code{horizon = 8} and
+\code{subrounds = 3} has 24. \code{through = 2} registers through the last
+subround of period 2, and \code{through = c(period = 2, subround = 1)} through
+its first. Each selection is drawn with the number of panels given in
+\code{plan$selections$panels}. With \code{subrounds = 3}, a selection after the
+start-up has one panel per subround and is drawn with \code{panels = 3}.
 }
 
-\section{What an occasion returns}{
-\code{execute(program, period = p, subround = s)} returns a collection of
-samples with separate receipts, one per live selection, each carrying its
-own exact activation factor, of class \code{rotation_occasion}. It is not
-row-bound and its weights are not combined. A program materializes one
-occasion at a time.
-
-Each component's receipt records the program's part of its occasion, so
-\code{\link[=write_design]{write_design()}} saves a component on its own and \code{\link[=replay_design]{replay_design()}}
-rebuilds it from its selection's frame, without the program.
+\section{Occasions}{
+\code{execute(program, period = p, subround = s)} returns one occasion, a
+\code{rotation_occasion}, which is a list with one sample per active
+selection. Each sample has its own receipt and the exact activation
+factor of its selection. The samples are not bound into one table and
+their weights are not combined. A window of several occasions is
+returned from a master, not from a program. The receipt of each sample
+records its part of the occasion, so \code{\link[=write_design]{write_design()}} saves it alone and
+\code{\link[=replay_design]{replay_design()}} rebuilds it from the frame of its selection. A sample of
+a master with several cohorts per panel has no receipt, and the master is
+written instead (see "Selections").
 }
 
-\section{Overlap between selections is unknown, not assumed absent}{
-A program records when its selections are live. It does not record how
-they relate. Whether a unit could have been drawn into more than one
-selection depends on facts no receipt carries: whether it was in the
-population at each vintage, what chance it would have had in a draw it
-was not selected into, and whether the draws were independent of one
-another. Two executions with identical inclusion probabilities can be
-independent or identical depending on how they were seeded and
-coordinated, and nothing stored can tell them apart.
+\section{Combining selections}{
+A program records when its selections are active, not how they relate.
+Whether a unit could be selected into two selections depends on its
+presence in each version of the frame, on its inclusion probability in a
+draw that did not select it, and on the dependence between the draws,
+which no receipt records. The weights of an occasion are therefore valid
+within each selection, and \code{\link[=as_svydesign]{as_svydesign()}} stops with an error on the
+whole occasion.
 
-So the weights of an occasion are valid \strong{within} a selection, and combining
-them across selections is left to the analyst, who may know things the
-program does not.
-
-The common case where that knowledge is easy is a refreshment selection
-drawn from an \strong{entrant register}, a frame holding only units that
-entered the population since the previous vintage. No unit can appear on
-both frames, so the selections are disjoint by construction, each unit
-belongs to exactly one, and the component weights are already the right
-ones for the combined live set. When the selections are also drawn
-independently, a total over the live set is the sum of the component
-totals and its variance the sum of their variances. Export each component
-with \code{\link[=as_svydesign]{as_svydesign()}} and add them, as the example does. A mean or a ratio
-over the combined set needs the linearized combination of those totals,
-which is left to the analyst. A refresher drawn from the \emph{whole}
-population at a later vintage is the other case: a unit present at both
-times had two chances of selection, and combining then needs a union
-probability, which is a multiple-frame problem rather than a scheduling one.
+A refreshment selection drawn from a frame of births, the units that
+entered the population since the previous version of the frame (Smith,
+Lynn and Elliot 2009, section 2.4.2), shares no unit with the earlier
+selections. Each unit belongs to one selection, and the weights
+of the samples are valid for the combined set. When the selections are
+also drawn independently, the total over the occasion is the sum of the
+totals of its samples, and its variance is the sum of their variances, as
+in the example. A mean or a ratio is computed from the combined totals of
+its numerator and denominator, and linearization is one way to estimate
+its variance. A refreshment selection drawn from the whole population of
+a later version makes a unit present in both versions eligible for
+selection in both frames. Overlapping selections require a multiple-frame
+estimator, with the frame membership, inclusion probabilities or
+dependence between draws that it uses.
 }
 
 \examples{
 frame_1 <- data.frame(id = 1:200, value = rnorm(200))
-# Two groups, each live for two of the three occasions.
+## Two panels, each active at two of the three occasions
 startup_schedule <- data.frame(
   panel = rep(1:2, times = 3),
   period = rep(1:3, each = 2),
@@ -155,7 +143,7 @@ startup <- sampling_design() |>
   draw(n = 40) |>
   execute(frame_1, seed = 1, panels = startup_schedule)
 
-# A refreshment selection drawn from the entrants of a later vintage.
+## A refreshment selection drawn from the units that entered later
 entrants <- data.frame(id = 201:260, value = rnorm(60))
 period_2 <- sampling_design() |>
   draw(n = 12) |>
@@ -177,8 +165,8 @@ program
 occasion <- execute(program, period = 2)
 occasion
 
-# The two selections are disjoint and drawn independently, so their totals
-# and variances add over the live set.
+## The selections share no unit and are drawn independently, so their
+## totals and variances add over the occasion
 if (requireNamespace("survey", quietly = TRUE)) {
   totals <- lapply(occasion, function(s) {
     survey::svytotal(~value, as_svydesign(s))
@@ -196,8 +184,8 @@ longitudinal surveys. In Lynn, P. (ed.), \emph{Methodology of Longitudinal
 Surveys}, 21-33. Wiley.
 }
 \seealso{
-\code{\link[=execute]{execute()}} for drawing a master and materializing an occasion,
-\link{panel_assignment} for partitioning one execution into rotation groups.
+\code{\link[=execute]{execute()}} for drawing a master and returning an occasion,
+\link{panel_assignment} for the division of one execution into panels.
 
 Other panels and rotation:
 \code{\link{panel_assignment}},

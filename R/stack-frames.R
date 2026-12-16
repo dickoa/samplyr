@@ -4,7 +4,8 @@
 
 #' The separator between frame names in a domain label
 #'
-#' Frame names carrying it are refused, so the label stays reversible.
+#' A frame name that contains it is rejected, so the label can be split
+#' back into frame names.
 #' @noRd
 frame_domain_separator <- "+"
 
@@ -14,122 +15,119 @@ frame_stack_columns <- c(".frame", ".domain")
 #' Stack samples selected from overlapping frames
 #'
 #' @description
-#' Collects two or more samples, each selected from a frame that covers part
-#' of one target population, into a single object that records which frames
-#' every sampled unit belongs to. Frame A and frame B are two registers of the
-#' same people, and a unit listed in both had two chances of being selected.
+#' `stack_frames()` combines two or more samples, each selected from a frame
+#' that covers part of one target population, into one object that records
+#' the frames to which each sampled unit belongs. For example, frame A and
+#' frame B are two registers of the same people, and a person listed in both
+#' is eligible for selection in both frames.
 #'
-#' The samples are selected independently: two designs, two frames, two seeds,
-#' two calls to [execute()]. Nothing about selection is shared, so nothing is
-#' combined until here.
+#' The samples are selected independently, with two designs, two frames, two
+#' seeds and two calls to [execute()]. They are combined only by
+#' `stack_frames()`.
 #'
 #' @details
-#' # Membership is declared, and it is logical
+#' # Membership
 #'
-#' `membership` maps each frame's name to the column saying whether a unit
-#' belongs to that frame. Every component must carry all of the columns, not
-#' only its own: a unit selected from frame A has to say whether it was also
-#' listed in frame B, and that is the information compositing needs. An
-#' unresolved membership is an error rather than `NA`.
+#' `membership` gives, for each frame, the column that indicates whether a
+#' unit belongs to the frame. Every component must contain all of these
+#' columns, not only its own. A unit selected from frame A must have a value
+#' for frame B, because the estimators of multiple frames use it. A missing
+#' membership is an error.
 #'
-#' Membership columns must be `logical`. Integer `0` and `1` are refused
-#' rather than read, because numeric overlap information is a different input
-#' on a different scale.
+#' Membership columns must be logical. Integer 0 and 1 are rejected, because
+#' numeric overlap information is a different input, on a different scale.
 #'
-#' # Independence is assumed, and two violations of it are detectable
+#' # Independence of the frames
 #'
-#' The variance of a stack adds the variances of its components, which holds
-#' only when the frames were sampled independently. Two components carrying
-#' the same recorded seed warn with `samplyr_warning_frame_seed_reused`. A
-#' component executed with `seed = NULL` records no seed and never warns, so
-#' a deterministic take-all component is exempt unless it was given a seed
-#' it did not use.
+#' The variance of an additive estimator computed from a stack is the sum of
+#' the variances of the weighted contributions of its components, which
+#' holds only when the frames were sampled independently. Two checks
+#' detect a violation, and neither establishes independence.
 #'
-#' Two components drawn on the same permanent random numbers select together
-#' whatever their seeds. They count as such when a unit they share holds the
-#' same PRN value in both and that value has more than six decimals, a tie
-#' that independent PRNs at full precision give with negligible probability.
-#' The units compared are the rows they selected outside certainty and, with
-#' [exante_overlaps()], the register units that faced a random selection at
-#' a stage the component executed. A certainty, a unit of size zero or a
-#' stage that did not run draws nothing on a PRN. An expected hit count of
-#' one is not a certainty. They also count as such when more than half of
-#' the units they share hold the same value. The stack keeps its weights and
-#' point estimates, and its variance exports refuse it. A register other
-#' than the frame [execute()] used cannot show which PRN the draw read, so a
-#' tie found only in such a register warns instead, as does a single tie on
-#' the PRN column of a sample that does not hold the values its draw used.
-#' A PRN one component
-#' recorded at selection is compared with the other component's register
-#' when that register is the frame [execute()] used. When fewer units share
-#' a value of six decimals or fewer, which independent PRNs stored with few decimals can do
-#' by chance, the exports warn (`samplyr_warning_frame_stack_prn_shared`): if
-#' those units were drawn on shared numbers, the variance leaves out the
-#' covariance of their selections, and a unit with a large value can carry
-#' most of the variance.
-#' PRNs stored with six decimals or fewer cannot show a coordination that
-#' was intended, so a design that shares PRNs across frames should keep
-#' them at full precision, where a shared value is refused.
-#' None of these checks establishes independence. Distinct seeds and
-#' distinct PRN columns are not evidence of it: a PRN updated as `1 - prn`,
-#' for instance, couples two frames without a shared value. A stack of
-#' coordinated frames needs a variance estimator that carries the covariance
-#' between them, which these exports do not.
+#' Two components with the same recorded seed give a warning. A component
+#' executed with `seed = NULL` records no seed and is not checked, so a
+#' census executed without a seed gives no warning.
 #'
-#' # What it does not do
+#' Two components drawn on the same permanent random numbers are dependent
+#' samples, regardless of their seeds. `stack_frames()` compares the
+#' PRN values recorded at execution, the PRN column of a stage whose values
+#' are not recorded, and the registers given with [exante_overlaps()]. A
+#' register verified as the frame used by [execute()] gives exact values for
+#' every unit of the frame, including the units it did not select. The
+#' components are treated as dependent when a recorded value of one equals,
+#' with more than six decimals, a recorded value of the other or a value of
+#' its verified register, when more than half of the units selected in both
+#' have equal values, or when the two verified registers have such equal
+#' values, even with no selected unit in common. The weights and point
+#' estimates are unchanged, and [`as_svydesign()`][as_svydesign.frame_stack]
+#' and [`as_svrepdesign()`][as_svrepdesign.frame_stack] stop with an error on
+#' the stack.
 #'
-#' It does not composite the weights. Which compositing factor to use, and
-#' whether it should follow Hartley, the multiplicity estimator or
-#' pseudo-maximum-likelihood, depends on the estimand and on the design
-#' effects, so it is an estimation-time choice rather than a property of the
-#' stack. The components keep their own design weights, unchanged.
+#' Other equal values give a warning at export. This includes a value in a
+#' register that was not verified, a value in a PRN column that can have
+#' been edited after the draw, and a value with six decimals or fewer for a
+#' minority of the units. Independent PRNs rounded to a few decimal places
+#' can coincide, so after a warning, check how the PRNs were generated.
+#' Store PRNs shared across frames at full precision, so that the check
+#' detects them.
 #'
-#' It does not assert that the frames together cover the target population.
-#' That is an assumption about the registers, not something this call can
-#' establish, which is why the verb is not named after the union. The
-#' estimates are those of the units some frame can select, and a study
-#' variable must measure the same quantity whichever frame selected the
-#' unit. With [exante_overlaps()], the print counts the units of the
-#' registers whose chances sum to zero over the frames, which no estimate
-#' covers.
+#' Distinct seeds and distinct PRN columns do not show independence. A PRN
+#' updated as `1 - prn`, for example, makes two frames dependent without a
+#' common value. A stack of dependent frames requires a variance estimator
+#' that includes the covariance between them, which these exports do not
+#' compute.
+#'
+#' # Weights and coverage
+#'
+#' `stack_frames()` does not combine the weights, and the components keep
+#' their design weights. The choice of an estimator, such as Hartley's
+#' estimator, the multiplicity estimator (Mecatti 2007) or the
+#' pseudo-maximum-likelihood estimator, depends on the estimand and on the
+#' design effects (Lohr 2021), so it is made at estimation.
+#'
+#' `stack_frames()` does not check that the frames together cover the target
+#' population. This is an assumption about the registers. The estimates
+#' cover the units with a positive probability of selection in at least one
+#' frame, and a study variable must measure the same quantity regardless of
+#' the frame from which the unit was selected. With [exante_overlaps()], the
+#' printed stack gives the number of units of the registers whose
+#' probabilities sum to zero over the frames, which no estimate covers.
 #'
 #' @param ... Two or more named samples, one per frame, each an executed
-#'   `tbl_sample`. The names are the frame names and they appear in the
-#'   `.domain` labels, so none may contain `+`.
-#' @param membership A named character vector mapping every frame name to the
-#'   column holding that frame's membership indicator, in the same direction
-#'   as `c(frame_name = "column_name")`. Every component must contain every
-#'   one of the columns. A unit selected in more than one component must
-#'   have the same membership in each, matched by `key`, or the stack is
-#'   refused. The
-#'   membership of a unit selected in one component only has nothing to be
-#'   compared with, so it is taken as given.
-#' @param key The column identifying the target-population unit, present in
-#'   every component, bare or as `.data[[v]]`, or several with `c()` that
-#'   together identify it, such as `c(region, ea_id)`. The same unit may be
-#'   selected from several frames, so the key repeats across components on
-#'   purpose. Within a component it must be unique, or unique per selection
-#'   occurrence where the component replicates rows with replacement.
-#' @param overlaps Optional. The probability, or the weight, each sampled unit
-#'   *would have had* in every frame, including the frames it was not selected
-#'   from. Name the columns holding them with [declared_overlaps()], which
-#'   states the scale, since it is never inferred from the values. Or name the
-#'   registers with [exante_overlaps()] and let samplyr resolve the chances
-#'   from each component's own design, exact by default (approximate targets
-#'   need `allow_approximate = TRUE`) and checked against what the execution
-#'   produced. For a frame drawn with replacement or with minimum
-#'   replacement, the value is the unit's expected number of hits in that
-#'   frame, or its reciprocal on the weight scale, and it is not bounded at
-#'   one. For a partial sample the value is that of the stages it executed.
-#'   Required by `estimator = "expected"` at
-#'   export and unused by the default estimator, which reads membership
-#'   alone.
+#'   `tbl_sample`. The names are the frame names, used in the `.domain`
+#'   labels, so a name must not contain `+`.
+#' @param membership A named character vector that maps each frame name to
+#'   the column of its membership indicator, as `c(frame_name =
+#'   "column_name")`. Every component must contain every one of the columns.
+#'   A unit selected in more than one component, matched by `key`, must have
+#'   the same membership in each, or the stack is rejected. The membership of
+#'   a unit selected in one component only is used as given.
+#' @param key The column that identifies the unit of the target population,
+#'   present in every component, bare or as `.data[[v]]`, or several columns
+#'   with `c()` that together identify it, such as `c(region, ea_id)`. The
+#'   same unit can be selected from several frames, so the key can repeat
+#'   across components. Within a component, it must be unique, or unique per
+#'   selection for a component drawn with replacement.
+#' @param overlaps Optional. The probability, or the weight, that each
+#'   sampled unit would have had in every frame, including the frames from
+#'   which it was not selected. Name the columns that contain them with
+#'   [declared_overlaps()], which states the scale, since the scale is never
+#'   inferred from the values. Or name the registers with [exante_overlaps()]
+#'   to compute the probabilities from the design of each component, exact
+#'   by default (approximate values require `allow_approximate = TRUE`) and
+#'   checked against the execution. For a frame drawn with replacement or
+#'   with minimum replacement, the value is the expected number of hits of
+#'   the unit in that frame, or its reciprocal on the weight scale, and it
+#'   can exceed one. For a partial sample, the value is that of the stages
+#'   executed. Required by `estimator = "expected"` at export, and not used
+#'   by the default estimator, which uses membership only.
 #'
 #' @return An object of class `frame_stack`: a named list of the component
-#'   samples, unchanged, carrying the membership mapping, the key, and any
-#'   overlap record. It is not a `tbl_sample` and not a data frame. `[[`
-#'   returns an intact component, and [as.data.frame()] gives the row-bound
-#'   inspection view.
+#'   samples, unchanged, with the membership mapping, the key and the
+#'   overlap record, if any. It is neither a `tbl_sample` nor a data frame.
+#'   `[[` returns a component, and
+#'   [`as.data.frame()`][as.data.frame.frame_stack] returns the rows of all
+#'   components bound together.
 #'
 #' @references
 #' Lohr, S. L. (2021). Multiple-frame surveys for a multiple-data-source
@@ -164,7 +162,7 @@ frame_stack_columns <- c(".frame", ".domain")
 #' summary(frames)
 #' head(as.data.frame(frames))
 #'
-#' @seealso [as.data.frame.frame_stack()] for the row-bound view,
+#' @seealso [as.data.frame.frame_stack()] for the rows of all components,
 #'   [share_weights()] for reaching a linked population through one frame
 #'
 #' @family multiple frames
@@ -177,10 +175,11 @@ stack_frames <- function(..., membership, key, overlaps = NULL) {
     abort_samplyr(
       c(
         "{.arg membership} must be given.",
-        "i" = "Map every frame name to the column holding its membership
+        "i" = "Map every frame name to the column of its membership
                indicator: {.code membership = c(frame = \"column\")}.",
-        "i" = "It is what says which frames a sampled unit belongs to, and no
-               column name can be inferred from a frame name."
+        "i" = "The membership columns give the frames to which each sampled
+               unit belongs, and samplyr does not infer a column from a frame
+               name."
       ),
       class = "samplyr_error_stack_frames_membership"
     )
@@ -216,17 +215,18 @@ stack_frames <- function(..., membership, key, overlaps = NULL) {
 
 #' Pairs of components drawn on the same permanent random numbers
 #'
-#' PRNs are continuous uniforms, so two components holding the same value
-#' for a unit drew it from one copy. The values are those the sample
-#' recorded at execution, and the PRN column where no record holds them.
+#' PRNs are continuous uniforms, so two components with the same value for
+#' a unit were drawn on one copy. The values are those recorded at
+#' execution, and those of the PRN column where no record contains them.
 #' Rows outside certainty are matched on the key. With registers given to
 #' `exante_overlaps()`, the register PRNs of the units each component drew
 #' on, from `register_stage_prns()`, are compared as well, which reaches
-#' units only one frame selected. A register other than the frame execute()
-#' used cannot vouch for its PRNs, so its ties only warn. The PRNs one frame
-#' recorded are also compared with the other frame's exact register, where a
-#' full-precision tie couples the pair even when the first register is not
-#' exact. That comparison often holds a single unit, so no majority is read.
+#' units selected from one frame only. The PRNs of a register other than
+#' the frame used by execute() are not verified, so its ties only give a
+#' warning. The PRNs recorded for one frame are also compared with the exact
+#' register of the other frame, where a full-precision tie couples the pair
+#' even when the first register is not exact. That comparison often
+#' contains a single unit, so no majority rule is applied.
 #' A PRN column read where no record exists can have been edited after the
 #' draw. When the frame's register is exact, its values replace the
 #' column's. Otherwise one full-precision tie on a column value only warns,
@@ -305,9 +305,9 @@ stack_prn_coupling <- function(samples, key, registers = NULL) {
 
 #' Read a frame's column PRNs from its exact register instead
 #'
-#' The frame execute() used holds the values the draw read, which an edit of
-#' the sample's PRN column after the draw does not change. A unit the
-#' register shows facing no random selection is dropped.
+#' The frame used by execute() contains the values read in the draw, which
+#' an edit of the PRN column of the sample after the draw does not change.
+#' A unit that the register shows as not randomly selected is dropped.
 #' @param src A `sample_stage_prns()` result.
 #' @param register The frame's `register_stage_prns()` result.
 #' @noRd
@@ -329,10 +329,10 @@ prns_from_exact_register <- function(src, register, key) {
 
 #' The PRNs a sample's rows were drawn on, by where they were read
 #'
-#' Rows taken with certainty at a stage are left out of it.
-#' @return A list of `recorded`, the values from the sample's record, and
-#'   `column`, those read from the PRN column of a stage the record does not
-#'   hold. Each is a data frame of the key columns and `.prn`, or NULL.
+#' Rows selected with certainty at a stage are excluded for that stage.
+#' @return A list of `recorded`, the values from the record of the sample,
+#'   and `column`, those read from the PRN column of a stage the record does
+#'   not contain. Each is a data frame of the key columns and `.prn`, or NULL.
 #' @noRd
 sample_stage_prns <- function(sample, key) {
   design <- get_design(sample)
@@ -368,8 +368,8 @@ sample_stage_prns <- function(sample, key) {
   })
 }
 
-#' A pair's PRN ties, as the source holding ties that compares more units
-#' counts them
+#' For a pair of frames, report the ties from the source with the most units
+#' in common among the sources with ties
 #' @param counts A list of `prn_shared_counts()` results, one per source.
 #' @noRd
 prn_tie_phrase <- function(pair, counts) {
@@ -378,13 +378,13 @@ prn_tie_phrase <- function(pair, counts) {
   sprintf("%s (%d of %d units)", pair, n[["tied"]], n[["common"]])
 }
 
-#' How many units two frames hold, and how many carry the same PRN in both
+#' How many units two frames have in common, and how many have the same PRN
 #'
 #' Frames drawn on the same PRNs share them for nearly every unit they have
 #' in common, which couples them. A tie on a value with more than six
 #' decimals cannot come from independent PRNs, so it couples them too.
-#' Independent PRNs stored with few decimals can tie for a unit by chance,
-#' so a minority of such ties is a warning.
+#' Independent PRNs stored with few decimals can tie for a unit at random,
+#' so a minority of such ties gives a warning.
 #' @param a,b Data frames of the key columns and `.prn`, or NULL.
 #' @return Integers `common`, `tied` and `fine`, the tied units whose value
 #'   has more than six decimals.
@@ -408,8 +408,8 @@ prn_shared_counts <- function(a, b) {
 #' The PRN each row was selected on at a stage, from the sample's record
 #'
 #' The record keeps the values the draw used, so an edit of the PRN column
-#' afterwards does not change them. `NA` marks a row the stage took with
-#' certainty, and `NULL` a stage the record does not hold.
+#' afterwards does not change them. `NA` marks a row selected with
+#' certainty at the stage, and `NULL` a stage the record does not contain.
 #' @noRd
 recorded_prn_values <- function(record, stage_idx, rows) {
   entry <- Find(function(e) isTRUE(e$stage == stage_idx), record)
@@ -423,7 +423,7 @@ recorded_prn_values <- function(record, stage_idx, rows) {
   entry$table[[entry$value]][at]
 }
 
-#' Refuse the variance of a stack whose frames share PRN draws
+#' Stop with an error for the variance of a stack whose frames share PRNs
 #' @noRd
 check_stack_prn_coupling <- function(x, fn_name, call = caller_env()) {
   coupled <- attr(x, "prn_coupled")
@@ -431,15 +431,16 @@ check_stack_prn_coupling <- function(x, fn_name, call = caller_env()) {
   if (length(coupled) == 0L && length(tied) > 0L) {
     warn_samplyr(
       c(
-        "Frames {tied} hold the same permanent random number for some
-         units they share.",
-        "i" = "If those units were drawn on shared numbers, their selections
-               in the frames are dependent, and the variance, which adds the
-               frames' variances, leaves out that covariance. A unit with a
-               large value can carry most of it.",
-        "i" = "PRNs stored with few decimals also tie by chance. Draw each
-               frame on permanent random numbers of its own for a variance
-               the stack can carry."
+        "Frames {tied} have equal permanent random numbers for some units.",
+        "i" = "If these units were selected on common numbers, their
+               selections in the frames are dependent, and the variance of the
+               stack, the sum of the variances of the frames, omits their
+               covariance. This covariance can be large for a unit with a large
+               value.",
+        "i" = "Independent PRNs rounded to a few decimal places can also
+               coincide. Check how the PRNs were generated, and to estimate
+               the variance of the stack, draw each frame on separate permanent
+               random numbers."
       ),
       class = "samplyr_warning_frame_stack_prn_shared",
       call = call
@@ -451,78 +452,112 @@ check_stack_prn_coupling <- function(x, fn_name, call = caller_env()) {
   }
   abort_samplyr(
     c(
-      "{.fn {fn_name}} cannot read the frames of this stack as independent
-       samples.",
-      "x" = "Frames {coupled} hold the same permanent random numbers for a
-             unit, so they selected together, and the stack's variance would
-             add their variances as if they had not.",
-      "i" = "The weights and point estimates hold. For a variance, draw each
-             frame on permanent random numbers of its own."
+      "{.fn {fn_name}} requires the frames of the stack to be sampled
+       independently.",
+      "x" = "Frames {coupled} have the same permanent random numbers for a
+             unit, so their selections are dependent, and the sum of their
+             variances omits the covariance.",
+      "i" = "The weights and point estimates are unchanged. To estimate the
+             variance, draw each frame on separate permanent random numbers."
     ),
     class = "samplyr_error_frame_stack_coupled",
     call = call
   )
 }
 
-#' Declare the overlap values and the scale they are on
+#' Declare the overlap columns and their scale
 #'
 #' @description
-#' Builds the overlap specification [stack_frames()] takes as `overlaps`. It
-#' names, for every frame, the column holding the chance a unit would have
-#' been selected from that frame, including the frames it was not selected
-#' from, and states which scale those columns are on.
+#' `declared_overlaps()` specifies the `overlaps` argument of [stack_frames()]
+#' by naming, for each frame, the column that contains the inclusion
+#' probability of each sampled unit in that frame, or its weight. The value
+#' is required for every frame, including the frames from which the unit was
+#' not selected. `scale` states whether the columns contain probabilities
+#' or weights.
 #'
-#' It is the declaring half of a pair. [exante_overlaps()] is the other:
-#' rather than naming columns that already hold the chances, it names the
-#' registers and lets samplyr resolve them from each frame's own design.
+#' To compute the values from the frame registers instead, use
+#' [exante_overlaps()].
 #'
 #' @details
-#' The scale is declared rather than inferred from the values.
-#' `survey::multiframe()` infers it, reading a matrix as weights when no
-#' non-zero entry in some frame falls below one, which is reachable whenever a
-#' frame is a census or its overlapping units are certainties. samplyr
-#' produces those routinely, so the value that decides the reading is a value
-#' this package generates on purpose.
+#' The scale is declared and not inferred from the values.
+#' `survey::multiframe()` infers it, and reads the values as weights when,
+#' for one of the samples, no non-zero value in any frame is below 1.
+#' `stack_frames()` converts weights to probabilities, so the two scales give
+#' the same result. `scale` has no default, because a probability of 1 and a
+#' weight of 1 are the same number.
 #'
-#' `"probabilities"` and `"weights"` are reciprocal statements of the same
-#' thing, and the record normalizes either to probabilities, so the two are
-#' interchangeable once the scale is stated. `scale` has no default for the
-#' same reason it is not inferred: a probability of one and a weight of one
-#' are the same number.
+#' A probability is between 0 and 1, and a weight is at least 1. For a frame
+#' drawn with replacement or with minimum replacement, the column contains
+#' the expected number of hits of the unit in that frame on the
+#' `"probabilities"` scale, and its inverse on the `"weights"` scale. The
+#' expected number of hits can exceed 1, and its inverse can be below 1. The
+#' bound of the column of a frame depends on the stages executed by the
+#' component of that frame, and applies in every component that contains the
+#' column. For a partial sample whose stages with replacement are not
+#' executed yet, the probabilities of the members of the frame are at most 1
+#' and their weights are at least 1.
 #'
-#' A probability lies between zero and one, and a weight is at least one.
-#' The column of a frame drawn with replacement or with minimum replacement
-#' is read differently. On the `"probabilities"` scale it holds the expected
-#' number of times the unit is selected from that frame, and on the
-#' `"weights"` scale the reciprocal of that number. Neither is bounded at
-#' one. The rule follows the stages the frame the column describes has
-#' executed, in every component that carries the column, so a partial sample
-#' whose stages with replacement are still to come is bounded at one.
+#' A member of a frame with inclusion probability 0 in that frame, such as a
+#' unit of size zero, has `0` on the `"probabilities"` scale and `Inf` on the
+#' `"weights"` scale. Any other weight of a member must be positive and have a
+#' finite inverse. A unit outside a frame has `0` or `NA` in the column of that
+#' frame, on either scale. On the probability scale, the values of a unit
+#' must sum to a positive, finite number over the frames.
 #'
-#' A member with no chance in another frame, such as a unit of size zero there,
-#' takes `0` on the `"probabilities"` scale and `Inf` on the `"weights"` scale.
-#' Any other weight must have a finite reciprocal, and a unit's values must sum
-#' to a finite number over the frames. A selected row's value in its own frame
-#' is the one its weight records, so it is never zero. Every row of a unit
-#' states the same value for each frame, whichever component selected it, in
-#' each of its hits, and whether or not that frame selected it.
+#' For a unit selected from a frame, the value in that frame must equal
+#' `1 / .weight` on the `"probabilities"` scale and `.weight` on the
+#' `"weights"` scale, so it is positive and finite.
+#' All rows of a unit must have the same value for a given frame, in each
+#' component that selected the unit and in each of its hits, whether or not
+#' the unit was selected from that frame.
 #'
-#' @param ... One named argument per frame, giving the column name as a
-#'   string: `declared_overlaps(area = "pi_area", list = "pi_list")`.
-#' @param scale Which quantity the columns hold, `"probabilities"` or
-#'   `"weights"`. Required, and matched by exact name.
+#' @param ... One named argument per frame, with the frame name and the
+#'   column name as a string:
+#'   `declared_overlaps(area = "pi_area", list = "pi_list", scale = ...)`.
+#' @param scale The quantity that the columns contain, `"probabilities"` or
+#'   `"weights"`. It must be given by name.
 #'
-#' @return An object of class `samplyr_overlap_spec`, carrying the declared
-#'   scale and the column mapping, for `stack_frames()`'s `overlaps` argument.
+#' @return An object of class `samplyr_overlap_spec`, with the scale and the
+#'   columns, passed as `overlaps` to [stack_frames()].
 #'
-#' @seealso [exante_overlaps()] to resolve the chances from the registers
-#'   instead of naming columns that hold them
+#' @seealso [exante_overlaps()] to compute the values from the registers
 #'
 #' @examples
-#' declared_overlaps(area = "pi_area", list = "pi_list",
-#'                   scale = "probabilities")
+#' ## Two registers of one population, with the probabilities as columns
+#' # Persons 1 to 40 are in register a, persons 21 to 60 in register b.
+#' population <- data.frame(id = 1:60, in_a = 1:60 <= 40, in_b = 1:60 > 20)
+#' population$pi_a <- ifelse(population$in_a, 10 / 40, 0)
+#' population$pi_b <- ifelse(population$in_b, 20 / 40, 0)
+#' population$w_a <- ifelse(population$in_a, 1 / population$pi_a, 0)
+#' population$w_b <- ifelse(population$in_b, 1 / population$pi_b, 0)
 #'
-#' declared_overlaps(area = "w_area", list = "w_list", scale = "weights")
+#' a <- sampling_design() |>
+#'   draw(n = 10) |>
+#'   execute(population[population$in_a, ], seed = 1)
+#' b <- sampling_design() |>
+#'   draw(n = 20) |>
+#'   execute(population[population$in_b, ], seed = 2)
+#'
+#' stack_frames(
+#'   a = a,
+#'   b = b,
+#'   membership = c(a = "in_a", b = "in_b"),
+#'   key = id,
+#'   overlaps = declared_overlaps(
+#'     a = "pi_a",
+#'     b = "pi_b",
+#'     scale = "probabilities"
+#'   )
+#' )
+#'
+#' ## The same values as weights
+#' stack_frames(
+#'   a = a,
+#'   b = b,
+#'   membership = c(a = "in_a", b = "in_b"),
+#'   key = id,
+#'   overlaps = declared_overlaps(a = "w_a", b = "w_b", scale = "weights")
+#' )
 #'
 #' @family multiple frames
 #' @export
@@ -531,10 +566,11 @@ declared_overlaps <- function(..., scale) {
     abort_samplyr(
       c(
         "{.arg scale} must be given.",
-        "i" = "Say whether the columns hold {.val probabilities} or
-               {.val weights}.",
-        "i" = "It is never inferred from the values: a probability of one and
-               a weight of one are the same number."
+        "i" = "Give {.val probabilities} or {.val weights} as the scale of the
+               columns.",
+        "i" = "{.fn declared_overlaps} does not infer the scale from the
+               values, because a probability of 1 and a weight of 1 are the
+               same number."
       ),
       class = "samplyr_error_stack_frames_overlaps"
     )
@@ -562,9 +598,10 @@ is_overlap_spec <- function(x) {
 #' A stack of frames is a collection, not a sample
 #'
 #' The components are separately weighted samples of overlapping registers.
-#' Row-binding them would double-count every unit listed in two frames, and
-#' what to do about that is an estimation-time decision, so the object keeps
-#' the components apart and keeps each one's receipt with it.
+#' Binding their rows with the design weights would estimate the overlap
+#' domain once from each frame. The object therefore stores each component
+#' separately with its execution receipt, and the overlap is treated at
+#' estimation.
 #' @noRd
 new_frame_stack <- function(samples, membership, key, overlaps = NULL) {
   structure(
@@ -624,10 +661,10 @@ parse_membership_map <- function(map, frames, call = caller_env()) {
   if (anyDuplicated(unname(map)) > 0) {
     abort_samplyr(
       c(
-        "Each frame needs its own membership column.",
+        "Each frame requires its own membership column.",
         "x" = "{.field {unique(map[duplicated(unname(map))])}} is given for
                more than one frame.",
-        "i" = "One column shared by two frames would make every unit belong to
+        "i" = "With one column for two frames, every unit would belong to
                both."
       ),
       class = "samplyr_error_stack_frames_membership",
@@ -651,12 +688,13 @@ parse_overlap_spec <- function(overlaps, frames, call = caller_env()) {
   if (is_resolved_overlaps(overlaps)) {
     abort_samplyr(
       c(
-        "{.arg overlaps} is a record {.fn stack_frames} already resolved.",
-        "x" = "It holds one chance per selected unit, which describes the
-               components it was resolved against and no others.",
-        "i" = "Pass the {.fn exante_overlaps} request again. It names the
-               registers, and resolving it against these components is what
-               makes the chances theirs."
+        "{.arg overlaps} must be the request returned by
+         {.fn exante_overlaps}, not a record computed by an earlier
+         {.fn stack_frames} call.",
+        "x" = "The record contains one probability per selected unit of the
+               components for which it was computed.",
+        "i" = "Pass the {.fn exante_overlaps} request again, so that the
+               probabilities are computed for these components."
       ),
       class = "samplyr_error_stack_frames_overlaps",
       call = call
@@ -667,8 +705,9 @@ parse_overlap_spec <- function(overlaps, frames, call = caller_env()) {
       c(
         "{.arg overlaps} must come from {.fn declared_overlaps} or
          {.fn exante_overlaps}.",
-        "i" = "The scale is declared, never read off the values: a
-               probability of one and a weight of one are the same number."
+        "i" = "The scale is declared and never inferred from the values,
+               because a probability of one and a weight of one are the same
+               number."
       ),
       class = "samplyr_error_stack_frames_overlaps",
       call = call
@@ -693,7 +732,7 @@ parse_overlap_spec <- function(overlaps, frames, call = caller_env()) {
 
 #' Read `key` as one bare column name
 #'
-#' `why` says what the caller needs the key for, shown when it is missing.
+#' `why` states what the caller uses the key for, shown when it is missing.
 #' @noRd
 parse_frame_key <- function(
   quo,
@@ -777,10 +816,10 @@ check_frame_components <- function(samples, call = caller_env()) {
   if (length(samples) < 2L) {
     abort_samplyr(
       c(
-        "{.fn stack_frames} stacks two or more frames.",
+        "{.fn stack_frames} requires two or more samples.",
         "x" = "{length(samples)} {?was/were} given.",
-        "i" = "A single frame is already a sample: use it directly, or export
-               it with {.fn as_svydesign}."
+        "i" = "Use a single sample directly, or export it with
+               {.fn as_svydesign}."
       ),
       class = "samplyr_error_stack_frames_input",
       call = call
@@ -794,7 +833,7 @@ check_frame_components <- function(samples, call = caller_env()) {
         "Every frame must be named.",
         "x" = "Argument{cli::qty(sum(!nzchar(nms) | is.na(nms)))}{?s}
                {which(!nzchar(nms) | is.na(nms))} {?has/have} no name.",
-        "i" = "The name is the frame's name and it labels the domains:
+        "i" = "The argument name is the frame name, used in the domain labels:
                {.code stack_frames(area = s_area, list = s_list, ...)}."
       ),
       class = "samplyr_error_stack_frames_names",
@@ -806,7 +845,7 @@ check_frame_components <- function(samples, call = caller_env()) {
       c(
         "Frame names must be distinct.",
         "x" = "Repeated: {.val {unique(nms[duplicated(nms)])}}.",
-        "i" = "Two frames sharing a name cannot be told apart in a domain
+        "i" = "Two frames with one name cannot be distinguished in a domain
                label."
       ),
       class = "samplyr_error_stack_frames_names",
@@ -819,8 +858,8 @@ check_frame_components <- function(samples, call = caller_env()) {
       c(
         "Frame names must not contain {.val {frame_domain_separator}}.",
         "x" = "Offending: {.val {collides}}.",
-        "i" = "It joins the frame names in a {.field .domain} label, so a name
-               carrying it would make the label ambiguous."
+        "i" = "The character separates the frame names in a {.field .domain}
+               label, so a name that contains it makes the label ambiguous."
       ),
       class = "samplyr_error_stack_frames_separator",
       call = call
@@ -832,7 +871,7 @@ check_frame_components <- function(samples, call = caller_env()) {
     first <- nms[[bad[[1]]]]
     abort_samplyr(
       c(
-        "{.fn stack_frames} takes executed samples.",
+        "Every component must be an executed sample.",
         "x" = "{cli::qty(length(bad))}Frame{?s} {.val {nms[bad]}}
                {cli::qty(length(bad))}{?is/are} not one.",
         frame_component_hint(first)
@@ -856,7 +895,7 @@ check_frame_components <- function(samples, call = caller_env()) {
   invisible(NULL)
 }
 
-#' What to tell someone whose component is not a sample
+#' The error for a component that is not a sample
 #'
 #' `membership` and `key` follow `...`, so they are matched by exact name and
 #' a near miss lands among the components instead of raising R's own "unused
@@ -898,8 +937,8 @@ validate_frame_stack <- function(
   if (length(clash) > 0) {
     abort_samplyr(
       c(
-        "{.fn stack_frames} generates columns a component already carries as
-         data.",
+        "{.fn stack_frames} generates columns that a component already
+         contains as data.",
         "x" = "Conflicting: {.field {clash}}.",
         "i" = "The generated names are {.field {frame_stack_columns}}. Rename
                the data columns before stacking."
@@ -916,10 +955,11 @@ validate_frame_stack <- function(
     if (length(without) > 0) {
       abort_samplyr(
         c(
-          "Every component must carry every membership column.",
+          "Every component must contain every membership column.",
           "x" = "{.field {col}} is missing from {.val {without}}.",
-          "i" = "A unit selected from one frame has to say whether it is
-                 listed in the others, which is what a composite weight needs."
+          "i" = "A unit selected from one frame requires a membership value
+                 for each other frame, which the estimators of multiple frames
+                 use."
         ),
         class = "samplyr_error_stack_frames_membership",
         call = call
@@ -937,12 +977,11 @@ validate_frame_stack <- function(
 
 #' Everything a declared overlap has to satisfy before it is stored
 #'
-#' The values say what a unit's chance of selection would have been in a frame
-#' it may not have been selected from, so nothing about them can be checked
-#' against the realized sample except the diagonal. That diagonal is worth a
-#' great deal: samplyr knows what the design weight actually was, so a
-#' supplied own-frame value that disagrees with it is caught here rather than
-#' becoming a variance nobody can trace.
+#' The values are the inclusion probabilities or expected hits of a unit in
+#' frames it may not have been selected from, so only the diagonal can be
+#' checked against the realized sample. The design weight of the sample is
+#' recorded, so a supplied own-frame value that differs from it stops with
+#' an error here instead of giving a wrong variance.
 #' @noRd
 check_frame_overlaps <- function(
   samples,
@@ -969,13 +1008,13 @@ check_frame_overlaps <- function(
         "{.arg overlaps} cannot describe a component whose weights were
          shared from another population.",
         "x" = "{cli::qty(length(shared))}Frame{?s} {.val {shared}}
-               carr{?ies/y} shared weights.",
-        "i" = "A shared weight is a realized quantity, not an inverse
-               inclusion probability, so it cannot stand as the value a unit
-               would have had in this frame.",
-        "i" = "The probability that a target unit is reached at all is a
-               joint-inclusion quantity over its linked source units, and it
-               is not derived here."
+               {?has/have} shared weights.",
+        "i" = "A shared weight is an estimation weight, not an inverse
+               inclusion probability, so it cannot be used as the value of a
+               unit in this frame.",
+        "i" = "The probability that a target unit is reached depends on the
+               joint inclusion of its linked source units, and samplyr does
+               not compute it."
       ),
       class = "samplyr_error_stack_frames_overlaps",
       call = call
@@ -995,11 +1034,11 @@ check_frame_overlaps <- function(
     if (length(without) > 0) {
       abort_samplyr(
         c(
-          "Every component must carry every overlap column.",
+          "Every component must contain every overlap column.",
           "x" = "{.field {col}} is missing from {.val {without}}.",
-          "i" = "The expected estimator needs a unit's chance in the frames
-                 it was not selected from, so every component states all of
-                 them."
+          "i" = "The expected estimator requires the probability of a unit in
+                 the frames from which it was not selected, so every component
+                 must contain all the overlap columns."
         ),
         class = "samplyr_error_stack_frames_overlaps",
         call = call
@@ -1053,10 +1092,11 @@ check_frame_overlaps <- function(
   invisible(NULL)
 }
 
-#' Refuse a row whose chances over the frames do not sum to a usable total
+#' Stop with an error for a row whose values over the frames sum to no
+#' finite total
 #'
-#' The expected estimator weights a row by one over this sum, which each
-#' value can leave finite while their sum overflows.
+#' The expected estimator weights a row by one over this sum, which can
+#' overflow even when each value is finite.
 #' @noRd
 check_overlap_totals <- function(expectations, frame, call = caller_env()) {
   totals <- rowSums(expectations)
@@ -1066,8 +1106,8 @@ check_overlap_totals <- function(expectations, frame, call = caller_env()) {
   }
   abort_samplyr(
     c(
-      "A unit's chances over the frames must sum to a positive, finite
-       number.",
+      "The probabilities of a unit over the frames must sum to a
+       positive, finite number.",
       "x" = "{sum(bad)} row{?s} of {.val {frame}} {?does/do} not.",
       "i" = "The expected estimator weights each row by one over that sum."
     ),
@@ -1076,9 +1116,9 @@ check_overlap_totals <- function(expectations, frame, call = caller_env()) {
   )
 }
 
-#' Refuse a unit whose rows state different chances in one frame
+#' Stop with an error for a unit whose rows have different values in a frame
 #'
-#' Every row of a unit states its chance in every frame, in each component
+#' Every row of a unit has its value in every frame, in each component
 #' that selected it and in each of its hits. All of them must be the same
 #' value, compared on the probability scale. Where the frame itself selected
 #' the unit, its own row is the reference, since `check_overlap_diagonal()`
@@ -1118,15 +1158,15 @@ check_overlap_agreement <- function(
     }
     abort_samplyr(
       c(
-        "A unit must state the same chance in a frame on every row of the
+        "A unit must have the same value for a frame on every row of the
          stack.",
         "x" = "{.field {overlaps$cols[[q]]}} gives {gap$n} row{?s} a value
                for frame {.val {q}} that another row of the same unit does
                not.",
         "i" = "Worst: {.val {signif(gap$supplied, 6)}} against
                {.val {signif(gap$realized, 6)}}, on the probability scale.",
-        "i" = "Where frame {.val {q}} selected the unit, its own value is
-               the selection that happened, and the other rows take it."
+        "i" = "When frame {.val {q}} selected the unit, the value of that
+               selection applies, and the other rows must have it."
       ),
       class = "samplyr_error_stack_frames_overlaps",
       call = call
@@ -1156,9 +1196,9 @@ resolve_frame_overlaps <- function(
   resolve_exante_overlaps(samples, overlaps, membership, key, call = call)
 }
 
-#' The values one overlap column may hold
+#' The values an overlap column may contain
 #'
-#' `multi_hit` says whether the frame the column describes can select a
+#' `multi_hit` indicates whether the frame the column describes can select a
 #' unit more than once. Its values are then expected hits, or their
 #' reciprocals, and neither scale has a bound at one.
 #' @noRd
@@ -1187,7 +1227,7 @@ check_overlap_column <- function(
   inside <- value[member]
   weights <- identical(scale, "weights")
   bad <- if (weights && multi_hit) {
-    # A weight so small its reciprocal overflows states no finite chance.
+    # A weight so small that its reciprocal overflows gives no finite value.
     which(
       is.na(inside) | inside <= 0 | (is.finite(inside) & !is.finite(1 / inside))
     )
@@ -1217,8 +1257,8 @@ check_overlap_column <- function(
         ),
         "x" = "{.field {col}} in {.val {frame}} has {length(bad)} such
                value{?s} that {?is/are} not, for units in {.val {of}}.",
-        "i" = "A member with no chance in a frame, such as a unit of size
-               zero, takes {.val {0}} on the {.val probabilities} scale and
+        "i" = "A member that cannot be selected in a frame, such as a unit of
+               size zero, has {.val {0}} on the {.val probabilities} scale and
                {.val {Inf}} on the {.val weights} scale.",
         if (multi_hit) {
           c(
@@ -1233,12 +1273,13 @@ check_overlap_column <- function(
     )
   }
 
-  # Use zero for a chance outside the frame.
+  # Use zero for a value outside the frame.
   outside <- value[!member]
   if (any(!is.na(outside) & outside != 0)) {
     abort_samplyr(
       c(
-        "A unit outside a frame has no overlap value for it.",
+        "A unit outside a frame must have no overlap value for the
+       frame.",
         "x" = "{.field {col}} in {.val {frame}} is non-zero for
                {sum(!is.na(outside) & outside != 0)} unit{?s} that {?is/are}
                not in {.val {of}}.",
@@ -1251,17 +1292,15 @@ check_overlap_column <- function(
   invisible(NULL)
 }
 
-#' The one overlap value samplyr can check against what actually happened
-#' Where a supplied or resolved own-frame value parts from the realized one
+#' Where a supplied or resolved own-frame value differs from the realized one
 #'
-#' The comparison itself, in one place. Both diagonal checks used the same
-#' relative tolerance and the same worst-offender pick, written twice, which
-#' is the part that could drift silently. The messages stay separate: one is
-#' about a column a user supplied and the other about a chance samplyr
-#' resolved, and they say different things.
+#' The comparison used by both diagonal checks, with one relative tolerance
+#' and one choice of the largest difference. The messages are separate,
+#' because one is about a column supplied by the user and the other about a
+#' value computed by samplyr.
 #' @noRd
 own_frame_disagreement <- function(supplied, realized) {
-  # Relative at every scale, so a rare unit's chance is checked as closely.
+  # Relative at every scale, so a small value is checked as closely.
   gap <- abs(supplied - realized) / abs(realized)
   gap[which(supplied == realized)] <- 0
   gap[is.na(gap)] <- Inf
@@ -1292,13 +1331,14 @@ check_overlap_diagonal <- function(
   if (!is_null(gap)) {
     abort_samplyr(
       c(
-        "A frame's own overlap value must be the selection that happened.",
-        "x" = "{.field {col}} disagrees with {.val {frame}}'s design weights
-               on {gap$n} row{?s}.",
+        "The overlap value of a unit in the frame that selected it must
+         match its selection.",
+        "x" = "{.field {col}} does not match the design weights of
+               {.val {frame}} on {gap$n} row{?s}.",
         "i" = "Worst: {.val {signif(gap$supplied, 6)}} supplied against
                {.val {signif(gap$realized, 6)}} realized.",
-        "i" = "The own-frame column describes this component's own selection,
-               which samplyr already computed, so the two have to agree."
+        "i" = "This column describes the selection of the component, which
+               samplyr records, so the two must agree."
       ),
       class = "samplyr_error_stack_frames_overlaps",
       call = call
@@ -1323,13 +1363,13 @@ check_membership_type <- function(samples, cols, call = caller_env()) {
                  {.cls {class(value)[[1]]}}.",
           if (binary) {
             c(
-              "i" = "Numeric {.val {0}} and {.val {1}} are refused rather than
-                     read as membership: a number on this column is overlap
-                     information on an undeclared scale."
+              "i" = "Numeric {.val {0}} and {.val {1}} are not read as
+                     membership, because a number in this column would be
+                     overlap information on an undeclared scale."
             )
           },
-          "i" = "Convert it with {.code as.logical()} once you have decided
-                 which values mean membership."
+          "i" = "Convert it with {.code as.logical()} after deciding which
+                 values mean membership."
         ),
         class = "samplyr_error_stack_frames_membership_type",
         call = call
@@ -1357,8 +1397,8 @@ check_membership_complete <- function(
           "Membership must be resolved for every sampled unit.",
           "x" = "{.val {nm}} has missing membership for
                  {.val {unresolved}}.",
-          "i" = "An unknown membership is not a domain. Resolve it against the
-                 registers before stacking."
+          "i" = "Each sampled unit requires a known membership in every frame.
+                 Resolve it from the registers before stacking."
         ),
         class = "samplyr_error_stack_frames_membership_missing",
         call = call
@@ -1372,9 +1412,9 @@ check_membership_complete <- function(
           "A component must belong to its own frame.",
           "x" = "{sum(!own)} row{?s} of {.val {nm}} {?is/are} false on
                  {.field {membership[[nm]]}}.",
-          "i" = "The diagonal says the unit was reachable through the frame it
-                 was selected from, so a false entry means the column and the
-                 frame do not describe the same register."
+          "i" = "A unit selected from a frame belongs to that frame, so a
+                 false value means that the column and the frame do not
+                 describe the same register."
         ),
         class = "samplyr_error_stack_frames_membership_diagonal",
         call = call
@@ -1386,13 +1426,12 @@ check_membership_complete <- function(
 
 #' One unit, one membership, in every component that selected it
 #'
-#' A unit selected from two frames is described twice, and the composite
-#' weight reads each row. When the rows disagree about which frames list the
-#' unit, the overlap is counted under two different domains: two censuses
-#' whose registers disagreed on 100 overlap units estimated the total 16.6
-#' percent high. With the diagonal already checked, agreement also means a
-#' unit seen in frame F is listed in F on every row. Membership of a unit
-#' seen in one sample only has nothing to be checked against.
+#' A unit selected from two frames is described twice, and each row is read for
+#' the composite weight. When the rows disagree about which frames list the
+#' unit, the overlap is counted under two different domains, and the total is
+#' overestimated. With the diagonal already checked, agreement also means a unit
+#' seen in frame F is listed in F on every row. Membership of a unit seen in one
+#' sample only has nothing to be checked against.
 #' @noRd
 check_membership_consistent <- function(
   samples,
@@ -1429,7 +1468,7 @@ check_membership_consistent <- function(
     c(
       "A unit selected in more than one component must have the same
        membership in each.",
-      "x" = "{nrow(conflicted)} unit{?s} disagree{?s/} on membership
+      "x" = "{nrow(conflicted)} unit{?s} {?has/have} a different membership
              across {.val {involved}}, for example {.field {key}}
              {.val {shown}}.",
       "i" = "Each component's membership columns come from its own
@@ -1465,15 +1504,32 @@ check_frame_key_columns <- function(samples, key, call = caller_env()) {
     reference <- samples[[1]][[col]]
     for (nm in frames[-1]) {
       value <- samples[[nm]][[col]]
-      if (!share_key_types_compatible(reference, value)) {
+      combined <- tryCatch(
+        {
+          vctrs::vec_ptype2(reference, value)
+          TRUE
+        },
+        error = function(e) FALSE
+      )
+      if (!share_key_types_compatible(reference, value) || !combined) {
+        ordered <- is.ordered(reference) || is.ordered(value)
         abort_samplyr(
           c(
-            "{.arg key} must hold the same kind of value in every component.",
-            "x" = "{.field {col}} is {.cls {class(reference)[[1]]}} in
-                   {.val {frames[[1]]}} and {.cls {class(value)[[1]]}} in
-                   {.val {nm}}.",
-            "i" = "Keys are compared as values, so a number and the text of
-                   that number are different units."
+            "{.arg key} must have compatible types in every component.",
+            "x" = if (is.ordered(reference) && is.ordered(value)) {
+              "{.field {col}} is an ordered factor with different levels in
+               {.val {frames[[1]]}} and in {.val {nm}}."
+            } else {
+              "{.field {col}} is {.cls {class(reference)[[1]]}} in
+               {.val {frames[[1]]}} and {.cls {class(value)[[1]]}} in
+               {.val {nm}}."
+            },
+            "i" = if (ordered) {
+              "Convert {.field {col}} to character in every component."
+            } else {
+              "Keys are compared as values, so a number and the text of
+               that number are different units."
+            }
           ),
           class = "samplyr_error_stack_frames_key",
           call = call
@@ -1513,12 +1569,12 @@ check_frame_key_columns <- function(samples, key, call = caller_env()) {
                  {.field {key}} value{?s}.",
           if (length(occurrence) > 0) {
             c(
-              "i" = "This component replicates rows with replacement, so the
-                     key was checked together with {.field {occurrence}}."
+              "i" = "This component was drawn with replacement, so the key is
+                     checked together with {.field {occurrence}}."
             )
           },
-          "i" = "The same unit may appear in several frames, and does so on
-                 one row per frame. Twice in one frame is a duplicated
+          "i" = "The same unit can appear in several frames, on one row per
+                 frame. A unit on two rows of one frame is a duplicated
                  register entry."
         ),
         class = "samplyr_error_stack_frames_key",
@@ -1532,8 +1588,8 @@ check_frame_key_columns <- function(samples, key, call = caller_env()) {
 #' One recorded seed used twice is a detectable independence failure
 #'
 #' Lohr's assumption A3 is that the samples were selected independently. It
-#' cannot be verified, but the common-random-number version of breaking it
-#' leaves a record, because samplyr stores the seed each execution used.
+#' cannot be verified, but its failure by common random numbers is
+#' detected, because samplyr stores the seed of each execution.
 #' @noRd
 warn_reused_frame_seeds <- function(samples, call = caller_env()) {
   seeds <- vapply(
@@ -1560,13 +1616,12 @@ warn_reused_frame_seeds <- function(samples, call = caller_env()) {
 
   warn_samplyr(
     c(
-      "Frames selected from the same seed are not independent samples.",
+      "Frames selected with the same seed are not independent samples.",
       "x" = "Seed {.val {shared}}: {frames}.",
-      "i" = "Give each frame its own seed. Distinct seeds are not evidence of
-             independence; this detects one recorded mistake and nothing
-             more.",
-      "i" = "A component executed with {.code seed = NULL} records none and is
-             not compared."
+      "i" = "Give each frame its own seed. Distinct seeds do not show
+             independence, and this check detects only a reused seed.",
+      "i" = "A component executed with {.code seed = NULL} records no seed and
+             is not checked."
     ),
     class = "samplyr_warning_frame_seed_reused",
     call = call
@@ -1591,11 +1646,10 @@ frame_component_membership <- function(component, membership) {
   )
 }
 
-#' One column per frame, as a matrix, whatever the component's height
+#' One column per frame, as a matrix, regardless of the number of rows
 #'
-#' Constructed explicitly rather than with `vapply()`, which returns a vector
-#' rather than a matrix for a one-row component. Three callers built the same
-#' shape by hand.
+#' Built explicitly and not with `vapply()`, which returns a vector and not a
+#' matrix for a component of one row.
 #' @noRd
 column_matrix <- function(values, n_rows, frames) {
   matrix(
@@ -1608,12 +1662,12 @@ column_matrix <- function(values, n_rows, frames) {
 
 #' One component's declared overlaps, always as probabilities
 #'
-#' Built from the columns on demand, like the membership matrix, so the
-#' components stay the only place the values live. Normalizing here is what
-#' lets the two scales be interchangeable: a weight form and a probability
-#' form of the same design produce the same matrix. Zero marks a frame the
-#' unit does not belong to, or one where it has no chance, and either adds
-#' nothing to the unit's sum.
+#' Built from the columns when needed, like the membership matrix, so the
+#' values are stored only in the components. The conversion makes the two
+#' scales equivalent, and a weight form and a probability form of the same
+#' design have the same matrix. Zero marks a frame that does not contain the
+#' unit, or one where its inclusion probability is zero, and both add
+#' nothing to the sum of the unit.
 #' @noRd
 frame_component_overlaps <- function(x, nm) {
   overlaps <- attr(x, "overlaps")
@@ -1625,7 +1679,7 @@ frame_component_overlaps <- function(x, nm) {
 
 #' The probability matrix of one component's declared columns
 #'
-#' A weight of `Inf`, a member's chance of zero, becomes zero.
+#' A weight of `Inf`, for a member with probability zero, becomes zero.
 #' @noRd
 declared_overlap_matrix <- function(component, membership, overlaps) {
   frames <- names(overlaps$cols)
@@ -1686,17 +1740,17 @@ frame_domain_labels <- function(m) {
 #' Returns a plain data frame with every component's rows, a `.frame` column
 #' naming the component a row came from, and a `.domain` column naming the set
 #' of frames the unit belongs to. It is the view to look at, join against, or
-#' hand to another package.
+#' pass to another package.
 #'
 #' It is deliberately not a `tbl_sample` and not a `frame_stack`. A unit
-#' listed in two frames may appear on two rows carrying two different design
+#' listed in two frames may appear on two rows with two different design
 #' weights, so summing the weight column estimates nothing. Being a plain data
 #' frame is what stops it reaching [as_svydesign()] as though it were one
 #' sample. Restoring a class attribute does not turn it back into a stack, and
 #' modifying it does not touch the components.
 #'
 #' `.domain` is a label for reading. Statistical code uses the membership
-#' columns, which are carried through unchanged, and never parses it back.
+#' columns, which are kept unchanged, and never parses it back.
 #'
 #' @param x A `frame_stack`.
 #' @param ... Not used.
@@ -1747,7 +1801,7 @@ as.data.frame.frame_stack <- function(x, ...) {
   out
 }
 
-#' How many rows each domain holds, in canonical label order
+#' The number of rows of each domain, in canonical label order
 #' @noRd
 frame_domain_counts <- function(x) {
   membership <- attr(x, "membership")

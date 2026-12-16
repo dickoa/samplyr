@@ -202,14 +202,14 @@ test_that("frame_summary reports replicated executions per replicate", {
   fs <- frame_summary(r)
   expect_equal(fs$n_realized, 40)
   expect_equal(fs$n_target, 40)
-  expect_equal(fs$take_rate, 40 / 120)
+  expect_equal(fs$realized_sampling_rate, 40 / 120)
 
   # One pool row per realization, even when the allocations coincide.
   fp <- frame_summary(r, detail = "pool")
   expect_identical(nrow(fp), 12L)
   expect_identical(fp$replicate, rep(1:3, times = 4))
   expect_equal(fp$n_realized, rep(10, 12))
-  expect_equal(fp$take_rate, rep(1 / 3, 12))
+  expect_equal(fp$realized_sampling_rate, rep(1 / 3, 12))
   expect_identical(
     anyDuplicated(fp[c("stage", "pool_id", "replicate")]),
     0L
@@ -223,7 +223,7 @@ test_that("frame_summary reports replicated executions per replicate", {
   fs <- frame_summary(b)
   expect_equal(fs$n_target, 12)
   expect_true(is.na(fs$n_realized))
-  expect_true(is.na(fs$take_rate))
+  expect_true(is.na(fs$realized_sampling_rate))
   expect_equal(fs$n_expected, 12)
   fp <- frame_summary(b, detail = "pool")
   expect_identical(nrow(fp), 12L)
@@ -235,7 +235,7 @@ test_that("frame_summary reports replicated executions per replicate", {
     factor(b$.replicate, levels = 1:3)
   ))))
   expect_equal(fp$n_realized, realized)
-  expect_equal(fp$take_rate, realized / 30)
+  expect_equal(fp$realized_sampling_rate, realized / 30)
 })
 
 test_that("frame_summary unit detail spans the stacked replicates", {
@@ -272,10 +272,11 @@ test_that("replicated multi-stage digests report the shared stage prefix", {
     draw(n = 3) |>
     execute(test_frame, seed = 8, reps = 3)
 
-  # Later stages are replicate-specific, and frame_summary says so.
+  # The pools of later stages differ between replicates, and
+  # frame_summary() gives a message.
   expect_message(
     fs <- frame_summary(r),
-    "replicate-specific",
+    "differ between replicates",
     class = "samplyr_message_digest_partial"
   )
   expect_identical(fs$stage, 1L)
@@ -286,7 +287,7 @@ test_that("replicated multi-stage digests report the shared stage prefix", {
 
   expect_error(
     frame_summary(r, stages = 2),
-    "replicate-specific",
+    "differ between replicates",
     class = "samplyr_error_stage_selector"
   )
 
@@ -301,4 +302,26 @@ test_that("replicated multi-stage digests report the shared stage prefix", {
     execute(test_frame, seed = 8)
   expect_no_message(fs1 <- frame_summary(s1))
   expect_identical(fs1$stage, 1:2)
+})
+
+## The realized sampling rate is n_realized / N: hits per unit under
+## replacement, and the whole list, main sample and reserve, under a reserve.
+test_that("realized_sampling_rate counts hits and the reserve list", {
+  two <- data.frame(id = 1:2)
+  wr <- execute(
+    sampling_design() |> draw(n = 5, method = "srswr"),
+    two,
+    seed = 1
+  )
+  expect_equal(frame_summary(wr)$realized_sampling_rate, 5 / 2)
+
+  frame <- data.frame(id = 1:30, s = rep(c("a", "b"), c(10, 20)))
+  listed <- execute(
+    sampling_design() |> stratify_by(s) |> draw(n = 2, reserve = 1),
+    frame,
+    seed = 1
+  )
+  pools <- frame_summary(listed, detail = "pool")
+  expect_identical(pools$s, c("a", "b"))
+  expect_equal(pools$realized_sampling_rate, c(3 / 10, 3 / 20))
 })

@@ -123,7 +123,7 @@ test_that("a controlled pps_systematic matrix is the sorted order's", {
   expect_gt(max(abs(jip - unsorted[at, at])), 0.1)
 })
 
-test_that("a random-size certainty remainder has the executed chances", {
+test_that("a random-size certainty remainder has the executed probabilities", {
   set.seed(2)
   frame <- data.frame(
     id = 1:100,
@@ -297,7 +297,7 @@ test_that("a user column whose name starts with a dot can be the key", {
 })
 
 test_that("dropping unused levels of a factor id keeps the matrix", {
-  # The factor id is the only column that tells the frame rows apart.
+  # The factor id is the only column that distinguishes the frame rows.
   frame <- data.frame(
     id = factor(sprintf("u%02d", 1:40)),
     y = 1,
@@ -319,7 +319,7 @@ test_that("dropping unused levels of a factor id keeps the matrix", {
   expect_identical(samplyr:::sample_changed_columns(relabeled), "id")
 })
 
-test_that("a sampled unit no frame row matches is refused, not dropped", {
+test_that("a sampled unit without a matching frame row stops with an error, and is not dropped", {
   frame <- data.frame(id = 1:30, mos = 1:30, y = 1:30)
   sample <- sampling_design() |>
     draw(n = 10, method = "pps_sampford", mos = mos) |>
@@ -336,7 +336,7 @@ test_that("a sampled unit no frame row matches is refused, not dropped", {
   changed$y[sample$id[1]] <- 0
   expect_error(
     joint_expectation(sample, changed),
-    "1 sampled unit matches no row",
+    "1 sampled unit has no matching row",
     class = "samplyr_error_joint_frame_key"
   )
 })
@@ -392,7 +392,7 @@ test_that("a changed or resized frame is refused", {
     joint_expectation(sample, corrected),
     class = "samplyr_error_joint_frame_mismatch"
   )
-  expect_match(conditionMessage(err), "selection chances differ")
+  expect_match(conditionMessage(err), "first-order values differ")
 
   larger <- rbind(frame, transform(frame[1, ], id = 99L))
   err <- expect_error(
@@ -407,7 +407,7 @@ test_that("a changed or resized frame is refused", {
   )
 })
 
-test_that("an order-dependent method refuses any reordering", {
+test_that("an order-dependent method stops with an error on any reordering", {
   frame <- joint_check_fixture()
   set.seed(1)
   reordered <- frame[sample(nrow(frame)), ]
@@ -564,7 +564,7 @@ test_that("key columns named like internal counters are matched as keys", {
   expect_equal(unname(diag(from_frame)), 1 / s$.weight)
   expect_equal(from_frame, joint_expectation(s)[[1]])
 
-  # Two key columns take the joined path, which numbers rows internally.
+  # Two key columns use the joined path, which numbers rows internally.
   for (name in c(".sample_row", ".frame_row", ".joint_rank")) {
     frame <- expand.grid(k = 1:6, psu = 1:4)
     frame[[name]] <- c(5L, 2L, 6L, 1L, 4L, 3L)[frame$k]
@@ -586,11 +586,11 @@ test_that("key columns named like internal counters are matched as keys", {
   }
 })
 
+# Phase 2 draws one unit systematically inside each PSU phase 1 drew by
+# CPS. joint_expectation() computes stage 1 only, yet a reordered frame
+# was an error for the systematic stage 2 it never reads.
 test_that("only a stage given a matrix makes the row order matter", {
   skip_if_slow()
-  # Phase 2 draws one unit systematically inside each PSU phase 1 drew by
-  # CPS. joint_expectation() computes stage 1 only, yet a reordered frame
-  # was refused for the systematic stage 2 it never reads.
   frame <- data.frame(
     psu = rep(1:6, each = 5),
     mos = rep(10 * (1:6), each = 5),
@@ -624,7 +624,7 @@ test_that("only a stage given a matrix makes the row order matter", {
     reference$stage_1
   )
 
-  # The other checks are unchanged: a changed chance and a missing row.
+  # The other checks are unchanged: a changed probability and a missing row.
   changed <- reversed
   changed$mos[changed$psu == 2] <- 25
   err <- expect_error(
@@ -637,7 +637,7 @@ test_that("only a stage given a matrix makes the row order matter", {
     class = "samplyr_error_joint_frame_mismatch"
   )
 
-  # A stage given a matrix by an order-dependent method still refuses a
+  # A stage given a matrix by an order-dependent method is still an error on a
   # reordered frame: systematic PPS, and a registered method.
   s <- composed("pps_systematic", frame)
   err <- expect_error(
@@ -670,7 +670,7 @@ test_that("only a stage given a matrix makes the row order matter", {
   expect_match(conditionMessage(err), "order-dependent")
 })
 
-test_that("a rare unit's chance is checked relative to its size", {
+test_that("a rare unit's probability is checked relative to its size", {
   # Oracle: closed form, Poisson PPS gives 2 * size / sum(size), capped at
   # one, so unit 1 has 2e-10 / (101 + 1e-10) and unit 2 has one.
   frame <- data.frame(
@@ -693,7 +693,7 @@ test_that("a rare unit's chance is checked relative to its size", {
   expect_identical(sample$id, 1:2)
   expect_equal(1 / sample$.weight, c(2e-10 / (101 + 1e-10), 1))
   expect_no_error(quiet(joint_expectation(sample, frame = frame)))
-  # A larger unit 3, never sampled, takes a third of unit 1's chance.
+  # A larger unit 3, never sampled, lowers unit 1's probability by a third.
   changed <- transform(frame, size = c(1e-10, 100, 50))
   expect_error(
     quiet(joint_expectation(sample, frame = changed)),
@@ -1063,7 +1063,7 @@ test_that("joint_expectation accepts and validates Chromy nsim", {
   }
 })
 
-test_that("chromy joint expectations are exact and leave the random stream alone", {
+test_that("chromy joint expectations are exact and leave the random stream unchanged", {
   # sondage computes them in closed form (Chauvet 2021), so neither seed nor
   # nsim reaches them, and computing them draws nothing.
   set.seed(1)
@@ -1085,14 +1085,14 @@ test_that("chromy joint expectations are exact and leave the random stream alone
   expect_equal(joint_expectation(fix_pps_chromy, test_frame, seed = 2L), a)
   expect_equal(joint_expectation(fix_pps_chromy, test_frame, nsim = 50L), a)
 
-  # An analytic method draws nothing, so seed cannot reach it.
+  # An analytic method draws nothing, so seed has no effect on it.
   expect_equal(
     joint_expectation(fix_pps_multinomial, test_frame, seed = 1L),
     joint_expectation(fix_pps_multinomial, test_frame, seed = 12345L)
   )
 })
 
-test_that("joint_expectation validates seed and refuses it in activation mode", {
+test_that("joint_expectation validates seed and stops with an error on it in activation mode", {
   for (bad in list(2.5, NA_integer_, Inf, c(1, 2), "10", numeric(0))) {
     expect_error(
       joint_expectation(fix_pps_chromy, test_frame, seed = bad),
@@ -1100,7 +1100,7 @@ test_that("joint_expectation validates seed and refuses it in activation mode", 
       class = "samplyr_error_joint_argument"
     )
   }
-  # The refusal must name seed rather than report nsim, which was not given.
+  # The error must name seed rather than report nsim, which was not given.
   err <- tryCatch(
     joint_expectation(fix_pps_chromy, period = c(1, 2), seed = 3L),
     error = function(e) e
@@ -1214,7 +1214,7 @@ test_that("a frame column named .draw_ splits no pool below a stage drawn once",
   expect_identical(pools(all_split), pools(households))
   expect_identical(pools(households), 3L)
 
-  # The digest route matches its rows whatever their order.
+  # The digest route matches its rows in any order.
   backwards <- function(s) dplyr::arrange(s, dplyr::desc(.sample_id))
   expect_equal(
     joint_expectation(backwards(draw_with(some_split)), stages = 2)$stage_2,

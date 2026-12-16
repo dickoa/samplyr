@@ -42,7 +42,7 @@ twophase_estimate <- function(
   phase1_form,
   pool_of,
   kind,
-  psd = "refuse",
+  psd = "no_projection",
   pairs = FALSE
 ) {
   function(rec) {
@@ -83,7 +83,7 @@ check_twophase <- function(
   phase1_form,
   pool_of,
   kind,
-  psd = "refuse",
+  psd = "no_projection",
   pairs = FALSE
 ) {
   pi1 <- enum_mean_hits(first)
@@ -158,8 +158,8 @@ test_that("SRSWOR then SRSWOR is unbiased and is the textbook estimator", {
 
 test_that("a stratified second phase with unequal fractions and census pools", {
   skip_if_slow()
-  # Units 1 to 4 in stratum a, 5 to 7 in b. Phase 2 takes n_h - 1 of a
-  # stratum of three or more units, and a smaller stratum whole, a census.
+  # Units 1 to 4 in stratum a, 5 to 7 in b. Phase 2 selects n_h - 1 of a
+  # stratum of three or more units, and a smaller stratum in full, a census.
   pool_of <- c(1, 1, 1, 1, 2, 2, 2)
   second <- function(s1) {
     pools <- pool_of[s1]
@@ -197,7 +197,7 @@ test_that("a Poisson second phase is unbiased, the empty sample included", {
 
 test_that("a CPS or Sampford first phase is unbiased with either second phase", {
   skip_if_slow()
-  # Exact, but indefinite on some samples, which the default refuses.
+  # Exact, but indefinite on some samples, an error by default.
   y <- y7[1:6]
   firsts <- list(
     cps = enum_cps(c(1, 2, 0.5, 3, 1.5, 1), 3),
@@ -285,9 +285,8 @@ test_that("a PPS second phase by CPS is unbiased through its joint matrix", {
 
 test_that("a two-stage first phase with a second phase across its clusters", {
   skip_if_slow()
-  # Three clusters of three elements, SRS of two clusters, SRS of two
-  # elements in each, then an SRS of two of the four elements, which spans
-  # the clusters, so several phase-2 units share a phase-1 cluster.
+  # SRS of two of three clusters, two elements in each, then two of the four
+  # elements across clusters, so phase-2 units can share a cluster.
   cluster <- rep(1:3, each = 3)
   y <- c(4, 9, 1, 7, 3, 6, 2, 8, 5)
   first <- enum_two_stage(enum_srswor(3, 2), rep(list(enum_srswor(3, 2)), 3))
@@ -362,16 +361,14 @@ test_that("a two-stage first phase with a Poisson second phase is PSD", {
   )
 })
 
-test_that("a random second-phase singleton is refused, a certain one is not", {
+test_that("a random second-phase singleton is an error, a certain one is not", {
   form1 <- phase1_srs(6)(1:4, NULL)
   expect_error(
     variance_twophase_form(form1, c(1, 3), 1:2, c(1, 2), c(0.5, 0.5), "srswor"),
     class = "samplyr_error_variance_singleton"
   )
-  # A pool of one taken whole is a census, which adds no second-phase
-  # variance of its own.
-  # Phase-1 units 1 to 3 form pool 1, of which phase 2 takes 2, and unit 4
-  # alone forms pool 2.
+  # Units 1 to 3 form pool 1, of which phase 2 selects 2, and unit 4 alone forms
+  # pool 2, a census that adds no second-phase variance.
   expect_no_error(variance_twophase_form(
     form1,
     c(1, 2, 4),
@@ -421,7 +418,7 @@ test_that("an executed two-phase sample gets survey's two-phase estimator", {
       )
     }
   }
-  # The stratified one is indefinite on this sample, and refused.
+  # The stratified one is indefinite on this sample, and an error.
   expect_error(
     build_twophase_variance_form(samples$stratified, twophase = "ht"),
     class = "samplyr_error_variance_indefinite"
@@ -431,9 +428,8 @@ test_that("an executed two-phase sample gets survey's two-phase estimator", {
 })
 
 test_that("an executed Poisson second phase gets the formula by hand", {
-  # The linearized export refuses a Poisson phase 2, so the check is the
-  # formula (rung 1): the stratified phase-1 SRS form on the phase-2 units,
-  # sum_h a_h [sum u_k^2 - (sum u_k)^2 / n_h], plus sum (1 - q_k) f_h u_k^2.
+  # Rung 1, as linearization does not support a Poisson phase 2:
+  # sum_h a_h [sum u_k^2 - (sum u_k)^2 / n_h] + sum (1 - q_k) f_h u_k^2.
   frame <- data.frame(
     id = 1:60,
     h = rep(c("a", "b", "c"), each = 20),
@@ -465,7 +461,7 @@ test_that("an executed Poisson second phase gets the formula by hand", {
 })
 
 test_that("second-phase clusters of first-phase elements are refused", {
-  # A phase-2 cluster holding several phase-1 units makes the estimator
+  # A phase-2 cluster with several phase-1 units makes the estimator
   # depend on more than the phase-2 totals.
   form1 <- phase1_srs(7)(1:5, NULL)
   expect_error(
@@ -531,7 +527,7 @@ test_that("second-phase clusters of a census first phase export and report alike
     variance_estimators(s),
     variance_estimators(design2, phase1)
   )) {
-    expect_identical(status(report), rep("refused", 2L))
+    expect_identical(status(report), rep("unsupported", 2L))
     expect_identical(
       report$class[match(calls, report$call)],
       rep("samplyr_error_genrep_unsupported", 2L)
@@ -703,7 +699,7 @@ test_that("SRSWOR at both phases gives the same estimator either way", {
   expect_equal(vapply(records, pairs, 0), vapply(records, exact, 0))
 })
 
-test_that("a term takes pairs only on its own units and a kernel that vanishes on constants", {
+test_that("a term uses pairs only on its units and a kernel that vanishes on constants", {
   srs <- variance_term(1:6, list(variance_kernel_srswor(6, 0.5)), list(1:6))
   expect_true(variance_term_takes_pairs(srs, 1:6))
   expect_false(variance_term_takes_pairs(srs, NULL))
@@ -732,7 +728,7 @@ test_that("a term takes pairs only on its own units and a kernel that vanishes o
   expect_false(variance_term_takes_pairs(mixed, 1:6))
 })
 
-test_that("an executed sample takes the pair form, by hand and by option", {
+test_that("an executed sample uses the pair form, by hand and by option", {
   skip_if_not_installed("survey")
   frame <- data.frame(
     id = 1:60,
@@ -809,7 +805,7 @@ test_that("elements inside first-phase clusters take the generalized pair form",
     draw(n = 3) |>
     execute(frame, seed = 1)
   # Eight elements of twenty-four, so some clusters keep one element and
-  # the phase-2 sample alone does not show that a cluster holds several.
+  # the phase-2 sample alone does not show that a cluster has several.
   phase2 <- sampling_design() |> draw(n = 8) |> execute(phase1, seed = 4)
   expect_true(any(table(phase2$cluster) == 1))
   d <- as_svrepdesign(phase2, type = "fay_gen_rep")
@@ -823,7 +819,7 @@ test_that("elements inside first-phase clusters take the generalized pair form",
     classes = "samplyr_warning_psd_projected"
   )
   expect_identical(attr(ht, "samplyr_replication")$twophase, "ht")
-  # A second phase of whole clusters takes pairs on the stage-1 term, and
+  # A second phase of complete clusters uses pairs on the stage-1 term, and
   # the term inside the clusters is scaled, not paired.
   whole <- sampling_design() |>
     cluster_by(cluster) |>
@@ -833,13 +829,13 @@ test_that("elements inside first-phase clusters take the generalized pair form",
   expect_identical(attr(d, "samplyr_replication")$twophase, "syg")
 })
 
+# Phase 1 selects two of three clusters and two of three elements in each.
+# Phase 2 selects two of the four elements. The stage-1 term is over
+# clusters of two phase-2 units and uses the generalized pair form, and
+# the term inside the clusters uses pairs. Without the phase-2 units of
+# phase 1's rows, both keep the Horvitz-Thompson type diagonal.
 test_that("the generalized pair form is unbiased", {
   skip_if_slow()
-  # Phase 1 takes two of three clusters and two of three elements in each.
-  # Phase 2 takes two of the four elements. The stage-1 term is over
-  # clusters of two phase-2 units and takes the generalized pair form, and
-  # the term inside the clusters takes pairs; without the phase-2 units of
-  # phase 1's rows, both keep the Horvitz-Thompson type diagonal.
   cluster <- rep(1:3, each = 3)
   y9 <- c(4, 9, 1, 7, 3, 6, 2, 8, 5)
   first <- enum_two_stage(enum_srswor(3, 2), rep(list(enum_srswor(3, 2)), 3))
@@ -900,7 +896,7 @@ test_that("the generalized pair form is unbiased", {
 
 ## The phase-1 rows behind a phase-2 stratum
 
-test_that("a stratum is read on the phase-1 rows only when they hold its units", {
+test_that("a stratum is used on the phase-1 rows only when they contain its units", {
   # Phase 1: SRS of 10 from 40. Phase 2 takes 2 of the 6 units of stratum
   # "a" and 2 of the 4 of stratum "b".
   form1 <- variance_form(
@@ -928,7 +924,7 @@ test_that("a stratum is read on the phase-1 rows only when they hold its units",
     2000
   )
   expect_identical(whole, list(NULL))
-  # Rows that do not hold the units the fractions imply decide nothing.
+  # Rows that do not contain the units the fractions imply decide nothing.
   expect_null(variance_twophase_pool_rows(
     form1,
     pools,
@@ -1101,9 +1097,8 @@ test_that("a second phase of SRSWOR areas then rows exports the estimator by han
   for (seed in 1:3) {
     s1 <- quiet(execute(sampling_design() |> draw(n = 120), frame, seed = seed))
     s2 <- quiet(execute(design2, s1, seed = seed + 10))
-    # Oracle: the estimator by hand (rung 1), whose unbiasedness the
-    # enumeration above shows. Some areas hold a single phase-1 row and
-    # give it whole.
+    # Oracle: the estimator by hand (rung 1), unbiased by the enumeration above.
+    # Some areas have a single phase-1 row, selected in full.
     big_m <- as.numeric(table(s1$area)[as.character(s2$area)])
     expected <- twophase_two_stage_by_hand(
       s2$y * 2,
@@ -1129,7 +1124,7 @@ test_that("a second phase of SRSWOR areas then rows exports the estimator by han
   }
 })
 
-test_that("a second phase of several stages is taken or refused alike by report and export", {
+test_that("a second phase of several stages is accepted or an error alike in report and export", {
   skip_if_slow()
   skip_if_not_installed("survey")
   quiet <- function(expr) {
@@ -1171,12 +1166,12 @@ test_that("a second phase of several stages is taken or refused alike by report 
     systematic = list(
       srs1,
       areas(n = 8, method = "systematic") |> add_stage() |> draw(n = 2),
-      "refused"
+      "unsupported"
     ),
     stratified_below = list(
       srs1,
       areas(n = 8) |> add_stage() |> stratify_by(h) |> draw(n = 1),
-      "refused"
+      "unsupported"
     ),
     clusters_last = list(
       srs1,
@@ -1186,9 +1181,9 @@ test_that("a second phase of several stages is taken or refused alike by report 
         add_stage() |>
         cluster_by(area) |>
         draw(n = 1),
-      "refused"
+      "unsupported"
     ),
-    # Its stage-1 term takes the generalized pair form, and is projected.
+    # Its stage-1 term uses the generalized pair form, and is projected.
     clustered_phase1 = list(
       sampling_design() |>
         cluster_by(psu) |>
@@ -1214,7 +1209,7 @@ test_that("a second phase of several stages is taken or refused alike by report 
         info = case
       )
     }
-    if (status != "refused") {
+    if (status != "unsupported") {
       expect_s3_class(
         quiet(as_svrepdesign(s2, type = "fay_gen_rep")),
         "svyrep.design"
@@ -1229,8 +1224,8 @@ test_that("a second phase of several stages is taken or refused alike by report 
   }
 })
 
-## The linearization export handed survey the areas alone, so survey read a
-## second phase of whole areas and overstated by about 12 percent. It now
+## The linearization export passed survey the areas alone, so survey used a
+## second phase of complete areas and overstated by about 12 percent. It now
 ## passes both stages and gives the Horvitz-Thompson type estimator.
 test_that("linearization of a second phase in two stages gives the estimator by hand", {
   skip_if_slow()
@@ -1275,9 +1270,8 @@ test_that("linearization of a second phase in two stages gives the estimator by 
 
 test_that("the generalized pair form is unbiased over clusters of unequal size", {
   skip_if_slow()
-  # Oracle: enumeration (rung 2). Phase 1 takes two of three clusters of
-  # two, three and four rows whole; phase 2 takes three of its rows. The
-  # stage-1 term's row sums are not zero, since the clusters differ in size.
+  # Rung 2. Phase 1 selects two of three clusters of 2, 3 and 4 rows, phase 2
+  # three rows, and unequal clusters give nonzero stage-1 row sums.
   cluster <- rep(1:3, c(2, 3, 4))
   y9 <- c(4, 9, 1, 7, 3, 6, 2, 8, 5)
   first <- enum_two_stage(
@@ -1318,11 +1312,10 @@ test_that("the generalized pair form is unbiased over clusters of unequal size",
   expect_equal(moments$expectation, moments$truth, tolerance = 1e-10)
 })
 
-test_that("a phase-1 parent left empty holds no phase-2 unit in the pair form", {
+test_that("a phase-1 parent left empty has no phase-2 unit in the pair form", {
   skip_if_slow()
-  # Oracle: closed forms (rung 1) for both parts given phase 1, with every
-  # phase-2 sample enumerated. Phase 1 takes 4 of 8 PSUs, then Bernoulli
-  # rows; seed 19 leaves one PSU empty, kept as a zero-weight row.
+  # Rung 1 closed forms given phase 1, every phase-2 sample enumerated: 4 of 8
+  # PSUs, then Bernoulli rows, and seed 19 keeps an empty PSU as a zero row.
   N <- 8
   n <- 4
   p <- .5
@@ -1349,7 +1342,7 @@ test_that("a phase-1 parent left empty holds no phase-2 unit in the pair form", 
     (N / n) * sum((1 - p) * s1$y^2 / p^2)
   z <- s1$.weight * s1$y
   # Mean of the estimator over every phase-2 sample, which SRSWOR draws
-  # with equal chances.
+  # with equal probabilities.
   enumerate <- function(design2, count, twophase) {
     seen <- list()
     terms <- NULL
@@ -1393,7 +1386,7 @@ test_that("a phase-1 parent left empty holds no phase-2 unit in the pair form", 
       got <- enumerate(case$design, case$count, twophase)
       expect_equal(got$mean, case$truth, info = paste(name, twophase))
     }
-    # The stage-1 term takes the generalized pair form.
+    # The stage-1 term uses the generalized pair form.
     expect_identical(
       enumerate(case$design, case$count, "syg")$terms[["syg"]],
       1L,

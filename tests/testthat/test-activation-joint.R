@@ -143,7 +143,7 @@ test_that("unequal realized quotas are read, not assumed flat", {
 ## Published rotation patterns
 
 test_that("published overlap figures are reproduced", {
-  # With equal quotas, the take-weighted overlap is the published proportion.
+  # With equal quotas, the size-weighted overlap is the published proportion.
   overlap <- function(master, t, s) {
     result <- joint_expectation(master, period = c(t, s))
     sum(result$shared) / sum(result$take_t)
@@ -224,7 +224,8 @@ test_that("a permanent pool is certain at every occasion and every pair", {
   permanent <- result[result$class == "certainty", ]
   expect_gt(nrow(permanent), 0L)
 
-  # Every take is the whole block, so the pairwise term is (m^2 - m) / {m(m-1)}.
+  # Every block is selected in full, so the pairwise term is
+  # (m^2 - m) / {m(m-1)}.
   expect_identical(permanent$take_t, permanent$units)
   expect_identical(permanent$shared, permanent$units)
   expect_equal(permanent$prob_t, rep(1, nrow(permanent)))
@@ -354,7 +355,7 @@ test_that("only a version this build reads is accepted", {
 
 ## The mode itself
 
-test_that("activation mode refuses what it does not use", {
+test_that("activation mode stops with an error on what it does not use", {
   master <- joint_master()
   frame <- joint_frame()
 
@@ -413,7 +414,7 @@ test_that("activation mode needs a scheduled master", {
   )
 })
 
-test_that("a materialized occasion is refused and points at its master", {
+test_that("a drawn occasion is an error that points to its master", {
   master <- joint_master()
   materialized <- execute(master, period = 1)
 
@@ -455,7 +456,7 @@ test_that("the stage modes are untouched by the new argument", {
   expect_equal(joint_expectation(scheduled, frame)$stage_1, expected)
 })
 
-## Quotas read against the panels the master's units carry
+## Quotas checked against the panels of the master's units
 
 aj_two_periods <- function() {
   data.frame(
@@ -472,7 +473,7 @@ aj_edit_record <- function(sample, edit) {
   sample
 }
 
-test_that("quotas that do not hold the units' panels are refused, as activation refuses them", {
+test_that("quotas that do not match the units' panels are an error, as in activation", {
   master <- execute(
     sampling_design() |> draw(n = 9),
     data.frame(id = 1:12),
@@ -480,7 +481,7 @@ test_that("quotas that do not hold the units' panels are refused, as activation 
     panels = aj_two_periods()
   )
   pool <- attr(master, "metadata")$panel_assignment$pools[[1L]]
-  # Blocks of 5 and 4 units: 3 of 5 and 2 of 4 hold panel 1.
+  # Blocks of 5 and 4 units: 3 of 5 and 2 of 4 have panel 1.
   expect_identical(as.integer(pool$blocks), c(5L, 4L))
   expect_identical(unname(pool$quotas[, 1L]), c(3L, 2L))
   healthy <- joint_expectation(master, period = c(1L, 2L))
@@ -540,4 +541,21 @@ test_that("a recorded unit with no rows left still counts in its block", {
     c(0.5, 0.5, 0.3)
   )
   expect_identical(result, joint_expectation(parent, period = c(1L, 2L)))
+})
+
+test_that("a block of more than 46,340 units is read in double precision", {
+  # Every unit is active at both periods, and the product of the two takes
+  # exceeds the largest integer.
+  units <- 50000L
+  pool <- list(
+    blocks = units,
+    quotas = matrix(c(25000L, 25000L), nrow = 1L),
+    activation = "randomized",
+    class = "rotating"
+  )
+  periods <- list(period = c(1L, 2L), subround = c(NA_integer_, NA_integer_))
+  result <- expect_no_warning(
+    activation_joint_pool(pool, 1L, periods, 1:2, 1:2, 1:2)
+  )
+  expect_equal(c(result$prob_t, result$joint_distinct), c(1, 1))
 })

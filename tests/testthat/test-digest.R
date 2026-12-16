@@ -161,6 +161,33 @@ test_that("validator rejects a stratum column with a reserved name", {
   expect_digest_error(d, "field")
 })
 
+test_that("the stratum column errors count the columns, not the stage", {
+  message_of <- function(digest, class) {
+    err <- expect_error(samplyr:::validate_frame_digest(digest), class = class)
+    gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err)))
+  }
+  d <- digest_fixture_constant()
+  d$stages[[1]]$strata <- c("N", "n_target")
+  expect_match(
+    message_of(d, "samplyr_error_digest_field"),
+    "Stage 1: stratum columns N and n_target have the name",
+    fixed = TRUE
+  )
+  d <- digest_fixture_units()
+  d$stages[[2]]$strata <- "pool_id"
+  expect_match(
+    message_of(d, "samplyr_error_digest_field"),
+    "Stage 2: stratum column pool_id has the name",
+    fixed = TRUE
+  )
+  d$stages[[2]]$strata <- "missing_name"
+  expect_match(
+    message_of(d, "samplyr_error_digest_broken_link"),
+    "Stage 2: stratum column missing_name not found",
+    fixed = TRUE
+  )
+})
+
 test_that("validator rejects invalid pool scope and chance_status", {
   d <- digest_fixture_constant()
   d$stages[[1]]$pools$scope[1] <- "bogus"
@@ -188,13 +215,13 @@ test_that("validator rejects negative expected hits", {
   expect_digest_error(d, "chance")
 })
 
-test_that("pool chance values are only allowed under constant storage", {
+test_that("the chance column of pools is allowed only under constant storage", {
   d <- digest_fixture_units()
   d$stages[[1]]$pools$chance <- 0.3
   expect_digest_error(d, "storage")
 })
 
-test_that("constant storage requires a pool chance", {
+test_that("constant storage requires a chance value for each pool", {
   d <- digest_fixture_constant()
   d$stages[[1]]$pools$chance <- NULL
   expect_digest_error(d, "storage")
@@ -259,7 +286,7 @@ test_that("validator rejects duplicated unit_order within a pool", {
   expect_digest_error(d, "field")
 })
 
-test_that("unit chance may be NA only when the pool chance is unavailable", {
+test_that("the chance of a unit may be NA only when the chance_status of its pool is unavailable", {
   d <- digest_fixture_units()
   d$stages[[1]]$units$chance[1] <- NA_real_
   expect_digest_error(d, "chance")
@@ -300,7 +327,7 @@ test_that("validator rejects negative descendant counts", {
   expect_digest_error(d, "field")
 })
 
-## Validator: chance distribution
+## Validator: distribution of `chance`
 
 test_that("quantile storage requires a distribution and vice versa", {
   d <- digest_fixture_quantiles()
@@ -325,7 +352,7 @@ test_that("validator rejects duplicated quantiles within a pool", {
   expect_digest_error(d, "field")
 })
 
-test_that("validator rejects a non-monotone chance quantile function", {
+test_that("the validator rejects a non-monotone quantile function of chance", {
   d <- digest_fixture_quantiles()
   d$stages[[1]]$chance_distribution$chance[5] <- 0.5
   expect_digest_error(d, "chance")
@@ -342,7 +369,7 @@ test_that("the first pool whose quantile function breaks names the error", {
     execute(frame, seed = 1)
   d <- get_frame_digest(s)
   expect_identical(d$stages[[1]]$storage, "quantiles")
-  # Pools are judged in pool order, not in the order the table lists them.
+  # Pools are judged in pool order, not in table order.
   dist <- d$stages[[1]]$chance_distribution
   ids <- sort(unique(dist$pool_id))
   dist <- dist[order(match(dist$pool_id, rev(ids)), dist$quantile), ]
@@ -376,7 +403,7 @@ test_that("n_expected must match the constant representation", {
   expect_digest_error(d, "allocation")
 })
 
-test_that("n_expected must match the sum of unit chances", {
+test_that("n_expected must equal the sum of the chance values of units", {
   d <- digest_fixture_units()
   d$stages[[1]]$pools$n_expected[1] <- 3
   expect_digest_error(d, "allocation")
@@ -575,14 +602,14 @@ test_that("stage detail reports the selection chain", {
       "n_moved",
       "n_tied",
       "n_realized",
-      "take_rate"
+      "realized_sampling_rate"
     )
   )
   expect_identical(nrow(fs), 1L)
   expect_identical(fs$n_pools, 4L)
   expect_equal(fs$N, 120)
   expect_equal(fs$n_realized, 40)
-  expect_equal(fs$take_rate, 1 / 3)
+  expect_equal(fs$realized_sampling_rate, 1 / 3)
 })
 
 test_that("stage detail covers every stage of a multistage digest", {
@@ -592,15 +619,15 @@ test_that("stage detail covers every stage of a multistage digest", {
   expect_identical(fs$storage, c("units", "constant"))
   expect_equal(fs$N, c(24, 40))
   expect_equal(fs$n_realized, c(8, 24))
-  expect_equal(fs$take_rate, c(8 / 24, 24 / 40))
+  expect_equal(fs$realized_sampling_rate, c(8 / 24, 24 / 40))
 })
 
 test_that("universe scope suppresses eligible-only denominators", {
   s <- set_frame_digest(fix_srs, digest_fixture_units())
   fs <- frame_summary(s, scope = "universe")
-  # Stage 2 holds only eligible units, so its universe denominator is unknown.
+  # Stage 2 has only eligible units, so its universe denominator is unknown.
   expect_equal(fs$N, c(24, NA))
-  expect_equal(fs$take_rate, c(8 / 24, NA))
+  expect_equal(fs$realized_sampling_rate, c(8 / 24, NA))
   expect_equal(fs$n_realized, c(8, 24))
 })
 
@@ -612,7 +639,7 @@ test_that("conditional scope suppresses denominators on both bases", {
   eligible <- frame_summary(s, scope = "eligible")
   universe <- frame_summary(s, scope = "universe")
   expect_true(is.na(eligible$N[2]))
-  expect_true(is.na(eligible$take_rate[2]))
+  expect_true(is.na(eligible$realized_sampling_rate[2]))
   expect_true(is.na(universe$N[2]))
   expect_identical(eligible$scope[2], "conditional")
 })
@@ -633,7 +660,7 @@ test_that("replicate-varying realized allocation reports NA, not a guess", {
   s <- set_frame_digest(fix_srs, digest_fixture_replicated())
   fs <- frame_summary(s)
   expect_true(is.na(fs$n_realized))
-  expect_true(is.na(fs$take_rate))
+  expect_true(is.na(fs$realized_sampling_rate))
 })
 
 test_that("the stage argument filters the report", {
@@ -661,10 +688,10 @@ test_that("pool detail reports every pool with its strata", {
     fs$parent_unit[fs$stage == 2],
     c(1L, 2L, 7L, 8L, 13L, 14L, 19L, 20L)
   )
-  expect_equal(fs$take_rate[fs$stage == 2], rep(3 / 5, 8))
+  expect_equal(fs$realized_sampling_rate[fs$stage == 2], rep(3 / 5, 8))
 })
 
-test_that("pool detail survives a digest deeper than the attached design", {
+test_that("pool detail is kept for a digest deeper than the attached design", {
   # A digest can record stages the attached design does not reach.
   s <- set_frame_digest(fix_srs, digest_fixture_units())
   expect_no_error(frame_summary(s, detail = "pool"))
@@ -688,7 +715,7 @@ test_that("capped is NA where a shortfall cannot be read without the design", {
   )
 })
 
-test_that("pool detail reports the constant chance where one applies", {
+test_that("pool detail reports the constant value of chance where one applies", {
   s <- set_frame_digest(fix_srs, digest_fixture_constant())
   fs <- frame_summary(s, detail = "pool")
   expect_equal(fs$chance, rep(1 / 3, 4))
@@ -698,14 +725,14 @@ test_that("pool detail reports the constant chance where one applies", {
   expect_identical(fs$chance_status, "summarized")
 })
 
-test_that("pool-level take rates honor pool scope", {
+test_that("pool-level realized sampling rates honor pool scope", {
   s <- set_frame_digest(
     fix_srs,
     digest_fixture_units(stage2_scope = "conditional")
   )
   fs <- frame_summary(s, detail = "pool")
-  expect_true(all(is.na(fs$take_rate[fs$stage == 2])))
-  expect_equal(fs$take_rate[fs$stage == 1], rep(2 / 6, 4))
+  expect_true(all(is.na(fs$realized_sampling_rate[fs$stage == 2])))
+  expect_equal(fs$realized_sampling_rate[fs$stage == 1], rep(2 / 6, 4))
 })
 
 ## frame_summary: unit detail
@@ -745,7 +772,10 @@ test_that("unit detail errors for a stage without unit storage", {
     frame_summary(s, stages = 2, detail = "unit"),
     class = "samplyr_error_digest_no_units"
   )
-  expect_match(cli::ansi_strip(conditionMessage(err)), "^Stage 2 did not")
+  expect_match(
+    cli::ansi_strip(conditionMessage(err)),
+    "^The digest of stage 2 does not"
+  )
 
   # The stage ids give the plural, not the value of the first one.
   both <- digest_fixture_units()
@@ -759,11 +789,11 @@ test_that("unit detail errors for a stage without unit storage", {
   )
   expect_match(
     cli::ansi_strip(conditionMessage(err)),
-    "^Stages 1 and 2 did not"
+    "^The digest of stages 1 and 2 do not"
   )
 })
 
-test_that("a digest's pool refusals count the pools they list", {
+test_that("the errors on digest pools list and count the pools", {
   message_of <- function(digest) {
     err <- expect_error(
       samplyr:::validate_frame_digest(digest),
@@ -777,7 +807,18 @@ test_that("a digest's pool refusals count the pools they list", {
   expect_match(message_of(d), "N for pools 2 and 3 in a", fixed = TRUE)
   d <- digest_fixture_units()
   d$stages[[1]]$pools$n_expected[2:3] <- 3
-  expect_match(message_of(d), "chances for pools 2 and 3.", fixed = TRUE)
+  expect_match(
+    message_of(d),
+    "which is not the case for pools 2 and 3.",
+    fixed = TRUE
+  )
+  expect_match(message_of(d), "Pool 2 has n_expected 3,", fixed = TRUE)
+  # Quantile storage gives the mean of the quantiles times N.
+  d <- digest_fixture_quantiles()
+  d$stages[[1]]$pools$n_expected <- 10.5
+  expect_no_error(samplyr:::validate_frame_digest(d))
+  d$stages[[1]]$pools$n_expected <- 15
+  expect_match(message_of(d), "the stored values give 10.2.", fixed = TRUE)
   d <- digest_fixture_units()
   d$stages[[1]]$pools$n_realized[2:3] <- 1L
   expect_match(message_of(d), "trace for pools 2 and 3.", fixed = TRUE)
@@ -807,7 +848,7 @@ test_that("unit detail is empty when no stage retained units", {
   )
 })
 
-test_that("every recorded frame must be claimed by a stage", {
+test_that("every recorded frame must be referenced by a stage", {
   # Per-stage range checks alone would let every stage point at record 1.
   registers <- list(mf_schools(), mf_classes(), mf_students())
   digest <- samplyr::exante_digest(mf_design(), registers)
@@ -821,7 +862,7 @@ test_that("every recorded frame must be claimed by a stage", {
     samplyr:::validate_frame_digest(broken),
     class = "samplyr_error_digest_frame_ref"
   )
-  expect_match(cli::ansi_strip(conditionMessage(err)), "claimed by no stage")
+  expect_match(cli::ansi_strip(conditionMessage(err)), "referenced by no stage")
 
   # One orphan is as much a defect as two.
   one_orphan <- digest

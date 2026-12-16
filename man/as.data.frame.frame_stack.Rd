@@ -19,17 +19,17 @@ the components.
 Returns a plain data frame with every component's rows, a \code{.frame} column
 naming the component a row came from, and a \code{.domain} column naming the set
 of frames the unit belongs to. It is the view to look at, join against, or
-hand to another package.
+pass to another package.
 
 It is deliberately not a \code{tbl_sample} and not a \code{frame_stack}. A unit
-listed in two frames may appear on two rows carrying two different design
+listed in two frames may appear on two rows with two different design
 weights, so summing the weight column estimates nothing. Being a plain data
 frame is what stops it reaching \code{\link[=as_svydesign]{as_svydesign()}} as though it were one
 sample. Restoring a class attribute does not turn it back into a stack, and
 modifying it does not touch the components.
 
 \code{.domain} is a label for reading. Statistical code uses the membership
-columns, which are carried through unchanged, and never parses it back.
+columns, which are kept unchanged, and never parses it back.
 }
 \examples{
 population <- data.frame(

@@ -26,11 +26,11 @@ frame. Saving it creates a versioned JSON recipe that can be inspected,
 reviewed, and executed later.
 
 That statement applies to a design-only recipe, with one exception: a design
-holding an svyplan certainty plan carries that plan's PSU register (the PSU
+with an svyplan certainty plan contains that plan's PSU register (the PSU
 identifiers, strata, sizes and certainty flags). A file written from an
-executed sample can carry its frame digest. The digest does not contain the
+executed sample can contain its frame digest. The digest does not contain the
 ordinary frame columns, but it retains selected-unit identifiers and may contain
-per-unit chance metadata. Treat an execution receipt as potentially
+per-unit probability metadata. Treat an execution receipt as potentially
 confidential.
 
 Three functions cover the workflow.
@@ -49,10 +49,10 @@ bundled JSON Schemas. No JavaScript engine is needed. Misspelled executable
 fields are errors. Frame compatibility is checked separately by
 `validate_frame()` and `execute()`.
 
-Files use method vocabulary version 2, with the probability quantity and
+Files use method vocabulary version 3, with the probability quantity and
 its exact or approximate quality in the common descriptor. Optional named
 namespaces in `annotations` and `tools` survive reading and writing. They cannot add selection rules, and
-any declared required extension is refused by this implementation.
+any declared required extension is an error in this implementation.
 
 The schemas and compatibility notes are installed with the package:
 
@@ -143,8 +143,8 @@ validate_frame(with_frame, bfa_eas[-(1:10), ])
 ```
 
 A compatible but changed frame can run a new selection. It cannot reproduce
-the old one. `replay_design()` therefore refuses a fingerprint mismatch by
-default.
+the old one. `replay_design()` therefore stops with an error on a fingerprint
+mismatch by default.
 
 For a design with one register per stage, the file records one fingerprint per
 register in supplied order. Replay requires the same number and ordering of
@@ -185,14 +185,14 @@ columns, panels, and replicate assignments are reproduced.
 The selected records themselves are not stored in the JSON recipe, but their
 identifiers occur in the digest's selection trace, as frame-derived cluster
 keys or row indices. Save the records with an ordinary
-data format and keep the protected design document beside them as an audit
+data format and keep the protected design document with them as an audit
 artifact. Use `frame_digest = "none"` at execution when that trace must not be
 created, accepting the loss of digest-backed diagnostics.
 
 ## Replay boundaries
 
 A stage continuation, a new phase drawn from an earlier sample, and a
-materialized panel occasion each start from the result of an earlier `execute()`
+drawn panel occasion each start from the result of an earlier `execute()`
 call. The receipt of such a sample is marked `chained` and records every
 earlier call, so `replay_design()` re-runs them in order. It needs the frames
 of each call that read one, which are the first call and every continuation,
@@ -224,8 +224,8 @@ A `rotation_program()` is a registry rather than a sampling design, so
 archive each selection it registers and the schedule used to rebuild the
 registry.
 
-A sample carrying shared weights from `share_weights()` has a format of its
-own, `samplyr/shared-sample`. It records the source selection, the
+A sample with shared weights from `share_weights()` has a separate format,
+`samplyr/shared-sample`. It records the source selection, the
 transformation's arguments and two integrity hashes, and nothing else. The links and the target
 register are supplied again at replay, the way a frame is, so the file
 contains no target unit and no link:
@@ -267,15 +267,15 @@ identical(rebuilt$.weight, shared$.weight)
 
 Because the links and the targets are not in the file, they cannot be checked
 before use. The file instead records what the source selection and the result
-hashed to, and replay is checked against both, so a mismatch says which input
-was wrong. A source that does not reproduce means the register is wrong,
+hashed to, and replay is checked against both, so a mismatch identifies the input
+that was wrong. A source that does not reproduce means the register is wrong,
 whereas a result that does not means the links or the targets are.
 
 `saveRDS()` preserves the object whole, though it records an R object rather
 than a design another tool can read, and it does embed the link structure
 that the JSON format deliberately leaves out.
 
-A `stack_frames()` collection has a format of its own, `samplyr/frame-stack`,
+A `stack_frames()` collection has a separate format, `samplyr/frame-stack`,
 because it is one selection per component rather than one in total. Give
 `frame` as a list named by component, and each component is fingerprinted
 against its own register:
@@ -320,10 +320,10 @@ replayed <- replay_design(
 identical(as.data.frame(replayed), as.data.frame(frames))
 ```
 
-Two things a collection cannot carry are refused rather than dropped, because
+Two things a collection cannot contain are an error rather than dropped, because
 either loss would return a collection that looks complete and estimates
-differently: overlaps from `exante_overlaps()`, which resolve to one chance
-per selected unit when the collection is formed, and a component carrying
+differently: overlaps from `exante_overlaps()`, which resolve to one probability
+per selected unit when the collection is formed, and a component with
 shared weights, which a collection has nowhere to put a link table for.
 Overlaps declared with `declared_overlaps()` name columns of the components
 and travel with the file.
@@ -342,8 +342,8 @@ replay.
 
 Control sorting is serialized as a restricted data structure for ascending,
 descending, and serpentine terms. The reader rebuilds those terms without
-parsing arbitrary R code. `write_design()` refuses expressions outside that
-grammar.
+parsing arbitrary R code. `write_design()` stops with an error on expressions outside
+that grammar.
 
 ```{r, error = TRUE}
 unsupported_control <- sampling_design() |>
@@ -352,8 +352,8 @@ unsupported_control <- sampling_design() |>
 design_json(unsupported_control)
 ```
 
-Files carry a `format_version`. This release reads and writes design files
-at format version 6 with method vocabulary 2, and refuses any other version.
+Files record a `format_version`. This release reads and writes design files
+at format version 6 with method vocabulary 3, and stops with an error on any other version.
 Frame-collection and shared-weight files are at version 1. Unknown tool
 namespaces are retained when a file is read and written again, but preservation
 does not imply cross-tool statistical equivalence.

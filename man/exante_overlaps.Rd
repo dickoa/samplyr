@@ -2,87 +2,129 @@
 % Please edit documentation in R/exante-expectation.R
 \name{exante_overlaps}
 \alias{exante_overlaps}
-\title{Resolve overlap probabilities from the designs, instead of stating them}
+\title{Compute the overlap values from the frame registers}
 \usage{
 exante_overlaps(frames, ..., by, allow_approximate = FALSE)
 }
 \arguments{
-\item{frames}{A named list of population registers, one per component of
-the stack, using the same names. Every unit listed in a register must
-be marked as a member of that frame, even if its chance there is zero.
-Supply the original frame in its original row order for full
-verification against the recorded fingerprint. A register with
-reordered rows or extra columns can pass the available checks and
-still raise \code{samplyr_warning_register_unverified}, because the digest
-cannot confirm which chance belongs to each key. The same warning is
-raised when no usable digest is available. The survey exports then
-refuse \code{estimator = "expected"} on the stack
-(\code{samplyr_error_register_unverified}), since that estimator reads the
-chance of every unit, selected or not. A register whose chances read
-no design column is not affected. If the checks detect a
-mismatch in row count, required design columns, pool sizes or
-selection chances, the register is refused.}
+\item{frames}{A named list of population registers, one data frame per
+component of the stack, with the names of the components. A register
+must list every member of its frame, and every unit it lists must be
+flagged as a member of that frame. Pass the frame used by \code{\link[=execute]{execute()}},
+in its original row order, so that it is verified unit by unit.}
 
 \item{...}{Must be empty. Arguments after it are matched by exact name.}
 
-\item{by}{Named strings matching the stack's key to the columns holding
-it in the registers, in the same direction as a join:
-\code{by = c(person_id = "person_id")}, or one pair per column of a
-compound key, \code{by = c(region = "region", ea_id = "ea")}.}
+\item{by}{A named character vector that maps the key columns of the stack
+to the register columns, in the direction of a join:
+\code{by = c(person_id = "person_id")}, or one element per column of a
+compound key, \code{by = c(region = "region", ea_id = "ea")}. The register
+column must identify the same unit as the key column, including the
+units selected only from another frame.}
 
-\item{allow_approximate}{Logical, default \code{FALSE}. Allow approximate
-probability targets when resolving the component designs. See
-\code{\link[=exante_expectation]{exante_expectation()}} for the statistical limitations.}
+\item{allow_approximate}{Logical, default \code{FALSE}. Set to \code{TRUE} to accept
+approximate probability targets. The expected estimator is then not
+necessarily design-unbiased. See \code{\link[=exante_expectation]{exante_expectation()}} for the methods
+concerned.}
 }
 \value{
-An object of class \code{samplyr_exante_overlap_spec}, for
-\code{stack_frames()}'s \code{overlaps} argument.
+An object of class \code{samplyr_exante_overlap_spec}, passed as
+\code{overlaps} to \code{\link[=stack_frames]{stack_frames()}}, which computes the values. The stack
+records in its \code{overlaps} attribute two named vectors with one element
+per frame, \code{expectation_quality} and \code{expectation_kind}.
+\code{\link[=as_svydesign.frame_stack]{as_svydesign()}} and
+\code{\link[=as_svrepdesign.frame_stack]{as_svrepdesign()}} store the first in the
+attribute \code{samplyr_overlap_expectation_quality} of the survey design.
 }
 \description{
-Builds the overlap specification \code{\link[=stack_frames]{stack_frames()}} takes as \code{overlaps}.
-Instead of naming columns that already hold the chance each unit had in
-every frame, it names the registers, and samplyr resolves the chances from
-each component's own design with \code{\link[=exante_expectation]{exante_expectation()}}.
+\code{exante_overlaps()} specifies the \code{overlaps} argument of \code{\link[=stack_frames]{stack_frames()}}
+by giving the register of each frame. \code{stack_frames()} then computes, from
+the design of each component, the inclusion probability of every sampled
+unit in every frame, including the frames from which the unit was not
+selected. The expected multiple-frame estimator requires these values,
+and a sample does not contain them for the other frames.
 
-This is the capability the expected multiple-frame estimator needs and that a
-sample alone cannot supply: the probability a unit would have had in a
-frame it was not selected from. Exact inclusion probabilities are required
-by default. With \code{allow_approximate = TRUE}, approximate targets may be
-used instead. The resulting estimator need not be design-unbiased.
-A component's own resolved chance must equal the reciprocal of its
-execution weight. This consistency check cannot establish the exactness
-of approximate targets. A component that is an occasion of a rotating
-sample fails this check when the activation of its panels changed its
-weights. Its chances are then stated with \code{\link[=declared_overlaps]{declared_overlaps()}}.
-
-A frame drawn with replacement or with minimum replacement is resolved
-to expected hits, which can exceed one. The expected estimator divides
-each selected row by the sum of the unit's values over the frames, and
-that sum is the expected number of rows the unit has in the stack.
-
-A component that is a partial sample is resolved on the stages it
-executed, the chance its weights hold. A unit listed in a register with
-no chance there, such as a unit of size zero, takes zero in that frame.
-
-Resolved stacks retain two named, per-frame vectors in their \code{overlaps}
-attribute, \code{expectation_quality} and \code{expectation_kind}. Survey exports
-retain the first in the \code{samplyr_overlap_expectation_quality} attribute.
-Printing a stack identifies accepted approximate probabilities and names
-the frames resolved to expected hits.
+To supply the values as columns of the samples, use \code{\link[=declared_overlaps]{declared_overlaps()}}.
 }
+\details{
+The values are computed with \code{\link[=exante_expectation]{exante_expectation()}}, on the stages that
+the component has executed. For a frame drawn with replacement or with
+minimum replacement, the value is the expected number of hits of the unit
+in that frame, which can exceed 1. A member of a frame with inclusion
+probability 0 in that frame, such as a unit of size zero, has value 0.
+
+For the units selected from a frame, the value computed in that frame
+must equal \code{1 / .weight}, or \code{stack_frames()} stops with an error. This
+check does not show that approximate targets are exact. A component that
+is an occasion of a rotating sample fails it when the activation of its
+panels changed its weights. Stack the master sample instead, for estimates
+of the master sample. A stack exported with
+\code{\link[=as_svydesign.frame_stack]{as_svydesign()}} or
+\code{\link[=as_svrepdesign.frame_stack]{as_svrepdesign()}} must contain no
+occasion, because an occasion is a two-phase sample, so declaring its
+values with \code{\link[=declared_overlaps]{declared_overlaps()}} gives a stack that cannot be exported.
+}
+\section{Checks of the registers}{
+
+\code{stack_frames()} compares each register with the frame digest of its
+component.
+\itemize{
+\item A register identical to the frame used by \code{\link[=execute]{execute()}}, in content and
+row order, is verified unit by unit.
+\item If the row count, a design column, a selection pool or a first-order
+value differs, \code{stack_frames()} stops with an error.
+\item A register with reordered rows or extra columns, with the same pools
+and values, gives the warning \code{samplyr_warning_register_unverified},
+because the digest contains no unit keys. The warning is not given when
+the design of the frame uses no frame column, as with simple random
+sampling without strata.
+\item A component without a usable frame digest gives the same warning.
+}
+
+After this warning, \code{\link[=as_svydesign.frame_stack]{as_svydesign()}} and
+\code{\link[=as_svrepdesign.frame_stack]{as_svrepdesign()}} stop with an error for
+\code{estimator = "expected"} on the stack, because that estimator uses the
+values of all units of the register, selected or not.
+}
+
 \examples{
-exante_overlaps(
-  frames = list(
-    area = data.frame(person_id = 1:10),
-    list = data.frame(person_id = 5:14)
-  ),
-  by = c(person_id = "person_id")
+## Two registers of one population
+# Persons 1 to 40 are in register a, persons 21 to 60 in register b.
+population <- data.frame(
+  id = 1:60,
+  in_a = 1:60 <= 40,
+  in_b = 1:60 > 20,
+  y = 1:60
 )
+register_a <- population[population$in_a, ]
+register_b <- population[population$in_b, ]
+
+a <- sampling_design() |> draw(n = 10) |> execute(register_a, seed = 1)
+b <- sampling_design() |> draw(n = 20) |> execute(register_b, seed = 2)
+
+stack <- stack_frames(
+  a = a,
+  b = b,
+  membership = c(a = "in_a", b = "in_b"),
+  key = id,
+  overlaps = exante_overlaps(
+    frames = list(a = register_a, b = register_b),
+    by = c(id = "id")
+  )
+)
+stack
+
+# The expected estimator weights a person in both registers by
+# 1 / (10 / 40 + 20 / 40) = 4 / 3, in a alone by 4 and in b alone by 2.
+if (requireNamespace("survey", quietly = TRUE)) {
+  survey::svytotal(~y, as_svydesign(stack, estimator = "expected"))
+}
+sum(population$y)
 
 }
 \seealso{
-\code{\link[=exante_expectation]{exante_expectation()}} for one register,
-\code{\link[=declared_overlaps]{declared_overlaps()}} for naming columns that already hold them
+\code{\link[=exante_expectation]{exante_expectation()}} for one register, \code{\link[=declared_overlaps]{declared_overlaps()}}
+to supply the values as columns
 
 Other multiple frames:
 \code{\link[=as.data.frame.frame_stack]{as.data.frame.frame_stack()}},

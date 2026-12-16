@@ -1,6 +1,6 @@
 ## Systematic stages
 
-test_that("a systematic stage says its variance is approximated", {
+test_that("a systematic stage is reported as an approximated variance", {
   skip_if_not_installed("survey")
   frame <- data.frame(
     id = seq_len(400),
@@ -26,7 +26,7 @@ test_that("a systematic stage says its variance is approximated", {
   expect_match(svy_warning, "period that matches the sampling interval")
   expect_false(grepl("[0-9]%", svy_warning))
 
-  # Acknowledged, and refused.
+  # Acknowledged, and an error.
   expect_no_warning(
     as_svydesign(systematic, systematic_variance = "approximate")
   )
@@ -42,7 +42,7 @@ test_that("a systematic stage says its variance is approximated", {
   expect_match(recorded$stages, "Households")
 })
 
-test_that("replicate weights say they do not reproduce a systematic stage", {
+test_that("replicate weights are reported not to reproduce a systematic stage", {
   skip_if_not_installed("survey")
   frame <- data.frame(
     id = seq_len(400),
@@ -79,7 +79,7 @@ test_that("replicate weights say they do not reproduce a systematic stage", {
     )
   }
 
-  # Only the acknowledgement silences it, and "error" refuses.
+  # Only the acknowledgement silences it, and "error" stops with an error.
   expect_no_warning(
     as_svrepdesign(
       systematic,
@@ -164,13 +164,14 @@ test_that("the replicate warning is confined to what it approximates", {
   expect_null(attr(plain, "samplyr_systematic_variance")$approximation)
 })
 
-test_that("the replicate refusal comes before the conversion", {
+test_that("the replicate error comes before the conversion", {
   skip_if_not_installed("survey")
   frame <- data.frame(
     id = seq_len(400),
     region = rep(c("North", "South"), each = 200)
   )
-  # survey refuses unstratified JKn too. The error shows which check ran first.
+  # survey also stops with an error on unstratified JKn. The error shows which
+  # check ran first.
   unstratified <- sampling_design() |>
     draw(n = 50, method = "systematic") |>
     execute(frame, seed = 1)
@@ -265,7 +266,7 @@ test_that("a systematic phase one is named even though the sample is not", {
     draw(n = 2) |>
     execute(phase1, seed = 2)
 
-  # The approximation enters through a design the sample itself does not hold.
+  # The approximation enters through a design that the sample does not contain.
   warning_text <- conditionMessage(
     tryCatch(as_svydesign(phase2), warning = function(w) w)
   )
@@ -293,7 +294,7 @@ test_that("single-stage pps export skips systematic check on dropped later stage
       draw(n = n2, method = "systematic") |>
       execute(frame, seed = 12)
   }
-  # A pps matrix needs one row per PSU, so stage 2 takes one unit per PSU,
+  # A pps matrix needs one row per PSU, so stage 2 selects one unit per PSU,
   # which is also a draw that does not depend on the frame order.
   s <- two_stage(1)
   jip <- joint_expectation(s, frame, stages = 1)[[1L]]
@@ -339,8 +340,8 @@ test_that("single-stage pps export skips systematic check on dropped later stage
 
 test_that("a systematic stage counts the drawn units left empty below", {
   skip_if_not_installed("survey")
-  # A takes its one EA whole, B and C draw four each systematically. With
-  # empty listings, the zero rows of the export carry the drawn EAs.
+  # A selects its one EA in full, B and C draw four each systematically. With
+  # empty listings, the drawn EAs are the zero rows of the export.
   frame <- data.frame(ea = 1:17, h = c("A", rep(c("B", "C"), each = 8L)))
   listing <- data.frame(ea = rep(frame$ea, each = 5L), hh = 1:85)
   layout <- function(n) {
@@ -438,7 +439,7 @@ test_that("a systematic stage counts the drawn units left empty below", {
   }
 })
 
-test_that("a generalized two-phase export judges phase 1 on every level", {
+test_that("a generalized two-phase export checks phase 1 at every level", {
   skip_if_not_installed("svrep")
   # Three blocks are drawn systematically in each EA, and one block per EA
   # has people. The variance input keeps the empty blocks.

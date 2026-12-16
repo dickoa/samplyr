@@ -2,53 +2,49 @@
 % Please edit documentation in R/stage.R
 \name{add_stage}
 \alias{add_stage}
-\title{Define a new stage in multi-stage designs}
+\title{Label the first stage or start the next stage}
 \usage{
 add_stage(.data, label = NULL)
 }
 \arguments{
 \item{.data}{A \code{sampling_design} object.}
 
-\item{label}{Optional character string labeling the stage (e.g., "Schools",
-"Classrooms", "Students"). Used for documentation and printing.}
+\item{label}{Optional character string labeling the stage, such as
+\code{"Schools"} or \code{"Households"}. The label is printed with the design and
+used in messages.}
 }
 \value{
-A modified \code{sampling_design} object with a new stage context.
+A modified \code{sampling_design} object with a new stage, or with its
+empty first stage labeled.
 }
 \description{
-\code{add_stage()} opens a new stage context in multi-stage sampling designs.
-It acts as a delimiter between stages, not a wrapper. Each stage's
-specification follows \code{add_stage()} using the same verbs.
+\code{add_stage()} starts a new stage of a multi-stage design, or labels the
+empty first stage. It separates
+two stages and does not enclose one. The specification of the stage
+follows \code{add_stage()}, with the same functions as for the first stage.
 }
 \section{Multi-stage design structure}{
-In multi-stage designs, sampling proceeds hierarchically:
-\enumerate{
-\item \strong{Stage 1}: Select primary sampling units (PSUs), e.g., schools
-\item \strong{Stage 2}: Within selected PSUs, select secondary units, e.g., classrooms
-\item \strong{Stage 3+}: Continue nesting as needed
-}
-
-Each stage can have its own:
-\itemize{
-\item Stratification (\code{\link[=stratify_by]{stratify_by()}})
-\item Clustering (\code{\link[=cluster_by]{cluster_by()}})
-\item Selection method and sample size (\code{\link[=draw]{draw()}})
-}
+In a multi-stage design, units are selected within the units selected at
+the stage above. Primary sampling units (PSUs), such as schools, are
+selected at stage 1, secondary units, such as classrooms, within the
+selected PSUs at stage 2, and so on. Each stage has its own
+stratification (\code{\link[=stratify_by]{stratify_by()}}), clustering (\code{\link[=cluster_by]{cluster_by()}}), and
+selection method and sample size (\code{\link[=draw]{draw()}}).
 }
 
 \section{Design patterns}{
-A single-stage design needs no \code{add_stage()}:
+Omit \code{add_stage()} in a single-stage design:
 
 \if{html}{\out{<div class="sourceCode r">}}\preformatted{sampling_design() |>
   stratify_by(...) |>
   draw(...)
 }\if{html}{\out{</div>}}
 
-A design with more than one stage opens every stage with a labeled
-\code{add_stage()}, the first included. The leading call is optional, since
-\code{\link[=sampling_design]{sampling_design()}} opens stage 1 and a design written without it selects
-the same units with the same weights, but it shows where the first stage
-starts and names it.
+In a design with more than one stage, start every stage with a labeled
+\code{add_stage()}, the first included. The first call is optional, because
+\code{\link[=sampling_design]{sampling_design()}} starts stage 1, and a design written without it
+selects the same units with the same weights. With it, the start of the
+first stage is visible and the stage has a name.
 
 \if{html}{\out{<div class="sourceCode r">}}\preformatted{sampling_design() |>
   add_stage(label = "Stage 1") |>
@@ -64,32 +60,29 @@ starts and names it.
 
 \section{Validation rules}{
 \itemize{
-\item Each stage must end with \code{\link[=draw]{draw()}} before the next \code{add_stage()} or \code{\link[=execute]{execute()}}
-\item \code{\link[=draw]{draw()}} closes a stage. \code{\link[=stratify_by]{stratify_by()}}, \code{\link[=cluster_by]{cluster_by()}}, or a second
-\code{draw()} after it are refused, so a design, including one from
-\code{\link[=read_design]{read_design()}}, is extended with \code{add_stage()}. \code{\link[=sampling_design]{sampling_design()}}
-gives the reason.
-\item An untouched, unlabeled initial stage is reused by \code{add_stage()}.
-Repeated unlabeled calls there do not create empty stages. Once a stage
-has a label or specification, it needs \code{draw()} before another is added.
-\item The final stage doesn't need \code{cluster_by()} (samples individuals)
+\item Each stage must end with \code{\link[=draw]{draw()}} before the next \code{add_stage()} or
+\code{\link[=execute]{execute()}}.
+\item \code{\link[=draw]{draw()}} closes a stage, and \code{\link[=stratify_by]{stratify_by()}}, \code{\link[=cluster_by]{cluster_by()}} or a second
+\code{\link[=draw]{draw()}} cannot follow it. Extend a complete design, including one from
+\code{\link[=read_design]{read_design()}} or \code{\link[=get_design]{get_design()}}, with \code{add_stage()}. The reason is given
+in \code{\link[=sampling_design]{sampling_design()}}.
+\item On an empty initial stage without a label, \code{add_stage()} uses that
+stage instead of adding one, so repeated calls without a label add no
+empty stage. A stage with a label or a specification must end with
+\code{\link[=draw]{draw()}} before another stage is added.
+\item \code{\link[=cluster_by]{cluster_by()}} is optional at a last stage that selects elements, such
+as households.
 }
 }
 
 \section{Execution}{
-
-Multi-stage designs can be executed:
-\itemize{
-\item All at once with a single frame (hierarchical data)
-\item All at once with multiple frames (one per stage)
-\item Stage by stage using \verb{stages =} parameter in \code{\link[=execute]{execute()}}
-}
-
-See \code{\link[=execute]{execute()}} for details on execution patterns.
+A multi-stage design can be executed with one frame that contains every
+stage, with one frame per stage, or one stage at a time with the \code{stages}
+argument of \code{\link[=execute]{execute()}}, whose help page gives the details.
 }
 
 \examples{
-# Two-stage design: districts then EAs
+## Two-stage design: districts, then EAs
 zwe_frame <- zwe_eas |>
   dplyr::mutate(district_hh = sum(households), .by = district)
 
@@ -101,7 +94,8 @@ sampling_design() |>
     draw(n = 10) |>
   execute(zwe_frame, seed = 123)
 
-# Two-stage with stratification at stage 1, at least one district each
+## Two-stage design with stratification at stage 1, at least one district
+## per province
 sampling_design() |>
   add_stage(label = "Districts") |>
     stratify_by(province, alloc = "proportional") |>
@@ -111,9 +105,9 @@ sampling_design() |>
     draw(n = 5) |>
   execute(zwe_frame, seed = 1234)
 
-# Two-stage stratified cluster sample, with a synthetic household listing.
-# EAs by systematic PPS on a frame sorted by province and commune, then
-# households by systematic selection from the listing.
+## Two-stage stratified cluster sample with a synthetic household listing:
+## EAs by systematic PPS on a frame sorted by province and commune, then
+## households by systematic selection from the listing
 household_design <- sampling_design(title = "Household Survey") |>
   add_stage(label = "Enumeration Areas") |>
     stratify_by(region, urban_rural) |>
@@ -123,14 +117,14 @@ household_design <- sampling_design(title = "Household Survey") |>
   add_stage(label = "Households") |>
     draw(n = 15, method = "systematic")
 ea_sample <- execute(household_design, bfa_eas, stages = 1, seed = 2026)
-# One row per selected EA, even one drawn more than once
+# One row per selected EA
 eas <- unique(as.data.frame(ea_sample)[c("ea_id", "households")])
 listing <- data.frame(ea_id = rep(eas$ea_id, eas$households))
 listing$hh_id <- ave(listing$ea_id, listing$ea_id, FUN = seq_along)
 household_sample <- execute(ea_sample, listing, seed = 2027)
 head(as.data.frame(household_sample)[c("ea_id", "hh_id", ".weight")])
 
-# Partial execution: select only stage 1
+## Partial execution: stage 1 only
 design <- sampling_design() |>
   add_stage(label = "EAs") |>
     stratify_by(region) |>
@@ -139,7 +133,6 @@ design <- sampling_design() |>
   add_stage(label = "Households") |>
     draw(n = 12)
 
-# Execute stage 1 only
 selected_eas <- execute(design, bfa_eas, stages = 1, seed = 1)
 nrow(selected_eas)
 

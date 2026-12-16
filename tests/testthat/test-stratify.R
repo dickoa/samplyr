@@ -1,4 +1,4 @@
-test_that("stratify_by() adds stratification to design", {
+test_that("stratify_by() records the stratification variables of the stage", {
   d <- sampling_design() |>
     stratify_by(region)
 
@@ -22,7 +22,7 @@ test_that("stratify_by() requires at least one variable", {
   )
 })
 
-test_that("stratify_by() validates allocation method", {
+test_that("stratify_by() accepts known allocation methods and rejects others", {
   # Valid allocations
   expect_no_error(sampling_design() |> stratify_by(region, alloc = "equal"))
   expect_no_error(
@@ -46,7 +46,7 @@ test_that("stratify_by() validates allocation method", {
   )
 })
 
-test_that("stratify_by() with neyman requires variance", {
+test_that("Neyman allocation requires variance", {
   expect_error(
     sampling_design() |> stratify_by(region, alloc = "neyman"),
     "variance",
@@ -60,7 +60,7 @@ test_that("stratify_by() with neyman requires variance", {
   )
 })
 
-test_that("stratify_by() with optimal requires variance and cost", {
+test_that("optimal allocation requires variance and cost", {
   var_df <- data.frame(region = c("A", "B"), var = c(1, 2))
   cost_df <- data.frame(region = c("A", "B"), cost = c(10, 20))
 
@@ -83,7 +83,7 @@ test_that("stratify_by() with optimal requires variance and cost", {
   )
 })
 
-test_that("stratify_by() with power requires cv and importance", {
+test_that("power allocation requires cv and importance", {
   expect_error(
     sampling_design() |> stratify_by(region, alloc = "power"),
     "cv",
@@ -108,7 +108,7 @@ test_that("stratify_by() with power requires cv and importance", {
   )
 })
 
-test_that("stratify_by() validates power exponent", {
+test_that("the power exponent must be a single number in [0, 1]", {
   expect_error(
     sampling_design() |>
       stratify_by(
@@ -136,13 +136,13 @@ test_that("stratify_by() validates power exponent", {
   )
 })
 
-test_that("stratify_by() validates auxiliary data frames", {
+test_that("auxiliary data frames require the stratification and value columns", {
   # Missing stratification variable
   var_df <- data.frame(wrong_col = c("A", "B"), var = c(1, 2))
   expect_error(
     sampling_design() |>
       stratify_by(region, alloc = "neyman", variance = var_df),
-    "missing",
+    "must contain every stratification variable",
     class = "samplyr_error_aux_missing_columns"
   )
 
@@ -163,7 +163,7 @@ test_that("stratify_by() rejects missing auxiliary key values", {
   expect_error(
     sampling_design() |>
       stratify_by(region, alloc = "neyman", variance = var_df),
-    "missing values in stratification keys",
+    "must not contain missing values",
     class = "samplyr_error_aux_missing_key_values"
   )
 
@@ -175,12 +175,12 @@ test_that("stratify_by() rejects missing auxiliary key values", {
         variance = c(A = 1, B = 2),
         cost = cost_df
       ),
-    "missing values in stratification keys",
+    "must not contain missing values",
     class = "samplyr_error_aux_missing_key_values"
   )
 })
 
-test_that("stratify_by() enforces finite numeric auxiliary values", {
+test_that("auxiliary values must be finite numbers", {
   expect_error(
     sampling_design() |>
       stratify_by(
@@ -191,7 +191,7 @@ test_that("stratify_by() enforces finite numeric auxiliary values", {
           var = c(1, Inf)
         )
       ),
-    "finite numeric",
+    "must contain finite numbers",
     class = "samplyr_error_aux_non_finite_values"
   )
 
@@ -203,12 +203,12 @@ test_that("stratify_by() enforces finite numeric auxiliary values", {
         variance = c(A = 1, B = 2),
         cost = data.frame(region = c("A", "B"), cost = c(5, NA))
       ),
-    "finite numeric",
+    "must contain finite numbers",
     class = "samplyr_error_aux_non_finite_values"
   )
 })
 
-test_that("stratify_by() validates auxiliary value bounds", {
+test_that("variances must be nonnegative, and costs, cvs and importances positive", {
   expect_error(
     sampling_design() |>
       stratify_by(
@@ -219,7 +219,7 @@ test_that("stratify_by() validates auxiliary value bounds", {
           var = c(1, -1)
         )
       ),
-    "non-negative",
+    "must be nonnegative",
     class = "samplyr_error_aux_variance_bounds"
   )
 
@@ -276,10 +276,10 @@ test_that("stratify_by() trims extra columns from variance and cost data frames"
       cost = combined_df
     )
 
-  # Stored variance df should only have region + var
+  # The stored variance table contains only region and var.
 
   expect_equal(names(d$stages[[1]]$strata$variance), c("region", "var"))
-  # Stored cost df should only have region + cost
+  # The stored cost table contains only region and cost.
   expect_equal(names(d$stages[[1]]$strata$cost), c("region", "cost"))
 })
 
@@ -358,7 +358,7 @@ test_that("stratify_by() rejects unnamed vectors", {
   )
 })
 
-test_that("stratify_by() errors on double stratification", {
+test_that("stratify_by() rejects a second stratification of one stage", {
   expect_error(
     sampling_design() |>
       stratify_by(region) |>
@@ -368,7 +368,7 @@ test_that("stratify_by() errors on double stratification", {
   )
 })
 
-test_that("execute() rejects duplicate auxiliary keys if design is tampered", {
+test_that("execute() rejects duplicate auxiliary keys in a modified design", {
   frame <- data.frame(
     id = 1:60,
     region = rep(c("A", "B"), each = 30)
@@ -392,12 +392,12 @@ test_that("execute() rejects duplicate auxiliary keys if design is tampered", {
 
   expect_error(
     execute(design, frame, seed = 1),
-    "duplicate rows for the same stratum",
+    "must have one row per stratum",
     class = "samplyr_error_aux_duplicate_keys"
   )
 })
 
-test_that("execute() rejects duplicate keys in tampered custom n data frame", {
+test_that("execute() rejects duplicate keys in a modified table of sizes", {
   frame <- data.frame(
     id = 1:60,
     region = rep(c("A", "B"), each = 30)
@@ -414,12 +414,12 @@ test_that("execute() rejects duplicate keys in tampered custom n data frame", {
 
   expect_error(
     execute(design, frame, seed = 1),
-    "duplicate rows for the same stratum",
+    "must have one row per stratum",
     class = "samplyr_error_alloc_duplicate_keys"
   )
 })
 
-test_that("execute() rejects invalid keys/values in tampered custom frac data frame", {
+test_that("execute() rejects invalid keys or values in a modified table of rates", {
   frame <- data.frame(
     id = 1:60,
     region = rep(c("A", "B"), each = 30)
@@ -437,7 +437,7 @@ test_that("execute() rejects invalid keys/values in tampered custom frac data fr
 
   expect_error(
     execute(design_bad_keys, frame, seed = 1),
-    "missing values in stratification keys",
+    "must not contain missing values",
     class = "samplyr_error_alloc_missing_key_values"
   )
 
@@ -449,7 +449,7 @@ test_that("execute() rejects invalid keys/values in tampered custom frac data fr
 
   expect_error(
     execute(design_bad_vals, frame, seed = 1),
-    "cannot exceed 1",
+    "must be at most 1",
     class = "samplyr_error_alloc_frac_wor_bounds"
   )
 })
@@ -529,7 +529,7 @@ test_that("proportional allocation follows importance when it is given", {
   )
 })
 
-test_that("stratify_by() and cluster_by() take .data for a name held in a variable", {
+test_that("stratify_by() and cluster_by() accept .data[[v]] for a name held in a variable", {
   v <- "region"
   w <- "ea_id"
   design <- sampling_design() |>
@@ -554,7 +554,7 @@ test_that("stratify_by() and cluster_by() take .data for a name held in a variab
 
 ## Stratum values of every kind
 
-test_that("strata of any text, factor or single unit each take their own n", {
+test_that("strata of accented, spaced, factor or single-unit values each receive their own n", {
   frame <- data.frame(
     id = 1:100,
     accented = rep(c("\u00cele-de-France", "Rh\u00f4ne-Alpes"), 50),

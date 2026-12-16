@@ -46,7 +46,8 @@ first_stage_uncorrected <- function(df, fpc) {
 #' survey's compiled variance, which it uses for a design without `pps`,
 #' adds the stages below a unit scaled by the unit's sampling fraction and
 #' skips them when that fraction is zero. A unit drawn with replacement has
-#' none, since the spread between its hits carries the stages below it.
+#' a fraction of zero, because the variation between its hits includes the
+#' stages below it.
 #' Under `options(survey.ultimate.cluster = TRUE)` survey reads stage 1
 #' alone. Its R variance, used for a `pps` design, after a calibration by
 #' stage or under `options(survey.use_rcpp = FALSE)`, computes every stage
@@ -82,19 +83,20 @@ survey_unread_stages <- function(svy, n_rows) {
   out
 }
 
-#' Warn about strata that hold a single sampled unit.
+#' Warn about strata that contain a single sampled unit.
 #'
-#' `survey` computes each stratum's variance from the spread of its sampled
-#' units, which one unit cannot give. Under its default
-#' `survey.lonely.psu = "fail"` it stops when a variance is requested,
-#' naming a stratum by internal codes. Warning at export names the stage and
-#' the design's own strata instead. A stratum taken whole is a census, which
-#' survey accepts, and so is not reported.
+#' `survey` computes the variance of each stratum from the variation between
+#' its sampled units, which requires two units. Under its default
+#' `survey.lonely.psu = "fail"`, survey stops with an error when a variance is
+#' requested and identifies the stratum by internal codes. The warning at
+#' export identifies the stage and the design strata instead. A take-all
+#' stratum is a census, which survey accepts, and so is not reported.
 #' @param window_split How many of the lonely strata a window's export made
 #'   by splitting the design's strata by quota block and the occasions a unit is
 #'   active. They cannot be collapsed before export.
 #' @param unread From `survey_unread_stages()`: the rows whose strata at each
-#'   stage survey's variance never reads, which no singleton there can stop.
+#'   stage survey's variance never reads, where a singleton cannot stop the
+#'   variance computation.
 #'   `NULL` reads every stage.
 #' @noRd
 warn_lonely_strata <- function(
@@ -116,44 +118,43 @@ warn_lonely_strata <- function(
     token <- stage_token(design, stage_idx)
     hint <- if (window_split > 0L && stage_idx == first_stage) {
       c(
-        "i" = "{window_split} of them come from the window's export, which
-               splits each stratum by quota block and by the occasions a unit
-               is active at, and not from the design.",
+        "i" = "{window_split} of them are formed in the export of the window,
+               in which each stratum is split by quota block and by the
+               occasions at which a unit is active, and not in the design.",
         "i" = "Set {.code options(survey.lonely.psu = \"average\")} to give
-               such a stratum the mean variance of the others, or
-               {.code \"adjust\"} for a conservative variance that can be
-               far larger. See {.topic panel_assignment}."
+               such a stratum the mean variance of the other strata, or {.code
+               \"adjust\"} to center it at the grand mean, which can give a
+               much larger variance. See {.topic panel_assignment}."
       )
     } else if (stage_idx != first_stage) {
       above <- stage_idx - 1L
       kept <- if (above == 1L) "1" else paste0("1:", above)
       c(
-        "i" = "At a later stage a stratum is the units drawn in one unit of
-               the stage above, so a stage that takes one unit per parent,
-               such as a person per household, leaves each parent a stratum
-               of one.",
-        "i" = "Export with {.code stages = {kept}} to carry {token} in the
-               totals of the stage above, or set
-               {.code options(survey.lonely.psu = \"adjust\")} for the
-               conservative treatment."
+        "i" = "At a later stage, a stratum is the set of units drawn within one
+               unit of the stage above, so with one unit drawn per parent, such
+               as one person per household, each parent is a stratum of one
+               unit.",
+        "i" = "Export with {.code stages = {kept}} to include the variance of
+               {token} in the totals of the stage above, or set {.code
+               options(survey.lonely.psu = \"adjust\")} to center such strata
+               at the grand mean."
       )
     } else {
       c(
         "i" = if (declare_hint) {
-          "Group such strata with
-           {.code stratify_by(..., variance_strata = col)} and execute again
-           with the same seed, which draws the same units, or set
+          "Collapse such strata into variance strata with {.code
+           stratify_by(..., variance_strata = col)} and execute the design
+           again with the same seed, which selects the same units, or set
            {.code options(survey.lonely.psu = \"adjust\")}."
         } else {
-          "Set {.code options(survey.lonely.psu = \"adjust\")} for the
-           conservative treatment."
+          "Set {.code options(survey.lonely.psu = \"adjust\")} to center such
+           strata at the grand mean."
         }
       )
     }
     warn_samplyr(
       c(
-        "In {token}, {n_lonely} strat{?um/a} hold{?s/} a single
-         sampled unit.",
+        "In {token}, {n_lonely} strat{?um/a} ha{?s/ve} a single sampled unit.",
         "i" = "{.pkg survey} cannot estimate a variance from one unit and,
                under its default {.code survey.lonely.psu = \"fail\"},
                stops when a standard error is requested.",
@@ -172,12 +173,12 @@ warn_lonely_strata <- function(
 #'
 #' One identifier term per represented stage: a with-replacement stage's draw
 #' identifier (made unique across its strata when it restarts in each, since
-#' survey's two-phase design reads phase 1 without nesting), a cluster
+#' `survey::twophase()` reads phase 1 without nesting), a cluster
 #' stage's first-appearance ids, and a synthesized row
 #' id for a final element stage below another stage. A single element stage
-#' needs no term. `prefix` separates two-phase columns. Every column added
-#' takes a name free in `df` and in `taken`, because the sample already holds
-#' the user's columns and a fixed name would overwrite one.
+#' has no term. `prefix` separates two-phase columns. Every added column has
+#' a name free in `df` and in `taken`, because the sample already contains
+#' the user's columns and a fixed name could overwrite one.
 #' @noRd
 spec_survey_ids <- function(
   spec,
@@ -321,7 +322,7 @@ certainty_labels <- function(certainty) {
   ifelse(certainty, "certainty", "probability")
 }
 
-#' A stage's stratum as its linearized term reads, as character
+#' A stage's stratum as read in its linearized term, as character
 #'
 #' The single stratification variable, the take-all labels, or the ids of
 #' their combination, which is what `spec_survey_strata()` writes. NULL for
@@ -342,9 +343,9 @@ spec_strata_labels <- function(entry, df) {
   as.character(df[[strata$user]])
 }
 
-#' Strata holding one sampled unit, per represented stage
+#' Strata with one sampled unit, per represented stage
 #'
-#' A pool is lonely when it holds one sampling unit and was not taken whole.
+#' A pool is lonely when it contains one sampling unit and is not a census.
 #' A census pool is exempt, since survey accepts it, and so is a pool whose
 #' rows survey's variance never reads (`unread`, as in
 #' `spec_pool_units()`). With `count_read`, only the units of rows it reads
@@ -368,13 +369,14 @@ spec_singletons <- function(spec, stages, unread = NULL, count_read = FALSE) {
 #' @param unread `NULL`, or a logical matrix with one row per row of the
 #'   spec and one column per stage of `stages`, `TRUE` where survey's
 #'   variance never reads that stage of the row.
-#' @param count_read Count only the units of rows `unread` leaves read.
+#' @param count_read Count only the units of rows that `unread` does not
+#'   mark.
 #' @return A list named by stage, each a data frame with one row per pool
-#'   giving `n_units`, whether the pool was taken whole (`census`) and
+#'   giving `n_units`, whether the pool is a census (`census`) and
 #'   whether survey reads none of its rows (`unread`).
 #' @noRd
 spec_pool_units <- function(spec, stages, unread = NULL, count_read = FALSE) {
-  # A single unclustered stage needs no id column: its units are the rows.
+  # A single unclustered stage has no id column because its units are the rows.
   if (length(stages) == 0) {
     stages <- spec$stages[1]
   }
@@ -469,7 +471,7 @@ survey_fpc_info <- function(
     fpc_stage_indices,
     function(stage_idx) {
       kind <- survey_stage_kind(design$stages[[stage_idx]]$draw_spec)
-      # Unsupported stages are refused or demoted before FPC use.
+      # Unsupported stages are rejected or demoted before FPC use.
       if (kind %in% c("rs_poisson", "unsupported")) {
         if (identical(stage_idx, first_executed)) {
           paste0(kind, "_first")
@@ -485,7 +487,7 @@ survey_fpc_info <- function(
 
   has_pps_wor <- any(stage_kind == "pps_wor")
   has_rs_poisson_stage1 <- any(stage_kind == "rs_poisson_first")
-  # Units read in pooled variance strata carry no correction at their stage.
+  # Units read in collapsed variance strata have no correction at their stage.
   collapsed <- lapply(fpc_stage_indices, function(stage_idx) {
     flags <- stage_variance_strata(df, design, stage_idx)$collapsed
     if (any(flags)) flags
@@ -510,7 +512,7 @@ survey_fpc_info <- function(
     "count"
   }
 
-  # Generated terms take names free in `df` and `taken`.
+  # Generated terms have names not used in `df` or `taken`.
   add_term <- function(base, value) {
     name <- free_name(c(names(df), taken), base)
     df[[name]] <<- value
@@ -549,7 +551,7 @@ survey_fpc_info <- function(
     if (kind %in% c("pps_wor", "rs_poisson_first", "unsupported_first")) {
       prob <- 1 / df[[weight_col]]
       if (!is_null(collapsed[[i]])) {
-        # Pooled units read with replacement carry no correction.
+        # Units of collapsed strata read with replacement have no correction.
         prob[collapsed[[i]]] <- 0
       }
       fpc_vars <- c(
@@ -596,8 +598,8 @@ survey_fpc_info <- function(
 
 #' Demote an unsupported stage-1 variance specification to a WR approximation
 #'
-#' Used only by the existing generic bootstrap route for unsupported
-#' balanced or spatial variance families. Poisson designs use RWYB directly.
+#' Used only by the existing generic bootstrap route for unsupported balanced or
+#' spatial variance families. Poisson designs are exported with RWYB directly.
 #' @noRd
 survey_demote_rs_poisson_stage1 <- function(df, fpc, first_idx) {
   pi_col <- fpc$fpc_vars[match(first_idx, fpc$stage_indices)]
@@ -622,10 +624,10 @@ survey_demote_rs_poisson_stage1 <- function(df, fpc, first_idx) {
 
 #' Classify a user's `pps` argument for the single-phase export
 #'
-#' survey reads `pps` in several ways, and a single rule (truncate to stage 1
-#' whenever it is given) treated them alike. `"brewer"` is what samplyr
-#' already applies at every PPS stage, so it keeps the multi-stage design.
-#' `FALSE` says there is no PPS stage, which is true or a contradiction.
+#' survey reads `pps` in several ways, so the values are classified
+#' separately. `"brewer"` is the approximation samplyr already applies at
+#' every PPS stage, so it keeps the multi-stage design. `FALSE` states that
+#' there is no PPS stage, which is true or a contradiction.
 #' `"overton"`, `HR()` and the matrix objects are survey's single-stage
 #' specifications. The matrix objects (`ppsmat()`, `poisson_sampling()`) are
 #' indexed by row, so they need one row per stage-1 unit: with several, survey
@@ -654,7 +656,7 @@ survey_user_pps <- function(
   ))
   refuse <- function(why) {
     abort_samplyr(
-      c("{.arg pps} does not fit this design.", "x" = why),
+      c("{.arg pps} cannot be used with this design.", "x" = why),
       class = "samplyr_error_pps_argument",
       call = call
     )
@@ -662,8 +664,9 @@ survey_user_pps <- function(
   if (identical(pps, "brewer")) {
     if (!has_pps_stage) {
       refuse(
-        "{.code pps = \"brewer\"} applies to PPS stages, and this
-              design has none. Omit {.arg pps}."
+        "{.code pps = \"brewer\"} requires a fixed-size stage drawn with
+         unequal probabilities without replacement, and this design has none.
+         Omit {.arg pps}."
       )
     }
     return(list(kind = "default", pps = NULL))
@@ -671,18 +674,18 @@ survey_user_pps <- function(
   if (isFALSE(pps)) {
     if (has_pps_stage) {
       refuse(
-        "{.code pps = FALSE} would read the PPS stages' inclusion
-              probabilities as equal-probability sampling fractions. Omit
-              {.arg pps} for Brewer's approximation."
+        "With {.code pps = FALSE}, the inclusion probabilities of the PPS
+         stages would be treated as equal-probability sampling fractions. Omit
+         {.arg pps} for Brewer's approximation."
       )
     }
     return(list(kind = "default", pps = NULL))
   }
   if (!identical(pps, "overton") && !inherits(pps, c("pps_spec", "HR"))) {
     refuse(
-      "{.arg pps} takes {.code \"brewer\"}, {.code \"overton\"},
-            {.code FALSE}, or an object from {.fn survey::ppsmat},
-            {.fn survey::HR} or {.fn survey::poisson_sampling}."
+      "{.arg pps} must be {.code \"brewer\"}, {.code \"overton\"}, {.code
+       FALSE}, or an object from {.fn survey::ppsmat}, {.fn survey::HR} or {.fn
+       survey::poisson_sampling}."
     )
   }
   # These specifications describe stage 1 alone, from its inclusion
@@ -690,10 +693,9 @@ survey_user_pps <- function(
   first_kind <- survey_stage_kind(design$stages[[stages_executed[1]]]$draw_spec)
   if (identical(first_kind, "wr")) {
     refuse(
-      "Stage 1 is drawn with replacement or minimum replacement, so its
-            rows carry expected hits, not the inclusion probabilities
-            {.arg pps} needs. Omit {.arg pps} for the with-replacement
-            export."
+      "Stage 1 is drawn with replacement or minimum replacement, so its weights
+       are expected numbers of hits, not the inclusion probabilities that {.arg
+       pps} requires. Omit {.arg pps} for the export with replacement."
     )
   }
   first_mos <- design$stages[[stages_executed[1]]]$draw_spec$mos
@@ -701,35 +703,36 @@ survey_user_pps <- function(
     (identical(first_kind, "rs_poisson") && !is_null(first_mos))
   if (!pps_first) {
     refuse(
-      "{.arg pps} describes an unequal-probability stage 1, and
-            stage 1 of this design is not one. Omit {.arg pps}."
+      "{.arg pps} requires a stage 1 drawn with unequal probabilities without
+       replacement, or by Poisson sampling with a measure of size. Omit {.arg
+       pps}."
     )
   }
   # Overton and HR assume a fixed sample size, which a Poisson stage lacks.
   if (identical(first_kind, "rs_poisson") && !inherits(pps, "pps_spec")) {
     refuse(
-      "Stage 1 is drawn by Poisson sampling, whose sample size is
-            random. {.code \"overton\"} and {.fn survey::HR} assume a
-            fixed size and would leave that part out of the variance.
-            Omit {.arg pps} for the exact Poisson variance, or pass
-            {.fn survey::ppsmat} or {.fn survey::poisson_sampling}."
+      "Stage 1 is drawn by Poisson sampling, whose sample size is random.
+       {.code \"overton\"} and {.fn survey::HR} assume a fixed sample size and
+       would omit the variance of the sample size. Omit {.arg pps} for the
+       exact Poisson variance, or pass an object from {.fn survey::ppsmat} or
+       {.fn survey::poisson_sampling}."
     )
   }
   # survey builds the Overton and HR matrix for an unstratified stage only,
-  # and the export puts certainty units in a stratum of their own.
+  # and the export puts certainty units in a separate stratum.
   cert_col <- stage_column("certainty", stages_executed[1])
   why <- if (!is_null(design$stages[[stages_executed[1]]]$strata)) {
     "Stage 1 is stratified"
   } else if (cert_col %in% names(df) && any(df[[cert_col]] %in% TRUE)) {
-    "Stage 1 has units taken with certainty, which the export places in a
-     stratum of their own"
+    "Stage 1 has units selected with certainty, which are placed in a separate
+     stratum in the export"
   }
   if (!inherits(pps, "pps_spec") && !is_null(why)) {
     refuse(paste0(
       why,
-      ", and {.pkg survey} computes {.code \"overton\"} and
-       {.fn survey::HR} on an unstratified stage only. Omit {.arg pps} for
-       Brewer's approximation, or pass {.fn survey::ppsmat}."
+      ", and {.pkg survey} computes {.code \"overton\"} and {.fn survey::HR}
+       for an unstratified stage only. Omit {.arg pps} for Brewer's
+       approximation, or pass an object from {.fn survey::ppsmat}."
     ))
   }
   # poisson_sampling() is ppscov() on a diagonal matrix: independent
@@ -738,12 +741,11 @@ survey_user_pps <- function(
     inherits(pps$dcheck, "ddiMatrix")
   if (identical(first_kind, "pps_wor") && poisson_spec) {
     refuse(
-      "Stage 1 selects a fixed number of units, so its selections are
-            not independent. {.fn survey::poisson_sampling} treats them as
-            independent and would add the variance of a random sample
-            size. Omit {.arg pps} for Brewer's approximation, or pass
-            {.code \"overton\"}, {.fn survey::HR} or
-            {.fn survey::ppsmat}."
+      "Stage 1 has a fixed sample size, so its selections are not independent.
+       {.fn survey::poisson_sampling} treats them as independent and would add
+       the variance of a random sample size. Omit {.arg pps} for Brewer's
+       approximation, or pass {.code \"overton\"}, {.fn survey::HR} or an
+       object from {.fn survey::ppsmat}."
     )
   }
   if (inherits(pps, "pps_spec")) {
@@ -753,7 +755,7 @@ survey_user_pps <- function(
       if (nrow(df) > n_units) {
         abort_samplyr(
           c(
-            "A {.arg pps} matrix needs one row per stage-1 unit.",
+            "A {.arg pps} matrix requires one row per stage-1 unit.",
             "x" = "This sample has {nrow(df)} rows for {n_units} stage-1
                    unit{?s}, and {.pkg survey} indexes the matrix by row.",
             "i" = "Omit {.arg pps} for Brewer's approximation at every
@@ -768,10 +770,131 @@ survey_user_pps <- function(
   list(kind = "single_stage", pps = pps)
 }
 
+#' Stop on the Sen-Yates-Grundy variance for a Poisson stage 1
+#'
+#' The Sen-Yates-Grundy form is a sum over pairs of units, weighted by their
+#' covariances, which are all zero under independent selection, so survey
+#' returns a variance of zero. survey matches `variance` with `match.arg()`,
+#' so a partial value is resolved the same way here.
+#' @noRd
+check_poisson_variance_arg <- function(
+  variance,
+  design,
+  stage,
+  call = caller_env()
+) {
+  yg <- is.character(variance) &&
+    length(variance) == 1L &&
+    identical(pmatch(variance, c("HT", "YG")), 2L)
+  poisson <- identical(
+    survey_stage_kind(design$stages[[stage]]$draw_spec),
+    "rs_poisson"
+  )
+  if (!yg || !poisson) {
+    return(invisible(NULL))
+  }
+  abort_samplyr(
+    c(
+      "{.code variance = \"YG\"} cannot be used when stage 1 is drawn by
+       Poisson sampling.",
+      "x" = "The units of a Poisson stage are selected independently, so the
+             Sen-Yates-Grundy form, a sum over pairs of units weighted by their
+             covariances, gives a variance of zero.",
+      "i" = "Omit {.arg variance}, or set {.code variance = \"HT\"}."
+    ),
+    class = "samplyr_error_survey_argument",
+    call = call
+  )
+}
+
+#' Stop on a joint matrix that does not describe the rows of the export
+#'
+#' survey reads the matrix by row position. The diagonal must equal the
+#' stage-1 inclusion probabilities of the rows in export order, the matrix
+#' must be symmetric with finite entries, and two units of the sample must
+#' have a positive joint probability. Equal probabilities leave a permutation
+#' among their units undetected.
+#' @noRd
+check_joint_matrix <- function(pps, df, stage, call = caller_env()) {
+  pij <- as.matrix(pps$pij)
+  prob <- 1 / df[[stage_column("weight", stage)]]
+  n <- nrow(df)
+  tol <- 1e-6
+  problem <- if (!is.numeric(pij) || !identical(dim(pij), c(n, n))) {
+    "The matrix has {nrow(pij)} row{?s} and {ncol(pij)} column{?s} for
+     {n} sampled unit{?s}."
+  } else if (!all(is.finite(pij))) {
+    "The matrix has missing or infinite entries."
+  } else if (any(abs(pij - t(pij)) > tol * pmax(abs(pij), 1))) {
+    "The matrix is not symmetric."
+  } else if (any(abs(diag(pij) - prob) > tol * prob)) {
+    "Its diagonal differs from the stage-1 inclusion probabilities of the
+     sample rows, in row order."
+  } else if (any(pij[upper.tri(pij)] <= 0)) {
+    "Two units of the sample have a joint inclusion probability of zero or
+     below."
+  }
+  if (is_null(problem)) {
+    return(invisible(NULL))
+  }
+  abort_samplyr(
+    c(
+      "The {.arg pps} matrix does not match the rows of the sample.",
+      "x" = problem,
+      "i" = "Compute the matrix with {.code joint_expectation(x)} on the
+             sample as it is exported, after any reordering or filtering of
+             its rows."
+    ),
+    class = "samplyr_error_pps_argument",
+    call = call
+  )
+}
+
+#' Stop on a joint matrix for a stage 1 with a stratum of one unit outside
+#' certainty
+#'
+#' With a fixed sample size of one outside certainty, no two units of the
+#' stratum are ever selected together, so no unbiased variance estimator
+#' exists, and survey's matrix form adds nothing for the stratum.
+#' `survey.lonely.psu` does not apply to a design with a matrix. A Poisson
+#' stage selects units independently and keeps its variance.
+#' @noRd
+check_joint_singletons <- function(
+  spec,
+  id_stage_indices,
+  design,
+  call = caller_env()
+) {
+  first_stage <- c(id_stage_indices, spec$stages[1])[1L]
+  kind <- survey_stage_kind(design$stages[[first_stage]]$draw_spec)
+  if (identical(kind, "rs_poisson")) {
+    return(invisible(NULL))
+  }
+  n_lonely <- sum(spec_singletons(spec, first_stage))
+  if (n_lonely == 0L) {
+    return(invisible(NULL))
+  }
+  abort_samplyr(
+    c(
+      "{.arg pps} cannot give a variance to {stage_token(design, first_stage)},
+       where {n_lonely} strat{?um/a} ha{?s/ve} a single unit selected outside
+       certainty.",
+      "x" = "No two units of such a stratum are selected together, so the
+             joint inclusion probabilities give no variance estimator for it,
+             and {.pkg survey} would count its variance as zero.",
+      "i" = "Omit {.arg pps} for Brewer's approximation, and collapse such
+             strata with {.code stratify_by(..., variance_strata = col)} or
+             set {.code options(survey.lonely.psu = \"adjust\")}."
+    ),
+    class = "samplyr_error_pps_argument",
+    call = call
+  )
+}
+
 #' Resolve the pps argument for as_svydesign.
 #'
 #' Single-phase only: exact Poisson variance for single-stage element
-#' sampling, refusal for other Poisson designs, Brewer for fixed-size PPS
+#' sampling, an error for other Poisson designs, Brewer for fixed-size PPS
 #' WOR, and FALSE otherwise. Generic bootstraps may relax unsupported
 #' balanced or spatial families, but never independent Poisson sampling.
 #' @noRd
@@ -795,9 +918,14 @@ survey_resolve_pps <- function(
     ) {
       warn_samplyr(
         c(
-          "A sampled joint matrix cannot establish full pair positivity for systematic PPS.",
-          "i" = "Zero or very small population pair probabilities can make the {.pkg survey} variance unavailable or unstable.",
-          "i" = "Inspect the full population joint matrix before relying on this variance estimate."
+          "For systematic PPS sampling, a joint matrix of the sampled units
+           does not show whether every pair of population units has a positive
+           joint probability.",
+          "i" = "With zero or very small joint probabilities in the population,
+                 the variance computed by {.pkg survey} can be unavailable or
+                 unstable.",
+          "i" = "Check the joint matrix of the population before using this
+                 variance estimate."
         ),
         class = "samplyr_warning_systematic_ppsmat"
       )
@@ -846,9 +974,12 @@ survey_resolve_pps <- function(
     if (nrow(df) > n_clusters) {
       abort_samplyr(
         c(
-          "Cannot export a clustered random-size Poisson design with multiple rows per sampled cluster via {.fn as_svydesign}.",
-          "i" = "{.pkg survey}'s {.fn poisson_sampling} estimator treats rows as independent and does not honor within-cluster correlation.",
-          "i" = "Use {.code as_svrepdesign(type = \"rwyb\")} to replicate the independent Poisson cluster selections."
+          "{.fn as_svydesign} cannot export a clustered Poisson design with
+           several rows per sampled cluster.",
+          "i" = "The estimator of {.fn survey::poisson_sampling} treats rows as
+                 independent and ignores the correlation within clusters.",
+          "i" = "Use {.code as_svrepdesign(x, type = \"rwyb\")}, which
+                 replicates the independent selections of clusters."
         ),
         class = "samplyr_error_cluster_poisson_export"
       )
@@ -911,9 +1042,11 @@ variance_method_unsupported_problem <- function(
   problem(
     "samplyr_error_variance_method_unsupported",
     c(
-      "Cannot export method{?s} {.val {unsupported_methods}} via {.fn as_svydesign}.",
+      "{.fn as_svydesign} cannot export method{?s} {.val
+       {unsupported_methods}}.",
       "i" = "No linearization variance estimator is available for this method and its declared constraints.",
-      "i" = "Use {.code as_svrepdesign(type = \"subbootstrap\")} for a bootstrap approximation."
+      "i" = "Use {.code as_svrepdesign(x, type = \"subbootstrap\")} for a
+             bootstrap approximation."
     ),
     paste0(
       unsupported_methods[[1]],
@@ -938,10 +1071,18 @@ custom_random_wor_problem <- function(draw_spec) {
   problem(
     "samplyr_error_custom_random_wor_export",
     c(
-      "Cannot export the custom random-size method {.val {draw_spec$method}} via {.fn as_svydesign}.",
-      "i" = "The method is registered with {.code fixed_size = FALSE}, so the sample size is random. {.pkg survey}'s Poisson variance estimator assumes selections are independent across units, which samplyr cannot verify for a custom method.",
-      "i" = "If selections are independent (Poisson-type), pass the inclusion probabilities explicitly: {.code as_svydesign(x, pps = survey::poisson_sampling(1 / x$.weight))}.",
-      "i" = "To use RWYB replication, register the method with {.code variance_family = \"poisson\"} only if selections are independent."
+      "{.fn as_svydesign} cannot export the registered random-size method {.val
+       {draw_spec$method}}.",
+      "i" = "The method is registered with {.code fixed_size = FALSE}, so its
+             sample size is random. The Poisson variance estimator of {.pkg
+             survey} assumes independent selections, and the registration does
+             not declare them.",
+      "i" = "If the selections are independent, pass the inclusion
+             probabilities: {.code as_svydesign(x, pps =
+             survey::poisson_sampling(1 / x$.weight))}.",
+      "i" = "For RWYB replicates, register the method with {.code
+             variance_family = \"poisson\"}, which declares independent
+             selections."
     ),
     paste0(
       "The custom random-size method ",
@@ -952,7 +1093,8 @@ custom_random_wor_problem <- function(draw_spec) {
   )
 }
 
-#' Refuse the stages whose method has no linearization variance estimator
+#' Stop with an error for stages whose method has no linearization variance
+#' estimator
 #' @noRd
 abort_variance_method_unsupported <- function(design, stages, call) {
   methods <- vapply(

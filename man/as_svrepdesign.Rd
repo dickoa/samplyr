@@ -17,419 +17,428 @@ as_svrepdesign(x, ...)
 )
 }
 \arguments{
-\item{x}{A \code{tbl_sample} object produced by \code{\link[=execute]{execute()}}.}
+\item{x}{A \code{tbl_sample} returned by \code{\link[=execute]{execute()}}, with at least one row. A
+random-size draw can return a sample with no rows under \code{on_empty}.}
 
-\item{...}{Additional named arguments. The generic types pass them to
-\code{\link[survey:as.svrepdesign]{survey::as.svrepdesign()}} and the replicate-weight generator it
-selects, such as \code{replicates}, \code{fay.rho}, \code{fpctype} or \code{mse}, and the
-types samplyr builds take the few that the sections "Arguments of the
-samplyr types" and "Variance options" list.}
+\item{...}{Named arguments. The generic types and \code{"mrbbootstrap"} pass
+them to \code{\link[survey:as.svrepdesign]{survey::as.svrepdesign()}} and the replicate-weight function it
+calls, such as \code{replicates}, \code{fay.rho}, \code{fpctype} or \code{mse}. \code{design}
+cannot be given. The other types accept only the arguments listed in
+the section "Arguments of the samplyr types".}
 
-\item{type}{The replicate method. The generic types, \code{"JK1"} to
-\code{"subbootstrap"} below, resample first-stage units within first-stage
-strata and use nothing below them. The last five use more of the
-design.
+\item{type}{The replicate method. The types fall in four groups.
+
+The generic types resample the first-stage units within the first-stage
+strata, build a \code{\link[survey:svydesign]{survey::svydesign()}} object and convert it with
+\code{\link[survey:as.svrepdesign]{survey::as.svrepdesign()}}. The stages below the first enter only
+through the first-stage totals. Poisson stages require one of the other
+groups.
 \itemize{
-\item \code{"auto"} (default): survey's choice, \code{"JKn"} for a stratified first
-stage and \code{"JK1"} otherwise. A first stage drawn with probabilities
-proportional to size without replacement, or one holding units taken
-with probability 1 above a later stage, is stratified in the replicate
-design, so \code{"auto"} takes \code{"JKn"} for it and \code{"JK1"} is refused.
-\item \code{"JK1"} and \code{"JKn"}: the delete-one jackknife of an unstratified
-first stage, and its stratified form (Wolter 2007, ch. 4). They keep
-the finite population correction of an equal-probability first stage.
+\item \code{"auto"} (default): \code{"JKn"} for a stratified first stage and \code{"JK1"}
+otherwise. A first stage drawn with unequal probabilities without
+replacement, or with certainty units above a later stage, is
+stratified in the replicate design, so \code{"auto"} gives \code{"JKn"} and
+\code{"JK1"} cannot be used.
+\item \code{"JK1"} and \code{"JKn"}: the delete-one jackknife and its stratified form
+(Wolter 2007, ch. 4).
 \item \code{"BRR"} and \code{"Fay"}: balanced half-samples, with Fay's damping set by
-\code{fay.rho} (Wolter 2007, ch. 3). They need an even number of
-first-stage units, at least two, in every first-stage stratum, and
-carry no finite population correction.
-\item \code{"bootstrap"}: the Canty-Davison bootstrap of first-stage units, which
-keeps an equal-probability first stage's correction (Canty and
-Davison 1999).
-\item \code{"subbootstrap"}: the Rao-Wu rescaled bootstrap, with no finite
-population correction (Rao, Wu and Yue 1992). It accepts a PPS first
-stage.
-\item \code{"mrbbootstrap"}: Preston's multistage rescaled bootstrap, which uses
-the sampling fraction of every stage (Preston 2009). It takes one
-fraction per stratum, so it refuses a stage drawn with unequal
-probabilities without replacement, and it resamples none of a
-stratum of one, so it refuses a unit taken with probability 1 alone
-in its stratum above a later stage.
-\item \code{"rwyb"}: the Rao-Wu-Yue-Beaumont bootstrap of every stage (Beaumont and
-\enc{Émond}{Emond} 2022). It needs the svrep package and is never chosen
-by \code{"auto"}.
-\item \code{"gen_boot"}: the generalized bootstrap (Bertail and Combris 1997;
-Beaumont and Patak 2012). Its factors have mean one and the
-covariance of the sample's variance estimator, built stage by stage
-from each stage's selection method (see "Generalized replicates"
-below), so the replicate variance of a total estimates that
-estimator. With \code{exact_vcov = TRUE} in \code{variance_options} it equals
-it for every total.
-\item \code{"fay_gen_rep"}: Fay's generalized replication (Fay 1989), from the
-same estimator. It is deterministic, and the replicate variance of
-every total equals the estimator. The number of replicates is the
-order of a Hadamard matrix above the estimator's rank.
-\item \code{"random_groups"}: the spread between the independent replicates of
-\code{execute(reps = R)}, for any selection method (Wolter 2007, ch. 2).
+\code{fay.rho} (Wolter 2007, ch. 3). Every first-stage stratum must have an
+even number of first-stage units, at least two.
+\item \code{"bootstrap"}: the Canty-Davison bootstrap of first-stage units
+(Canty and Davison 1999).
+\item \code{"subbootstrap"}: the Rao-Wu rescaled bootstrap (Rao, Wu and Yue
+1992).
 }
+
+The multistage bootstraps use the sampling fractions or probabilities
+of every stage.
+\itemize{
+\item \code{"mrbbootstrap"}: Preston's multistage rescaled bootstrap (Preston
+2009). Each stage must be drawn with equal probabilities or with
+replacement, and a certainty unit above a later stage must share its
+stratum with another unit.
+\item \code{"rwyb"}: the Rao-Wu-Yue-Beaumont bootstrap of every stage (Beaumont
+and \enc{Émond}{Emond} 2022), built with the svrep package. It is
+never chosen by \code{"auto"}. The section "Rao-Wu-Yue-Beaumont bootstrap"
+gives the supported methods.
+}
+
+The generalized types build factors whose covariance is the variance
+estimator of the sample, one term per stage chosen from its selection
+method. The section "Generalized replicates" of \link{variance_estimation}
+gives each term.
+\itemize{
+\item \code{"gen_boot"}: the generalized bootstrap (Bertail and Combris 1997;
+Beaumont and Patak 2012). The replicate variance of a total estimates
+the estimator, and equals it with \code{exact_vcov = TRUE} in
+\code{variance_options}.
+\item \code{"fay_gen_rep"}: Fay's generalized replication (Fay 1989). It is
+deterministic, and the replicate variance of every total equals the
+estimator. The number of replicates is the order of a Hadamard matrix
+above the rank of the estimator.
+}
+
+With \code{"random_groups"}, the variance is the spread between the
+replicates of \code{execute(reps = R)}, which are independent samples of the
+whole design, so any selection method is supported (Wolter 2007, ch. 2).
 
 The jackknife and balanced types give one set of replicate weights per
-sample. The bootstrap types draw from the session's random stream, so
-set a seed before the call, and raise \code{replicates} through \code{...} until
-the standard errors that will be reported are stable. svrep's
-\code{estimate_boot_sim_cv()} estimates that simulation error.}
+sample. The bootstrap types use the session's random stream, so set a
+seed before the call, and increase \code{replicates} until the reported
+standard errors are stable. \code{svrep::estimate_boot_sim_cv()} estimates
+that simulation error.}
 
-\item{systematic_variance}{What to do about the generic replicate weights
-built for \code{systematic}, \code{pps_systematic} and \code{pps_systematic_mr} stages.
-\code{"warn"} (default) builds them and warns once per call, naming every
-affected stage. \code{"approximate"} builds them silently, for a caller who has
-acknowledged the approximation, and \code{"error"} refuses. Naming a \code{type} is
-not an acknowledgment, since no type reproduces systematic selection.
-Census stages and stages that drew one unit in each pool are exempt, as in
-\code{\link[=as_svydesign]{as_svydesign()}}. The choice and the affected stages are recorded in the
-\code{"samplyr_systematic_variance"} attribute of the result.}
+\item{systematic_variance}{The policy for the replicate weights of
+\code{systematic}, \code{pps_systematic} and \code{pps_systematic_mr} stages, which no
+type except \code{"random_groups"} reproduces. \code{"warn"} (default) builds them
+with one warning per call, listing every affected stage.
+\code{"approximate"} builds them without a warning, and \code{"error"} stops with
+an error. Census stages and stages with one unit in each pool are
+exempt, as in \code{\link[=as_svydesign]{as_svydesign()}}.}
 
-\item{stages}{\code{NULL}, the default, or \code{1}, which replicates the
-ultimate-cluster design of \code{as_svydesign(x, stages = 1)}: the stage-1
-units are resampled within their strata, the correction is left out by
-choice, and no first-stage warning is raised. It is taken by the types
-that resample stage-1 units only, and refused with \code{"mrbbootstrap"},
-\code{"rwyb"} and \code{"random_groups"}, and
-with \code{"gen_boot"} and \code{"fay_gen_rep"}.}
+\item{stages}{\code{NULL} (default) or \code{1}, accepted by the generic types
+only. With \code{1}, the replicates follow the ultimate-cluster design of
+\code{as_svydesign(x, stages = 1)}: the stage-1 units are resampled within
+their strata, as if drawn with replacement, and below a certainty unit
+the units of the next stage are resampled, as in that export. A
+certainty unit with no stage below it keeps its weight in every
+replicate. The first-stage correction is left out, so no warning about
+it is raised, and the \code{systematic_variance} policy still applies.}
 }
 \value{
-A \code{svyrep.design} object from the survey package. A sample with
-no rows, which a random-size draw can return under \code{on_empty}, is
-refused. \code{"rwyb"},
-\code{"gen_boot"}, \code{"fay_gen_rep"} and \code{"random_groups"} record their method
-in its \code{"samplyr_replication"} attribute, with the estimator's \code{rank},
-\code{tau} and, for the generalized types, \code{exact}, whether the replicates
-reproduce the variance form, and \code{target}, the form they reproduce:
-\code{"design"}, or \code{"collapsed"} when a stage is estimated in collapsed
-variance strata.
-For a sample with a minimum-replacement stage, the attribute also holds
-\code{minimum_replacement}, the form taken, and \code{single_extra_hit_strata},
-the number of strata treated as drawn with replacement because a single
-unit holds their extra hit.
-The treatment of systematic stages is recorded in
-\code{"samplyr_systematic_variance"}.
+A \code{svyrep.design} object from the survey package. The policy for
+systematic stages and the affected stages are recorded in its
+\code{"samplyr_systematic_variance"} attribute. The types \code{"rwyb"},
+\code{"gen_boot"}, \code{"fay_gen_rep"} and \code{"random_groups"} also record their
+method in the \code{"samplyr_replication"} attribute, with these fields:
+\itemize{
+\item \code{rank} and \code{tau}, for the generalized types: the rank of the variance
+estimator and the rescaling of the factors. A two-phase \code{"rwyb"}
+records \code{tau}.
+\item \code{exact}, for the generalized types: whether the replicates reproduce
+the variance form for every total.
+\item \code{target}: the form reproduced, \code{"design"}, or \code{"collapsed"} when a
+stage is estimated in collapsed variance strata.
+\item \code{minimum_replacement} and \code{single_extra_hit_strata}, for a sample with
+a minimum-replacement stage: the form used, and the number of strata
+treated as drawn with replacement because one unit has their only
+extra hit.
+\item \code{phase1_aligned} and \code{phase1_projected}, for a two-phase sample: see
+the section "Matched replicates of two phases".
+}
 }
 \description{
-Creates a \code{svyrep.design} object from a \code{tbl_sample}. \code{"rwyb"} builds
-Rao-Wu-Yue-Beaumont factors with the svrep package from the recorded
-stage mechanisms, \code{"gen_boot"} and \code{"fay_gen_rep"} build factors from the
-sample's own variance estimator, and \code{"random_groups"} uses the
-replicates of \code{execute(reps = R)}. The other types build a
-\code{\link[survey:svydesign]{survey::svydesign()}} object and convert it with \code{\link[survey:as.svrepdesign]{survey::as.svrepdesign()}}.\tabular{lll}{
-   Need \tab Type \tab Main limitation \cr
-   Independent repetitions of the whole design \tab \code{"random_groups"} \tab Needs \code{execute(reps = R)} \cr
-   Resampling of first-stage units \tab \code{"JKn"}, \code{"JK1"}, \code{"BRR"}, \code{"Fay"}, \code{"bootstrap"}, \code{"subbootstrap"} \tab Read nothing below stage 1, and a PPS first stage as drawn with replacement \cr
-   The sampling fractions or probabilities of every stage \tab \code{"mrbbootstrap"}, \code{"rwyb"} \tab Refuse some selection methods and strata of one unit \cr
-   Replicates of the sample's own variance estimator \tab \code{"gen_boot"}, \code{"fay_gen_rep"} \tab The estimator's rank, and its positive semidefinite policy \cr
+\code{as_svrepdesign()} converts a sample to a \code{svyrep.design} object, to use
+with functions such as \code{\link[survey:svymean]{survey::svymean()}} and \code{\link[survey:svytotal]{survey::svytotal()}}. The
+replicate weights are built from the design recorded by \code{\link[=execute]{execute()}}, and
+\code{type} sets which stages inform the variance: the first stage only, every
+stage, or the variance estimator of the sample. \code{\link[=variance_estimators]{variance_estimators()}}
+reports, before export, which types a sample supports.
 }
+\section{Samples that can be replicated}{
+The generic types and \code{"mrbbootstrap"} convert the design that
+\code{\link[=as_svydesign]{as_svydesign()}} exports, so the sample must be one that \code{\link[=as_svydesign]{as_svydesign()}}
+accepts, such as a multi-stage sample, a sample with shared weights or a
+finalized reserve. Each replicate type has additional requirements, listed
+under \code{type}. \code{"rwyb"}, the
+generalized types and \code{"random_groups"} build the replicates from the
+recorded design, so they also apply to some samples that
+\code{\link[=as_svydesign]{as_svydesign()}} does not accept, such as a spatially balanced sample
+under the generalized types. \link{units_not_fielded} gives the types that
+apply when a stage records units not fielded. An occasion is replicated
+by ultimate clusters, except under the generalized types, and the
+replicates of a window are calibrated on the same totals as its
+linearized design. Use a type other than \code{"rwyb"} for an occasion, and
+other than \code{"mrbbootstrap"} for an occasion replicated by ultimate
+clusters.
 
-
-\code{type} gives each type, \link{variance_estimation} the estimator each
-selection method reaches.
+Two-phase samples are replicated in these cases:
+\itemize{
+\item A second phase drawn within each final-stage pool of phase 1 is
+exported as phase 1's design with a smaller final sample size. It is
+replicated by the types that apply to that one-phase design.
+\item A second phase of a phase 1 that consists of one primary unit selected
+with certainty at every stage is replicated as a one-phase design of
+its second phase.
+\item Under \code{"rwyb"}, a second phase of one Bernoulli, Poisson or SRSWOR
+stage is replicated when phase 1 can be replicated by \code{"rwyb"}, each
+second-phase unit is a first-phase unit, and the part of the variance
+left to the second phase is positive semidefinite.
+\item Under \code{"gen_boot"} and \code{"fay_gen_rep"}, the second phases described in
+the section "Generalized replicates" of \link{variance_estimation} are
+replicated.
+\item Under \code{"random_groups"}, a two-phase design is replicated when it was
+executed in full with \code{reps}. The first two cases also require
+independent executions under this type.
 }
-\section{What is replicated}{
-A single-phase sample is replicated from the design \code{\link[=as_svydesign]{as_svydesign()}} exports,
-multi-stage samples, shared weights, independent frame stacks and settled
-reserves included. \link{units_not_fielded} names the types that replicate a
-sample recording the units a stage could not field. Outside \code{"gen_boot"} and
-\code{"fay_gen_rep"}, a materialized occasion is replicated by ultimate clusters,
-and a window's replicates are calibrated on the same totals as its
-linearized design. \code{"rwyb"} is refused
-for an occasion, and \code{"mrbbootstrap"} for one replicated by ultimate
-clusters. Of the two-phase samples, two shapes are replicated, a second phase
-drawn within each final-stage pool of phase 1, which is phase 1's design with
-a smaller final take, and a second phase of a phase 1 fixed in one primary
-unit (every stage taken for sure, which can be a census of its elements).
-Random groups, below, also replicate a two-phase design executed whole with
-\code{reps}. \code{"rwyb"} replicates a two-phase sample whose second phase is one
-Bernoulli, Poisson or SRSWOR stage: its first phase by the
-Rao-Wu-Yue-Beaumont bootstrap, whose factors carry the first phase's
-variance, plus an independent normal draw with the covariance the
-two-phase form leaves to the second phase, so the replicate variance of a
-total estimates that form. It refuses a second phase whose units hold
-whole first-phase units, and a first-phase stage whose units each hold
-several second-phase units. The other types refuse the other two-phase
-samples.
 }
 
 \section{The first stage under the generic types}{
-The generic types use the spread of first-stage totals within
-first-stage strata, which carries the variance of the later stages as
-well. That estimate needs no correction for a first stage drawn with
-replacement, and unequal probabilities at later stages reach it through
-the weights. It is approximate in three cases, each with a warning:
+The generic types estimate the variance from the spread of first-stage
+totals within first-stage strata. That spread includes the variance of
+the later stages. It needs no finite population correction for a first
+stage drawn with replacement, and unequal probabilities at later stages
+enter through the weights. Three cases are approximate, and each raises
+a warning:
 \itemize{
-\item A PPS first stage drawn without replacement is treated as drawn with
-replacement, and so is an equal-probability first stage under \code{"BRR"},
-\code{"Fay"} and \code{"subbootstrap"}, which carry no correction. The variance
-leaves out the first-stage correction and tends to overstate, most at
-large first-stage sampling fractions
-(\code{samplyr_warning_replicate_wr_first_stage}).
-\item \code{"JK1"}, \code{"JKn"} and \code{"bootstrap"} keep an equal-probability first
-stage's correction and apply it to the later stages' variance too,
-which understates the variance as the first-stage fraction grows
-(\code{samplyr_warning_replicate_first_stage_fpc}).
+\item A first stage drawn with unequal probabilities without replacement is
+treated as drawn with replacement, and so is an equal-probability first
+stage under \code{"BRR"}, \code{"Fay"} and \code{"subbootstrap"}, which apply no
+correction. The variance then omits the first-stage correction and
+tends to be too large, the more so as the first-stage sampling fraction
+grows.
+\item \code{"JK1"}, \code{"JKn"} and \code{"bootstrap"} apply the correction of an
+equal-probability first stage to the variance of the later stages too.
+The variance is then too small, the more so as the first-stage
+sampling fraction grows.
 \item The minimum-replacement methods \code{pps_chromy} and \code{pps_systematic_mr}
-are treated as drawn with replacement, as linearization treats them, which
-ignores the dependence between hits. \code{"mrbbootstrap"} treats them that
-way too, with the same warning, and \code{"rwyb"} refuses them.
+are treated as drawn with replacement, as in linearization, which
+ignores the dependence between hits. \code{"mrbbootstrap"} uses the same
+treatment, with the same warning.
 }
 
-A first-stage unit taken with probability 1 above a later stage, by a
-certainty rule or because its stratum is taken whole, is a stratum of
-its own whose stage-2 units are resampled, with stage 2's correction
-where \link{variance_estimation} gives it exact and as drawn with replacement
-elsewhere (\code{samplyr_warning_replicate_certainty_stage_wr}). The first
-stage is then stratified, so \code{"JK1"} is refused and \code{"auto"} takes
-\code{"JKn"}. \code{"rwyb"} uses every stage's probabilities and needs none of
-these treatments.
+A first-stage unit selected with certainty above a later stage, by a
+certainty rule or in a take-all stratum, forms a separate stratum, in
+which its stage-2 units are resampled. They keep the stage-2 correction
+where \link{variance_estimation} gives it as exact, and are treated as drawn
+with replacement elsewhere, with a warning. The first stage is then
+stratified, so \code{"auto"} gives \code{"JKn"}.
 }
 
 \section{Censuses}{
-A stratum of a single stage taken whole keeps its full weight in every
+A take-all stratum of a single stage keeps its full weight in every
 replicate, so it adds no variance under any type. An unstratified census
-gets two replicate columns at the full-sample weights under \code{"JK1"} and
-\code{"auto"}, so its variance is zero and it can be shared, stacked and
-calibrated. When every row has the same weight the replicate matrix
-stays uncompressed, and \code{\link[survey:calibrate]{survey::calibrate()}} then needs
-\code{compress = FALSE} (survey 4.5). A stratified census is refused under
-\code{"JKn"} and \code{"auto"}, and
-\code{"bootstrap"}, \code{"rwyb"} and \code{\link[=as_svydesign]{as_svydesign()}} give it a variance of zero.
+receives two replicate columns at the full-sample weights under \code{"JK1"}
+and \code{"auto"}, so its variance is zero and it can be shared, stacked and
+calibrated. When every row has the same weight, the replicate matrix is
+not compressed, and \code{\link[survey:calibrate]{survey::calibrate()}} then requires
+\code{compress = FALSE}. For a stratified census, use \code{"bootstrap"} or
+\code{"rwyb"}, which give a variance of zero, or \code{\link[=as_svydesign]{as_svydesign()}}.
 }
 
 \section{Rao-Wu-Yue-Beaumont bootstrap}{
 \code{type = "rwyb"} supports SRS without replacement, independent draws with
-replacement (\code{srswr}, \code{pps_multinomial}), independent Poisson selection
+replacement (\code{srswr}, \code{pps_multinomial}), Poisson selection
 (\code{bernoulli}, \code{pps_poisson}), and combinations of these across stages.
-Fixed-size PPS WOR (\code{pps_brewer}, \code{pps_cps}, \code{pps_sampford},
-\code{pps_systematic}) uses approximate joint probabilities, with a warning,
-and equal-probability systematic stages the SRS approximation governed by
-\code{systematic_variance}. Balanced, spatial, Pareto, SPS and
-minimum-replacement methods have no mapping, and a custom method must
-declare a supported variance family.
+The fixed-size PPS methods without replacement (\code{pps_brewer}, \code{pps_cps},
+\code{pps_sampford}, \code{pps_systematic}) use approximate joint probabilities,
+with a warning, and equal-probability systematic stages use the SRS
+approximation under \code{systematic_variance}. Balanced, spatial, Pareto,
+SPS and minimum-replacement methods are not supported, and a custom
+method must declare a supported variance family.
 
-Each stage keeps its own units, strata and probabilities. A stage drawn
-with replacement resamples its draws, not distinct units, and a unit taken
-with certainty has factor one. A stratum with one unit outside certainty
-is refused where its variance is needed, except under Poisson sampling
-and at the final stage under \code{lonely.psu = "certainty"}. A selected unit
-with no descendant in the final sample is kept as a zero row
-(\link{variance_estimation}), so estimates need \code{na.rm = TRUE}. With
-\code{mse = TRUE} the factors use scale \code{1 / replicates}, and with
-\code{mse = FALSE} they use \code{1 / (replicates - 1)}.
+Each stage is resampled with its own units, strata and probabilities. At
+a stage drawn with replacement, the draws are resampled, not the distinct
+units, and a unit selected with certainty has a factor of one. Where the
+variance of a stage is estimated, a stratum with one unit outside
+certainty is accepted only under Poisson sampling, or at the final stage
+with \code{lonely.psu = "certainty"}. A selected unit
+with no row in the final sample is kept as a row of weight zero, so
+estimates require \code{na.rm = TRUE}.
 }
 
 \section{Random groups}{
-\code{type = "random_groups"} takes a sample from \code{execute(reps = R)} as R
-independent samples of the same design (Wolter 2007, ch. 2). The estimate
-is the mean of the R replicate estimates, carried by the full-sample
-weight \code{.weight / R}, and its variance is their spread divided by R, with
-R - 1 degrees of freedom. A replicate that selected nothing counts as a
-zero estimate. Nothing is assumed about the selection method, so the
-route suits systematic, balanced, spatial or custom stages, which no
-other type redraws. The cost is R samples.
+\code{type = "random_groups"} treats a sample from \code{execute(reps = R)} as R
+independent samples of the same design (Wolter 2007, ch. 2). The
+estimate is the mean of the R replicate estimates, given by the
+full-sample weight \code{.weight / R}. Its variance is the variance of the
+replicate estimates divided by R, with R - 1 degrees of freedom. This
+is exact for a total. A mean or a ratio is the ratio of the pooled
+totals, not the mean of the R replicate ratios, and its variance is
+approximate. No assumption is made on the selection method, so random
+groups suit systematic, balanced, spatial and custom stages, at the cost
+of R samples.
 
-The replicates must vary at every stage and phase. A sample that
-continues one realized stage with \code{reps}, or replicates a later phase
-over one realized first phase, is refused, because the shared selection's
-variance would be left out. Replicate that stage or phase too, and
-continue each replicate. A first phase fixed in one primary unit, every
-stage taken for sure, such as the one unit of a one-unit population, has
-no variance to leave out, and a later phase replicated over it is
-accepted. A census of several primary units is not treated as fixed. The
-sample must hold every replicate of its execution.
-}
+A replicate with no selected unit in the population or domain gives
+a total of zero. Its mean, or any ratio with a zero denominator, is
+undefined. Under its default settings, the survey package discards
+undefined replicate estimates with a warning and retains the scale
+of R replicates. This can underestimate the variance. If every
+replicate estimate is undefined, variance estimation fails.
 
-\section{Generalized replicates}{
-\code{"gen_boot"} and \code{"fay_gen_rep"} start from the sample's own variance
-estimator, one term per stage chosen from the stage's selection method,
-and draw or build factors whose covariance is that estimator. The
-section "Generalized replicates" of \link{variance_estimation} gives each
-term, the forms of two-phase samples and occasions, the positive
-semidefinite policy and how the factors are drawn.
+Every stage and phase must be replicated. When one realized stage or
+first phase is continued with \code{reps}, its variance is left out, so
+replicate that stage or phase too and continue each replicate. A first
+phase of one primary unit selected with certainty at every stage has no
+variance, so a later phase replicated over it is accepted. A census of
+several primary units does not count as fixed. The sample must contain
+every replicate of its execution.
 }
 
 \section{Arguments of the samplyr types}{
 Every argument in \code{...} must be named, and \code{type} is matched by exact
-name. The generic types pass them to \code{\link[survey:as.svrepdesign]{survey::as.svrepdesign()}} and the
-replicate-weight generator it selects, with a name one of them accepts,
-and \code{design} cannot be given. \code{type = "rwyb"} takes only \code{replicates}
-(default 500, an integer of at least 2), \code{mse} (default \code{TRUE}),
-\code{compress} (default \code{TRUE}) and \code{lonely.psu}. Its value \code{"certainty"}
-treats a final-stage stratum holding one unit outside certainty as taken
-with certainty, where the default \code{"fail"} refuses it.
-\code{"random_groups"} takes only \code{mse} (default \code{FALSE}). \code{"gen_boot"} takes
-only \code{replicates} (default 500), \code{mse} (default \code{TRUE}), \code{compress}
-(default \code{TRUE}) and \code{variance_options}, and \code{"fay_gen_rep"} the same
-without \code{replicates}. A sample with nothing random, such as a census, has
-every column at the full-sample weights, as many as \code{replicates} asks
-for, or two for a type that takes no such number.
+name.
+\itemize{
+\item \code{"rwyb"} accepts \code{replicates} (default 500, at least 2), \code{mse}
+(default \code{TRUE}), \code{compress} (default \code{TRUE}) and \code{lonely.psu}. With
+\code{lonely.psu = "certainty"}, a final-stage stratum with one unit outside
+certainty is treated as selected with certainty. The default \code{"fail"}
+stops with an error. With \code{mse = TRUE} the scale is \code{1 / replicates},
+and with \code{mse = FALSE} it is \code{1 / (replicates - 1)}.
+\item \code{"gen_boot"} accepts \code{replicates} (default 500), \code{mse} (default
+\code{TRUE}), \code{compress} (default \code{TRUE}) and \code{variance_options}.
+\item \code{"fay_gen_rep"} accepts the same arguments without \code{replicates}.
+\item \code{"random_groups"} accepts \code{mse} (default \code{FALSE}).
+}
+
+A sample with no random selection, such as a census, receives replicate
+columns at the full-sample weights, as many as \code{replicates}, or two for
+a type without \code{replicates}.
 }
 
 \section{Variance options}{
-\code{variance_options} is a named list that only \code{"gen_boot"} and \code{"fay_gen_rep"}
-take, and an entry a type does not take is refused. Each entry names the
-form it controls and its source. The section "Generalized replicates" of
-\link{variance_estimation} gives every form as a formula.
+\code{variance_options} is a named list accepted by \code{"gen_boot"} and
+\code{"fay_gen_rep"}. Each entry selects a variance form, which the section
+"Generalized replicates" of \link{variance_estimation} lists for each selection
+method.
 \itemize{
-\item \code{psd}: \code{"refuse"} refuses a variance form that is not positive
-semidefinite. \code{"project"} sets its negative eigenvalues to zero, the
-nearest positive semidefinite form in the Frobenius norm (Higham 1988),
-and warns (\code{samplyr_warning_psd_projected}). Projection changes the
-estimator and can only raise a variance. The default is \code{"refuse"} for
-one phase and \code{"project"} for two.
+\item \code{psd}: \code{"no_projection"} keeps the variance form, and a form that is
+not positive semidefinite stops the export. For matched two-phase
+replicates, a part left to the second phase that is not positive
+semidefinite gives unmatched replicates of the original form instead
+(see "Matched replicates of two phases"). \code{"projection"} sets its
+negative eigenvalues to zero, which gives the nearest positive
+semidefinite form in the Frobenius norm (Higham 1988), with a warning.
+Projection changes the estimator and can only increase a variance. The
+default is \code{"no_projection"} for one phase and \code{"projection"} for two.
 \item \code{twophase}: the form of a second phase of fixed size, in a two-phase
-sample or an occasion. \code{"syg"} (default) writes the first-phase terms on
-pairs of units (Hidiroglou, Rao and Haziza 2009), and is positive
-semidefinite whenever its pair weights are nonnegative. \code{"ht"} is the
-form of \enc{Särndal}{Sarndal}, Swensson and Wretman (1992, sec. 9.3),
-the one \code{\link[survey:twophase]{survey::twophase()}} computes, and is often indefinite. Both are
-unbiased.
-\item \code{exact_vcov}: \code{FALSE} (default) or \code{TRUE}, \code{"gen_boot"} only. \code{TRUE}
-draws factors whose replicate covariance equals the estimator exactly,
-and needs more replicates than the estimator's rank.
+sample or an occasion. \code{"syg"} (default) writes the first-phase terms
+on pairs of units (Hidiroglou, Rao and Haziza 2009). \code{"ht"} is the form
+of \enc{Särndal}{Sarndal}, Swensson and Wretman (1992, sec. 9.3), which
+\code{\link[survey:twophase]{survey::twophase()}} computes. Both are unbiased, and \code{"ht"} is more
+often indefinite.
+\item \code{exact_vcov}: \code{FALSE} (default) or \code{TRUE}, for \code{"gen_boot"} only. With
+\code{TRUE}, the replicate covariance equals the estimator, and \code{replicates}
+must exceed its rank.
 \item \code{tau}: \code{"auto"} (default) or one positive number, the rescaling of the
 factors.
-\item \code{max_rank}: the largest rank \code{exact_vcov} and \code{"fay_gen_rep"} accept,
-default 2000, and refused above it. A form with stages below the first has a rank close to its
-number of final units.
-\item \code{max_pool}: the largest two-phase component built or projected as a
-dense block, default 2000, and refused above it.
+\item \code{max_rank}: the largest rank accepted by \code{exact_vcov} and
+\code{"fay_gen_rep"}, default 2000. A form with stages below the first has
+a rank close to its number of final units.
+\item \code{max_block}: the largest two-phase component computed as a dense
+matrix, default 2000.
 \item \code{systematic}: the form of \code{systematic} and \code{pps_systematic} stages, and
 of methods registered with \code{variance_family = "systematic"}.
-\code{"approximate"} (default) keeps the SRS or Brewer approximation. \code{"sd1"}
-and \code{"sd2"} use successive differences in the order the sampler used
-(Wolter 2007, ch. 8; Ash 2014), read from the frame digest, which they
-need. At equal probabilities both are unbiased when the order is random,
-and they can understate along a trend. The \code{systematic_variance} policy
-applies to all three.
+\code{"approximate"} (default) keeps the SRS or Brewer approximation.
+\code{"sd1"} and \code{"sd2"} use successive differences in the order of the
+draw (Wolter 2007, ch. 8; Ash 2014), which requires the frame digest.
+The \code{systematic_variance} policy applies to all three.
 \item \code{balanced}: the form of a \code{cube} or \code{cube_wr} stage, and of methods
-registered with \code{variance_family = "balanced"}. \code{"approximate"} (default)
-ignores the balancing and overstates as the outcome follows the
-balancing variables. \code{"deville_tille"} uses the residuals on the
-balancing variables (Deville and \enc{Tillé}{Tille} 2005). It estimates
-the variance of a total calibrated on the balancing totals, and
-understates for an uncalibrated one (Breidt and Chauvet 2011).
-\code{"landing"} adds the variance of the landing phase, from \code{landing_draws}
-redraws of the design on \code{frame}. It applies to a \code{cube} at the first
-stage of a single-phase sample and is refused elsewhere.
-\item \code{frame}: the frame the sample was drawn from, a data frame. \code{"landing"}
-needs it, and so do \code{"deville_tille"} and \code{"landing"} for a \code{cube} drawn
-on clusters, which was balanced on cluster sums the sample does not
-hold. It is compared with the frame digest of the execution and refused
-when its design columns, row count or row order differ. A sample
-executed with \code{frame_digest = "none"} warns
-(\code{samplyr_warning_variance_frame_unverified}). A frame that no stage
-reads is ignored.
+registered with \code{variance_family = "balanced"}. \code{"approximate"}
+(default) ignores the balancing. \code{"deville_tille"} uses the residuals
+on the balancing variables (Deville and \enc{Tillé}{Tille} 2005), and
+estimates the variance of a total calibrated on the balancing totals.
+\code{"landing"} adds the variance of the landing phase, from
+\code{landing_draws} redraws of the design on \code{frame}, for a \code{cube} at the
+first stage of a single-phase sample. \link{variance_estimation} gives the
+direction of the error of each form (Breidt and Chauvet 2011).
+\item \code{frame}: the frame the sample was drawn from. \code{"landing"} requires it,
+and so does \code{"deville_tille"} for a \code{cube} drawn on clusters. Its
+design columns, row count and row order must match the frame digest of
+the execution. A sample executed with \code{frame_digest = "none"} cannot be
+checked, and the export warns.
 \item \code{landing_draws}: the number of redraws for \code{"landing"}, default 500.
-They take the \code{seed}, or a fixed one, so the same call gives the same
+They use \code{seed}, or a fixed seed, so the same call gives the same
 weights.
 \item \code{neighbors}: the number of nearest sampled neighbors in the local mean
 form of \code{lpm2} and \code{scps} stages, default 3. Units tied with the last
 neighbor are included.
-\item \code{pps_brewer}: the form of a \code{pps_brewer} stratum whose joint
-probabilities are exact, with two draws left after its certainty units
-(Brewer 1975) or small enough to enumerate (\code{\link[=joint_expectation]{joint_expectation()}} gives
-the sizes). \code{"auto"} (default) uses Sen-Yates-Grundy there when the
-sample was executed with \code{frame_digest = "full"}, and Brewer's
-approximation otherwise. \code{"approximate"} keeps Brewer's approximation,
-and \code{"syg"} requires Sen-Yates-Grundy and refuses a sample whose record
-does not give the joint probabilities.
+\item \code{pps_brewer}: the form of a \code{pps_brewer} stratum with exact joint
+probabilities, which holds with two draws left after the certainty
+units (Brewer 1975) or in a stratum small enough to enumerate.
+\code{"auto"} (default) uses Sen-Yates-Grundy when the record gives every
+unit's inclusion probability, and Brewer's approximation otherwise.
+\code{"approximate"} keeps Brewer's approximation. \code{"syg"} requires
+Sen-Yates-Grundy, and so requires the joint probabilities in the
+record.
 \item \code{seed}: one whole number, for \code{"gen_boot"}. The factors are drawn from
-it and the session's random stream is left as it was. They follow the
-units, not the order of the rows. With the same seed, \code{replicates} and
-options, the factors of a two-phase sample continue those of its first
-phase exported alone, where its form allows.
+it, the session's random stream is unchanged, and the factors follow
+the units, not the row order.
 \item \code{minimum_replacement}: the estimator of \code{pps_chromy} and
 \code{pps_systematic_mr} stages, and of methods registered with
-\code{variance_family = "pmr"}. It uses the hits beyond the whole part of each
-unit's expected hits, the only random ones. \code{"approximate"} (default)
-treats the units holding them as drawn with replacement, which ignores
-the dependence of the hits. \code{"brewer"} applies Brewer's approximation to
-them, for a frame order unrelated to the outcome. \code{"syg"} applies
-Sen-Yates-Grundy with their exact joint probabilities (Chauvet 2021). It
-is design-unbiased for \code{pps_chromy}, varies more from sample to sample,
-and needs \code{frame_digest = "full"}. It is refused for
-\code{pps_systematic_mr}, whose walk never selects some pairs together, for a
-registered method, and for a stratum holding a single extra hit.
+\code{variance_family = "pmr"}. \code{"approximate"} (default) treats the units
+with an extra hit as drawn with replacement. \code{"brewer"} applies
+Brewer's approximation to them. \code{"syg"} applies Sen-Yates-Grundy with
+their exact joint probabilities (Chauvet 2021). It requires the
+expected hits of every unit, which \code{frame_digest = "full"} records at
+every stage and \code{"summary"} at a stage drawn on clusters or with values
+equal within each pool. It applies only
+to \code{pps_chromy}, and stops with an error on a stratum with a single extra
+hit.
 }
 }
 
 \section{Matched replicates of two phases}{
-With a \code{seed} in \code{variance_options}, the \code{"gen_boot"} factors of a two-phase
-sample are built on those of its first phase. A second-phase row takes the
-factor of its first-phase row plus an independent part for the second phase.
-In a second-phase stratum of fixed size, the mean of those first-phase
-factors over the stratum's second-phase units is replaced by their mean over
-all its first-phase units. Such a stratum estimates its count as the first
-phase does, and the replicates then do too. The variance of a second-phase
-total is unchanged unless a part is projected, as below, and the first phase
-exported with the same seed, \code{replicates} and options has matched columns, so
-a calibration of the second phase on first-phase estimates can be recomputed
-in every replicate, for instance by \code{svrep::calibrate_to_sample()} with
-\code{control_col_matches = seq_len(replicates)}. The two exports can take
-different \code{tau}, so their columns match in their deviations times the square
-root of each design's \code{scale}, which \code{svrep} accounts for. Replicating the
-first phase alone and restricting it to the second-phase rows understates the
-variance of such an estimator as the first-phase fraction grows (Kim and Yu
-2011).
+With a \code{seed} in \code{variance_options}, the \code{"gen_boot"} replicates of a
+two-phase sample are matched with those of its first phase exported
+alone with the same \code{seed}, \code{replicates} and options. A calibration of
+the second phase on first-phase estimates can then be computed again in
+every replicate, for example with \code{svrep::calibrate_to_sample()} and
+\code{control_col_matches = seq_len(replicates)}. Restricting the replicates
+of the first phase to the second-phase rows instead gives too small a
+variance for such an estimator, the more so as the first-phase sampling
+fraction grows (Kim and Yu 2011).
 
-The construction exists for a Bernoulli or Poisson second phase and for
-an SRSWOR second phase. The independent part has the covariance of the
-two-phase form, which the section "Generalized replicates" of
-\link{variance_estimation} gives, less the mapped first-phase form. That difference is
-positive semidefinite for a second phase stratified as the first or not
-at all, whose strata have fixed first-phase counts. It can be indefinite
-when the second-phase strata cut across the strata of the first phase,
-and for a first phase by Poisson sampling or with unequal
-probabilities. It then follows \code{psd}. By default it is projected to the
-nearest positive semidefinite matrix, with a warning
-(\code{samplyr_warning_psd_projected}): the columns stay matched, and the
-variance of a second-phase total is at or above the form's, where the
-unseeded export gives the form's. With \code{psd = "refuse"} the export has
-no such construction and keeps the form's variance. The form must also
-stay within \code{max_pool}, and with \code{exact_vcov} the construction needs
-more replicates than the two phases' ranks together.
-
-\code{attr(design, "samplyr_replication")$phase1_aligned} says whether the
-construction was used, and \code{phase1_projected} whether its independent
-part was projected. When \code{phase1_aligned} is \code{FALSE} the columns are not
-matched with the first phase's.
-}
-
-\section{Variance by selection method}{
-The generic types are refused for Poisson sampling, which needs
-\code{"rwyb"}, \code{"gen_boot"} or \code{"fay_gen_rep"}. LPM2 and SCPS take the local
-mean form under \code{"gen_boot"} and \code{"fay_gen_rep"}, and bounded cube the
-forms of a cube stage. Outside those two types, bounded cube has only
-the generic bootstrap of \code{"subbootstrap"}, and of \code{"mrbbootstrap"} when
-it is drawn with equal probabilities, which does not recreate its
-constraints. Only \code{"random_groups"} redraws a
-systematic start. \link{variance_estimation} compares the estimators by
-selection method.
+The matching applies to a Bernoulli, Poisson or SRSWOR second phase.
+When the part of the variance left to the second phase is not positive
+semidefinite, which can happen when the second-phase strata cut across
+the first-phase strata, it follows \code{psd}. Under the default
+\code{"projection"}, it is projected, with a warning, and the variance of a
+second-phase total can increase. Under \code{"no_projection"}, the
+replicates are not matched and keep the variance of the form. In the
+\code{"samplyr_replication"} attribute, \code{phase1_aligned} reports whether the
+replicates are matched, and \code{phase1_projected} whether the second-phase
+part was projected. \link{variance_estimation} gives the construction.
 }
 
 \examples{
 \dontshow{if (requireNamespace("survey", quietly = TRUE)) withAutoprint(\{ # examplesIf}
+## A jackknife of a stratified sample
 sample <- sampling_design() |>
   stratify_by(region, alloc = "proportional") |>
   draw(n = 300) |>
   execute(bfa_eas, seed = 42)
 
-rep_svy <- as_svrepdesign(sample, type = "auto")
-survey::svymean(~households, rep_svy)
-
-# The deterministic jackknife against linearization, and a seeded
-# bootstrap with enough replicates for a stable second decimal.
-survey::SE(survey::svytotal(~households, rep_svy))
+jk <- as_svrepdesign(sample)
+survey::svytotal(~households, jk)
+# The linearized standard error, for comparison
 survey::SE(survey::svytotal(~households, as_svydesign(sample)))
-set.seed(1)
-boot <- as_svrepdesign(sample, type = "bootstrap", replicates = 500)
+
+## A generalized bootstrap with a fixed seed
+# The seed in variance_options leaves the session's random stream
+# unchanged.
+boot <- as_svrepdesign(
+  sample,
+  type = "gen_boot",
+  replicates = 500,
+  variance_options = list(seed = 1)
+)
 survey::SE(survey::svytotal(~households, boot))
+
+## The stages that inform the variance
+# With stages = 1, the jackknife uses the communes only. The generalized
+# replication uses both stages, and in this example it gives the
+# linearized standard error.
+two <- sampling_design() |>
+  add_stage(label = "Communes") |>
+  stratify_by(region) |>
+  cluster_by(commune) |>
+  draw(n = 2) |>
+  add_stage(label = "EAs") |>
+  draw(n = 5) |>
+  execute(bfa_eas, seed = 1)
+uc <- as_svrepdesign(two, type = "JKn", stages = 1)
+fay <- as_svrepdesign(two, type = "fay_gen_rep")
+survey::SE(survey::svytotal(~households, uc))
+survey::SE(survey::svytotal(~households, fay))
+survey::SE(survey::svytotal(~households, as_svydesign(two)))
+
+## Independent replicates of the whole design
+groups <- sampling_design() |>
+  draw(n = 100) |>
+  execute(bfa_eas, seed = 42, reps = 5) |>
+  as_svrepdesign(type = "random_groups")
+survey::svymean(~households, groups)
 \dontshow{\}) # examplesIf}
 }
 \references{
@@ -446,7 +455,8 @@ sample surveys with special attention to Poisson sampling.
 \emph{International Statistical Review}, 80(1), 127-148.
 
 Bertail, P. and Combris, P. (1997). Bootstrap \enc{généralisé}{generalise}
-d'un sondage. \emph{Annales \enc{d'Économie}{d'Economie} et de Statistique}, 46.
+d'un sondage. \emph{Annales \enc{d'Économie}{d'Economie} et de Statistique}, 46,
+49-83.
 \doi{10.2307/20076068}
 
 Breidt, F. J. and Chauvet, G. (2011). Improved variance estimation for
@@ -470,7 +480,7 @@ Inference}, 128(2), 569-591.
 
 Fay, R. E. (1989). Theory and application of replicate weighting for
 variance calculations. \emph{Proceedings of the Section on Survey Research
-Methods}, American Statistical Association.
+Methods}, American Statistical Association, 212-217.
 
 Hidiroglou, M. A., Rao, J. N. K. and Haziza, D. (2009). Variance
 estimation in two-phase sampling. \emph{Australian & New Zealand Journal of

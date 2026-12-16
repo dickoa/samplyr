@@ -1,6 +1,6 @@
 ## Messages that teach the grammar
 
-## The design print says what a later stage's size is per
+## The design print states what a later stage's size is per
 
 test_that("a later stage's n and frac are printed per parent unit", {
   draw_lines <- function(design) {
@@ -38,7 +38,7 @@ test_that("a later stage's n and frac are printed per parent unit", {
   )
 })
 
-## A take per parent unit
+## A sample size per parent unit
 
 test_that("a size table keyed on the parent's units teaches stratify_by()", {
   take <- data.frame(ea_id = c(1, 2, 3), n = c(2, 3, 4))
@@ -48,7 +48,7 @@ test_that("a size table keyed on the parent's units teaches stratify_by()", {
     draw(n = 10) |>
     add_stage()
   err <- tryCatch(stage_two |> draw(n = take), error = identity)
-  expect_s3_class(err, "samplyr_error_draw_parent_keyed_take")
+  expect_s3_class(err, "samplyr_error_draw_keyed_by_parent")
   expect_match(conditionMessage(err), "stratify_by(ea_id)", fixed = TRUE)
 
   # The pattern it names is accepted.
@@ -57,7 +57,7 @@ test_that("a size table keyed on the parent's units teaches stratify_by()", {
     "sampling_design"
   )
 
-  # A table keyed on anything else keeps the general refusal.
+  # A table keyed on any other column keeps the general error.
   expect_error(
     stage_two |> draw(n = data.frame(region = "x", n = 1)),
     class = "samplyr_error_alloc_invalid_input_type"
@@ -66,7 +66,7 @@ test_that("a size table keyed on the parent's units teaches stratify_by()", {
 
 ## A plan on several stratification variables
 
-test_that("a svyplan allocation at a stage with two strata says what to do", {
+test_that("a svyplan allocation at a stage with two strata states what to do", {
   plan <- svyplan::n_alloc(
     data.frame(stratum = c("a f", "b m"), N = c(100, 200), sd = 1),
     n = 20

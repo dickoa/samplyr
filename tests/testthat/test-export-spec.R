@@ -66,12 +66,12 @@ test_that("the spec describes a stratified PPS stage and an element stage", {
   expect_false(elements$midstage_element)
   expect_null(elements$strata$certainty)
   expect_identical(elements$strata$id, match(df$h, unique(df$h)))
-  # Each PSU holds three rows of each sex, two of them drawn.
+  # Each PSU has three rows of each sex, two of them drawn.
   expect_equal(elements$prob, rep(2 / 3, nrow(df)))
   expect_equal(elements$pop_count, rep(3, nrow(df)))
 })
 
-test_that("draws, Poisson, a size measure and a census are told apart", {
+test_that("draws, Poisson, a size measure and a census are distinguished", {
   frame <- spec_frame()
 
   wr <- sampling_design() |>
@@ -106,7 +106,7 @@ test_that("draws, Poisson, a size measure and a census are told apart", {
   expect_identical(sample_spec(poisson)$stage[[1]]$kind, "rs_poisson")
   expect_true(sample_spec(poisson)$stage[[1]]$unequal)
   # Its certainty units are recorded but form no stratum: selections are
-  # independent, so they add no variance whatever stratum they sit in.
+  # independent, so they add no variance in any stratum.
   expect_true(any(as.data.frame(poisson)$.certainty_1))
   expect_null(sample_spec(poisson)$stage[[1]]$strata$certainty)
 
@@ -119,7 +119,7 @@ test_that("draws, Poisson, a size measure and a census are told apart", {
   )
 })
 
-test_that("the spec describes designs every export route refuses", {
+test_that("the spec describes designs that no export route supports", {
   frame <- spec_frame()
   # An element stage with a stage below it cannot be executed any more. A
   # saved sample of that shape is described all the same.
@@ -147,8 +147,8 @@ test_that("the spec describes designs every export route refuses", {
 })
 
 test_that("one census test serves every route", {
-  # Probabilities just short of one sit between the two tolerances the
-  # routes used to apply, so each must now give the same answer.
+  # Probabilities just below one lie between two tolerances of the routes, so
+  # both routes must give the same answer.
   design <- sampling_design() |> draw(n = 4, method = "systematic")
   near <- data.frame(id = 1:4, .weight_1 = rep(1 + 1e-10, 4))
   exact <- data.frame(id = 1:4, .weight_1 = rep(1, 4))

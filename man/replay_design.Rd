@@ -14,131 +14,143 @@ replay_design(
 )
 }
 \arguments{
-\item{x}{A \code{sampling_design} carrying an execution receipt, as
-returned by \code{\link[=read_design]{read_design()}} for a file written from a
-\code{tbl_sample}. A \code{tbl_sample} is also accepted and is replayed from
-its own metadata, which is useful for verifying reproducibility
-without a file round trip.}
+\item{x}{A \code{sampling_design} with an execution receipt, as returned by
+\code{\link[=read_design]{read_design()}} for a file written from a \code{tbl_sample}. A \code{tbl_sample}
+is also accepted, and is replayed from its own metadata, which checks
+reproducibility without writing a file.}
 
-\item{frame}{The sampling frame the receipt refers to: a data frame
-for a one-frame call, or the ordered list of stage frames for a
-call that supplied one register per stage. For a sample built by
-several calls, one element per call that read frames, in the form
-\code{frame} takes in \code{\link[=write_design]{write_design()}}.}
+\item{frame}{The frame recorded in the receipt: a data frame for a call
+with one frame, or the list of stage frames in order for a call with
+one register per stage. For a sample built by several calls, give one
+element per call that read frames, in the form described for \code{frame}
+in \code{\link[=write_design]{write_design()}}.}
 
 \item{...}{Must be empty. Arguments after it are matched by exact name.}
 
-\item{fingerprint}{How to respond when \code{frame} differs from the
-fingerprint stored in the design file: \code{"error"} (default), \code{"warn"},
-\code{"inform"}, or \code{"ignore"}.}
+\item{fingerprint}{What happens when \code{frame} differs from the
+fingerprint stored in the design file: \code{"error"}, the default,
+\code{"warn"}, \code{"inform"} or \code{"ignore"}.}
 
 \item{links, targets}{The link table and the target register, for a
-shared-weight sample only. Both are required there and refused
-elsewhere, so a sample is never returned untransformed to a caller
-expecting a transformation. The result is checked against the integrity
-the file records.}
+sample with shared weights only. Both are required for such a sample
+and rejected for any other object, so a caller that expects shared
+weights never receives a sample without them. The result is checked
+against the integrity records of the file.}
 }
 \value{
 The replayed \code{tbl_sample}, or the rebuilt \code{frame_stack} for a
-frame collection. When the receipt carries a frame digest, the replay
-captures its own digest in the same mode (\code{"summary"} or \code{"full"}) and
-compares pool sizes, targets, expected sizes and chances, plus chance
-quantiles or every unit's chance, within rounding. The units selected,
-and under \code{"full"} the units taken with certainty, must be the same
-exactly, since a chance can cross to one within any rounding
-tolerance. A difference warns with
-\code{samplyr_warning_replay_digest}. The digest describes the last call, so
-it catches a change in that call's frame saved without its fingerprint,
-and a version of samplyr or its dependencies that resolves the design
-differently. A change in the frame of an earlier call of a chain, such
-as the first phase of a two-phase sample, is caught only by the
-fingerprints written with \verb{frame =}. The comparison is skipped under
-\code{fingerprint = "ignore"} and once a frame difference has been reported.
+frame collection. When the receipt contains a frame digest, the replay
+records its own digest in the same mode (\code{"summary"} or \code{"full"}) and
+compares the pool sizes, the sample sizes, the expected sizes and the
+first-order values, as values by pool, values by unit or quantiles,
+within rounding. The selected units, and under \code{"full"} the units
+selected with certainty, must be identical, because a first-order value
+can reach one within any rounding tolerance. A difference gives a warning. The digest
+describes the last call, so it detects a change of the frame of that
+call written without its fingerprint, and a version of samplyr or of
+its dependencies that resolves the design differently. A change of the
+frame of an earlier call of a chain, such as the first phase of a
+two-phase sample, is detected only by the fingerprints written with
+\code{frame}. The comparison is skipped with \code{fingerprint = "ignore"} and
+after a difference of the frame has been reported.
 }
 \description{
-Re-executes a design exactly as recorded in its execution receipt,
-passing the stored \code{seed}, \code{stages}, \code{panels}, and \code{reps} back to
+\code{replay_design()} executes a design again as its execution receipt
+records, passing the stored \code{seed}, \code{stages}, \code{panels} and \code{reps} to
 \code{\link[=execute]{execute()}}.
 }
 \details{
-Given the same frame and compatible recorded implementations, the replayed
-sample is identical to the original: the same rows in the same order, the
-same weights and design columns, and the same \code{.panel} and \code{.replicate}
-assignments. Only the execution timestamp differs. Replay restores the
-execution-time RNG configuration and then the caller's RNG state. It
-warns when recorded R or package versions differ.
+\code{replay_design()} reproduces the recorded execution from the inputs
+given, not later edits of the sample: a column added to the sample after
+execution is not in the replay. With the same frame and compatible
+versions of the recorded methods, the replayed sample has the same
+selected rows in the same order, the same weights and design columns,
+and the same \code{.panel} and \code{.replicate} values.
+\code{replay_design()} sets the random number generator recorded at
+execution, then restores the generator of the session. It gives a
+warning when the recorded versions of R or of the packages differ.
 
-When the design was saved with a frame fingerprint, \code{frame} is compared
-against it before replaying. A differing frame still yields a valid sample,
-but not the recorded one, so the default is to error. Several frames are
-compared one by one, and a mismatch names the register by position and
-recorded label. A wrong number of frames is refused. After replaying, the row
-count is checked against the receipt's \code{n_selected}.
+When the design was written with a frame fingerprint, \code{frame} is
+compared with it before the replay. A different frame can give another
+sample, or fail the checks of \code{\link[=execute]{execute()}}, so by default
+\code{replay_design()} stops with an error. Several frames are compared one by one, and an error
+names the register by its position and recorded label. A wrong number
+of frames is rejected. After the replay, the number of rows is compared
+with the \code{n_selected} of the receipt.
+}
+\section{Chained samples}{
+A \code{chained} sample, built by several calls of \code{\link[=execute]{execute()}}, is replayed
+call by call, each with its own seed, stages and random number
+generator. The first call and each continuation read the frames given
+here, a new phase reads the phase replayed before it, and an occasion
+reads its replayed master. An occasion of a \code{\link[=rotation_program]{rotation_program()}} is
+rebuilt from the panels, visits and activation pools recorded in its
+receipt, not from the schedule of the selection. A record whose panels
+and pools contradict each other, and an occasion recorded under a
+schedule other than that of its master, are rejected. Panels and
+replicates of an earlier call are kept, not declared again. For a call
+recorded with \code{replicate}, that replicate of the replayed stack is kept
+before a finalized reserve or the next call, and a replicate that the
+call did not draw is rejected. The fingerprints cover the frames of every
+call, and the number of rows is checked after each call.
 
-A \code{chained} sample, produced by several \code{\link[=execute]{execute()}} calls, is replayed call
-by call, each under its own seed, stages and RNG kind. The first call and
-each continuation read the frames given here, a new phase reads the phase
-replayed before it, and an occasion reads its replayed master. An occasion of
-a \code{\link[=rotation_program]{rotation_program()}} is rebuilt from the panels, visits and activation
-pools its receipt records, not from the selection's own schedule. A record
-whose panels and pools contradict each other, or an occasion recorded under a
-schedule other than its master's, is refused. Inherited panels and replicates
-are carried rather than declared again. A call recorded with \code{replicate}
-keeps that replicate of its replayed stack before its settlement or the next
-call, and a replicate the call did not draw is refused. The fingerprints
-cover every call's frames, and the row count is checked after each call. A
-call run without a seed is refused, unless it never read R's random stream,
-as a draw from permanent random numbers does not, which \code{\link[=execute]{execute()}}
-records. When a new phase was drawn from a
-sample modified after its execution, the record starts at that phase, and its
-frame must be the modified sample as the \code{tbl_sample} it was.
+A call executed without a seed is rejected, unless it used no random
+numbers, as for a draw on permanent random numbers, which \code{\link[=execute]{execute()}}
+records. When a new phase was drawn from a sample modified after its
+execution, the record starts at that phase, and its frame must be the
+modified sample, as the \code{tbl_sample} it was.
 
-A chained receipt that does not record its earlier calls (a continuation
-of a modified sample, or a file written before receipts recorded earlier
-calls) is refused. The refusal
-carries the final call's \code{seed} and \code{stages} as fields and gives the
-recipe. Rebuild the sample that call ran on by replaying its own receipt,
-or keep it when it was modified, since no receipt rebuilds a modified
-sample. Then run
-\code{execute(earlier, frame, seed = seed, stages = stages)} for a continuation,
-or \code{execute(design, earlier, seed = seed)} for a new phase. That
-reproduces the sample exactly under the same RNG kind, which the refusal
-names since a direct \code{\link[=execute]{execute()}} does not set it.
+A chained receipt that does not record its earlier calls, such as for
+a continuation of a modified sample, is rejected. The error has the
+\code{seed} and \code{stages} of the final call as fields, and gives the steps to
+follow. First rebuild the sample on which that call ran, by replaying
+its own receipt, or keep it when it was modified, because no receipt
+rebuilds a modified sample. Then run
+\code{execute(earlier, frame, seed = seed, stages = stages)} for a
+continuation, or \code{execute(design, earlier, seed = seed)} for a new
+phase. This reproduces the sample with the same random number
+generator, which the error names, because \code{\link[=execute]{execute()}} called directly
+does not set it.
+}
 
-A shared-weight sample re-executes the source selection against \code{frame},
-then re-applies the recorded transformation to \code{links} and \code{targets}.
-Those are not in the file, so replay checks the source and the result
-against the hashes the file records. A source that does not reproduce
-means \code{frame} is wrong, and a result that does not means \code{links} or
-\code{targets} is.
+\section{Shared weights and collections}{
+For a sample with shared weights, \code{replay_design()} executes the source
+design on \code{frame}, then applies the recorded transformation to \code{links}
+and \code{targets}. These tables are not in the file, so the source sample and
+the result are checked against the hashes recorded in the file. A source
+sample that is not reproduced points to \code{frame}, and a result that is
+not reproduced points to \code{links} or \code{targets}.
 
-A frame collection replays each component against its register, with
-\code{frame} a list named by component. Every component is checked before any
-runs. The results are stacked through \code{\link[=stack_frames]{stack_frames()}} rather than by
-restoring attributes, so a register that has lost the membership column,
-or whose key is no longer unique, is reported as that. Shared-weight
-samples and collections are accepted both from a file and live.
+A frame collection is replayed component by component, each on its
+register, with \code{frame} a list named by component. Every component is
+checked before any is replayed. The results are stacked with
+\code{\link[=stack_frames]{stack_frames()}}, so a register without the membership column, or whose
+key is no longer unique, is reported as such. Samples with shared
+weights and collections are accepted from a file and as objects.
+}
 
+\section{Custom methods and panel records}{
 For a registered custom method, the receipt records a fingerprint of the
-implementation (the formals and body of the registered \code{sample_fn} and
-\code{joint_fn}). Replay refuses when the currently registered function
-differs, since identical registry metadata does not imply the same
-selections. The fingerprint normalizes formatting and comments and does
-not cover the enclosing environment, so a registered function that reads
-from its environment can change behavior without changing its
-fingerprint.
+implementation: the formals and body of the registered \code{sample_fn} and
+\code{joint_fn}. \code{replay_design()} stops with an error when the function
+registered now is different, because the same registry metadata do not
+imply the same selections. The fingerprint ignores formatting and
+comments and does not cover the enclosing environment, so a function
+that reads from its environment can change its behavior without
+changing its fingerprint.
 
-A panel assignment record naming an algorithm or schema version this
-samplyr does not know is refused. One
-that lacks what its stated version requires, or is not a set of named
-fields, is refused. Neither is replayed
-under the current law or repaired, since the assignment stage decides the
-assignment units and filling in a missing one would replay a different
-assignment.
+A panel assignment record that names an algorithm or a schema version
+unknown to this version of samplyr is rejected, and so is a record that
+lacks a field required by its version or is not a set of named fields.
+Such a record is neither replayed with the current rules nor repaired,
+because the assignment stage determines the assignment units, and a
+missing one filled in would give a different assignment.
 
 \code{vignette("serialization")} works through these cases with examples.
 }
+
 \examples{
+## A sample with panels
 sample <- sampling_design() |>
   stratify_by(region) |>
   draw(n = 100) |>
@@ -151,7 +163,7 @@ replayed <- replay_design(read_design(path), bfa_eas)
 identical(replayed$ea_id, sample$ea_id)
 identical(replayed$.panel, sample$.panel)
 
-# One register per stage replays from the same ordered list
+## One register per stage, replayed from the same list
 regions <- dplyr::distinct(bfa_eas, region)
 two_stage <- sampling_design() |>
   add_stage(label = "Regions") |>
@@ -167,7 +179,7 @@ identical(
   registers$ea_id
 )
 
-# A second phase replays both calls from the first phase's frame
+## A second phase, replayed from the frame of the first phase
 phase1 <- sampling_design() |>
   stratify_by(region) |>
   draw(n = 300) |>
@@ -180,11 +192,12 @@ write_design(phase2, path, frame = bfa_eas)
 identical(replay_design(read_design(path), bfa_eas)$ea_id, phase2$ea_id)
 
 unlink(path)
+
 }
 \seealso{
 \code{\link[=write_design]{write_design()}} and \code{\link[=read_design]{read_design()}} for the receipt
-round trip, \code{\link[=validate_frame]{validate_frame()}} for checking a frame against a
-design before executing.
+files, \code{\link[=validate_frame]{validate_frame()}} to check a frame against a design before
+execution.
 
 Other serialization:
 \code{\link[=design_json]{design_json()}},

@@ -1,10 +1,10 @@
 #' Export the first stages of a sample, the last read as drawn with
 #' replacement
 #'
-#' Stages 1 to k - 1 keep their corrections. Stage k is drawn with
-#' replacement within its parents and carries every stage below it, the
-#' ultimate-cluster variance when k is 1. Its units taken with probability 1
-#' are read by `stage_export_units()`.
+#' Stages 1 to k - 1 keep their corrections. Stage k is treated as drawn
+#' with replacement within its parents, and its variance includes every
+#' stage below it, which gives the ultimate-cluster variance when k is 1.
+#' Its units selected with probability 1 are read by `stage_export_units()`.
 #' @param stages The kept stages, from `check_export_stages()`.
 #' @noRd
 build_stages_svydesign <- function(
@@ -53,8 +53,8 @@ build_stages_svydesign <- function(
   df <- fpc$df
   # The stage's term is free-named for it, so it can be edited.
   term <- fpc$fpc_vars[match(last, fpc$stage_indices)]
-  # Only a census unit is taken whole: a unit moved down a stage or kept as
-  # a draw is read with replacement, as the stage itself is.
+  # Only a census unit has a census correction. A unit moved down a stage or
+  # kept as a draw is read with replacement, as the stage itself is.
   df[[term]][!census] <- if (identical(fpc$scale, "count")) Inf else 0
   df[[term]][census] <- 1
   if (check_lonely) {
@@ -79,14 +79,15 @@ build_stages_svydesign <- function(
     ),
     dots[setdiff(names(dots), "pps")]
   )
-  # A design read as drawn with replacement needs no correction term.
+  # The correction is omitted for one exported stage with no census, which is
+  # read as drawn with replacement.
   if (!any(census) && k == 1L) {
     args$fpc <- NULL
   }
   result <- survey_svydesign(args)
   if (check_lonely) {
-    # Only census units are taken whole in the export. A unit moved down a
-    # stage or kept as a draw still varies.
+    # Only census units are exported as a census. A unit moved down a stage
+    # or kept as a draw still varies.
     checked <- spec
     checked$stage[[k]]$census_rows <- census
     warn_lonely_strata(
@@ -127,8 +128,10 @@ check_stage_export_support <- function(
       }
       abort_samplyr(
         c(
-          "{.code stages = 1} reads the stage as drawn with replacement, which drops Poisson sample-size variance.",
-          "i" = "Omit {.arg stages} to export {.fn survey::poisson_sampling} variance."
+          "{.code stages = 1} would treat the Poisson stage as drawn with
+           replacement and omit the variance of its random sample size.",
+          "i" = "Omit {.arg stages} for the exact Poisson variance, computed
+                 with {.fn survey::poisson_sampling}."
         ),
         class = "samplyr_error_survey_argument"
       )
@@ -245,8 +248,8 @@ certainty_substage_split <- function(
 
   if (allow_drawn) {
     drawn <- single_below
-    # When a pool holds a certainty unit with one draw below and moving its
-    # census neighbors apart would leave that unit alone, keep them in the pool.
+    # Census units stay in a pool with a certainty unit that has one draw
+    # below, if moving them out would make that unit the only one in the pool.
     if (any(drawn) && !is_null(pool_id)) {
       drawn_pools <- unique(pool_id[drawn])
       keep_rows <- !sure | drawn
@@ -305,21 +308,21 @@ certainty_substage_split <- function(
   )
 }
 
-#' The units of the last kept stage, as the stage export reads them
+#' The units of the last kept stage, as read for the stage export
 #'
-#' A stage-k unit taken with probability 1 is no draw of stage k. With no
-#' stage below, or when every stage below took all of its units, it is a
-#' census stratum of its own (`census`). When the next stage drew two units
-#' or more inside it, it is crossed with the next stage's strata and its
-#' next-stage units are the clusters. When the next stage drew one unit
-#' inside it, that stratum could not estimate the variance left below it, so
-#' the unit stays a draw of its parent's pool (`drawn`). The spread between
-#' the units of that pool then stands in for the variance below it, an
-#' approximation `notify` reports. Weights and certainty flags are left as
-#' recorded.
+#' A stage-k unit selected with probability 1 is not a random draw of
+#' stage k. With no stage below, or when every stage below selected all of
+#' its units, it is a separate census stratum (`census`). When two units or
+#' more were selected inside it at the next stage, it is crossed with the
+#' next stage's strata and its next-stage units are the clusters. When one
+#' unit was selected inside it at the next stage, that stratum cannot
+#' estimate the variance below it, so the unit remains a draw of its
+#' parent's pool (`drawn`). The variation between the units of that pool
+#' then approximates the variance below it, and `notify` reports the
+#' approximation. Weights and certainty flags are unchanged.
 #' @return A list with the data, the spec, the design with stage k read as
 #'   drawn with replacement, and the rows of the census units, the drawn
-#'   units, and the units made strata of their own (`apart`).
+#'   units, and the units made separate strata (`apart`).
 #' @noRd
 stage_export_units <- function(df, design, executed, stages, notify = TRUE) {
   k <- length(stages)
@@ -380,7 +383,7 @@ stage_export_units <- function(df, design, executed, stages, notify = TRUE) {
     entry$unit$kind <- "cluster"
   }
   if (any(apart)) {
-    stratum_col <- free_name(names(df), ".taken_whole")
+    stratum_col <- free_name(names(df), ".certainty_stratum")
     apart_key <- character(n)
     whole_unit <- census & !sub$cell_census
     apart_key[whole_unit] <- paste0("c:", unit[whole_unit])
@@ -441,9 +444,9 @@ check_export_stages <- function(stages, x, call = caller_env()) {
   if (!ok) {
     abort_samplyr(
       c(
-        "{.arg stages} must name the first stages of the sample, such as
-         {.code 1} or {.code 1:2}.",
-        "i" = "This sample executed {cli::qty(length(executed))}stage{?s}
+        "{.arg stages} must be the first stages of the sample, such as {.code
+         1} or {.code 1:2}.",
+        "i" = "{cli::qty(length(executed))}Stage{?s} executed in this sample:
                {executed}."
       ),
       class = "samplyr_error_survey_argument",
@@ -453,7 +456,8 @@ check_export_stages <- function(stages, x, call = caller_env()) {
   as.integer(round(stages))
 }
 
-#' Refuse `stages` beyond 1 where the export is by ultimate clusters already
+#' Stop with an error for `stages` beyond 1 where the export is already by
+#' ultimate clusters
 #' @noRd
 check_stages_ultimate_only <- function(stages, what, call = caller_env()) {
   if (
@@ -464,16 +468,17 @@ check_stages_ultimate_only <- function(stages, what, call = caller_env()) {
   }
   abort_samplyr(
     c(
-      "{.arg stages} can only be {.code 1} for {what}.",
-      "i" = "It is exported by ultimate clusters, its stage-1 units drawn
-             with replacement, which is what {.code stages = 1} asks."
+      "{.arg stages} must be {.code 1} for {what}.",
+      "i" = "Such a sample is exported by ultimate clusters, with its stage-1
+             units treated as drawn with replacement, which is the export of
+             {.code stages = 1}."
     ),
     class = "samplyr_error_survey_argument",
     call = call
   )
 }
 
-#' Refuse `stages` on an export that has no such form
+#' Stop with an error for `stages` on an export that has no such form
 #' @noRd
 check_no_export_stages <- function(stages, what, call = caller_env()) {
   if (is_null(stages)) {
@@ -481,9 +486,9 @@ check_no_export_stages <- function(stages, what, call = caller_env()) {
   }
   abort_samplyr(
     c(
-      "{.arg stages} is not available for {what}.",
-      "i" = "It truncates the stages of a single-phase design, and this
-             export has no such form."
+      "{.arg stages} cannot be used for {what}.",
+      "i" = "{.arg stages} keeps the first stages of a single-phase design, and
+             such a sample is not exported in that form."
     ),
     class = "samplyr_error_survey_argument",
     call = call

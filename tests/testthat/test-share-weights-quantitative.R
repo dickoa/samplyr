@@ -86,7 +86,7 @@ test_that("the weights agree with a hand-calculated B matrix", {
   expect_equal(unique(r$.weight[r$hh == "H1"]), 2 * (4 / 6) + 2 * (2 / 6))
 
   r2 <- wl_share(wl_all_samples()[["ac"]])
-  # {a, c}: a carries 4 of H1's 6, and c carries 4 of H2's 10.
+  # {a, c}: a has 4 of H1's 6, and c has 4 of H2's 10.
   expect_equal(unique(r2$.weight[r2$hh == "H1"]), 2 * (4 / 6))
   expect_equal(unique(r2$.weight[r2$hh == "H2"]), 2 * (4 / 10))
 })
@@ -150,7 +150,7 @@ test_that("only the pair belonging to the scale in use is emitted", {
   ))
 })
 
-test_that("the link columns hold the unit and cluster importance totals", {
+test_that("the link columns contain the unit and cluster importance totals", {
   skip_if_slow()
   r <- wl_share(wl_all_samples()[["ab"]])
 
@@ -161,7 +161,7 @@ test_that("the link columns hold the unit and cluster importance totals", {
   expect_true(all(r$.cluster_link_weight == 6))
 })
 
-test_that("a generated quantitative name the register already uses is refused", {
+test_that("a generated quantitative column name used by the register is rejected", {
   skip_if_slow()
   targets <- wl_targets()
   targets$.link_weight <- 1
@@ -178,7 +178,7 @@ test_that("a supplied total that differs from the links is used as given", {
   skip_if_slow()
   s <- wl_all_samples()[["ab"]]
   targets <- wl_targets()
-  # The link table is incomplete: t1 carries 9 in the population, not 5.
+  # The link table is incomplete: t1 has 9 in the population, not 5.
   targets$Btotal <- c(9, 1, 10)
 
   supplied <- share_weights(
@@ -205,9 +205,9 @@ test_that("a supplied total that differs from the links is used as given", {
   )))
 })
 
-## Constraint 4.1 and the other refusals
+## Constraint 4.1 and the other rejected inputs
 
-test_that("a reached cluster whose importance totals zero is refused", {
+test_that("a reached cluster whose importances total zero is rejected", {
   skip_if_slow()
   s <- wl_all_samples()[["ab"]]
   targets <- wl_targets()
@@ -228,13 +228,13 @@ test_that("a reached cluster whose importance totals zero is refused", {
   )
 })
 
-test_that("the divide-by-zero refusal blames a total only when one was given", {
+test_that("the zero-denominator error names a total only when one was given", {
   skip_if_slow()
   s <- wl_all_samples()[["ab"]]
   links <- wl_links()
   links$B <- c(0, 0, 0, 4, 6)
 
-  # The denominator is counted from `links`, so no supplied total is blamed.
+  # The denominator is counted from `links`, so no supplied total is named.
   expect_error(
     share_weights(
       s,
@@ -245,11 +245,11 @@ test_that("the divide-by-zero refusal blames a total only when one was given", {
       within = hh,
       multiplicity = weighted_links(B, total = complete_links())
     ),
-    regexp = "asserted to be the complete population register",
+    regexp = "the total of a cluster is the sum of",
     class = "samplyr_error_share_weights_multiplicity"
   )
 
-  # And where a total IS supplied, that is what the message says.
+  # And where a total IS supplied, that is what the message states.
   targets <- wl_targets()
   targets$Btotal <- c(0, 0, 10)
   expect_error(
@@ -262,12 +262,12 @@ test_that("the divide-by-zero refusal blames a total only when one was given", {
       within = hh,
       multiplicity = weighted_links(B, total = Btotal)
     ),
-    regexp = "supplied total disagrees",
+    regexp = "The total given for this cluster is zero",
     class = "samplyr_error_share_weights_multiplicity"
   )
 })
 
-test_that("weighted_links takes its value by name as well as by position", {
+test_that("weighted_links accepts its value by name and by position", {
   skip_if_slow()
   s <- wl_all_samples()[["ab"]]
   targets <- wl_targets()
@@ -335,7 +335,33 @@ test_that("a zero importance on one link is allowed if its cluster is positive",
   expect_identical(r$.link_weight[r$tid == "t2"], 0)
 })
 
-test_that("negative and missing importances are refused", {
+# A cluster linked to the sample only through links of importance 0 was
+# kept with weight 0, counted as reached, and summary() stopped on the
+# zero weight.
+test_that("a link of importance zero reaches no cluster", {
+  skip_if_slow()
+  links <- wl_links()
+  with_zero <- rbind(links, data.frame(unit = "a", tid = "t3", B = 0))
+  for (s in wl_all_samples()) {
+    r <- wl_share(s, links = with_zero)
+    expect_equal(as.data.frame(r), as.data.frame(wl_share(s, links = links)))
+    expect_true(all(r$.weight > 0))
+    expect_no_error(summary(r))
+  }
+  # Sample {a, b} reaches H2 only through the link of importance 0.
+  r <- wl_share(wl_all_samples()[["ab"]], links = with_zero)
+  expect_identical(sort(unique(r$hh)), "H1")
+  coverage <- attr(r, "metadata")$weight_share$coverage
+  expect_identical(coverage$n_reached_clusters, 1L)
+  # A cluster whose every importance is zero still fails Constraint 4.1.
+  links$B[links$tid == "t3"] <- 0
+  expect_error(
+    wl_share(wl_all_samples()[["cd"]], links = links),
+    class = "samplyr_error_share_weights_multiplicity"
+  )
+})
+
+test_that("negative and missing importances are rejected", {
   skip_if_slow()
   s <- wl_all_samples()[["ab"]]
 
@@ -354,7 +380,7 @@ test_that("negative and missing importances are refused", {
   )
 })
 
-test_that("infinite importances and totals are refused", {
+test_that("infinite importances and totals are rejected", {
   skip_if_slow()
   s <- wl_all_samples()[["ab"]]
 
@@ -386,7 +412,7 @@ test_that("infinite importances and totals are refused", {
   expect_no_error(wl_share(s, links = fractional))
 })
 
-test_that("weighted_links refuses columns and totals that do not exist", {
+test_that("weighted_links rejects columns and totals that do not exist", {
   skip_if_slow()
   s <- wl_all_samples()[["ab"]]
 
@@ -428,7 +454,7 @@ test_that("weighted_links refuses columns and totals that do not exist", {
   )
 })
 
-test_that("quantitative links with cluster elimination are refused, not guessed", {
+test_that("quantitative links with cluster elimination are rejected", {
   skip_if_slow()
   s <- wl_all_samples()[["ab"]]
 
@@ -447,7 +473,7 @@ test_that("quantitative links with cluster elimination are refused, not guessed"
   )
 })
 
-test_that("the quantitative markers refuse to be called on their own", {
+test_that("the quantitative markers stop with an error when called alone", {
   expect_error(
     weighted_links(x, total = y),
     class = "samplyr_error_marker_misused"
@@ -455,7 +481,7 @@ test_that("the quantitative markers refuse to be called on their own", {
   expect_error(complete_links(), class = "samplyr_error_marker_misused")
 })
 
-test_that("there is one completeness marker, and it serves both scales", {
+test_that("one completeness marker applies to both scales", {
   skip_if_slow()
   s <- wl_all_samples()[["ab"]]
 
@@ -579,7 +605,7 @@ test_that("the summary reports the quantitative mode", {
   expect_true(any(startsWith(txt, "Source stage 1")))
 })
 
-test_that("a weighted total below the sampled importances is refused", {
+test_that("a weighted total below the sampled importances is rejected", {
   source <- sampling_design() |>
     draw(n = 10) |>
     execute(data.frame(s = 1:20), seed = 1)

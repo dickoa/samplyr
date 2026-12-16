@@ -1,12 +1,13 @@
 #' Random-group replicate weights for a replicated execution
 #'
-#' Each replicate of `execute(reps = R)` is an independent sample of the whole
+#' Each execution of `execute(reps = R)` is an independent sample of the entire
 #' design, so its estimate is unbiased and independent of the others. The
-#' pooled estimate is their mean, and the spread of the R estimates divided
-#' by R estimates its variance whatever the selection method (Wolter 2007,
-#' ch. 2). The full-sample weight is `.weight / R`, and replicate r gives its
-#' own rows their `.weight` and every other row zero, so it reproduces that
-#' replicate's estimate, zero for a replicate with no rows.
+#' pooled estimate is their mean, and the variance of the R estimates divided
+#' by R estimates its variance regardless of the selection method (Wolter
+#' 2007, ch. 2). The full-sample weight is `.weight / R`. In replicate r, the
+#' rows of execution r have their `.weight` and every other row has zero, so
+#' replicate r reproduces the estimate of execution r, zero for an execution
+#' with no rows.
 #' @noRd
 build_random_groups_svrepdesign <- function(
   x,
@@ -79,13 +80,13 @@ random_groups_input_problem <- function(x) {
     return(list(
       class = input,
       message = c(
-        "Random groups need a sample with at least two replicates.",
+        "Random groups require a sample with at least two replicates.",
         if (sample_uses_prn(x)) {
           c(
-            "x" = "A stage drawn on permanent random numbers takes the same
-                   units in every replicate, so {.fn execute} refuses
-                   {.arg reps}.",
-            "i" = "Choose another estimator in {.fn variance_estimators}."
+            "x" = "With permanent random numbers, the same units are selected
+                   in every replicate, so {.arg reps} cannot be used with them
+                   in {.fn execute}.",
+            "i" = "{.fn variance_estimators} lists the other estimators."
           )
         } else {
           c("i" = "Execute the design with {.code execute(..., reps = R)}.")
@@ -98,9 +99,10 @@ random_groups_input_problem <- function(x) {
     return(list(
       class = input,
       message = c(
-        "Random groups need every replicate of the execution, complete.",
+        "Random groups require every replicate of the execution, with all its
+         rows.",
         "x" = paste(
-          "This sample holds",
+          "This sample contains",
           sum(present > 0),
           "of the",
           length(counts),
@@ -114,9 +116,8 @@ random_groups_input_problem <- function(x) {
       class = "samplyr_error_random_groups_shared",
       message = c(
         "The replicates of this sample share an earlier selection.",
-        "x" = "They continue one realized stage or phase, so they do not
-               vary with it, and random groups would leave its variance
-               out.",
+        "x" = "They continue one realized stage or phase, which is the same in
+               every replicate, so random groups would omit its variance.",
         "i" = "Execute the whole design with {.arg reps}, or replicate the
                earlier stage or phase too and continue each replicate."
       )

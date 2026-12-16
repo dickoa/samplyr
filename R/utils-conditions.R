@@ -30,23 +30,23 @@ inform_samplyr <- function(message, class, ..., envir = parent.frame()) {
   cli_inform(message, ..., class = c(class, "samplyr_message"), .envir = envir)
 }
 
-#' What refuses, approximates or risks an export, stated once
+#' A condition that rejects, approximates or puts at risk an export
 #'
-#' A rule returns NULL or a problem. The export raises the first refusal
+#' A rule returns NULL or a problem. The export raises the first problem
 #' with `abort_problem()`, and `variance_estimators()` reads the same
 #' problem as a finding, showing `note` in its table. `message` is
-#' interpolated in `envir`, the rule's own frame.
-#' @param effect "refused", "approximate" or "risk".
-#' @param decided_by "design", "frame" or "sample".
+#' interpolated in `envir`, the frame of the rule.
+#' @param effect "unsupported", "approximate" or "risk".
+#' @param determined_by "design", "frame" or "sample".
 #' @noRd
 problem <- function(
   class,
   message,
   note,
-  effect = "refused",
+  effect = "unsupported",
   stage = NA_integer_,
   phase = NA_integer_,
-  decided_by = "design",
+  determined_by = "design",
   envir = parent.frame()
 ) {
   list(
@@ -56,7 +56,7 @@ problem <- function(
     effect = effect,
     stage = stage,
     phase = phase,
-    decided_by = decided_by,
+    determined_by = determined_by,
     envir = envir
   )
 }
@@ -84,7 +84,8 @@ warn_problem <- function(problem, call = rlang::caller_env()) {
 #' Raise an error that only a defect in samplyr can reach
 #'
 #' The class is `samplyr_error_internal`. No call is shown by default,
-#' since the function where the defect surfaces means nothing to a user.
+#' since the internal function where the defect appears is of no use to a
+#' user.
 #' @noRd
 abort_internal <- function(message, call = NULL, envir = parent.frame(), ...) {
   abort_samplyr(
@@ -96,9 +97,9 @@ abort_internal <- function(message, call = NULL, envir = parent.frame(), ...) {
   )
 }
 
-#' Evaluate `expr`, giving an error it raises a samplyr class
+#' Evaluate `expr` and add a samplyr class to an error it raises
 #'
-#' For `rlang::arg_match()`, whose refusal has no class of its own.
+#' For `rlang::arg_match()`, whose error has no samplyr class.
 #' @noRd
 with_error_class <- function(expr, class) {
   tryCatch(expr, error = function(e) {
@@ -107,19 +108,19 @@ with_error_class <- function(expr, class) {
   })
 }
 
-#' Text cli prints as it stands
+#' Text that cli prints unchanged
 #'
-#' Frame values such as stratum labels can hold braces, which cli reads as
+#' Frame values such as stratum labels can contain braces, which cli reads as
 #' code to evaluate when the text is placed in a message.
 #' @noRd
 cli_literal <- function(x) {
   gsub("}", "}}", gsub("{", "{{", x, fixed = TRUE), fixed = TRUE)
 }
 
-#' Read a refusal as "cannot tell", and raise an internal error again
+#' Return NULL for a samplyr error, and raise an internal error again
 #'
-#' For a preflight that tries a computation and falls back to a risk when
-#' samplyr refuses it.
+#' For a preflight that tries a computation and reports a risk when samplyr
+#' stops with an error, because the outcome cannot be determined.
 #' @noRd
 null_unless_internal <- function(e) {
   if (inherits(e, "samplyr_error_internal")) {

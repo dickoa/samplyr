@@ -38,7 +38,7 @@ test_that("Poisson certainty previews preserve clipping and stratum targets", {
   frame <- data.frame(id = 1:10, size = c(100, 80, rep(1, 8)))
   design <- sampling_design() |>
     draw(frac = 0.5, method = "pps_poisson", mos = size, certainty_size = 100)
-  # Clipping the second unit at one does not redistribute its excess chance.
+  # Clipping the second unit at 1 leaves its excess probability unassigned.
   expected <- c(1, 1, rep(4 / 88, 8))
   expect_equal(
     exante_expectation(design, frame, key = id)$expectation,
@@ -82,8 +82,8 @@ test_that("certainty-plan previews use stored PSU classifications and takes", {
   psu <- plan$psu
   pi1 <- rep(1, nrow(psu))
   for (h in plan$detail$stratum) {
-    at <- psu$stratum == h & !psu$certainty
-    n_draw <- plan$detail$n_psu_draw[plan$detail$stratum == h]
+    at <- psu$stratum == h & !psu$.certainty
+    n_draw <- plan$integer$detail$.n_psu_draw[plan$integer$detail$stratum == h]
     pi1[at] <- n_draw * psu$N[at] / sum(psu$N[at])
   }
   at <- match(frame$psu_id, psu$psu_id)
@@ -91,14 +91,14 @@ test_that("certainty-plan previews use stored PSU classifications and takes", {
     exante_expectation(first, frame, key = id)$expectation,
     pi1[at]
   )
-  expected <- (pi1 * psu$take_2 / psu$N)[at]
+  expected <- (pi1 * psu$.take_2 / psu$N)[at]
   expect_equal(
     exante_expectation(design, frame, key = id)$expectation,
     expected
   )
   preview <- frame_summary(design, frame, detail = "pool")
-  expect_equal(sort(preview$n_target[preview$stage == 2]), sort(psu$take_2))
-  expect_equal(sort(preview$n_expected[preview$stage == 2]), sort(psu$take_2))
+  expect_equal(sort(preview$n_target[preview$stage == 2]), sort(psu$.take_2))
+  expect_equal(sort(preview$n_expected[preview$stage == 2]), sort(psu$.take_2))
   separate <- frame_summary(
     design,
     list(certainty_plan_register(), frame),
@@ -117,7 +117,7 @@ test_that("certainty-plan previews use stored PSU classifications and takes", {
   take <- preview[preview$stage == 2, ]
   expect_equal(
     sort(as.numeric(tapply(take$n_target, take$parent_unit, sum))),
-    sort(psu$take_2)
+    sort(psu$.take_2)
   )
   resolved <- exante_expectation(stratified, frame, key = id)
   sample <- execute(stratified, frame, seed = 11)
@@ -228,7 +228,8 @@ test_that("approximate overlap quality survives stacking and survey exports", {
   quality <- c(a = "approximate", b = "exact")
   expect_identical(attr(result, "overlaps")$expectation_quality, quality)
   expect_output(print(result), "approximate probabilities accepted")
-  # pps_pareto is refused by the linearized stack, so the replicates carry it.
+  # pps_pareto is an error in the linearized stack, so the replicate export is
+  # used.
   expect_error(
     as_svydesign(result, estimator = "expected"),
     class = "samplyr_error_survey_multiframe_unsupported"

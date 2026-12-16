@@ -90,7 +90,7 @@ test_that("execute() names each of its arguments when it is misspelled", {
 })
 
 ## Forwarded dots: the export verbs pass `...` to survey, so an argument
-## that neither side owns must be refused by name rather than handed on.
+## that neither side owns must be an error by name rather than passed on.
 
 dots_cluster_sample <- function(seed = 1) {
   frame <- withr::with_seed(seed, {
@@ -108,7 +108,7 @@ dots_cluster_sample <- function(seed = 1) {
     execute(frame, seed = seed)
 }
 
-test_that("as_svydesign() refuses a misspelled argument of its own", {
+test_that("as_svydesign() stops with an error on a misspelled argument", {
   skip_if_not_installed("survey")
   s <- dots_cluster_sample()
 
@@ -138,7 +138,7 @@ test_that("as_svydesign() forwards what survey::svydesign() accepts", {
   expect_s3_class(as_svydesign(s, check.strata = FALSE), "survey.design")
 })
 
-test_that("as_svydesign() refuses a name neither it nor survey owns", {
+test_that("as_svydesign() stops with an error on a name neither it nor survey owns", {
   skip_if_not_installed("survey")
   s <- dots_cluster_sample()
 
@@ -154,7 +154,7 @@ test_that("as_svydesign() refuses a name neither it nor survey owns", {
   )
 })
 
-test_that("the export verbs refuse an argument samplyr derives itself", {
+test_that("the export verbs stop with an error on an argument samplyr derives", {
   skip_if_slow()
   skip_if_not_installed("survey")
   s <- dots_cluster_sample()
@@ -186,7 +186,7 @@ test_that("the export verbs refuse an argument samplyr derives itself", {
   cnd <- tryCatch(as_svydesign(s, strata = ~y), error = function(e) e)
   expect_identical(cnd$argument, "strata")
   expect_match(conditionMessage(cnd), "samplyr derives")
-  # One class for the whole category, whichever argument was refused.
+  # One class for the whole category, for any argument in error.
   expect_identical(
     class(tryCatch(as_svrepdesign(s, design = 1), error = function(e) e))[1:2],
     c("samplyr_error_derived_argument", "samplyr_error")
@@ -230,7 +230,7 @@ test_that("the export verbs refuse an argument samplyr derives itself", {
   ))
 })
 
-test_that("a two-phase export refuses the arguments twophase() derives", {
+test_that("a two-phase export stops with an error on the arguments twophase() derives", {
   skip_if_slow()
   skip_if_not_installed("survey")
   skip_if_not_installed("tidyr")
@@ -271,7 +271,7 @@ test_that("a two-phase export refuses the arguments twophase() derives", {
   )
 })
 
-test_that("the export verbs refuse a positional argument in the dots", {
+test_that("the export verbs stop with an error on a positional argument in the dots", {
   skip_if_not_installed("survey")
   s <- dots_cluster_sample()
 
@@ -286,7 +286,7 @@ test_that("the export verbs refuse a positional argument in the dots", {
   )
 })
 
-test_that("as_svrepdesign() refuses a misspelled type but keeps survey's own", {
+test_that("as_svrepdesign() stops with an error on a misspelled type but keeps survey's types", {
   skip_if_not_installed("survey")
   s <- dots_cluster_sample()
 
@@ -402,7 +402,7 @@ test_that("the accepted survey argument sets exist in the installed survey", {
     ),
     character()
   )
-  # Replicate generators sit behind a second `...`, so only part is checkable.
+  # Replicate generators are behind a second `...`, so only part is checkable.
   svrepdesign_formals <- c(
     names(formals(utils::getS3method(
       "as.svrepdesign",
@@ -466,7 +466,7 @@ test_that("nest is reported as inert on a two-phase export", {
   )
 })
 
-test_that("varcomp() refuses a misspelled strata instead of dropping it", {
+test_that("varcomp() stops with an error on a misspelled strata instead of dropping it", {
   frame <- data.frame(
     cl = rep(sprintf("c%02d", seq_len(24)), each = 5),
     size = rep(rep(c(80, 120, 160, 200), 6), each = 5),
@@ -507,7 +507,7 @@ test_that("the forwarded pps argument is read exactly, not by prefix", {
   skip_if_not_installed("survey")
   s <- dots_cluster_sample()
 
-  # The public guard refuses `ppsx`, so the builder pins the exact match.
+  # The public guard does not accept `ppsx`, so the builder pins the match.
   plain <- samplyr:::build_singlephase_svydesign(
     s,
     dots = list(),
@@ -552,14 +552,14 @@ test_that("check_forwarded_args() reads names without forcing values", {
   )
   expect_error(
     captured(zzz = 1),
-    "arguments owned here are",
+    "the arguments of this function are",
     class = "samplyr_error_unknown_argument"
   )
 })
 
 ## Weighting-loss verbs: no outcome, but the planning arguments forward
 
-test_that("design_effect() and effective_n() refuse a positional outcome", {
+test_that("design_effect() and effective_n() stop with an error on a positional outcome", {
   frame <- data.frame(
     g = rep(1:10, each = 5),
     y = withr::with_seed(1, rnorm(50))
@@ -576,7 +576,7 @@ test_that("design_effect() and effective_n() refuse a positional outcome", {
   )) {
     err <- expect_error(call(), class = "samplyr_error_unnamed_argument")
     msg <- cli::ansi_strip(conditionMessage(err))
-    expect_match(msg, "takes no outcome variable")
+    expect_match(msg, "has no outcome variable")
     expect_match(msg, "svymean")
     expect_false(grepl("object 'y' not found", msg, fixed = TRUE))
   }
@@ -615,7 +615,7 @@ test_that("varcomp() names the contract when the outcome cannot be evaluated", {
   expect_match(msg, "one-sided formula")
   expect_match(msg, "`y` could not be evaluated")
 
-  # A symbol holding a formula is a legitimate outcome.
+  # A symbol bound to a formula is a legitimate outcome.
   outcome <- ~y
   expect_s3_class(varcomp(sample, outcome), "svyplan_varcomp")
   expect_s3_class(varcomp(sample, ~y), "svyplan_varcomp")
@@ -660,7 +660,7 @@ test_that("stratify_by() suggests alloc for an expanded spelling", {
   )
   expect_match(cli::ansi_strip(conditionMessage(err)), "Did you mean .?alloc")
 
-  # A name on a column is refused too, and its prefix still guides.
+  # A name on a column is an error too, and its prefix still guides.
   err_col <- expect_error(
     sampling_design() |> stratify_by(region, cost_center = urban),
     class = "samplyr_error_unknown_argument"
@@ -704,7 +704,7 @@ test_that("an argument of another verb in stratify_by() or cluster_by() is named
     fixed = TRUE,
     class = "samplyr_error_unknown_argument"
   )
-  # A name on a column is refused, so no variable is dropped or added.
+  # A name on a column is an error, so no variable is dropped or added.
   expect_error(
     sampling_design() |> cluster_by(ea, mos = households),
     "`mos` is an argument of `draw()`",
@@ -922,7 +922,7 @@ test_that("stack_frames() diagnoses a near miss instead of taking it as a frame"
   )
 })
 
-test_that("the expression markers refuse a near miss inside their argument", {
+test_that("the expression markers stop with an error on a near miss inside their argument", {
   frame <- data.frame(unit = c("a", "b", "c", "d"), stringsAsFactors = FALSE)
   sample <- sampling_design() |> draw(n = 2) |> execute(frame, seed = 1)
   targets <- data.frame(

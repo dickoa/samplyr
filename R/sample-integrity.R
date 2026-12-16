@@ -87,9 +87,10 @@ sample_integrity_record <- function(data, design, stages_executed) {
 #'
 #' Kept in memory only, like `col_hashes`. Taken over the columns the
 #' integrity record does not protect and samplyr did not add, which are
-#' the ones a user may edit freely. It tells which still hold the values
-#' execution gave them, so `joint_expectation()` matches units on those
-#' alone. `.sample_id` survives a reordering, which the hashes then ignore.
+#' the ones a user may edit freely. The hashes show which of them still have
+#' the values set at execution, so `joint_expectation()` matches units on
+#' those columns only. `.sample_id` is unchanged by a reordering, so the
+#' hashes do not depend on the row order.
 #' A factor is read by its labels, so dropping unused levels changes
 #' nothing. `NULL` without a usable `.sample_id`.
 #' @noRd
@@ -114,8 +115,8 @@ sample_value_hashes <- function(data, cols) {
 #'
 #' Compared column by column with the hashes taken at execution, over the
 #' columns those hashes cover. An added column has no hash and counts as
-#' changed. `NULL` when the record cannot say: a sample from before the
-#' record, rows added or removed, or no `.sample_id`.
+#' changed. `NULL` when the record does not determine it: a sample without
+#' these hashes, rows added or removed, or no `.sample_id`.
 #' @noRd
 sample_changed_columns <- function(x) {
   integrity <- attr(x, "metadata")$integrity
@@ -133,7 +134,7 @@ sample_changed_columns <- function(x) {
 
 #' One hash per protected column, reading a factor by its labels
 #'
-#' Kept in memory only, to name the changed column. Files carry `hash` alone.
+#' Kept in memory only, to name the changed column. Files have `hash` only.
 #' @noRd
 integrity_column_hashes <- function(data, cols) {
   vals <- lapply(cols, function(col) {
@@ -297,8 +298,9 @@ sample_modifications <- function(x) {
 
 #' Modifications a print or a summary reports
 #'
-#' A whole replicate kept with `filter(.replicate == r)` is no edit. Once it
-#' records `extracted_from`, a later edit shows as on any sample.
+#' An entire replicate kept with `filter(.replicate == r)` is not an edit.
+#' Once `extracted_from` is recorded, a later edit is reported as on any
+#' sample.
 #' @noRd
 displayed_modifications <- function(x) {
   mods <- sample_modifications(x)
@@ -314,10 +316,11 @@ displayed_modifications <- function(x) {
 
 #' Integrity-aware realization status of a tbl_sample
 #'
-#' The integrity record decides when present, overriding the marks either way.
-#' One complete replicate counts as intact. Without a record the marks decide.
-#' A stage continuation of a modified sample is modified too: its own record
-#' verifies, but its weights carry the parent's change. `inherited` names
+#' When present, the integrity record determines the status, regardless of
+#' the marks. One complete replicate counts as intact. Without a record the
+#' marks determine it. A stage continuation of a modified sample is modified
+#' too: its own record is verified, but its weights include the parent's
+#' change. `inherited` names
 #' that change.
 #' @return list(ok, mods, inherited), mods joining the marks and the
 #'   integrity failure.
@@ -357,7 +360,7 @@ sample_realization_status <- function(x) {
   status_of(mods)
 }
 
-#' Refuse a materialized occasion where the joint probabilities are not yet built
+#' Stop with an error for an occasion, whose joint probabilities are not built
 #'
 #' First-order probabilities are exact and [as_svydesign()] exports the
 #' occasion. The second-order joint is not built.
@@ -370,13 +373,14 @@ check_no_materialized_occasion <- function(x, fn_name, call = caller_env()) {
   realized <- sample_occasion_phrase(x)
   abort_samplyr(
     c(
-      "{.fn {fn_name}} does not take a materialized occasion.",
-      "x" = "This sample realizes {realized}, which is an
-             activation of a master rather than a selection of its own.",
-      "i" = "For how two occasions overlap, ask the master, which can also
-             be asked about occasions it has not materialized:
+      "{.fn {fn_name}} does not accept an occasion returned by
+       {.code execute(master, period = )}.",
+      "x" = "This sample contains {realized}, which is an activation of the
+             panels of a master and not a separate selection.",
+      "i" = "For the overlap of two occasions, call {.fn joint_expectation}
+             on the master, which also accepts occasions not returned yet:
              {.code joint_expectation(master, period = , subround = )}.",
-      "i" = "For the master's own joint probabilities:
+      "i" = "For the joint probabilities of the master, call
              {.code joint_expectation(master, frame)}."
     ),
     class = "samplyr_error_occasion_joint_unsupported",
@@ -470,12 +474,12 @@ check_sample_unmodified <- function(
       bullets,
       "x" = cli_literal(cli::format_inline(
         "It continues a sample whose {.field {status$inherited}} changed after
-       {.fn execute}, and its weights carry that change."
+       {.fn execute}, and its weights include that change."
       ))
     )
   }
   weights_only <- identical(changed, ".weight") && !"rows" %in% mods
-  # Do not advise operations that also refuse transformed samples.
+  # Do not advise operations that also reject transformed samples.
   advice <- if (identical(sample_weight_contract(x), "shared")) {
     c(
       "i" = "This sample's weights were shared with a linked target population, and the recorded transformation addresses its rows by position.",
@@ -485,6 +489,10 @@ check_sample_unmodified <- function(
     c(
       "i" = "Continue the sample as executed, from a listing of every selected unit: {.code execute(sample, listing)}.",
       "i" = "For domain (subpopulation) analysis, convert the full sample first, then subset the design: {.code subset(as_svydesign(full_sample), condition)}."
+    )
+  } else if (identical(fn_name, "varcomp")) {
+    c(
+      "i" = "To estimate the components from part of the sample, pass its rows to {.fn svyplan::varcomp} with their first-stage shares in {.arg prob} and, when elements were subsampled within PSUs, the weights below stage 1 in {.arg weights}."
     )
   } else if (
     weights_only &&
@@ -500,12 +508,13 @@ check_sample_unmodified <- function(
     )
   }
 
-  # A variance grouping written by hand is declared on the design instead.
-  if (length(stage_columns(added, "variance_group")) > 0L) {
+  # A variance stratum column added by the user is declared on the design.
+  if (length(stage_columns(added, "variance_stratum")) > 0L) {
     advice <- c(
-      "i" = "To group strata for the variance, declare the grouping before
-             the draw with {.code stratify_by(variance_strata = )} and
-             execute the design again.",
+      "i" = "To collapse strata for the variance, declare the variance
+             strata before the draw with
+             {.code stratify_by(variance_strata = )} and execute the design
+             again.",
       advice
     )
   }
@@ -520,13 +529,14 @@ check_sample_unmodified <- function(
   )
 }
 
-#' Refuse a later phase whose previous phase no longer matches its execution
+#' Stop with an error for a later phase whose previous phase no longer
+#' matches its execution
 #'
-#' The two-phase export, and every route that composes the phases, reads the
-#' previous phase's rows as the whole first phase. Rows removed after its
-#' execution give that phase other probabilities and another variance, so
-#' no such route represents it. Random groups read only replicate totals and
-#' do not come here.
+#' For the two-phase export, and for every route that composes the phases,
+#' the previous phase's rows are read as the entire first phase. With rows
+#' removed after its execution, that phase has other probabilities and
+#' another variance, which no such route represents. With random groups
+#' only replicate totals are read, so this check does not apply.
 #' @noRd
 check_prev_phase_unmodified <- function(x, fn_name, call = caller_env()) {
   prev <- get_prev_phase(x)$sample
@@ -557,10 +567,10 @@ check_prev_phase_unmodified <- function(x, fn_name, call = caller_env()) {
   )
 }
 
-#' What kind of weight a sample's `.weight` column holds
+#' What kind of weight a sample's `.weight` column contains
 #'
-#' Consumers ask this rather than test the metadata, so a new kind of
-#' transformation is one change here.
+#' Callers use this rather than test the metadata, so a new kind of
+#' transformation requires one change here.
 #'
 #' @return `"design"` for Horvitz-Thompson or Hansen-Hurwitz design weights,
 #'   `"shared"` for estimation weights from a recorded transformation.
@@ -573,12 +583,12 @@ sample_weight_contract <- function(x) {
   }
 }
 
-#' Refuse to use a list that still holds its reserve
+#' Reject a list whose reserve is not finalized
 #'
-#' `.weight` at a reserve stage is the chance of the whole list, take and
-#' reserve together. The weight of an analysis comes from the units the
-#' field worked and their outcomes, which an executed list does not record.
-#' An export also refuses an occasion of a reserve master, settled or not.
+#' `.weight` at a reserve stage describes the selection of the entire list,
+#' main sample and reserve together. The weights of an analysis come from
+#' the units worked in the field and their outcomes. An occasion of a
+#' reserve master is also rejected at export, finalized or not.
 #' @param action What `fn_name` would do with the sample, completing
 #'   "cannot ... a sample".
 #' @noRd
@@ -598,19 +608,21 @@ check_reserve_settled <- function(
   abort_samplyr(
     c(
       "{.fn {fn_name}} cannot {action} a sample whose reserve is not
-       settled.",
-      "x" = "{cli::qty(length(stages))}Stage{?s} {stages}
-             {cli::qty(length(stages))}list{?s/} a take and a reserve, and
-             {.field .weight} there is the chance of the whole list.",
-      "i" = "Settle it with {.code execute(sample, response_status = col)},
-             which weights the units the field worked from their codes."
+       finalized.",
+      "x" = "{cli::qty(length(stages))}At stage{?s} {stages}, {.field .weight}
+             describes the selection of the whole list, main sample and
+             reserve together.",
+      "i" = "Finalize the reserve with
+             {.code execute(sample, response_status = col)} to compute the
+             weights of the respondents."
     ),
     class = "samplyr_error_reserve_unsettled",
     call = call
   )
 }
 
-#' The reserve settlement record of a sample, or `NULL` when none was settled
+#' The reserve settlement record of a sample, or `NULL` when none is
+#' finalized
 #' @noRd
 sample_reserve_settlement <- function(x) {
   attr(x, "metadata")$reserve_settlement
@@ -622,7 +634,7 @@ sample_dispositions <- function(x) {
   attr(x, "metadata")$dispositions
 }
 
-#' Does a sample, or one of its earlier phases, hold recorded units?
+#' Does a sample, or one of its earlier phases, contain recorded units?
 #' @noRd
 holds_dispositions <- function(x) {
   if (length(sample_dispositions(x)) > 0L) {
@@ -632,11 +644,11 @@ holds_dispositions <- function(x) {
   is_tbl_sample(prev) && holds_dispositions(prev)
 }
 
-#' Does a sample, or one of its earlier phases, hold a unit not fielded?
+#' Does a sample, or one of its earlier phases, contain a unit not fielded?
 #'
 #' A record whose units were all fielded changes nothing about the sample,
-#' which then exports by the ordinary route. A record without its units is
-#' read as holding some.
+#' which is then exported by the ordinary route. A record without its units
+#' is read as containing some.
 #' @noRd
 holds_unfielded_units <- function(x) {
   held <- vapply(
@@ -651,7 +663,7 @@ holds_unfielded_units <- function(x) {
   is_tbl_sample(prev) && holds_unfielded_units(prev)
 }
 
-#' Records a continuation keeps, marked as carried
+#' Records kept by a continuation, marked `carried`
 #' @noRd
 carry_dispositions <- function(records) {
   if (length(records) == 0L) {
@@ -660,10 +672,10 @@ carry_dispositions <- function(records) {
   lapply(records, function(r) utils::modifyList(r, list(carried = TRUE)))
 }
 
-#' Carry the records of a parent into the stack of its replicates
+#' Copy the records of a parent into the stack of its replicates
 #'
-#' Units are recorded and reserves settled in one replicate only, so every
-#' record a parent holds is shared by all the replicates drawn from it.
+#' Units are recorded and reserves finalized in one replicate only, so every
+#' record of a parent is shared by all the replicates drawn from it.
 #' @noRd
 carry_replicated_records <- function(result, parent) {
   meta <- attr(result, "metadata")
@@ -679,7 +691,7 @@ carry_replicated_records <- function(result, parent) {
   result
 }
 
-#' Does a sample, or one of its earlier phases, hold a settled reserve?
+#' Does a sample, or one of its earlier phases, have a finalized reserve?
 #' @noRd
 holds_settled_reserve <- function(x) {
   if (!is_null(sample_reserve_settlement(x))) {
@@ -689,10 +701,11 @@ holds_settled_reserve <- function(x) {
   is_tbl_sample(prev) && holds_settled_reserve(prev)
 }
 
-#' Refuse an occasion of a master that draws a reserve, settled or not
+#' Stop with an error for an occasion of a master with a reserve, finalized
+#' or not
 #'
-#' An occasion holds no settlement of its own, and a settled reserve exports
-#' only from the sample that settled it.
+#' An occasion has no separate `settlement`, and a finalized reserve is
+#' exported only from the sample in which it was finalized.
 #' @noRd
 check_reserve_occasion <- function(x, fn_name, call = caller_env()) {
   if (is_null(sample_occasion(x))) {
@@ -713,19 +726,20 @@ check_reserve_occasion <- function(x, fn_name, call = caller_env()) {
       "{.fn {fn_name}} cannot export an occasion of a master that draws a
        reserve.",
       "x" = "{cli::qty(length(stages))}Stage{?s} {stages}
-             {cli::qty(length(stages))}list{?s/} a take and a reserve.",
-      "i" = "A reserve is exported by ultimate clusters from the sample that
-             settled it. Settle the master with
-             {.code execute(master, response_status = col)} and export it
-             as a whole."
+             {cli::qty(length(stages))}{?has/have} a main sample and a
+             reserve.",
+      "i" = "A reserve is exported by ultimate clusters from the sample
+             finalized with fieldwork outcomes. Finalize the master with
+             {.code execute(master, response_status = col)} and export the
+             result."
     ),
     class = "samplyr_error_reserve_full_export",
     call = call
   )
 }
 
-#' The stages of a sample, and of its earlier phases, that list a reserve
-#' the sample has not settled
+#' The stages of a sample, and of its earlier phases, with a reserve that is
+#' not finalized
 #' @noRd
 unsettled_reserve_stages <- function(x) {
   stages <- get_stages_executed(x)

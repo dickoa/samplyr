@@ -123,7 +123,7 @@ test_that("min_n errors when constraint is infeasible", {
       stratify_by(region, alloc = "proportional") |>
       draw(n = 100, min_n = 50) |>
       execute(frame, seed = 42),
-    "Cannot satisfy minimum",
+    "at least the sum of the minimum sizes",
     class = "samplyr_error_alloc_min_infeasible"
   )
 })
@@ -137,7 +137,7 @@ test_that("max_n errors when constraint is infeasible", {
       stratify_by(region, alloc = "proportional") |>
       draw(n = 100, max_n = 10) |>
       execute(frame, seed = 42),
-    "Cannot satisfy maximum",
+    "must not exceed the sum of the maximum sizes",
     class = "samplyr_error_alloc_max_infeasible"
   )
 })
@@ -651,8 +651,8 @@ test_that("with-replacement allocation is not bounded by distinct units", {
   }
 })
 
-test_that("zero-factor strata split what saturation leaves behind", {
-  # Only A has a positive factor, so B and C split what it leaves equally.
+test_that("zero-factor strata share the remainder after saturation", {
+  # Only A has a positive factor, so B and C share the remainder equally.
   frame <- alloc_frame(c(5, 150, 150))
   variance <- data.frame(h = c("A", "B", "C"), var = c(1, 0, 0))
 
@@ -666,14 +666,14 @@ test_that("zero-factor strata split what saturation leaves behind", {
 
 test_that("zero-factor strata level up from their own minimums", {
   # Oracle (closed form): A fills at 10, and B and C rise together from 0
-  # and 10 until they hold the other 30, which is 15 each.
+  # and 10 until they receive the other 30, which is 15 each.
   expect_identical(
     samplyr:::allocate_bounded(c(1, 0, 0), 40, c(0, 0, 10), c(10, 100, 100)),
     c(10L, 15L, 15L)
   )
 })
 
-test_that("bounded allocation holds its invariants under random inputs", {
+test_that("the invariants of bounded allocation hold under random inputs", {
   skip_if_slow()
   withr::with_seed(415, {
     for (i in seq_len(200)) {
@@ -763,7 +763,7 @@ test_that("the solution depends on the factors only through their ratios", {
   }
 })
 
-test_that("a factor far below its bound takes the share its ratio implies", {
+test_that("a factor far below its bound receives the share given by its ratio", {
   # The quotient overflows for the small factor alone.
   expect_identical(
     samplyr:::allocate_bounded(c(1e-320, 2), 10, c(0, 0), c(10, 10)),
@@ -788,7 +788,7 @@ test_that("several factors far below the others keep their ratios", {
     c(10L, 3L, 9L, 18L)
   )
 
-  # Oracle (closed form): C sits at its minimum of 1, and A and B split 29
+  # Oracle (closed form): C is at its minimum of 1, and A and B split 29
   # as 2:1, which is 19.33 and 9.67.
   for (e in c(10, 59, 60, 61, 65, 300)) {
     expect_identical(
@@ -798,9 +798,8 @@ test_that("several factors far below the others keep their ratios", {
     )
   }
 
-  # Oracle (closed form): at lambda = 5, C and B fill at 10 and A takes 5.
-  # Logs keep the breakpoints of tiny factors finite, and factors near the
-  # largest double keep their sum finite.
+  # Oracle (closed form): at lambda = 5, C and B reach 10 and A receives 5.
+  # Logs keep tiny breakpoints finite, and sums of near-maximal factors.
   for (scale in c(1e-320, 1, 1e300)) {
     expect_identical(
       samplyr:::allocate_bounded(c(1, 2, 4) * scale, 25, rep(0, 3), rep(10, 3)),
@@ -910,7 +909,7 @@ test_that("an allocation that fits reports nothing", {
     class = "samplyr_message_allocation_capped"
   )
 
-  # A census warns on its own and does not also report redistribution.
+  # A census gives its own warning and no redistribution message.
   expect_no_message(
     suppressWarnings(
       sampling_design() |>
@@ -931,7 +930,7 @@ test_that("the reported redistribution counts whole units", {
       draw(n = 21) |>
       execute(alloc_frame(c(10, 100)), seed = 1) |>
       invisible(),
-    "1 unit redistributed",
+    "1 unit is reallocated",
     class = "samplyr_message_allocation_capped"
   )
 })
@@ -961,7 +960,7 @@ test_that("a bound that still binds under min_n reports", {
       stratify_by(h, alloc = "equal") |>
       draw(n = 60, min_n = 5) |>
       execute(frame, seed = 1),
-    "10 units redistributed",
+    "10 units are reallocated",
     class = "samplyr_message_allocation_capped"
   )
 
@@ -1163,7 +1162,7 @@ test_that("printed designs show min_n and max_n", {
 
 ## Per-stratum n and an allocation method
 
-test_that("per-stratum n is refused alongside alloc, as a table or a vector", {
+test_that("a sample size per stratum is rejected with alloc, as a table or a vector", {
   frame <- data.frame(id = 1:30, st = rep(c("a", "b"), c(10, 20)))
   table_n <- data.frame(st = c("a", "b"), n = c(5, 1))
 
@@ -1191,7 +1190,7 @@ test_that("per-stratum n is refused alongside alloc, as a table or a vector", {
     fixed = TRUE
   )
 
-  # A design file that combines them is refused at execute().
+  # execute() stops with an error on a design file that combines them.
   design <- sampling_design() |> stratify_by(st) |> draw(n = table_n)
   design$stages[[1]]$strata$alloc <- "proportional"
   expect_error(
@@ -1256,13 +1255,13 @@ test_that("a single named value is a stratum size, not a total", {
   expect_identical(nrow(s), 6L)
 })
 
-test_that("a multi-hit minimum above the total is refused by every consumer", {
+test_that("a minimum above the total with replacement is rejected by every function that reads it", {
   skip_if_slow()
   frames <- list(
     one = data.frame(id = 1:10, st = "a", mos = 1:10),
     two = data.frame(id = 1:20, st = rep(c("a", "b"), each = 10), mos = 1:20)
   )
-  needs <- c(one = "n >= 3", two = "n >= 6")
+  needs <- c(one = "sum to 3", two = "sum to 6")
   methods <- c("srswr", "pps_multinomial", "pps_chromy", "pps_systematic_mr")
 
   for (method in methods) {
@@ -1327,10 +1326,9 @@ test_that("a without-replacement minimum above the stratum stays a census", {
   expect_identical(sum(s$st == "b"), 3L)
 })
 
-test_that("sondage's relaxed-bounds warning becomes samplyr's refusal by class", {
-  # Three bound() margins over-constrain landing at n = 13. sondage warns
-  # with sondage_warning_bounds_relaxed, which samplyr turns into its own
-  # refusal, so the warning never reaches the caller.
+test_that("the relaxed-bounds warning of sondage becomes a samplyr error by class", {
+  # Three bound() margins over-constrain n = 13. samplyr turns sondage's
+  # bounds_relaxed warning into an error, so the caller sees no warning.
   id <- 1:300
   frame <- data.frame(
     id = id,

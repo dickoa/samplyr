@@ -1,7 +1,7 @@
 ## Every sample of a small design, with its probability
 
 ## A design is a list with `hits`, one row per possible sample and one column
-## per unit (the number of times the sample takes the unit), and `prob`, the
+## per unit (the number of times the sample selects the unit), and `prob`, the
 ## probability of each row. The designs are built from their definitions
 ## alone, without samplyr or sondage, so they can judge both.
 
@@ -76,13 +76,14 @@ enum_systematic <- function(mu) {
   enum_design(hits, diff(breaks))
 }
 
-## Chromy (1979) with minimum replacement: the whole part of each unit's
-## expected hits is taken, and the sequential procedure runs on the
+## Chromy (1979) with minimum replacement: the integer part of each unit's
+## expected hits is assigned, and the sequential procedure runs on the
 ## fractional parts in circular order from a start drawn proportional to
 ## them. With V the cumulated fractional parts, I = floor(V), F = V - I and
-## T the hits so far, a unit crossing no integer is hit with chance
+## T the hits so far, a unit crossing no integer is hit with probability
 ## (F - F0) / (1 - F0) when T equals I, and a unit crossing one is hit for
-## certain when T equals the previous I and with chance F / F0 otherwise.
+## certain when T equals the previous I and with probability F / F0
+## otherwise.
 enum_chromy <- function(mu) {
   N <- length(mu)
   whole <- floor(mu + 1e-9)
@@ -143,7 +144,7 @@ enum_chromy <- function(mu) {
 ## Brewer's (1975) draw by draw method for inclusion probabilities pik
 ## below one that sum to n: at draw i, with a the probabilities already
 ## taken, m = n - a and r = n - i + 1, unit k among the rest is taken with
-## chance proportional to pik_k (m - pik_k) / (m - pik_k r).
+## probability proportional to pik_k (m - pik_k) / (m - pik_k r).
 enum_brewer <- function(pik) {
   N <- length(pik)
   n <- round(sum(pik))

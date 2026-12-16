@@ -2,10 +2,10 @@
 
 #' The execute() calls behind a chained sample
 #'
-#' A continuation, a new phase and a materialized occasion each start from the
-#' result of an earlier call. The final call is described by the receipt
-#' itself. This returns the earlier calls, oldest first, each as replay needs
-#' it, and how the final call used the one before it.
+#' A continuation, a new phase and an occasion each start from the result of
+#' an earlier call. The final call is described by the receipt itself. This
+#' returns the earlier calls, oldest first, each in the form read by the
+#' replay, and how the final call used the one before it.
 #'
 #' The walk stops early at an earlier phase that was modified before the next
 #' phase was drawn from it. Replaying that phase cannot rebuild the rows the
@@ -32,10 +32,11 @@ execution_chain <- function(sample) {
 
 #' The calls behind a view, oldest first and ending with the view itself
 #'
-#' Each entry holds a `view`, which carries the transition from the call
+#' Each entry contains a `view`, which records the transition from the call
 #' before it, or a ready `call`. A master whose later stages were drawn one
-#' occasion at a time stands for its own calls followed by one call per occasion, in
-#' the order they were drawn, and the view is the last of those. `NULL` when
+#' occasion at a time is replaced by its calls followed by one call per
+#' occasion, in the order they were drawn, and the view is the last of those.
+#' `NULL` when
 #' the chain cannot be replayed.
 #' @noRd
 chain_entries <- function(view) {
@@ -86,7 +87,7 @@ chain_entries <- function(view) {
 
 #' The master an occasion-by-occasion draw started from, as a view
 #'
-#' Before the last occasion the sample is the master itself, holding the draws.
+#' Before the last occasion the sample is the master, which contains the draws.
 #' After it, the master is the record the completed sample continues.
 #' @noRd
 occasion_draw_master_view <- function(view) {
@@ -114,8 +115,9 @@ occasion_draw_master_view <- function(view) {
 
 #' One call of an execution chain, as replay reads it
 #'
-#' The fields every call carries come first. The others are `NULL` unless the
-#' call drew replicates, panels, an occasion or a reserve settlement.
+#' The fields of every call come first. The others are `NULL` unless the
+#' call drew replicates, panels or an occasion, or finalized a sample with
+#' reserve units.
 #' `input_hash` is set on the final call of a receipt only.
 #' @noRd
 new_chain_call <- function(
@@ -204,8 +206,8 @@ chain_view_of_sample <- function(sample, modified = FALSE) {
 
 #' How a call used the one before it, and that earlier call
 #'
-#' A continuation is checked first, because it also carries its parent's
-#' earlier-phase link forward.
+#' A continuation is checked first, because it also keeps the link of its
+#' parent to an earlier phase.
 #' @noRd
 chain_predecessor <- function(view) {
   parent <- view$meta$continued_from
@@ -298,7 +300,7 @@ chain_call_of_view <- function(view) {
 
 #' Write the earlier calls of a chain into a receipt
 #'
-#' A call's design, with the method records that go with it, is written only
+#' A call's design, with its method records, is written only
 #' when the next call starts a new phase. Otherwise it is the next call's
 #' design, which the reader recovers by walking back from the final call.
 #' @noRd
@@ -392,33 +394,39 @@ fill_chain_designs <- function(calls, final_design) {
   calls
 }
 
-#' How many frames each call of a chain took from outside
+#' The number of frames supplied from outside to each call of a chain
 #'
 #' The first call reads its frames from the caller, and so does every
 #' continuation and every occasion's draw of later stages. A new phase reads the
-#' phase before it, and an occasion its master.
+#' phase before it, and an occasion its master. A later phase given registers
+#' with the earlier sample reads those registers from the caller.
+#' @return One count per call that reads frames from the caller, named by the
+#'   position of the call in the chain.
 #' @noRd
 chain_frame_counts <- function(calls) {
-  takes <- vapply(
+  counts <- vapply(
     seq_along(calls),
     function(k) {
-      k == 1L || calls[[k]]$transition %in% c("continuation", "occasion_draw")
-    },
-    logical(1)
-  )
-  vapply(
-    calls[takes],
-    function(cl) {
-      as.integer(cl$frames$n_supplied %||% 1L)
+      cl <- calls[[k]]
+      n <- as.integer(cl$frames$n_supplied %||% 1L)
+      if (k == 1L || cl$transition %in% c("continuation", "occasion_draw")) {
+        n
+      } else if (identical(cl$transition, "phase")) {
+        n - 1L
+      } else {
+        0L
+      }
     },
     integer(1)
   )
+  takes <- counts > 0L | seq_along(calls) == 1L
+  stats::setNames(counts[takes], which(takes))
 }
 
-#' Refuse a sample given as the frame of a call recorded as a start
+#' Stop with an error on a sample given as the frame of a recorded start
 #'
-#' A start drew from a frame. A `tbl_sample` passed to [execute()] draws a new
-#' phase, so it cannot stand in for that frame. `calls` is the chain, or `NULL`
+#' A start selected from a frame. A `tbl_sample` passed to [execute()] draws a
+#' new phase, so it cannot replace that frame. `calls` is the chain, or `NULL`
 #' for a receipt of one call, which is a start.
 #' @noRd
 check_start_frames <- function(frames, calls = NULL, call = caller_env()) {
@@ -433,21 +441,21 @@ check_start_frames <- function(frames, calls = NULL, call = caller_env()) {
   }
   abort_samplyr(
     c(
-      "The first recorded call drew from a frame, and a {.cls tbl_sample}
-       cannot stand in for it.",
-      "i" = "Supply the frame that call read. A later phase drawn from a
-             sample is replayed from the replayed sample on its own."
+      "The first recorded call of {.fn execute} selected from a frame, so
+       the replay requires that frame and not a {.cls tbl_sample}.",
+      "i" = "Supply the frame read by that call. A later phase drawn from a
+             sample is replayed from the replayed sample."
     ),
     class = "samplyr_error_replay_phase_frame",
     call = call
   )
 }
 
-#' The frames of a chain, one element per call that took frames
+#' The frames of a chain, one element per call that read frames
 #'
 #' An element is that call's frame, or its list of registers. A single data
-#' frame stands for every call when each took one frame. The result is flat,
-#' in call order, which is the order the fingerprints are written in.
+#' frame is used for every call when each call read the same frame. The
+#' result is flat, in call order, which is the order of the fingerprints.
 #' @noRd
 flatten_chain_frames <- function(
   frame,
@@ -498,13 +506,14 @@ flatten_chain_frames <- function(
     )
     abort_samplyr(
       c(
-        "This sample was built by more than one {.fn execute} call, and
-         {.arg frame} must hold the frames of each call that read one.",
-        "i" = "The receipt records {n_calls} such call{?s}:
+        "{.arg frame} must contain the frames of each {.fn execute} call
+         that read one, because the sample was built by more than one
+         call.",
+        "i" = "The receipt lists {n_calls} such call{?s}:
                {paste(described, collapse = ', ')}.",
         "i" = "Supply a list with one element per call, in call order. An
-               element is that call's frame, or a list of its registers. One
-               data frame is enough when every call read the same single
+               element is the frame of that call, or a list of its registers.
+               One data frame is enough when every call read the same single
                frame."
       ),
       class = class,
@@ -524,7 +533,9 @@ flatten_chain_frames <- function(
   list(frames = frames, labels = flat_labels)
 }
 
-#' Every call of a chain but an occasion draws, so each needs its seed
+#' Each call of a chain that uses random numbers requires a seed
+#'
+#' An occasion and a draw on permanent random numbers use none.
 #' @noRd
 check_chain_seeds <- function(calls, call = caller_env()) {
   n <- length(calls)
@@ -537,10 +548,11 @@ check_chain_seeds <- function(calls, call = caller_env()) {
     ) {
       abort_samplyr(
         c(
-          "Call {k} of the {n} {.fn execute} calls behind this sample ran
-           without a seed, so the sample cannot be reproduced.",
-          "i" = "Re-run that call and the ones after it with {.arg seed}
-                 before saving."
+          "Each {.fn execute} call of the sample that uses random numbers
+           must have a {.arg seed} for the sample to be reproduced.",
+          "x" = "Call {k} of {n} was run without a seed.",
+          "i" = "Run that call and the calls after it again with
+                 {.arg seed} before saving."
         ),
         class = "samplyr_error_receipt_no_seed",
         call = call
@@ -567,7 +579,7 @@ encoded_chain_calls <- function(execution) {
 
 #' A program occasion's record with its fields as vectors
 #'
-#' A record read from a file holds lists where the writer held vectors.
+#' A record read from a file contains lists where the writer had vectors.
 #' @noRd
 decode_program_occasion <- function(occasion) {
   int <- function(x) as.integer(unlist(x))
@@ -611,9 +623,9 @@ occasion_pool_key <- function(pools) {
 #'
 #' Every occasion of a master records the digest of the master's schedule.
 #' Another digest, or a master without a schedule, means another schedule
-#' activated it, such as a rotation program's, so replaying it from the
-#' master's own would give other units. A program's occasion takes its own
-#' route and never reaches this check.
+#' activated it, such as the schedule of a rotation program, so replaying it
+#' from the schedule of the master would give other units. An occasion of a
+#' program is replayed by a separate route and is never checked here.
 #' @param master The replayed master.
 #' @noRd
 check_recorded_occasion_schedule <- function(
@@ -626,8 +638,8 @@ check_recorded_occasion_schedule <- function(
   if (is_null(schedule) || !identical(recorded, rlang::hash(schedule))) {
     abort_replay_occasion(
       NULL,
-      "It was activated by a schedule other than the replayed master's
-       own, and records no rotation program it came from.",
+      "Its panels were activated by a schedule other than the schedule of
+       the replayed master, and the receipt records no rotation program.",
       call = call
     )
   }
@@ -645,23 +657,25 @@ check_recorded_occasion_panels <- function(
   if (!identical(again, sort(as.integer(unlist(occasion$active_panels))))) {
     abort_replay_occasion(
       NULL,
-      "Replaying it from the master's schedule activates other panels than
-       the ones it records.",
+      "The schedule of the master activates other panels than the panels
+       recorded for the occasion.",
       call = call
     )
   }
   invisible(NULL)
 }
 
-#' Refuse a recorded occasion that replay cannot rebuild as recorded
+#' Stop with an error on a recorded occasion that cannot be rebuilt
 #' @noRd
 abort_replay_occasion <- function(selection, problem, call = caller_env()) {
   abort_samplyr(
     c(
-      "The occasion this receipt records cannot be rebuilt as recorded.",
+      "The occasion recorded in the receipt cannot be rebuilt as
+       recorded.",
       "x" = problem,
-      "i" = "The file was edited, or belongs to another selection. Materialize
-             the occasion again from the program or the master it came from."
+      "i" = "The file was edited, or comes from another selection. Build the
+             occasion again with {.fn execute} from its program or its master
+             sample."
     ),
     class = "samplyr_error_replay_occasion",
     call = call
@@ -669,7 +683,7 @@ abort_replay_occasion <- function(selection, problem, call = caller_env()) {
 }
 
 #' The period and subround of occasions a receipt numbers
-#' @param sample The replayed master, whose record holds the schedule.
+#' @param sample The replayed master, whose record contains the schedule.
 #' @noRd
 recorded_occasions <- function(sample, occasions) {
   # check_recorded_occasion_schedule() has seen the schedule.

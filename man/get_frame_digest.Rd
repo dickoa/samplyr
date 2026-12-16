@@ -14,7 +14,7 @@ The frame digest list, or \code{NULL} when none is recorded.
 }
 \description{
 Low-level accessor to the frame digest that \code{execute()} records.
-Returns \code{NULL} when the sample carries no digest. When a digest is
+Returns \code{NULL} when the sample has no digest. When a digest is
 present, its effective status is computed lazily: the stored digest
 is immutable, and a sample that no longer matches its executed
 realization (per the sealed integrity record) reports status

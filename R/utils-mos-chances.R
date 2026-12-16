@@ -1,12 +1,13 @@
-#' How a stage turns its measure of size into chances
+#' How a stage computes inclusion probabilities or expected hits from its
+#' measure of size
 #'
-#' `"clipped"` scales sizes to the take and caps them at one, so the
-#' expected size can fall short (`pps_poisson`). `"calibrated"` spreads the
-#' take exactly, by `sondage::inclusion_prob()`, so it needs as many units
-#' of positive size as the take, whether the realized size is fixed or
-#' random. `"hits"` gives expected hits with replacement, by
-#' `sondage::expected_hits()`. `NA` for a stage whose chances do not come
-#' from a measure of size.
+#' `"clipped"` scales sizes to the sample size and caps them at one, so the
+#' expected sample size can be smaller than requested (`pps_poisson`).
+#' `"calibrated"` allocates the sample size exactly, by
+#' `sondage::inclusion_prob()`, so it requires as many units of positive size
+#' as the sample size, whether the realized size is fixed or random. `"hits"`
+#' gives expected hits with replacement, by `sondage::expected_hits()`. `NA`
+#' for a stage whose values are not computed from a measure of size.
 #' @noRd
 mos_route <- function(draw_spec) {
   if (is_null(draw_spec$mos) || draw_spec$method %in% equal_prob_methods) {
@@ -37,13 +38,15 @@ mos_shares <- function(mos_vals, total = sum(mos_vals)) {
   scaled / sum(scaled)
 }
 
-#' Chances from a measure of size, on the stage's route
+#' Inclusion probabilities or expected hits from a measure of size, on the
+#' stage's route
 #'
 #' The one place a measure of size becomes inclusion probabilities or
 #' expected hits, for execution, previews and ex-ante probabilities. On the
 #' clipped route `frac` is the pool's rate (`n / N` when `NULL`), and
-#' `n_clipped` counts the units capped at one. Every route refuses a pool
-#' `mos_shortfall()` finds, as `validate_frame()` does ahead of time.
+#' `n_clipped` counts the units capped at one. Every route rejects a pool
+#' that `mos_shortfall()` reports, as `validate_frame()` does before
+#' execution.
 #' @noRd
 mos_chances <- function(
   mos_vals,
@@ -55,7 +58,7 @@ mos_chances <- function(
   if (!replicate_memo_active()) {
     return(pool_chances(mos_vals, n, draw_spec, frac, call))
   }
-  # Each replicate reads the same pools, so a pool's chances are kept.
+  # The same pools are read in each replicate, so a pool's values are kept.
   memo_call(
     paste0(
       "mos_chances:",
@@ -74,7 +77,7 @@ mos_chances <- function(
 #' @noRd
 pool_chances <- function(mos_vals, n, draw_spec, frac, call) {
   route <- mos_route(draw_spec)
-  # A stratum whose `n` is `Inf` is taken whole, whatever its sizes.
+  # A stratum whose `n` is `Inf` is a take-all stratum, regardless of sizes.
   if (pool_takes_all(draw_spec) && !identical(route, "hits")) {
     return(list(pik = rep(1, length(mos_vals)), n_clipped = 0L))
   }
@@ -98,7 +101,7 @@ pool_chances <- function(mos_vals, n, draw_spec, frac, call) {
     calibrated = sondage::inclusion_prob(mos_vals, n),
     hits = sondage::expected_hits(mos_vals, n),
     abort_internal(
-      "Internal error: no measure of size sets this stage's chances."
+      "Internal error: no route computes the first-order values of this stage."
     )
   )
   list(
@@ -107,13 +110,13 @@ pool_chances <- function(mos_vals, n, draw_spec, frac, call) {
   )
 }
 
-#' The chances a method draws with, near-whole ones set whole
+#' The values used for a method's draw, those near an integer set to it
 #'
-#' `snap_whole_chances()` where the pool keeps its take. Balanced draws
-#' refuse a chance within their `eps` of a whole number, so they are
-#' refused where it cannot. The other methods then take sondage's chances
-#' as they are, and a minimum-replacement draw reads their whole parts by
-#' sondage's own rule (`whole_hit_parts()`).
+#' `snap_whole_chances()` where the pool keeps its sample size. Balanced
+#' draws reject a value within their `eps` of a whole number, so they stop
+#' with an error where the sample size cannot be kept. The other methods then
+#' use sondage's values unchanged, and the integer parts of a
+#' minimum-replacement draw are read by sondage's rule (`whole_hit_parts()`).
 #' @noRd
 whole_chances_for <- function(pik, method, call = caller_env()) {
   snapped <- snap_whole_chances(pik)
@@ -125,22 +128,23 @@ whole_chances_for <- function(pik, method, call = caller_env()) {
   }
   abort_samplyr(
     c(
-      "Cannot draw a pool by {.val {method}} with chances this close to whole
-       numbers.",
-      "x" = "The draw refuses a chance within 1e-10 of a whole number, and
-             setting those chances whole would leave the pool unable to keep
-             its take of {round(sum(pik))}.",
-      "i" = "A method that is not balanced, such as {.val pps_cps}, takes
-             these chances as they are."
+      "The inclusion probabilities or expected numbers of hits of a pool
+       that are within 1e-10 of a whole number cannot be set to that number
+       while keeping the sample size of {round(sum(pik))} and positive values
+       for the other units.",
+      "x" = "The unadjusted values cannot be passed to the sampler of
+             method {.val {method}}.",
+      "i" = "A method that is not balanced, such as {.val pps_cps} without
+             replacement, accepts these values."
     ),
     class = "samplyr_error_chance_rounding",
     call = call
   )
 }
 
-#' The distance to a whole number within which a chance is that number
+#' The distance to a whole number within which a value is that number
 #'
-#' The wider of the two rules sondage applies: the balanced draws refuse a
+#' The wider of the two rules sondage applies: the balanced draws reject a
 #' fractional part within their `eps` (1e-10) of 0 or 1, and the
 #' minimum-replacement draws read a value within 64 ulp of a whole number
 #' as that number.
@@ -149,24 +153,26 @@ whole_chance_tol <- function(x) {
   pmax(1e-10, 64 * .Machine$double.eps * abs(x))
 }
 
-#' Chances near a whole number of at least one, set to that number
+#' Values near a whole number of at least one, set to that number
 #'
-#' A chance that is whole in exact arithmetic often comes out a few ulp
-#' away, which a balanced draw refuses and which would leave the whole part
-#' of expected hits to rounding. Every chance a draw takes passes here, so
-#' the sampler and the variance export read the same whole parts: a whole
-#' number, or a value farther than `whole_chance_tol()` from one. A chance
-#' near zero is left alone, since rounding it would exclude the unit.
+#' A value that is a whole number in exact arithmetic is often computed a few
+#' ulp away from it, which is rejected for a balanced draw and would make the
+#' integer part of expected hits depend on rounding. Every value used by a draw
+#' is passed through this function, so the same integer parts are read for the
+#' selection and for the variance at export: a whole number, or a value farther
+#' than `whole_chance_tol()` from one. A value near zero is unchanged, because
+#' rounding it would exclude the unit.
 #'
-#' `x` holds one pool's chances. The chances not set to a whole number are
-#' scaled to take up what the others moved, so the pool keeps its total,
-#' which a fixed-size draw requires to be its take. They stay proportional to size, as sondage spreads the
-#' take left after its certainty units, however far that moves them. A
-#' scaled chance can come within reach of a whole number in turn, so the
-#' step repeats until none does. Inclusion probabilities only move up to
-#' one, so the others only move down. `NULL` when the total cannot be
-#' kept: no take is left for the other units, or one of them would come
-#' within rounding of zero.
+#' `x` contains one pool's values. The values not set to a whole number are
+#' scaled to absorb the change of the others, so the pool keeps its total,
+#' which a fixed-size draw requires to equal its sample size. They remain
+#' proportional to size, as sondage allocates the sample size left after its
+#' certainty units, regardless of how far that moves them. A scaled value can
+#' in turn come near a whole number, so the step is repeated until no value
+#' does. Inclusion probabilities are only moved up to one, so the others are
+#' only moved down. `NULL` when the total cannot be kept: no sample size is
+#' left for the other units, or one of them would come within rounding of
+#' zero.
 #' @noRd
 snap_whole_chances <- function(x) {
   whole <- rep(FALSE, length(x))
@@ -192,7 +198,7 @@ snap_whole_chances <- function(x) {
     }
     factor <- 1 + shift / sum(x[rest])
     scaled <- x[rest] * factor
-    # A positive chance must stay clear of zero, which no draw can take.
+    # A positive value must stay away from zero, which no draw can select.
     if (
       factor <= 0 ||
         any(
@@ -206,13 +212,13 @@ snap_whole_chances <- function(x) {
   }
 }
 
-#' The whole and fractional parts of expected hits read from the weights
+#' The integer and fractional parts of expected hits read from the weights
 #'
 #' sondage's rule: a value within 64 ulp of a whole number is that number,
-#' and the whole part is the floor. The expected hits a draw took are whole
-#' or farther from a whole number (`whole_chances_for()`), and the inverse
-#' of a stage weight is within one ulp of them, so the rule recovers the
-#' parts the sampler booked.
+#' and the integer part is the floor. The expected hits used by a draw are
+#' whole numbers or farther from a whole number (`whole_chances_for()`), and
+#' the inverse of a stage weight is within one ulp of them, so the rule
+#' recovers the parts used by the sampler.
 #' @noRd
 whole_hit_parts <- function(prob) {
   nearest <- round(prob)
@@ -222,7 +228,7 @@ whole_hit_parts <- function(prob) {
   list(whole = whole, frac = prob - whole)
 }
 
-#' Whether a pool is taken whole, so that no size sets its chances
+#' Whether a pool is a take-all pool, so that no size determines its values
 #'
 #' Set on the pool's draw by `resolve_stratum_draw_spec()` for a stratum
 #' whose `n` is `Inf`.
@@ -253,21 +259,22 @@ refuse_mos_shortfall <- function(mos_vals, n, route, call = caller_env()) {
     mos_shortfall(mos_vals, n, route),
     zero = abort_samplyr(
       c(
-        "Cannot use PPS sampling: sum of MOS values is zero.",
-        "i" = "At least one unit must have a positive measure of size."
+        "PPS sampling requires a pool with at least one unit of positive
+         measure of size.",
+        "x" = "The measures of size of a pool sum to zero."
       ),
       class = "samplyr_error_mos_zero_sum",
       call = call
     ),
     short = abort_samplyr(
       c(
-        "Cannot draw {format(n)} {cli::qty(n)}unit{?s} by size from
-         {sum(mos_vals > 0)} unit{?s} with a positive measure of size.",
-        "i" = "A unit of size zero is never selected, so a pool needs at
-               least as many units of positive size as its take.",
+        "A draw of {format(n)} {cli::qty(n)}unit{?s} by size requires at
+         least as many units with a positive measure of size.",
+        "x" = "The pool has {sum(mos_vals > 0)} such unit{?s}. A unit of size
+               zero is never selected.",
         "i" = "{.fn validate_frame} names the pools."
       ),
-      class = "samplyr_error_mos_positive_short",
+      class = "samplyr_error_mos_too_few_positive",
       call = call
     )
   )

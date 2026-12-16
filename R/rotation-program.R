@@ -4,127 +4,115 @@
 #'
 #' @description
 #' A rotating panel that replenishes is drawn as a series of executions: a
-#' start-up master against the first frame vintage, then one refreshment
-#' selection against each later vintage. `rotation_program()` records which
-#' samples make up the program, when each entered, and which components are
-#' live at each occasion, so that [execute()] can materialize an occasion
-#' across all of them.
+#' start-up master from the first version of the frame, then one
+#' refreshment selection from each later version. `rotation_program()`
+#' records the samples of the program, the period at which each enters, and
+#' the components active at each occasion, so that [execute()] can return an
+#' occasion across all of them.
 #'
 #' @details
 #' # Selections
 #'
 #' `selections` is a named list of executed samples, one per selection of
-#' units from a frame. A selection may be *partitioned*, drawn with `panels`
-#' so that it carries `.panel` and a frozen assignment, or *whole*, drawn
-#' without `panels`. A whole selection has one implicit panel numbered 1
-#' covering all its rows. Activating it is not a subsample, so its weights
-#' are unchanged.
+#' units from a frame. A selection is either divided into panels, drawn with
+#' `panels`, or drawn whole, without `panels`. A selection drawn whole has
+#' one panel, numbered 1, that contains all its rows. Its activation is not
+#' a subsample, so its weights are unchanged. A selection divided into
+#' [subrounds()] cannot be registered, because a subround is visited once.
 #'
-#' A master whose panels open several cohorts of households, drawn with a
-#' schedule that has a `visit` column (see [panel_assignment]), is never
-#' complete and enters as it stands. Its occasion reads the cohorts drawn up
-#' to it, as `execute(master, period = p)` does, and an occasion whose
-#' cohort is not drawn yet is refused. Such a master enters at period 1, and
-#' the program's schedule must activate its panels where the master's own
-#' schedule does (`samplyr_error_program_cohort_schedule`). The program
-#' holds the master as it was registered, so register the program again
-#' after each cohort is drawn. An occasion of it has no receipt, as an
-#' occasion of the master has none, and the master is written instead.
+#' A master whose panels open several cohorts, drawn with a schedule that
+#' has a `visit` column (see [panel_assignment]), is never complete and is
+#' registered as it is. Its occasion uses the cohorts drawn up to that
+#' occasion, as `execute(master, period = p)` does, and [execute()] stops
+#' with an error at an occasion whose cohort is not drawn yet. Such a master
+#' enters at period 1, and the schedule of the program must activate its
+#' panels at the occasions where the schedule of the master does. The
+#' program keeps the master as it was registered, so register the program
+#' again after each cohort is drawn. An occasion of such a master has no
+#' receipt, and the master is written instead.
 #'
-#' # Entry periods
+#' # Entry periods and schedule
 #'
-#' With a data-frame schedule, `entry_period` names the period at which each
-#' selection's vintage enters the program. It is declared rather than
-#' inferred from first activity because a selection may be drawn early and
-#' held in reserve. An `svyplan_schedule` already records every entry
-#' period, so it supplies this field and redundant `entry_period` input is
-#' refused.
+#' With a data-frame schedule, `entry_period` gives the period at which each
+#' selection enters the program. It is declared, not inferred from the first
+#' active occasion, because a selection can be drawn early and held in
+#' reserve. No selection is active before it enters.
 #'
-#' # Schedule
-#'
-#' `schedule` is a data frame with `selection` (a name from `selections`),
-#' integer `panel`, integer `period`, an optional integer `subround` and an
-#' optional logical `active`, read as a `panels` schedule is (see
-#' [panel_assignment]). A combination left out is inactive. For a program
-#' of one selection the `selection` column may be omitted. Activity need not
-#' be contiguous: a 4-8-4 rotation deliberately leaves and re-enters.
-#'
-#' The schedule is completed to the full grid only after the registry is
-#' known, because a selection's available panels come from its own receipt
-#' rather than from the schedule.
+#' `schedule` is a data frame with `selection`, a name from `selections`,
+#' an integer `panel`, an integer `period`, an optional integer `subround`
+#' and an optional logical `active`, read as a schedule of `panels` (see
+#' [panel_assignment]). A combination that is absent is inactive. For a
+#' program of one selection, the `selection` column can be omitted. Activity
+#' can stop and start again, as in a 4-8-4 rotation (Smith, Lynn and Elliot
+#' 2009, section 2.4.1). Every selection must be active at some occasion,
+#' every occasion must have an active selection, and the schedule must
+#' activate at least as many panels of a selection as the blocks of its
+#' assignment were built for.
 #'
 #' # Planning schedules
 #'
-#' An `svyplan_schedule` registers the program as of `through`. Exactly the
-#' selections of `plan$selections` entering by then must be
-#' supplied, under the names the plan gives them (`startup`, `period_2`,
-#' ...). Later selections remain planned but unfielded. The executed
-#' receipts determine realized panel and issue counts, which are checked
-#' against the plan.
+#' With an `svyplan_schedule`, the entry periods come from the plan, and
+#' `entry_period` must be omitted. The program is registered through
+#' `through`, and the selections of `plan$selections` that enter by then are
+#' supplied under the names of the plan (`startup`, `period_2`, ...).
+#' `rotation_program()` checks the panel counts and the number of units
+#' selected against the plan. The occasions of the program are the periods
+#' and subrounds of the plan, so a plan with `horizon = 8` and
+#' `subrounds = 3` has 24. `through = 2` registers through the last
+#' subround of period 2, and `through = c(period = 2, subround = 1)` through
+#' its first. Each selection is drawn with the number of panels given in
+#' `plan$selections$panels`. With `subrounds = 3`, a selection after the
+#' start-up has one panel per subround and is drawn with `panels = 3`.
 #'
-#' The program's occasions are the plan's periods and subrounds, so a plan
-#' with `horizon = 8` and `subrounds = 3` has 24. `through = 2` registers
-#' through the last subround of period 2, and
-#' `through = c(period = 2, subround = 1)` through its first.
-#' `execute(program, period = 2, subround = 1)` materializes one occasion.
-#' Each selection is drawn with the number of panels the plan gives it in
-#' `plan$selections$panels`. With
-#' `subrounds = 3`, a selection after the start-up has one panel per
-#' subround and is drawn with `panels = 3`. Drawn whole, it is refused.
+#' # Occasions
 #'
-#' # What an occasion returns
+#' `execute(program, period = p, subround = s)` returns one occasion, a
+#' `rotation_occasion`, which is a list with one sample per active
+#' selection. Each sample has its own receipt and the exact activation
+#' factor of its selection. The samples are not bound into one table and
+#' their weights are not combined. A window of several occasions is
+#' returned from a master, not from a program. The receipt of each sample
+#' records its part of the occasion, so [write_design()] saves it alone and
+#' [replay_design()] rebuilds it from the frame of its selection. A sample of
+#' a master with several cohorts per panel has no receipt, and the master is
+#' written instead (see "Selections").
 #'
-#' `execute(program, period = p, subround = s)` returns a collection of
-#' samples with separate receipts, one per live selection, each carrying its
-#' own exact activation factor, of class `rotation_occasion`. It is not
-#' row-bound and its weights are not combined. A program materializes one
-#' occasion at a time.
+#' # Combining selections
 #'
-#' Each component's receipt records the program's part of its occasion, so
-#' [write_design()] saves a component on its own and [replay_design()]
-#' rebuilds it from its selection's frame, without the program.
+#' A program records when its selections are active, not how they relate.
+#' Whether a unit could be selected into two selections depends on its
+#' presence in each version of the frame, on its inclusion probability in a
+#' draw that did not select it, and on the dependence between the draws,
+#' which no receipt records. The weights of an occasion are therefore valid
+#' within each selection, and [as_svydesign()] stops with an error on the
+#' whole occasion.
 #'
-#' # Overlap between selections is unknown, not assumed absent
-#'
-#' A program records when its selections are live. It does not record how
-#' they relate. Whether a unit could have been drawn into more than one
-#' selection depends on facts no receipt carries: whether it was in the
-#' population at each vintage, what chance it would have had in a draw it
-#' was not selected into, and whether the draws were independent of one
-#' another. Two executions with identical inclusion probabilities can be
-#' independent or identical depending on how they were seeded and
-#' coordinated, and nothing stored can tell them apart.
-#'
-#' So the weights of an occasion are valid **within** a selection, and combining
-#' them across selections is left to the analyst, who may know things the
-#' program does not.
-#'
-#' The common case where that knowledge is easy is a refreshment selection
-#' drawn from an **entrant register**, a frame holding only units that
-#' entered the population since the previous vintage. No unit can appear on
-#' both frames, so the selections are disjoint by construction, each unit
-#' belongs to exactly one, and the component weights are already the right
-#' ones for the combined live set. When the selections are also drawn
-#' independently, a total over the live set is the sum of the component
-#' totals and its variance the sum of their variances. Export each component
-#' with [as_svydesign()] and add them, as the example does. A mean or a ratio
-#' over the combined set needs the linearized combination of those totals,
-#' which is left to the analyst. A refresher drawn from the *whole*
-#' population at a later vintage is the other case: a unit present at both
-#' times had two chances of selection, and combining then needs a union
-#' probability, which is a multiple-frame problem rather than a scheduling one.
+#' A refreshment selection drawn from a frame of births, the units that
+#' entered the population since the previous version of the frame (Smith,
+#' Lynn and Elliot 2009, section 2.4.2), shares no unit with the earlier
+#' selections. Each unit belongs to one selection, and the weights
+#' of the samples are valid for the combined set. When the selections are
+#' also drawn independently, the total over the occasion is the sum of the
+#' totals of its samples, and its variance is the sum of their variances, as
+#' in the example. A mean or a ratio is computed from the combined totals of
+#' its numerator and denominator, and linearization is one way to estimate
+#' its variance. A refreshment selection drawn from the whole population of
+#' a later version makes a unit present in both versions eligible for
+#' selection in both frames. Overlapping selections require a multiple-frame
+#' estimator, with the frame membership, inclusion probabilities or
+#' dependence between draws that it uses.
 #'
 #' @param selections A named list of executed `tbl_sample` objects, one per
 #'   selection. Each must be unmodified and a single replicate, and complete
 #'   unless it is a master whose panels open several cohorts.
-#' @param entry_period Integer vector of entry periods, named to match
+#' @param entry_period Integer vector of entry periods, named as
 #'   `selections`. Required with a data-frame `schedule` and omitted with an
 #'   `svyplan_schedule`.
-#' @param schedule A data frame declaring which components are active at which
-#'   occasion, or an `svyplan_schedule` from [svyplan::design_schedule()].
-#' @param through Last period to register from an `svyplan_schedule`, or a
-#'   period and a subround, `c(period = p, subround = s)`. Required for that
-#'   route and unused with a data-frame schedule.
+#' @param schedule A data frame of the components active at each occasion,
+#'   or an `svyplan_schedule` from [svyplan::design_schedule()].
+#' @param through With an `svyplan_schedule`, the last period to register, or
+#'   a period and a subround, `c(period = p, subround = s)`. Required with an
+#'   `svyplan_schedule` and not used with a data-frame schedule.
 #'
 #' @return A `rotation_program`, an object whose fields are internal.
 #'   [execute()] with `period` returns an occasion of it, a list of samples
@@ -132,7 +120,7 @@
 #'
 #' @examples
 #' frame_1 <- data.frame(id = 1:200, value = rnorm(200))
-#' # Two groups, each live for two of the three occasions.
+#' ## Two panels, each active at two of the three occasions
 #' startup_schedule <- data.frame(
 #'   panel = rep(1:2, times = 3),
 #'   period = rep(1:3, each = 2),
@@ -142,7 +130,7 @@
 #'   draw(n = 40) |>
 #'   execute(frame_1, seed = 1, panels = startup_schedule)
 #'
-#' # A refreshment selection drawn from the entrants of a later vintage.
+#' ## A refreshment selection drawn from the units that entered later
 #' entrants <- data.frame(id = 201:260, value = rnorm(60))
 #' period_2 <- sampling_design() |>
 #'   draw(n = 12) |>
@@ -164,8 +152,8 @@
 #' occasion <- execute(program, period = 2)
 #' occasion
 #'
-#' # The two selections are disjoint and drawn independently, so their totals
-#' # and variances add over the live set.
+#' ## The selections share no unit and are drawn independently, so their
+#' ## totals and variances add over the occasion
 #' if (requireNamespace("survey", quietly = TRUE)) {
 #'   totals <- lapply(occasion, function(s) {
 #'     survey::svytotal(~value, as_svydesign(s))
@@ -181,8 +169,8 @@
 #' longitudinal surveys. In Lynn, P. (ed.), *Methodology of Longitudinal
 #' Surveys*, 21-33. Wiley.
 #'
-#' @seealso [execute()] for drawing a master and materializing an occasion,
-#'   [panel_assignment] for partitioning one execution into rotation groups.
+#' @seealso [execute()] for drawing a master and returning an occasion,
+#'   [panel_assignment] for the division of one execution into panels.
 #' @family panels and rotation
 #' @export
 rotation_program <- function(
@@ -202,8 +190,8 @@ rotation_program <- function(
     if (!is_null(entry_period)) {
       abort_samplyr(
         c(
-          "{.arg entry_period} is supplied by the {.cls svyplan_schedule}.",
-          "i" = "Remove the redundant argument."
+          "{.arg entry_period} must be omitted with an {.cls svyplan_schedule}.",
+          "i" = "The schedule contains the entry period of every selection."
         ),
         class = "samplyr_error_program_plan_argument",
         call = call
@@ -332,7 +320,7 @@ normalize_plan_program <- function(
         "The selection registry must match the plan through occasion
          {through}.",
         "x" = if (length(missing) > 0L) "Missing: {missing}." else NULL,
-        "x" = if (length(future) > 0L) "Not due yet: {future}." else NULL,
+        "x" = if (length(future) > 0L) "Entering later: {future}." else NULL,
         "x" = if (length(unknown) > 0L) "Not in the plan: {unknown}." else NULL
       ),
       class = "samplyr_error_program_plan_selections",
@@ -359,16 +347,15 @@ normalize_plan_program <- function(
     function(x) selection_issue_count(x, call = call),
     numeric(1)
   )
-  planned_issue <- planned$operational_issue[at]
+  planned_issue <- planned$integer_issue[at]
   mismatch <- selected != planned_issue
   if (any(mismatch)) {
     selection <- supplied[which(mismatch)[1L]]
     abort_samplyr(
       c(
-        "The executed selection size does not match the operational plan.",
-        "x" = "Selection {.val {selection}} planned
-               {planned_issue[mismatch][1L]}
-               units and selected {selected[mismatch][1L]}."
+        "The number of units selected does not match the integer solution of the plan.",
+        "x" = "The plan gives {planned_issue[mismatch][1L]} units to selection
+               {.val {selection}}, and {selected[mismatch][1L]} were selected."
       ),
       class = "samplyr_error_program_plan_count",
       call = call
@@ -398,14 +385,13 @@ normalize_plan_program <- function(
 
 #' Count the assignment units represented by a selection receipt
 #'
-#' The plan figure this is compared against is `operational_issue`, which
+#' The plan figure this is compared against is `integer_issue`, which
 #' svyplan computes as `panels * panel_issue`: the units issued to the field,
-#' not the rows they expand to. Both branches here have to count that same
-#' thing.
+#' not the rows they expand to. Both branches count the same quantity.
 #'
-#' A selection drawn whole has no assignment record. Its unit is resolved the
-#' way an assignment would resolve it, from the stage that would have carried
-#' it, so a clustered selection counts clusters, not rows.
+#' A selection drawn without panels has no assignment record. Its unit is
+#' resolved as in an assignment, from the stage that would have had the
+#' assignment, so clusters are counted for a clustered selection, not rows.
 #' @noRd
 selection_issue_count <- function(sample, call = caller_env()) {
   record <- selection_assignment(sample, "A rotation program", call = call)
@@ -442,12 +428,11 @@ selection_panel_count <- function(sample, call = caller_env()) {
 
 #' A selection's assignment record, read under the version it states
 #'
-#' A program is built out of numbers taken from these records: the panel count
-#' the schedule is completed against, and the `r_min` and `block_size` its
-#' declared takes are checked against. Those mean what the recorded algorithm
-#' and schema say they mean, so a selection whose record this build cannot read
-#' is refused where the program is declared rather than at the first occasion it
-#' materializes.
+#' A program is built from values of these records: the panel count used to
+#' complete the schedule, and the `r_min` and `block_size` used to check its
+#' declared sample sizes. Those values are defined by the recorded algorithm
+#' and schema, so a selection whose record cannot be read by this version is
+#' rejected when the program is declared rather than at its first occasion.
 #' @noRd
 selection_assignment <- function(sample, what, call = caller_env()) {
   prepare_panel_record(
@@ -457,7 +442,7 @@ selection_assignment <- function(sample, what, call = caller_env()) {
   )
 }
 
-#' Every selection must be a finished sample of its own
+#' Every selection must be a separate, complete sample
 #' @noRd
 check_selection_registry <- function(selections, call = caller_env()) {
   if (!is.list(selections) || length(selections) == 0L) {
@@ -496,8 +481,8 @@ check_selection_registry <- function(selections, call = caller_env()) {
     if (!is_null(sample_occasion(sample))) {
       abort_samplyr(
         c(
-          "Selection {.val {nm}} is a materialized occasion, not a selection.",
-          "i" = "Register the sample the occasion was materialized from."
+          "Selection {.val {nm}} is an occasion, not a selection.",
+          "i" = "Register the sample from which the occasion was returned."
         ),
         class = "samplyr_error_program_selection_is_occasion",
         call = call
@@ -506,12 +491,12 @@ check_selection_registry <- function(selections, call = caller_env()) {
     if (identical(sample_panel_record(sample)$certainty, "assigned")) {
       abort_samplyr(
         c(
-          "Selection {.val {nm}} is split into {.fn subrounds}, not rotation
-           groups.",
+          "Selection {.val {nm}} is divided into {.fn subrounds}, not into
+           rotation groups.",
           "i" = "A subround is visited once, and its certainty units are
-                 assigned like the others rather than kept in every occasion.",
-          "i" = "Draw the selection with {.code panels = <count>} or a schedule
-                 to rotate it."
+                 assigned like the other units, not kept in every occasion.",
+          "i" = "Draw the selection with {.code panels = <count>} or a
+                 schedule."
         ),
         class = "samplyr_error_program_subrounds",
         call = call
@@ -526,7 +511,7 @@ check_selection_registry <- function(selections, call = caller_env()) {
       abort_samplyr(
         c(
           "Selection {.val {nm}} has unexecuted stages: {remaining}.",
-          "i" = "A selection enters a program once its design is complete."
+          "i" = "Complete the design of the selection before registering it."
         ),
         class = "samplyr_error_program_selection_incomplete",
         call = call
@@ -547,9 +532,9 @@ is_cohort_selection <- function(sample) {
 
 #' A cohort selection follows its own schedule
 #'
-#' Its occasions read the cohorts its own schedule opened, so the program
-#' must activate its panels where the master does, at the same periods and
-#' subrounds, over the occasions the program declares. It enters at period
+#' Its occasions are read from the cohorts opened in its own schedule, so the
+#' program must activate its panels where the master does, at the same periods
+#' and subrounds, over the occasions the program declares. It enters at period
 #' 1, where the two number occasions alike.
 #' @noRd
 check_cohort_selections <- function(
@@ -569,8 +554,9 @@ check_cohort_selections <- function(
           "Selection {.val {nm}} opens several cohorts per panel and must
            enter at period 1.",
           "x" = "It enters at period {entry_period[[nm]]}.",
-          "i" = "Its occasions are numbered from its own first period, which
-                 a program shares only with a selection entering at period 1."
+          "i" = "The occasions of the selection are numbered from its first
+                 period, which is period 1 of the program only for a selection
+                 entering at period 1."
         ),
         class = "samplyr_error_program_cohort_schedule",
         call = call
@@ -586,13 +572,14 @@ check_cohort_selections <- function(
       row <- ours[which(differs)[1L], ]
       abort_samplyr(
         c(
-          "Selection {.val {nm}} opens several cohorts per panel, and the
-           program's schedule does not activate its panels where its own
-           schedule does.",
+          "Selection {.val {nm}} has several cohorts per panel, and the
+           schedule of the program does not activate its panels at the
+           occasions where the schedule of the selection does.",
           "x" = "Panel {row$panel} at period {row$period}, subround
                  {row$subround}: active {row$active} in the program.",
-          "i" = "Its occasions read the cohorts its own schedule opened, so
-                 state that schedule for it in the program."
+          "i" = "Its occasions use the cohorts opened by its own schedule.
+                 Give the rows of that schedule for it in the schedule of the
+                 program."
         ),
         class = "samplyr_error_program_cohort_schedule",
         call = call
@@ -614,7 +601,8 @@ check_entry_periods <- function(
     all(entry_period >= 1)
   if (!ok) {
     abort_samplyr(
-      "{.arg entry_period} must hold complete integers of 1 or more.",
+      "{.arg entry_period} must contain whole numbers of 1 or more, with no
+       missing value.",
       class = "samplyr_error_program_entry_values",
       call = call
     )
@@ -638,8 +626,8 @@ check_entry_periods <- function(
 
 #' Complete and check a program schedule against its registry
 #'
-#' A program schedule cannot be validated on its own: which panels a selection
-#' has comes from that selection's receipt, not from the schedule.
+#' A program schedule cannot be validated alone, because the panels of a
+#' selection come from that selection's receipt, not from the schedule.
 #' @noRd
 normalize_program_schedule <- function(
   schedule,
@@ -659,7 +647,7 @@ normalize_program_schedule <- function(
   } else {
     abort_samplyr(
       c(
-        "A schedule for more than one selection needs a {.field selection}
+        "A schedule for more than one selection requires a {.field selection}
          column.",
         "i" = "Registered selections: {selection_names}."
       ),
@@ -775,8 +763,8 @@ normalize_program_schedule <- function(
                 component.",
     detail = "Nothing is active at {idle}.",
     extra = c(
-      "i" = "A single selection may be dormant at an occasion, but
-                     the program may not."
+      "i" = "A selection can be inactive at an occasion, but every
+                     occasion requires an active selection."
     ),
     describe = function(idle) pair_phrase(occasions$pairs, idle),
     call = call
@@ -793,8 +781,8 @@ normalize_program_schedule <- function(
         "Every registered selection must be active at some declared
          occasion.",
         "x" = "Never active: {selection_names[never]}.",
-        "i" = "Either the schedule missed it or it does not belong to this
-               program."
+        "i" = "Add its active occasions to the schedule, or remove it from
+               {.arg selections}."
       ),
       class = "samplyr_error_program_idle_selection",
       call = call
@@ -804,14 +792,14 @@ normalize_program_schedule <- function(
   grid
 }
 
-#' The block size a selection was drawn with bounds what its schedule may ask
+#' The block size of a selection bounds the activations of its schedule
 #'
-#' Block size was frozen at the selection's own draw from `r_min`, the fewest
-#' panels its schedule then activated. A program that activates fewer than
-#' that leaves under two units per block in the take, so the activation stops
-#' carrying a within-block variance estimate while its weights stay perfectly
-#' computable. That is the kind of loss worth refusing where it is declared
-#' rather than discovering at export.
+#' The block size was fixed at the selection's draw from `r_min`, the
+#' smallest number of panels active in its schedule at that time. With fewer
+#' active panels in a program, fewer than two units per block remain in the
+#' sample, so the activation has no within-block variance estimate although
+#' its weights can still be computed. The program is rejected when it is
+#' declared rather than at export.
 #' @noRd
 check_program_block_sizes <- function(
   schedule,
@@ -837,14 +825,16 @@ check_program_block_sizes <- function(
         c(
           "The schedule activates fewer panels of a selection than its blocks
            were built for.",
-          "x" = "Selection {.val {nm}} activates {short[[1]]} panel{?s} at occasion
-                 {occasion}, against the {record$r_min} its assignment assumed.",
-          "i" = "Block size was frozen at that selection's draw as
-                 {record$block_size}. A smaller take leaves under two units
-                 per block, so the activation carries no within-block
-                 variance estimate.",
-          "i" = "Redraw the selection with a schedule whose leanest occasion matches
-                 this one, or activate at least {record$r_min} panels."
+          "x" = "At occasion {occasion}, the schedule activates {short[[1]]}
+                 panel{?s} of selection {.val {nm}}, and its assignment was built
+                 for at least {record$r_min}.",
+          "i" = "The block size, {record$block_size}, was fixed when the
+                 selection was drawn. With fewer active panels, a block can
+                 have fewer than two active units, and the variance within
+                 the block cannot be estimated.",
+          "i" = "Draw the selection again with a schedule whose occasion with
+                 fewest active panels matches this one, or activate at least
+                 {record$r_min} panels."
         ),
         class = "samplyr_error_program_block_size",
         call = call
@@ -854,9 +844,9 @@ check_program_block_sizes <- function(
   invisible(NULL)
 }
 
-## Materializing a program occasion
+## Occasions of a program
 
-#' Materialize one occasion across every live selection
+#' Build one occasion over every selection with an active panel
 #' @noRd
 materialize_program_occasion <- function(
   program,
@@ -882,7 +872,7 @@ materialize_program_occasion <- function(
     small_pool = small_pool,
     reps = reps,
     frame_digest_given = frame_digest_given,
-    selects = "components the program already assigned",
+    selects = "components already assigned in the program",
     stored_with = "the program",
     call = call
   )
@@ -926,8 +916,8 @@ materialize_program_occasion <- function(
       activation = activate_panels(sample, record, active, call = call),
       schedule_digest = digest,
       execution_environment = execution_environment,
-      # A receipt holds no program, so it records the program's part of the
-      # occasion, and replay rebuilds the component from it.
+      # A receipt contains no program, so the program's part of the occasion
+      # is recorded, and replay_design() rebuilds the component from it.
       extra = list(
         selection = nm,
         entry_period = as.integer(program$entry_period[[nm]]),
@@ -946,10 +936,10 @@ materialize_program_occasion <- function(
   new_rotation_occasion(live, occasion = occasion, program = program)
 }
 
-#' The component a cohort selection gives at an occasion
+#' The component of a cohort selection at an occasion
 #'
 #' The selection's own schedule numbers occasions as the program does, so
-#' the occasion reads the cohorts it opened up to then, as
+#' the occasion is read from the cohorts opened up to then, as
 #' `execute(master, period = p)` would, and keeps their visits. The program's
 #' part is recorded as for any component.
 #' @noRd
@@ -1027,11 +1017,11 @@ program_visit_schedule <- function(schedule, selection) {
 
 #' An occasion of a program is a collection, not a sample
 #'
-#' Each component carries its own receipt and its own exact activation
-#' factor. They are deliberately not row-bound and their weights are
-#' deliberately not combined: a unit eligible for two vintages had two
-#' chances of selection, and the union probability needs eligibility
-#' information no receipt carries.
+#' Each component has a separate receipt and a separate exact activation
+#' factor. By design, the components are not row-bound and their weights are
+#' not combined: a unit eligible for two vintages could be selected in each,
+#' and the union probability requires eligibility information absent from
+#' every receipt.
 #' @noRd
 new_rotation_occasion <- function(selections, occasion, program) {
   at <- program$schedule[program$schedule$occasion == occasion, , drop = FALSE]
@@ -1050,11 +1040,11 @@ new_rotation_occasion <- function(selections, occasion, program) {
 
 #' Row-bind a rotation occasion for fieldwork, not for estimation
 #'
-#' The result is a plain data frame carrying a `.selection` column, so it can be
+#' The result is a plain data frame with a `.selection` column, so it can be
 #' used as the list of units to visit. It is deliberately not a `tbl_sample`:
-#' the weights it carries are each selection's own, the row set may hold a unit
+#' its weights are those of each selection, the row set may contain a unit
 #' once per selection that drew it, and whether the selections overlap at all is
-#' something the program does not know. Being a plain data frame is what
+#' not recorded in the program. Being a plain data frame is what
 #' stops it reaching [as_svydesign()] as though it were one sample.
 #'
 #' @param x A rotation occasion.
@@ -1117,14 +1107,13 @@ as_svrepdesign.rotation_occasion <- function(x, ...) {
 abort_rotation_occasion_export <- function(fn_name, call = caller_env()) {
   abort_samplyr(
     c(
-      "{.fn {fn_name}} cannot take a rotation occasion, which is a collection of
-       samples rather than one sample.",
-      "i" = "Its selections come from different frame vintages, so combining
-             them needs the probability that a unit was selected into at
-             least one, which no receipt carries.",
-      "i" = "Export a component instead:
-             {.code as_svydesign(occasion[[\"<selection name>\"]])}, which exports
-             that selection's occasion on its own."
+      "{.fn {fn_name}} does not accept a rotation occasion, which is a list of
+       samples, not one sample.",
+      "i" = "Its selections come from different versions of the frame, and
+             combining them requires the probability that a unit is selected
+             into at least one selection, which no receipt records.",
+      "i" = "Export each sample of the occasion separately, as in
+             {.code as_svydesign(occasion[[\"<selection name>\"]])}."
     ),
     class = "samplyr_error_rotation_occasion_not_combinable",
     call = call

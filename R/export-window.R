@@ -2,7 +2,7 @@
 #'
 #' A unit's occasions are fixed by its panel, and a stratum's quotas fix how
 #' many of its units share each set, so the sets are second-phase strata. A
-#' pool whose occasions a period reads together counts that period as one
+#' pool whose occasions are read together in a period counts that period as one
 #' occasion, since its weights do not fix each occasion's total.
 #' @param unit The primary unit of each row.
 #' @return A character vector, one per row.
@@ -33,13 +33,13 @@ window_occasion_patterns <- function(df, unit, x) {
 #' The variance strata of a window's primary units
 #'
 #' The activation is a second phase whose strata are the quota blocks, and
-#' within a block the quotas fix how many units share each set of occasions.
-#' A primary unit's cell is its pool, block and set of occasions. A cell with
-#' one unit is merged with the cell of the same occasions in the next block
-#' of its pool, the adjacent strata of the collapsed-strata estimator. A cell
-#' still holding one unit falls back to the number of its occasions, which
-#' keeps its weight multiplier. Where a primary unit spans several blocks, as
-#' a retained primary unit does, the cell is its set of occasions only.
+#' within a block the quotas fix how many units share each set of occasions. A
+#' primary unit's cell is its pool, block and set of occasions. A cell with one
+#' unit is merged with the cell of the same occasions in the next block of its
+#' pool, the adjacent strata of the collapsed-strata estimator. A cell that
+#' still contains one unit falls back to the number of its occasions, which
+#' keeps its weight multiplier. Where a primary unit spans several blocks, as a
+#' retained primary unit does, the cell is its set of occasions only.
 #' @param unit The primary unit of each row.
 #' @return A character vector, one per row, crossed with the design's strata
 #'   by the caller, with attribute `fallback` flagging the rows of units that
@@ -89,9 +89,9 @@ window_variance_cells <- function(df, unit, x, call = caller_env()) {
   cell
 }
 
-#' Join consecutive blocks until each group holds two units
+#' Join consecutive blocks until each group contains two units
 #'
-#' A short last group joins the one before it.
+#' A short last group is merged with the one before it.
 #' @param sizes The units of each block, in block order.
 #' @return The group of each block.
 #' @noRd
@@ -113,18 +113,19 @@ adjacent_groups <- function(sizes) {
   group
 }
 
-#' Pool the primary units a window's split leaves alone in their stratum
+#' Collapse the primary units left alone in their stratum by a window's split
 #'
-#' A unit alone in its stratum, in a design stratum that holds others, is
-#' there because of the window's split. Such units share one stratum, across
-#' the design's strata, which with their shared ratio column is the
-#' ratio-adjusted collapsed-strata estimator for them. A single such unit
-#' joins the stratum of its design stratum whose units are active at the
-#' nearest number of occasions, the one with more units on a tie. Units with
-#' certainty or a census stratum are not pooled, nor joined.
+#' A unit alone in its stratum, in a design stratum that contains other
+#' units, is alone because of the window's split. Such units are collapsed
+#' into one stratum across the design strata. With their shared ratio
+#' column, this is the ratio-adjusted collapsed-strata estimator for them. A
+#' single such unit is merged into the stratum of its design stratum whose
+#' units are active at the nearest number of occasions, the one with more
+#' units on a tie. Certainty units and units of a census stratum are neither
+#' collapsed nor merged.
 #' @param drawn Whether each row's unit was drawn at random.
-#' @return The new stratum label of each row, or `NULL` when nothing is
-#'   pooled.
+#' @return The new stratum label of each row, or `NULL` when no unit is
+#'   collapsed.
 #' @noRd
 pool_window_lone <- function(df, vars, design_vars, unit, drawn) {
   stratum <- group_ids(df, vars)
@@ -167,18 +168,18 @@ pool_window_lone <- function(df, vars, design_vars, unit, drawn) {
 #' where m_i is its activation multiplier, the sum of its occasion factors
 #' over the number of occasions. Calibrating on each stratum's total of an
 #' auxiliary that sums to m_i over the unit's rows, with variance
-#' proportional to it, leaves the weights unchanged and makes the variance
+#' proportional to it, does not change the weights and makes the variance
 #' use u_i - m_i ubar / mbar, the ratio-adjusted collapsed-strata estimator
 #' (Hansen, Hurwitz and Madow 1953, Wolter 2007, section 2.5). For a row the
 #' auxiliary is one over its master weight times the unit's rows at that
-#' occasion. A stratum of one unit takes no column of its own, which would
-#' fit it exactly. Such strata share one, so `survey.lonely.psu` reads them
-#' as residuals like the others.
+#' occasion. A stratum of one unit has no separate column, which would fit
+#' it exactly. Such strata share one column, so `survey.lonely.psu` reads
+#' them as residuals like the others.
 #' @param weights `.sample_id` and `.weight` of the rows before activation:
 #'   the master's, or on a master drawn occasion by occasion, the window's
 #'   sources.
 #' @param cells The window cell of each row (`empty_unit_stand_in()`).
-#' @return `NULL` when no stratum needs it, otherwise the columns, formula,
+#' @return `NULL` when no stratum requires it, otherwise the columns, formula,
 #'   population totals and variances for [survey::calibrate()], and
 #'   `stand_in`, the weights of empty units' rows during the calibration.
 #' @noRd
@@ -239,15 +240,14 @@ window_ratio_spec <- function(svy, weights, cells = NULL) {
 
 #' Weights that let the ratio fit count an empty primary unit
 #'
-#' The zero row of an empty primary unit has no weight, so the calibration
-#' would fit its stratum without it and give it no residual. Its window
-#' total is zero whatever its activation, and its multiplier is that of its
-#' cell, whose units share its block and occasions. During the calibration
-#' only, its rows take a weight that gives them that multiplier at the
-#' cell's mean auxiliary, so the unit enters the ratio residuals with a zero
-#' total.
-#' @param cell The window cell of each row, `NA` where the unit had no cell
-#'   of its own. Without another unit there, the row's ratio group is used.
+#' The zero row of an empty primary unit has no weight, so the calibration would
+#' fit its stratum without it and give it no residual. Its window total is zero
+#' regardless of its activation, and its multiplier is that of its cell, whose
+#' units share its block and occasions. During the calibration only, its rows
+#' have a weight that gives them that multiplier at the cell's mean auxiliary,
+#' so the unit enters the ratio residuals with a zero total.
+#' @param cell The window cell of each row, `NA` where the unit had no
+#'   separate cell. Without another unit there, the row's ratio group is used.
 #' @return `aux`, the auxiliary of every row, and `weight`, the weight of the
 #'   empty units' rows during the calibration, 0 elsewhere.
 #' @noRd
@@ -278,10 +278,11 @@ empty_unit_stand_in <- function(aux, weight, unit, known, group, cell) {
 
 #' Calibrate a window's design, or its replicates, on the ratio columns
 #'
-#' The weights do not move, and the columns are dropped once the calibration
-#' holds what the variance needs. Empty units' rows weigh their stand-in
-#' during the calibration and nothing after it, which in a replicate design
-#' of factors zeroes them in every replicate.
+#' The weights do not change, and the columns are dropped after the
+#' calibration has stored what the variance requires. The rows of empty
+#' units have their stand-in weight during the calibration and a weight of
+#' zero after it, which in a replicate design of factors sets them to zero
+#' in every replicate.
 #' @noRd
 apply_window_ratio <- function(design, ratio) {
   if (is_null(ratio)) {
@@ -289,7 +290,8 @@ apply_window_ratio <- function(design, ratio) {
   }
   call <- design$call
   rows <- which(ratio$stand_in %||% 0 > 0)
-  # A replicate design took these weights before its replicates were made.
+  # In a replicate design, these weights were applied before the replicates
+  # were made.
   if (!inherits(design, "svyrep.design")) {
     design <- with_stand_in(design, ratio)
   }

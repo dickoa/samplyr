@@ -147,7 +147,7 @@ test_that("an occasion's summary shows the seeds of the draws behind its rows", 
   oneshot <- execute(master, listing, seed = 2)
   expect_identical(summary(execute(oneshot, period = 1, subround = 3))$seed, 2L)
 
-  # A draw without a seed leaves its occasion without one.
+  # A draw without a seed gives an occasion without one.
   unseeded <- execute(
     master,
     occasion_listing(listing, master, 3),
@@ -175,7 +175,7 @@ test_that("an error inside an occasion's draw names the call the user wrote", {
     err$call,
     quote(execute(master, short, period = 1, subround = 2, seed = 102))
   )
-  # The header is the call, not the listing it carried.
+  # The header is the call, not its listing.
   header <- cli::ansi_strip(format(err))
   expect_lt(nchar(strsplit(header, "\n")[[1]][1]), 120L)
 })
@@ -192,7 +192,7 @@ test_that("drawing the same occasions with the same seeds gives the same sample"
   )
 })
 
-test_that("a sample completed occasion by occasion carries the digest of one call", {
+test_that("a sample completed occasion by occasion has the digest of one call", {
   skip_if_slow()
   master <- occasion_draw_master()
   listing <- occasion_draw_listing(master)
@@ -459,7 +459,7 @@ test_that("a drawn occasion of an incomplete master has exact weights and no exp
   )
   expect_match(
     cli::ansi_strip(conditionMessage(err)),
-    "Period 1 subround 4 reads the units",
+    "returns period 1 subround 4 from the units",
     fixed = TRUE
   )
   expect_error(
@@ -468,7 +468,7 @@ test_that("a drawn occasion of an incomplete master has exact weights and no exp
   )
 
   skip_if_not_installed("survey")
-  # Its own rows give the ultimate-cluster export, and nothing else reads it.
+  # Its rows give the ultimate-cluster export, and nothing else uses it.
   withr::with_options(list(survey.lonely.psu = "adjust"), {
     expect_s3_class(
       as_svydesign(early, systematic_variance = "approximate"),
@@ -504,7 +504,7 @@ test_that("a drawn occasion of an incomplete master has exact weights and no exp
   expect_s3_class(exported, "survey.design2")
 })
 
-test_that("print and summary say how far the occasions are drawn", {
+test_that("print and summary report how far the occasions are drawn", {
   skip_if_slow()
   master <- occasion_draw_master()
   listing <- occasion_draw_listing(master)
@@ -632,7 +632,7 @@ test_that("receipts replay every occasion's call, before and after the last", {
 
 ## An occasion no unit is active at
 
-test_that("a subround with no unit is refused before or after any draw", {
+test_that("a subround with no unit is rejected before or after any draw", {
   design <- sampling_design() |>
     add_stage() |>
     stratify_by(region) |>
@@ -672,4 +672,57 @@ test_that("a subround with no unit is refused before or after any draw", {
   refused(partial)
   expect_identical(nrow(execute(partial, period = 1)), 5L * nrow(master))
   refused(execute(master, listing, seed = 3))
+})
+
+## The draw of an occasion filtered a listing that names the hits of a
+## stage drawn with replacement on the primary units only, so the rows of
+## the hits of other panels remained and the draw stopped on them as hits
+## not made, which a growing listing has.
+test_that("a growing listing of hits is drawn for the hits an occasion opens", {
+  schedule <- data.frame(period = rep(1:4, each = 2), panel = rep(1:2, 4))
+  schedule$active <- (schedule$period - schedule$panel) %% 2 == 0
+  schedule$visit <- ifelse(schedule$active, 1L, NA)
+  households <- data.frame(ea = rep(1:3, each = 6), hh = 1:18)
+  # fmt: skip
+  design <- sampling_design() |>
+    add_stage() |>
+      cluster_by(ea) |>
+      draw(n = 4, method = "srswr") |>
+    add_stage() |>
+      cluster_by(hh) |>
+      draw(n = 2)
+  for (panels in list(schedule, subrounds(2))) {
+    master <- execute(
+      design,
+      data.frame(ea = 1:3),
+      stages = 1,
+      panels = panels,
+      seed = 1
+    )
+    hits <- unique(as.data.frame(master)[c("ea", ".draw_1", ".panel")])
+    # Both panels hold a hit of EA 1, so its listing has rows of each.
+    expect_setequal(hits$.panel[hits$ea == 1], 1:2)
+    growing <- merge(hits[c("ea", ".draw_1")], households, by = "ea")
+    opened <- hits[hits$.panel == 1, c("ea", ".draw_1")]
+    own <- growing[vctrs::vec_in(growing[c("ea", ".draw_1")], opened), ]
+    subround <- if (!is.data.frame(panels)) 1L
+    # The draw is kept with the master, and the occasion returns its rows.
+    occasion <- function(listing) {
+      drawn <- execute(
+        master,
+        listing,
+        period = 1,
+        subround = subround,
+        seed = 11
+      )
+      execute(drawn, period = 1, subround = subround)
+    }
+    expect_identical(
+      as.data.frame(occasion(growing))[c("ea", ".draw_1", "hh", ".weight")],
+      as.data.frame(occasion(own))[c("ea", ".draw_1", "hh", ".weight")]
+    )
+    # A hit the master does not have is still an error.
+    made_up <- rbind(growing, data.frame(ea = 1, .draw_1 = 99L, hh = 1))
+    expect_error(occasion(made_up), class = "samplyr_error_frame_draws")
+  }
 })

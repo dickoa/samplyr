@@ -82,7 +82,7 @@ test_that("fmt_sig3 keeps 3 significant digits", {
 
 ## Lines and blocks
 
-test_that("fmt_anchor puts the state beside the title when it fits", {
+test_that("fmt_anchor puts the state next to the title when it fits", {
   expect_identical(
     fmt_anchor("Burkina survey", "2 stages", width = 60L),
     "Burkina survey (2 stages)"
@@ -121,7 +121,7 @@ test_that("fmt_anchor wraps a long title between words, keeping every word", {
   out <- fmt_anchor(wide, width = 25L)
   expect_true(all(fmt_display_width(out) <= 25L))
   expect_identical(paste(out, collapse = " "), wide)
-  # A state too long for a line of its own continues inside its parenthesis.
+  # A state too long for a separate line continues inside its parenthesis.
   state <- c("2 frames", "key region_code, province_code and household_number")
   out <- fmt_anchor("Frame stack", state, width = 40L)
   expect_identical(
@@ -132,7 +132,7 @@ test_that("fmt_anchor wraps a long title between words, keeping every word", {
       " province_code and household_number)"
     )
   )
-  # A word wider than the line keeps a line of its own, whole.
+  # A word wider than the line keeps a separate line, unbroken.
   long <- strrep("x", 30L)
   expect_identical(fmt_anchor(paste(long, "end"), width = 20L), c(long, "end"))
 })

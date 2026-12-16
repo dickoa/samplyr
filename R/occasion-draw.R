@@ -2,11 +2,11 @@
 
 #' Draw the remaining stages under the units of one occasion
 #'
-#' `execute(master, listing, period = p, subround = s)` runs an ordinary continuation on a
-#' view of the master that holds only the units active at occasion `t`, so every
-#' check and message of a continuation applies. The rows it draws are kept
-#' with the master, whose own rows do not change. The call that draws the
-#' last occasion returns the completed sample.
+#' `execute(master, listing, period = p, subround = s)` runs an ordinary
+#' continuation on a view of the master that contains only the units active at
+#' occasion `t`, so every check and message of a continuation applies. The rows
+#' drawn are kept with the master, whose own rows do not change. The call that
+#' draws the last occasion returns the completed sample.
 #' @noRd
 draw_occasion <- function(
   master,
@@ -49,7 +49,7 @@ draw_occasion <- function(
 
   opening <- occasion_opening_panels(record, occasion)
   permanent <- panel_permanent_rows(master, record)
-  # Permanent units hold one cohort, from the first occasion drawn.
+  # Permanent units form one cohort, from the first occasion drawn.
   with_permanent <- any(permanent) &&
     !any(vapply(draws, function(d) isTRUE(d$permanent), logical(1)))
   keep <- (master$.panel %in% opening & !permanent) |
@@ -66,6 +66,7 @@ draw_occasion <- function(
   }
   view <- occasion_draw_view(master, keep)
   prior <- master_executed_digest(master)
+  frames <- occasion_listing_hits(frames, master, view)
   listing <- frames
   exclusion <- cohort_exclusion(
     master,
@@ -76,14 +77,14 @@ draw_occasion <- function(
     call = call
   )
   frames <- exclusion$frames
-  # The draw sizes its takes on the whole listing.
+  # The sample sizes of the draw are set on the entire listing.
   takes <- exclusion$takes
   if (!is_null(takes)) {
     sized <- get_design(view)
     sized$stages[[takes$stage]]$draw_spec$cohort_takes <- takes
     attr(view, "design") <- sized
   }
-  # The inner call holds the listing as a value, so an error raised there
+  # The inner call has the listing as a value, so an error raised there
   # is reported against the call the user wrote.
   piece <- withCallingHandlers(
     rlang::inject(execute(
@@ -108,7 +109,7 @@ draw_occasion <- function(
     }
   )
 
-  # The design the draw keeps does not carry them.
+  # The design kept with the draw does not have them.
   if (!is_null(takes)) {
     kept <- get_design(piece)
     kept$stages[[takes$stage]]$draw_spec$cohort_takes <- NULL
@@ -172,8 +173,8 @@ draw_occasion <- function(
 #'
 #' The master must be a single unmodified sample with a periods assignment.
 #' `execute()` routes here only with stages left to draw. Inputs fixed at the
-#' master draw are refused by name. `stages` is accepted when it names every remaining stage, which a
-#' single listing for several stages needs.
+#' master draw are rejected by name. `stages` is accepted when it names every
+#' remaining stage, which a single listing for several stages requires.
 #' @noRd
 check_occasion_draw_call <- function(
   master,
@@ -198,12 +199,12 @@ check_occasion_draw_call <- function(
   if (length(supplied) > 0L) {
     abort_samplyr(
       c(
-        "Drawing an occasion's later stages takes a listing, {.arg seed} and
-         {.arg stages} only.",
+        "To draw the later stages of an occasion, {.fn execute} accepts a
+         listing, {.arg seed} and {.arg stages} only.",
         "x" = "Also given: {supplied}.",
         "i" = "The panel assignment was fixed when the master was drawn.",
         if (isTRUE(frame_digest_given)) {
-          c("i" = "The frame digest extends the master's.")
+          c("i" = "The frame digest is extended from the digest of the master.")
         }
       ),
       class = "samplyr_error_occasion_extra_arguments",
@@ -223,7 +224,7 @@ check_occasion_draw_call <- function(
     if (!setequal(stages, remaining)) {
       abort_samplyr(
         c(
-          "An occasion's draw covers every remaining stage.",
+          "The draw of an occasion must cover every remaining stage.",
           "x" = "{.arg stages} names {stages}, and the remaining
                  {cli::qty(length(remaining))}stage{?s} {?is/are}
                  {remaining}.",
@@ -245,9 +246,9 @@ check_occasion_draw_call <- function(
         "Later stages are drawn one occasion at a time only for a master with a
          rotation schedule or {.code panels = subrounds(k)}.",
         "x" = if (is_null(record)) {
-          "This sample carries no panel assignment."
+          "This sample has no panel assignment."
         } else {
-          "This sample's panels declare no occasions."
+          "The panels of this sample declare no occasion."
         },
         "i" = "Draw the later stages in one call:
                {.code execute(master, listing)}."
@@ -259,7 +260,8 @@ check_occasion_draw_call <- function(
   record
 }
 
-#' Refuse an occasion that opens no cohort, naming where its units come from
+#' Stop with an error for an occasion that opens no cohort, naming the source
+#' of its units
 #' @noRd
 abort_occasion_opens_nothing <- function(
   master,
@@ -274,28 +276,29 @@ abort_occasion_opens_nothing <- function(
   sources <- sort(unique(cohort_opening(record, present, occasion)))
   done <- intersect(sources, drawn)
   where <- occasion_phrase(occasion, record$schedule)
-  where_upper <- occasion_phrase(occasion, record$schedule, upper = TRUE)
   abort_samplyr(
     c(
       if (length(opening) == 0L) {
-        "{where_upper} opens no cohort, so it has nothing to draw."
+        "No cohort opens at {where}, so no unit is drawn there."
       } else {
         "No unit of the panels opening a cohort at {where} is in the master, so
-         it has nothing to draw."
+         no unit is drawn there."
       },
       "i" = if (length(sources) == 0L) {
         "No unit of the master is active at {where}."
       } else if (length(done) == length(sources)) {
-        "Its units were drawn at {occasion_phrase(sources, record$schedule)},
+        "The units active at {where} were drawn at
+         {occasion_phrase(sources, record$schedule)},
          and
          {.code execute(master, {occasion_code(record$schedule, occasion)})}
-         gives the occasion."
+         returns the occasion."
       } else {
-        "Its units are drawn at {occasion_phrase(sources, record$schedule)},
+        "The units active at {where} are drawn at
+         {occasion_phrase(sources, record$schedule)},
          with
          {.code execute(master, listing, period = p, subround = s)} for each,
          and then {.code execute(master, {occasion_code(record$schedule,
-         occasion)})} gives the occasion."
+         occasion)})} returns the occasion."
       }
     ),
     class = "samplyr_error_occasion_already_drawn",
@@ -303,15 +306,16 @@ abort_occasion_opens_nothing <- function(
   )
 }
 
-#' Leave out of a cohort's listing the units earlier cohorts drew
+#' Leave out of a cohort's listing the units drawn by earlier cohorts
 #'
 #' Only under a schedule with cohorts, and only in a primary unit drawn
 #' before. Each pool's count of units left out is kept, so the draw can be
-#' weighted to the whole listing. A primary unit drawn before with none of
-#' its earlier units in the listing is refused: that listing was cut
-#' already, and nothing would count those units back. One missing some of
-#' them is drawn, and they are read as gone from the population. Only the
-#' units of a primary unit's latest cohort warn, so each is reported once.
+#' weighted to the entire listing. A primary unit drawn before with none of
+#' its earlier units in the listing is rejected: that listing was already
+#' cut, and those units could not be counted again. One missing some of them
+#' is drawn, and they are read as removed from the population. A warning is
+#' given only for the units of a primary unit's latest cohort, so each is
+#' reported once.
 #' @return The frames to draw from and the pools' counts, or `NULL` counts
 #'   when nothing is left out.
 #' @noRd
@@ -369,12 +373,12 @@ cohort_exclusion <- function(
   psu_vars <- intersect(record$key_vars, names(listing))
   strata_vars <- spec$strata$vars %||% character(0)
   listing <- carry_unit_columns(listing, master, psu_vars, strata_vars)
-  # Clusters lie within strata, so the strata name the same units and keep
-  # apart ids numbered within each stratum.
+  # Clusters are nested in strata, so the strata name the same units and
+  # separate ids numbered within each stratum.
   unit_vars <- unique(c(psu_vars, strata_vars, spec$clusters$vars))
   pool_vars <- unique(c(psu_vars, strata_vars))
   earlier <- dplyr::bind_rows(lapply(draws, `[[`, "rows"))
-  # A listing without them is refused by the draw itself.
+  # A listing without them is rejected by the draw itself.
   if (length(psu_vars) == 0L || !all(unit_vars %in% names(listing))) {
     return(none)
   }
@@ -391,11 +395,11 @@ cohort_exclusion <- function(
   if (length(cut) > 0L) {
     abort_samplyr(
       c(
-        "The listing for this cohort leaves out every unit earlier cohorts
-         drew in {length(cut)} primary unit{?s}.",
-        "i" = "Pass the full listing. samplyr leaves out the units drawn
-               before and weights the new cohort to the whole listing, so
-               that it estimates the whole population."
+        "The listing for this cohort lacks every unit drawn by earlier
+         cohorts in {length(cut)} primary unit{?s}.",
+        "i" = "Pass the full listing. {.fn execute} excludes the units drawn
+               before and computes the weights of the new cohort on the whole
+               listing, so that it estimates the whole population."
       ),
       class = "samplyr_error_cohort_listing",
       call = call
@@ -424,11 +428,11 @@ cohort_exclusion <- function(
     n_psu <- length(unique(psu_used[returning & used %in% missing]))
     warn_samplyr(
       c(
-        "The listing for this cohort lacks {length(missing)} unit{?s} that
-         earlier cohorts drew, in {n_psu} primary unit{?s}.",
-        "i" = "samplyr reads them as gone from the population and weights
-               the new cohort to the listing.",
-        "i" = "If the listing was cut of them, pass the full listing."
+        "The listing for this cohort lacks {length(missing)} unit{?s} drawn
+         by earlier cohorts, in {n_psu} primary unit{?s}.",
+        "i" = "They are treated as gone from the population, and the weights
+               of the new cohort are computed on the listing.",
+        "i" = "If they were removed from the listing, pass the full listing."
       ),
       class = "samplyr_warning_cohort_listing",
       call = call
@@ -438,7 +442,7 @@ cohort_exclusion <- function(
     return(none)
   }
 
-  # Units, not rows, are counted: a listing may hold several rows per unit.
+  # Units, not rows, are counted: a listing may contain several rows per unit.
   units <- !duplicated(listed)
   pool <- make_group_key(listing, pool_vars)
   remaining <- c(tapply(units & !dropped, pool, sum))
@@ -455,7 +459,7 @@ cohort_exclusion <- function(
   excluded_key <- cohort_pool_key(psu_listed, listing[strata_vars])
   list(
     frames = frames,
-    # Only the primary units this occasion draws in are sized.
+    # Only the primary units drawn in at this occasion are sized.
     takes = cohort_listing_takes(
       listing[units & psu_listed %in% psu_now, , drop = FALSE],
       spec,
@@ -474,12 +478,13 @@ cohort_exclusion <- function(
   )
 }
 
-#' Warn of pools that will not last the schedule's cohorts
+#' Warn of pools too small for the cohorts of the schedule
 #'
-#' After a cohort's draw, a pool is short when its units that no cohort drew
-#' are fewer than this cohort's take there times the cohorts its primary
-#' unit's panel still opens. A later cohort would then be refused, so the
-#' first draw that sees the listing reports it.
+#' After a cohort's draw, a pool is too small when its units not drawn by
+#' any cohort are fewer than this cohort's sample size there times the
+#' number of cohorts still to open in the panel of its primary unit. A later
+#' cohort would then be rejected, so the first draw on the listing reports
+#' it.
 #' @noRd
 warn_cohort_shortfall <- function(
   master,
@@ -519,7 +524,7 @@ warn_cohort_shortfall <- function(
     return(invisible(NULL))
   }
 
-  # Each hit of a unit drawn with replacement is a pool of the whole listing.
+  # Each hit of a unit drawn with replacement is a pool of the entire listing.
   hits <- intersect(stage_columns(record$key_vars, "draw"), names(rows))
   units <- vctrs::vec_unique(listing[unit_vars])
   drawn <- dplyr::bind_rows(c(lapply(draws, `[[`, "rows"), list(rows)))
@@ -542,7 +547,7 @@ warn_cohort_shortfall <- function(
     schedule$visit %in% 1L &
     !schedule$occasion %in% c(occasion_draws_drawn(draws), occasion)
   master_rows <- as.data.frame(master)
-  # Two hits of one unit can sit in different panels.
+  # Two hits of one unit can be in different panels.
   at <- match(
     make_group_key(pools, c(psu_vars, hits)),
     make_group_key(master_rows, c(psu_vars, hits))
@@ -564,13 +569,14 @@ warn_cohort_shortfall <- function(
   n <- nrow(keys)
   warn_samplyr(
     c(
-      "Stage {stage}: {n} pool{?s} will not last the schedule's cohorts.",
+      "Stage {stage}: {n} pool{?s} {?has/have} too few units for the
+       cohorts of the schedule.",
       "x" = "{cli::qty(n)}Pool{?s}: {format_pool_sample(format_key_preview(keys))}.",
-      "i" = "{cli::qty(n)}{?It holds/Each holds} fewer units that no cohort
-             drew than this cohort's take times the cohorts still to open
-             there. A later cohort is then cut short, or refused once no unit
-             is left, unless the listing gains units.",
-      "i" = "Take fewer units per cohort, or list new units in
+      "i" = "{cli::qty(n)}{?It has/Each has} fewer undrawn units than the
+             sample size of this cohort times the cohorts still to open. A
+             later cohort then selects fewer units, or stops with an error
+             once no unit is left, unless units are added to the listing.",
+      "i" = "Select fewer units per cohort, or list new units in
              {cli::qty(n)}{?that pool/those pools} before {?its/their} next
              cohort."
     ),
@@ -587,13 +593,13 @@ warn_cohort_shortfall <- function(
   invisible(NULL)
 }
 
-#' Each pool's take, sized on the whole listing
+#' Each pool's sample size, set on the entire listing
 #'
-#' A cohort draws from the units earlier cohorts left, but `frac` and an
-#' allocation size its take on every unit listed, as `n` is, so each cohort
-#' takes the same share of the listing. A take above what is left takes it
-#' all, which the draw reports. `NULL` when the take does not depend on the
-#' pool's size.
+#' A cohort is drawn from the units left by earlier cohorts, but `frac` and
+#' an allocation set its sample size on every unit listed, as `n` is, so each
+#' cohort has the same share of the listing. A sample size above the units
+#' left selects them all, which the draw reports. `NULL` when the sample size
+#' does not depend on the pool's size.
 #' @noRd
 cohort_listing_takes <- function(units, spec, stage, psu_vars, strata_vars) {
   draw <- spec$draw_spec
@@ -633,23 +639,24 @@ cohort_listing_takes <- function(units, spec, stage, psu_vars, strata_vars) {
   )
 }
 
-#' Report a cohort stage that took every unit earlier cohorts left
+#' Report a cohort stage at which every unit left by earlier cohorts was
+#' selected
 #'
-#' The census warning says the stage contributes no variance. A cohort is
-#' weighted to the whole listing, so where earlier cohorts drew from a pool
-#' its units still vary between samples.
+#' The census warning states that the stage contributes no variance. A cohort is
+#' weighted to the entire listing, so where earlier cohorts drew from a pool its
+#' units still vary between samples.
 #' @noRd
 warn_cohort_census <- function(stage, x, call = caller_env()) {
   warn_samplyr(
     c(
-      "Stage {stage}: selected every unit that earlier cohorts did not draw,
-       in the pools it executed.",
+      "Stage {stage}: every unit not drawn by earlier cohorts is selected,
+       in the pools of this call.",
       "x" = "Requested {x$n_requested}
              {plural_quantity(x$n_requested)}unit{?s}, selected all
              {x$n_actual} available.",
       pool_lines(x, "Exhausted pools"),
-      "i" = "Where earlier cohorts drew from a pool, the new cohort is
-             weighted to the whole listing, so the stage still contributes
+      "i" = "Where earlier cohorts drew from a pool, the weights of the new
+             cohort are computed on the whole listing, so the stage still has
              sampling variance there."
     ),
     class = "samplyr_warning_census",
@@ -660,11 +667,12 @@ warn_cohort_census <- function(stage, x, call = caller_env()) {
   )
 }
 
-#' Refuse a cohort whose pools earlier cohorts drew whole
+#' Stop with an error for a cohort whose pools were selected in full by
+#' earlier cohorts
 #'
-#' Leaving out the earlier units leaves no row of such a pool, so the draw
-#' would never see it. A stratum would drop out of the totals, and a
-#' primary unit would read as empty although it is not.
+#' With the earlier units left out, such a pool has no row, so the draw would
+#' never read it. A stratum would drop out of the totals, and a primary unit
+#' would be read as empty although it is not.
 #' @noRd
 check_cohort_exhausted <- function(
   keys,
@@ -683,13 +691,13 @@ check_cohort_exhausted <- function(
   n <- nrow(pools)
   abort_samplyr(
     c(
-      "{n} pool{?s} of this cohort {?has/have} no unit that earlier cohorts
-       did not draw.",
+      "In {n} pool{?s} of this cohort, every unit was drawn by earlier
+       cohorts.",
       "x" = "{cli::qty(n)}Pool{?s}: {format_pool_sample(format_key_preview(pools))}.",
-      "i" = "A cohort draws only units no earlier cohort drew, so the
-             listing needs new units in every pool it draws from.",
-      "i" = "List the units added since, or take fewer units per cohort so
-             the listing lasts the schedule."
+      "i" = "A cohort is drawn from the units not drawn by earlier cohorts,
+             so the listing requires new units in every pool of the cohort.",
+      "i" = "List the units added since, or select fewer units per
+             cohort."
     ),
     class = "samplyr_error_cohort_exhausted",
     call = call
@@ -709,13 +717,13 @@ cohort_pool_key <- function(psu_key, strata) {
   make_group_key(df, names(df))
 }
 
-#' Record in a cohort's digest the units its exclusion left out
+#' Record in a cohort's digest the units left out by its exclusion
 #'
-#' Each pool of the cohort stage gets `n_excluded`, the units of its listing
-#' that earlier cohorts drew. The recorded chances stay those of the draw,
-#' over the `N` units left, and `chance * N / (N + n_excluded)` is the
-#' chance the weights use. A first cohort, and every stage below the cohort
-#' stage, leave none out.
+#' Each pool of the cohort stage has `n_excluded`, the units of its listing
+#' drawn by earlier cohorts. The recorded `chance` values stay those of the
+#' draw, over the `N` units left, and `chance * N / (N + n_excluded)` is the
+#' value used for the weights. No unit is left out for a first cohort or at
+#' a stage below the cohort stage.
 #' @noRd
 record_cohort_exclusion <- function(part, prior, view, pools, design) {
   if (is_null(part)) {
@@ -789,12 +797,12 @@ carry_unit_columns <- function(listing, master, by, vars) {
   listing
 }
 
-#' Weight a cohort's draw to the whole listing
+#' Weight a cohort's draw to the entire listing
 #'
-#' An equal-probability draw of `n` from the `R` units left in a pool gives
-#' each unit of the listing the chance `n / (R + U)`, with `U` the units
-#' left out, so the stage's weight and population count are scaled by
-#' `(R + U) / R`.
+#' In an equal-probability draw of `n` from the `R` units left in a pool, each
+#' unit of the listing has the probability `n / (R + U)`, with `U` the units
+#' left out, so the stage's weight and population count are scaled by `(R + U) /
+#' R`.
 #' @noRd
 cohort_reweight <- function(rows, pools) {
   if (is_null(pools)) {
@@ -818,6 +826,42 @@ cohort_reweight <- function(rows, pools) {
   rows
 }
 
+#' Keep the rows of the hits an occasion opens in a listing that names hits
+#'
+#' A growing listing of a stage below a with-replacement stage has rows for
+#' every hit of the master. The rows of hits of other panels are left out.
+#' The rows of a hit the master does not have are kept, so the draw reports
+#' them.
+#' @noRd
+occasion_listing_hits <- function(frames, master, view) {
+  # A replay passes the call's frames as one list.
+  nested <- length(frames) == 1L &&
+    is.list(frames[[1L]]) &&
+    !is.data.frame(frames[[1L]])
+  inner <- if (nested) frames[[1L]] else frames
+  if (length(inner) == 0L || !is.data.frame(inner[[1L]])) {
+    return(frames)
+  }
+  listing <- inner[[1L]]
+  hit_cols <- intersect(stage_columns(names(master), "draw"), names(listing))
+  parents <- collect_ancestor_cluster_vars(
+    get_design(master),
+    min(remaining_stages(master))
+  )
+  keys <- c(parents, hit_cols)
+  if (length(hit_cols) == 0L || !all(keys %in% names(listing))) {
+    return(frames)
+  }
+  rows <- as.data.frame(listing)[keys]
+  other <- vctrs::vec_in(rows, as.data.frame(master)[keys]) &
+    !vctrs::vec_in(rows, as.data.frame(view)[keys])
+  if (!any(other)) {
+    return(frames)
+  }
+  inner[[1L]] <- listing[!other, , drop = FALSE]
+  if (nested) list(inner) else inner
+}
+
 #' The master restricted to one occasion's units, as a sample in its own right
 #'
 #' Its integrity record is rebuilt for the rows it keeps, so the continuation
@@ -833,7 +877,7 @@ occasion_draw_view <- function(master, keep) {
   meta <- attr(master, "metadata")
   meta$per_occasion_draws <- NULL
   if (!is_null(meta$unit_columns)) {
-    # Judged on the whole master, so every cohort carries the same columns.
+    # Read on the entire master, so every cohort has the same columns.
     carry <- sample_unit_columns(master, design, max(stages))
     meta$unit_columns$vars <- carry$vars
     meta$unit_columns$judged <- union(carry$judged, names(data))
@@ -1062,7 +1106,8 @@ panel_permanent_rows <- function(data, record) {
   permanent
 }
 
-#' Refuse an ordinary continuation of a master whose occasions are being drawn
+#' Stop with an error for an ordinary continuation of a master whose
+#' occasions are being drawn
 #' @noRd
 check_no_occasion_draws <- function(x, call = caller_env()) {
   drawn <- occasion_draws_drawn(occasion_draws(x))
@@ -1075,8 +1120,8 @@ check_no_occasion_draws <- function(x, call = caller_env()) {
   ) {
     abort_samplyr(
       c(
-        "This master's schedule opens several cohorts per panel, so its later
-         stages are drawn one cohort at a time.",
+        "The schedule of this master opens several cohorts per panel, so its
+         later stages are drawn one cohort at a time.",
         "i" = "Draw each cohort where it opens:
                {.code execute(master, listing, period = p, subround = s)}."
       ),
@@ -1102,10 +1147,10 @@ check_no_occasion_draws <- function(x, call = caller_env()) {
 #' The sample of an occasion whose later stages are drawn, before the master is
 #' complete
 #'
-#' Its weights are exact. It is marked provisional, because the two-phase
-#' variance of an occasion reads the whole master as its first phase, and
-#' the verbs that need that phase refuse it until the last occasion is
-#' drawn.
+#' Its weights are exact. It is marked provisional, because the entire
+#' master is the first phase of the two-phase variance of an occasion, and
+#' the functions that require that phase reject it until the last occasion
+#' is drawn.
 #' @noRd
 materialize_drawn_occasion <- function(
   master,
@@ -1142,14 +1187,14 @@ materialize_drawn_occasion <- function(
   )
 }
 
-#' The realization a provisional occasion reads
+#' The realization read for a provisional occasion
 #'
 #' Its fingerprint describes its own rows, so two occasions of one master
 #' cannot be matched by it. `master` identifies the master's first stages,
-#' which later draws leave as they are, and `draws` each draw the rows come
-#' from, by the occasion it opened at. `history` holds every draw of the
-#' master the occasion was read from. A draw numbers its units after those of
-#' the draws before it, so draws held by one master never share a number,
+#' which are unchanged by later draws, and `draws` the draw of each row, by
+#' the occasion it opened at. `history` contains every draw of the master the
+#' occasion was read from. The units of a draw are numbered after those of
+#' the draws before it, so the draws of one master never share a number,
 #' while two draws made into separate copies of a master can.
 #' @param rows The occasion's rows, or its source's.
 #' @noRd
@@ -1188,11 +1233,12 @@ provisional_realization <- function(master, rows) {
   )
 }
 
-#' The rows an occasion reads, from the draws of its units' current cohorts
+#' The rows of an occasion, from the draws of its units' current cohorts
 #'
 #' Each active panel's units come from the draw where its current cohort
-#' opened, and permanent units from the draw that took them. An occasion whose
-#' cohorts are not all drawn is refused, naming the occasions to draw.
+#' opened, and permanent units from the draw that selected them. An occasion
+#' whose cohorts are not all drawn is rejected, with the occasions to draw
+#' named.
 #' @noRd
 occasion_draw_source <- function(
   master,
@@ -1215,15 +1261,15 @@ occasion_draw_source <- function(
   if (length(missing) > 0L) {
     abort_samplyr(
       c(
-        "An occasion can only be materialized once its later stages are drawn.",
+        "An occasion can be returned only once its later stages are drawn.",
         "x" = "The design has unexecuted stages: {remaining}.",
         "i" = if (length(drawn) > 0L) {
           "Drawn so far: {occasion_phrase(drawn, record$schedule)}."
         },
-        "i" = "{occasion_phrase(occasion, record$schedule, upper = TRUE)} reads
-               the units drawn at {occasion_phrase(needed, record$schedule)}.
-               Draw {occasion_phrase(missing, record$schedule)} with its
-               listing:
+        "i" = "{.fn execute} returns
+               {occasion_phrase(occasion, record$schedule)} from the units
+               drawn at {occasion_phrase(needed, record$schedule)}. Draw
+               {occasion_phrase(missing, record$schedule)} with its listing:
                {.code execute(master, listing, period = p, subround = s)}."
       ),
       class = "samplyr_error_occasion_incomplete_master",
@@ -1245,8 +1291,8 @@ occasion_draw_source <- function(
   stages <- sort(unique(c(get_stages_executed(master), first$stages)))
   meta <- attr(master, "metadata")
 
-  # A primary unit its cohort's draw found empty has no row here, and the
-  # export refuses it only if the occasion keeps the draw's record of it.
+  # A primary unit empty in its cohort's draw has no row here, and it is
+  # rejected at export only if the occasion keeps the draw's record of it.
   vars <- first$design$stages[[1L]]$clusters$vars
   units <- as.data.frame(master)
   opened <- cohort_opening(record, units$.panel, occasion)
@@ -1282,7 +1328,7 @@ occasion_draw_source <- function(
 #' on `vars`, or with `inside = FALSE` the parents whose primary unit is not.
 #' A unit drawn with replacement is matched by hit, on the rows of the record,
 #' and a parent is kept while one of its rows is. A record without those keys
-#' is kept whole.
+#' is kept in full.
 #' @noRd
 keep_empty_parents <- function(records, vars, units, inside = TRUE) {
   records <- lapply(records, function(r) {

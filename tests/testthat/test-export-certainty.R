@@ -1,6 +1,6 @@
-## Units taken with probability one
+## Units selected with probability one
 
-test_that("PPS WOR with certainty creates separate take-all stratum", {
+test_that("PPS WOR with certainty units is exported with a separate take-all stratum", {
   skip_if_not_installed("survey")
   frame <- data.frame(
     id = 1:10,
@@ -26,7 +26,7 @@ test_that("PPS WOR with certainty creates separate take-all stratum", {
   expect_true(all(survey::SE(est) > 0))
 })
 
-test_that("PPS WOR with certainty + user strata creates interaction strata", {
+test_that("PPS WOR with certainty units and user strata gives crossed strata", {
   skip_if_not_installed("survey")
   frame <- data.frame(
     id = 1:20,
@@ -50,7 +50,7 @@ test_that("PPS WOR with certainty + user strata creates interaction strata", {
   expect_true(all(survey::SE(est) > 0))
 })
 
-test_that("PPS WOR without certainty does not add .cert_stratum", {
+test_that("PPS WOR without certainty units has no certainty stratum", {
   skip_if_not_installed("survey")
   frame <- data.frame(
     id = 1:10,
@@ -66,7 +66,7 @@ test_that("PPS WOR without certainty does not add .cert_stratum", {
   expect_false(".cert_stratum" %in% names(svy$variables))
 })
 
-test_that("certainty stratum gives lower df than without separation", {
+test_that("the certainty stratum lowers the degrees of freedom by one", {
   skip_if_not_installed("survey")
   frame <- data.frame(
     id = 1:10,
@@ -89,9 +89,9 @@ test_that("certainty stratum gives lower df than without separation", {
   expect_true(df_with < nrow(result) - 1)
 })
 
-# A unit capped at probability one by the PPS calculation is the same object
-# as one named by certainty_size and exports the same way. The frame is
-# deterministic: units 1-3 cap at one under n = 10.
+# A unit with probability capped at one by the PPS calculation is a certainty
+# unit, as one given by certainty_size, and is exported in the same way. The
+# frame is fixed: units 1 to 3 are capped at one with n = 10.
 cert_export_frame <- function() {
   frame <- data.frame(id = seq_len(60), mos = c(500, 400, 300, rep(10, 57)))
   frame$y <- frame$mos * 2 + (frame$id %% 7)
@@ -105,7 +105,7 @@ test_that("automatic and explicit certainty export identically", {
   automatic <- sampling_design() |>
     draw(n = 10, method = "pps_brewer", mos = mos) |>
     execute(frame, seed = 11)
-  # certainty_size = 250 names exactly the units the calculation caps.
+  # certainty_size = 250 gives exactly the units capped by the calculation.
   explicit <- sampling_design() |>
     draw(n = 10, method = "pps_brewer", mos = mos, certainty_size = 250) |>
     execute(frame, seed = 11)
@@ -125,7 +125,7 @@ test_that("automatic and explicit certainty export identically", {
   expect_identical(svy_auto$call$strata, svy_expl$call$strata)
 })
 
-test_that("PPS-WOR certainty units get a take-all stratum", {
+test_that("PPS WOR certainty units form a take-all stratum", {
   skip_if_not_installed("survey")
 
   sample <- sampling_design() |>
@@ -140,7 +140,7 @@ test_that("PPS-WOR certainty units get a take-all stratum", {
   )
 })
 
-test_that("cube certainty units get a take-all stratum", {
+test_that("cube certainty units form a take-all stratum", {
   skip_if_not_installed("survey")
 
   frame <- cert_export_frame()
@@ -150,15 +150,15 @@ test_that("cube certainty units get a take-all stratum", {
     draw(n = 10, method = "cube", mos = mos, aux = c(x)) |>
     execute(frame, seed = 3)
 
-  # cube is not in pps_wor_methods but exports under the PPS-WOR treatment.
+  # cube is not in pps_wor_methods but is exported as PPS WOR.
   expect_true(any(sample$.certainty_1))
   expect_equal(deparse(as_svydesign(sample)$call$strata), "~.cert_stratum")
 })
 
-test_that("random-size designs do not acquire a take-all stratum", {
+test_that("random-size designs have no take-all stratum", {
   skip_if_not_installed("survey")
 
-  # pps_poisson exports under the Poisson treatment, with no take-all stratum.
+  # pps_poisson is exported as Poisson sampling, with no take-all stratum.
   sample <- suppressWarnings(
     sampling_design() |>
       draw(n = 10, method = "pps_poisson", mos = mos) |>
@@ -195,11 +195,11 @@ test_that("probability-one units do not change the Poisson variance family", {
   expect_s3_class(as_svydesign(bernoulli), "survey.design")
 })
 
-## Stage-1 units taken with probability 1 in the replicate export
+## Stage-1 units selected with probability 1 in the replicate export
 
 # A jackknife of a total gives the linearized variance of the same strata
-# and units, so each expectation is the design the conversion should build,
-# written for survey directly. Inside a PSU taken with certainty, stage 2
+# and units, so each expected value is the design of the conversion,
+# written for survey directly. Within a PSU selected with certainty, stage 2
 # keeps its correction, given as the stage-2 population count. Elsewhere a
 # count of 1e300 leaves a factor of 1 in double precision.
 replicate_se <- function(sample, type = "JKn") {
@@ -220,7 +220,7 @@ direct_se <- function(data, ids, strata, fpc = NULL) {
   as.vector(survey::SE(survey::svytotal(~y, svy)))
 }
 
-test_that("a first stage taken whole leaves its later stage's variance", {
+test_that("after a first stage selected in full, the variance is that of the later stage", {
   skip_if_not_installed("survey")
   frame <- data.frame(psu = rep(1:12, each = 6), id = 1:72)
   frame$y <- frame$id %% 5 + frame$psu
@@ -246,10 +246,10 @@ test_that("a first stage taken whole leaves its later stage's variance", {
     as_svrepdesign(sample, type = "JK1"),
     class = "samplyr_error_svrep_conversion_failed"
   )
-  expect_match(conditionMessage(err), "taken with probability 1", fixed = TRUE)
+  expect_match(conditionMessage(err), "selected with certainty", fixed = TRUE)
 })
 
-test_that("a stratum taken whole is read as certainty units", {
+test_that("the units of a stratum selected in full are certainty units", {
   skip_if_not_installed("survey")
   frame <- data.frame(
     h = rep(c("whole", "drawn"), times = c(4, 8) * 6),
@@ -266,8 +266,8 @@ test_that("a stratum taken whole is read as certainty units", {
     draw(n = 3)
   sample <- execute(design, frame, seed = 2)
   data <- as.data.frame(sample)
-  # The whole stratum's PSUs are strata of their households, 3 drawn of 6,
-  # and the drawn stratum's PSUs are drawn with replacement.
+  # PSUs of the stratum selected in full are strata of households, 3 of 6,
+  # and PSUs of the other stratum are treated as drawn with replacement.
   sure <- data$h == "whole"
   data$unit <- ifelse(sure, paste("hh", data$id), paste("psu", data$psu))
   data$stratum <- ifelse(sure, paste("psu", data$psu), "drawn")
@@ -281,24 +281,24 @@ test_that("a stratum taken whole is read as certainty units", {
     class = "samplyr_warning_replicate_wr_first_stage"
   )
 
-  # The report reads the same conversion from the frame.
+  # The report states the same conversion from the frame.
   report <- variance_estimators(design, frame)
   status <- function(type) {
     report$status[
       report$call == sprintf('as_svrepdesign(x, type = "%s")', type)
     ]
   }
-  expect_identical(status("JK1"), "refused")
+  expect_identical(status("JK1"), "unsupported")
   expect_identical(status("JKn"), "approximate")
-  # Each whole PSU keeps three households, which BRR cannot pair.
-  expect_identical(status("BRR"), "refused")
+  # Each PSU selected in full has three households, which BRR cannot pair.
+  expect_identical(status("BRR"), "unsupported")
   expect_error(
     as_svrepdesign(sample, type = "BRR"),
     class = "samplyr_error_svrep_conversion_failed"
   )
 })
 
-test_that("a single stage taken whole keeps its exact correction", {
+test_that("a single stage selected in full keeps its exact correction", {
   skip_if_not_installed("survey")
   frame <- data.frame(h = rep(c("all", "part"), c(5, 40)), id = 1:45)
   frame$y <- frame$id %% 6
@@ -317,14 +317,14 @@ test_that("a single stage taken whole keeps its exact correction", {
 ## A census at every stage
 
 # Oracle: a census estimates the population total exactly, with no
-# sampling variance, whatever the method that took it.
+# sampling variance, for every selection method.
 expect_census <- function(design, total, info = NULL) {
   est <- survey::svytotal(~y, design)
   expect_equal(unname(coef(est)), total, info = info)
   expect_equal(as.vector(survey::SE(est)), 0, info = info)
 }
 
-test_that("a census exports with zero variance whatever the method", {
+test_that("a census is exported with zero variance for every method", {
   skip_if_slow()
   skip_if_not_installed("survey")
   frame <- data.frame(id = 1:4, mos = c(10, 20, 30, 40), y = c(2, 10, 3, 9))
@@ -340,7 +340,7 @@ test_that("a census exports with zero variance whatever the method", {
       info = method
     )
     for (type in c("bootstrap", "JKn", "subbootstrap", "mrbbootstrap")) {
-      # The with-replacement reading warns; a census has nothing to read.
+      # The export with replacement warns, and a census has no variance.
       rep <- withr::with_seed(
         1,
         as_svrepdesign(
@@ -380,7 +380,7 @@ test_that("a census exports with zero variance whatever the method", {
     24
   )
 
-  # Population counts of one: each stratum holds one unit.
+  # Population counts of one: each stratum has one unit.
   strata <- transform(frame, st = id)
   sample <- sampling_design() |>
     stratify_by(st) |>
@@ -412,7 +412,7 @@ test_that("a census exports with zero variance whatever the method", {
   )
 })
 
-test_that("a PPS phase 2 taking all of phase 1 leaves phase 1's variance", {
+test_that("a PPS phase 2 of all of phase 1 has the variance of phase 1", {
   skip_if_not_installed("survey")
   frame <- data.frame(id = 1:20, y = 1:20, m = 1:20)
   phase1 <- sampling_design() |> draw(n = 8) |> execute(frame, seed = 2)
@@ -431,10 +431,10 @@ test_that("a PPS phase 2 taking all of phase 1 leaves phase 1's variance", {
   }
 })
 
-test_that("a single primary unit taken with certainty exports", {
+test_that("a single primary unit selected with certainty is exported", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  # One element: the population, taken with weight one.
+  # One element: the population, selected with weight one.
   for (method in c("srswor", "pps_brewer")) {
     design <- if (method == "srswor") {
       sampling_design() |> cluster_by(id) |> draw(n = 1)
@@ -446,7 +446,7 @@ test_that("a single primary unit taken with certainty exports", {
     one <- execute(design, data.frame(id = 1L, mos = 1, y = 7), seed = 1)
     expect_census(as_svydesign(one), 7, info = method)
     expect_census(as_svydesign(one, stages = 1), 7, info = method)
-    # survey's JKn refuses an SRS census of every stratum, as it always has.
+    # survey stops for JKn on an SRS census of every stratum.
     types <- c("bootstrap", "rwyb", if (method != "srswor") "JKn")
     for (type in types) {
       rep <- suppressWarnings(
@@ -489,7 +489,7 @@ test_that("a single primary unit taken with certainty exports", {
     )
   }
 
-  # Strata below the parent divide it, they do not make several parents.
+  # Strata below the parent divide it into parts, not into several parents.
   frame <- data.frame(
     psu = 1L,
     hh = 1:6,
@@ -547,7 +547,7 @@ test_that("a single primary unit taken with certainty exports", {
     target
   )
 
-  # One unit drawn from several has no variance to estimate.
+  # One unit drawn among several gives no variance estimate.
   frame <- data.frame(psu = rep(1:3, each = 2), y = 1:6)
   lone <- sampling_design() |>
     cluster_by(psu) |>
@@ -559,10 +559,14 @@ test_that("a single primary unit taken with certainty exports", {
   )
 })
 
+# Phase 1 selects the only PSU of the frame in full and subsamples it. A
+# phase 2 stratified across it is exported with survey::twophase(), which
+# requires two phase-1 units although this one is a certainty unit, so the
+# message names the certainty and not a draw among several.
 test_that("phase 2 of a one-unit population phase 1 is a sample of it", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  # The proof reads the sample alone, so the frame digest changes nothing.
+  # The check uses the sample only, so the frame digest has no effect.
   population <- data.frame(id = 1L, mos = 1, y = 7)
   first <- list(
     srswor = sampling_design() |> draw(n = 1),
@@ -583,7 +587,7 @@ test_that("phase 2 of a one-unit population phase 1 is a sample of it", {
         } else {
           sampling_design() |> draw(n = 1, method = method, mos = mos)
         }
-        phase2 <- execute(design2, phase1, seed = 1)
+        phase2 <- execute(design2, phase1, seed = 2)
         expect_census(
           as_svydesign(phase2),
           7,
@@ -593,7 +597,7 @@ test_that("phase 2 of a one-unit population phase 1 is a sample of it", {
     }
   }
 
-  # Phase 1 is one certain cluster holding the whole population.
+  # Phase 1 is one certainty cluster with the whole population.
   frame <- data.frame(psu = 1L, hh = 1:6, m = 1:6, y = c(3, 1, 4, 1, 5, 9))
   srs <- sampling_design() |> draw(n = 3)
   for (digest in c("summary", "none")) {
@@ -601,7 +605,7 @@ test_that("phase 2 of a one-unit population phase 1 is a sample of it", {
       cluster_by(psu) |>
       draw(n = 1) |>
       execute(frame, seed = 1, frame_digest = digest)
-    phase2 <- execute(srs, phase1, seed = 1)
+    phase2 <- execute(srs, phase1, seed = 2)
     # Oracle: the SRS variance of 3 of the 6 population units.
     est <- survey::svytotal(~y, as_svydesign(phase2))
     expect_equal(unname(coef(est)), 2 * sum(phase2$y), info = digest)
@@ -611,22 +615,22 @@ test_that("phase 2 of a one-unit population phase 1 is a sample of it", {
       info = digest
     )
   }
-  # A phase 1 changed after execution is not read as fixed.
+  # A phase 1 modified after execution is not treated as fixed.
   changed <- suppressWarnings(
-    execute(srs, phase1[-1, ], seed = 1),
+    execute(srs, phase1[-1, ], seed = 2),
     classes = "samplyr_warning_modified_sample"
   )
   expect_false(samplyr:::phase1_is_fixed_one_unit(phase1[-1, ]))
   expect_error(as_svydesign(changed), class = "samplyr_error_modified_sample")
   sampford <- sampling_design() |> draw(n = 3, method = "pps_sampford", mos = m)
-  phase2 <- execute(sampford, phase1, seed = 1)
-  direct <- execute(sampford, frame, seed = 1)
+  phase2 <- execute(sampford, phase1, seed = 2)
+  direct <- execute(sampford, frame, seed = 2)
   expect_identical(phase2$hh, direct$hh)
   expect_equal(
     survey::SE(survey::svytotal(~y, as_svydesign(phase2))),
     survey::SE(survey::svytotal(~y, as_svydesign(direct)))
   )
-  # Random groups need a replicated execution, which only the sample shows.
+  # Random groups require a replicated execution, recorded in the sample.
   from_sample <- variance_estimators(phase2)
   from_frame <- variance_estimators(sampford, frame)
   other <- from_sample$estimator != "Random groups"
@@ -651,18 +655,18 @@ test_that("phase 2 of a one-unit population phase 1 is a sample of it", {
   phase2 <- execute(
     sampling_design() |> draw(n = 1, method = "pps_sampford", mos = mos),
     phase1,
-    seed = 1
+    seed = 2
   )
   err <- expect_error(
     as_svydesign(phase2),
     class = "samplyr_error_export_one_unit"
   )
-  expect_match(conditionMessage(err), "not taken with certainty", fixed = TRUE)
+  expect_match(
+    conditionMessage(err),
+    "not selected with certainty",
+    fixed = TRUE
+  )
 
-  # Phase 1 takes the frame's only PSU whole and subsamples it. A phase 2
-  # stratified across it goes to survey's two-phase design, which refuses
-  # one phase-1 unit although it was taken with certainty, so the reason
-  # names the certainty rather than a draw from several.
   frame <- data.frame(psu = 1, id = 1:12, g = rep(c("a", "b"), 6), y = 1:12)
   first <- sampling_design() |>
     add_stage() |>
@@ -677,16 +681,16 @@ test_that("phase 2 of a one-unit population phase 1 is a sample of it", {
     as_svydesign(phase2),
     class = "samplyr_error_export_one_unit"
   )
-  expect_match(conditionMessage(err), "taken with certainty", fixed = TRUE)
+  expect_match(conditionMessage(err), "selected with certainty", fixed = TRUE)
   expect_no_match(
     conditionMessage(err),
-    "not taken with certainty",
+    "not selected with certainty",
     fixed = TRUE
   )
   row <- variance_estimators(phase2)[1, ]
-  expect_identical(row$status, "refused")
-  expect_match(row$note, "taken with certainty", fixed = TRUE)
-  # The two routes the message names give a design.
+  expect_identical(row$status, "unsupported")
+  expect_match(row$note, "selected with certainty", fixed = TRUE)
+  # The two exports named in the message give a design.
   within <- execute(sampling_design() |> draw(n = 4), phase1, seed = 2)
   expect_s3_class(as_svydesign(within), "survey.design2")
   reps <- execute(across, execute(first, frame, seed = 1, reps = 4), seed = 2)
@@ -695,19 +699,18 @@ test_that("phase 2 of a one-unit population phase 1 is a sample of it", {
     as_svrepdesign(reps, type = "random_groups")
   ))
   expect_gt(as.vector(se), 0)
-  # A phase 1 of several units keeps the two-phase export.
+  # A phase 1 of several units is exported as two phases.
   phase1 <- sampling_design() |>
     draw(n = 20) |>
     execute(data.frame(id = 1:20, m = 1:20, y = 1:20), seed = 1)
-  phase2 <- execute(sampford, phase1, seed = 1)
+  phase2 <- execute(sampford, phase1, seed = 2)
   expect_s3_class(as_svydesign(phase2), "twophase2")
 })
 
 test_that("final weights of one do not make phase 1 the population", {
   skip_if_not_installed("survey")
-  # One of two clusters, then its only household drawn twice with
-  # replacement: the stage weights 2 and 0.5 cancel. Totals 20 and 40 are
-  # equally likely, so the true variance is 100, not 0.
+  # One of two clusters, its only household drawn twice with replacement:
+  # weights 2 and 0.5 cancel, totals 20 and 40 give a true variance of 100.
   frame <- data.frame(psu = 1:2, hh = 1:2, mos = 1, y = c(10, 20))
   design1 <- sampling_design() |>
     cluster_by(psu) |>
@@ -730,7 +733,7 @@ test_that("final weights of one do not make phase 1 the population", {
     )
   }
 
-  # A random-size phase 1 that drew only its certain unit left four out.
+  # A random-size phase 1 that selected only its certainty unit omitted four.
   frame <- data.frame(id = 1:5, mos = c(100, 1, 1, 1, 1), y = c(50, 1:4))
   for (digest in c("summary", "none")) {
     phase1 <- suppressWarnings(
@@ -749,7 +752,7 @@ test_that("final weights of one do not make phase 1 the population", {
     )
     expect_error(as_svydesign(phase2), class = "samplyr_error_twophase_poisson")
   }
-  # A Bernoulli stage of fraction one gives every unit chance one.
+  # A Bernoulli stage of fraction one gives every unit probability one.
   phase1 <- sampling_design() |>
     draw(frac = 1, method = "bernoulli") |>
     execute(
@@ -766,12 +769,11 @@ test_that("final weights of one do not make phase 1 the population", {
   expect_census(as_svydesign(phase2), 7)
 })
 
-test_that("a phase 1 changed after execution proves no unit certain", {
+test_that("a phase 1 modified after execution has no unit treated as certain", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  # Clusters 1 and 2 are certain and the third draw is random. Removing
-  # the random cluster's rows leaves only certain ones, which proves
-  # nothing about the hits the phase drew.
+  # Clusters 1 and 2 are certainty units and the third draw is random. Without
+  # the rows of the random cluster, the hits of the phase are unknown.
   frame <- data.frame(
     psu = rep(1:4, each = 6),
     hh = rep(1:6, 4),
@@ -809,7 +811,7 @@ test_that("a phase 1 changed after execution proves no unit certain", {
     expect_false(all(phase1$.certainty_1))
     cut <- phase1[phase1$.certainty_1, ]
     expect_false(samplyr:::sample_realization_status(cut)$ok)
-    # The rows left are all certain, and still prove no stage certain.
+    # The remaining rows are all certainty units, and no stage is certain.
     expect_length(samplyr:::phase_wr_stages_certain(cut, two, 1:2), 0L)
     refused(cut, method)
     refused(cut[cut$psu == cut$psu[1], ], paste(method, "one cluster"))
@@ -818,14 +820,14 @@ test_that("a phase 1 changed after execution proves no unit certain", {
       draw(n = 3, method = method, mos = mos, certainty_size = 50)
     phase1 <- execute(one, frame, seed = 1)
     phase2 <- refused(phase1[phase1$.certainty_1, ], method)
-    # Unmodified, the same phase 2 is refused for its random hits.
+    # Unmodified, the same phase 2 is rejected for its random hits.
     expect_error(
       as_svydesign(execute(within, phase1, seed = 2)),
       class = "samplyr_error_twophase_wr_subsample"
     )
   }
-  # The weights still serve, but no export reads the rows as phase 1,
-  # with or without replacement.
+  # The weights are valid, but no export treats the rows as phase 1, with
+  # or without replacement.
   across <- sampling_design() |> draw(n = 3)
   phase1 <- execute(two, frame, seed = 1)
   phase2 <- suppressWarnings(
@@ -849,7 +851,15 @@ test_that("a phase 1 changed after execution proves no unit certain", {
   expect_error(as_svydesign(phase2), class = "samplyr_error_modified_sample")
 })
 
-test_that("a random-size stratum that drew nothing keeps phase 1 random", {
+# Oracle: closed form. Every unit of every pool is selected at the stage,
+# so phase 2 is a sample of that population. A fraction of one, as a value
+# or a table, or a size equal to each population count, where the table
+# gives every stratum of the frame or there are none.
+# Within one certainty cluster, execute() records each pool left empty by a
+# random-size draw. Without such a pool, the pools are those with rows, so
+# a stage in which every unit has probability one is certain, for every
+# method. Without the record, an empty pool cannot be excluded.
+test_that("a random-size stratum with no selected unit keeps phase 1 random", {
   skip_if_slow()
   skip_if_not_installed("survey")
   on.exit(sondage::unregister_method("rs_custom"), add = TRUE)
@@ -862,8 +872,8 @@ test_that("a random-size stratum that drew nothing keeps phase 1 random", {
     fixed_size = FALSE,
     probabilities = "exact"
   )
-  # Unit 1 is taken for sure. Stratum b is random, and where it selects
-  # nothing it leaves no row and no record, so phase 1 is still random.
+  # Unit 1 is selected with certainty. Stratum b is random, and with no unit
+  # selected it has no row and no record, so phase 1 is still random.
   frame <- data.frame(
     st = c("a", rep("b", 4)),
     id = 1:5,
@@ -893,7 +903,7 @@ test_that("a random-size stratum that drew nothing keeps phase 1 random", {
         ),
       list(frame)
     ),
-    # Fraction one is not chance one proportional to size.
+    # A fraction of one is not a probability of one proportional to size.
     pps_poisson_one = list(
       sampling_design() |>
         draw(frac = 1, method = "pps_poisson", mos = mos, on_empty = "silent"),
@@ -919,15 +929,15 @@ test_that("a random-size stratum that drew nothing keeps phase 1 random", {
         draw(frac = half, method = "bernoulli", on_empty = "silent"),
       list(cluster, households)
     ),
-    # One size for every stratum: b's count is not recorded once it drew
-    # nothing.
+    # One size for every stratum: the count of b is not recorded when no
+    # unit is selected there.
     size_value = list(
       sampling_design() |>
         stratify_by(st) |>
         draw(n = 1, method = "bernoulli", on_empty = "silent"),
       list(frame)
     ),
-    # The size exhausts stratum a, and b, larger, drew nothing.
+    # The size is all of stratum a, and no unit of b, larger, is selected.
     size = list(
       sampling_design() |>
         stratify_by(st) |>
@@ -937,7 +947,7 @@ test_that("a random-size stratum that drew nothing keeps phase 1 random", {
   )
   design2 <- sampling_design() |>
     draw(n = 1, method = "pps_sampford", mos = m)
-  # pps_poisson of fraction one warns that its expected size falls short.
+  # pps_poisson of fraction one warns that its expected size is smaller.
   run <- function(args) {
     suppressWarnings(
       do.call(execute, args),
@@ -974,10 +984,6 @@ test_that("a random-size stratum that drew nothing keeps phase 1 random", {
   }
   expect_setequal(reached, names(random))
 
-  # Rung 1: the stage is proved to take every unit of every pool, so phase
-  # 2 is a sample of that population. A fraction of one, as a value or a
-  # table, or a size that reaches each population count, where the table
-  # names every stratum of the frame or there are none.
   ones <- list(
     value = list(
       sampling_design() |> draw(frac = 1, method = "bernoulli"),
@@ -1014,15 +1020,11 @@ test_that("a random-size stratum that drew nothing keeps phase 1 random", {
       phase2 <- execute(design2, phase1, seed = 2)
       expect_census(as_svydesign(phase2), 7, info = paste(name, digest))
       expect_false(
-        identical(variance_estimators(phase2)$status[1], "refused"),
+        identical(variance_estimators(phase2)$status[1], "unsupported"),
         info = paste(name, digest)
       )
     }
   }
-  # Inside one certain cluster, execution records each pool a random-size
-  # draw left empty. Where it names none, the pools are those with rows, so
-  # a stage that took every unit of each with chance one is proved, by any
-  # method. Without the record nothing shows that no pool drew nothing.
   census_of <- function(phase1, info) {
     phase2 <- execute(
       sampling_design() |>
@@ -1038,7 +1040,7 @@ test_that("a random-size stratum that drew nothing keeps phase 1 random", {
       info = info
     )
     expect_false(
-      identical(variance_estimators(phase2)$status[1], "refused"),
+      identical(variance_estimators(phase2)$status[1], "unsupported"),
       info = info
     )
   }
@@ -1071,7 +1073,7 @@ test_that("a random-size stratum that drew nothing keeps phase 1 random", {
   for (method in c("bernoulli", "pps_poisson", "pps_rs_custom")) {
     for (digest in c("summary", "full", "none")) {
       info <- paste(method, digest)
-      # Sizes that reach every count take every unit.
+      # Sizes equal to every count select every unit.
       phase1 <- run(list(
         within(c(1, 4), method),
         cluster,
@@ -1084,7 +1086,7 @@ test_that("a random-size stratum that drew nothing keeps phase 1 random", {
       unknown <- phase1
       attr(unknown, "metadata")$empty_pools <- NULL
       refused(unknown, paste(info, "without the record"))
-      # A size short of a count leaves the stage random, whatever it drew.
+      # A size below a count leaves the stage random, for every outcome.
       for (seed in 1:4) {
         refused(
           run(list(
@@ -1099,7 +1101,7 @@ test_that("a random-size stratum that drew nothing keeps phase 1 random", {
       }
     }
   }
-  # Inside one certain cluster: two of five by equal probabilities.
+  # Within one certainty cluster: two of five by equal probabilities.
   design1 <- sampling_design() |>
     cluster_by(psu) |>
     draw(frac = 1) |>
@@ -1131,12 +1133,11 @@ test_that("a random-size stratum that drew nothing keeps phase 1 random", {
   }
 })
 
-test_that("a unit an empty stage emptied still counts against a fixed phase 1", {
+test_that("a unit without rows below it still prevents a fixed phase 1", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  # Cluster 1 is certain, the other draw takes cluster 2 or 3, and cluster
-  # 2 has no households. Seed 1 draws it, which leaves only cluster 1's
-  # rows, each of weight one: totals 7 and 147 are equally likely.
+  # Cluster 1 is a certainty unit and the empty cluster 2 is selected by seed 1,
+  # so only rows of weight one remain, and totals 7 and 147 are equally likely.
   psus <- data.frame(psu = 1:3, mos = c(100, 1, 1))
   households <- data.frame(
     psu = rep(c(1L, 3L), each = 3),
@@ -1177,7 +1178,7 @@ test_that("a unit an empty stage emptied still counts against a fixed phase 1", 
   phase1 <- execute(brewer, psus, households, seed = 1)
   expect_identical(unique(phase1$psu), 1L)
   expect_true(all(phase1$.weight == 1))
-  # Drawn with replacement: the same seeds leave one cluster's rows.
+  # Drawn with replacement: with the same seeds, the rows of one cluster remain.
   for (method in c("pps_multinomial", "pps_chromy", "pps_systematic_mr")) {
     design1 <- sampling_design() |>
       cluster_by(psu) |>
@@ -1187,7 +1188,7 @@ test_that("a unit an empty stage emptied still counts against a fixed phase 1", 
     for (seed in c(1, 4)) {
       phase1 <- execute(design1, psus, households, seed = seed)
       phase2 <- execute(census2, phase1, seed = 2)
-      # Their correction states no probability, so "full" is refused.
+      # Their correction gives no probability, so "full" is rejected.
       expect_error(
         as_svydesign(
           phase2,
@@ -1203,7 +1204,7 @@ test_that("a unit an empty stage emptied still counts against a fixed phase 1", 
       )
     }
   }
-  # No empty unit: the same refusal, and "approx" uses the weights.
+  # No empty unit: the same error, and "approx" uses the weights.
   all_households <- data.frame(
     psu = rep(1:3, each = 3),
     hh = rep(1:3, 3),
@@ -1227,12 +1228,12 @@ test_that("a unit an empty stage emptied still counts against a fixed phase 1", 
       classes = c(
         "samplyr_warning_lonely_psu",
         "samplyr_warning_twophase_across_units",
-        "samplyr_warning_twophase_approx"
+        "samplyr_warning_twophase_approximation"
       )
     ),
     "twophase"
   )
-  # A cluster drawn at random inside a certain primary unit, then emptied.
+  # A cluster drawn at random within a certainty primary unit, then emptied.
   ssus <- data.frame(psu = 1L, ssu = 1:3)
   inner <- data.frame(
     psu = 1L,
@@ -1257,7 +1258,7 @@ test_that("a unit an empty stage emptied still counts against a fixed phase 1", 
     "survey.design2"
   ))
 
-  # Units taken for sure that are empty keep phase 1 fixed.
+  # Empty certainty units keep phase 1 fixed.
   both <- sampling_design() |>
     cluster_by(psu) |>
     draw(n = 2) |>
@@ -1289,12 +1290,11 @@ test_that("a unit an empty stage emptied still counts against a fixed phase 1", 
   expect_census(as_svydesign(execute(census2, phase1, seed = 2)), 33)
 })
 
-test_that("a stage drawn with replacement that took only certain units states its probabilities", {
+test_that("a stage with replacement of certainty units only gives its probabilities", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  # Rung 1, closed form. Both clusters are certain, so the stage is a
-  # census, and phase 2 draws by equal probabilities (constant size): two of
-  # four of six households is two of six, in each cluster.
+  # Oracle: closed form. Both clusters are certain, a census, and phase 2 has
+  # equal probabilities: two of four of six households is two of six.
   frame <- data.frame(
     psu = rep(1:2, each = 6),
     hh = rep(1:6, 2),
@@ -1336,10 +1336,10 @@ test_that("a stage drawn with replacement that took only certain units states it
     expect_true(all(design$phase1$full$allprob[, 1] == 1), info = method)
     linear <- variance_estimators(phase2)
     linear <- linear[linear$estimator == "Taylor linearization", ]
-    expect_false(identical(linear$status, "refused"), info = method)
+    expect_false(identical(linear$status, "unsupported"), info = method)
   }
-  # Its stage of certainty units adds no variance, as the closed form above
-  # shows, so no systematic approximation is warned of, refused or reported.
+  # Its stage of certainty units has no variance, as in the closed form
+  # above, so no systematic approximation is warned of, rejected or reported.
   expect_no_warning(
     as_svydesign(phase2),
     class = "samplyr_warning_systematic_variance"
@@ -1367,9 +1367,8 @@ test_that("a stage drawn with replacement that took only certain units states it
     "samplyr_error_twophase_stage_probs"
   )
 
-  # Inside each certain region, area 1 is certain and the other draw takes
-  # area 2, which is empty, or area 3. Where both regions draw area 2, every
-  # row left is certain, but the stage was random.
+  # In each region, area 1 is certain and a draw selects the empty area 2 or 3.
+  # With area 2 in both, every row left is certain, but the stage is random.
   regions <- data.frame(reg = 1:2)
   areas <- data.frame(
     reg = rep(1:2, each = 3),
@@ -1422,7 +1421,7 @@ test_that("a stage drawn with replacement that took only certain units states it
     reached,
     c("pps_multinomial", "pps_chromy", "pps_systematic_mr")
   )
-  # Every area certain, area 2 empty: phase 1 took every household.
+  # Every area certain, area 2 empty: phase 1 has every household.
   for (method in c("pps_multinomial", "pps_chromy", "pps_systematic_mr")) {
     design1 <- sampling_design() |>
       cluster_by(reg) |>
@@ -1451,10 +1450,10 @@ test_that("a stage drawn with replacement that took only certain units states it
   }
 })
 
-test_that("a zero row survey's two-phase design cannot place is refused by class", {
+test_that("a zero row that survey::twophase() cannot represent is rejected by class", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  # Cluster 2 has no households, so phase 1 holds it as a zero row.
+  # Cluster 2 has no households, so it is a zero row in phase 1.
   psus <- data.frame(psu = 1:3)
   households <- data.frame(
     psu = rep(c(1L, 3L), each = 3),
@@ -1471,7 +1470,8 @@ test_that("a zero row survey's two-phase design cannot place is refused by class
   phase1 <- execute(census1, psus, households, seed = 1)
   class <- "samplyr_error_twophase_empty_unit"
   expect_refused <- function(design2, phase1, methods, info) {
-    # A stratum of one cluster's households can be smaller than the take.
+    # A stratum of the households of one cluster can be smaller than the
+    # sample size.
     phase2 <- suppressWarnings(
       execute(design2, phase1, seed = 2),
       classes = "samplyr_warning_census"
@@ -1485,7 +1485,7 @@ test_that("a zero row survey's two-phase design cannot place is refused by class
           ),
           classes = c(
             "samplyr_warning_twophase_across_units",
-            "samplyr_warning_twophase_approx"
+            "samplyr_warning_twophase_approximation"
           )
         ),
         class = class,
@@ -1503,7 +1503,7 @@ test_that("a zero row survey's two-phase design cannot place is refused by class
     c("full", "approx", "simple"),
     "household strata"
   )
-  # Every unit phase 2 can draw, beside joint probabilities.
+  # Every unit of phase 2, with joint probabilities.
   expect_refused(
     sampling_design() |>
       draw(frac = 1, method = "pps_sampford", mos = m),
@@ -1519,7 +1519,7 @@ test_that("a zero row survey's two-phase design cannot place is refused by class
     "full",
     "census within clusters"
   )
-  # Two clusters drawn, one of them empty: phase 2 lies in the other.
+  # Two clusters drawn, one of them empty: phase 2 is in the other.
   srs1 <- sampling_design() |>
     cluster_by(psu) |>
     draw(n = 2) |>
@@ -1548,14 +1548,14 @@ test_that("a zero row survey's two-phase design cannot place is refused by class
   }
   expect_gt(reached, 0L)
 
-  # Rung 1, closed form: phase 1 took every household, and two of three in
-  # each cluster by equal probabilities is SRS. The zero row stays.
+  # Oracle: closed form. Phase 1 has every household, and two of three in
+  # each cluster by equal probabilities is SRS. The zero row is kept.
   phase2 <- execute(
     sampling_design() |>
       stratify_by(psu) |>
       draw(n = 2, method = "pps_sampford", mos = m),
     phase1,
-    seed = 1
+    seed = 2
   )
   est <- survey::svytotal(~y, as_svydesign(phase2), na.rm = TRUE)
   expect_equal(unname(coef(est)), 1.5 * sum(phase2$y))
@@ -1567,28 +1567,30 @@ test_that("a zero row survey's two-phase design cannot place is refused by class
       0
     ))
   )
-  expect_false(identical(variance_estimators(phase2)$status[1], "refused"))
+  expect_false(identical(variance_estimators(phase2)$status[1], "unsupported"))
   expect_census(
     suppressWarnings(
       as_svydesign(execute(
         sampling_design() |> draw(frac = 1),
         phase1,
-        seed = 1
+        seed = 2
       )),
       classes = "samplyr_warning_twophase_across_units"
     ),
     77
   )
-  # A census of one household per stratum restates its correction and
-  # drops the strata, so the zero row's stratum never reaches survey, as
-  # the preflight reads it too. Beside joint probabilities it stays refused.
+  # A census of one household per stratum drops the strata, so the zero row's
+  # stratum is not passed to survey. With joint probabilities, it is an error.
   one_each <- execute(
     sampling_design() |> stratify_by(psu, hh) |> draw(frac = 1),
     phase1,
-    seed = 1
+    seed = 2
   )
   expect_census(as_svydesign(one_each), 77)
-  expect_false(identical(variance_estimators(one_each)$status[1], "refused"))
+  expect_false(identical(
+    variance_estimators(one_each)$status[1],
+    "unsupported"
+  ))
   expect_refused(
     sampling_design() |>
       stratify_by(psu, hh) |>
@@ -1599,10 +1601,10 @@ test_that("a zero row survey's two-phase design cannot place is refused by class
   )
 })
 
-test_that("phase 2 inside clusters phase 1 drew with replacement is refused", {
+test_that("phase 2 within clusters drawn with replacement in phase 1 is rejected", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  # Both draws hit cluster 1, each hit is a unit of its own with weight one.
+  # Both draws select cluster 1, and each hit is a unit with weight one.
   frame <- data.frame(
     psu = rep(1:2, each = 3),
     hh = rep(1:3, 2),
@@ -1618,7 +1620,7 @@ test_that("phase 2 inside clusters phase 1 drew with replacement is refused", {
     sampling_design() |> stratify_by(.phase1_draw_1) |> draw(n = 2),
     sampling_design() |> draw(n = 3)
   )) {
-    phase2 <- execute(design2, phase1, seed = 2)
+    phase2 <- execute(design2, phase1, seed = 3)
     for (method in list(NULL, "full")) {
       expect_error(
         as_svydesign(phase2, method = method),
@@ -1637,10 +1639,11 @@ test_that("phase 2 inside clusters phase 1 drew with replacement is refused", {
         invokeRestart("muffleWarning")
       }
     )
-    expect_true("samplyr_warning_twophase_approx" %in% raised)
+    expect_true("samplyr_warning_twophase_approximation" %in% raised)
   }
 
-  # Clusters a certainty rule took once add no with-replacement variance.
+  # Clusters selected once by a certainty rule have no variance with
+  # replacement.
   frame$mos <- 1
   certain <- sampling_design() |>
     cluster_by(psu) |>
@@ -1651,7 +1654,7 @@ test_that("phase 2 inside clusters phase 1 drew with replacement is refused", {
     stratify_by(psu) |>
     draw(n = 2) |>
     execute(certain, seed = 1)
-  # Oracle: stratified SRS, two of each cluster's three households.
+  # Oracle: stratified SRS, two of the three households of each cluster.
   est <- survey::svytotal(~y, as_svydesign(phase2))
   expect_equal(unname(coef(est)), 3 / 2 * sum(phase2$y))
   expect_equal(
@@ -1666,8 +1669,8 @@ test_that("phase 2 inside clusters phase 1 drew with replacement is refused", {
   )
   expect_identical(variance_estimators(phase2)$status[1], "supported")
 
-  # One certain cluster and random hits among the others: refused where it
-  # subsamples a random hit. Clusters reuse their ids in each region.
+  # One certainty cluster and random hits among the others: rejected when a
+  # random hit is subsampled. Cluster ids repeat in each region.
   mixed <- data.frame(
     region = rep(1:2, each = 12),
     psu = rep(rep(1:4, each = 3), 2),
@@ -1690,8 +1693,8 @@ test_that("phase 2 inside clusters phase 1 drew with replacement is refused", {
     class = "samplyr_error_twophase_wr_subsample"
   )
 
-  # A stage drawn with replacement below another also lacks the stage
-  # probabilities. Both routes report the same refusal first.
+  # A stage drawn with replacement below another also has no stage
+  # probabilities. Both routes report the same error first.
   nested <- expand.grid(e = 1:3, ssu = 1:2, psu = 1:4)
   nested$y <- seq_len(nrow(nested))
   phase1 <- sampling_design() |>
@@ -1715,7 +1718,7 @@ test_that("phase 2 inside clusters phase 1 drew with replacement is refused", {
   )
 
   # The advised design: households as a stage of phase 1, phase 2 within
-  # each hit. Oracle: the Hansen-Hurwitz variance of the two hits' totals.
+  # each hit. Oracle: the Hansen-Hurwitz variance of the totals of the two hits.
   phase1 <- sampling_design() |>
     cluster_by(psu) |>
     draw(n = 2, method = "srswr") |>
@@ -1725,7 +1728,7 @@ test_that("phase 2 inside clusters phase 1 drew with replacement is refused", {
   phase2 <- sampling_design() |>
     stratify_by(psu, .phase1_draw_1) |>
     draw(n = 2) |>
-    execute(phase1, seed = 2)
+    execute(phase1, seed = 3)
   est <- survey::svytotal(~y, as_svydesign(phase2))
   totals <- tapply(phase2$y * 3 / 2, phase2$.phase1_draw_1, sum)
   expect_equal(unname(coef(est)), mean(2 * totals))
@@ -1735,8 +1738,8 @@ test_that("phase 2 inside clusters phase 1 drew with replacement is refused", {
 ## Certainty units at a later PPS stage
 
 # Stage 2 is Brewer within each PSU, with two certainty units per PSU.
-# `balanced` puts their values near the probability units' mean, otherwise
-# they are far from it.
+# With `balanced`, their values are near the mean of the other units, and
+# otherwise far from it.
 late_certainty_design <- function(balanced) {
   set.seed(if (balanced) 5 else 4)
   sizes <- if (balanced) rep(12L, 40) else sample(8:14, 40, replace = TRUE)
@@ -1804,7 +1807,7 @@ test_that("later-stage certainty gives a variance in the Monte Carlo band", {
   skip_on_cran()
   skip_if_not_installed("survey")
   case <- late_certainty_design(balanced = FALSE)
-  # Band fixed before the run. The ratio's standard error is about 0.08.
+  # Band fixed before the run. The standard error of the ratio is about 0.08.
   mc <- mc_variance_ratio(
     case$design,
     case$frame,
@@ -1829,7 +1832,7 @@ test_that("stage-1 certainty PSUs give a variance in the Monte Carlo band", {
     M = sample(5:15, 60, replace = TRUE)
   )
   psu$x <- round(exp(stats::rnorm(60, 3, 1)))
-  # One dominant PSU per stratum, so each stratum carries certainty units.
+  # One dominant PSU per stratum, so each stratum has certainty units.
   psu$x[c(1, 31)] <- c(3000, 2500)
   frame <- psu[rep(seq_len(nrow(psu)), psu$M), ]
   frame$eid <- seq_len(nrow(frame))
@@ -1845,7 +1848,7 @@ test_that("stage-1 certainty PSUs give a variance in the Monte Carlo band", {
 
   expect_true(any(execute(design, frame, seed = 1)$.certainty_1))
 
-  # Band fixed before the run. The ratio's standard error is about 0.07.
+  # Band fixed before the run. The standard error of the ratio is about 0.07.
   mc <- mc_variance_ratio(design, frame, "y", reps = 400, export = as_svydesign)
   expect_gt(mc$ratio, 0.75)
   expect_lt(mc$ratio, 1.25)

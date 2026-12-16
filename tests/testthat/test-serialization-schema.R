@@ -57,8 +57,9 @@ schema_wrappers <- function() {
 # Written by format 3, moved to format 4 by renaming `n_per_psu` to
 # `take_2`, then to formats 5 and 6 by their numbers alone, since format 5
 # only adds fields to an occasion and format 6 the variance strata of a
-# stage. Kept verbatim otherwise, so it reads as a file the writer did not
-# produce.
+# stage, and to method vocabulary 3 by renaming `probabilities` to
+# `probability_type`. Kept verbatim otherwise, so it reads as a file the
+# writer did not produce.
 frozen_v6_document <- function() {
   r"---({
   "format": "samplyr/design",
@@ -66,7 +67,7 @@ frozen_v6_document <- function() {
   "schema": {
     "method_vocabulary": {
       "id": "samplyr/common-sampling-method",
-      "version": 2
+      "version": 3
     }
   },
   "design": {
@@ -94,7 +95,7 @@ frozen_v6_document <- function() {
             "algorithm": "systematic",
             "replacement": "without_replacement",
             "sample_size": "fixed",
-            "probabilities": "unequal",
+            "probability_type": "unequal",
             "probability_quantity": "inclusion_probability",
             "probability_quality": "exact",
             "standards": [
@@ -248,7 +249,7 @@ frozen_v6_document <- function() {
             "algorithm": "simple_random",
             "replacement": "without_replacement",
             "sample_size": "fixed",
-            "probabilities": "equal",
+            "probability_type": "equal",
             "probability_quantity": "inclusion_probability",
             "probability_quality": "exact",
             "standards": [
@@ -424,7 +425,7 @@ test_that("the frozen version 6 document remains executable", {
     certainty_element_frame(),
     seed = 12
   )
-  # The document carries its own classification, which a plan refitted
+  # The document has its classification, which a plan refitted
   # by a later svyplan need not repeat.
   stored <- read_design(frozen_v6_document())$stages[[
     1
@@ -442,7 +443,7 @@ test_that("the frozen version 6 document remains executable", {
   )))
 })
 
-test_that("unreleased design format versions are refused", {
+test_that("unreleased design format versions are rejected", {
   for (version in c(1L, 2L, 3L)) {
     p <- schema_document()
     p$format_version <- version
@@ -504,7 +505,7 @@ test_that("structural failures are reported before native construction", {
   )
 })
 
-test_that("unknown core fields are refused in every document format", {
+test_that("unknown core fields are rejected in every document format", {
   for (p in schema_wrappers()) {
     p$typo <- TRUE
     expect_error(
@@ -529,7 +530,7 @@ test_that("unknown core fields are refused in every document format", {
   )
 })
 
-test_that("required extensions are refused at every execution boundary", {
+test_that("required extensions are rejected at every execution boundary", {
   for (p in schema_wrappers()) {
     p$required_extensions <- list("example.org/adaptive-selection/1")
     expect_error(
@@ -554,7 +555,7 @@ test_that("required extensions are refused at every execution boundary", {
   )
 })
 
-test_that("namespaced annotations survive all three document round trips", {
+test_that("namespaced annotations are kept by the three document round trips", {
   annotations <- list(
     example = list(
       note = "reviewed",
@@ -584,12 +585,12 @@ test_that("namespaced annotations survive all three document round trips", {
   expect_equal(result$source$annotations, p$source$annotations)
 })
 
-test_that("vocabulary 2 exposes first-order meaning without native metadata", {
+test_that("vocabulary 3 exposes first-order meaning without native metadata", {
   skip_if_slow()
   for (method in builtin_methods) {
     p <- schema_document(method)
     descriptor <- p$design$stages[[1]]$draw$method
-    expect_equal(p$schema$method_vocabulary$version, 2)
+    expect_equal(p$schema$method_vocabulary$version, 3)
     expect_identical(
       descriptor$probability_quality,
       if (method %in% c("pps_sps", "pps_pareto")) "approximate" else "exact"
@@ -621,7 +622,7 @@ test_that("vocabulary 2 exposes first-order meaning without native metadata", {
   }
 })
 
-test_that("a built-in method carrying registered-method fields is refused", {
+test_that("a built-in method with registered-method fields is rejected", {
   p <- schema_document("pps_brewer")
   p$tools$samplyr$design$stages[[1]]$method$registry_type <- "wr"
   cnd <- expect_error(
@@ -680,7 +681,7 @@ test_that("duplicate JSON keys cannot create parser-dependent designs", {
   json <- sub('"n":2', '"n":2,"n":4', json, fixed = TRUE)
   expect_error(
     read_design(json),
-    "Duplicate JSON key",
+    "appears more than once",
     class = "samplyr_error_design_file_malformed"
   )
   expect_error(read_design("[]"), class = "samplyr_error_design_file_malformed")
@@ -729,7 +730,7 @@ test_that("only document frame digest contents bypass the duplicate-key walk", {
   )
 })
 
-test_that("native contract validation does not need samplyr constructors", {
+test_that("native contract validation does not require samplyr constructors", {
   for (p in schema_wrappers()) {
     expect_length(serialization_contract_errors(p), 0)
     p$unknown_selection_rule <- "ignored?"
@@ -744,7 +745,7 @@ test_that("a broken installed contract is an internal error", {
   )
 })
 
-test_that("a cube drawn with replacement keeps its expected hits in a file", {
+test_that("the expected hits of a cube sample drawn with replacement are kept in a file", {
   design <- sampling_design() |> draw(n = 5, method = "cube_wr")
   text <- design_json(design)
   expect_identical(read_design(text)$stages[[1]]$draw_spec$method, "cube_wr")
@@ -756,7 +757,7 @@ test_that("a cube drawn with replacement keeps its expected hits in a file", {
     "inclusion_probability"
   expect_error(
     read_design(schema_json(payload)),
-    regexp = "contradictory properties",
+    regexp = "must be valid and consistent",
     class = "samplyr_error_design_file_malformed"
   )
 })

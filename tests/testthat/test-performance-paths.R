@@ -83,7 +83,7 @@ test_that("grouped SRS fast path matches direct sample.int draws", {
   expect_null(actual$leaves)
 })
 
-test_that("summary traces compact constant chances", {
+test_that("summary traces compact constant values", {
   frame <- data.frame(
     id = seq_len(40),
     stratum = rep(c("a", "b"), each = 20)
@@ -108,7 +108,7 @@ test_that("summary traces compact constant chances", {
   expect_equal(unlist(chances), c(0.25, 0.25))
 })
 
-test_that("summary digest expands compact chances into correct totals", {
+test_that("summary digest expands compact values into correct totals", {
   frame <- data.frame(
     id = seq_len(60),
     stratum = rep(letters[1:3], each = 20)
@@ -160,7 +160,7 @@ test_that("replicate row locations match subsetting by equality", {
   )
 })
 
-test_that("stacking replicates matches rbind and refuses differing columns", {
+test_that("stacking replicates matches rbind and stops with an error on differing columns", {
   lv <- c("b", "a")
   blocks <- list(
     data.frame(x = integer(0), f = factor(character(0), levels = lv)),
@@ -438,7 +438,7 @@ test_that("values that would share a key never reach the singleton check", {
     execute(design, frame, seed = 1),
     class = "samplyr_error_key_precision"
   )
-  # The check itself builds keys, so it refuses them too.
+  # The check itself builds keys, so it stops with an error on them too.
   sample <- frame[c(4, 7, 8), , drop = FALSE]
   expect_error(
     samplyr:::signal_singleton_strata(
@@ -451,7 +451,7 @@ test_that("values that would share a key never reach the singleton check", {
   )
 })
 
-test_that("replicate blocks are the rows each replicate holds in the stack", {
+test_that("replicate blocks are the rows of each replicate in the stack", {
   sizes <- c(3L, 0L, 2L, 0L, 4L)
   results <- lapply(seq_along(sizes), function(r) {
     data.frame(x = seq_len(sizes[[r]]), .replicate = rep.int(r, sizes[[r]]))
@@ -510,7 +510,7 @@ test_that("only replicates keep every stratum's rows", {
   expect_identical(first$id, alone$id)
 })
 
-test_that("replicates reuse each pool's chances and draw as each seed alone", {
+test_that("replicates reuse each pool's values and draw as each seed alone", {
   m <- c(5, 1, 9, 2, 7, 3, 8, 4, 6, 10)
   frame <- data.frame(
     id = 1:30,
@@ -565,7 +565,7 @@ test_that("unstratified SRS draws as draw_sample() does", {
   expect_identical(summary$trace$chance, 7 / 50)
 })
 
-test_that("a stratum draws on every column selection reads", {
+test_that("a stratum draws on every column selection uses", {
   set.seed(4)
   frame <- data.frame(
     st = rep(c("a", "b"), each = 30),
@@ -607,7 +607,7 @@ test_that("a stratum draws on every column selection reads", {
   expect_equal(s$.weight, unname(totals[s$st]) / (4 * s$.row))
 })
 
-test_that("a parent unit draws on every column selection reads", {
+test_that("a parent unit draws on every column selection uses", {
   set.seed(5)
   frame <- data.frame(
     cl = rep(1:4, each = 15),
@@ -651,7 +651,7 @@ test_that("a parent unit draws on every column selection reads", {
   expect_equal(s$.weight, unname(totals[s$cl]) / (3 * s$.row))
 })
 
-test_that("carried parent columns match a join on the selected units", {
+test_that("copied parent columns match a join on the selected units", {
   frame <- data.frame(psu = c(3L, 1L, 3L, 2L, NA), id = 1:5)
   previous <- data.frame(
     psu = c(1, 3, 3, NA),
@@ -687,7 +687,7 @@ test_that("a later stage keeps the selected parents' rows in frame order", {
   carry <- samplyr:::carry_vars_by_parent
   local_mocked_bindings(
     carry_vars_by_parent = function(frame, previous_sample, ...) {
-      # Preflight links the whole stage-1 frame first. The last call links
+      # Preflight links the complete stage-1 frame first. The last call links
       # the selected units.
       linked <<- frame
       parents <<- previous_sample
@@ -739,7 +739,7 @@ test_that("the count over all parents agrees with the check per parent", {
   expect_true(
     samplyr:::cluster_invariants_hold(frame, "p", "c", NULL, spec)
   )
-  # Cluster 1 holds two values across parents, one within each.
+  # Cluster 1 has two values across parents, one within each.
   expect_false(
     samplyr:::cluster_invariants_hold(frame, character(0), "c", NULL, spec)
   )
@@ -875,7 +875,7 @@ test_that("linking a frame to its own rows matches the general link", {
   }
 })
 
-test_that("a stratum varying within a unit is refused on its own rows too", {
+test_that("a stratum varying within a unit is an error on its rows too", {
   design <- sampling_design() |>
     add_stage() |>
     stratify_by(h) |>

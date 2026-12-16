@@ -174,7 +174,7 @@ test_that("no export describes a sample that selected nothing", {
       paste
     ))
   )
-  # Replicates that are all empty leave random groups nothing either.
+  # Replicates that are all empty give random groups nothing either.
   stack <- execute(nothing, frame, seed = 1, reps = 3)
   expect_identical(nrow(stack), 0L)
   expect_error(
@@ -334,13 +334,13 @@ test_that("advice on a stack names a replicate that has rows", {
   expect_no_warning(printed <- capture.output(print(summary(none))))
   expect_false(any(grepl("filter(", printed, fixed = TRUE)))
   printed <- cli::ansi_strip(capture.output(print(summary(one))))
-  expect_true(any(grepl("filter(.replicate == 3)", printed, fixed = TRUE)))
+  expect_true(any(grepl(".replicate == 3)", printed, fixed = TRUE)))
 
   err <- tryCatch(design_effect(one), error = identity)
   expect_s3_class(err, "samplyr_error_replicated_sample_unsupported")
   expect_match(
     cli::ansi_strip(conditionMessage(err)),
-    "filter(.replicate == 3)",
+    "dplyr::filter(x, .replicate == 3)",
     fixed = TRUE
   )
   err <- tryCatch(design_effect(none), error = identity)
@@ -395,7 +395,7 @@ test_that("a filter on .replicate extracts the one replicate with rows", {
     permuted = stack[rev(seq_len(nrow(stack))), ],
     filter_true = dplyr::filter(stack, TRUE),
     filter_id = dplyr::filter(stack, id > 0),
-    # Grouping by .replicate says how to evaluate, not what to select.
+    # Grouping by .replicate sets how to evaluate, not what to select.
     by_replicate = dplyr::filter(stack, TRUE, .by = .replicate),
     id_by_replicate = dplyr::filter(stack, id > 0, .by = .replicate),
     slice = dplyr::slice(stack, seq_len(nrow(stack))),
@@ -601,7 +601,7 @@ test_that("a random-size draw that selected nothing in a pool is recorded", {
   expect_identical(r[[1]]$N, 4L)
   expect_null(r[[1]]$rows)
 
-  # A fixed-size stage takes a unit in every pool, so it records none.
+  # A fixed-size stage selects a unit in every pool, so it records none.
   srs <- execute(
     sampling_design() |> stratify_by(st) |> draw(n = 1),
     frame,
@@ -655,7 +655,7 @@ test_that("an empty pool below stage 1 keeps its parent's rows", {
     if (nrow(s) == 0L) {
       next
     }
-    # The selected clusters, those emptied whole included, from stage 1.
+    # The selected clusters, the completely emptied ones included, from stage 1.
     first <- execute(design, psu, seed = seed, stages = 1)
     want <- missed_pools(hh[hh$psu %in% first$psu, ], s, c("psu", "st"))
     if (nrow(want) == 0L) {
@@ -703,7 +703,7 @@ test_that("an empty pool below stage 1 keeps its parent's rows", {
   expect_true(reached)
 })
 
-test_that("the empty-pool record follows the sample wherever it goes", {
+test_that("the empty-pool record is kept through every operation on the sample", {
   frame <- data.frame(st = rep(c("a", "b"), each = 4), id = 1:8)
   design <- sampling_design() |>
     stratify_by(st) |>
@@ -758,7 +758,7 @@ test_that("the empty-pool record follows the sample wherever it goes", {
     attr(later, "metadata")$empty_pools[stages == 1L],
     attr(first, "metadata")$empty_pools
   )
-  # A sample without the record leaves it unknown.
+  # For a sample without the record, it is unknown.
   unknown <- first
   attr(unknown, "metadata")$empty_pools <- NULL
   expect_null(attr(execute(unknown, hh, seed = 1), "metadata")$empty_pools)

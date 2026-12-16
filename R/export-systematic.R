@@ -6,24 +6,26 @@
 
 #' Systematic stages whose variance is being approximated
 #'
-#' The three systematic methods: one systematic sample does not identify its
-#' design variance, whatever formula stands in for it. `pps_systematic` is
-#' exported with Brewer's approximation, which is as blind to frame order as
-#' the simple random sampling one: on a frame whose period matches the
-#' interval it gave 0.003 of the true variance, with intervals covering 9 %
-#' of the time. `pps_systematic_mr` is exported with replacement, and on
-#' such a frame every hit of a sample can carry the same value per unit of
-#' size, which gives an estimated variance of zero. A census stage is
-#' excluded, since a stage that took everything within reach contributes no
-#' variance for the approximation to get wrong. So is a stage whose every
-#' pool drew one unit, since that draw does not depend on the frame order.
-#' A stage drawn with replacement is a census only when every unit it holds
-#' was recorded as taken with certainty, which `sample` shows, since a take of
-#' every unit counts draws there.
+#' The three systematic methods. One systematic sample does not identify
+#' its design variance, regardless of the formula used to approximate it.
+#' `pps_systematic` is exported with Brewer's approximation, which ignores
+#' the frame order as the simple random sampling formula does, and can
+#' severely underestimate the variance on a frame with a periodicity that
+#' matches the sampling interval. `pps_systematic_mr` is
+#' exported with replacement, and on such a frame every hit of a sample can
+#' have the same value per unit of size, which gives an estimated variance
+#' of zero. A census stage is excluded, because a stage at which every unit
+#' was selected contributes no variance to approximate. So is a stage at
+#' which one unit was selected in every pool, because that selection does
+#' not depend on the frame order. A stage drawn with replacement is a census
+#' only when every unit of the stage was recorded as selected with
+#' certainty, which `sample` shows. At such a stage the sample size counts
+#' draws, so a sample size equal to the number of units is not a census.
 #'
-#' `df` holds the rows the export reads, so a selected unit left empty below
-#' counts by its zero row. A zero row is a selection only above its record's
-#' stage (`zero_from`, see `export_rows()`), and each stage reads it so.
+#' `df` contains the rows read for the export, so a selected unit with no rows
+#' below it is counted through its zero row. A zero row is a selection only
+#' above its record's stage (`zero_from`, see `export_rows()`), and
+#' is read so at each stage.
 #' @param sample The sample `df` comes from, or `NULL` when there is none.
 #' @noRd
 systematic_approximated_stages <- function(
@@ -54,7 +56,7 @@ systematic_approximated_stages <- function(
           return(FALSE)
         }
       }
-      # A stage read in pooled variance strata is read with replacement.
+      # A stage in collapsed variance strata is read as drawn with replacement.
       if (stage_all_collapsed(df, design, stage_idx)) {
         return(FALSE)
       }
@@ -93,12 +95,12 @@ systematic_approximated_stages <- function(
   })
 }
 
-#' Does every pool of a systematic stage hold one drawn unit?
+#' Does every pool of a systematic stage contain one drawn unit?
 #'
-#' A single random start takes unit i with chance x_i / X whatever the
-#' order, which is a draw of one proportional to size, so the frame order
-#' plays no part. Pools taken whole, such as the stratum of certainty units,
-#' are left out.
+#' A single random start selects unit i with probability x_i / X regardless
+#' of the order, which is a draw of one unit proportional to size, so the
+#' frame order has no effect. Take-all pools, such as the stratum of
+#' certainty units, are excluded.
 #' @noRd
 systematic_takes_one_per_pool <- function(design, stage_idx, df) {
   spec <- export_stage_spec(df, design, seq_len(stage_idx))
@@ -107,11 +109,11 @@ systematic_takes_one_per_pool <- function(design, stage_idx, df) {
   length(drawn) > 0L && all(drawn == 1L)
 }
 
-#' Tell the caller once, unless they have said they know
+#' Report the approximation once, unless the caller has acknowledged it
 #'
 #' The two exports approximate a systematic stage by different means, so the
-#' condition names the estimator actually in use. What they share is the
-#' cause, the argument that settles it, and the condition class.
+#' condition identifies the estimator in use. The cause, the argument that
+#' resolves it and the condition class are the same for both.
 #' @noRd
 check_systematic_variance <- function(
   stages,
@@ -208,8 +210,9 @@ check_systematic_variance <- function(
     "{cli::qty(length(named))}{?A stage/Stages} of this design used
      systematic selection: {named}.",
     estimator,
-    "i" = "Use {.code systematic_variance = \"approximate\"} to accept the
-           approximation, or {.code \"error\"} to refuse it."
+    "i" = "Use {.code systematic_variance = \"approximate\"} to apply the
+           approximation without a warning, or {.code \"error\"} to stop with
+           an error instead."
   )
 
   if (identical(choice, "error")) {
@@ -223,11 +226,11 @@ check_systematic_variance <- function(
   invisible(NULL)
 }
 
-#' Leave the decision on the exported object
+#' Record the systematic-variance choice on the exported object
 #'
-#' A survey design object carries no sign of which variance model produced it,
-#' so what was approximated and whether the caller had said they knew is
-#' recorded where a later reader can find it.
+#' A survey design object has no indication of the variance model used to
+#' build it, so the approximated stages and whether the caller acknowledged
+#' the approximation are recorded on the object.
 #' @noRd
 record_systematic_variance <- function(result, stages, choice, approximation) {
   # Each systematic method is approximated differently.

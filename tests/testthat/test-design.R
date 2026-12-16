@@ -1,4 +1,4 @@
-test_that("sampling_design() creates a valid design object", {
+test_that("sampling_design() returns an empty sampling_design", {
   d <- sampling_design()
 
   expect_s3_class(d, "sampling_design")
@@ -14,7 +14,7 @@ test_that("sampling_design() accepts a title", {
   expect_equal(d$title, "My Survey")
 })
 
-test_that("sampling_design() rejects invalid title", {
+test_that("the title must be a single character string", {
   expect_error(
     sampling_design(title = 123),
     "character",
@@ -27,7 +27,7 @@ test_that("sampling_design() rejects invalid title", {
   )
 })
 
-test_that("is_sampling_design() works correctly", {
+test_that("is_sampling_design() identifies a sampling_design", {
   d <- sampling_design()
 
   expect_true(is_sampling_design(d))
@@ -36,7 +36,7 @@ test_that("is_sampling_design() works correctly", {
   expect_false(is_sampling_design(data.frame()))
 })
 
-test_that("sampling_design() can be piped", {
+test_that("sampling_design() is the first call of a pipe", {
   # Should not error
   result <- sampling_design() |>
     stratify_by(region)

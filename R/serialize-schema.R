@@ -1,11 +1,13 @@
-# Structural validation precedes native constructors. The installed schemas are
-# paired with a generated native contract, so validation never fetches a URL. Frame-dependent semantics remain in the existing design/frame gates.
+# Structural validation runs before the native constructors. The installed
+# schemas are paired with a generated native contract, so validation never
+# fetches a URL. Checks that depend on a frame stay in the design and frame
+# checks.
 
 #' @noRd
 check_document_versions <- function(payload, path = "$", call = caller_env()) {
   if (!is.list(payload) || is_null(names(payload))) {
     abort_samplyr(
-      "Design file must contain a JSON object at {path}.",
+      "A design file must contain a JSON object at {path}.",
       class = "samplyr_error_design_file_malformed",
       call = call
     )
@@ -14,7 +16,14 @@ check_document_versions <- function(payload, path = "$", call = caller_env()) {
   formats <- c("samplyr/design", "samplyr/frame-stack", "samplyr/shared-sample")
   if (!is_scalar_string(format) || !format %in% formats) {
     abort_samplyr(
-      "This is not a samplyr design file at {path}: unknown format.",
+      c(
+        "{.field {path}.format} must be one of {.or {.val {formats}}}.",
+        "x" = if (is_scalar_string(format)) {
+          "The file has format {.val {format}}."
+        } else {
+          "The file is not a samplyr design file, or its format is missing."
+        }
+      ),
       class = "samplyr_error_design_file_malformed",
       call = call
     )
@@ -33,7 +42,14 @@ check_document_versions <- function(payload, path = "$", call = caller_env()) {
       version != expected
   ) {
     abort_samplyr(
-      "The format version at {path}.format_version is not supported.",
+      c(
+        "{.field {path}.format_version} must be {expected}.",
+        "x" = if (is_scalar_count(version)) {
+          "The file has format version {version}."
+        } else {
+          "The format version of the file is missing or not a whole number."
+        }
+      ),
       class = "samplyr_error_design_file_unsupported",
       call = call
     )
@@ -41,9 +57,10 @@ check_document_versions <- function(payload, path = "$", call = caller_env()) {
   if (length(payload$required_extensions) > 0) {
     abort_samplyr(
       c(
-        "Unsupported required extensions at {path}.required_extensions.",
-        "i" = "This reader implements no executable extensions. Metadata in
-             tools or annotations cannot change the sampling design."
+        "{.field {path}.required_extensions} must be empty.",
+        "i" = "samplyr implements no executable extensions. Metadata in
+             {.field tools} or {.field annotations} cannot change the
+             sampling design."
       ),
       class = "samplyr_error_design_file_unsupported",
       call = call
@@ -52,7 +69,7 @@ check_document_versions <- function(payload, path = "$", call = caller_env()) {
   if (identical(format, "samplyr/design")) {
     if (!is.list(payload$design) || !is.list(payload$design$stages)) {
       abort_samplyr(
-        "Design file has no {path}.design.stages entry.",
+        "A design file must contain {.field {path}.design.stages}.",
         class = "samplyr_error_design_file_malformed",
         call = call
       )
@@ -86,7 +103,9 @@ check_document_versions <- function(payload, path = "$", call = caller_env()) {
           v != method_vocabulary_version
       ) {
         abort_samplyr(
-          "Unsupported sampling method vocabulary at {path}.schema.method_vocabulary.",
+          "{.field {path}.schema.method_vocabulary} must be
+           {.val {method_vocabulary_id}}, version
+           {method_vocabulary_version}.",
           class = "samplyr_error_design_file_unsupported",
           call = call
         )
@@ -113,7 +132,8 @@ check_document_versions <- function(payload, path = "$", call = caller_env()) {
           !identical(as.character(transformation$version), "1"))
     ) {
       abort_samplyr(
-        "Unsupported transformation algorithm or version at {path}.transformation.",
+        "{.field {path}.transformation} must use the algorithm
+         {.val {weight_share_record_algorithm}}, version 1.",
         class = "samplyr_error_weight_share_record_unsupported",
         call = call
       )
@@ -136,7 +156,10 @@ check_json_duplicate_keys <- function(
   if (!is_null(nms) && anyDuplicated(nms)) {
     key <- nms[anyDuplicated(nms)]
     abort_samplyr(
-      "Duplicate JSON key at {path}: {.val {key}}.",
+      c(
+        "Each key of a JSON object must appear once.",
+        "x" = "{.val {key}} appears more than once at {path}."
+      ),
       class = "samplyr_error_design_file_malformed",
       call = call
     )
@@ -195,7 +218,7 @@ validate_design_document <- function(payload, call = caller_env()) {
     }
     abort_samplyr(
       c(
-        "Design file contains invalid or contradictory properties.",
+        "The properties of a design file must be valid and consistent.",
         "x" = paste(details, collapse = "\n")
       ),
       class = classes,
@@ -205,8 +228,9 @@ validate_design_document <- function(payload, call = caller_env()) {
   invisible(payload)
 }
 
-# A restored wrapper has no frame/link data to embed. Re-encode its declarative
-# arguments and its current source designs, preserving namespaced annotations.
+# A restored wrapper has no frame or link data to embed. Its declarative
+# arguments and current source designs are encoded again, with the namespaced
+# annotations.
 #' @noRd
 restored_document_payload <- function(
   x,

@@ -27,22 +27,20 @@ bound <- function(x) {
 #' Namespaces a declarative marker may be written under
 #'
 #' A marker is read as an expression and never evaluated, so the qualified
-#' spelling has to be matched rather than merely working by accident. Only
-#' samplyr's own namespace: a marker names an argument of a samplyr verb, so
-#' no other package can have supplied it.
+#' spelling `samplyr::bound()` is matched explicitly. Only the samplyr
+#' namespace is accepted, because a marker is an argument value of a samplyr
+#' function.
 #'
-#' Deliberately not the rule `control_expr_serializable()` uses, which stays
-#' at `ns = ""`. That one reads expressions out of a design *file*, where
-#' matching a qualified call would let a file name an arbitrary package.
-#' These are expressions a user typed in a live session.
+#' `control_expr_serializable()` keeps `ns = ""`, because it reads
+#' expressions from a design file, where a qualified call could name any
+#' package. A marker is an expression typed by the user in a session.
 #' @noRd
 marker_namespaces <- c("", "samplyr")
 
-#' Refuse a declarative marker called outside the argument it belongs to
+#' Stop with an error for a marker called outside its argument
 #'
-#' One class for the four markers. They are never evaluated in the position
-#' that makes them meaningful, so reaching the body always means the same
-#' mistake, and it was uncatchable except by message.
+#' One class for the four markers. A marker is never evaluated in its
+#' argument, so a call that evaluates the body is always the same mistake.
 #' @noRd
 abort_marker_misused <- function(fn, inside, call = caller_env()) {
   inside <- cli::cli_vec(inside, style = list("vec-sep2" = " or "))
@@ -50,8 +48,9 @@ abort_marker_misused <- function(fn, inside, call = caller_env()) {
     c(
       "{.fn {fn}} is a declarative marker and must be used inside
        {.code {inside}}.",
-      "i" = "It is read where it is written and never evaluated, so calling
-             it on its own has nothing to describe."
+      "i" = "The function that receives the argument reads the expression
+             and does not evaluate it, so a call outside that argument has no
+             meaning."
     ),
     class = "samplyr_error_marker_misused",
     call = call

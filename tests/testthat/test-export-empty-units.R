@@ -69,7 +69,7 @@ test_that("a primary unit emptied further down keeps zero rows", {
     draw(frac = 1) |>
     add_stage() |>
     draw(frac = 1, on_empty = "silent")
-  # Each dwelling holds one person, at y = 10.
+  # Each dwelling has one person, at y = 10.
   roster <- function(dw) {
     people <- data.frame(dw = dw, pid = dw, y = 10)
     people$psu <- dwellings$psu[people$dw]
@@ -89,9 +89,8 @@ test_that("a primary unit emptied further down keeps zero rows", {
     variance(totals)
   )
 
-  # PSU 1 keeps one dwelling. The other keeps no row, as a household with
-  # no eligible member does. Under "silent" the export does not warn of its
-  # within-unit term.
+  # PSU 1 keeps one dwelling and the other no row, as a household with no
+  # eligible member. Under "silent" the within-unit term is not warned about.
   thinned <- execute(design, list(psus, dwellings, roster(2:8)), seed = 1)
   expect_no_warning(
     svy <- as_svydesign(thinned),
@@ -107,7 +106,7 @@ test_that("a primary unit emptied further down keeps zero rows", {
 test_that("a zero row is no draw at a stage drawn with replacement", {
   skip_if_not_installed("survey")
   # PSU 6 has no households. srswr writes no .certainty_2, so its zero row
-  # read as a random hit: a lonely unit at stage 2, and RWYB refused it.
+  # read as a random hit: a lonely unit at stage 2, and an error under RWYB.
   psus <- data.frame(psu = 1:6, mos = 10)
   hh <- data.frame(
     psu = rep(1:5, each = 4),
@@ -135,9 +134,8 @@ test_that("a zero row is no draw at a stage drawn with replacement", {
     zero <- zero_rows(svy)
     expect_identical(zero$psu, 6L, info = method)
     expect_identical(zero$.certainty_2, TRUE, info = method)
-    # Four of six PSUs, two hits with replacement of four households: the
-    # ultimate-cluster term over the PSU totals, PSU 6's being zero, plus
-    # each PSU's own Hansen-Hurwitz term.
+    # Four of six PSUs, two hits of four households: the ultimate-cluster term
+    # over PSU totals (PSU 6's is zero) plus each PSU's Hansen-Hurwitz term.
     hits <- split(s$y, s$psu)
     totals <- c(vapply(hits, function(y) 4 * mean(y), 1), 0)
     within <- vapply(hits, function(y) 4^2 * stats::var(y) / 2, 1)
@@ -188,10 +186,10 @@ test_that("an empty primary unit is a zero row within its stratum", {
   expect_identical(survey::degf(svy), 3L)
 })
 
-test_that("a record that keeps no row is refused, not dropped", {
+# An earlier build recorded only the keys of an empty unit, which do not make
+# a zero row. Every export and the report stop with an error on such a record.
+test_that("a record that keeps no row is an error, not dropped", {
   skip_if_not_installed("survey")
-  # An earlier build recorded only the keys of an empty unit, which do not
-  # make a zero row. Every export and the report refuse such a record.
   sample <- sampling_design() |>
     cluster_by(psu) |>
     draw(n = 3) |>
@@ -329,7 +327,7 @@ test_that("an empty primary unit in phase 1 is a zero row of phase 1", {
     draw(n = 5) |>
     execute(phase1, seed = 2)
   # survey::twophase() reads phase 1's probabilities from its counts, so
-  # without the zero row the total took PSU 1 out of the take of 3.
+  # without the zero row the total took PSU 1 out of the sample size of 3.
   for (method in list(NULL, "approx", "simple")) {
     svy <- quiet_approx(quiet_across(as_svydesign(phase2, method = method)))
     expect_equal(
@@ -373,6 +371,11 @@ test_that("RWYB keeps an empty parent without a frame digest", {
   }
 })
 
+# Panel 1 contains PSU 4, total 65, and the empty PSU. Panel 2 contains PSU 3,
+# total 80, read at twice the weight, alone in its cell, so it joins
+# theirs. The empty PSU takes the multiplier of PSU 4, which shares its
+# block and occasions. Every row has the same auxiliary, so the residuals
+# are the ratio's u - m * sum(u) / sum(m).
 test_that("an empty primary unit in phase 2 or in an occasion's master is a zero row", {
   skip_if_not_installed("survey")
   roster <- data.frame(psu = rep(2:4, each = 5), id = 1:15, y = 1:15)
@@ -417,17 +420,12 @@ test_that("an empty primary unit in phase 2 or in an occasion's master is a zero
   expect_false(1L %in% master$psu)
   gone <- attr(master, "metadata")$empty_parents[[1]]$rows
   expect_identical(gone$psu, 1L)
-  # The empty PSU holds a panel, and the occasions of that panel activate it.
+  # The empty PSU is in a panel, and the occasions of that panel activate it.
   occasion <- execute(master, period = gone$.panel)
   expect_identical(zero_rows(as_svydesign(occasion))$psu, 1L)
   window <- execute(master, period = 1:2)
   expect_identical(zero_rows(as_svydesign(window))$psu, 1L)
 
-  # Panel 1 holds PSU 4, total 65, and the empty PSU. Panel 2 holds PSU 3,
-  # total 80, read at twice the weight, alone in its cell, so it joins
-  # theirs. The empty PSU takes the multiplier of PSU 4, which shares its
-  # block and occasions. Every row has the same auxiliary, so the residuals
-  # are the ratio's u - m * sum(u) / sum(m).
   u <- c(65, 80, 0)
   m <- c(3, 6, 3) / 4
   e <- u - m * sum(u) / sum(m)
@@ -469,7 +467,7 @@ test_that("an empty primary unit in phase 2 or in an occasion's master is a zero
   }
 })
 
-test_that("an empty primary unit of a cohort is a zero row where an occasion reads it", {
+test_that("an empty primary unit of a cohort is a zero row in an occasion that uses it", {
   skip_if_slow()
   skip_if_not_installed("survey")
   design <- sampling_design() |>
@@ -599,7 +597,7 @@ test_that("an empty unit alone in its design stratum keeps a finite variance", {
   expect_identical(attr(master, "metadata")$empty_parents[[1]]$rows$psu, 5L)
   window <- execute(master, period = 1:2)
 
-  # Stratum a's panels hold PSUs 3 and 4 (totals 24 and 33) and PSUs 1 and
+  # Stratum a's panels contain PSUs 3 and 4 (totals 24 and 33) and PSUs 1 and
   # 2 (6 and 15), each pair a stratum of the window with variance 81.
   for (case in list(c("adjust", 162), c("average", 243))) {
     withr::local_options(survey.lonely.psu = case[[1]])
@@ -613,12 +611,12 @@ test_that("an empty unit alone in its design stratum keeps a finite variance", {
   }
 })
 
+# Combined weights come from splicing census units out, which have no
+# stage below, and a stand-in marks a unit a stage below found empty, so
+# no export builds this. The calibration stops with an error rather than
+# give the unit a weight in some replicate.
 test_that("combined replicate weights never meet an empty unit's stand-in", {
   skip_if_not_installed("survey")
-  # Combined weights come from splicing census units out, which have no
-  # stage below, and a stand-in marks a unit a stage below found empty, so
-  # no export builds this. The calibration refuses it rather than leave the
-  # unit a weight in some replicate.
   data <- data.frame(psu = 1:4, w = c(2, 2, 2, 0), x = c(1, 1, 1, 0.5))
   rep <- survey::svrepdesign(
     variables = data,
@@ -641,7 +639,7 @@ test_that("combined replicate weights never meet an empty unit's stand-in", {
   )
 })
 
-test_that("a replicate exports its own empty units", {
+test_that("the export of a replicate has the replicate's empty units", {
   skip_if_not_installed("survey")
   design <- sampling_design() |>
     cluster_by(psu) |>

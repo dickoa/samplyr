@@ -47,7 +47,7 @@ The frame has one row per enumeration area. The result keeps its frame columns
 and adds the design information needed for analysis.
 
 `.weight` is the overall design weight. In a one-stage sample it equals
-`.weight_1`. A multi-stage sample also carries one weight column per stage and
+`.weight_1`. A multi-stage sample also has one weight column per stage and
 multiplies them into `.weight`.
 
 ## The design grammar
@@ -67,8 +67,8 @@ Column names are stored in the design and resolved when a frame is supplied.
 This lets the same design be validated and reused against compatible frame
 vintages. On a new vintage, an allocation method or `frac` is computed again
 from the new counts, while a fixed `n` stays as it was, so a stratum that grew
-is sampled at a lower rate. `Inf` in a size table keeps a take-all stratum
-whole. To meet a precision target on the new counts, solve the svyplan plan
+is sampled at a lower rate. `Inf` in a size table keeps a stratum
+take-all. To meet a precision target on the new counts, solve the svyplan plan
 again on them and pass the new plan to `draw()`.
 
 ```{r}
@@ -89,7 +89,7 @@ Stratification samples independently within groups. Here `n = 260` is a total
 allocated across regions in proportion to their frame sizes.
 
 Two calls show what the design will do on this frame before anything is
-drawn. `frame_summary()` gives the take of each region, and
+drawn. `frame_summary()` gives the sample size of each region, and
 `variance_estimators()` lists the variance estimators the sample will reach.
 
 ```{r preflight-stratified}
@@ -120,12 +120,12 @@ as_svydesign(stratified_sample)
 
 If `stratify_by()` has no allocation rule, a scalar `n` is interpreted per
 stratum. You can also pass a named vector or a `svyplan::n_alloc()` result to
-`draw()` when each stratum needs its own take.
+`draw()` when each stratum needs its own sample size.
 
 Equal allocation gives comparable precision within each stratum only when
 the strata vary about equally, so it suits strata that are reporting domains
 of similar variability. Proportional allocation divides the total by the
-number of units each stratum holds at that stage, which makes an element
+number of units of each stratum at that stage, which makes an element
 sample self-weighting. At a clustered stage it counts clusters, not the
 households inside them. Given `importance`, such as each stratum's household
 total, it allocates clusters in proportion to that size instead. Neyman and cost-weighted allocations
@@ -147,7 +147,7 @@ bounded_sample |>
 
 For without-replacement sampling, the population of a stratum remains a hard
 upper bound. If a requested allocation cannot be reached, `execute()` reports
-the affected pools and uses the attainable take.
+the affected pools and uses the attainable sample size.
 
 ## Cluster and PPS sampling
 
@@ -191,15 +191,15 @@ nrow(screened)
 A second phase drawn from this sample needs no identifier. Each of its rows
 records the phase-1 row it was drawn from, and the survey export links the
 two phases on it. An identifier is needed only when a later stage of the
-second phase draws from a register of its own, whose rows carry no such
+second phase draws from a separate register, whose rows have no such
 position. The export then links the phases on every identifier that either
-design declares with `cluster_by()` and both samples carry, taken together,
+design declares with `cluster_by()` and both samples contain, taken together,
 and those must pick out unique phase-1 rows.
 
 When phase 1's last stage draws elements by simple random or systematic
 sampling, and phase 2 draws the same way with one stratum per pool of that
-stage, the second phase exports as phase 1's design with a smaller final
-take. The examples in `?execute` select a second phase, and `?as_svydesign`
+stage, the second phase exports as phase 1's design with a smaller sample size at
+its last stage. The examples in `?execute` select a second phase, and `?as_svydesign`
 gives its export.
 
 ## A three-stage household sample
@@ -258,9 +258,9 @@ household_design <- sampling_design("Three-stage household survey") |>
 household_design
 ```
 
-The takes are four communes **per region**, three EAs **per selected
+The sample sizes are four communes **per region**, three EAs **per selected
 commune**, and twelve households **per selected EA**. The first stage has no
-allocation rule, so `n = 4` is per stratum. A take that differs by EA is a
+allocation rule, so `n = 4` is per stratum. A sample size that differs by EA is a
 table keyed by `ea_id`, described under `n` in `?draw`.
 
 The two area stages can be previewed on their registers before any
@@ -305,7 +305,7 @@ household_listing <- selected_eas |>
 ```
 
 A real listing rarely finds exactly the modeled count. That does not bias the
-weights, because the household stage uses the take over the listed count.
+weights, because the household stage uses the sample size over the listed count.
 Passing the listing to `execute()` with the partial sample continues the
 design.
 
@@ -318,8 +318,8 @@ issued |>
   head(4)
 ```
 
-The warning names the EAs listed with fewer households than the take. Each is
-taken whole, which keeps its weight exact but makes the sample
+The warning names the EAs listed with fewer households than the sample size. Each
+is selected in full, which keeps its weight exact but makes the sample
 non-self-weighting. The final weight is the reciprocal of the product of the
 three conditional selection probabilities. Continuation keeps the earlier
 factors, whereas starting a new design on `selected_eas` would declare a new
@@ -350,7 +350,7 @@ each one is.
 
 ```{r estimators-households}
 variance_estimators(observed) |>
-  filter(status != "refused") |>
+  filter(status != "unsupported") |>
   select(estimator, status)
 ```
 
@@ -361,7 +361,7 @@ continues with outcome joins, domains and nonresponse.
 
 A health study often measures a costly outcome on a subsample of a known
 cohort, every case and a random share of the controls. The cohort is the first
-phase, taken whole here, and the subsample is a second phase drawn from its
+phase, selected in full here, and the subsample is a second phase drawn from its
 rows.
 
 ```{r cohort}
@@ -407,7 +407,7 @@ survey::svymean(~biomarker, as_svydesign(measured))
 ## Fractions, replacement, and ordering
 
 `draw()` also accepts `frac`. Fixed-size methods convert the fraction to an
-integer take, while Bernoulli sampling keeps a random realized size.
+integer sample size, while Bernoulli sampling keeps a random realized size.
 
 ```{r}
 fraction_sample <- sampling_design() |>
@@ -418,7 +418,7 @@ nrow(fraction_sample)
 ```
 
 With-replacement methods may select the same population unit several times.
-Their samples carry `.draw_1`, `.draw_2`, and later-stage equivalents so every
+Their samples have `.draw_1`, `.draw_2`, and later-stage equivalents so every
 draw occurrence remains distinct.
 
 Systematic and sequential methods depend on frame order. Sorted with
@@ -439,7 +439,7 @@ length(unique(sorted_sample$province))
 
 The same ordering drives their variance, so the approximation used at export
 for a systematic stage need not be conservative. "Spreading the sample" in
-`?selection_methods` sets the sort beside the other ways to spread a sample.
+`?selection_methods` compares the sort with the other ways to spread a sample.
 
 ## Coordinate draws with permanent random numbers
 

@@ -11,13 +11,14 @@ certainty_bridge_methods <- c(
   "pps_sampford"
 )
 
-#' Build the bridge spec a certainty plan hands to draw()
+#' Build the bridge spec that a certainty plan passes to draw()
 #'
 #' Extracts plain data only, never the svyplan object: the register with its
-#' classification and takes, the per-stratum remainder draw, and provenance.
-#' Everything the plan owns is refused as a draw() argument, and the
-#' plan-level disagreement check runs here so a design that cannot be fielded
-#' fails at build time as well as at the execute gate.
+#' classification and sample sizes, the per-stratum remainder draw, and
+#' provenance. Every setting defined by the plan is rejected as a draw()
+#' argument, and the plan-level disagreement check runs here so a design that
+#' cannot be fielded stops with an error at build time as well as at the
+#' execute gate.
 #' @noRd
 certainty_bridge_spec <- function(
   plan,
@@ -41,59 +42,61 @@ certainty_bridge_spec <- function(
 
   if (is_null(strata_vars)) {
     refuse(
-      "A certainty plan needs the stage stratified by the plan's stratum variable.",
-      "i" = "Use {.fn stratify_by} with the single variable whose values match the register's {.code stratum}."
+      "A certainty plan requires the stage to be stratified by the stratum variable of the plan.",
+      "i" = "Use {.fn stratify_by} with the single variable whose values match {.code stratum} in the register."
     )
   }
   if (length(strata_vars) > 1L) {
     refuse(
-      "A certainty plan names its strata in one column, and this stage is stratified by {.val {strata_vars}}.",
-      "i" = "Stratify by the one column the plan was built on, for example a combined {.code paste(region, urban_rural)}, whose values match the register's {.code stratum}."
+      "A certainty plan requires a stage stratified by one variable, and this stage is stratified by {.val {strata_vars}}.",
+      "i" = "Stratify by the column from which the plan was built, for example a combined {.code paste(region, urban_rural)}, whose values match {.code stratum} in the register."
     )
   }
   if (length(cluster_vars) != 1L) {
     refuse(
-      "A certainty plan needs a single cluster variable at stage 1.",
-      "i" = "Use {.fn cluster_by} with the variable whose values match the register's {.code psu_id}."
+      "A certainty plan requires a single cluster variable at stage 1.",
+      "i" = "Use {.fn cluster_by} with the variable whose values match {.code psu_id} in the register."
     )
   }
   if (!method %in% certainty_bridge_methods) {
     refuse(
-      "A certainty plan requires an exact-pik fixed-size PPS method.",
-      "x" = "Method {.val {method}} cannot field exactly {.code n_psu_draw} PSUs at the plan's probabilities.",
+      "A certainty plan requires a PPS method of fixed size that reaches the inclusion probabilities exactly.",
+      "x" = "Method {.val {method}} cannot select exactly {.code .n_psu_draw} PSUs with the probabilities of the plan.",
       "i" = "Use one of {.val {certainty_bridge_methods}}."
     )
   }
   if (!is_null(certainty_size) || !is_null(certainty_prop)) {
     refuse(
       "{.arg certainty_size} and {.arg certainty_prop} cannot accompany a certainty plan.",
-      "i" = "The plan already owns the classification; samplyr fields it as stored."
+      "i" = "The plan classifies the certainty PSUs, and samplyr selects them as recorded."
     )
   }
   if (!is_null(min_n) || !is_null(max_n)) {
     refuse(
       "{.arg min_n} and {.arg max_n} cannot accompany a certainty plan.",
-      "i" = "The plan's allocation is already settled; bounds would alter it silently."
+      "i" = "The allocation is fixed by the plan, and bounds would change it."
     )
   }
   if (has_alloc) {
     refuse(
       "A certainty plan cannot be combined with {.code stratify_by(alloc = )}.",
-      "i" = "The plan already allocates; use plain {.fn stratify_by}."
+      "i" = "The plan gives the allocation. Use {.fn stratify_by} without {.arg alloc}."
     )
   }
 
   register <- normalize_certainty_register(plan, refuse)
 
-  detail <- plan$detail
-  needed <- c("stratum", "n_psu_certain", "n_psu_draw")
+  detail <- plan$integer$detail
+  needed <- c("stratum", ".n_psu_certain", ".n_psu_draw")
   if (!all(needed %in% names(detail))) {
-    refuse("The plan's {.code $detail} lacks the certainty split columns.")
+    refuse(
+      "{.code $integer$detail} of the plan must contain the columns {.val {needed}}."
+    )
   }
 
   strata <- as.character(detail$stratum)
-  n_psu_certain <- stats::setNames(as.numeric(detail$n_psu_certain), strata)
-  n_psu_draw <- stats::setNames(as.numeric(detail$n_psu_draw), strata)
+  n_psu_certain <- stats::setNames(as.numeric(detail$.n_psu_certain), strata)
+  n_psu_draw <- stats::setNames(as.numeric(detail$.n_psu_draw), strata)
 
   held <- vapply(
     strata,
@@ -102,7 +105,7 @@ certainty_bridge_spec <- function(
   )
   if (!isTRUE(all.equal(unname(held), unname(n_psu_certain)))) {
     refuse(
-      "The plan's register and its {.code $detail} disagree on the certainty split.",
+      "The register and {.code $integer$detail} of the plan give different numbers of certainty PSUs.",
       "i" = "The plan object is inconsistent. Rebuild it with {.code svyplan::n_alloc_joint()}."
     )
   }
@@ -110,7 +113,7 @@ certainty_bridge_spec <- function(
   zone_m <- plan$params$n_psu_per_zone
   if (is_null(zone_m) != is_null(register$zone)) {
     refuse(
-      "The plan's zones and its {.code n_psu_per_zone} disagree: one is recorded without the other.",
+      "The plan records zones without {.code n_psu_per_zone}, or {.code n_psu_per_zone} without zones.",
       "i" = "The plan object is inconsistent. Rebuild it with {.code svyplan::n_alloc_joint()}."
     )
   }
@@ -123,15 +126,15 @@ certainty_bridge_spec <- function(
     }
     zone_m <- as.integer(zone_m)
     if (
-      "n_zone" %in%
+      ".n_zone" %in%
         names(detail) &&
         !isTRUE(all.equal(
-          as.numeric(detail$n_zone) * zone_m,
+          as.numeric(detail$.n_zone) * zone_m,
           unname(n_psu_draw)
         ))
     ) {
       refuse(
-        "The plan's {.code $detail} disagrees with itself: {.code n_psu_draw} is not {zone_m} PSU{?s} per zone.",
+        "In {.code $integer$detail} of the plan, {.code .n_psu_draw} is not {zone_m} PSU{?s} per zone.",
         "i" = "The plan object is inconsistent. Rebuild it with {.code svyplan::n_alloc_joint()}."
       )
     }
@@ -139,7 +142,7 @@ certainty_bridge_spec <- function(
   problem <- certainty_zoning_problem(register, n_psu_draw, zone_m)
   if (!is_null(problem)) {
     refuse(
-      "The plan's zones break the zoned design.",
+      "The zones of the plan do not form a valid zoned design.",
       "x" = "{problem}",
       "i" = "The plan object is inconsistent. Rebuild it with {.code svyplan::n_alloc_joint()}."
     )
@@ -170,22 +173,23 @@ certainty_bridge_spec <- function(
   list(spec = spec, n_total = n_psu_certain + n_psu_draw)
 }
 
-#' The nominal take below the PSUs a certainty plan was fitted with
+#' The nominal sample size below the PSUs with which a certainty plan was
+#' fitted
 #'
-#' Provenance only: the take fielded in each PSU is the register's
-#' `take_2`, which differs from the nominal take for a certainty PSU. The
-#' nominal take is `$detail$take_2_int` per stratum, for a solved or a
-#' fixed take. NA when the plan records none.
+#' Provenance only: the sample size fielded in each PSU is the register's
+#' `.take_2`, which differs from the nominal size for a certainty PSU. The
+#' nominal size is `$integer$detail$.take_2` per stratum, for a solved or a
+#' fixed size. NA when the plan has none.
 #' @noRd
 certainty_nominal_take <- function(plan, strata) {
-  detail <- plan$detail
-  if (is_null(detail$take_2_int)) {
+  detail <- plan$integer$detail
+  if (is_null(detail$.take_2)) {
     return(rep(NA_real_, length(strata)))
   }
-  as.numeric(detail$take_2_int[match(strata, as.character(detail$stratum))])
+  as.numeric(detail$.take_2[match(strata, as.character(detail$stratum))])
 }
 
-#' The first way a register breaks its zones or variance groups, or NULL
+#' The first way a register breaks its zones or variance strata, or NULL
 #'
 #' The one contract `draw()` and the execute gate both apply. `m` is NULL
 #' for an unzoned plan.
@@ -200,62 +204,64 @@ certainty_zoning_problem <- function(register, n_psu_draw, m) {
   certainty_pair_problem(register, m)
 }
 
-#' The first way a register breaks the variance groups, or NULL
+#' The first way a register breaks the variance strata, or NULL
 #'
 #' A plan drawing one PSU per zone fixes, before selection, the groups of
-#' zones its variance is collapsed in. `variance_group` is constant within a
-#' zone, numbered from 1, and each group holds two or three zones. A plan with a
-#' single zone in total has one group of one zone. Other plans carry no
-#' groups.
+#' zones in which its variance is collapsed. `variance_stratum` is constant
+#' within a zone, numbered from 1, and each group contains two or three
+#' zones. A plan with a single zone in total has one group of one zone. Other
+#' plans have no groups.
 #' @noRd
 certainty_pair_problem <- function(register, m) {
-  group <- register$variance_group
+  group <- register$variance_stratum
   if (is_null(group)) {
     if (identical(m, 1L)) {
-      return("The plan draws one PSU per zone but records no variance groups.")
+      return(cli::format_inline(
+        "The plan selects one PSU per zone, so it must record the variance stratum of each zone in {.code .variance_stratum}."
+      ))
     }
     return(NULL)
   }
   if (!identical(m, 1L)) {
     return(cli::format_inline(
-      "The plan records variance groups, which only a plan drawing one PSU per zone has."
+      "The plan records variance strata in {.code .variance_stratum}, which only a plan that selects one PSU per zone has."
     ))
   }
   zone <- register$zone
   if (!identical(is.na(group), is.na(zone))) {
     bad <- register$psu_id[is.na(group) != is.na(zone)]
     return(cli::format_inline(
-      "PSU {.val {shown_values(bad)}} {cli::qty(length(bad))}{?has/have} a zone without a variance group, or a group without a zone."
+      "PSU {.val {shown_values(bad)}} {cli::qty(length(bad))}{?has/have} a zone without a variance stratum, or a variance stratum without a zone."
     ))
   }
   zoned <- !is.na(zone)
   cells <- unique(data.frame(
     stratum = register$stratum[zoned],
     zone = zone[zoned],
-    variance_group = group[zoned],
+    variance_stratum = group[zoned],
     stringsAsFactors = FALSE
   ))
   split_zone <- duplicated(cells[c("stratum", "zone")])
   if (any(split_zone)) {
     at <- which(split_zone)[1]
     return(cli::format_inline(
-      "Zone {.val {cells$zone[at]}} of stratum {.val {cells$stratum[at]}} is split across variance groups."
+      "Zone {.val {cells$zone[at]}} of stratum {.val {cells$stratum[at]}} is split between variance strata."
     ))
   }
-  groups <- sort(unique(cells$variance_group))
+  groups <- sort(unique(cells$variance_stratum))
   if (!identical(as.numeric(groups), as.numeric(seq_along(groups)))) {
     return(cli::format_inline(
-      "The variance groups must be numbered from 1 without gaps, but they are {.val {groups}}."
+      "The variance strata must be numbered from 1 without gaps, but they are {.val {groups}}."
     ))
   }
   if (nrow(cells) == 1L) {
     return(NULL)
   }
-  size <- tabulate(cells$variance_group, length(groups))
+  size <- tabulate(cells$variance_stratum, length(groups))
   bad <- which(size < 2L | size > 3L)
   if (length(bad) > 0) {
     return(cli::format_inline(
-      "Variance group {.val {bad[1]}} holds {size[bad[1]]} zone{?s}, but each group needs two or three."
+      "Variance stratum {.val {bad[1]}} has {size[bad[1]]} zone{?s}, and each variance stratum requires two or three zones."
     ))
   }
   NULL
@@ -263,10 +269,10 @@ certainty_pair_problem <- function(register, m) {
 
 #' The first way a register breaks the zoned design, or NULL
 #'
-#' A stratum that draws cuts its remainder into `n_psu_draw / m` zones,
-#' numbered from 1, each holding more than `m` PSUs, since a zone of `m` or
-#' fewer is a census and its PSUs are certainty. Certainty PSUs and the
-#' remainder of a stratum that draws nothing have no zone. Read from the
+#' The remainder of a sampled stratum is cut into `n_psu_draw / m` zones,
+#' numbered from 1, each containing more than `m` PSUs, because a zone of
+#' `m` or fewer is a census and its PSUs are certainty PSUs. Certainty PSUs
+#' and the remainder of a stratum with no draw have no zone. Read from the
 #' register alone, so `draw()` and the execute gate apply the same contract.
 #' @noRd
 certainty_zone_problem <- function(register, n_psu_draw, m) {
@@ -284,26 +290,26 @@ certainty_zone_problem <- function(register, n_psu_draw, m) {
     if (draw_h <= 0) {
       if (any(!is.na(z))) {
         return(cli::format_inline(
-          "Stratum {.val {h}} draws no PSU but has zones."
+          "Stratum {.val {h}} has zones, but no PSU is selected in it."
         ))
       }
       next
     }
     if (anyNA(z)) {
       return(cli::format_inline(
-        "Stratum {.val {h}} draws PSUs, but {sum(is.na(z))} of its noncertainty PSU{?s} {?has/have} no zone."
+        "In stratum {.val {h}}, PSUs are selected, but {sum(is.na(z))} of its noncertainty PSU{?s} {?has/have} no zone."
       ))
     }
     n_zone <- draw_h %/% m
     if (draw_h != n_zone * m || !setequal(z, seq_len(n_zone))) {
       return(cli::format_inline(
-        "Stratum {.val {h}} draws {.val {draw_h}} PSUs, which needs zones 1 to {.val {draw_h / m}}, but its zones are {.val {sort(unique(z))}}."
+        "In stratum {.val {h}}, {.val {draw_h}} PSUs are selected, which requires zones 1 to {.val {draw_h / m}}, but its zones are {.val {sort(unique(z))}}."
       ))
     }
     small <- which(tabulate(z, n_zone) <= m)
     if (length(small) > 0) {
       return(cli::format_inline(
-        "In stratum {.val {h}}, {length(small)} zone{?s} ({.val {small}}) {cli::qty(length(small))}hold{?s/} {.val {m}} or fewer PSUs, which is a census, not a draw."
+        "In stratum {.val {h}}, {length(small)} zone{?s} ({.val {small}}) {cli::qty(length(small))}{?has/have} {.val {m}} or fewer PSUs, so every PSU of {cli::qty(length(small))}{?that zone/those zones} would be selected."
       ))
     }
   }
@@ -319,53 +325,53 @@ normalize_certainty_register <- function(plan, refuse) {
   register <- plan$psu
   if (is_null(register$psu_id)) {
     refuse(
-      "This certainty plan has no {.code psu_id}, so its PSUs cannot be matched to a frame.",
+      "The register of the certainty plan must contain {.code psu_id}, to match its PSUs to a frame.",
       "i" = "Rebuild the plan with a {.code psu_id} column in the register: {.code svyplan::n_alloc_joint(..., psu = )}."
     )
   }
-  if (is_null(register$take_2)) {
+  if (is_null(register$.take_2)) {
     refuse(
-      "This certainty plan does not carry the per-PSU takes ({.code take_2}).",
-      "i" = "Rebuild it with {.code svyplan::n_alloc_joint(..., psu = )}, which records the operational takes on {.code $psu}."
+      "The register of the certainty plan must contain the number of units per PSU, {.code .take_2}.",
+      "i" = "Rebuild the plan with {.code svyplan::n_alloc_joint(..., psu = )}, which records these numbers in {.code $psu}."
     )
   }
   if (anyDuplicated(register$psu_id)) {
-    refuse("The plan's register has duplicated {.code psu_id} values.")
+    refuse("The {.code psu_id} values of the register must be unique.")
   }
   out <- data.frame(
     psu_id = register$psu_id,
     stratum = as.character(register$stratum),
     N = as.numeric(register$N),
-    certainty = as.logical(register$certainty),
-    take_2 = as.numeric(register$take_2),
+    certainty = as.logical(register$.certainty),
+    take_2 = as.numeric(register$.take_2),
     stringsAsFactors = FALSE
   )
   if (!is_null(register$.zone)) {
     zone <- register$.zone
     if (!is.numeric(zone) || any(!is.na(zone) & zone != floor(zone))) {
-      refuse("The plan's register has zones that are not whole numbers.")
+      refuse("The zones of the register must be whole numbers.")
     }
     out$zone <- as.integer(zone)
   }
-  if (!is_null(register$.variance_group)) {
-    group <- register$.variance_group
+  if (!is_null(register$.variance_stratum)) {
+    group <- register$.variance_stratum
     if (
       !is.numeric(group) ||
         any(!is.na(group) & (group < 1 | group != floor(group)))
     ) {
       refuse(
-        "The plan's register has variance groups that are not positive whole numbers."
+        "The variance strata of the register, {.code .variance_stratum}, must be positive whole numbers."
       )
     }
-    out$variance_group <- as.integer(group)
+    out$variance_stratum <- as.integer(group)
   }
   out
 }
 
 #' Whether two stored registers are the same plan's
 #'
-#' A design file reads whole numbers back as integers and factors as their
-#' labels, so `psu_id` is compared by value, an integer equal to a double
+#' Whole numbers are read back from a design file as integers, and factors as
+#' their labels, so `psu_id` is compared by value, an integer equal to a double
 #' and a factor equal to its labels, never a number equal to a label. A
 #' 64-bit integer id is compared in its own type. Every other column, and
 #' the row order, must be identical.
@@ -393,7 +399,7 @@ same_certainty_register <- function(a, b) {
     }
     pair <- wide_integer_ids(ids_a, ids_b)
     # 64-bit ids are compared on their bits, since two bit patterns read as NaN.
-    # Missing ids are compared apart, so an unconvertible id never matches one.
+    # Missing ids are compared separately, so an unconvertible id never matches.
     if (
       !identical(as.vector(is.na(pair$x)), as.vector(is.na(ids_a))) ||
         !identical(as.vector(is.na(pair$table)), as.vector(is.na(ids_b))) ||
@@ -413,15 +419,16 @@ same_certainty_register <- function(a, b) {
   identical(as.list(a[rest]), as.list(b[rest]))
 }
 
-#' Build the take spec a certainty plan hands to its take stage's draw()
+#' Build the `take` spec that a certainty plan passes to the draw() of its
+#' `take` stage
 #'
-#' The take stage applies the plan's per-PSU takes inside the PSUs a bridged
-#' stage 1 selected, at stage 2 or below stages that keep one unit of each
-#' PSU, so it requires that stage and the same plan. Within-PSU
-#' stratification is allowed only with an `alloc` method: samplyr's scalar
-#' size at a stratified stage means n per stratum, so a bare stratification
-#' would silently draw the take in every cell, while `alloc` is the
-#' grammar's own way of splitting a stage total.
+#' The `take` stage applies the plan's per-PSU sample sizes inside the PSUs
+#' selected at a bridged stage 1, at stage 2 or below stages that keep one unit
+#' of each PSU, so it requires that stage and the same plan. Within-PSU
+#' stratification is allowed only with an `alloc` method: samplyr's scalar size
+#' at a stratified stage means n per stratum, so a stratification alone would
+#' draw the PSU sample size in every cell without a warning, whereas `alloc` is
+#' the grammar's way of dividing a stage total.
 #' @noRd
 certainty_take_spec <- function(
   plan,
@@ -451,14 +458,14 @@ certainty_take_spec <- function(
   stage1 <- design$stages[[1]]$draw_spec$certainty_plan
   if (is_null(stage1) || !identical(stage1$role, "select")) {
     refuse(
-      "A certainty plan's take stage needs the same plan at a bridged stage 1.",
-      "i" = "Pass {.code n = plan} at a clustered, stratified stage 1 first; the per-PSU takes assume that selection."
+      "At the stage where units are sampled within PSUs, a certainty plan requires the same plan at stage 1.",
+      "i" = "Pass {.code n = plan} at a clustered and stratified stage 1 first. The numbers of units per PSU are planned for that selection."
     )
   }
   register <- normalize_certainty_register(plan, refuse)
   if (!same_certainty_register(register, stage1$register)) {
     refuse(
-      "The plan at stage {stage} is not the plan stage 1 was built from.",
+      "The plan at stage {stage} must be the plan of stage 1.",
       "i" = "Pass the same fitted plan at both stages."
     )
   }
@@ -481,10 +488,10 @@ certainty_take_spec <- function(
   spec
 }
 
-#' The arguments a certainty plan's take stage refuses
+#' The arguments rejected at a certainty plan's `take` stage
 #'
-#' Shared by [draw()] and the design-file reader, which can hold a take stage
-#' the builders never made.
+#' Shared by [draw()] and the design-file reader, which can read a `take` stage
+#' that the builders never made.
 #' @noRd
 check_certainty_take_args <- function(
   clustered,
@@ -501,52 +508,58 @@ check_certainty_take_args <- function(
 ) {
   if (clustered) {
     refuse(
-      "A certainty plan's take stage selects elements, not clusters.",
-      "i" = "Remove {.fn cluster_by} at this stage. The plan's takes are
-             elements of each PSU."
+      "At the stage where units are sampled within PSUs, a certainty plan
+       requires elements, not clusters.",
+      "i" = "Remove {.fn cluster_by} at this stage. The plan gives the number
+             of elements in each PSU."
     )
   }
   if (!method %in% c("srswor", "systematic")) {
     refuse(
-      "A certainty plan's take is an equal-probability element selection.",
-      "x" = "Method {.val {method}} is not; use {.val srswor} or {.val systematic}."
+      "At the stage where units are sampled within PSUs, a certainty plan
+       requires a method with equal probabilities.",
+      "x" = "Method {.val {method}} does not have equal probabilities.",
+      "i" = "Use {.val srswor} or {.val systematic}."
     )
   }
   if (!is_null(mos)) {
-    refuse("{.arg mos} cannot accompany a certainty plan's take stage.")
+    refuse(
+      "{.arg mos} cannot be used with a certainty plan at the stage where
+       units are sampled within PSUs."
+    )
   }
   if (!is_null(frac)) {
     refuse(
-      "{.arg frac} cannot accompany a certainty plan.",
-      "i" = "The plan supplies each PSU's take."
+      "{.arg frac} cannot be used with a certainty plan.",
+      "i" = "The plan gives the number of units in each PSU."
     )
   }
   if (!is_null(certainty_size) || !is_null(certainty_prop)) {
     refuse(
-      "{.arg certainty_size} and {.arg certainty_prop} cannot accompany a certainty plan."
+      "{.arg certainty_size} and {.arg certainty_prop} cannot be used with a certainty plan."
     )
   }
   if (!is_null(min_n) || !is_null(max_n)) {
     refuse(
-      "{.arg min_n} and {.arg max_n} cannot accompany a certainty plan.",
-      "i" = "The plan's takes are already settled; bounds would alter them silently."
+      "{.arg min_n} and {.arg max_n} cannot be used with a certainty plan.",
+      "i" = "The numbers of units per PSU are fixed by the plan, and bounds would change them."
     )
   }
   if (!is_null(strata_vars) && !has_alloc) {
     refuse(
-      "Stratifying a certainty plan's take stage needs an {.arg alloc} method.",
-      "x" = "A scalar size at a stratified stage means that size per stratum, so a bare stratification would draw each PSU's take in every cell.",
-      "i" = "State the split with {.code stratify_by(..., alloc = )}; the per-PSU take is the total it distributes."
+      "A stratified stage where units are sampled within PSUs requires {.arg alloc} with a certainty plan.",
+      "x" = "Without {.arg alloc}, a single size is the size of each stratum, so the number of units of each PSU would be selected in every stratum.",
+      "i" = "Give the allocation method with {.code stratify_by(..., alloc = )}. The number of units of each PSU is the total that it allocates."
     )
   }
 
   invisible(NULL)
 }
 
-#' Refuse a decoded take stage that [draw()] would refuse
+#' Stop with an error for a decoded `take` stage that [draw()] would reject
 #'
-#' A plan selects the PSUs at stage 1 and gives the take of a later stage, so
-#' a role at the other place is refused too.
+#' A plan applies to the selection of PSUs at stage 1 and to the sample size
+#' of a later stage, so a role at another stage is rejected too.
 #' @noRd
 check_decoded_certainty_take <- function(stages, call = caller_env()) {
   refuse <- function(..., envir = parent.frame()) {
@@ -566,8 +579,9 @@ check_decoded_certainty_take <- function(stages, call = caller_env()) {
     if (!identical(plan$role, expected)) {
       refuse(
         "Stage {i}: a certainty plan has role {.val {plan$role}}.",
-        "i" = "A plan selects the PSUs at stage 1 ({.val select}) and gives
-               the take of a later stage ({.val take})."
+        "i" = "The role is {.val select} at stage 1, where the PSUs are
+               selected, and {.val take} at the later stage where units are
+               sampled within PSUs."
       )
     }
     if (i == 1L) {
@@ -579,8 +593,8 @@ check_decoded_certainty_take <- function(stages, call = caller_env()) {
         !same_certainty_register(plan$register, stage1$register)
     ) {
       refuse(
-        "Stage {i}: a certainty plan's take stage needs the same plan at a
-         bridged stage 1."
+        "Stage {i}: a certainty plan at the stage where units are sampled
+         within PSUs requires the same plan at stage 1."
       )
     }
     draw <- stages[[i]]$draw_spec
@@ -603,9 +617,10 @@ check_decoded_certainty_take <- function(stages, call = caller_env()) {
 
 #' Do the stages between the PSUs and a stage keep one unit of each PSU?
 #'
-#' A certainty plan's per-PSU take then is the take inside the one unit each
-#' selected PSU keeps, such as a segment of a large EA. A stratified stage
-#' takes one unit per stratum, so more than one per parent.
+#' A certainty plan's per-PSU sample size is then the sample size inside the
+#' one unit kept in each selected PSU, such as a segment of a large EA. A
+#' stratified stage has one unit selected per stratum, so more than one per
+#' parent.
 #' @param from,to The stages in between, none when `to < from`.
 #' @noRd
 takes_one_per_parent <- function(design, from, to) {
@@ -619,6 +634,7 @@ takes_one_per_parent <- function(design, from, to) {
       !is_null(stage$clusters) &&
         is_null(stage$strata) &&
         is_null(stage$draw_spec$frac) &&
+        !is_random_size_method(stage$draw_spec) &&
         is.numeric(n) &&
         length(n) == 1L &&
         isTRUE(n == 1)
@@ -627,15 +643,16 @@ takes_one_per_parent <- function(design, from, to) {
   ))
 }
 
-#' Refuse a plan whose executable selection rule caps a noncertainty PSU
+#' Stop with an error for a plan whose executable selection rule caps a
+#' noncertainty PSU
 #'
-#' The plan fixes its certainty PSUs, and the fielded remainder caps by
-#' `n_psu_draw * N_i / sum(N_rest)`, or in a zoned plan by
-#' `m * N_i / N_zone` within each zone. svyplan plans a remainder no PSU
-#' of which reaches probability one, but a plan edited or built elsewhere
-#' can push the largest noncertainty PSU there. Fielding it would silently
-#' alter the plan, so the refusal runs before any RNG is consumed, from
-#' the register alone.
+#' The plan fixes its certainty PSUs, and the probabilities of the fielded
+#' remainder are `n_psu_draw * N_i / sum(N_rest)`, or in a zoned plan
+#' `m * N_i / N_zone` within each zone. svyplan plans a remainder in which no
+#' PSU reaches probability one, but in a plan edited or built elsewhere the
+#' largest noncertainty PSU can reach it. Fielding it would change the plan
+#' without a warning, so the check runs before any random number is used,
+#' from the register alone.
 #' @noRd
 check_certainty_plan_disagreement <- function(
   register,
@@ -673,9 +690,9 @@ check_certainty_plan_disagreement <- function(
       }
       abort_samplyr(
         c(
-          "The plan's classification and the executable selection rule disagree.",
-          "x" = "{where} by {.val {method}} gives PSU {.val {shown_values(ids, Inf)}} an inclusion probability of at least one, but the plan holds {cli::qty(length(ids))}{?it/them} noncertainty.",
-          "i" = "Flag the PSU in the register's {.code certainty} column and refit the plan with {.code svyplan::n_alloc_joint()}."
+          "The certainty classification of the plan does not match the inclusion probabilities of the selection.",
+          "x" = "{where} by {.val {method}}, PSU {.val {shown_values(ids, Inf)}} {cli::qty(length(ids))}{?has/have} an inclusion probability of at least one, but the plan classifies {cli::qty(length(ids))}{?it/them} as noncertainty.",
+          "i" = "Mark the PSU in the {.code certainty} column of the register and fit the plan again with {.code svyplan::n_alloc_joint()}."
         ),
         class = "samplyr_error_certainty_plan_disagreement",
         call = call
@@ -688,12 +705,12 @@ check_certainty_plan_disagreement <- function(
 #' Positions of PSU ids in a register's ids, matched by value
 #'
 #' Numbers match numbers, an integer and a double alike, and labels match
-#' labels, a factor and its levels alike. Base R would compare a number
-#' with a label as text, which writes 100000 as "1e+05", so whether the ids
-#' matched depended on their size. Ids that are numbers on one side and
-#' labels on the other are refused. A 64-bit integer id (`bit64`) is matched
-#' in its own type, never narrowed to a double, which would merge
-#' neighboring ids above 2^53.
+#' labels, a factor and its levels alike. Base R compares a number with a
+#' label as text, which writes 100000 as "1e+05", so the match would depend
+#' on the size of the ids. Ids that are numbers on one side and labels on the
+#' other stop with an error. A 64-bit integer id (`bit64`) is matched in its
+#' type, never narrowed to a double, which would merge neighboring ids above
+#' 2^53.
 #' @noRd
 register_id_positions <- function(
   ids,
@@ -704,12 +721,12 @@ register_id_positions <- function(
   if (is.numeric(ids) != is.numeric(register_ids)) {
     abort_samplyr(
       c(
-        "The PSU ids of the frame and of the certainty plan's register are
-         of different types.",
+        "The PSU ids of the frame and of the register of the certainty plan
+         must be of the same type.",
         "x" = "{.field {id_var}} is {.cls {class(ids)[1]}} in the frame and
                {.cls {class(register_ids)[1]}} in the register.",
-        "i" = "Convert one of them, so that both hold numbers or both hold
-               labels."
+        "i" = "Convert one of them, so that both contain numbers or both
+               contain labels."
       ),
       class = "samplyr_error_certainty_register_mismatch",
       call = call
@@ -783,21 +800,21 @@ certainty_pool_rows <- function(draw_spec, data) {
   )
 }
 
-#' Does this stage draw a certainty plan's zones one PSU at a time?
+#' Is this stage a draw of one PSU per zone of a certainty plan?
 #'
-#' Only the selecting stage. The take stage carries the same plan.
+#' Only the selecting stage. The `take` stage has the same plan.
 #' @noRd
 draws_one_per_zone <- function(draw_spec) {
   plan <- draw_spec$certainty_plan
   identical(plan$role, "select") && identical(plan$n_psu_per_zone, 1L)
 }
 
-#' First-order chances of a bridge stratum's noncertainty PSUs
+#' Inclusion probabilities of a bridge stratum's noncertainty PSUs
 #'
-#' Unzoned, the remainder draws `n_draw` PSUs proportional to size. Zoned,
-#' each zone draws `m` of its own PSUs proportional to size, so a PSU's
-#' chance is `m * N_i / N_zone`. The one rule the disagreement check,
-#' selection and the digest share.
+#' Unzoned, `n_draw` PSUs of the remainder are drawn proportional to size.
+#' Zoned, `m` PSUs of each zone are drawn proportional to size, so a PSU's
+#' inclusion probability is `m * N_i / N_zone`. The single rule shared by
+#' the disagreement check, the selection and the digest.
 #' @noRd
 certainty_remainder_chance <- function(sizes, n_draw, zone = NULL, m = NULL) {
   share <- function(x, k) {
@@ -832,7 +849,7 @@ resolve_parent_draw_spec <- function(draw_spec, data, call = caller_env()) {
   )
   if (length(ids) != 1L || anyNA(at)) {
     abort_samplyr(
-      "The take pool must identify exactly one PSU in the certainty plan's register.",
+      "Each pool of the stage where units are sampled within PSUs must identify exactly one PSU in the register of the certainty plan.",
       class = "samplyr_error_svyplan_certainty_plan",
       call = call
     )
@@ -841,10 +858,11 @@ resolve_parent_draw_spec <- function(draw_spec, data, call = caller_env()) {
   draw_spec
 }
 
-#' A cohort's take in one parent, sized on the whole listing
+#' A cohort's sample size in one parent, computed on the entire listing
 #'
-#' The take replaces `frac`, and a stratified take, a table by stratum,
-#' replaces the allocation, since `allocate_strata()` reads a table first.
+#' The sample size replaces `frac`, and a stratified sample size, a table by
+#' stratum, replaces the allocation, because `allocate_strata()` reads a
+#' table first.
 #' @noRd
 cohort_parent_draw_spec <- function(draw_spec, data) {
   takes <- draw_spec$cohort_takes
@@ -882,7 +900,7 @@ validate_certainty_bridge <- function(design, schedule, call = NULL) {
       next
     }
     if (identical(spec$role, "take")) {
-      # Both stages must carry the same register.
+      # Both stages must have the same register.
       stage1_spec <- design$stages[[1]]$draw_spec$certainty_plan
       if (
         is_null(stage1_spec) ||
@@ -890,7 +908,7 @@ validate_certainty_bridge <- function(design, schedule, call = NULL) {
           !same_certainty_register(spec$register, stage1_spec$register)
       ) {
         abort_samplyr(
-          "The take stage's certainty plan does not match the plan stage 1 selects under.",
+          "The certainty plan at the stage where units are sampled within PSUs must be the plan of stage 1.",
           class = "samplyr_error_svyplan_certainty_plan",
           call = call
         )
@@ -920,7 +938,7 @@ validate_certainty_bridge <- function(design, schedule, call = NULL) {
         ))
     ) {
       abort_samplyr(
-        "The stage size does not match the certainty plan's own totals.",
+        "The sample size of the stage must equal the totals of the certainty plan.",
         class = "samplyr_error_svyplan_certainty_plan",
         call = call
       )
@@ -934,7 +952,7 @@ validate_certainty_bridge <- function(design, schedule, call = NULL) {
     )
     if (is_null(spec$n_psu_per_zone) != is_null(spec$register$zone)) {
       abort_samplyr(
-        "The certainty plan's zones and its PSUs per zone disagree: one is recorded without the other.",
+        "The certainty plan records zones without PSUs per zone, or PSUs per zone without zones.",
         class = "samplyr_error_svyplan_certainty_plan",
         call = call
       )
@@ -947,7 +965,7 @@ validate_certainty_bridge <- function(design, schedule, call = NULL) {
     if (!is_null(problem)) {
       abort_samplyr(
         c(
-          "The certainty plan's zones break the zoned design.",
+          "The zones of the certainty plan do not form a valid zoned design.",
           "x" = "{problem}"
         ),
         class = "samplyr_error_svyplan_certainty_plan",
@@ -965,25 +983,24 @@ validate_certainty_bridge <- function(design, schedule, call = NULL) {
   invisible(NULL)
 }
 
-#' Reconcile a take stage's frame against the register
+#' Reconcile a `take` stage's frame against the register
 #'
-#' By the time the take stage runs, stage 1 has selected, so the frame's
-#' PSUs are a subset of the register rather than all of it. There is no MOS
-#' column at this stage, and the stratum column need not travel to a
-#' listing frame. What must hold is that every PSU present is one the plan
-#' knows, in the stratum the plan states.
+#' When the `take` stage runs, stage 1 is already selected, so the frame's PSUs
+#' are a subset of the register. There is no MOS column at this stage, and a
+#' listing frame does not require the stratum column. Every PSU present must be
+#' in the plan's register, in the stratum that the plan states.
 #' @noRd
 reconcile_certainty_take <- function(spec, frame, stage, call = NULL) {
   if (!spec$id_var %in% names(frame)) {
-    # The pool split refuses a missing parent id itself.
+    # The pool split rejects a missing parent id.
     return(invisible(NULL))
   }
   refuse <- function(...) {
     abort_samplyr(
       c(
-        "The frame does not match the certainty plan's register at stage {stage}.",
+        "The frame does not match the register of the certainty plan at stage {stage}.",
         ...,
-        "i" = "The plan was solved for that register; refit it for this frame with {.code svyplan::n_alloc_joint()}."
+        "i" = "The plan was computed for that register. Fit it again for this frame with {.code svyplan::n_alloc_joint()}."
       ),
       class = "samplyr_error_certainty_register_mismatch",
       call = call
@@ -996,8 +1013,8 @@ reconcile_certainty_take <- function(spec, frame, stage, call = NULL) {
   if (n_lost > 0) {
     abort_samplyr(
       c(
-        "The frame does not match the certainty plan's register at stage {stage}.",
-        "x" = "{.field {spec$id_var}} is missing in {n_lost} row{?s} of the frame, as {.code NA} or as a value its class declares missing.",
+        "The frame does not match the register of the certainty plan at stage {stage}.",
+        "x" = "{.field {spec$id_var}} is missing in {n_lost} row{?s} of the frame, as {.code NA} or as a value that its class declares missing.",
         "i" = "A row without a PSU id belongs to no PSU of the register. Give it its PSU's id, or drop it."
       ),
       class = "samplyr_error_certainty_register_mismatch",
@@ -1032,7 +1049,7 @@ reconcile_certainty_take <- function(spec, frame, stage, call = NULL) {
     )
     if (any(moved)) {
       refuse(
-        "x" = "PSU {.val {shown_values(seen$psu_id[moved])}} {cli::qty(sum(moved))}{?is/are} in a different stratum than the register states."
+        "x" = "PSU {.val {shown_values(seen$psu_id[moved])}} {cli::qty(sum(moved))}{?is/are} in a different stratum than in the register."
       )
     }
   }
@@ -1072,9 +1089,9 @@ reconcile_certainty_register <- function(
   refuse <- function(...) {
     abort_samplyr(
       c(
-        "The frame does not match the certainty plan's register at stage {stage}.",
+        "The frame does not match the register of the certainty plan at stage {stage}.",
         ...,
-        "i" = "The plan was solved for that register; refit it for this frame with {.code svyplan::n_alloc_joint()}."
+        "i" = "The plan was computed for that register. Fit it again for this frame with {.code svyplan::n_alloc_joint()}."
       ),
       class = "samplyr_error_certainty_register_mismatch",
       call = call
@@ -1086,7 +1103,7 @@ reconcile_certainty_register <- function(
   dup <- unique(seen$psu_id[duplicated(seen$psu_id)])
   if (length(dup) > 0) {
     refuse(
-      "x" = "PSU {.val {shown_values(dup)}} {cli::qty(length(dup))}carr{?ies/y} more than one stratum or MOS value in the frame, and the register states exactly one."
+      "x" = "PSU {.val {shown_values(dup)}} {cli::qty(length(dup))}{?has/have} more than one stratum or MOS value in the frame, and the register gives exactly one."
     )
   }
 
@@ -1117,14 +1134,14 @@ reconcile_certainty_register <- function(
   )
   if (any(moved)) {
     refuse(
-      "x" = "PSU {.val {shown_values(seen$psu_id[moved])}} {cli::qty(sum(moved))}{?is/are} in a different stratum than the register states."
+      "x" = "PSU {.val {shown_values(seen$psu_id[moved])}} {cli::qty(sum(moved))}{?is/are} in a different stratum than in the register."
     )
   }
-  off <- seen$N != register$N[at]
+  off <- !is.na(seen$N) & seen$N != register$N[at]
   if (any(off)) {
     refuse(
-      "x" = "The MOS of PSU {.val {shown_values(seen$psu_id[off])}} does not equal the register's {.code N}.",
-      "i" = "The bridge requires {.arg mos} on the register's own scale, exactly."
+      "x" = "The MOS of PSU {.val {shown_values(seen$psu_id[off])}} does not equal {.code N} in the register.",
+      "i" = "{.arg mos} must be equal to {.code N} of the register."
     )
   }
   invisible(NULL)
@@ -1132,70 +1149,83 @@ reconcile_certainty_register <- function(
 
 #' Variance components from an executed sample
 #'
-#' Estimate design-based variance components (B, W, icc, k) from a
-#' `tbl_sample`, for planning the next round with
-#' [svyplan::n_cluster()]. The method extracts everything the
-#' estimation needs from the sample's design columns, applying two
-#' conventions that are easy to get wrong by hand:
+#' `varcomp()` estimates design-based variance components from a
+#' `tbl_sample`: the relvariances between and within clusters, the measure
+#' of homogeneity `icc` and the variance ratio. The result is used to plan
+#' the next round with [svyplan::n_cluster()]. The estimation inputs are
+#' read from the design columns of the sample, and the computation is done
+#' by [svyplan::varcomp()].
 #'
-#' - The components are weighted by the per-stage weights below stage 1,
-#'   never the compound `.weight`, whose stage-1 factor would overstate
-#'   every cluster size. Under one clustered stage that is their product.
-#'   Under two, svyplan takes the second clustered stage's weight and the
-#'   element stage's (one when the elements are taken whole) as two
-#'   columns, which its element-stage correction reads apart.
-#' - For an unequal-probability first stage, per-PSU shares are derived from the
-#'   stage-1 weights and normalized to sum to 1 over the sampled PSUs (per
-#'   stratum when the first stage is stratified). For an equal-probability first
-#'   stage the SRS path applies. See the Details of [svyplan::varcomp()].
+#' @details
+#' The components are weighted by the stage weights below stage 1, never by
+#' the overall `.weight`, whose stage-1 factor would overstate every cluster
+#' size. With one clustered stage, the weight is the product of the stage
+#' weights below stage 1. With two clustered stages, the weight of the
+#' second clustered stage and the weight of the element stage (1 when every
+#' element is selected) are passed as two vectors, which the correction of
+#' [svyplan::varcomp()] for the element stage uses separately.
 #'
-#' The decomposition covers the clustered stages plus the sample rows as
-#' elements: one clustered stage gives 2-stage components, two give 3-stage.
-#' Deeper designs are refused. Estimate the top stages and fold the rest into a
-#' design effect. With-replacement (WR/PMR) stages treat each draw as an
-#' independent unit, keyed by the `.draw_k` column as in [as_svydesign()]: a
-#' cluster hit twice enters the decomposition twice, with its share counted per
-#' draw. Two-phase samples are refused: the nested decomposition does not model
-#' phase sampling. So is a sample whose reserve is not settled, whose weights
-#' describe the whole list. Certainty PSUs are refused: self-representing PSUs
-#' contribute no between-PSU variance and belong in their own stratum, so
-#' estimate components on the probability part of the design.
+#' For a first stage with unequal probabilities, the first-stage shares of
+#' the PSUs are computed from the stage-1 weights and normalized to sum to 1
+#' over the sampled PSUs, within each stratum when the first stage is
+#' stratified. For a first stage with equal probabilities, the components of
+#' simple random sampling are used. See the Details of
+#' [svyplan::varcomp()].
 #'
-#' Variance-component estimation should use this method on the
-#' `tbl_sample` directly, not [as_svydesign()]: the exported design
-#' carries the compound weight and encodes stage probabilities in
-#' fpc conventions that `varcomp` cannot see.
+#' The decomposition covers the clustered stages and the rows of the sample
+#' as elements. One clustered stage gives components of two stages, and two
+#' clustered stages give components of three stages. A sample with more
+#' clustered stages is an error, and the deeper stages can be summarized in
+#' a design effect. At a stage drawn with replacement or by minimum
+#' replacement, each selection is a separate unit, identified by the
+#' `.draw_k` column as in [as_svydesign()], so a cluster selected twice
+#' enters the decomposition twice.
+#'
+#' A sample of a second phase, a sample whose reserve is not finalized, a
+#' sample with units recorded as not fielded, a sample with shared weights
+#' and a sample with certainty PSUs at the first stage are errors. A certainty PSU contributes no
+#' variance between PSUs. To estimate the components from the PSUs selected
+#' outside certainty, or from part of the sample, pass their rows to
+#' [svyplan::varcomp()] with the first-stage shares in `prob` and, when
+#' elements were subsampled within PSUs, the weights described above in
+#' `weights`.
+#'
+#' Use this method on the `tbl_sample`, not on the result of
+#' [as_svydesign()]. The exported design contains the overall weight, and
+#' it records the stage probabilities in its finite population corrections,
+#' from which the stage weights are not recovered.
 #'
 #' @param x A `tbl_sample` with at least one executed clustered stage.
-#' @param ... The outcome as a one-sided formula, e.g.
-#'   `varcomp(x, ~y)`, mirroring the survey.design method. The expression
-#'   is evaluated on the sample, so `~log(y)` analyzes the log of `y`, and
-#'   every variable it names must be a column of the sample. Nothing else
-#'   belongs here, and `strata` is matched by exact name.
+#' @param ... The outcome as a one-sided formula, as in `varcomp(x, ~y)`,
+#'   as for the `survey.design` method. The expression is evaluated on the
+#'   sample, so `~log(y)` analyzes the log of `y`, and every variable it
+#'   names must be a column of the sample. No other argument is accepted
+#'   in `...`, and `strata` must be given by its exact name.
 #' @param strata Optional one-sided formula over columns of the sample,
-#'   such as `~region` or `~interaction(region, urban_rural)`, to estimate
-#'   per-stratum components by, when the first stage was not stratified. Stage-1
-#'   design strata are picked up automatically. Combining them with `strata` is
-#'   an error, because per-stratum components crossed with design strata are
-#'   ambiguous. Each stratum, or the whole sample without strata, needs two
-#'   first-stage clusters, since one cluster has no between-cluster
-#'   variance.
+#'   such as `~region` or `~interaction(region, urban_rural)`, by which to
+#'   estimate components per stratum when the first stage is not
+#'   stratified. When the first stage is stratified, the components are
+#'   estimated by design stratum, and giving `strata` is an error. Each
+#'   stratum must hold whole first-stage clusters. Each stratum, or the
+#'   whole sample without strata, requires two first-stage clusters, since
+#'   one cluster gives no variance between clusters.
 #' @param estimator The estimator the components describe, passed to
-#'   [svyplan::varcomp()]: `"expansion"` (default) for an estimated total, or
-#'   `"ratio"` for a mean or a proportion, an estimated total over an
+#'   [svyplan::varcomp()]: `"expansion"` (default) for an estimated total,
+#'   or `"ratio"` for a mean or a proportion, an estimated total over an
 #'   estimated number of units. The two differ only when PSU sizes vary and
 #'   PSUs are not drawn proportional to size.
 #'
 #' @return A `svyplan_varcomp` object. Pass it as `icc` to
-#'   [svyplan::n_cluster()]. Use [as.data.frame()] to export either the
-#'   one-row unstratified components or the per-stratum component table.
-#'   Its `$diagnostics` table says whether the sample identifies each
-#'   between component, and svyplan warns when it does not. See the
-#'   Details of [svyplan::varcomp()].
+#'   [svyplan::n_cluster()]. [as.data.frame()] returns the one-row table of
+#'   components without strata, or the table of components by stratum. Its
+#'   `$diagnostics` table states whether the sample identifies each
+#'   component between clusters, and svyplan gives a warning when it does
+#'   not. See the Details of [svyplan::varcomp()].
 #'
 #' @examples
-#' # Two-stage sample: 12 of 24 clusters by PPS on their number of
-#' # persons, then 4 persons per cluster
+#' ## Two-stage sample
+#' # 12 of 24 clusters by PPS on their number of persons, then 4 persons
+#' # per cluster
 #' set.seed(7)
 #' m <- rep(c(4, 6, 8, 10), 6)
 #' frame <- data.frame(
@@ -1213,7 +1243,7 @@ reconcile_certainty_register <- function(
 #' vc
 #' as.data.frame(vc)
 #'
-#' # Feed the components into next-round cluster planning
+#' ## Components used to plan the clusters of the next round
 #' svyplan::n_cluster(stage_cost = c(500, 50), icc = vc,
 #'                    budget = 100000)
 #'

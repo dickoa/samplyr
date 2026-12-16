@@ -212,10 +212,10 @@ test_that("a sample without a digest has no order", {
       }
     )
   }
-  expect_match(refusal("none", "no_digest"), "carries no frame digest")
+  expect_match(refusal("none", "no_digest"), "has no frame digest")
   traced <- refusal("summary", "untraced")
-  expect_match(traced, "keeps no trace of this stage")
-  expect_no_match(traced, "carries no frame digest")
+  expect_match(traced, "has no record of the selection at this stage")
+  expect_no_match(traced, "has no frame digest")
   # Today's approximation does not need the order.
   expect_no_error(as_svrepdesign(
     s,
@@ -282,7 +282,7 @@ test_that("SD1 and SD2 run in the sampler's order, not the rows' order", {
   }
 })
 
-test_that("a PPS systematic stage takes the factor of each pair", {
+test_that("a PPS systematic stage uses the factor of each pair", {
   set.seed(7)
   frame <- data.frame(id = 1:40, size = stats::rgamma(40, 3), d = sample(40))
   frame$y <- round(3 * frame$size + stats::rnorm(40), 2)
@@ -301,10 +301,9 @@ test_that("a PPS systematic stage takes the factor of each pair", {
   expect_equal(sd_total_vcov(d), sd2_by_hand(z, pair_fpc(pik, circle = TRUE)))
 })
 
-test_that("a systematic first stage takes SD1 on its units' totals", {
-  # Stage 1 PPS systematic of clusters, SRS within. The first-stage term is
-  # SD1 on the clusters' estimated totals in the sampler's order, and the
-  # second stage enters with multiplier pi_I.
+test_that("a systematic first stage uses SD1 on its units' totals", {
+  # PPS systematic clusters, SRS within: SD1 on the clusters' estimated totals
+  # in the sampler's order, and the second stage with multiplier pi_I.
   set.seed(8)
   eas <- data.frame(ea = 1:20, d = sample(20), size = rep(c(4, 2, 3, 5, 1), 4))
   frame <- merge(eas, data.frame(ea = rep(1:20, each = 4), hh = 1:80))

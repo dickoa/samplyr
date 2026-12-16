@@ -1,7 +1,7 @@
 ## Rotation programs: linking selections across frame vintages
 
-# Two panels, each live for two of the three occasions. Every occasion activates
-# one panel, so r_min is 1 and blocks are 2K.
+# Two panels, each active for two of the three occasions. Every occasion
+# activates one panel, so r_min is 1 and blocks are 2K.
 startup_schedule <- function() {
   data.frame(
     panel = rep(1:2, times = 3),
@@ -20,7 +20,7 @@ program_startup <- function(seed = 1) {
     )
 }
 
-# A refreshment selection drawn whole from an entrant register: disjoint from
+# A census refreshment selection from an entrant register: disjoint from
 # the master by construction, and never partitioned.
 program_intake <- function(seed = 2) {
   sampling_design() |>
@@ -53,7 +53,7 @@ two_selection_program <- function() {
 
 ## Construction
 
-test_that("a program records its selections, entries and completed schedule", {
+test_that("a program records its selections, entry periods and completed schedule", {
   program <- two_selection_program()
 
   expect_s3_class(program, "rotation_program")
@@ -98,8 +98,8 @@ test_that("a schedule for several selections must name them", {
   )
 })
 
-test_that("non-contiguous activity is accepted", {
-  # Live, dormant, live again, as a 4-8-4 rotation does by design.
+test_that("activity that stops and starts again is accepted", {
+  # Active, inactive, active again, as in a 4-8-4 rotation by design.
   schedule <- data.frame(
     panel = rep(1:2, times = 4),
     period = rep(1:4, each = 2),
@@ -207,7 +207,7 @@ test_that("entry periods are declared for every selection and within range", {
 
 ## Schedule validation
 
-test_that("rotation program schedules are refused by defect kind", {
+test_that("rotation program schedules are rejected with one class per kind of defect", {
   startup <- program_startup()
   one <- function(schedule, entry = c(startup = 1)) {
     rotation_program(
@@ -263,7 +263,7 @@ test_that("a selection may not be active before it enters", {
   )
 })
 
-test_that("a registered selection that is never active is a mistake", {
+test_that("a registered selection must be active at some occasion", {
   schedule <- program_schedule()
   schedule$active[schedule$selection == "intake_2"] <- FALSE
 
@@ -280,8 +280,8 @@ test_that("a registered selection that is never active is a mistake", {
   )
 })
 
-test_that("a schedule may not activate fewer panels than the blocks allow", {
-  # Two of four panels live at every occasion give r_min = 2 and blocks of K.
+test_that("a schedule cannot activate fewer panels than the blocks were built for", {
+  # Two of four panels active at every occasion give r_min = 2 and blocks of K.
   lean <- data.frame(
     panel = rep(1:4, times = 2),
     period = rep(1:2, each = 4),
@@ -310,9 +310,9 @@ test_that("a schedule may not activate fewer panels than the blocks allow", {
   )
 })
 
-## Materializing an occasion
+## Drawing an occasion
 
-test_that("an occasion holds only the live selections, each with its own receipt", {
+test_that("an occasion contains only the active selections, each with its own receipt", {
   program <- two_selection_program()
 
   occasion_1 <- execute(program, period = 1)
@@ -336,7 +336,7 @@ test_that("an occasion holds only the live selections, each with its own receipt
   }
 })
 
-test_that("a partitioned selection carries its exact activation factor", {
+test_that("a selection divided into panels has its exact activation factor", {
   program <- two_selection_program()
   occasion_2 <- execute(program, period = 2)
 
@@ -350,7 +350,7 @@ test_that("a partitioned selection carries its exact activation factor", {
   expect_setequal(unique(live$.panel), 1L)
 })
 
-test_that("a whole selection activates entire, at factor one", {
+test_that("a census selection is activated in full, with factor one", {
   program <- two_selection_program()
   occasion_2 <- execute(program, period = 2)
 
@@ -364,7 +364,7 @@ test_that("a whole selection activates entire, at factor one", {
   expect_false(".panel" %in% names(live))
 })
 
-test_that("the occasion route refuses other execution input on a program", {
+test_that("the occasion route rejects other execution input on a program", {
   program <- two_selection_program()
 
   expect_error(
@@ -390,19 +390,19 @@ test_that("the occasion route refuses other execution input on a program", {
 
   expect_error(
     execute(program, period = 2, seed = 1),
-    regexp = "Every input an occasion needs is stored with the program",
+    regexp = "Every input of an occasion is stored with the program",
     class = "samplyr_error_occasion_extra_arguments"
   )
   expect_error(
     execute(program, period = 2, seed = 1),
-    regexp = "components the program already assigned",
+    regexp = "components already assigned in the program",
     class = "samplyr_error_occasion_extra_arguments"
   )
 })
 
 ## The collection is not a sample
 
-test_that("row-binding an occasion yields a plain data frame it cannot export", {
+test_that("an occasion bound into one table is a data frame that cannot be exported", {
   occasion_2 <- execute(two_selection_program(), period = 2)
   flat <- as.data.frame(occasion_2)
 
@@ -413,7 +413,7 @@ test_that("row-binding an occasion yields a plain data frame it cannot export", 
   expect_identical(nrow(flat), sum(vapply(occasion_2, nrow, integer(1))))
 })
 
-test_that("survey export refuses the collection by name", {
+test_that("the survey export rejects the occasion by name", {
   skip_if_not_installed("survey")
   occasion_2 <- execute(two_selection_program(), period = 2)
 
@@ -439,7 +439,7 @@ test_that("survey export refuses the collection by name", {
 test_that("programs and occasions print", {
   program <- two_selection_program()
 
-  # Startup's panels are live at periods 1 to 3, intake_2 enters at 2.
+  # Startup's panels are active at periods 1 to 3, intake_2 enters at 2.
   expect_identical(
     capture.output(print(program)),
     c(
@@ -467,8 +467,8 @@ test_that("programs and occasions print", {
 
 ## Issue counts and the plan figure they are compared against
 
-test_that("a whole selection is counted in the units the plan means", {
-  # svyplan's `operational_issue` counts units issued, not the rows they span.
+test_that("a census selection is counted in the units of the plan", {
+  # svyplan's `integer_issue` counts units issued, not the rows they span.
   population <- data.frame(
     psu = rep(sprintf("p%02d", 1:40), each = 10),
     hh = sprintf("h%04d", 1:400),
@@ -512,7 +512,7 @@ test_that("a whole selection is counted in the units the plan means", {
   expect_identical(selection_issue_count(flat), 12)
 })
 
-test_that("the rotation-occasion export names a route that works", {
+test_that("the rotation-occasion error recommends an export that runs", {
   program <- two_selection_program()
   occasion <- execute(program, period = 2)
 
@@ -520,7 +520,7 @@ test_that("the rotation-occasion export names a route that works", {
   # occasion.
   expect_error(
     as_svydesign(occasion),
-    regexp = "selection's occasion",
+    regexp = "Export each sample of the occasion separately",
     class = "samplyr_error_rotation_occasion_not_combinable"
   )
   expect_no_match(
@@ -532,9 +532,9 @@ test_that("the rotation-occasion export names a route that works", {
   expect_s3_class(as_svydesign(occasion[["startup"]]), "survey.design2")
 })
 
-test_that("a selection drawn whole leaves the occasion when its panel is idle", {
-  # A lone idle selection empties the occasion and is refused, so a second is
-  # needed.
+test_that("a census selection is excluded from an occasion where its panel is inactive", {
+  # A single inactive selection empties the occasion and is an error, so a
+  # second is needed.
   frame <- data.frame(id = sprintf("U%03d", 1:120))
   master_sched <- data.frame(
     panel = rep(1:2, 3),
@@ -581,7 +581,7 @@ test_that("a selection drawn whole leaves the occasion when its panel is idle", 
   expect_identical(rows(execute(program, period = 2), "solo"), 0L)
   expect_identical(rows(execute(program, period = 1), "solo"), 20L)
 
-  # Activating a whole selection is not a subsample, so weights are unscaled.
+  # Activating a complete selection is not a subsample, so weights are unscaled.
   live <- as.data.frame(execute(program, period = 1)[["solo"]])
   expect_equal(
     live$.weight,
@@ -679,7 +679,7 @@ test_that("a program occasion numbers each visit by the program's schedule", {
   counted <- sampling_design() |>
     draw(n = 20) |>
     execute(frame, seed = 2, panels = 2)
-  # A selection drawn with a schedule of its own, which the program overrides.
+  # A selection drawn with a separate schedule, which the program overrides.
   own <- data.frame(
     panel = rep(1:2, times = 3),
     period = rep(1:3, each = 2),
@@ -751,7 +751,7 @@ cohort_program <- function(parts, master = parts$master) {
   )
 }
 
-test_that("a start-up master with cohorts gives its own occasions", {
+test_that("a start-up master with cohorts gives its occasions", {
   parts <- cohort_program_parts()
   master <- parts$master
   for (p in 1:3) {
@@ -784,7 +784,7 @@ test_that("a start-up master with cohorts gives its own occasions", {
   )
 })
 
-test_that("a cohort selection keeps its own schedule and enters first", {
+test_that("a selection with cohorts keeps its own schedule and enters at period 1", {
   parts <- cohort_program_parts()
   master <- execute(parts$master, parts$listing, period = 1, seed = 11)
   changed <- parts$schedule

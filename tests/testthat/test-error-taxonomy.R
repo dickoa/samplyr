@@ -260,13 +260,13 @@ test_that("a stratum table with broken keys is catchable on both routes", {
   frame <- taxonomy_frame()
   strata <- function() sampling_design() |> stratify_by(region)
 
-  # A missing key at draw() is refused before the design exists.
+  # A missing key at draw() is an error before the design exists.
   expect_error(
     strata() |> draw(n = data.frame(region = c("A", NA), n = c(5, 5))),
     class = "samplyr_error_alloc_missing_key_values"
   )
 
-  # A key nulled in the file restores as NA and is refused the same way.
+  # A key nulled in the file restores as NA and is an error the same way.
   design <- strata() |>
     draw(n = data.frame(region = c("A", "B", "C"), n = c(11, 12, 13)))
   expect_error(
@@ -282,7 +282,7 @@ test_that("a stratum table with broken keys is catchable on both routes", {
     class = "samplyr_error_alloc_missing_key_values"
   )
 
-  # Coverage needs a frame, so a short table is refused at execute().
+  # Coverage needs a frame, so a short table is an error at execute().
   expect_error(
     strata() |>
       draw(n = data.frame(region = c("A", "B"), n = c(5, 5))) |>
@@ -462,7 +462,7 @@ test_that("a stage must state exactly one of `n` and `frac`, on both routes", {
   )
 })
 
-test_that("a design file that cannot be read is refused by class", {
+test_that("a design file that cannot be read is an error by class", {
   # Malformed is a wrong file, unsupported is one this build is too old to read.
   control <- sampling_design() |>
     stratify_by(region) |>
@@ -502,7 +502,7 @@ test_that("a design file that cannot be read is refused by class", {
     class = "samplyr_error_design_file_unsupported"
   )
   expect_error(
-    read_design(corrupt_design_file(plain, '"version": 2', '"version": 99')),
+    read_design(corrupt_design_file(plain, '"version": 3', '"version": 99')),
     class = "samplyr_error_design_file_unsupported"
   )
 })
@@ -582,7 +582,7 @@ test_that("a malformed `power` is catchable at stratify_by() and after read_desi
       )
   }
 
-  # stratify_by() splits the check, so type and range refusals share the class.
+  # stratify_by() splits the check, so type and range errors share the class.
   expect_error(power_design(2), class = "samplyr_error_alloc_power_bounds")
   expect_error(power_design(-1), class = "samplyr_error_alloc_power_bounds")
   expect_error(power_design("x"), class = "samplyr_error_alloc_power_bounds")
@@ -652,7 +652,7 @@ test_that("an allocation input the allocation does not read is refused", {
 })
 
 test_that("a non-positive proportional size restored from a file is refused", {
-  # A design file skips stratify_by(), which refuses the value when typed.
+  # A design file skips stratify_by(), which checks the value when typed.
   design <- sampling_design() |>
     stratify_by(
       region,
@@ -734,7 +734,7 @@ test_that("an auxiliary input of the wrong type is catchable on both routes", {
   )
 })
 
-test_that("a design file whose tables lost a column is refused by class", {
+test_that("a design file whose tables lost a column is an error by class", {
   frame <- taxonomy_frame()
 
   n_design <- sampling_design() |>
@@ -841,9 +841,9 @@ test_that("duplicate and out-of-range stratum rows survive a design file round t
   )
 })
 
-## Refusals that need a fixture rather than a malformed argument
+## Errors that need a fixture rather than a malformed argument
 
-test_that("cube landing that cannot meet its bounds is refused by class", {
+test_that("cube landing that cannot meet its bounds is an error by class", {
   # Three bound() margins over-constrain landing at n = 13, one alone would not.
   id <- 1:300
   frame <- data.frame(
@@ -862,7 +862,7 @@ test_that("cube landing that cannot meet its bounds is refused by class", {
   )
 })
 
-test_that("a receipt with an unusable RNG record is refused by class", {
+test_that("a receipt with an unusable RNG record is an error by class", {
   frame <- taxonomy_frame()
   sample <- sampling_design() |>
     stratify_by(region) |>
@@ -890,7 +890,7 @@ test_that("a receipt with an unusable RNG record is refused by class", {
   }
 })
 
-test_that("a two-phase export with no per-stage probabilities is refused", {
+test_that("a two-phase export with no per-stage probabilities is an error", {
   skip_if_not_installed("survey")
 
   # One row per village, so phase-1 identifiers are unique and clear the bridge.
@@ -900,7 +900,7 @@ test_that("a two-phase export with no per-stage probabilities is refused", {
     stringsAsFactors = FALSE
   )
 
-  # A WR stage 1 leaves the fpc no probability for `method = "full"` to use.
+  # A WR stage 1 gives the fpc no probability for `method = "full"` to use.
   phase1 <- sampling_design() |>
     cluster_by(region) |>
     draw(n = 2, method = "srswr") |>
@@ -915,17 +915,17 @@ test_that("a two-phase export with no per-stage probabilities is refused", {
     class = "samplyr_error_twophase_stage_probs"
   )
 
-  # The refusal names the two exports that do work, so they have to. Phase 2
+  # The error names the two exports that do work, so they have to. Phase 2
   # subsamples inside the regions, so both warn that they overstate.
   for (method in c("simple", "approx")) {
     expect_warning(
       quiet_across(as_svydesign(s2, method = method)),
-      class = "samplyr_warning_twophase_approx"
+      class = "samplyr_warning_twophase_approximation"
     )
   }
 })
 
-test_that("a per-domain per-stage svyplan plan is refused outside a cluster stage", {
+test_that("a per-domain per-stage svyplan plan is an error outside a cluster stage", {
   indicators <- data.frame(
     region = c("A", "B", "C"),
     p = c(0.3, 0.4, 0.5),
@@ -958,7 +958,7 @@ test_that("a per-domain per-stage svyplan plan is refused outside a cluster stag
   )
 })
 
-test_that("a negative variance is refused by both allocators that read it", {
+test_that("a negative variance is an error in both allocators that use it", {
   frame <- data.frame(
     id = 1:60,
     region = rep(c("A", "B", "C"), each = 20),
@@ -989,7 +989,7 @@ test_that("a negative variance is refused by both allocators that read it", {
   )
 })
 
-test_that("non-finite allocation targets are refused by class, Neyman and optimal", {
+test_that("non-finite allocation targets are an error by class, Neyman and optimal", {
   frame <- data.frame(
     id = 1:60,
     region = rep(c("A", "B"), each = 30),
@@ -1088,7 +1088,7 @@ test_that("a misspelled reserved argument to execute() is named, not misdiagnose
     class = "samplyr_error_unknown_argument"
   )
 
-  # A near miss holding a data frame would otherwise pass as an extra frame.
+  # A near miss bound to a data frame would otherwise pass as an extra frame.
   expect_error(
     execute(design, frame, seed = 1, stagess = frame),
     class = "samplyr_error_unknown_argument"
@@ -1143,7 +1143,7 @@ test_that("a misspelled reserved argument to stratify_by() is named", {
     class = "samplyr_error_unknown_argument"
   )
 
-  # A name that resembles no reserved argument is refused too.
+  # A name that resembles no reserved argument is an error too.
   expect_error(
     sampling_design() |> stratify_by(reg = region),
     "`reg` is not an argument of this function",
@@ -1178,13 +1178,13 @@ samplyr_condition_classes <- function() {
 
 samplyr_class_pattern <- "samplyr_(error|warning|message)_[a-z0-9_]+"
 
-# `paste0("samplyr_error_digest_", what)` leaves a prefix behind. A class name
-# never ends in an underscore, so the trailing one is what tells them apart.
+# `paste0("samplyr_error_digest_", what)` can give a bare prefix. A class name
+# never ends in an underscore, so the trailing one distinguishes them.
 drop_paste_fragments <- function(x) sort(x[!grepl("_$", x)])
 
 test_that("an exported verb called directly names itself", {
   # exante_digest() takes a call for functions that wrap it. Called by a
-  # user, its refusal must still name it rather than the user's frame.
+  # user, its error must still name it rather than the user's frame.
   frame <- data.frame(id = 1:10)
   cnd <- expect_error(
     exante_digest(sampling_design(), frame),
@@ -1214,9 +1214,9 @@ test_that("every condition class the package can raise is asserted by a test", {
   expect_identical(setdiff(raised, asserted), character(0))
 })
 
-## The debt: refusals that carry no class at all
+## The debt: errors that have no class at all
 
-# The inventory cannot see a refusal raised with no class. This holds their
+# The inventory cannot see an error raised with no class. This keeps their
 # count as a ceiling so it can only shrink. `abort_samplyr()` without a class
 # is not counted, since it appends "samplyr_error" itself.
 
@@ -1278,7 +1278,7 @@ samplyr_bare_refusals <- function(ns = asNamespace("samplyr")) {
   found
 }
 
-test_that("every condition the package signals carries a class", {
+test_that("every condition the package signals has a class", {
   skip_if_slow()
   expect_identical(samplyr_bare_refusals(), character(0))
 })
@@ -1307,9 +1307,9 @@ test_that("the class scan sees qualified, base and message calls", {
   )
 })
 
-## Every error carries the parent class samplyr_error
+## Every error has the parent class samplyr_error
 
-# abort_samplyr() adds the parent class, so a user can catch every refusal of
+# abort_samplyr() adds the parent class, so a user can catch every error of
 # the package with one handler. An error raised any other way lacks it. The
 # one exception is the internal signal of abort_unresolvable(), which its
 # callers catch or rewrap with a class of their own.
@@ -1352,7 +1352,7 @@ samplyr_unparented_errors <- function(ns = asNamespace("samplyr")) {
   found
 }
 
-test_that("every error the package raises carries the parent class", {
+test_that("every error the package raises has the parent class", {
   expect_identical(
     samplyr_unparented_errors(),
     "abort_unresolvable: abort()"
@@ -1377,7 +1377,7 @@ test_that("the parent class scan sees each route around abort_samplyr()", {
   )
 })
 
-test_that("an unknown selection method is refused with a class", {
+test_that("an unknown selection method is an error with a class", {
   # `draw()` checks the name at build time, `execute()` after `read_design()`.
   expect_error(
     sampling_design() |> draw(n = 5, method = "not_a_method"),
@@ -1413,7 +1413,7 @@ test_that("an unknown selection method is refused with a class", {
 
 ## Design verbs, draw arguments and selection
 
-test_that("the design verbs class their refusals", {
+test_that("the design verbs class their errors", {
   expect_error(
     stratify_by(list(), region),
     class = "samplyr_error_design_expected"
@@ -1514,7 +1514,7 @@ test_that("draw() arguments are classed by what is wrong with them", {
     class = "samplyr_warning_draw_argument_ignored"
   )
 
-  # A design file reaches the same refusals at execute().
+  # A design file reaches the same errors at execute().
   design <- base |> draw(n = 2, on_empty = "warn")
   path <- corrupt_design_file(design, '"on_empty": "warn"', '"on_empty": "zzz"')
   expect_error(
@@ -1549,7 +1549,7 @@ test_that("draw() arguments are classed by what is wrong with them", {
   )
 })
 
-test_that("selection refusals carry a class", {
+test_that("selection errors have a class", {
   frame <- data.frame(id = 1:20, x = c(0, 1:19), z = 0)
   bernoulli <- function(on_empty) {
     sampling_design() |>
@@ -1593,7 +1593,7 @@ test_that("selection refusals carry a class", {
 
 ## Arguments, files, replay and diagnostics
 
-test_that("argument refusals carry the class of the function they reach", {
+test_that("argument errors have the class of the function they reach", {
   frame <- data.frame(id = 1:40)
   design <- sampling_design() |> draw(n = 5)
   sample <- execute(design, frame, seed = 1)
@@ -1606,7 +1606,7 @@ test_that("argument refusals carry the class of the function they reach", {
     sampling_design() |> add_stage(label = 1),
     class = "samplyr_error_design_argument"
   )
-  # Missing and empty strings are refused like other bad values.
+  # Missing and empty strings are an error like other bad values.
   for (bad in list(NA_character_, "")) {
     expect_error(
       sampling_design(title = bad),
@@ -1652,7 +1652,7 @@ test_that("argument refusals carry the class of the function they reach", {
   )
 })
 
-test_that("joint expectations refuse what they cannot compute", {
+test_that("joint expectations stop with an error on what they cannot compute", {
   cube <- sampling_design() |>
     draw(n = 4, method = "cube", aux = bound(x)) |>
     execute(data.frame(x = rep(1, 20)), seed = 1)
@@ -1759,7 +1759,7 @@ test_that("writing and replaying warn with a class", {
   )
 })
 
-test_that("digest diagnostics carry a class", {
+test_that("digest diagnostics have a class", {
   frame <- data.frame(id = 1:40, psu = rep(1:10, each = 4))
   two_stage <- sampling_design() |>
     add_stage() |>
@@ -1806,8 +1806,8 @@ test_that("a zero take or an uncovered stratum points to filtering the frame", {
   )
   strata <- c("small", "medium", "large")
   text <- function(cnd) cli::ansi_strip(conditionMessage(cnd))
-  zero_hint <- "filter its units out of the frame and drop it from"
-  cover_hint <- "takes no units on purpose"
+  zero_hint <- "remove its units from the frame and its entry from"
+  cover_hint <- "If no unit of a stratum is to be selected"
   stratified <- sampling_design() |> stratify_by(size)
 
   # A zero in a table or a named vector, for n and for frac.
@@ -1863,7 +1863,7 @@ test_that("a zero take or an uncovered stratum points to filtering the frame", {
   )
   expect_no_match(text(cnd), zero_hint, fixed = TRUE)
 
-  # An allocation that leaves a stratum out, as a table or a named vector.
+  # An allocation that omits a stratum, as a table or a named vector.
   cnd <- expect_error(
     stratified |>
       draw(n = data.frame(size = strata[-1], n = c(2, 10))) |>
@@ -1878,13 +1878,13 @@ test_that("a zero take or an uncovered stratum points to filtering the frame", {
     class = "samplyr_error_alloc_missing_coverage"
   )
   expect_match(text(cnd), cover_hint, fixed = TRUE)
-  # Both forms run once the take-none units leave the frame.
+  # Both forms run once the take-none units are removed from the frame.
   sample <- stratified |>
     draw(n = data.frame(size = strata[-1], n = c(2, 10))) |>
     execute(frame[frame$size != "small", ], seed = 1)
   expect_setequal(unique(sample$size), c("medium", "large"))
 
-  # An auxiliary table that misses a stratum is not about the take.
+  # An auxiliary table that misses a stratum is not about the sample size.
   cnd <- expect_error(
     sampling_design() |>
       stratify_by(
@@ -1923,7 +1923,7 @@ test_that("warnings and messages inherit a samplyr parent class", {
   )
 })
 
-test_that("refusals of a settlement and of a replicated phase name execute()", {
+test_that("errors of a finalization and of a replicated phase name execute()", {
   frame <- data.frame(id = 1:30, g = rep(c("a", "b"), each = 15))
   reserve <- execute(
     sampling_design() |> draw(n = 4, reserve = 2),

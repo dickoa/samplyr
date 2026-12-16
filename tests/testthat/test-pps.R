@@ -274,8 +274,8 @@ capture_shortfall <- function(expr) {
   found
 }
 
-# Three units 300x the rest: their computed chances clip at 1 and absorb the
-# target while 97 units share what is left.
+# Three units 300x the rest: their computed probabilities clip at 1 and absorb
+# the target while 97 units share what is left.
 skewed_pps_frame <- function(n_big = 3, n_small = 97, big = 300) {
   data.frame(
     id = seq_len(n_big + n_small),
@@ -301,10 +301,10 @@ test_that("a saturating pool below its reachable target warns", {
   expect_equal(w$payload$n_reachable, 40)
   expect_lt(w$payload$n_expected, 40 * 0.95)
   expect_equal(w$payload$n_clipped, 3L)
-  expect_match(conditionMessage(w), "Handle dominant units explicitly")
+  expect_match(conditionMessage(w), "Select dominant units with certainty")
 })
 
-test_that("the shortfall hint under a certainty rule asks to lower it", {
+test_that("the shortfall hint under a certainty rule advises lowering it", {
   # The first unit is taken with certainty, the other two still clip.
   frame <- skewed_pps_frame()
   frame$m[1] <- 600
@@ -315,7 +315,7 @@ test_that("the shortfall hint under a certainty rule asks to lower it", {
   expect_equal(w$payload$n_clipped, 2L)
   msg <- cli::ansi_strip(conditionMessage(w))
   expect_match(msg, "Lower `certainty_size` or `certainty_prop`", fixed = TRUE)
-  expect_no_match(msg, "Handle dominant units explicitly", fixed = TRUE)
+  expect_no_match(msg, "Select dominant units with certainty", fixed = TRUE)
 })
 
 test_that("a pool that meets its target is silent", {
@@ -381,7 +381,7 @@ test_that("two genuine reductions report both, and stay auditable", {
 })
 
 test_that("explicit certainty that covers the deficit silences the check", {
-  # Certainty units sit at chance one and raise the combined expectation.
+  # Certainty units are at probability one and raise the combined expectation.
   expect_equal(
     count_conditions_pps(
       execute(
@@ -419,7 +419,7 @@ test_that("deliberate certainty units are not counted as clipped", {
 
   expect_false(is.null(w))
   expect_equal(w$payload$n_clipped, 2L)
-  # The certainty unit still counts toward the expectation, at chance one.
+  # The certainty unit still counts toward the expectation, at probability one.
   expect_equal(w$payload$n_expected, 1 + 2 + 17 * (9 / 217), tolerance = 1e-6)
 })
 
@@ -529,10 +529,10 @@ test_that("the shortfall message reads as intended", {
 ## Measures of size whose total overflows
 
 # Each value is finite, their sum is not. Two equal units share every
-# chance equally, so the exact answers are known.
+# probability equally, so the exact answers are known.
 overflow_frame <- function() data.frame(id = 1:2, mos = c(1e308, 1e308))
 
-test_that("PPS Poisson chances survive a total beyond double range", {
+test_that("PPS Poisson probabilities are finite for a total beyond double range", {
   frame <- overflow_frame()
   by_rate <- sampling_design() |>
     draw(frac = 0.5, method = "pps_poisson", mos = mos, on_empty = "silent")
@@ -547,7 +547,7 @@ test_that("PPS Poisson chances survive a total beyond double range", {
     exante_expectation(by_size, frame, key = id)$expectation,
     c(0.5, 0.5)
   )
-  # Chances of zero would leave every realization empty.
+  # Probabilities of zero would leave every realization empty.
   sizes <- vapply(
     1:20,
     function(s) nrow(execute(by_rate, frame, seed = s)),
@@ -578,7 +578,7 @@ test_that("certainty by share finds its units when the total overflows", {
   )
 })
 
-test_that("a certainty plan's remainder chance survives an overflowing total", {
+test_that("a certainty plan's remainder probability is finite for an overflowing total", {
   sizes <- c(1e308, 1e308, 1e308, 1e308)
   expect_identical(certainty_remainder_chance(sizes, 2), rep(0.5, 4))
   expect_identical(

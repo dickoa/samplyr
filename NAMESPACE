@@ -105,7 +105,6 @@ importFrom(cli,
 importFrom(dplyr,
   across,
   all_of,
-  arrange,
   bind_rows,
   distinct,
   dplyr_col_modify,
@@ -114,9 +113,7 @@ importFrom(dplyr,
   group_by,
   inner_join,
   left_join,
-  mutate,
   n,
-  row_number,
   select,
   semi_join,
   summarise,
@@ -151,8 +148,6 @@ importFrom(svyplan,
 )
 importFrom(tibble,as_tibble)
 importFrom(vctrs,
-  vec_as_location,
   vec_group_loc,
   vec_restore
 )
-importFrom(withr,with_seed)

@@ -1,8 +1,9 @@
 ## Declared overlaps and the expected estimator
 
-# Equal-probability components give exact chances: 10 of 40 in frame a (1-40),
-# 20 of 40 in frame b (21-60). The expected weight is 4/3 on the overlap, 4 on a
-# alone and 2 on b alone, and none of these numbers comes from samplyr.
+# Equal-probability components give exact probabilities, 10 of 40 in frame a
+# (units 1 to 40) and 20 of 40 in frame b (units 21 to 60). The expected weight
+# is 4/3 on the overlap, 4 on a alone and 2 on b alone, and none of these
+# numbers comes from samplyr.
 
 overlap_pi_a <- 10 / 40
 overlap_pi_b <- 20 / 40
@@ -78,7 +79,7 @@ test_that("both scales normalize to the same probabilities", {
   }
 })
 
-test_that("a frame a unit does not belong to reads as zero, not as a chance", {
+test_that("a unit outside a frame has value 0 in that frame, not a probability", {
   frames <- overlap_fixture()
   component <- frames[["a"]]
   matrix <- frame_component_overlaps(frames, "a")
@@ -126,7 +127,7 @@ test_that("print reports the declared scale", {
 
 ## The expected estimator
 
-test_that("the expected weight is one over the sum of the chances", {
+test_that("the expected weight is one over the sum of the probabilities", {
   skip_if_not_installed("survey")
   frames <- overlap_fixture()
   svy <- as_svydesign(frames, estimator = "expected")
@@ -193,7 +194,7 @@ test_that("the expected estimate differs from the constant one", {
   )))
 })
 
-test_that("the exporter hands survey weights, which it cannot misread", {
+test_that("as_svydesign() passes the overlaps to survey as weights", {
   skip_if_not_installed("survey")
   # survey reads a matrix as weights when no non-zero entry is below one.
   frames <- overlap_fixture()
@@ -207,7 +208,7 @@ test_that("the exporter hands survey weights, which it cannot misread", {
   expect_true(all(supplied[["a"]][, "a"] == 1 / overlap_pi_a))
 })
 
-test_that("the weight form survives the case survey's inference gets wrong", {
+test_that("the weights passed to survey are correct where survey infers the wrong scale", {
   skip_if_not_installed("survey")
   # Frame a's matrix is all ones, so survey would read probabilities as weights.
   population <- data.frame(
@@ -243,11 +244,12 @@ test_that("the weight form survives the case survey's inference gets wrong", {
 
   view <- as.data.frame(frames)
   weights <- stats::weights(as_svydesign(frames, estimator = "expected"))
-  # 1 / (1 + 1) where both frames are certain, 1 / 0.5 where only b reaches.
+  # 1 / (1 + 1) for a certainty unit of both frames, 1 / 0.5 for a unit of b
+  # only.
   expect_equal(unname(weights[view$in_a]), rep(0.5, sum(view$in_a)))
   expect_equal(unname(weights[!view$in_a]), rep(2, sum(!view$in_a)))
 
-  # What handing survey the probabilities instead would have produced.
+  # The result if the probabilities were passed to survey instead.
   probabilities <- lapply(names(frames), function(nm) {
     frame_component_overlaps(frames, nm)
   })
@@ -262,7 +264,7 @@ test_that("the weight form survives the case survey's inference gets wrong", {
   )))
 })
 
-test_that("three frames take the expected estimator on the replicate route", {
+test_that("the expected estimator is accepted for three frames in the replicate export", {
   skip_if_not_installed("survey")
   population <- overlap_population()
   population$in_c <- rep(c(TRUE, FALSE, TRUE), times = c(15, 25, 20))
@@ -304,7 +306,7 @@ test_that("three frames take the expected estimator on the replicate route", {
 
 ## Validators
 
-test_that("an own-frame value must be the selection that happened", {
+test_that("an own-frame value must equal the value given by the weight", {
   skip_if_not_installed("survey")
   # The own-frame overlap is the one samplyr computed itself.
   population <- overlap_population()
@@ -338,7 +340,7 @@ test_that("a declared scale is not checked against the values", {
 })
 
 test_that("the range rule is checked on cross-frame columns too", {
-  # Called directly, as stack_frames() would hit the diagonal check first.
+  # Called directly, because stack_frames() runs the own-frame check first.
   member <- c(TRUE, TRUE, FALSE)
   ok <- function(value, scale) {
     check_overlap_column(value, member, scale, "a", "b", "col")
@@ -359,7 +361,7 @@ test_that("the range rule is checked on cross-frame columns too", {
   bad(c(4, 0.999, 0), "weights")
   bad(c(4, NA, 0), "weights")
 
-  # A member with no chance in the frame, on either scale.
+  # A member with probability 0 in the frame, on either scale.
   expect_null(ok(c(0.25, 0, 0), "probabilities"))
   expect_null(ok(c(4, Inf, 0), "weights"))
 
@@ -382,7 +384,7 @@ test_that("the range rule is checked on cross-frame columns too", {
   )
 })
 
-test_that("a chance outside (0, 1] for a member is refused", {
+test_that("a probability outside (0, 1] for a member is rejected", {
   population <- overlap_population()
   population$pi_b[population$in_b][1:3] <- 1.4
   expect_error(
@@ -398,7 +400,7 @@ test_that("a chance outside (0, 1] for a member is refused", {
   )
 })
 
-test_that("a non-member may not carry a chance", {
+test_that("a non-member cannot have a probability", {
   population <- overlap_population()
   population$pi_b[!population$in_b] <- 0.3
   expect_error(
@@ -406,13 +408,13 @@ test_that("a non-member may not carry a chance", {
     class = "samplyr_error_stack_frames_overlaps"
   )
 
-  # NA is the other way of saying the quantity does not exist.
+  # NA also states that the quantity does not exist.
   missing <- overlap_population()
   missing$pi_b[!missing$in_b] <- NA_real_
   expect_s3_class(overlap_fixture(missing), "frame_stack")
 })
 
-test_that("every component must carry every overlap column", {
+test_that("every component must contain every overlap column", {
   population <- overlap_population()
   partial <- overlap_component("in_b", 20, 2, population)
   partial <- dplyr::select(partial, -"pi_a")
@@ -433,7 +435,7 @@ test_that("every component must carry every overlap column", {
   )
 })
 
-test_that("the marker, its names and its columns are all checked", {
+test_that("declared_overlaps(), its names and its columns are checked", {
   population <- overlap_population()
   components <- list(
     a = overlap_component("in_a", 10, 1, population),
@@ -476,7 +478,7 @@ test_that("the marker, its names and its columns are all checked", {
 })
 
 test_that("a spec is a value, so it can be built before the call", {
-  # It carries strings and a scale, not a masked column, so it is a value.
+  # It contains strings and a scale, not a masked column, so it is a value.
   spec <- declared_overlaps(a = "pi_a", b = "pi_b", scale = "probabilities")
   expect_s3_class(spec, "samplyr_overlap_spec")
   expect_identical(spec$scale, "probabilities")
@@ -539,9 +541,9 @@ test_that("a misspelled overlaps argument is named", {
   )
 })
 
-## Refusals at export
+## Errors at export
 
-test_that("the expected estimator needs overlaps", {
+test_that("the expected estimator requires overlaps", {
   skip_if_not_installed("survey")
   frames <- stack_frames(
     a = overlap_component("in_a", 10, 1),
@@ -560,7 +562,7 @@ test_that("the expected estimator needs overlaps", {
   )
 })
 
-test_that("theta is refused for the expected estimator, not discarded", {
+test_that("theta is rejected for the expected estimator, not ignored", {
   skip_if_not_installed("survey")
   frames <- overlap_fixture()
   expect_error(
@@ -573,7 +575,7 @@ test_that("theta is refused for the expected estimator, not discarded", {
   )
 })
 
-test_that("overlaps supplied with the constant estimator are simply unused", {
+test_that("overlaps have no effect on the constant estimator", {
   skip_if_not_installed("survey")
   frames <- overlap_fixture()
   bare <- stack_frames(
@@ -591,7 +593,7 @@ test_that("overlaps supplied with the constant estimator are simply unused", {
 
 ## A shared-weight component
 
-test_that("a shared weight cannot stand as an inclusion probability", {
+test_that("a shared weight is rejected as an inclusion probability", {
   skip_if_not_installed("survey")
   dwellings <- data.frame(dwelling_id = 1:20)
   source_sample <- sampling_design() |>
@@ -622,7 +624,7 @@ test_that("a shared weight cannot stand as an inclusion probability", {
     draw(n = 5) |>
     execute(people[people$in_list, , drop = FALSE], seed = 12)
 
-  # Refused where the values would be recorded ...
+  # Rejected where the values would be recorded ...
   expect_error(
     stack_frames(
       reached = shared,
@@ -638,7 +640,7 @@ test_that("a shared weight cannot stand as an inclusion probability", {
     class = "samplyr_error_stack_frames_overlaps"
   )
 
-  # ... and again at the estimator, whose message names the estimator.
+  # ... and again at the estimator, with a message that identifies it.
   frames <- stack_frames(
     reached = shared,
     list = listed,
@@ -650,19 +652,19 @@ test_that("a shared weight cannot stand as an inclusion probability", {
     regexp = "unbiasedness",
     class = "samplyr_error_survey_weight_contract"
   )
-  # The constant estimator still takes it.
+  # The constant estimator still accepts it.
   expect_s3_class(
     as_svrepdesign(frames, type = "bootstrap", replicates = 20),
     "svyrep.design"
   )
 })
 
-## One declaring constructor, and the scale it makes you state
+## One declaring constructor, with a required scale
 
 test_that("declared_overlaps() requires the scale and matches it exactly", {
   expect_error(
     declared_overlaps(a = "pi_a", b = "pi_b"),
-    regexp = "never inferred from the values",
+    regexp = "does not infer the scale from the values",
     class = "samplyr_error_stack_frames_overlaps"
   )
   expect_error(
@@ -695,7 +697,7 @@ test_that("the two removed constructors are gone", {
   for (name in c("overlap_probabilities", "overlap_weights")) {
     expect_false(name %in% getNamespaceExports("samplyr"))
   }
-  # And the message that lists the accepted forms names what exists.
+  # The message that lists the accepted forms names the existing functions.
   bad <- tryCatch(
     overlap_fixture(
       overlaps = list(scale = "probabilities", cols = c(a = "pi_a"))
@@ -707,11 +709,11 @@ test_that("the two removed constructors are gone", {
   expect_no_match(conditionMessage(bad), "overlap_probabilities", fixed = TRUE)
 })
 
-## Declared overlaps of a frame that can select a unit more than once
+## Declared overlaps of a frame in which a unit can be selected more than once
 
-# Frame a holds units 1 to 6 and takes 3 without replacement, 0.5 each.
-# Frame b holds units 3 to 8, of total size 32, and takes 8 multinomial
-# draws, so a unit expects size / 4 hits: 0.5, 0.5, 1, 2, 2, 2.
+# Frame a contains units 1 to 6, with 3 selected without replacement, 0.5
+# each. Frame b contains units 3 to 8, of total size 32, with 8 multinomial
+# draws, so the expected hits of a unit are size / 4: 0.5, 0.5, 1, 2, 2, 2.
 hits_overlap_population <- function() {
   population <- data.frame(
     pid = 1:8,
@@ -734,8 +736,8 @@ hits_overlap_registers <- function(population = hits_overlap_population()) {
   )
 }
 
-# `for_a` and `for_b` are the populations components a and b are drawn
-# from, so that one component can carry a value the other does not.
+# `for_a` and `for_b` are the populations from which components a and b are
+# drawn, so that one component can contain a value the other does not.
 hits_overlap_stack <- function(
   for_a = hits_overlap_population(),
   for_b = hits_overlap_population(),
@@ -777,15 +779,15 @@ test_that("a frame with repeated hits declares values past one", {
         info = paste(scale, nm)
       )
     }
-    # Both components carry a value past one for frame b.
+    # Both components contain a value above one for frame b.
     expect_gt(max(frame_component_overlaps(stack, "a")[, "b"]), 1)
     expect_gt(max(frame_component_overlaps(stack, "b")[, "b"]), 1)
   }
 })
 
 # Oracle: closed form (rung 1), a row of unit k weighs 1 / (e_ak + e_bk).
-# The agreement with the resolved route is an extra check (rung 5).
-test_that("declared expected hits give the weights of the resolved route", {
+# The agreement with exante_overlaps() is an extra check (rung 5).
+test_that("declared expected hits give the weights of exante_overlaps()", {
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
   population <- hits_overlap_population()
@@ -826,13 +828,12 @@ test_that("declared expected hits give the weights of the resolved route", {
 })
 
 test_that("the bound of a column follows the frame it describes", {
-  # Component a, drawn without replacement, carries 2 for frame b.
+  # Component a, drawn without replacement, contains 2 for frame b.
   clean <- hits_overlap_stack()
   expect_identical(max(clean$a$e_b), 2)
 
-  # Component b, drawn with repeated hits, carries 1.6 for frame a, which
-  # is drawn without replacement. Component a still carries 2 for frame b,
-  # so the fixture holds a value past one on each side of the rule.
+  # Component b, drawn with repeated hits, has 1.6 for frame a, drawn without
+  # replacement, and component a has 2 for frame b: one on each side.
   past_one <- hits_overlap_population()
   past_one$e_a[past_one$in_a] <- 1.6
   err <- expect_error(
@@ -856,7 +857,7 @@ test_that("the bound of a column follows the frame it describes", {
   expect_match(message, "w_a in \"b\"", fixed = TRUE)
 })
 
-test_that("a frame with repeated hits refuses values outside its range", {
+test_that("stack_frames() checks expected hits and their reciprocals", {
   bad_values <- list(probabilities = c(-1, NA, Inf), weights = c(0, -1, NA))
   rule <- c(
     probabilities = "must be nonnegative and finite",
@@ -866,7 +867,7 @@ test_that("a frame with repeated hits refuses values outside its range", {
   for (scale in names(bad_values)) {
     col <- if (scale == "probabilities") "e_b" else "w_b"
     for (bad in bad_values[[scale]]) {
-      # Component a carries the bad value for its units that are in b.
+      # Component a contains the invalid value for its units that are in b.
       population <- hits_overlap_population()
       population[[col]][population$in_b] <- bad
       label <- paste(scale, bad)
@@ -890,9 +891,9 @@ test_that("a frame with repeated hits refuses values outside its range", {
   )
 })
 
-## Declared values checked across rows, zero chances and partial samples
+## Declared values checked across rows, zero probabilities and partial samples
 
-test_that("every row of a unit states the same chance in a frame", {
+test_that("every row of a unit must have the same value for a frame", {
   skip_if_not_installed("survey")
   # Oracle: closed form, two censuses and a sample of 2 of 4, so a unit
   # weighs 1 / (1 + 1 + 1/2) on each of its rows.
@@ -933,7 +934,8 @@ test_that("every row of a unit states the same chance in a frame", {
   )
   expect_equal(as.numeric(weights(design, "sampling")), rep(1 / 2.5, 10))
 
-  # Frame c missed these units, and b states another chance for them.
+  # These units were not selected in frame c, and b gives another value for
+  # them.
   missed <- !b$id %in% c$id
   expect_identical(sum(missed), 2L)
   b$p_c[missed] <- 0.75
@@ -946,7 +948,7 @@ test_that("every row of a unit states the same chance in a frame", {
   )
 })
 
-test_that("the hits of a unit state the same chance in a frame that missed it", {
+test_that("the hits of a unit have the same value for a frame from which it was not selected", {
   population <- data.frame(id = 1:3, y = 1, in_a = TRUE, in_c = TRUE)
   a <- sampling_design() |>
     draw(n = 4, method = "srswr") |>
@@ -975,12 +977,12 @@ test_that("the hits of a unit state the same chance in a frame that missed it", 
   a$e_c[which(a$id == 2L)[2]] <- 0.5
   expect_error(
     stack(a),
-    regexp = "same chance in a frame on every row",
+    regexp = "same value for a frame on every row",
     class = "samplyr_error_stack_frames_overlaps"
   )
 })
 
-test_that("a member with no chance in a frame takes zero on either route", {
+test_that("a member that cannot be selected in a frame has zero in both exports", {
   skip_if_not_installed("survey")
   # Oracle: closed form. Unit 1 has size zero in a, so it weighs 1 / (0 + 1)
   # in the census b, and every other row 1 / (2 / 3 + 1).
@@ -1041,7 +1043,7 @@ test_that("a member with no chance in a frame takes zero on either route", {
     )
   }
 
-  # A selected row's own chance is never zero.
+  # The own-frame value of a selected row is never zero.
   a$p_a[1] <- 0
   expect_error(
     stack(routes$probabilities),
@@ -1049,7 +1051,7 @@ test_that("a member with no chance in a frame takes zero on either route", {
   )
 })
 
-test_that("a partial sample is checked and resolved on the stages it ran", {
+test_that("a partial sample is checked and computed on its executed stages", {
   # Oracle: closed form, 2 of 4 clusters of one unit, so 1 / 2 in a, before
   # the stage with replacement below it is drawn.
   population <- data.frame(
@@ -1092,7 +1094,8 @@ test_that("a partial sample is checked and resolved on the stages it ran", {
     c(a = "inclusion_probability", b = "inclusion_probability")
   )
 
-  # The stage with replacement is not drawn yet, so 2 is no chance in a.
+  # The stage with replacement is not drawn yet, so 2 is not a valid value in
+  # a.
   b$p_a[!b$id %in% a$id] <- 2
   err <- expect_error(
     stack(b, declared_overlaps(a = "p_a", b = "p_b", scale = "probabilities")),
@@ -1126,7 +1129,7 @@ test_that("a replayed stack runs the same rule", {
   )
 })
 
-test_that("a declared chance of a frame with hits stays finite once normalized", {
+test_that("a declared value of a frame with hits stays finite after conversion", {
   population <- data.frame(id = 1:4, y = 1, in_a = TRUE, in_b = TRUE)
   a <- sampling_design() |>
     draw(n = 4, method = "srswr") |>
@@ -1155,12 +1158,12 @@ test_that("a declared chance of a frame with hits stays finite once normalized",
     regexp = "with a finite reciprocal",
     class = "samplyr_error_stack_frames_overlaps"
   )
-  # A weight of Inf, a chance of zero, is still a value.
+  # A weight of Inf, a probability of zero, is still a value.
   b$w_a[b$id == missed[[1]]] <- Inf
   expect_s3_class(stack(a, b, "weights"), "frame_stack")
 
-  # Two finite expected hits, in two frames that missed the unit, whose sum
-  # overflows.
+  # Two finite expected hits, in two frames that did not select the unit,
+  # whose sum overflows.
   population$in_c <- TRUE
   a$in_c <- TRUE
   b$in_c <- TRUE
@@ -1203,8 +1206,8 @@ test_that("a declared chance of a frame with hits stays finite once normalized",
 
 ## Registers checked against the frame each component was drawn from
 
-# Frame a holds ids 1 to 4 with sizes 1 to 4, frame b the same units. A
-# draw of two by size gives chances 0.2 to 0.8, and b is a census.
+# Frame a contains ids 1 to 4 with sizes 1 to 4, frame b the same units. A
+# draw of two by size gives probabilities 0.2 to 0.8, and b is a census.
 register_check_stack <- function(
   register_a,
   method = "pps_brewer",
@@ -1234,25 +1237,23 @@ register_check_stack <- function(
   )
 }
 
-test_that("a register changed on unselected units is refused", {
-  # Sizes moved on the two units a did not select leave the weights of the
-  # selected ones intact, which the own-frame check reads, and change the
-  # chances the expected estimator reads for the others.
+test_that("a register changed on unselected units is rejected", {
+  # New sizes of two units not selected in a keep the weights of the own-frame
+  # check and change the probabilities of the expected estimator.
   changed <- function(frame, a) {
     frame$size[!frame$id %in% a$id] <- c(0.25, 1.75)
     frame
   }
   expect_error(
     register_check_stack(changed),
-    "selection chances differ",
+    "first-order values differ",
     class = "samplyr_error_register_mismatch"
   )
 })
 
-test_that("a register in another row order or with more columns warns and keeps its chances", {
-  # The expected estimator reads first-order chances, which the row order
-  # does not change, even for a systematic draw. Such a register cannot be
-  # tied to the recorded frame unit by unit, so it is said to be unverified.
+test_that("a register in another row order or with more columns warns and keeps its values", {
+  # Row order leaves first-order probabilities unchanged, even when systematic,
+  # but the register cannot be tied to the frame, so it is reported unverified.
   reference <- attr(register_check_stack(function(frame, a) frame), "overlaps")
   reached <- character(0)
   for (method in c("pps_brewer", "pps_systematic")) {
@@ -1281,10 +1282,10 @@ test_that("a register in another row order or with more columns warns and keeps 
 
 ## Sizes or keys swapped between units a did not select keep the multiset of
 ## sizes and the selected units' weights, and gave a wrong expected total
-## with only a warning. Both exports now refuse the expected estimator on any
-## register not checked unit by unit, since no check can tell such a swap from
-## a reordered frame.
-test_that("the expected estimator refuses a register not checked unit by unit", {
+## with only a warning. Both exports now reject the expected estimator on any
+## register not checked unit by unit, because no check distinguishes such a
+## swap from a reordered frame.
+test_that("the expected estimator rejects a register not checked unit by unit", {
   skip_if_not_installed("survey")
   edits <- list(
     sizes = function(frame, a) {
@@ -1334,10 +1335,10 @@ test_that("the expected estimator refuses a register not checked unit by unit", 
     )
     expect_match(
       gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err))),
-      "The register of \"a\" is not the frame `execute()` used",
+      "The register of \"a\" is not the frame used by `execute()`",
       fixed = TRUE
     )
-    # The other estimators read no chance of an unselected unit.
+    # The other estimators use no probability of a unit not selected.
     expect_equal(
       replicate_total(stack, "constant"),
       replicate_total(intact, "constant"),
@@ -1358,8 +1359,8 @@ test_that("the expected estimator refuses a register not checked unit by unit", 
 })
 
 ## A stack saved before the register status was kept lacks it, and the
-## expected estimator read its swapped chances without a condition.
-test_that("resolved overlaps with no record of the register check are refused", {
+## expected estimator used its swapped probabilities without a condition.
+test_that("computed overlaps with no record of the register check are rejected", {
   skip_if_not_installed("survey")
   intact <- register_check_stack(function(frame, a) frame)
   strip <- function(stack, frames) {
@@ -1411,7 +1412,7 @@ test_that("resolved overlaps with no record of the register check are refused", 
   ))
 })
 
-test_that("a register whose chances read no column passes the expected estimator", {
+test_that("a register of a design that uses no frame column passes the expected estimator", {
   skip_if_not_installed("survey")
   frame <- data.frame(id = 1:4, a = TRUE, b = TRUE, y = 10^(0:3))
   stack_of <- function(register) {
@@ -1445,7 +1446,7 @@ test_that("a register whose chances read no column passes the expected estimator
   expect_equal(total(stack_of(frame[c(3, 1, 4, 2), ])), total(stack_of(frame)))
 })
 
-test_that("a component without a frame digest warns, and the expected estimator refuses it", {
+test_that("a component without a frame digest warns, and the expected estimator rejects it", {
   skip_if_not_installed("survey")
   expect_warning(
     stack <- register_check_stack(function(frame, a) frame, digest = "none"),
@@ -1462,14 +1463,14 @@ test_that("a component without a frame digest warns, and the expected estimator 
   )
   expect_match(
     gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err))),
-    "declare the chances with `declared_overlaps()`",
+    "declare them together with `declared_overlaps()`",
     fixed = TRUE
   )
 })
 
-test_that("register units no frame can select are counted and printed", {
-  # Unit 1 belongs to frame a only, with size zero there, so its chances sum
-  # to zero. Units 2 to 6 have a positive chance in some frame.
+test_that("register units with probability 0 in every frame are counted and printed", {
+  # Unit 1 is in frame a only, with size zero, so its probabilities sum to 0.
+  # Units 2 to 6 have a positive probability in some frame.
   frame <- data.frame(
     id = 1:6,
     a = 1:6 <= 4,
@@ -1512,7 +1513,7 @@ test_that("register units no frame can select are counted and printed", {
   expect_identical(attr(stack, "overlaps")$n_uncovered, 1L)
   expect_match(
     paste(capture.output(print(stack)), collapse = "\n"),
-    "\nuncovered  1 register unit no frame can select, left out of the estimates",
+    "\nuncovered  1 register unit with probability 0 in every frame",
     fixed = TRUE
   )
 

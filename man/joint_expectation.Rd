@@ -16,158 +16,163 @@ joint_expectation(
 )
 }
 \arguments{
-\item{x}{A \code{tbl_sample} object produced by \code{\link[=execute]{execute()}}.}
+\item{x}{A \code{tbl_sample} returned by \code{\link[=execute]{execute()}}, with at least one row. A
+random-size draw can return a sample with no rows under \code{on_empty}.}
 
-\item{frame}{The frame originally passed to \code{\link[=execute]{execute()}}. A data
-frame is the one shared frame. An ordered list of data frames is
-the stage registers, one per executed stage, in the order they
-were supplied to \code{\link[=execute]{execute()}}. Either way each frame must contain
-the columns its stage sampled on (strata variables, cluster
-variables, measure of size). When \code{NULL} (the default), the
-computation uses the frame digest recorded on the sample instead.
+\item{frame}{The frame passed to \code{\link[=execute]{execute()}}: one data frame, or a list of
+the stage registers, one per executed stage, in the order passed to
+\code{\link[=execute]{execute()}}. Each frame must contain the columns used by its stage
+(strata variables, cluster variables, measure of size), and its units
+must be identifiable within each stratum and cluster by their column
+values. \code{NULL}, the default, uses the frame digest recorded on the
+sample.
 
-The frame is checked against the digest recorded at execution.
-Other columns, another row order or other column types are accepted
-when every pool keeps the size and selection chances the sample was
-drawn with. Rows added or removed, a changed design value or a
-missing design column are refused, and so is any difference at all
-for a stage whose method depends on row order (\code{systematic},
-\code{pps_systematic}, \code{pps_systematic_mr}, \code{pps_chromy}, registered
-methods), whose matrix is
-that of the order. The chances the frame gives each sampled unit must
-also be those it was drawn with, its certainty and the whole part of
-its expected hits exactly, which another version of samplyr or sondage
-can change on the same frame. Under \code{frame_digest = "none"} the frame
-itself cannot be compared, and a warning says so.}
+The frame is checked against the digest. Other columns, another row
+order or other column types are accepted when every pool keeps the size
+and the first-order values of the draw. Added or removed rows, a changed
+design value or a missing design column stop with an error.
+
+For a stage whose method depends on row order (\code{systematic},
+\code{pps_systematic}, \code{pps_systematic_mr}, \code{pps_chromy}, registered methods),
+any difference stops with an error, because the matrix depends on the
+order. The first-order value of each sampled unit must also be that of
+the draw, with its certainty and the integer part of its expected hits
+exactly equal. Another version of samplyr or sondage can change these
+values on the same frame.
+
+A sample executed with \code{frame_digest = "none"} has no digest to check
+the frame against, and \code{joint_expectation()} warns.}
 
 \item{...}{Must be empty. Arguments after it are matched by exact name.}
 
-\item{stages}{An integer vector of stage numbers to compute, or
-\code{NULL} (default) to compute all PPS stages.
-Non-PPS stages produce \code{NULL} entries in the returned list.}
+\item{stages}{Stage numbers to compute, or \code{NULL} (the default) for every
+PPS stage. The other stages have a \code{NULL} element in the list.}
 
 \item{period, subround}{Two occasions of a scheduled master, which select
-activation mode. The result then describes how those two occasions of
-the rotation overlap rather than how the master was selected. They are
-matched as pairs, as in \code{\link[=execute]{execute()}}, and must name exactly two occasions,
-such as \code{period = c(2, 3)} on a schedule without subrounds, or
+the activation mode. The result then describes how the two occasions of
+the rotation overlap, not how the master was selected. They are matched
+as pairs, as in \code{\link[=execute]{execute()}}, and must name exactly two occasions, such as
+\code{period = c(2, 3)} on a schedule without subrounds, or
 \verb{period = c(1, 2), subround = c(2, 1)} for month 2 of quarter 1 and
-month 1 of quarter 2. Give the same occasion twice for the joint
-expectation within one occasion. \code{NULL} (default) keeps the stage
-behavior. Mutually exclusive with \code{stages}, \code{frame}, \code{nsim} and
-\code{seed}, none of which activation mode uses.}
+month 1 of quarter 2. The same occasion twice gives the joint expectation
+within one occasion. \code{NULL}, the default, computes the stage matrices.
+\code{period} and \code{subround} cannot be combined with \code{stages}, \code{frame}, \code{nsim}
+or \code{seed}, which the activation mode does not use.}
 
-\item{nsim}{Positive integer number of simulations (default 10000),
-forwarded to registered WR \code{joint_fn}s that explicitly declare an
-\code{nsim} formal. Every built-in method computes its matrix exactly and
-ignores it.}
+\item{nsim}{Number of simulations (default 10000), passed to the
+\code{joint_fn} of a registered method drawn with replacement when that
+function has an \code{nsim} argument. Built-in methods ignore \code{nsim}. The
+section on exact and approximate computation gives the accuracy of each
+method.}
 
-\item{seed}{Single integer seeding a registered method's simulation
-(default 1), which the built-in methods ignore. The session's random
-stream is restored afterwards, so the result is an exact function of
-the sample, \code{nsim} and \code{seed}, and calling this never moves a later
-\code{\link[=execute]{execute()}}.}
+\item{seed}{Seed of the simulation of a registered method (default 1),
+ignored by the built-in methods. The random stream of the session is
+restored afterwards, so the result depends only on the sample, \code{nsim}
+and \code{seed}, and a later \code{\link[=execute]{execute()}} is not affected.}
 }
 \value{
 With \code{period}, a tibble with one row per block of the frozen
-assignment, described in the "Activation mode" section. Otherwise a
-named list of length equal to the number of executed stages. Each
-element is either:
+assignment, described in the section on the activation mode. Otherwise,
+a named list with one element per executed stage.
 \itemize{
-\item For PPS WOR stages: a square matrix of joint inclusion
-probabilities \eqn{\pi_{kl}}{pi_kl}, usable with
-\code{\link[survey:ppsmat]{survey::ppsmat()}}.
-\item For PPS WR/PMR stages (\code{pps_multinomial}, \code{pps_chromy},
-\code{pps_systematic_mr}): a square matrix of joint expected hits
+\item For a PPS stage drawn without replacement, the element is a square
+matrix of joint inclusion probabilities \eqn{\pi_{kl}}{pi_kl}, for
+use with \code{\link[survey:ppsmat]{survey::ppsmat()}}.
+\item For a PPS stage drawn with replacement or minimum replacement
+(\code{pps_multinomial}, \code{pps_chromy}, \code{pps_systematic_mr}), the element is
+a square matrix of joint expected hits
 \eqn{E(n_k \cdot n_l)}{E(n_k * n_l)}.
-\item \code{NULL} for non-PPS stages (SRS, systematic) or stages not
-requested via the \code{stages} argument.
+\item For a stage without unequal probabilities (SRS, systematic), or a
+stage not in \code{stages}, the element is \code{NULL}.
 }
 
-Rows and columns are the stage's sampled units in the order they first
-appear in the rows \code{\link[=as_svydesign]{as_svydesign()}} exports. These are the sample's
-rows, followed by a zero row for each selected primary unit whose
-later stages selected nothing. For a sample with one row per stage-1
-unit, the stage-1 matrix therefore follows the exported rows, which is
-how \code{\link[survey:ppsmat]{survey::ppsmat()}} uses it. At a WR stage, repeated hits of the same
-population unit appear once, so dimensions match the number of
-distinct sampled units (or clusters). At a later stage below a WR
-parent, each parent draw occurrence defines a separate conditional
-block, so the same child population identity can appear in more
-than one block.
+Rows and columns are the sampled units of the stage in the order of
+their first appearance in the rows exported by \code{\link[=as_svydesign]{as_svydesign()}}. These
+are the rows of the sample, followed by a zero row for each selected
+primary unit with no unit selected at the later stages. For a sample with
+one row per stage-1 unit, the stage-1 matrix therefore follows the
+exported rows, as \code{\link[survey:ppsmat]{survey::ppsmat()}} requires. At a stage drawn with
+replacement, the repeated hits of a unit appear once, so the dimension is
+the number of distinct sampled units or clusters. At a later stage below
+a parent drawn with replacement, each hit of the parent defines a
+separate conditional block, so the same unit can appear in more than one
+block.
 
-Each matrix is dense and covers every sampled unit of the stage,
-across pools as well as within them, so \code{m} sampled units take
-\eqn{8 m^2}{8 m^2} bytes: about 80 MB at 3,200 units, 0.8 GB at 10,000
-and 12.8 GB at 40,000. For a large stage, request only the stages
-needed with \code{stages}.
+Each matrix is dense and covers every sampled unit of the stage, across
+pools as well as within them, so \code{m} sampled units take
+\eqn{8 m^2}{8 m^2} bytes, for example 0.8 GB for 10,000 units. For a
+large stage, request only the stages needed with \code{stages}.
 }
 \description{
-Reconstructs the second-order design quantities for PPS stages. For
-without-replacement (WOR) stages, this produces the joint
-inclusion probabilities \eqn{\pi_{kl}}{pi_kl}. For with-replacement
-(WR) and PMR stages, this produces the joint expected hits
-\eqn{E(n_k \cdot n_l)}{E(n_k * n_l)}.
+\code{joint_expectation()} computes the second-order design quantities of the
+PPS stages of a sample: the joint inclusion probabilities
+\eqn{\pi_{kl}}{pi_kl} of a stage drawn without replacement, and the joint
+expected hits \eqn{E(n_k \cdot n_l)}{E(n_k * n_l)} of a stage drawn with
+replacement or minimum replacement. With \code{period}, it computes how two
+occasions of a scheduled master overlap.
 }
 \details{
 Without \code{frame}, the computation uses the frame digest recorded at
-execution, so a sample that traveled without its (possibly
-confidential) frame still yields joint expectations at the method's
-stated quality. This needs each pool's exact chances, which the
-digest always holds for cluster stages and constant-chance element
-stages, but for element stages with varying chances only under
-\code{execute(frame_digest = "full")}. A summarized digest refuses rather
-than approximates, so pass the frame instead. An exact record of
-approximate targets does not make their probabilities exact. A
-supplied frame must keep the pools the sample was drawn from, as \code{frame}
-describes, and its units must be uniquely identifiable within each
-stratum/cluster group by their column values.
+execution, so the frame is not required, for example when it is
+confidential. The digest must contain the complete first-order values of
+each pool, inclusion probabilities or expected hits. It contains them for
+cluster stages and for element stages with a constant value, and for
+element stages with varying values only with
+\code{execute(frame_digest = "full")}. When the digest contains only a
+summarized distribution, \code{joint_expectation()} stops with an error and
+does not approximate. Pass the frame instead. A complete record of
+approximate targets does not make these targets exact.
 
-A sample drawn from separately supplied stage registers needs either
-its intact digest or all of those registers, in the order they were
-supplied. One frame is refused,
-because a lower-stage register holds no rows for the population an
-upper stage selected from.
+A sample drawn from separate stage registers requires its digest or all of
+the registers, in the order they were passed to \code{\link[=execute]{execute()}}. A single frame
+is not accepted, because a lower-stage register has no rows for the
+population selected at an upper stage.
 
-Each PPS stage's full-population first-order quantities are rebuilt
-from its method and measure of size, with per-stratum targets (n_h)
-replayed from the allocation \code{\link[=execute]{execute()}} used (proportional, Neyman,
-optimal, etc.), so they match those at sampling time. The matching
-sondage joint function then gives the submatrix of sampled units.
+For each PPS stage, \code{joint_expectation()} recomputes the first-order
+quantities of the whole population from the method and the measure of
+size, with the stratum sample sizes of the allocation used by \code{\link[=execute]{execute()}}
+(proportional, Neyman, optimal and others), so they are those of the draw.
+The joint function of sondage for the method then gives the submatrix of
+the sampled units.
 
-For stratified or conditional (within-cluster) stages, joint
-quantities are computed independently within each group, and
-cross-group entries are products of the marginal chances. The rows are
-then put in the order the units first appear in the sample, so the units
-of one group need not be contiguous. Below a WR
-parent, pair the matrix with stage-specific identities in this order,
-not blindly with every sample row when descendants duplicate a
-selected unit.
+In a stratified stage, or a stage drawn within clusters, the joint
+quantities are computed within each group, and the entry of two units of
+different groups is the product of their marginal values. The rows are
+then ordered by the first appearance of each unit in the sample, so the
+units of one group need not be contiguous. Below a parent drawn with
+replacement, match the matrix to the stage identities in this order, not
+to every row of the sample, because the rows below a unit selected more
+than once are repeated.
 
-With certainty selections (\eqn{\pi_i = 1}{pi_i = 1}) in a WOR design,
-the joint probabilities of the non-certainty units are computed from
-the reduced \eqn{\pi}{pi} vector, and the full matrix is reassembled
-with \eqn{\pi_{ij} = 1}{pi_ij = 1} for certainty pairs and
-\eqn{\pi_{ij} = \pi_j}{pi_ij = pi_j} for certainty x non-certainty
-pairs. A certainty rule at a WR or PMR stage takes each certainty unit
-once, so its hit count is 1 whatever the draw:
+With certainty selections (\eqn{\pi_i = 1}{pi_i = 1}) at a stage drawn
+without replacement, the joint probabilities of the other units are
+computed from their reduced \eqn{\pi}{pi} vector, and the full matrix has
+\eqn{\pi_{ij} = 1}{pi_ij = 1} for two certainty units and
+\eqn{\pi_{ij} = \pi_j}{pi_ij = pi_j} for a certainty unit \eqn{i}{i} and
+another unit \eqn{j}{j}.
+
+With a certainty rule at a stage drawn with replacement or minimum
+replacement, each certainty unit is selected once, and its number of hits
+is 1 in every sample:
 \eqn{E(n_i n_j) = 1}{E(n_i * n_j) = 1} for two certainty units, the
 diagonal included, and \eqn{E(n_i n_j) = E(n_j)}{E(n_i * n_j) = E(n_j)}
-when only \eqn{i}{i} is one. The other units are drawn with the
-remaining hits over their own sizes.
+when only \eqn{i}{i} is a certainty unit. The other units are drawn with
+the remaining hits, in proportion to their sizes.
 
-A second phase drawn within each final-stage pool of phase 1, by equal
-probabilities, is exported by \code{\link[=as_svydesign]{as_svydesign()}} as phase 1's design with a
-smaller final take. Its matrices are that design's: each stage above the
-last is phase 1's, computed from phase 1's digest or from \code{frame}, which
-is then phase 1's frame, in the order of the rows it exports, and
-\code{stages} numbers the stages of that design. The last stage draws by equal
-probabilities and has no matrix.
+A second phase drawn with equal probabilities within each final-stage pool
+of phase 1 is exported by \code{\link[=as_svydesign]{as_svydesign()}} as the design of phase 1 with a
+smaller final sample size. Its matrices are those of that design. Each
+stage above the last is a stage of phase 1, computed from the digest of
+phase 1 or from \code{frame}, which is then the frame of phase 1, in the order
+of the exported rows, and \code{stages} numbers the stages of that design. The
+last stage is drawn with equal probabilities and has no matrix.
 }
 \section{Exact vs. approximate computation}{
-The accuracy of the returned matrix depends on the sampling method, as
-the two tables below show. \link{variance_estimation} covers how a matrix
-enters a variance estimate.
+The accuracy of the matrix depends on the selection method, as the two
+tables below show. \link{variance_estimation} describes how a matrix enters a
+variance estimate. For a fixed-size PPS stage drawn without replacement,
+the default linearized export does not use these matrices and uses
+Brewer's approximation instead (Berger 2004).
 }
 
 \section{Joint inclusion probabilities of methods without replacement}{
@@ -188,48 +193,54 @@ Every matrix here comes from \code{sondage::joint_inclusion_prob()}.\tabular{ll}
 
 
 Poisson draws are independent, so
-\eqn{\pi_{kl} = \pi_k \pi_l}{pi_kl = pi_k * pi_l}. Unconstrained cube
-uses the high-entropy approximation too.
+\eqn{\pi_{kl} = \pi_k \pi_l}{pi_kl = pi_k * pi_l} for
+\eqn{k \neq l}{k != l}, and the diagonal contains the first-order
+probabilities \eqn{\pi_k}{pi_k}. Unconstrained cube also uses the
+high-entropy approximation.
 
-Systematic PPS commonly has zero pair probabilities. Its exact matrix
-describes the design, but a zero pair probability rules out a
-design-unbiased variance estimator, and near-zero pairs make it unstable.
+Under systematic PPS, some pairs often have a joint probability of zero.
+The exact matrix describes the design, but a zero joint probability rules
+out a design-unbiased variance estimator, and joint probabilities near
+zero make it unstable.
 
-\eqn{^*} With two draws left in a selection pool after its certainty units,
-Brewer's method has joint probabilities in closed form, which are those of
-Sampford's method (Brewer 1975). With more draws their cost grows
+\eqn{^*}With two draws left in a selection pool after its certainty units,
+the joint probabilities of Brewer's method have a closed form, those of
+Sampford's method (Brewer 1975). With more draws, their computation grows
 combinatorially with the sample size (Brewer 1975, sec. 3), so sondage
-computes them exactly on a pool small enough to enumerate: any take among 20
-units or fewer, and up to five draws among about 55. \code{\link[sondage:method_spec]{sondage::method_spec()}}
-states the rule. A larger pool takes the high-entropy approximation, which is
-\eqn{O(N^2)}{O(N^2)}. It assumes the design is close to the maximum-entropy
-design with the same marginal \eqn{\pi_i}{pi_i} (\enc{Hájek}{Hajek} 1964;
-Brewer and Donadio 2003), which strong ordering, balancing or extreme
-probabilities can break, so validate variance and interval coverage for the
-intended design and population. SPS and Pareto also enter it with approximate
-first-order targets. Under a fixed size a unit's joint probabilities with the
-others sum to \eqn{(n - 1)\pi_k}{(n - 1) pi_k}. Where the approximate matrix
-of a selection pool misses that beyond sondage's tolerance, the stage is
-reported in one warning (\code{samplyr_warning_joint_approximation}). The check
-uses row sums, so a matrix that passes it can still be far off for some
-pairs. The approximation can give two units of large chance a joint
-probability above \eqn{\pi_k \pi_l}{pi_k pi_l}, so a Sen-Yates-Grundy
-variance built on it can be negative.
+computes them exactly on a pool small enough to enumerate, as
+\code{sondage::method_spec()} states. A larger pool uses the high-entropy
+approximation, whose cost is \eqn{O(N^2)}{O(N^2)}. The approximation
+assumes a design close to the maximum-entropy design with the same
+\eqn{\pi_i}{pi_i} (\enc{Hájek}{Hajek} 1964; Brewer and Donadio 2003).
+Strong ordering, balancing or extreme probabilities can break that
+assumption, so check the variance and the interval coverage for the
+intended design and population. SPS and Pareto also use the
+approximation, with approximate first-order targets.
 
-Bounded cube, LPM2, and SCPS designs are refused, because count
-constraints and spatial spreading alter pairwise selection beyond the
+Under a fixed sample size, the joint probabilities of a unit with the
+others sum to \eqn{(n - 1) \pi_k}{(n - 1) pi_k}. When the approximate
+matrix of a selection pool departs from that sum beyond the tolerance of
+sondage, \code{joint_expectation()} reports the stage in one warning. The check
+uses row sums, so a matrix that passes it can still be far from the exact
+values for some pairs. The approximation can give two units with large
+probabilities a joint probability above \eqn{\pi_k \pi_l}{pi_k pi_l}, so a
+Sen-Yates-Grundy variance computed from it can be negative.
+
+Bounded cube, LPM2 and SCPS designs stop with an error, because count
+constraints and spatial spreading change the joint selection beyond the
 approximation. \link{variance_estimation} gives their replicate variance.
 
 A method registered with \code{sondage::register_method()} has the joint
-probabilities its \code{joint_fn} returns, and their accuracy is that of the
-function. A method registered without \code{joint_fn} is refused, and so is a
-registered method drawn with \code{spread}.
+probabilities returned by its \code{joint_fn}, with the accuracy of that
+function. A method registered without \code{joint_fn}, or a registered method
+drawn with \code{spread}, stops with an error.
 
-A stage that draws a certainty plan's zones treats each zone as a draw of its
-own, so PSUs of different zones have the product of their chances. It needs
-\code{frame}, since the digest does not record the zone mates of a selected PSU. A
-plan drawing one PSU per zone is refused. Two PSUs of one zone are never
-drawn together, so no unbiased variance estimator can use its matrix.
+At a stage drawn on the zones of a certainty plan, each zone is a separate
+draw, so PSUs of different zones have the product of their inclusion
+probabilities. The computation requires \code{frame}, because the digest does
+not record the other PSUs of the zone of a selected PSU. A plan with one
+PSU per zone stops with an error: two PSUs of one zone are never selected
+together, so no unbiased variance estimator can use its matrix.
 }
 
 \section{Joint expected hits of methods with replacement or minimum replacement}{
@@ -238,85 +249,89 @@ The matrices come from \code{sondage::joint_expected_hits()}.\tabular{ll}{
    \code{pps_multinomial} \tab \strong{Exact}, analytic \cr
    \code{pps_systematic_mr} \tab \strong{Exact}, analytic, zero pairs possible \cr
    \code{pps_chromy} \tab \strong{Exact}, closed form \cr
-   \code{cube_wr} \tab Refused, no known joint expected hits \cr
+   \code{cube_wr} \tab Unavailable, no known joint expected hits \cr
    registered \tab From the method's \code{joint_fn} \cr
 }
 
 
 For \code{pps_multinomial}, \eqn{E(n_k \cdot n_l) = n(n-1) p_k p_l + n p_k
 \mathbf{1}_{k=l}}{E(n_k * n_l) = n(n-1) p_k p_l + n p_k 1(k=l)}. For
-\code{pps_chromy}, sondage takes the whole part of each unit's expected hits with
-certainty and runs Chromy's procedure on the fractional parts from a random
-start of the circular list, the randomized procedure whose joint
-probabilities Chauvet (2021) gives in closed form, so the matrix is exact.
+\code{pps_chromy}, sondage assigns the integer part of the expected hits of each
+unit deterministically and applies Chromy's procedure to the fractional parts
+from a random start in the circular list. Chauvet (2021) gives the joint
+probabilities of this randomized procedure in closed form, so the matrix
+is exact.
 
 \code{pps_systematic_mr} uses one random start, so its matrix follows from the
-overlap of the units' intervals on the cumulated sizes, in the order of
-the pool. Two units whose intervals are never covered by one random start
-have \eqn{E(n_k \cdot n_l) = 0}{E(n_k * n_l) = 0}. Such a pair is never
-in one sample, so the matrix of the sampled units does not show the zero.
-It still rules out a design-unbiased variance estimator from one sample,
-which is why the export treats the stage as drawn with replacement
+overlap of the intervals of the units on the cumulated sizes, in the order
+of the pool. Two units whose intervals are never covered by one random
+start have \eqn{E(n_k n_l) = 0}{E(n_k * n_l) = 0}. Such a pair is never in
+one sample, so the matrix of the sampled units does not show the zero. The
+zero still rules out a design-unbiased variance estimator from one sample,
+so the export treats the stage as drawn with replacement
 (\link{variance_estimation}).
 }
 
 \section{Activation mode}{
-A scheduled master assigned every unit to a panel at its draw and froze
-the block-by-panel quotas, so how two occasions of the rotation overlap
-is already determined. \code{joint_expectation(master, period = , subround = )} reads it from the record for two occasions, \code{t} first and \code{u} second,
-with neither the frame nor a simulation.
+A scheduled master assigns every unit to a panel at the draw and freezes
+the quotas of each block by panel, so the overlap of two occasions of the
+rotation is already determined. \code{joint_expectation(master, period = , subround = )} computes it from the record for two occasions, \code{t} first
+and \code{u} second, without the frame or a simulation.
 
-Conditional on the frozen quotas, the panels inside a block of \code{m} assignment
-units are an arrangement of that block's labels. Writing \eqn{a_t}{a_t} and
-\eqn{a_u}{a_u} for the units the panels active at each occasion take from the
-block, and \eqn{a_{tu}}{a_tu} for those active at both:
+Conditional on the frozen quotas, the panels inside a block of \code{m}
+assignment units are a random arrangement of the labels of that block. Let
+\eqn{a_t}{a_t} and \eqn{a_u}{a_u} be the numbers of units of the block in
+the panels active at each occasion, and \eqn{a_{tu}}{a_tu} the number in
+panels active at both. Then
 
-\deqn{P(i \in W_t) = a_t / m}{P(i in W_t) = a_t / m}
-\deqn{P(i \in W_t, i \in W_u) = a_{tu} / m}{P(i in W_t and W_u) = a_tu / m}
-\deqn{P(i \in W_t, j \in W_u) = \frac{a_t a_u - a_{tu}}{m (m - 1)}}{P(i in W_t, j in W_u) = (a_t a_u - a_tu) / (m (m - 1))}
+\deqn{P(i \in W_t) = a_t / m}{P(i in W_t) = a_t / m} \deqn{P(i \in W_t, i \in
+W_u) = a_{tu} / m}{P(i in W_t and W_u) = a_tu / m} \deqn{P(i \in W_t, j \in
+W_u) = \frac{a_t a_u - a_{tu}}{m (m - 1)}}{P(i in W_t, j in W_u) = (a_t a_u -
+a_tu) / (m (m - 1))}
 
 for units \eqn{i \neq j}{i != j} of one block, and the product of the
 marginals for units of different blocks, whose arrangements are drawn
-independently. The within-occasion case is the third expression at \code{t == u}.
+independently. The joint expectation within one occasion is the third
+expression with \code{t == u}.
 
-The result has one row per block and stays small at any sample size,
-yet every entry of the full matrix is recoverable from it, since within
-a block the joints take only two values. The conditional covariance
-kernel is block-diagonal, and the joint-probability matrix is not,
-because across blocks the joint is \eqn{p_i p_j}{p_i p_j}, generally not
-zero, while the covariance is zero.
+The result has one row per block and stays small at any sample size.
+Every entry of the full matrix can be recovered from it, because within a
+block the joint expectations take two values only. The conditional
+covariance matrix is block-diagonal, but the matrix of joint probabilities
+is not, because across blocks the joint probability is
+\eqn{p_i p_j}{p_i p_j}, which is generally not zero, whereas the
+covariance is zero.
 
 \code{pool}, \code{stratum}, \code{class} and \code{block} identify the block, and
-\code{period_t}, \code{subround_t}, \code{period_u} and \code{subround_u} the two occasions,
-in the order given. \code{units} is \eqn{m}{m}. \code{take_t} and \code{take_u} are
+\code{period_t}, \code{subround_t}, \code{period_u} and \code{subround_u} the two occasions, in
+the order given. \code{units} is \eqn{m}{m}. \code{take_t} and \code{take_u} are
 \eqn{a_t}{a_t} and \eqn{a_u}{a_u}, and \code{shared} is \eqn{a_{tu}}{a_tu}.
 \code{prob_t} and \code{prob_u} are the marginals. \code{joint_same} and \code{joint_distinct}
-are the two joint expectations, the conditional counterparts of what
-\enc{Tillé}{Tille} (2020, sec. 8.2.2) calls the longitudinal and the
-joint longitudinal inclusion probabilities. \code{has_pair} is \code{FALSE} for a
-block of one unit, where no distinct pair exists and \code{joint_distinct} is
-\code{NA} rather than zero.
+are the two joint expectations, the conditional counterparts of the
+longitudinal and the joint longitudinal inclusion probabilities of
+\enc{Tillé}{Tille} (2020, sec. 8.2.2). \code{has_pair} is \code{FALSE} for a block of
+one unit, which has no pair of distinct units, and \code{joint_distinct} is
+then \code{NA}, not zero.
 
-Quotas are frequently unequal, because a pool that is not a multiple of
-the block size gives one block an extra unit, so they are read from the
-record rather than derived from the panel count. A certainty block is
-permanent and takes every unit at every occasion, which makes
-\code{joint_distinct} exactly one.
+Quotas are often unequal, because a pool that is not a multiple of the
+block size gives one block an extra unit, so they are read from the record
+and not derived from the number of panels. A certainty block is permanent
+and active at every occasion, so its \code{joint_distinct} is exactly one.
 
-These are joint expectations of the activation indicators, conditional
-on the phase-1 units and the frozen quotas, not the unconditional joint
-inclusion probabilities of the two-phase design, which also carry the
-master's own pairwise term. How the two combine for a variance of change
-is not settled here. \code{\link[=as_svydesign]{as_svydesign()}} exports an occasion for ordinary
-totals.
+These are joint expectations of the activation indicators, conditional on
+the phase-1 units and the frozen quotas. They are not the unconditional
+joint inclusion probabilities of the two-phase design, which also include
+the pairwise term of the master, and \code{joint_expectation()} does not
+combine the two for the variance of a change. \code{\link[=as_svydesign]{as_svydesign()}} exports an
+occasion for ordinary totals.
 
-Activation mode takes a master, not a materialized occasion, so neither of
-the two occasions needs to have been materialized.
+The activation mode requires the master, with the occasions in \code{period} and
+\code{subround}, so no occasion is executed first.
 }
 
 \examples{
 \dontshow{if (requireNamespace("survey", quietly = TRUE)) withAutoprint(\{ # examplesIf}
-# A single-stage stratified Sampford sample, whose joint matrix is exact
+## A single-stage stratified Sampford sample, whose joint matrix is exact
 sample <- sampling_design() |>
   stratify_by(region) |>
   draw(n = 5, method = "pps_sampford", mos = households) |>
@@ -324,13 +339,18 @@ sample <- sampling_design() |>
 
 jip <- joint_expectation(sample, bfa_eas)
 
-# survey matches the matrix by row, one row per sampled unit, and YG selects
-# the Sen-Yates-Grundy form for fixed-size sampling without replacement
-svy <- as_svydesign(sample, pps = survey::ppsmat(jip[[1]]), variance = "YG")
+# The matrix has one row per sampled unit, in the order of the exported
+# rows, and "YG" gives the Sen-Yates-Grundy form of the variance
+svy <- as_svydesign(
+  sample,
+  pps = survey::ppsmat(jip[[1]], tolerance = 0),
+  variance = "YG"
+)
 survey::svytotal(~population, svy)
 
-# A CPS sample, also with an exact joint matrix, drawn from one register
-# per stage passes the registers as a list
+## A sample drawn from one register per stage
+# Pass the registers as a list. The CPS stage also has an exact joint
+# matrix.
 regions <- dplyr::distinct(bfa_eas, region, .keep_all = TRUE)
 registers <- sampling_design() |>
   add_stage("Regions") |>
@@ -342,8 +362,9 @@ registers <- sampling_design() |>
 
 jip_registers <- joint_expectation(registers, list(regions, bfa_eas))
 \dontshow{\}) # examplesIf}
-# Activation mode: how far two occasions of a rotation overlap. Four
-# panels rotate two at a time, so each is live for two consecutive occasions.
+## Activation mode: the overlap of two occasions of a rotation
+# Four panels rotate two at a time, so each is active at two consecutive
+# occasions.
 rotation <- data.frame(
   panel = rep(1:4, times = 4),
   period = rep(1:4, each = 4),
@@ -395,7 +416,7 @@ Occasions of a repeated survey:
 \enc{Tillé}{Tille}, Y. (2020). \emph{Sampling and Estimation from Finite
 Populations}. Wiley, sec. 8.2.
 
-The variance estimator these underlie:
+Brewer's approximation of the default export:
 Berger, Y. G. (2004). A simple variance estimator for unequal probability
 sampling without replacement. \emph{Journal of Applied Statistics},
 31(3), 305-315.

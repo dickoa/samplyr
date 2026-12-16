@@ -35,7 +35,7 @@ test_that("equal-probability methods weigh N_h / n_h in every stratum", {
   expect_equal(by_frac$.weight, rep(4, 50))
 })
 
-test_that("systematic selection takes every k-th unit after a random start", {
+test_that("systematic selection selects every k-th unit after a random start", {
   frame <- data.frame(id = 1:100)
   for (seed in 1:5) {
     result <- sampling_design() |>
@@ -248,7 +248,7 @@ test_that("execute() produces .fpc_k for each stage in multi-stage design", {
   expect_true(".fpc_2" %in% names(fix_multistage))
 })
 
-test_that(".fpc_k columns carry forward in partial execution", {
+test_that(".fpc_k columns are kept in partial execution", {
   design <- sampling_design() |>
     add_stage(label = "Clusters") |>
     stratify_by(stratum) |>

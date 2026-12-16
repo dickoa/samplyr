@@ -1,9 +1,9 @@
-## Occasion materialization
+## Occasions of a scheduled master
 
-# An occasion uses frozen block quotas with activation chance a_b / m_b.
-# Certainty units remain active with probability one.
+# An occasion uses the recorded block quotas, with activation probability
+# a_b / m_b. Permanent certainty units remain active with probability one.
 
-#' Materialize one scheduled occasion of a rotating master
+#' Build one scheduled occasion of a rotating master
 #' @noRd
 materialize_occasion <- function(
   master,
@@ -47,11 +47,12 @@ materialize_occasion <- function(
     if (length(remaining) > 0 && length(occasion_draws(master)) == 0L) {
       abort_samplyr(
         c(
-          "A window of occasions needs a master whose stages are all drawn.",
+          "A window of occasions requires a master whose stages are all
+       drawn.",
           "x" = "The design has unexecuted stages: {remaining}.",
           "i" = "Draw them, {.code execute(master, listing)}, or for every
                  occasion, {.code execute(master, listing, period = p,
-                 subround = s)}, then ask for
+                 subround = s)}, then call
                  {.code execute(master, {occasion_code(schedule, occasion)})}."
         ),
         class = "samplyr_error_occasion_incomplete_master",
@@ -143,15 +144,15 @@ build_occasion_sample <- function(
 
 #' The sample a set of occasions realizes, over one master
 #'
-#' The window estimates the average of its occasions' totals, so each occasion
-#' enters as its own sample, at its exact activation weight over `M`, the
-#' number of the window's occasions. A unit has a row at each occasion it is
-#' active. A pool with no unit at some occasion of a period has that period's
-#' occasions read together: its units take the chance of the period's panels,
-#' times the period's share `m / M` of the window. That needs a period whose
-#' occasions hold the same number of panels, none of them twice, so that the
-#' occasion the pool misses is a matter of its labels. Otherwise the pool is
-#' refused.
+#' The window estimates the average of its occasions' totals, so each
+#' occasion enters as a separate sample, at its exact activation weight over
+#' `M`, the number of the window's occasions. A unit has a row at each
+#' occasion it is active. A pool with no unit at some occasion of a period
+#' has that period's occasions read together: its units have the inclusion
+#' probability of the period's panels, times the period's share `m / M` of
+#' the window. That requires a period whose occasions contain the same number
+#' of panels, none of them twice, so that the occasion the pool misses
+#' depends on its labels only. Otherwise the pool is rejected.
 #' @noRd
 build_window_sample <- function(
   master,
@@ -170,7 +171,7 @@ build_window_sample <- function(
   union_panels <- sort(unique(unlist(active_at)))
   blocks <- window_blocks(occasions, schedule)
 
-  # A master drawn one occasion at a time gives each occasion its own rows.
+  # A master drawn one occasion at a time has separate rows for each occasion.
   if (length(remaining) > 0L) {
     check_lone_occasions_active(record, active_at, blocks, occasions, call)
   }
@@ -252,7 +253,7 @@ build_window_sample <- function(
   ))
 
   # The window's first phase is its first occasion. On a master drawn by
-  # occasion it holds every occasion's empty units, and the export refuses them.
+  # occasion it contains every occasion's empty units, rejected at export.
   source <- sources[[1L]]
   if (length(remaining) > 0L) {
     vars <- get_design(source)$stages[[1L]]$clusters$vars
@@ -278,7 +279,7 @@ build_window_sample <- function(
     occasion = list(
       occasion = occasions,
       window = if (length(collapsed) > 0L) "collapsed" else "occasions",
-      # The pools each period reads together, which the export keeps whole.
+      # The pools read together in each period, kept in full at export.
       collapsed = if (length(collapsed) > 0L) collapsed,
       blocks = if (length(blocks) > 1L) {
         lapply(blocks, function(block) occasions[block])
@@ -304,8 +305,8 @@ build_window_sample <- function(
       realization = if (length(remaining) > 0L) {
         provisional_realization(master, data)
       },
-      # Each occasion reads its own source, and the export's ratio
-      # auxiliary needs every row's weight before activation.
+      # Each occasion has a separate source, and the ratio auxiliary of the
+      # export requires the weight of every row before activation.
       source_weights = if (length(remaining) > 0L) {
         source_weights(sources)
       }
@@ -316,7 +317,7 @@ build_window_sample <- function(
   )
 }
 
-#' The weight before activation of every row the occasions' sources hold
+#' The weight before activation of every row in the sources of the occasions
 #'
 #' A unit read at several occasions comes from the same draw each time, so
 #' it has one weight.
@@ -333,7 +334,7 @@ source_weights <- function(sources) {
   rows
 }
 
-#' The pools an occasion of a window block leaves without a unit
+#' The pools without a unit at an occasion of a window block
 #'
 #' @param activations The block's activations, one per occasion.
 #' @return A logical vector over the record's pools.
@@ -352,13 +353,14 @@ window_empty_pools <- function(activations) {
   empty
 }
 
-#' Refuse a block whose occasions cannot be read together for a pool
+#' Stop with an error for a block whose occasions cannot be read together
+#' for a pool
 #'
 #' Reading a pool's occasions together estimates their average only when
-#' which occasion the pool misses depends on its labels alone. The block has
+#' the occasion the pool misses depends on its labels alone. The block has
 #' several occasions, each with the same number of panels, none active twice.
 #' The labels cover rotation groups first and subrounds second, so the
-#' schedule must also treat the block's subrounds alike.
+#' subrounds of the block must also be alike in the schedule.
 #' @noRd
 check_collapsible_block <- function(
   record,
@@ -400,13 +402,13 @@ check_collapsible_block <- function(
   }
 }
 
-#' Does the labels' spread treat the subrounds of a block alike?
+#' Are the subrounds of a block alike in the spread of the labels?
 #'
 #' The spread counts the panels of each rotation group at their first
 #' subround. Swapping two subrounds of the block, in those first subrounds
-#' and in where the panels sit in the block, maps the law of the labels onto
-#' itself when every group keeps the same panels. Pools then miss each
-#' subround with the same chance.
+#' and in the positions of the panels in the block, maps the distribution of
+#' the labels onto itself when every group keeps the same panels. Pools then
+#' miss each subround with the same probability.
 #' @param active_at The panels active at each occasion of the block.
 #' @param at The block's occasions.
 #' @return `"unbalanced"`, or `NULL` when the subrounds are alike.
@@ -439,7 +441,7 @@ unspread_block <- function(grid, active_at, at) {
 
 #' The parts of a window inside each reporting period
 #'
-#' A record without periods reads each occasion as its own period.
+#' In a record without periods, each occasion is read as a separate period.
 #' @return A list of positions in `occasions`, one element per period, in the
 #'   order the window first reaches each period.
 #' @noRd
@@ -454,8 +456,8 @@ window_blocks <- function(occasions, schedule) {
 
 #' An occasion's digest, or none when its master's cannot be read
 #'
-#' An occasion is materialized from the master's assignment record, and an
-#' unreadable digest only leaves the occasion without one.
+#' An occasion is built from the master's assignment record, so an
+#' unreadable digest only means that the occasion has none.
 #' @noRd
 readable_digest <- function(digest) {
   tryCatch(digest, error = function(e) NULL)
@@ -504,8 +506,8 @@ new_occasion_sample <- function(
         ),
         execution_environment = execution_environment,
         integrity = sample_integrity_record(data, design, stages_executed),
-        # An activation that keeps every unit exports as its first phase's
-        # own design, which refuses the primary units that phase lost.
+        # An activation that keeps every unit is exported with its first
+        # phase's design, so the primary units lost in that phase are rejected.
         empty_parents = if (activation_is_identity(occasion)) {
           attr(source, "metadata")$empty_parents
         },
@@ -532,19 +534,20 @@ occasion_source_digest <- function(source) {
   ))
 }
 
-#' The execution inputs an occasion refuses, and the message both routes share
+#' The execution arguments rejected for an occasion, and the message of both
+#' routes
 #'
-#' An occasion materializes a stored schedule. Every input `execute()` otherwise
-#' takes was resolved when the master was drawn, so each is refused by name
-#' rather than accepted and dropped.
+#' An occasion is built from a stored schedule. Every other argument of
+#' `execute()` was resolved when the master was drawn, so each is rejected
+#' by name rather than accepted and dropped.
 #'
-#' `frame_digest` is in the list because an occasion touches no frame, so there is
-#' nothing to digest. It reaches this by way of `frame_digest_given`, not by
-#' being `NULL`: it has a real default, so absence cannot be read off the
-#' value the way it can for the other six.
+#' `frame_digest` is in the list because an occasion is built without a frame,
+#' so there is nothing to digest. It is detected through `frame_digest_given`,
+#' not by being `NULL`: it has a real default, so its absence cannot be read
+#' from the value as for the other six.
 #'
-#' @param selects,stored_with The two phrases the master route and the program
-#'   route differ on. Everything else about the refusal is the same.
+#' @param selects,stored_with The two phrases that differ between the master
+#'   route and the program route. The rest of the error is the same.
 #' @noRd
 check_occasion_extra_arguments <- function(
   frames,
@@ -575,17 +578,16 @@ check_occasion_extra_arguments <- function(
   }
   abort_samplyr(
     c(
-      "{.arg period} selects {selects}, so it takes no further execution
-       input.",
+      "With {.arg period}, {.fn execute} returns {selects} and accepts no
+       other execution input.",
       "x" = "Also given: {supplied}.",
       if (isTRUE(frame_digest_given)) {
         c(
-          "i" = "An occasion is materialized from a stored schedule and reads no
-                 frame, so there is nothing for {.arg frame_digest} to
-                 describe."
+          "i" = "An occasion is computed from the stored schedule without a
+                 frame, so {.arg frame_digest} does not apply."
         )
       },
-      "i" = "Every input an occasion needs is stored with {stored_with}."
+      "i" = "Every input of an occasion is stored with {stored_with}."
     ),
     class = "samplyr_error_occasion_extra_arguments",
     call = call
@@ -594,9 +596,9 @@ check_occasion_extra_arguments <- function(
 
 #' Guards for the occasion route
 #'
-#' `execute(sample, ...)` already means two-phase or continuation, so the occasion
-#' route has to be unambiguous rather than merely distinguishable: it accepts
-#' a scheduled master and an occasion number, and nothing else.
+#' `execute(sample, ...)` already means two-phase or continuation, so the
+#' occasion route must be unambiguous rather than only distinguishable: it
+#' accepts a scheduled master and an occasion number, and nothing else.
 #' @noRd
 check_occasion_call <- function(
   master,
@@ -613,8 +615,8 @@ check_occasion_call <- function(
   if (!is_tbl_sample(master)) {
     abort_samplyr(
       c(
-        "{.arg period} materializes a stored rotation schedule, so the first
-         argument must be an executed sample.",
+        "{.arg period} requires an executed sample with a rotation schedule
+         as first argument.",
         "i" = "Draw the master first:
                {.code execute(design, frame, panels = <schedule>)}."
       ),
@@ -632,7 +634,7 @@ check_occasion_call <- function(
     small_pool = small_pool,
     reps = reps,
     frame_digest_given = frame_digest_given,
-    selects = "units the master already assigned",
+    selects = "units already assigned in the master",
     stored_with = "the master",
     call = call
   )
@@ -644,9 +646,9 @@ check_occasion_call <- function(
   if (!is_null(sample_occasion(master))) {
     abort_samplyr(
       c(
-        "This sample is already the materialization of
+        "This sample is already the occasion at
          {sample_occasion_phrase(master)}.",
-        "i" = "Materialize each occasion from the master:
+        "i" = "Return each occasion from the master:
                {.code execute(master, period = p, subround = s)}."
       ),
       class = "samplyr_error_occasion_already_materialized",
@@ -662,14 +664,14 @@ check_occasion_call <- function(
   if (is_null(record) || is_null(record$schedule)) {
     abort_samplyr(
       c(
-        "This sample carries no rotation schedule.",
+        "This sample has no rotation schedule.",
         "i" = "A schedule is declared at the master draw:
                {.code execute(design, frame, panels = <data frame with
                panel, period and active>)}.",
         if (!is_null(record)) {
           c(
-            "i" = "{.code panels = {record$panels}} partitions the sample but
-                 declares no occasions."
+            "i" = "{.code panels = {record$panels}} divides the sample but
+                 declares no occasion."
           )
         }
       ),
@@ -681,10 +683,10 @@ check_occasion_call <- function(
   record
 }
 
-#' The occasions a call asks for, before any schedule is read
+#' The occasions requested by a call, before any schedule is read
 #'
 #' `NULL` when neither argument is given. `subround` without `period` names
-#' no occasion and is refused.
+#' no occasion and is rejected.
 #' @noRd
 occasion_request <- function(period, subround, call = caller_env()) {
   if (is_null(period) && is_null(subround)) {
@@ -693,8 +695,8 @@ occasion_request <- function(period, subround, call = caller_env()) {
   if (is_null(period)) {
     abort_samplyr(
       c(
-        "{.arg subround} needs a {.arg period}.",
-        "i" = "A subround is a split of a period, so
+        "{.arg subround} requires {.arg period}.",
+        "i" = "A subround is a part of a period, so
                {.code subround = s} alone names no occasion."
       ),
       class = "samplyr_error_occasion_pairs",
@@ -710,7 +712,7 @@ occasion_request <- function(period, subround, call = caller_env()) {
   }
   if (!whole(period) || (!is_null(subround) && !whole(subround))) {
     abort_samplyr(
-      "{.arg period} and {.arg subround} must hold whole numbers of 1 or
+      "{.arg period} and {.arg subround} must be whole numbers of 1 or
        more.",
       class = "samplyr_error_occasion_pairs",
       call = call
@@ -746,9 +748,9 @@ occasion_request <- function(period, subround, call = caller_env()) {
 
 #' Resolve a request to the occasion numbers of a schedule
 #'
-#' A period alone asks for all its subrounds. Pairs are read position by
+#' A period alone requests all its subrounds. Pairs are read position by
 #' position after recycling a length-1 argument. A schedule without
-#' subrounds takes `subround = 1` or none.
+#' subrounds accepts `subround = 1` or none.
 #' @param request From `occasion_request()`.
 #' @param schedule A normalized grid with `occasion`, `period` and
 #'   `subround`.
@@ -804,9 +806,9 @@ check_occasion_declared <- function(
   if (!window && length(occasion) > 1L) {
     abort_samplyr(
       c(
-        "This call takes a single occasion.",
+        "This call accepts a single occasion.",
         "x" = "It names {length(occasion)} occasions.",
-        "i" = "A window of several occasions is materialized from a master,
+        "i" = "A window of several occasions is returned from a master,
                {.code execute(master, period = , subround = )}, without a
                listing."
       ),
@@ -852,7 +854,7 @@ abort_occasion_undeclared <- function(pairs, missed, call) {
 
 #' The occasion of each row of a window, from its `.period` and `.subround`
 #'
-#' `NULL` for a sample of one occasion, which carries neither column.
+#' `NULL` for a sample of one occasion, which has neither column.
 #' @noRd
 row_occasions <- function(data, schedule) {
   if (!".period" %in% names(data)) {
@@ -865,12 +867,12 @@ row_occasions <- function(data, schedule) {
   )
 }
 
-#' The arguments that ask for these occasions again
+#' The arguments that request these occasions again
 #'
-#' `period = 2` for whole periods, else the pairs, as in
+#' `period = 2` for entire periods, else the pairs, as in
 #' `period = c(1, 1, 2), subround = c(2, 3, 1)`.
-#' @param schedule A normalized grid, or `NULL` when none is at hand, which
-#'   writes the occasion numbers as periods.
+#' @param schedule A normalized grid, or `NULL` when none is available, in
+#'   which case the occasion numbers are written as periods.
 #' @noRd
 occasion_code <- function(schedule, occasions) {
   occasions <- sort(as.integer(occasions))
@@ -904,16 +906,16 @@ values_code <- function(x) {
   paste0("c(", paste(x, collapse = ", "), ")")
 }
 
-#' The sample rows each pool of an assignment record holds
+#' The sample rows of each pool of an assignment record
 #'
 #' One match of the keys against every pool's keys, split by pool. Keys
 #' that are not all character, or a key listed twice, are matched pool by
-#' pool instead, since each pool then reads its own first match.
+#' pool instead, since the first match is then read separately in each pool.
 #' @param complete `TRUE` when `pools` are all of the record's pools, so
-#'   every row must be found in exactly one. A row found in none means the
-#'   record names this sample's units another way, and reading it would leave
-#'   those units out without a word. A row found in two would be read under
-#'   two pools' blocks and quotas.
+#'   every row must be found in exactly one. A row found in none means that
+#'   the record identifies this sample's units another way, and reading it
+#'   would omit those units without a message. A row found in two would be
+#'   read under the blocks and quotas of two pools.
 #' @param panel The panel of each row, or `NULL`. With a full record, the
 #'   units found in each block are checked against the block's quotas.
 #' @return One element per pool: `rows`, the sample rows in the pool in
@@ -938,8 +940,8 @@ record_pool_rows <- function(
     if (uncovered > 0L) {
       abort_samplyr(
         c(
-          "This sample's panel assignment record does not name every unit
-           of the sample.",
+          "The panel assignment record of this sample does not include every
+           unit of the sample.",
           "x" = "{uncovered} of {length(keys)} row{?s} belong{?s/}
                  to no pool of the record.",
           "i" = "Execute the design again to write a current record."
@@ -952,7 +954,7 @@ record_pool_rows <- function(
     if (repeated > 0L) {
       abort_samplyr(
         c(
-          "This sample's panel assignment record names some units of the
+          "The panel assignment record of this sample has some units of the
            sample in more than one pool.",
           "x" = "{repeated} of {length(keys)} row{?s} belong{?s/} to several
                  pools of the record.",
@@ -971,19 +973,19 @@ record_pool_rows <- function(
   located
 }
 
-#' Do the units found in each block hold the panels its quotas record?
+#' Do the units found in each block have the panels its quotas record?
 #'
-#' The rows of one unit carry its panel, and a block holds no more units of
-#' a panel than its quota. A block whose units are all in the sample holds
-#' exactly its quotas. Units with no rows left are not counted, so a
-#' continuation that drew nothing under some units is read as it is.
+#' The rows of one unit have its panel, and a block contains no more units
+#' of a panel than its quota. A block whose units are all in the sample
+#' contains exactly its quotas. Units with no rows left are not counted, so
+#' a continuation with nothing drawn under some units is read as it is.
 #' @noRd
 check_pool_panels <- function(located, pools, panel, call = caller_env()) {
   refuse <- function(problem) {
     abort_samplyr(
       c(
-        "This sample's panel assignment record does not match the panels of
-         its units.",
+        "The panel assignment record of this sample does not match the
+         panels of its units.",
         "x" = problem,
         "i" = "Execute the design again to write a current record."
       ),
@@ -1004,10 +1006,15 @@ check_pool_panels <- function(located, pools, panel, call = caller_env()) {
       data.frame(at = located[[p]]$at, panel = panel[rows])
     )
     if (anyDuplicated(units$at) > 0L) {
-      refuse("Some units of pool {p} carry two panels across their rows.")
+      refuse(
+        "Some units of pool {p} have different panel numbers across their rows."
+      )
     }
     if (anyNA(units$panel) || !all(units$panel %in% seq_len(k))) {
-      refuse("Some units of pool {p} carry a panel outside 1 to {k}.")
+      refuse(
+        "Some units of pool {p} have a missing panel number or a number outside
+         1 to {k}."
+      )
     }
     block <- rep(seq_along(blocks), blocks)[units$at]
     n_blocks <- length(blocks)
@@ -1061,10 +1068,11 @@ locate_pool_rows <- function(keys, pools) {
   })
 }
 
-#' Refuse an occasion read alone that leaves blocks of a pool without a unit
+#' Stop with an error for an occasion read alone with blocks of a pool
+#' without a unit
 #'
 #' A master drawn one occasion at a time is checked on its record before its
-#' draws are read, as an executed sample is on its rows.
+#' draws are read, as an executed sample is checked on its rows.
 #' @noRd
 check_lone_occasions_active <- function(
   record,
@@ -1096,11 +1104,11 @@ check_lone_occasions_active <- function(
   invisible(NULL)
 }
 
-#' Refuse an activation that leaves blocks of a pool without a unit
+#' Stop with an error for an activation with blocks of a pool without a unit
 #'
-#' A window is refused in its own terms, by the occasions of its part when they
-#' are read together and by the occasion it reads otherwise. `reason` says why
-#' that occasion could not be read with the others of its period: `"alone"`,
+#' A window is rejected in its own terms: by the occasions of its part when they
+#' are read together, and by its single occasion otherwise. `reason` identifies
+#' why that occasion could not be read with the others of its period: `"alone"`,
 #' `"revisit"`, `"uneven"` or `"unbalanced"`.
 #' @noRd
 abort_inactive_pool <- function(
@@ -1120,65 +1128,67 @@ abort_inactive_pool <- function(
   }
   if (is_null(window)) {
     message <- c(
-      "This occasion cannot be materialized: some units have no chance of
-       being selected for it.",
+      "This occasion cannot be returned: some units have an inclusion
+       probability of zero at this occasion.",
       "x" = "Pool {.val {stratum}} has {empty} block{?s} with no active unit
              in this occasion."
     )
-    hint <- "The master leaves every pool a unit in each reporting period,
-             not at each subround. Materialize the whole period,
-             {.code execute(master, period = p)}."
+    hint <- "The assignment of the master guarantees a unit of every pool
+             in each reporting period, not at each subround. Return the whole
+             period, {.code execute(master, period = p)}."
   } else if (is_null(at) && length(part) < length(window)) {
     part_phrase <- occasion_phrase(part, record$schedule)
     message <- c(
-      "This window, {window_phrase}, cannot be materialized: its part in
-       {part_phrase} holds no unit of pool {.val {stratum}}.",
+      "This window, {window_phrase}, cannot be returned: its part in
+       {part_phrase} has no unit of pool {.val {stratum}}.",
       "x" = "The pool has {empty} block{?s} with no active unit in
              {part_phrase}."
     )
-    hint <- "Each period's part of a window is read on its own, and the
-             master leaves every pool a unit in each whole reporting period
-             only. Give the stratum more units, or start and end the window on
-             whole periods."
+    hint <- "The part of each period in a window is computed separately, and
+             the assignment of the master guarantees a unit of every pool in
+             each whole reporting period only. Give the stratum more units, or
+             start and end the window on whole periods."
   } else if (is_null(at)) {
     message <- c(
-      "This window, {window_phrase}, cannot be materialized: it holds no unit
-       of pool {.val {stratum}}.",
+      "This window, {window_phrase}, cannot be returned: it has no unit of
+       pool {.val {stratum}}.",
       "x" = "The pool has {empty} block{?s} with no active unit in
              {window_phrase}."
     )
-    hint <- "The master leaves every pool a unit in each reporting period,
-             not in every window of occasions. Give the stratum more units, or
-             declare reporting periods at the level of the window."
+    hint <- "The assignment of the master guarantees a unit of every pool
+             in each reporting period, not in every window of occasions. Give
+             the stratum more units, or declare reporting periods at the level
+             of the window."
   } else {
     at_phrase <- occasion_phrase(at, record$schedule)
     message <- c(
-      "This window, {window_phrase}, cannot be materialized: {at_phrase}
-       holds no unit of pool {.val {stratum}}.",
+      "This window, {window_phrase}, cannot be returned: {at_phrase} has
+       no unit of pool {.val {stratum}}.",
       "x" = "The pool has {empty} block{?s} with no active unit in
              {at_phrase}."
     )
     hint <- switch(
       reason,
-      alone = "The window holds only this occasion of its period, and the
-               master leaves every pool a unit in each whole reporting period
-               only. Give the stratum more units, or start and end the window
-               on whole periods.",
+      alone = "The window has only this occasion of its period, and the
+               assignment of the master guarantees a unit of every pool in each
+               whole reporting period only. Give the stratum more units, or
+               start and end the window on whole periods.",
       revisit = "A panel is active at several occasions of one period of this
-                 window, so each of them is read on its own, and the master
-                 leaves every pool a unit in each reporting period, not at
-                 each occasion. Give the stratum more units.",
-      uneven = "The occasions of this period hold different numbers of
-                panels, so each is read on its own, and the master leaves
-                every pool a unit in each reporting period, not at each
-                occasion. Give the stratum more units, or give each occasion
+                 window, so each of them is computed separately, and the
+                 assignment of the master guarantees a unit of every pool in
+                 each reporting period, not at each occasion. Give the stratum
+                 more units.",
+      uneven = "The occasions of this period have different numbers of
+                panels, so each is computed separately, and the assignment of
+                the master guarantees a unit of every pool in each reporting
+                period, not at each occasion. Give the stratum more units, or give each occasion
                 of the period the same number of panels.",
-      unbalanced = "The rotation groups do not hold their panels alike at
-                    the subrounds of this period, so the subround a pool
-                    misses depends on the schedule, not on its labels alone.
-                    Each occasion is then read on its own, and the master
-                    leaves every pool a unit in each reporting period, not at
-                    each occasion. Give the stratum more units, or give each
+      unbalanced = "The rotation groups do not have the same number of panels
+                    at each subround of this period, so the subround without
+                    a unit of a pool depends on the schedule, not on its
+                    labels alone. Each occasion is then computed separately,
+                    and the assignment of the master guarantees a unit of every
+                    pool in each reporting period, not at each occasion. Give the stratum more units, or give each
                     rotation group as many panels at every subround."
     )
   }
@@ -1192,15 +1202,15 @@ abort_inactive_pool <- function(
 #' Which rows an activation keeps, and at what conditional probability
 #'
 #' @param record The cohort's assignment record, as `prepare_panel_record()`
-#'   returns it, or `NULL` for a cohort drawn whole. A cohort that was never
+#'   returns it, or `NULL` for a cohort without panels. A cohort that was never
 #'   partitioned has one implicit panel comprising all its rows, and
 #'   activating it is not a subsample, so its factor is one.
-#' @param allow_empty Whether a block with no active unit is kept out
-#'   rather than refused, for an occasion read inside a window.
+#' @param allow_empty Whether a block with no active unit is left out
+#'   rather than rejected, for an occasion read inside a window.
 #' @param window The occasions of the window being read, or `NULL` for one occasion.
-#' @param part The occasions of the window's part this union reads, all of
+#' @param part The occasions of the window's part read in this union, all of
 #'   `window` unless the window is read period by period.
-#' @param at The occasion of the window this activation reads, or `NULL` for
+#' @param at The occasion of the window read in this activation, or `NULL` for
 #'   a union.
 #' @return A list with `keep`, the row mask, `factor`, the weight multiplier
 #'   for kept rows, `active`, the activated panels, `pools`, the per-block
@@ -1254,8 +1264,8 @@ activate_panels <- function(
       probability <- rep(1, length(pool$blocks))
     } else {
       take <- pool_take(pool, active)
-      # Reporting periods leave an occasion empty legitimately, and older records
-      # did not enforce positive activation.
+      # An occasion can be empty under reporting periods, and some records do
+      # not have a positive activation in every block.
       if (any(take == 0L) && !allow_empty) {
         abort_inactive_pool(pool, take, record, window, part, at, call = call)
       }
@@ -1310,10 +1320,10 @@ occasion_row_visits <- function(schedule, panel, occasion, permanent) {
 
 #' Phase-2 columns of an activation, from the frozen assignment record
 #'
-#' The block a unit sits in, the block's size in assignment units, and the
-#' conditional probability the recorded quotas give it. `active` comes from
-#' the occasion's own rows rather than from recomputing the panel test, so the
-#' exported subset is the sample the user holds.
+#' The block of a unit, the block's size in assignment units, and the
+#' conditional probability from the recorded quotas. `active` comes from the
+#' occasion's own rows rather than from recomputing the panel test, so the
+#' exported subset is the sample the user has.
 #' @noRd
 activation_phase2_columns <- function(df1, x, call = caller_env()) {
   # Validate the recorded assignment law before deriving design columns.
@@ -1360,7 +1370,7 @@ activation_phase2_columns <- function(df1, x, call = caller_env()) {
         "The assignment record does not cover every row of the master.",
         "x" = "{sum(is.na(block))} row{?s} belong{?s/} to no assignment
                pool.",
-        "i" = "Materialize the occasion again from the master."
+        "i" = "Return the occasion again from the master."
       ),
       class = "samplyr_error_occasion_master_mismatch",
       call = call
@@ -1411,21 +1421,22 @@ check_occasion_master_identity <- function(
   }
   abort_samplyr(
     c(
-      "This occasion was activated from a different realization.",
-      "x" = "The sample held as its first phase is not the one occasion
-             {occasion$occasion} was computed against.",
-      "i" = "Materialize the occasion again from the master it belongs to."
+      "This occasion was computed from a different master.",
+      "x" = "The first phase of this sample is not the master from which
+             occasion {occasion$occasion} was computed.",
+      "i" = "Return the occasion again from its master."
     ),
     class = "samplyr_error_occasion_master_mismatch",
     call = call
   )
 }
 
-#' The realized take must be the take the record froze
+#' The realized sample size must equal the recorded one
 #'
-#' Counting the active assignment units of each block reproduces `a_bt`, so an
-#' occasion whose rows do not belong to the master it names is caught here
-#' rather than silently exported against the wrong first phase.
+#' Counting the active assignment units of each block reproduces `a_bt`, so
+#' an occasion whose rows do not belong to the master it names is detected
+#' here rather than exported against the wrong first phase without a
+#' message.
 #' @noRd
 check_activation_take <- function(df1, cols, call = caller_env()) {
   units <- !duplicated(df1[[cols$unit]])
@@ -1451,10 +1462,10 @@ check_activation_take <- function(df1, cols, call = caller_env()) {
     abort_samplyr(
       c(
         "The active rows do not match the activation the master recorded.",
-        "x" = "{sum(bad)} block{?s} {?has/have} a realized take that is not
-               the frozen quota.",
-        "i" = "This occasion and the master it carries describe different
-               executions. Materialize it again from the master."
+        "x" = "{sum(bad)} block{?s} {?has/have} a realized count that differs
+               from the recorded quota.",
+        "i" = "This occasion and its master come from different executions.
+               Return the occasion again from the master."
       ),
       class = "samplyr_error_occasion_master_mismatch",
       call = call

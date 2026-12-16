@@ -7,112 +7,142 @@
 variance_estimators(x, frame = NULL)
 }
 \arguments{
-\item{x}{A \code{sampling_design}, or a \code{tbl_sample} standing for its design.}
+\item{x}{A \code{sampling_design}, or a \code{tbl_sample}.}
 
-\item{frame}{Optional. The frame the design will be executed on, as
-\code{\link[=execute]{execute()}} takes it: a data frame, or a list of stage registers. A
-single data frame may cover only the first stages, and the report then
-reads the frame for those. A list of registers needs every column
-\code{\link[=execute]{execute()}} would read. A \code{tbl_sample} is the phase-1 sample of a
-second phase.}
+\item{frame}{Optional. The frame on which the design will be executed, in
+a form that \code{\link[=execute]{execute()}} accepts: a data frame, or a list of stage
+registers. A single data frame may cover only the first stages, and the
+frame checks then apply to those stages. A list of registers must
+contain every column that \code{\link[=execute]{execute()}} requires. For a second phase,
+\code{frame} is the phase-1 sample.}
 }
 \value{
-A tibble with one row per estimator and the columns \code{estimator},
-\code{call}, \code{status}, \code{decided_by}, \code{phase}, \code{stage}, \code{class}, \code{note} and
-\code{sample_risk}.
+A tibble with one row per estimator and these columns:
+\itemize{
+\item \code{estimator} and \code{call}: the estimator and the call that requests it.
+\item \code{status}: \code{"supported"} when the checks that the given inputs allow
+find no incompatibility and no approximation, \code{"approximate"} when the
+export approximates a part of the design, \code{"unsupported"} when the
+export stops with an error, and \code{"not_applicable"} when the estimator
+does not apply: linearization with joint probabilities for a stage 1
+without unequal probabilities, drawn with replacement or by minimum
+replacement, or for a design exported in two phases. A supported row
+can still have a requirement in \code{sample_risk}, such as \code{reps} at
+execution for random groups. The approximations are Brewer's
+approximation for a PPS stage, the treatment of a systematic stage,
+a first stage treated as drawn with replacement, a first-stage
+correction applied to the variance of the later stages, and stage 2
+treated as drawn with replacement inside a certainty PSU.
+\item \code{determined_by}: what determines the status. \code{"design"} is the
+selection methods and the structure of stages and phases. \code{"frame"}
+is a fact the frame fixes before selection, such as a stratum with a
+sample size of one or a take-all stage. \code{"sample"} is a fact of the
+executed sample passed as \code{x}.
+\item \code{phase} and \code{stage}: the location of the first condition. \code{phase} is
+\code{NA} for a single-phase design, and \code{stage} is \code{NA} when the condition
+is not tied to a stage.
+\item \code{class} and \code{note}: the condition class the export raises, and the
+reason. For an unsupported estimator, they give the first condition
+the export raises. For an approximate one, they give every
+approximation that applies, with the classes separated by commas.
+\code{class} is \code{NA} for an approximation that raises no condition, such
+as Brewer's approximation, and \code{note} then gives the reason.
+\item \code{sample_risk}: the conditions that depend on the realized sample,
+and their effect on the estimator. These are a stratum left with one
+sampled unit at a random-size or later stage, a selected unit with no
+unit below it, which is exported as a row of weight zero, and, when a
+later stage of phase 2 is drawn from a separate register, a phase-2
+row whose phase-1 identifier repeats, such as a unit hit twice, which
+stops the join. The text also gives the frame counts related to the
+risk, such as the number of candidate units with no unit below them.
+}
 }
 \description{
-Reports, before anything is drawn, how each variance estimator the export
-functions offer would treat a sample of this design: supported, supported
-only approximately, or refused, with the condition class the export would
-raise. Most of the answer is fixed by the design, some by the frame, and a
-few conditions can only be settled by the sample itself. The report keeps
-those apart, so a refusal can be designed around before fieldwork rather
-than discovered at export.
+\code{variance_estimators()} reports, for each variance estimator of
+\code{\link[=as_svydesign]{as_svydesign()}} and \code{\link[=as_svrepdesign]{as_svrepdesign()}}, whether the export of a sample
+is supported, approximate or unsupported, and the condition the export
+would raise. It has two uses:
+\itemize{
+\item On a design, before selection, it shows which estimators the design
+and the frame allow, so that a design can be changed before
+fieldwork.
+\item On an executed sample, it reports which estimators the exports can
+apply to that sample.
 }
-\details{
+}
+\section{Estimators}{
 Each row is one estimator and the call that requests it:
 \itemize{
 \item Taylor linearization, \code{\link[=as_svydesign]{as_svydesign()}}.
 \item Linearization with joint inclusion probabilities, \code{\link[=as_svydesign]{as_svydesign()}} with
 a matrix from \code{\link[=joint_expectation]{joint_expectation()}} passed as \code{pps}.
 \item The replicate types of \code{\link[=as_svrepdesign]{as_svrepdesign()}}: the jackknife (\code{"JK1"},
-\code{"JKn"}), balanced repeated replication (\code{"BRR"}, \code{"Fay"}), the bootstrap
-(\code{"bootstrap"}), the rescaled bootstrap (\code{"subbootstrap"}), the
-multistage rescaled bootstrap (\code{"mrbbootstrap"}), the
+\code{"JKn"}), balanced repeated replication (\code{"BRR"}, \code{"Fay"}), the
+bootstrap (\code{"bootstrap"}), the rescaled bootstrap (\code{"subbootstrap"}),
+the multistage rescaled bootstrap (\code{"mrbbootstrap"}), the
 Rao-Wu-Yue-Beaumont bootstrap (\code{"rwyb"}), random groups
 (\code{"random_groups"}), the generalized bootstrap (\code{"gen_boot"}) and
 Fay's generalized replication (\code{"fay_gen_rep"}).
 }
+}
 
-\code{status} is \code{"supported"} when the export carries the design with no
-approximation of its own, \code{"approximate"} when it knowingly approximates
-part of it (Brewer's approximation for a PPS stage, a systematic stage,
-a first stage treated as drawn with replacement, a first-stage correction
-that also scales the later stages' variance, stage 2 treated as drawn
-with replacement inside a PSU taken with certainty), \code{"refused"} when the
-export stops, and \code{"not applicable"} for the joint-probability route when
-stage 1 has no unequal probabilities to supply. \code{decided_by} says what
-settles it: \code{"design"} for the methods and the stage and phase structure,
-\code{"frame"} for what the frame fixes before any draw, such as a stratum
-that takes one unit or a stage that takes every unit, and \code{"sample"} for
-what an executed sample given as \code{x} holds. \code{class} and \code{note}
-give the condition the export raises and why: for a refusal, the one the
-export meets first, and for an approximation, every one that applies.
-\code{phase} and \code{stage} locate the first of them.
+\section{A design, with or without a frame}{
+Without \code{frame}, the checks that depend on the frame are not run, and no
+row has \code{determined_by = "frame"}. A stratum that may have one sampled
+unit, the pairing that BRR requires, several rows per cluster and
+candidate units with no unit below them are then listed in
+\code{sample_risk}. A take-all stage is recognized only when \code{draw()} is
+given \code{frac = 1}, because a size \code{n} is compared with the frame. With \code{frame},
+the design is resolved against the frame as in \code{\link[=frame_summary]{frame_summary()}},
+without selection and without random numbers.
 
-\code{sample_risk} lists what only the realized sample decides and what it
-would do to the estimator: a stratum left with one sampled unit at a
-random-size or later stage, a selected unit with nothing below it,
-which is exported as a zero row, or, where a later stage of phase 2
-drew from a register of its own, a phase-2 row whose phase-1 identifier
-repeats, such as a unit hit twice, which refuses the join. What the frame
-shows about the risk is part of the text, such as how many candidate
-units have nothing below them.
+A stage whose exact variance form requires the joint inclusion
+probabilities (\code{pps_cps}, \code{pps_sampford}) depends on the record kept at
+execution, so for a design the requirement is listed in \code{sample_risk}.
+}
 
-For a design without \code{frame}, the frame checks are not run, and no row
-is decided by \code{"frame"}. A stratum
-that may take one unit, the pairing BRR needs, several rows per cluster
-and candidate units with nothing below them are then listed in
-\code{sample_risk}, and a stage that takes every unit is recognized only when
-its draw says so with \code{frac = 1}, since a size \code{n} needs the frame to show
-it. With a frame the design is resolved against it as \code{\link[=frame_summary]{frame_summary()}}
-does, without drawing and without using random numbers.
+\section{An executed sample}{
+A \code{tbl_sample} passed as \code{x} without \code{frame} is assessed from its record
+of the frame. That record gives the size and the sample size of each
+stratum, and the units selected with certainty, read with the declared
+variance strata. A stratum with one sampled unit, the pairing that BRR
+requires and a take-all stage are then reported with
+\code{determined_by = "sample"}. They stay in \code{sample_risk} for a sample
+executed with \code{frame_digest = "none"}, at a stage drawn with a random
+size, and at a stage whose record does not give the certainty units.
 
-A \code{tbl_sample} passed as \code{x} without \code{frame} is read for what it drew.
-Its record of the frame gives the size and take of each stratum it drew
-from and the units it took with certainty, read with its declared
-variance strata, so a stratum of one, the pairing BRR needs and a stage
-that took every unit are settled with \code{decided_by} \code{"sample"}. They stay
-in \code{sample_risk} for a sample executed with \code{frame_digest = "none"}, at a
-stage drawn with a random size, and at a stage whose units taken with
-certainty the record does not give. A sample with no rows is refused in
-every row. A stage whose exact form needs the joint probabilities
-(\code{pps_cps}, \code{pps_sampford}) is supported under the generalized types when
-the record of its phase keeps every unit's chance, as
-\code{frame_digest = "full"} does at every stage and \code{"summary"} at a stage
-drawn on clusters, and refused otherwise. For a design, the need is
-listed in \code{sample_risk}. A sample executed through some of its stages
-is reported for those stages, as its exports read them, with or without
-\code{frame}. The report of its design covers every stage.
+A stage that requires the joint inclusion probabilities is supported
+under the generalized types when they can be computed from the record of
+its phase, which requires the inclusion probability of every unit.
+\code{frame_digest = "full"} records them at every stage, and \code{"summary"} at a
+stage drawn on clusters or with constant probabilities within each pool.
+The stage is unsupported otherwise. A sample executed through some of its
+stages is reported for those stages, as in its exports, and the report of
+its design covers every stage. Every estimator is unsupported for a
+sample with no rows.
+}
 
-To assess a second phase, give the phase-1 sample as \code{frame}: the report
-then covers the two-phase export. A \code{tbl_sample} that is itself a later
-phase is read with its earlier phase. A first phase is always an executed
-sample, so its record decides the need for joint probabilities whether
-\code{x} is a sample or a design. The other facts of a later phase are read as
-for a design.
-Materialized occasions and shared-weight samples are refused, as \code{x} or as
-\code{frame}, and so is a design with a reserve, or its sample. Their exports
-follow rules of their own, so the report of the design they come from
-does not describe them. A sample with units recorded as not fielded is
-reported for its export by ultimate clusters (\link{units_not_fielded}).
+\section{Second phases and other samples}{
+To assess a second phase, pass the phase-1 sample as \code{frame}. The report
+then covers the two-phase export. A \code{tbl_sample} of a later phase is
+assessed with its earlier phase. The first phase is always an executed
+sample, so its record determines whether the joint probabilities are
+available, for a sample or a design passed as \code{x}. The other facts of a
+later phase are assessed as for a design.
 
-The report reads the same rules the exports apply, and a test compares it
-with the conditions the exports actually raise on executed samples. It
-does not certify an estimator's accuracy beyond that, and
+Occasions returned by \code{execute(master, period = )}, samples with shared
+weights, and designs with a reserve and their samples cannot be passed as \code{x} or as \code{frame}, because
+their exports follow other rules, given in \link{panel_assignment},
+\code{\link[=share_weights]{share_weights()}} and \link{reserve_lists}. A sample with units recorded as
+not fielded is reported for its export by ultimate clusters
+(\link{units_not_fielded}).
+
+The report applies the same rules as the exports, and the package tests
+compare it with the conditions the exports raise on executed samples. It
+does not assess the accuracy of an estimator beyond those rules.
 \link{variance_estimation} describes each approximation.
 }
+
 \examples{
 design <- sampling_design() |>
   add_stage(label = "EAs") |>
@@ -122,14 +152,14 @@ design <- sampling_design() |>
   add_stage(label = "Households") |>
     draw(n = 12)
 
-# From the design alone
+## From the design alone
 variance_estimators(design)[c("estimator", "status", "class")]
 
-# Against the frame, which settles the checks the frame decides
+## Against the frame, which resolves the checks that depend on it
 estimators <- variance_estimators(design, bfa_eas)
-estimators[estimators$status == "refused", c("estimator", "class")]
+estimators[estimators$status == "unsupported", c("estimator", "class")]
 
-# A second phase, assessed against its phase-1 sample
+## A second phase, assessed against its phase-1 sample
 phase1 <- sampling_design() |>
   stratify_by(region) |>
   cluster_by(ea_id) |>
@@ -138,6 +168,17 @@ phase1 <- sampling_design() |>
 phase2 <- sampling_design() |> draw(n = 60, method = "pps_sampford",
                                      mos = households)
 variance_estimators(phase2, phase1)[c("estimator", "status", "note")]
+
+## On an executed sample
+# The joint inclusion probabilities of the Sampford phase are computed
+# from the inclusion probability of every unit, which only
+# frame_digest = "full" records here.
+boot <- c("Generalized bootstrap", "Fay's generalized replication")
+for (digest in c("summary", "full")) {
+  sample2 <- execute(phase2, phase1, seed = 8, frame_digest = digest)
+  report <- variance_estimators(sample2)
+  print(report[report$estimator \%in\% boot, c("estimator", "status")])
+}
 
 }
 \references{
@@ -155,7 +196,7 @@ estimation for labour force surveys. \emph{The Statistician}, 48(3), 379-391.
 
 Fay, R. E. (1989). Theory and application of replicate weighting for
 variance calculations. \emph{Proceedings of the Section on Survey Research
-Methods}, American Statistical Association.
+Methods}, American Statistical Association, 212-217.
 
 Preston, J. (2009). Rescaled bootstrap for stratified multistage
 sampling. \emph{Survey Methodology}, 35(2), 227-234.

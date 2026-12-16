@@ -48,7 +48,7 @@ reference:
 
   - title: "Panels and rotation"
     desc: >
-      Split an executed master into panels, materialize each occasion, named
+      Split an executed master into panels, draw each occasion, named
       by its period and subround, for the panels scheduled there, and stack
       the occasions. Subrounds spread one period's sample over its fieldwork
       months instead.

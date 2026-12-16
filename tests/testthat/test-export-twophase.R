@@ -1,6 +1,6 @@
 ## Two-phase designs
 
-test_that("same-design partial frame warns but remains a valid new phase", {
+test_that("a partial sample of the same design as frame warns and starts a valid phase", {
   skip_if_not_installed("survey")
   skip_if_not_installed("tidyr")
 
@@ -36,7 +36,7 @@ test_that("same-design partial frame warns but remains a valid new phase", {
   expect_s3_class(svy, "twophase")
 })
 
-test_that("stage continuation preserves an existing phase link", {
+test_that("continuing the stages of a second phase keeps its link to phase 1", {
   skip_if_not_installed("survey")
   skip_if_not_installed("tidyr")
 
@@ -74,7 +74,7 @@ test_that("stage continuation preserves an existing phase link", {
   expect_s3_class(svy, "twophase")
 })
 
-test_that("as_svydesign auto-detects twophase and honors method", {
+test_that("a two-phase sample is exported with survey::twophase() and method", {
   skip_if_not_installed("survey")
 
   frame <- data.frame(
@@ -99,7 +99,7 @@ test_that("as_svydesign auto-detects twophase and honors method", {
   expect_s3_class(svy_simple, "twophase")
 })
 
-test_that("as_svydesign twophase default uses full method", {
+test_that("method = NULL gives the full two-phase method", {
   skip_if_not_installed("survey")
 
   frame <- data.frame(
@@ -121,7 +121,7 @@ test_that("as_svydesign twophase default uses full method", {
   expect_s3_class(svy_default, "twophase2")
 })
 
-test_that("as_svydesign errors for three-phase samples", {
+test_that("as_svydesign() exports at most two phases", {
   skip_if_not_installed("survey")
 
   frame <- data.frame(
@@ -144,12 +144,12 @@ test_that("as_svydesign errors for three-phase samples", {
 
   expect_error(
     as_svydesign(phase3),
-    "two-phase",
+    "at most two phases",
     class = "samplyr_error_survey_multiphase_unsupported"
   )
 })
 
-test_that("as_svydesign errors for two-phase with PPS at phase 1", {
+test_that("a phase 1 drawn with unequal probabilities WOR cannot be exported as two phases", {
   skip_if_not_installed("survey")
 
   frame <- data.frame(
@@ -175,10 +175,10 @@ test_that("as_svydesign errors for two-phase with PPS at phase 1", {
   expect_false(grepl("separately", conditionMessage(err), fixed = TRUE))
 })
 
-## A subsample within the final-stage pools exports as phase 1's design
+## A subsample within the final-stage pools is exported as the design of phase 1
 
 # 40 EAs in two regions, each listing 25 to 60 households. EAs are drawn by
-# PPS, 12 households in each, and phase 2 keeps half of them in every EA.
+# PPS, 12 households in each, and half of them are drawn in phase 2.
 subsample_frame <- function() {
   eas <- data.frame(
     ea = sprintf("e%02d", 1:40),
@@ -209,10 +209,10 @@ half_by_ea <- function(frac = 0.5) {
     draw(frac = frac, method = "systematic")
 }
 
-test_that("a half sample of each EA's households exports as a multistage design", {
+test_that("half of the households of each EA are exported as a multi-stage design", {
   skip_if_not_installed("survey")
   phase1 <- subsample_phase1()
-  # The EA id repeats over households, and the pools link the phases.
+  # The EA id repeats over households, and the phases are linked by pool.
   expect_no_warning(validate_frame(half_by_ea(), phase1))
   phase2 <- execute(half_by_ea(), phase1, seed = 2)
 
@@ -221,7 +221,7 @@ test_that("a half sample of each EA's households exports as a multistage design"
   expect_false(inherits(svy, "twophase2"))
   expect_equal(unname(weights(svy)), phase2$.weight)
 
-  # The household stage now takes 6 of each EA's listing.
+  # The household stage now has 6 households per EA.
   per_ea <- table(phase2$ea)
   expect_true(all(per_ea == 6L))
   listed <- table(subsample_frame()$ea)
@@ -234,7 +234,7 @@ test_that("a half sample of each EA's households exports as a multistage design"
     as.numeric(listed[phase2$ea])
   )
 
-  # Analysis columns added to phase 2 are carried.
+  # Analysis columns added to phase 2 are kept.
   phase2$male <- phase2$y > 5
   expect_true(
     "male" %in%
@@ -247,7 +247,7 @@ test_that("a half sample of each EA's households exports as a multistage design"
   )
 })
 
-test_that("a subsample that keeps every household exports phase 1 itself", {
+test_that("a subsample of every household is exported as phase 1 itself", {
   skip_if_not_installed("survey")
   phase1 <- subsample_phase1(method = "pps_brewer")
   everything <- execute(half_by_ea(frac = 1), phase1, seed = 2)
@@ -266,7 +266,7 @@ test_that("a subsample that keeps every household exports phase 1 itself", {
 test_that("the subsample has a replicate export", {
   skip_if_not_installed("survey")
   phase2 <- execute(half_by_ea(), subsample_phase1(), seed = 2)
-  # JKn treats the PPS first stage as drawn with replacement, and says so.
+  # JKn treats the PPS first stage as drawn with replacement, with a warning.
   expect_warning(
     rep <- as_svrepdesign(
       phase2,
@@ -279,9 +279,9 @@ test_that("the subsample has a replicate export", {
   expect_equal(unname(weights(rep, type = "sampling")), phase2$.weight)
 })
 
-test_that("a systematic subsample keeps its approximation in every export", {
+test_that("a systematic subsample is approximated in every export", {
   skip_if_not_installed("survey")
-  # Phase 1 draws its final stage by srswor, so only phase 2 is systematic.
+  # The final stage of phase 1 is srswor, so only phase 2 is systematic.
   frame <- data.frame(id = 1:100, y = rep(c(1, 0, 0, 0, 0), 20))
   phase1 <- sampling_design() |> draw(n = 80) |> execute(frame, seed = 1)
   systematic <- sampling_design() |>
@@ -308,13 +308,13 @@ test_that("a systematic subsample keeps its approximation in every export", {
     "approximate"
   )
 
-  # An srswor phase 2 has no approximation to report.
+  # An srswor phase 2 is not approximated.
   srs <- sampling_design() |> draw(n = 20)
   expect_no_warning(as_svydesign(execute(srs, phase1, seed = 2)))
   expect_identical(variance_estimators(srs, phase1)$status[1], "supported")
 })
 
-test_that("a systematic phase 2 that takes every unit adds no approximation", {
+test_that("a systematic phase 2 of every unit is not approximated", {
   skip_if_not_installed("survey")
   frame <- data.frame(id = 1:100, y = 1:100, s = rep(1:4, 25))
   phase1 <- sampling_design() |>
@@ -326,7 +326,7 @@ test_that("a systematic phase 2 that takes every unit adds no approximation", {
       stratify_by(s) |>
       draw(n = n, method = "systematic")
   }
-  # Every unit of every pool, by fraction or by a take the pool caps.
+  # Every unit of every pool, by fraction or by a size capped at the pool.
   for (design in list(
     sampling_design() |>
       stratify_by(s) |>
@@ -348,7 +348,7 @@ test_that("a systematic phase 2 that takes every unit adds no approximation", {
     expect_identical(variance_estimators(design, phase1)$status[1], "supported")
   }
 
-  # One pool subsampled keeps the approximation.
+  # With one pool subsampled, the stage is approximated.
   partial <- by_s(c("1" = 20, "2" = 20, "3" = 20, "4" = 5))
   phase2 <- execute(partial, phase1, seed = 2)
   expect_error(
@@ -361,7 +361,7 @@ test_that("a systematic phase 2 that takes every unit adds no approximation", {
   )
 })
 
-test_that("method is refused on a subsample that exports as multistage", {
+test_that("method does not apply to a subsample exported as a multi-stage design", {
   skip_if_not_installed("survey")
   phase2 <- execute(half_by_ea(), subsample_phase1(), seed = 2)
   err <- expect_error(
@@ -371,7 +371,7 @@ test_that("method is refused on a subsample that exports as multistage", {
   expect_match(conditionMessage(err), "multi-stage", fixed = TRUE)
 })
 
-test_that("other second phases keep the two-phase route", {
+test_that("other second phases are exported as two phases", {
   skip_if_not_installed("survey")
   phase1 <- subsample_phase1()
   refused <- function(design2) {
@@ -381,7 +381,7 @@ test_that("other second phases keep the two-phase route", {
       class = "samplyr_error_twophase_phase1_pps"
     )
   }
-  # Coarser than the pools: one stratum holds several EAs.
+  # Coarser than the pools: one stratum has several EAs.
   refused(sampling_design() |> stratify_by(region) |> draw(n = 20))
   # Finer than the pools: a pool split in two.
   phase1$half <- phase1$hh %% 2
@@ -417,9 +417,9 @@ test_that("other second phases keep the two-phase route", {
   )
 })
 
-test_that("a PPS phase 1 is named before a linkage problem behind it", {
+test_that("a PPS phase 1 is reported before a linkage problem", {
   skip_if_not_installed("survey")
-  # The EA key does not identify phase-1 rows, but phase-1 PPS has no route.
+  # The EA key does not identify phase-1 rows, and a PPS phase 1 has no export.
   pop <- expand.grid(k = 1:10, ea = 1:30)
   pop$mos <- (pop$ea %% 6) + 1
   p1 <- sampling_design() |>
@@ -430,7 +430,7 @@ test_that("a PPS phase 1 is named before a linkage problem behind it", {
   expect_error(as_svydesign(p2), class = "samplyr_error_twophase_phase1_pps")
 })
 
-test_that("a spatial or bounded phase 1 is refused before the phases are linked", {
+test_that("a spatial or bounded phase 1 is rejected before the phases are linked", {
   skip_if_not_installed("survey")
   # As on the occasion route: these methods have no variance at either phase.
   pop <- expand.grid(k = 1:10, ea = 1:30)
@@ -463,14 +463,14 @@ test_that("a spatial or bounded phase 1 is refused before the phases are linked"
     err <- tryCatch(as_svrepdesign(p2), error = identity)
     expect_match(
       conditionMessage(err),
-      "refuses it too",
+      "cannot export this sample either",
       fixed = TRUE,
       info = nm
     )
   }
 })
 
-test_that("replicate advice for two phases names a route that exists", {
+test_that("the replicate error for two phases names an export that exists", {
   skip_if_not_installed("survey")
   frame <- data.frame(id = 1:200, size = runif(200, 1, 10), y = rnorm(200))
   second <- sampling_design() |> cluster_by(id) |> draw(n = 40)
@@ -484,7 +484,11 @@ test_that("replicate advice for two phases names a route that exists", {
     error = identity
   )
   expect_s3_class(err, "samplyr_error_svrep_twophase_unsupported")
-  expect_match(conditionMessage(err), "refuses it too", fixed = TRUE)
+  expect_match(
+    conditionMessage(err),
+    "cannot export this sample either",
+    fixed = TRUE
+  )
 
   srs1 <- sampling_design() |>
     cluster_by(id) |>
@@ -494,16 +498,20 @@ test_that("replicate advice for two phases names a route that exists", {
     as_svrepdesign(execute(second, srs1, seed = 2)),
     error = identity
   )
-  expect_match(conditionMessage(err), "two-phase linearization", fixed = TRUE)
+  expect_match(
+    conditionMessage(err),
+    "as two phases by linearization",
+    fixed = TRUE
+  )
   expect_s3_class(as_svydesign(execute(second, srs1, seed = 2)), "twophase2")
 })
 
-test_that("as_svydesign rejects method for single-phase samples", {
+test_that("as_svydesign() rejects method for a single-phase sample", {
   skip_if_not_installed("survey")
 
   expect_error(
     as_svydesign(fix_srs, method = "simple"),
-    "only valid when converting a two-phase sample",
+    "must be given only for a two-phase sample",
     class = "samplyr_error_survey_argument"
   )
 })
@@ -516,7 +524,7 @@ test_that("a two-phase export represents every phase-1 stage", {
     value = seq_len(400) / 400
   )
 
-  # The unclustered element stage needs a synthesized identifier and fpc term.
+  # The element stage without clusters requires a generated identifier and fpc.
   phase1 <- sampling_design() |>
     add_stage() |>
     cluster_by(psu) |>
@@ -542,7 +550,7 @@ test_that("a two-phase export represents every phase-1 stage", {
     sum(as.data.frame(phase2)$.weight * as.data.frame(phase2)$value)
   )
 
-  # The weights cannot detect a dropped stage's variance, so SEs are compared.
+  # A missing stage leaves the weights unchanged, so SEs are compared.
   reference_data <- as.data.frame(phase1)
   reference_data$.elem <- seq_len(nrow(reference_data))
   reference_data$.in_phase2 <- reference_data$id %in% as.data.frame(phase2)$id
@@ -560,11 +568,11 @@ test_that("a two-phase export represents every phase-1 stage", {
   expect_equal(unname(coef(total)), unname(coef(reference_total)))
   expect_equal(unname(survey::SE(total)), unname(survey::SE(reference_total)))
 
-  # The phase-1 design carries one identifier stage per executed stage.
+  # The phase-1 design has one identifier stage per executed stage.
   expect_equal(ncol(svy$phase1$full$cluster), 2L)
 })
 
-test_that("two-phase PPS export handles one-unit phase-2 strata via survey.lonely.psu", {
+test_that("one-unit phase-2 strata of a PPS phase 2 follow survey.lonely.psu", {
   skip_if_slow()
   skip_if_not_installed("survey")
 
@@ -655,7 +663,7 @@ test_that("two-phase PPS export handles one-unit phase-2 strata via survey.lonel
   })
 })
 
-test_that("a phase-1 stratum of one drawn unit is refused by the full export", {
+test_that("the full method rejects a phase-1 stratum of one drawn unit", {
   skip_if_not_installed("survey")
   frame <- data.frame(id = 1:20, g = rep(1:2, each = 10), y = (1:20)^2)
   for (method in c("srswr", "srswor")) {
@@ -670,15 +678,15 @@ test_that("a phase-1 stratum of one drawn unit is refused by the full export", {
       info = method
     )
     row <- variance_estimators(phase2)[1L, ]
-    expect_identical(row$status, "refused", info = method)
+    expect_identical(row$status, "unsupported", info = method)
     expect_identical(row$class, "samplyr_error_lonely_psu", info = method)
-    # The approximate export follows survey.lonely.psu, so it warns.
+    # survey.lonely.psu applies to the approximate export, with a warning.
     expect_warning(
       as_svydesign(phase2, method = "approx"),
       class = "samplyr_warning_lonely_psu"
     )
-    # With the lone stratum removed, phase 2 takes all of phase 1, and the
-    # variance is stratum 2's alone.
+    # With the lonely stratum removed, phase 2 is all of phase 1, and the
+    # variance is that of stratum 2 alone.
     z <- with(as.data.frame(phase1), (.weight * y)[g == 2])
     f <- if (method == "srswr") 0 else 4 / 10
     withr::with_options(list(survey.lonely.psu = "remove"), {
@@ -692,7 +700,7 @@ test_that("a phase-1 stratum of one drawn unit is refused by the full export", {
   }
 })
 
-test_that("an approximate export warns when phase 2 reaches one unit of a phase-1 stratum", {
+test_that("the approximate methods warn when phase 2 has one unit of a phase-1 stratum", {
   skip_if_not_installed("survey")
   withr::local_options(survey.lonely.psu = "fail")
   frame <- data.frame(
@@ -705,18 +713,18 @@ test_that("an approximate export warns when phase 2 reaches one unit of a phase-
     draw(n = c(a = 5, b = 45)) |>
     execute(frame, seed = 1)
   phase2 <- sampling_design() |> draw(n = 12) |> execute(phase1, seed = 2)
-  # Stratum a holds five units in phase 1 and one of them in phase 2.
+  # Stratum a has five units in phase 1 and one of them in phase 2.
   expect_identical(sum(phase1$h == "a"), 5L)
   expect_identical(sum(phase2$h == "a"), 1L)
   for (method in c("approx", "simple")) {
     expect_warning(
       design <- as_svydesign(phase2, method = method),
-      "phase 2 reaches 1 stratum of stage 1 in a single unit",
+      "Phase 2 has a single unit in 1 phase-1 stratum of stage 1",
       class = "samplyr_warning_lonely_psu"
     )
     expect_error(survey::svytotal(~y, design), "only one PSU")
   }
-  # The full method reads phase 1 on its own rows.
+  # The full method computes phase 1 on its own rows.
   expect_no_warning(
     full <- as_svydesign(phase2, method = "full"),
     class = "samplyr_warning_lonely_psu"
@@ -731,7 +739,7 @@ test_that("an approximate export warns when phase 2 reaches one unit of a phase-
   )
 })
 
-test_that("phase-1 later-stage strata reach the two-phase export", {
+test_that("later-stage strata of phase 1 are in the two-phase export", {
   skip_if_not_installed("survey")
   pop <- twophase_strata_population()
   phase1 <- sampling_design() |>
@@ -768,10 +776,10 @@ test_that("phase-1 later-stage strata reach the two-phase export", {
   )
 })
 
-test_that("a with-replacement phase 1 passes its own probabilities", {
+test_that("the probabilities of a phase 1 with replacement are passed to survey", {
   skip_if_not_installed("survey")
   # Its correction is infinite, so survey cannot derive the phase-1 weights
-  # from it and the export has to pass them.
+  # from it, and they are passed in the export.
   pop <- twophase_strata_population()
   phase1 <- sampling_design() |>
     cluster_by(psu) |>
@@ -788,8 +796,8 @@ test_that("a with-replacement phase 1 passes its own probabilities", {
   expect_s3_class(svy, "twophase2")
   expect_export_invariants(svy, phase2, "y", stages = c(1, 1))
 
-  # Inside the clusters drawn with replacement the full covariance falls
-  # short, so it is refused.
+  # Within clusters drawn with replacement, the full covariance omits part of
+  # the variance, so the full method is rejected.
   across <- sampling_design() |>
     cluster_by(id) |>
     draw(n = 40) |>
@@ -803,8 +811,8 @@ test_that("a with-replacement phase 1 passes its own probabilities", {
 test_that("a phase 2 drawn across the phase-1 units warns at export", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  # Across the units survey's variance of a total can be negative in one
-  # sample. Within each unit, or taking whole units, it is stable.
+  # Across the units, the variance of a total by survey can be negative in
+  # one sample. Within each unit, or with whole units, it is stable.
   pop <- expand.grid(person = 1:20, psu = 1:60)
   pop$id <- seq_len(nrow(pop))
   pop$y <- stats::rnorm(nrow(pop))
@@ -849,11 +857,11 @@ test_that("a phase 2 drawn across the phase-1 units warns at export", {
   )
 })
 
-test_that("across the phase-1 units the outcome's level enters a total's variance only", {
+test_that("across the phase-1 units, the level of the outcome enters only the variance of a total", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  # Oracle: invariance. With equal PSUs a shift of y leaves every true
-  # variance unchanged, so an estimator free of the level does too.
+  # Oracle: invariance. With equal PSUs, a shift of y leaves the true variance
+  # unchanged, and an estimator free of the level too.
   pop <- expand.grid(person = 1:20, psu = 1:60)
   pop$id <- seq_len(nrow(pop))
   set.seed(5)
@@ -894,7 +902,7 @@ test_that("across the phase-1 units the outcome's level enters a total's varianc
   expect_setequal(checked, paste(rep(names(routes), each = 3), 2:4))
 })
 
-test_that("phase-1 values reach survey on the phase-1 rows outside phase 2", {
+test_that("phase-1 values are passed to survey on the phase-1 rows outside phase 2", {
   skip_if_not_installed("survey")
   # Oracle: the phase-1 sample itself, its totals by hand, and raking of the
   # phase-2 weights to those totals on a one-phase design.
@@ -918,7 +926,7 @@ test_that("phase-1 values reach survey on the phase-1 rows outside phase 2", {
   checked <- character()
   for (shape in names(shapes)) {
     phase1 <- execute(shapes[[shape]][[1]], pop, seed = 1)
-    # A column added after execution, as a classification is.
+    # A column added after execution, such as a classification.
     phase1$z <- phase1$x^2
     phase2 <- execute(shapes[[shape]][[2]], phase1, seed = 2)
     df1 <- as.data.frame(phase1)
@@ -937,7 +945,7 @@ test_that("phase-1 values reach survey on the phase-1 rows outside phase 2", {
     for (method in c("full", "approx", "simple")) {
       des <- suppressWarnings(
         as_svydesign(phase2, method = method),
-        classes = "samplyr_warning_twophase_approx"
+        classes = "samplyr_warning_twophase_approximation"
       )
       p1 <- des$phase1$full
       at <- match(df1$id, p1$variables$id)
@@ -962,14 +970,14 @@ test_that("phase-1 values reach survey on the phase-1 rows outside phase 2", {
     paste(rep(names(shapes), each = 3), c("full", "approx", "simple"))
   )
 
-  # A value changed on a phase-2 row is the one survey sees there.
+  # A value changed on a phase-2 row is the value used by survey.
   phase2$x[1] <- -1
   p1 <- as_svydesign(phase2)$phase1$full$variables
   expect_identical(p1$x[p1$id == phase2$id[1]], -1)
   expect_false(anyNA(p1$x))
 })
 
-test_that("a phase-2 stratum of one unit drawn from several warns, and the preflight agrees", {
+test_that("a phase-2 stratum of one unit drawn among several warns, as in the preview", {
   skip_if_slow()
   skip_if_not_installed("survey")
   pop <- data.frame(id = 1:40)
@@ -996,11 +1004,11 @@ test_that("a phase-2 stratum of one unit drawn from several warns, and the prefl
   expect_identical(w$n_strata, sum(pools >= 2))
   expect_no_warning(as_svydesign(two), class = "samplyr_warning_lonely_psu")
 
-  # The approximate methods leave it to survey.lonely.psu.
+  # Under the approximate methods, survey.lonely.psu applies.
   expect_warning(
     suppressWarnings(
       as_svydesign(one, method = "approx"),
-      classes = "samplyr_warning_twophase_approx"
+      classes = "samplyr_warning_twophase_approximation"
     ),
     class = "samplyr_warning_lonely_psu"
   )
@@ -1008,7 +1016,7 @@ test_that("a phase-2 stratum of one unit drawn from several warns, and the prefl
   expect_no_warning(
     suppressWarnings(
       as_svydesign(one, method = "approx"),
-      classes = "samplyr_warning_twophase_approx"
+      classes = "samplyr_warning_twophase_approximation"
     ),
     class = "samplyr_warning_lonely_psu"
   )
@@ -1020,7 +1028,7 @@ test_that("a phase-2 stratum of one unit drawn from several warns, and the prefl
   }
   expect_true(grepl("samplyr_warning_lonely_psu", lin(one), fixed = TRUE))
   expect_false(grepl("samplyr_warning_lonely_psu", lin(two), fixed = TRUE))
-  # Before phase 2 is drawn, its design resolved on the phase-1 rows says so.
+  # Before phase 2 is drawn, its design on the phase-1 rows reports it.
   planned <- function(n) {
     ve <- variance_estimators(design2(n), phase1)
     row <- ve[ve$estimator == "Taylor linearization", ]
@@ -1034,7 +1042,7 @@ test_that("a phase-2 stratum of one unit drawn from several warns, and the prefl
   ))
 })
 
-test_that("the preflight refuses a PPS phase 2 with a one-unit stratum, as the export does", {
+test_that("the preview rejects a PPS phase 2 with a one-unit stratum, as the export does", {
   skip_if_slow()
   skip_if_not_installed("survey")
   pop <- data.frame(id = 1:40, size = rep(1:4, 10))
@@ -1068,16 +1076,16 @@ test_that("the preflight refuses a PPS phase 2 with a one-unit stratum, as the e
   expect_error(as_svydesign(one), class = "samplyr_error_lonely_psu")
   expect_identical(
     unlist(lin(one), use.names = FALSE),
-    c("refused", "samplyr_error_lonely_psu")
+    c("unsupported", "samplyr_error_lonely_psu")
   )
   expect_no_error(as_svydesign(two))
-  expect_false(identical(lin(two)$status, "refused"))
+  expect_false(identical(lin(two)$status, "unsupported"))
   withr::local_options(survey.lonely.psu = "adjust")
   expect_no_error(as_svydesign(one))
-  expect_false(identical(lin(one)$status, "refused"))
+  expect_false(identical(lin(one)$status, "unsupported"))
 })
 
-test_that("a phase-2 stratum of one unit drawn from several overstates the variance", {
+test_that("a phase-2 stratum of one unit drawn among several overstates the variance", {
   skip_if_slow()
   skip_if_not_installed("survey")
   # Oracle: enumeration of every phase-2 sample given phase 1. The target is
@@ -1137,11 +1145,11 @@ test_that("a phase-2 stratum of one unit drawn from several overstates the varia
   }
 })
 
-test_that("approx and simple warn when phase 2 subsamples inside phase-1 units", {
+test_that("approx and simple warn when phase 2 is drawn within phase-1 units", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  # survey weights each phase-1 unit by its first row's phase-2 chance, which
-  # inside a unit is a row's chance while the unit is in phase 2 for certain.
+  # survey weights each phase-1 unit by the phase-2 probability of its first
+  # row, a row probability, whereas the unit is in phase 2 with certainty.
   pop <- expand.grid(person = 1:20, psu = 1:60)
   pop$id <- seq_len(nrow(pop))
   pop$y <- stats::rnorm(nrow(pop))
@@ -1188,7 +1196,7 @@ test_that("approx and simple warn when phase 2 subsamples inside phase-1 units",
         }
       )
       expect_identical(
-        "samplyr_warning_twophase_approx" %in% raised,
+        "samplyr_warning_twophase_approximation" %in% raised,
         case[[3]] && method != "full",
         info = paste(label, method)
       )
@@ -1224,7 +1232,7 @@ phase2_strata_reference <- function(phase1, phase2, strata) {
   )
 }
 
-test_that("phase-2 later-stage strata reach the two-phase export", {
+test_that("later-stage strata of phase 2 are in the two-phase export", {
   skip_if_not_installed("survey")
   pop <- twophase_strata_population()
   phase1 <- sampling_design() |>
@@ -1268,9 +1276,9 @@ test_that("phase-2 later-stage strata reach the two-phase export", {
   )
 })
 
-test_that("double sampling for stratification on two variables exports", {
+test_that("double sampling for stratification on two variables is exported", {
   skip_if_not_installed("survey")
-  # Phase 2 stratifies on two phase-1 variables, a combined stratum term.
+  # Phase 2 is stratified on two phase-1 variables, in one stratum term.
   pop <- twophase_strata_population()
   phase1 <- sampling_design() |>
     cluster_by(id) |>
@@ -1303,7 +1311,7 @@ test_that("double sampling for stratification on two variables exports", {
   )
 })
 
-test_that("an occasion of a master with later-stage strata keeps them", {
+test_that("the later-stage strata of a master are kept in an occasion export", {
   skip_if_not_installed("survey")
   pop <- twophase_strata_population(n_psu = 48)
   schedule <- data.frame(
@@ -1376,9 +1384,9 @@ test_that("an occasion of a master with later-stage strata keeps them", {
 
 ## PPS at phase 2
 
-# Phase 2's joint probabilities come from the phase-1 sample, its frame. The
-# phase-2 term is read in the Sen-Yates-Grundy form, so with a census at
-# phase 1 the export is the single-phase design with the same matrix.
+# The joint probabilities of phase 2 are computed on the phase-1 sample, its
+# frame. The phase-2 term is in the Sen-Yates-Grundy form, so with a census
+# at phase 1 the export is the single-phase design with the same matrix.
 pps_phase2_fixture <- function() {
   set.seed(3)
   frame <- data.frame(
@@ -1434,7 +1442,29 @@ test_that("a PPS phase 2 over a census is the single-phase design", {
   }
 })
 
-test_that("a PPS phase 2 keeps survey's phase-1 term", {
+## survey::ppsmat() zeroes by default every standardized covariance below
+## 1e-4 in absolute value, and the export used that default. Over a census of
+## three units, the phase-2 SE was 0 against 258.2 for the two-unit SYG form.
+test_that("a PPS phase 2 keeps covariances below the ppsmat() default", {
+  skip_if_not_installed("survey")
+  frame <- data.frame(id = 1:3, m = c(0.99999, 0.6, 0.40001), y = c(1e5, 1, 1))
+  phase1 <- sampling_design() |>
+    cluster_by(id) |>
+    draw(n = 3) |>
+    execute(frame, seed = 1)
+  phase2 <- sampling_design() |>
+    cluster_by(id) |>
+    draw(n = 2, method = "pps_cps", mos = m) |>
+    execute(phase1, seed = 5, frame_digest = "full")
+  joint <- joint_expectation(phase2)[[1]]
+  pik <- diag(joint)
+  syg <- (pik[1] * pik[2] / joint[1, 2] - 1) * (diff(phase2$y / pik))^2
+  estimate <- survey::svytotal(~y, as_svydesign(phase2))
+  expect_equal(as.numeric(survey::SE(estimate))^2, syg, tolerance = 1e-8)
+  expect_gt(syg, 6e4)
+})
+
+test_that("with a PPS phase 2, the phase-1 term is that of survey", {
   skip_if_not_installed("survey")
   frame <- pps_phase2_fixture()
   phase1 <- sampling_design() |>
@@ -1447,7 +1477,7 @@ test_that("a PPS phase 2 keeps survey's phase-1 term", {
     execute(phase1, seed = 2)
   exported <- survey::svytotal(~y, as_svydesign(phase2))
 
-  # survey's own route, in the Horvitz-Thompson form, by hand.
+  # The survey computation, in the Horvitz-Thompson form, by hand.
   df1 <- as.data.frame(phase1)
   df2 <- as.data.frame(phase2)
   at <- match(df1$id, df2$id)
@@ -1485,7 +1515,7 @@ test_that("a PPS phase 2 keeps survey's phase-1 term", {
   )))
 })
 
-test_that("a PPS phase 2 reads phase 1's probabilities as the other routes do", {
+test_that("with a PPS phase 2, the phase-1 probabilities are those of the other routes", {
   skip_if_not_installed("survey")
   set.seed(4)
   frame <- data.frame(
@@ -1504,7 +1534,7 @@ test_that("a PPS phase 2 reads phase 1's probabilities as the other routes do", 
     expect_equal(unname(coef(exported)), sum(sample$y * sample$.weight))
   }
 
-  # Phase 1's correction states both stages' probabilities.
+  # The correction of phase 1 gives the probabilities of both stages.
   total_of(
     sampling_design() |>
       cluster_by(region) |>
@@ -1513,9 +1543,8 @@ test_that("a PPS phase 2 reads phase 1's probabilities as the other routes do", 
       cluster_by(village) |>
       draw(n = 12)
   )
-  # A with-replacement stage has no correction, so phase 1's weight is
-  # passed. Seed 13 hits no village twice. Seed 3 hits two villages twice,
-  # which makes a village of two rows, a cluster survey cannot carry.
+  # The phase-1 weight is passed. Seed 13 selects no village twice, and seed 3
+  # gives a village of two rows, a cluster survey cannot use.
   wr <- sampling_design() |>
     cluster_by(village) |>
     draw(n = 15, method = "srswr")
@@ -1524,7 +1553,7 @@ test_that("a PPS phase 2 reads phase 1's probabilities as the other routes do", 
     total_of(wr, seed = 3),
     class = "samplyr_error_twophase_phase2_pps"
   )
-  # Two identifier stages and no correction to read them from.
+  # Two identifier stages, and no correction from which to derive them.
   expect_error(
     total_of(
       sampling_design() |>
@@ -1538,7 +1567,7 @@ test_that("a PPS phase 2 reads phase 1's probabilities as the other routes do", 
   )
 })
 
-test_that("a phase 2 without an exported joint route is refused", {
+test_that("a phase 2 without a joint-probability export is rejected", {
   skip_if_slow()
   skip_if_not_installed("survey")
   frame <- pps_fixture()
@@ -1593,11 +1622,10 @@ test_that("a phase 2 without an exported joint route is refused", {
   refused(srs_phase2, pps = "brewer")
 })
 
-test_that("a phase 2 of clusters of several rows is refused on the joint route", {
+test_that("a phase 2 of clusters with several rows is rejected with joint probabilities", {
   skip_if_not_installed("survey")
-  # survey reads a phase-2 joint matrix by rows; repeating a cluster's
-  # probabilities over its rows gives neither the Horvitz-Thompson nor the
-  # Sen-Yates-Grundy variance of the clusters.
+  # survey indexes a phase-2 joint matrix by row, so a cluster's probabilities
+  # repeated over rows give neither the HT nor the SYG variance.
   frame <- pps_fixture()
   phase1 <- sampling_design() |>
     draw(n = 80) |>
@@ -1615,14 +1643,14 @@ test_that("a phase 2 of clusters of several rows is refused on the joint route",
       )
     }
     taylor <- variance_estimators(phase2)[1, ]
-    expect_identical(taylor$status, "refused", info = method)
+    expect_identical(taylor$status, "unsupported", info = method)
     expect_identical(
       taylor$class,
       "samplyr_error_twophase_phase2_pps",
       info = method
     )
   }
-  # Without a joint route, the report gives that reason, as the export does.
+  # Without a joint export, the report states that reason, as the export does.
   systematic <- sampling_design() |>
     cluster_by(psu) |>
     draw(n = 6, method = "pps_systematic", mos = x) |>
@@ -1635,7 +1663,7 @@ test_that("a phase 2 of clusters of several rows is refused on the joint route",
   taylor <- variance_estimators(systematic)[1, ]
   expect_identical(taylor$class, "samplyr_error_twophase_phase2_pps")
   expect_match(taylor$note, "^No two-phase variance for pps_systematic")
-  # Equal probabilities need no matrix, so the clusters export.
+  # Equal probabilities require no matrix, so the clusters are exported.
   srs <- sampling_design() |>
     cluster_by(psu) |>
     draw(n = 6) |>
@@ -1643,7 +1671,7 @@ test_that("a phase 2 of clusters of several rows is refused on the joint route",
   expect_s3_class(as_svydesign(srs), "twophase2")
 })
 
-test_that("a two-phase object survey lays out otherwise is refused", {
+test_that("a two-phase object of another layout in survey is rejected", {
   skip_if_not_installed("survey")
   square <- Matrix::Diagonal(2)
   laid_out <- function(dcheck, class = "twophase2") {
@@ -1668,7 +1696,7 @@ test_that("a two-phase object survey lays out otherwise is refused", {
   }
 })
 
-test_that("an occasion export takes no pps", {
+test_that("pps is not supported for an occasion export", {
   skip_if_not_installed("survey")
   frame <- data.frame(id = 1:400, value = (1:400) / 4)
   schedule <- data.frame(
@@ -1693,11 +1721,11 @@ test_that("an occasion export takes no pps", {
 
 ## Phase-1 strata of unequal size
 #
-# An occasion keeps a fixed share of each phase-1 stratum, so its weights add up
-# to the stratum size in every sample and adding a constant to the outcome
-# cannot change the variance of its total. With unequal takes, survey 4.5's
-# own phase-1 term changed by a factor of 190 under that shift and was
-# negative in 283 of 300 samples.
+# An occasion has a fixed share of each phase-1 stratum, so its weights add up
+# to the stratum size in every sample, and adding a constant to the outcome
+# cannot change the variance of its total. With unequal sample sizes, the
+# phase-1 term of survey 4.5 changed by a factor of 190 under that shift and
+# was negative in 283 of 300 samples.
 
 unequal_take_occasion <- function(takes, seed = 3) {
   pop <- data.frame(
@@ -1715,7 +1743,7 @@ unequal_take_occasion <- function(takes, seed = 3) {
   execute(master, period = 5)
 }
 
-test_that("a two-phase total's variance ignores the outcome's level", {
+test_that("the variance of a two-phase total does not depend on the level of the outcome", {
   skip_if_not_installed("survey")
   svy <- as_svydesign(
     unequal_take_occasion(c(a = 5, b = 6, c = 7, d = 9)),
@@ -1727,7 +1755,7 @@ test_that("a two-phase total's variance ignores the outcome's level", {
   expect_equal(v_shifted, v, tolerance = 1e-8)
 })
 
-test_that("the phase-1 term is survey's own where its stratum counts align", {
+test_that("the phase-1 term is that of survey where its stratum counts agree", {
   skip_if_not_installed("survey")
   occasion <- unequal_take_occasion(8)
   rebuilt <- as_svydesign(occasion, method = "full")

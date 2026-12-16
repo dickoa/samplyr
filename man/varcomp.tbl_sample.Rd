@@ -12,76 +12,86 @@ varcomp(x, ...)
 \arguments{
 \item{x}{A \code{tbl_sample} with at least one executed clustered stage.}
 
-\item{...}{The outcome as a one-sided formula, e.g.
-\code{varcomp(x, ~y)}, mirroring the survey.design method. The expression
-is evaluated on the sample, so \code{~log(y)} analyzes the log of \code{y}, and
-every variable it names must be a column of the sample. Nothing else
-belongs here, and \code{strata} is matched by exact name.}
+\item{...}{The outcome as a one-sided formula, as in \code{varcomp(x, ~y)},
+as for the \code{survey.design} method. The expression is evaluated on the
+sample, so \code{~log(y)} analyzes the log of \code{y}, and every variable it
+names must be a column of the sample. No other argument is accepted
+in \code{...}, and \code{strata} must be given by its exact name.}
 
 \item{strata}{Optional one-sided formula over columns of the sample,
-such as \code{~region} or \code{~interaction(region, urban_rural)}, to estimate
-per-stratum components by, when the first stage was not stratified. Stage-1
-design strata are picked up automatically. Combining them with \code{strata} is
-an error, because per-stratum components crossed with design strata are
-ambiguous. Each stratum, or the whole sample without strata, needs two
-first-stage clusters, since one cluster has no between-cluster
-variance.}
+such as \code{~region} or \code{~interaction(region, urban_rural)}, by which to
+estimate components per stratum when the first stage is not
+stratified. When the first stage is stratified, the components are
+estimated by design stratum, and giving \code{strata} is an error. Each
+stratum must hold whole first-stage clusters. Each stratum, or the
+whole sample without strata, requires two first-stage clusters, since
+one cluster gives no variance between clusters.}
 
 \item{estimator}{The estimator the components describe, passed to
-\code{\link[svyplan:varcomp]{svyplan::varcomp()}}: \code{"expansion"} (default) for an estimated total, or
-\code{"ratio"} for a mean or a proportion, an estimated total over an
+\code{\link[svyplan:varcomp]{svyplan::varcomp()}}: \code{"expansion"} (default) for an estimated total,
+or \code{"ratio"} for a mean or a proportion, an estimated total over an
 estimated number of units. The two differ only when PSU sizes vary and
 PSUs are not drawn proportional to size.}
 }
 \value{
 A \code{svyplan_varcomp} object. Pass it as \code{icc} to
-\code{\link[svyplan:n_cluster]{svyplan::n_cluster()}}. Use \code{\link[=as.data.frame]{as.data.frame()}} to export either the
-one-row unstratified components or the per-stratum component table.
-Its \verb{$diagnostics} table says whether the sample identifies each
-between component, and svyplan warns when it does not. See the
-Details of \code{\link[svyplan:varcomp]{svyplan::varcomp()}}.
+\code{\link[svyplan:n_cluster]{svyplan::n_cluster()}}. \code{\link[=as.data.frame]{as.data.frame()}} returns the one-row table of
+components without strata, or the table of components by stratum. Its
+\verb{$diagnostics} table states whether the sample identifies each
+component between clusters, and svyplan gives a warning when it does
+not. See the Details of \code{\link[svyplan:varcomp]{svyplan::varcomp()}}.
 }
 \description{
-Estimate design-based variance components (B, W, icc, k) from a
-\code{tbl_sample}, for planning the next round with
-\code{\link[svyplan:n_cluster]{svyplan::n_cluster()}}. The method extracts everything the
-estimation needs from the sample's design columns, applying two
-conventions that are easy to get wrong by hand:
+\code{varcomp()} estimates design-based variance components from a
+\code{tbl_sample}: the relvariances between and within clusters, the measure
+of homogeneity \code{icc} and the variance ratio. The result is used to plan
+the next round with \code{\link[svyplan:n_cluster]{svyplan::n_cluster()}}. The estimation inputs are
+read from the design columns of the sample, and the computation is done
+by \code{\link[svyplan:varcomp]{svyplan::varcomp()}}.
 }
 \details{
-\itemize{
-\item The components are weighted by the per-stage weights below stage 1,
-never the compound \code{.weight}, whose stage-1 factor would overstate
-every cluster size. Under one clustered stage that is their product.
-Under two, svyplan takes the second clustered stage's weight and the
-element stage's (one when the elements are taken whole) as two
-columns, which its element-stage correction reads apart.
-\item For an unequal-probability first stage, per-PSU shares are derived from the
-stage-1 weights and normalized to sum to 1 over the sampled PSUs (per
-stratum when the first stage is stratified). For an equal-probability first
-stage the SRS path applies. See the Details of \code{\link[svyplan:varcomp]{svyplan::varcomp()}}.
-}
+The components are weighted by the stage weights below stage 1, never by
+the overall \code{.weight}, whose stage-1 factor would overstate every cluster
+size. With one clustered stage, the weight is the product of the stage
+weights below stage 1. With two clustered stages, the weight of the
+second clustered stage and the weight of the element stage (1 when every
+element is selected) are passed as two vectors, which the correction of
+\code{\link[svyplan:varcomp]{svyplan::varcomp()}} for the element stage uses separately.
 
-The decomposition covers the clustered stages plus the sample rows as
-elements: one clustered stage gives 2-stage components, two give 3-stage.
-Deeper designs are refused. Estimate the top stages and fold the rest into a
-design effect. With-replacement (WR/PMR) stages treat each draw as an
-independent unit, keyed by the \code{.draw_k} column as in \code{\link[=as_svydesign]{as_svydesign()}}: a
-cluster hit twice enters the decomposition twice, with its share counted per
-draw. Two-phase samples are refused: the nested decomposition does not model
-phase sampling. So is a sample whose reserve is not settled, whose weights
-describe the whole list. Certainty PSUs are refused: self-representing PSUs
-contribute no between-PSU variance and belong in their own stratum, so
-estimate components on the probability part of the design.
+For a first stage with unequal probabilities, the first-stage shares of
+the PSUs are computed from the stage-1 weights and normalized to sum to 1
+over the sampled PSUs, within each stratum when the first stage is
+stratified. For a first stage with equal probabilities, the components of
+simple random sampling are used. See the Details of
+\code{\link[svyplan:varcomp]{svyplan::varcomp()}}.
 
-Variance-component estimation should use this method on the
-\code{tbl_sample} directly, not \code{\link[=as_svydesign]{as_svydesign()}}: the exported design
-carries the compound weight and encodes stage probabilities in
-fpc conventions that \code{varcomp} cannot see.
+The decomposition covers the clustered stages and the rows of the sample
+as elements. One clustered stage gives components of two stages, and two
+clustered stages give components of three stages. A sample with more
+clustered stages is an error, and the deeper stages can be summarized in
+a design effect. At a stage drawn with replacement or by minimum
+replacement, each selection is a separate unit, identified by the
+\code{.draw_k} column as in \code{\link[=as_svydesign]{as_svydesign()}}, so a cluster selected twice
+enters the decomposition twice.
+
+A sample of a second phase, a sample whose reserve is not finalized, a
+sample with units recorded as not fielded, a sample with shared weights
+and a sample with certainty PSUs at the first stage are errors. A certainty PSU contributes no
+variance between PSUs. To estimate the components from the PSUs selected
+outside certainty, or from part of the sample, pass their rows to
+\code{\link[svyplan:varcomp]{svyplan::varcomp()}} with the first-stage shares in \code{prob} and, when
+elements were subsampled within PSUs, the weights described above in
+\code{weights}.
+
+Use this method on the \code{tbl_sample}, not on the result of
+\code{\link[=as_svydesign]{as_svydesign()}}. The exported design contains the overall weight, and
+it records the stage probabilities in its finite population corrections,
+from which the stage weights are not recovered.
 }
 \examples{
-# Two-stage sample: 12 of 24 clusters by PPS on their number of
-# persons, then 4 persons per cluster
+## Two-stage sample
+# 12 of 24 clusters by PPS on their number of persons, then 4 persons
+# per cluster
 set.seed(7)
 m <- rep(c(4, 6, 8, 10), 6)
 frame <- data.frame(
@@ -99,7 +109,7 @@ vc <- varcomp(sam, ~y)
 vc
 as.data.frame(vc)
 
-# Feed the components into next-round cluster planning
+## Components used to plan the clusters of the next round
 svyplan::n_cluster(stage_cost = c(500, 50), icc = vc,
                    budget = 100000)
 

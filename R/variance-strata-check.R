@@ -1,10 +1,10 @@
-#' Check declared variance strata against the frame a stage draws from
+#' Check declared variance strata against the frame of a stage
 #'
-#' The grouping must be a frame column constant within each design stratum
-#' and known wherever a stratum draws units, and each variance stratum needs
-#' two drawn units outside certainty, counted from the resolved takes. A
-#' variance stratum that pools a design stratum able to give its own
-#' variance is reported once.
+#' The variance strata must be a frame column constant within each design
+#' stratum and known wherever units are selected in a stratum, and each
+#' variance stratum requires two units selected outside certainty, counted
+#' from the resolved sample sizes. A design stratum collapsed although its
+#' variance could be estimated alone is reported once.
 #' @noRd
 check_variance_strata <- function(
   design,
@@ -26,8 +26,8 @@ check_variance_strata <- function(
     ))
     abort_samplyr(
       c(
-        "{.arg variance_strata} must be known on every row of a stratum that
-         draws units.",
+        "{.arg variance_strata} must be known on every row of a stratum in
+         which units are selected.",
         "x" = "{.field {cols}} {?is/are} missing on {sum(g$missing)}
                row{?s}, in {length(labels)} strat{?um/a}:
                {format_label_sample(labels)}."
@@ -45,10 +45,10 @@ check_variance_strata <- function(
       c(
         "{.arg variance_strata} must be constant within each design
          stratum.",
-        "x" = "{.field {cols}} take{?s/} several values in {length(g$split)}
-               strat{?um/a}: {format_label_sample(labels)}.",
-        "i" = "Variance strata group whole design strata. A stratum cannot
-               be split between them."
+        "x" = "{.field {cols}} {?has/have} several values in
+               {length(g$split)} strat{?um/a}: {format_label_sample(labels)}.",
+        "i" = "A variance stratum collapses whole design strata, so a design
+               stratum cannot be split between two variance strata."
       ),
       class = "samplyr_error_variance_strata_split",
       call = call
@@ -68,15 +68,17 @@ check_variance_strata <- function(
     )
     abort_samplyr(
       c(
-        "Each variance stratum needs two drawn units outside certainty.",
-        "x" = "{length(lonely)} variance strat{?um/a} draw{?s/} one:
+        "A variance stratum with units selected outside certainty must
+         contain at least two such units.",
+        "x" = "{length(lonely)} variance strat{?um/a} {?has/have} one:
                {format_label_sample(labels)}.",
         "i" = if (length(ancestors)) {
-          "A label groups strata within its parent unit only. Group such a
-           stratum with another of the same parent in
-           {.arg variance_strata}."
+          "A label of {.arg variance_strata} collapses strata within one
+           parent unit only. In {.arg variance_strata}, collapse such a
+           stratum with another stratum of the same parent unit."
         } else {
-          "Group such a stratum with another in {.arg variance_strata}."
+          "In {.arg variance_strata}, collapse such a stratum with another
+           stratum."
         }
       ),
       class = "samplyr_error_variance_strata_singleton",
@@ -92,15 +94,17 @@ check_variance_strata <- function(
     )
     inform_samplyr(
       c(
-        "{length(labels)} strat{?um/a} pooled in {.arg variance_strata}
-         draw{?s/} two units or more and could give {?its/their} own
-         variance: {format_label_sample(labels)}.",
-        "i" = "Pooling it adds the differences between the strata of its
-               variance stratum to the variance."
+        "{length(labels)} strat{?um/a} collapsed by {.arg variance_strata}
+         {?has/have} two units or more selected outside certainty, so
+         {?its/their} variance could be estimated without collapsing:
+         {format_label_sample(labels)}.",
+        "i" = "{cli::qty(length(labels))}Collapsing {?it/them} adds the differences
+               between the strata of {?its/their} variance strat{?um/a} to the
+               variance."
       ),
-      class = "samplyr_message_variance_strata_pooled",
+      class = "samplyr_message_variance_strata_collapsed",
       stage = stage_idx,
-      operation = "variance_strata_pooled"
+      operation = "variance_strata_collapsed"
     )
   }
   invisible(NULL)
@@ -108,10 +112,10 @@ check_variance_strata <- function(
 
 #' The declared variance stratum of each pool, within its parent
 #'
-#' A `missing` field when the columns are missing where a pool draws units
-#' outside certainty, a `split` field naming such pools whose rows disagree,
-#' or the group of each pool. A pool that draws nothing, such as a stratum
-#' taken whole, needs no value and keeps the value of its first row.
+#' A `missing` field when the columns are missing in a pool with units drawn
+#' outside certainty, a `split` field listing such pools whose rows
+#' disagree, or the group of each pool. A pool with no units drawn, such as a
+#' take-all stratum, requires no value and keeps the value of its first row.
 #' @noRd
 declared_pool_groups <- function(x, frame) {
   value <- frame[x$cols]
@@ -141,11 +145,11 @@ declared_pool_groups <- function(x, frame) {
 
 #' The selection pools of a stage with their declared variance strata
 #'
-#' The pool of each frame row, the parent each pool sits in, the units each
-#' pool draws outside certainty and its target, read from the resolved
-#' takes. A later stage is resolved within every parent the frame lists.
-#' `NULL` when the stage declares none, the frame lacks the columns or the
-#' takes do not resolve.
+#' The pool of each frame row, the parent that contains each pool, the number of
+#' units drawn outside certainty in each pool and its target, read from the
+#' resolved sample sizes. A later stage is resolved within every parent in the
+#' frame. `NULL` when the stage declares none, the frame lacks the columns or
+#' the sample sizes do not resolve.
 #' @noRd
 declared_variance_pools <- function(design, stage_idx, frame) {
   strata <- design$stages[[stage_idx]]$strata
@@ -182,7 +186,7 @@ declared_variance_pools <- function(design, stage_idx, frame) {
     pool_of = pool_of,
     parent = vapply(pools, function(p) as.integer(p$parent), integer(1)),
     first_row = vapply(pools, function(p) p$first_row, integer(1)),
-    # A pool taken whole draws nothing that has a variance.
+    # A take-all pool contributes no variance at this stage.
     drawn = vapply(
       pools,
       function(p) {
@@ -199,16 +203,17 @@ declared_variance_pools <- function(design, stage_idx, frame) {
 
 #' The variance strata of one stage of an export
 #'
-#' The design strata, unless the stage's variance reads coarser groups: the
-#' groups a certainty plan pairs its zones into when it draws one PSU per
-#' zone, or the groups `stratify_by(variance_strata = )` declares. A unit of
-#' a group that pools several design strata or zones is read as drawn with
+#' The design strata, unless coarser groups are read for the variance of the
+#' stage: the groups into which a certainty plan pairs its zones when it
+#' draws one PSU per zone, or the groups that
+#' `stratify_by(variance_strata = )` declares. A unit of a group that
+#' collapses several design strata or zones is read as drawn with
 #' replacement at that stage (`collapsed`). A declared group equal to one
-#' design stratum keeps the design's form. Units taken with certainty stay
-#' out of every group. The design strata keep scoping selection, draw
-#' identity and joint moments.
-#' At a later stage a declared label names a group inside its parent unit
-#' only, so groups and pools are read within each parent.
+#' design stratum keeps the form of the design. Units selected with
+#' certainty remain outside every group. The design strata still define the
+#' scope of selection, draw identity and joint moments. At a later stage a
+#' declared label identifies a group inside its parent unit only, so groups
+#' and pools are read within each parent.
 #' @return A list with `vars`, the columns of the variance strata,
 #'   `design`, the columns of the selection pools, `collapsed`, one logical
 #'   per row, and `source`, `"design"`, `"plan"` or `"declared"`.
@@ -225,7 +230,7 @@ stage_variance_strata <- function(df, design, stage_idx) {
   if (!is_null(flag)) {
     certain <- flag %in% TRUE
   }
-  group_col <- stage_column("variance_group", stage_idx)
+  group_col <- stage_column("variance_stratum", stage_idx)
   if (group_col %in% names(df)) {
     return(list(
       vars = group_col,
@@ -236,7 +241,7 @@ stage_variance_strata <- function(df, design, stage_idx) {
   }
   declared <- stage_spec$strata$variance_strata
   if (!is_null(declared) && all(declared %in% names(df))) {
-    # A unit of probability one, as in a stratum taken whole, is certain.
+    # A unit of probability one, as in a take-all stratum, is certain.
     weight <- df[[stage_column("weight", stage_idx)]]
     if (!is_null(weight)) {
       certain <- certain | is_certainty_probability(1 / weight)
@@ -272,10 +277,11 @@ stage_variance_strata <- function(df, design, stage_idx) {
   )
 }
 
-#' The units of a resolved pool that are certain
+#' The units of a resolved pool that are certainty units
 #'
-#' Those a certainty rule takes, and those whose chance reaches one, as a
-#' unit capped by its size, which an export reads as certain too.
+#' Those selected by a certainty rule, and those whose inclusion
+#' probability or expected hits reach one, as a unit capped by its size,
+#' which an export also reads as certain.
 #' @noRd
 pool_certain_count <- function(p) {
   capped <- if (length(p$chance) == p$N) {
@@ -285,7 +291,8 @@ pool_certain_count <- function(p) {
 }
 
 #' The parent unit of each row at a stage: its units and strata at every
-#' stage above, so ids that repeat across parents stay apart
+#' stage above, which distinguish units with the same id under different
+#' parents
 #' @noRd
 variance_parent_ids <- function(df, design, stage_idx) {
   parent <- rep(1L, nrow(df))

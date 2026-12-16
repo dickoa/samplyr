@@ -1,7 +1,7 @@
 ## Certainty-aware svyplan fixtures for the plan bridge. Deterministic, no
 ## RNG: the solver is iterative but seed-free. In the default fixture
-## stratum A holds all 8 PSUs certain (A01 by the threshold, the others
-## because their take fills them) and stratum B holds B01 only.
+## stratum A has all 8 PSUs certain (A01 by the threshold, the others
+## because their sample size fills them) and stratum B has B01 only.
 
 certainty_plan_register <- function() {
   data.frame(
@@ -48,13 +48,13 @@ certainty_altered_register <- function() {
 ## inclusion probability is then exactly one (5 * 230 / 1150), so the
 ## executable rule and the plan disagree at the boundary. svyplan now
 ## classifies certainty under the draw it fields and flags B02, but a
-## stored, edited or older plan can still carry this split.
+## stored, edited or older plan can still contain this split.
 certainty_disagreement_fixture <- function() {
   plan <- certainty_plan_fixture(certainty_altered_register())
-  b <- plan$detail$stratum == "B"
-  plan$psu$certainty[plan$psu$psu_id == "B02"] <- FALSE
-  plan$detail$n_psu_certain[b] <- 1
-  plan$detail$n_psu_draw[b] <- 5
+  b <- plan$integer$detail$stratum == "B"
+  plan$psu$.certainty[plan$psu$psu_id == "B02"] <- FALSE
+  plan$integer$detail$.n_psu_certain[b] <- 1
+  plan$integer$detail$.n_psu_draw[b] <- 5
   plan
 }
 
@@ -70,7 +70,7 @@ certainty_element_frame <- function(psu = certainty_plan_register()) {
 }
 
 ## A register large enough for zones. With two PSUs drawn per zone, the
-## plan holds A01 and B01 certain and cuts A's remainder into 4 zones and
+## plan makes A01 and B01 certain and cuts A's remainder into 4 zones and
 ## B's into 2, each of 4 to 11 PSUs. Seed-free, like the unzoned fixture.
 certainty_zone_register <- function() {
   data.frame(
@@ -112,8 +112,8 @@ certainty_zone_fixture <- function(
 ## The zone register with a small third stratum. Drawing one PSU per zone,
 ## A's remainder is cut into 5 zones grouped (1, 2) and (3, 4, 5), B's into
 ## 3, and C's into one, which has no partner inside C. So C's zone joins B's
-## zones, and one variance group crosses strata. Groups hold 2, 3, 2 and 2
-## zones.
+## zones, and one variance stratum crosses strata. The variance strata have
+## 2, 3, 2 and 2 zones.
 certainty_pair_register <- function() {
   rbind(
     certainty_zone_register(),
@@ -152,7 +152,7 @@ certainty_pair_fixture <- function(psu = certainty_pair_register()) {
 certainty_sample_key <- function(s) {
   d <- as.data.frame(s)
   cols <- grep(
-    "^(psu_id|person|\\.weight(_[0-9]+)?|\\.(zone|variance_group|certainty)_[0-9]+)$",
+    "^(psu_id|person|\\.weight(_[0-9]+)?|\\.(zone|variance_stratum|certainty)_[0-9]+)$",
     names(d),
     value = TRUE
   )
@@ -170,7 +170,7 @@ certainty_zone_pik <- function(plan) {
   psu <- plan$psu
   zone_key <- paste(psu$stratum, psu$.zone)
   ifelse(
-    psu$certainty,
+    psu$.certainty,
     1,
     plan$params$n_psu_per_zone * psu$N / ave(psu$N, zone_key, FUN = sum)
   )
@@ -190,7 +190,7 @@ certainty_zone_design <- function(
 }
 
 ## One stratum whose plan draws a single PSU, so the whole design has one
-## zone and its one variance group has no partner.
+## zone and its one variance stratum has no partner.
 certainty_single_zone_fixture <- function() {
   psu <- data.frame(
     psu_id = sprintf("A%02d", 1:10),

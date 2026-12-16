@@ -6,7 +6,7 @@
 ##   v = sum_g n_g / (n_g - 1) * sum_{i in s_g} (t_i - tbar_g)^2,
 ##
 ## with t_i = Yhat_i / pi_i the weighted total of sampled unit i and g the
-## variance stratum it is assigned to. When each variance stratum holds a
+## variance stratum it is assigned to. When each variance stratum has a
 ## fixed number n_g of sampled units, its expectation is exact:
 ##
 ##   E[v] = sum_g n_g / (n_g - 1) *
@@ -24,7 +24,7 @@ ht_variance <- function(Y, V2, pik, pikl) {
   as.numeric(crossprod(z, delta %*% z)) + sum(V2 / pik)
 }
 
-## E[v] and the true variance. Y, V2 and pik hold one value per population
+## E[v] and the true variance. Y, V2 and pik have one value per population
 ## unit, pikl is the joint inclusion matrix of all population units and
 ## group the variance stratum of each unit. Each group's expected count
 ## sum(pik) must be its fixed sample count.

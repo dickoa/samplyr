@@ -56,7 +56,7 @@ test_that("stratified panels have equal representation per stratum", {
       stratify_by(region) |>
       draw(n = 100) |>
       execute(frame, seed = 42, panels = 4),
-    # Every stratum is taken whole: 4 x 50 requested 100 each.
+    # Every stratum is a take-all stratum: 4 x 50 requested 100 each.
     class = "samplyr_warning_census"
   )
 
@@ -113,7 +113,7 @@ test_that("clustered panels block in control order", {
   expect_identical(pool$blocks, c(4L, 4L, 4L, 4L))
   expect_identical(pool$quotas, matrix(2L, nrow = 4L, ncol = 2L))
 
-  # Each block of four PSUs in control order holds two of each panel.
+  # Each block of four PSUs in control order has two of each panel.
   panel_of <- unique(as.data.frame(asc)[c("psu", ".panel")])
   in_order <- panel_of$.panel[match(expected, as.character(panel_of$psu))]
   for (block in split(in_order, rep(1:4, each = 4))) {
@@ -322,7 +322,7 @@ test_that("labels are uniformly permuted inside a block", {
   expect_lt(max(abs(z)), 4)
 })
 
-test_that("a pool smaller than one block is assigned, not refused", {
+test_that("a pool smaller than one block is assigned, not rejected", {
   # One unit per stratum against a block size of 8 is still well defined.
   frame <- data.frame(
     id = 1:30,
@@ -382,7 +382,7 @@ test_that("the receipt records the frozen blocks and quotas", {
   expect_equal(t(realized), pool$quotas, ignore_attr = TRUE)
 })
 
-test_that("the design file carries the assignment law, not the realization", {
+test_that("the design file records the assignment rule, not the realization", {
   frame <- data.frame(
     id = 1:120,
     region = rep(c("A", "B"), each = 60),
@@ -423,7 +423,7 @@ test_that("the design file carries the assignment law, not the realization", {
   expect_false(grepl("\"A\"", raw, fixed = TRUE))
   expect_false(grepl("\"B\"", raw, fixed = TRUE))
 
-  # Replay reproduces the pools the file does not carry, exactly.
+  # Replay reproduces the pools absent from the file, exactly.
   replayed <- replay_design(read_design(path), frame)
   rebuilt <- attr(replayed, "metadata")$panel_assignment
   expect_identical(length(rebuilt$pools), length(record$pools))
@@ -564,7 +564,7 @@ test_that("a continuation keeps the assignment its master recorded", {
     master_map$.panel[match(continued_map$school_id, master_map$school_id)]
   )
 
-  # A later occasion reads the frozen pools from the receipt, not another frame.
+  # A later occasion uses the frozen pools from the receipt, not another frame.
   expect_identical(
     attr(continued, "metadata")$panel_assignment,
     attr(master, "metadata")$panel_assignment
@@ -700,7 +700,7 @@ test_that("a without-replacement ancestor contributes its cluster only", {
     samplyr:::collect_ancestor_occurrence_vars(design, 2L, sample),
     "psu"
   )
-  # Stage 3 sits below both, and stage 2 is clustered as well.
+  # Stage 3 is below both, and stage 2 is clustered as well.
   expect_identical(
     samplyr:::collect_ancestor_occurrence_vars(design, 3L, sample),
     c("psu", "hh")
@@ -719,7 +719,7 @@ test_that("a multi-hit ancestor contributes its strata, cluster and draw", {
   )
 })
 
-test_that("an ancestor that has lost its draw index is refused", {
+test_that("an ancestor without its draw index is rejected", {
   design <- ctx_design_multihit()
   sample <- execute(design, ctx_frame(), seed = 12)
   sample$.draw_1 <- NULL
@@ -731,7 +731,7 @@ test_that("an ancestor that has lost its draw index is refused", {
   )
 })
 
-test_that("an assignment stage that has lost its draw index is refused", {
+test_that("an assignment stage without its draw index is rejected", {
   design <- ctx_design_multihit()
   sample <- execute(design, ctx_frame(), seed = 12)
   sample$.draw_1 <- NULL
@@ -773,7 +773,7 @@ test_that("a public execution cannot assign over collapsed occurrences", {
   )
 })
 
-test_that("a missing cluster or stratum column is the same refusal", {
+test_that("a missing cluster or stratum column gives the same error", {
   design <- ctx_design()
   sample <- execute(design, ctx_frame(), seed = 11)
 
@@ -824,7 +824,7 @@ test_that("the context resolves a lower stage's key, pools and certainty", {
   expect_identical(context$unit, "cluster")
 })
 
-test_that("the context takes the draw index of a multi-hit assignment stage", {
+test_that("the context uses the draw index of a multi-hit assignment stage", {
   design <- sampling_design() |>
     add_stage() |>
     cluster_by(psu) |>
@@ -963,10 +963,10 @@ test_that("stage-2 assignment rotates households inside a retained parent", {
   sample <- execute(design, ctx_frame(), seed = 11)
   data <- ctx_assign(design, sample, 2L)$sample
 
-  # One PSU carries more than one panel, which stage-1 assignment cannot do.
+  # One PSU has more than one panel, which stage-1 assignment cannot do.
   by_psu <- tapply(data$.panel, data$psu, function(x) length(unique(x)))
   expect_true(all(by_psu > 1L))
-  # Every person of one household still carries that household's panel.
+  # Every person of one household still has that household's panel.
   by_hh <- tapply(
     data$.panel,
     paste(data$psu, data$hh),
@@ -977,7 +977,7 @@ test_that("stage-2 assignment rotates households inside a retained parent", {
 
 test_that("certainty at the assignment stage decides permanence, not below", {
   frame <- ctx_frame()
-  # One household in every PSU is large enough to be selected for sure.
+  # One household in every PSU is large enough to be selected with certainty.
   frame$hh_mos <- ifelse(frame$hh == 1L, 400, 10)
 
   design <- sampling_design() |>
@@ -1101,7 +1101,7 @@ test_that("a stage stratified by its own parent names that parent once", {
 
 ## One class per defect kind
 
-test_that("the panel count refusal carries a class, like every other in the file", {
+test_that("the panel count error has a class, like every other error of the file", {
   expect_error(
     execute(
       sampling_design() |> draw(n = 5),
@@ -1130,7 +1130,7 @@ test_that("the panel count refusal carries a class, like every other in the file
 
 ## The two schedule paths ask the same questions
 
-test_that("a defect in either schedule kind carries the same class", {
+test_that("a defect in either kind of schedule has the same class", {
   # Both paths share one implementation, so this pins the class pairing.
   frame <- data.frame(id = 1:200)
   master_schedule <- data.frame(
@@ -1263,7 +1263,7 @@ test_that("one renderer serves both stratum labels", {
   )
 })
 
-test_that("one take computation, which is where a malformed quotas surfaces", {
+test_that("malformed quotas are detected in the one computation of block counts", {
   pool <- list(
     quotas = matrix(c(2L, 1L, 1L, 1L, 1L, 1L, 1L, 1L), nrow = 2, byrow = TRUE),
     blocks = c(5L, 4L)

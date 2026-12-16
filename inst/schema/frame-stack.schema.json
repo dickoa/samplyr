@@ -73,7 +73,7 @@
           "type": "string",
           "minLength": 1
         },
-        "probabilities": {
+        "probability_type": {
           "type": "string",
           "minLength": 1
         },
@@ -129,7 +129,7 @@
         "algorithm",
         "replacement",
         "sample_size",
-        "probabilities",
+        "probability_type",
         "probability_quantity",
         "probability_quality"
       ],
@@ -160,7 +160,7 @@
               "sample_size": {
                 "const": "fixed"
               },
-              "probabilities": {
+              "probability_type": {
                 "const": "equal"
               },
               "probability_quantity": {
@@ -197,7 +197,7 @@
               "sample_size": {
                 "const": "fixed"
               },
-              "probabilities": {
+              "probability_type": {
                 "const": "equal"
               },
               "probability_quantity": {
@@ -234,7 +234,7 @@
               "sample_size": {
                 "const": "fixed"
               },
-              "probabilities": {
+              "probability_type": {
                 "const": "equal"
               },
               "probability_quantity": {
@@ -271,7 +271,7 @@
               "sample_size": {
                 "const": "random"
               },
-              "probabilities": {
+              "probability_type": {
                 "const": "equal"
               },
               "probability_quantity": {
@@ -308,7 +308,7 @@
               "sample_size": {
                 "const": "fixed"
               },
-              "probabilities": {
+              "probability_type": {
                 "const": "unequal"
               },
               "probability_quantity": {
@@ -345,7 +345,7 @@
               "sample_size": {
                 "const": "fixed"
               },
-              "probabilities": {
+              "probability_type": {
                 "const": "unequal"
               },
               "probability_quantity": {
@@ -382,7 +382,7 @@
               "sample_size": {
                 "const": "fixed"
               },
-              "probabilities": {
+              "probability_type": {
                 "const": "unequal"
               },
               "probability_quantity": {
@@ -419,7 +419,7 @@
               "sample_size": {
                 "const": "fixed"
               },
-              "probabilities": {
+              "probability_type": {
                 "const": "unequal"
               },
               "probability_quantity": {
@@ -456,7 +456,7 @@
               "sample_size": {
                 "const": "random"
               },
-              "probabilities": {
+              "probability_type": {
                 "const": "unequal"
               },
               "probability_quantity": {
@@ -493,7 +493,7 @@
               "sample_size": {
                 "const": "fixed"
               },
-              "probabilities": {
+              "probability_type": {
                 "const": "unequal"
               },
               "probability_quantity": {
@@ -530,7 +530,7 @@
               "sample_size": {
                 "const": "fixed"
               },
-              "probabilities": {
+              "probability_type": {
                 "const": "unequal"
               },
               "probability_quantity": {
@@ -567,7 +567,7 @@
               "sample_size": {
                 "const": "fixed"
               },
-              "probabilities": {
+              "probability_type": {
                 "const": "unequal"
               },
               "probability_quantity": {
@@ -604,7 +604,7 @@
               "sample_size": {
                 "const": "fixed"
               },
-              "probabilities": {
+              "probability_type": {
                 "const": "unequal"
               },
               "probability_quantity": {
@@ -641,7 +641,7 @@
               "sample_size": {
                 "const": "fixed"
               },
-              "probabilities": {
+              "probability_type": {
                 "const": "unequal"
               },
               "probability_quantity": {
@@ -678,7 +678,7 @@
               "sample_size": {
                 "const": "fixed"
               },
-              "probabilities": {
+              "probability_type": {
                 "const": "equal_or_unequal"
               },
               "probability_quantity": {
@@ -715,7 +715,7 @@
               "sample_size": {
                 "const": "fixed"
               },
-              "probabilities": {
+              "probability_type": {
                 "const": "equal_or_unequal"
               },
               "probability_quantity": {
@@ -752,7 +752,7 @@
               "sample_size": {
                 "const": "fixed"
               },
-              "probabilities": {
+              "probability_type": {
                 "const": "equal_or_unequal"
               },
               "probability_quantity": {
@@ -789,7 +789,7 @@
               "sample_size": {
                 "const": "fixed"
               },
-              "probabilities": {
+              "probability_type": {
                 "const": "equal_or_unequal"
               },
               "probability_quantity": {
@@ -859,7 +859,7 @@
                   }
                 ]
               },
-              "variance_group": {
+              "variance_stratum": {
                 "anyOf": [
                   {
                     "type": "integer",
@@ -3221,7 +3221,7 @@
                   "const": "samplyr/common-sampling-method"
                 },
                 "version": {
-                  "const": 2
+                  "const": 3
                 }
               },
               "required": [
@@ -3338,7 +3338,7 @@
                   "const": "samplyr/common-sampling-method"
                 },
                 "version": {
-                  "const": 2
+                  "const": 3
                 }
               },
               "required": [

@@ -134,7 +134,7 @@ test_that("cluster elimination is unbiased too, and is not the clustered method"
   expect_false(isTRUE(all.equal(extended, clustered)))
 })
 
-test_that("singleton clusters lose the units that have no link of their own", {
+test_that("singleton clusters lose the units that have no separate link", {
   skip_if_slow()
   samples <- gwsm_all_samples()
   totals <- vapply(
@@ -146,7 +146,7 @@ test_that("singleton clusters lose the units that have no link of their own", {
     numeric(1)
   )
 
-  # Every unit its own cluster leaves t5 uncovered, so the bias is H3 plus t5.
+  # With every unit as a separate cluster, t5 is uncovered: the bias is H3 + t5.
   expect_equal(mean(totals), 1111 - 100)
 })
 
@@ -174,7 +174,7 @@ test_that("the three within modes give three distinct weights", {
 
 ## Constraint 2.1: the two findings that point in opposite directions
 
-test_that("a unit with no link of its own carries its cluster's weight", {
+test_that("a unit with no direct link receives the weight of its cluster", {
   skip_if_slow()
   s <- gwsm_all_samples()[["ac"]]
   r <- gwsm_share(s, "cluster")
@@ -239,7 +239,7 @@ test_that("a supplied multiplicity that differs from the links is used as given"
     supplied$.weight[supplied$tid == "t1"],
     counted$.weight[counted$tid == "t1"]
   )))
-  # Cluster denominator 5, not 3: `a` carries two links into H1 and `b` one.
+  # Cluster denominator 5, not 3: `a` has two links into H1 and `b` one.
   expect_equal(
     supplied$.weight[supplied$tid == "t1"],
     2 * (2 / 5) + 2 * (1 / 5)
@@ -314,7 +314,7 @@ test_that("a supplied multiplicity must be a finite whole count", {
   )
 })
 
-test_that("multiplicity has no default and says why", {
+test_that("multiplicity has no default, and the error gives the reason", {
   skip_if_slow()
   s <- gwsm_all_samples()[["ab"]]
 
@@ -348,12 +348,12 @@ test_that("within has no default and is never inferred", {
   )
 })
 
-test_that("the markers refuse to be called on their own", {
+test_that("the markers stop with an error when called alone", {
   expect_error(complete_links(), class = "samplyr_error_marker_misused")
   expect_error(extend_links(x), class = "samplyr_error_marker_misused")
 })
 
-test_that("extend_links refuses a supplied multiplicity that varies in a cluster", {
+test_that("with extend_links, a supplied multiplicity must be constant in a cluster", {
   skip_if_slow()
   s <- gwsm_all_samples()[["ab"]]
   targets <- gwsm_targets()
@@ -423,7 +423,7 @@ test_that("the result keeps the source design and reports the shared contract", 
   )
 })
 
-test_that("coverage is recorded, and the unasked question is distinguishable", {
+test_that("coverage is recorded, and a reached scope records no unreachable cluster", {
   skip_if_slow()
   s <- gwsm_all_samples()[["ab"]]
 
@@ -440,14 +440,14 @@ test_that("coverage is recorded, and the unasked question is distinguishable", {
   expect_identical(cov_reached$target_scope, "reached")
   expect_null(cov_reached$orphan_clusters)
   expect_identical(cov_pop$target_scope, "population")
-  # H3 has no links at all, and only population scope can say so.
+  # H3 has no links at all, and only population scope shows it.
   expect_identical(cov_pop$orphan_clusters, "H3")
   expect_identical(cov_pop$n_target_clusters, 3L)
 })
 
 ## Validation
 
-test_that("duplicate link rows are refused rather than double counted", {
+test_that("duplicate link rows are rejected, not counted twice", {
   skip_if_slow()
   s <- gwsm_all_samples()[["ab"]]
   links <- rbind(gwsm_links(), gwsm_links()[1, ])
@@ -466,7 +466,7 @@ test_that("duplicate link rows are refused rather than double counted", {
   )
 })
 
-test_that("a link from a selected unit to an unknown target is refused", {
+test_that("a link from a selected unit to an unknown target is rejected", {
   skip_if_slow()
   s <- gwsm_all_samples()[["ab"]]
   targets <- gwsm_targets()[gwsm_targets()$tid != "t2", ]
@@ -560,7 +560,7 @@ test_that("keys must exist, match in type, and be complete", {
   )
 })
 
-test_that("a target key naming two rows is refused", {
+test_that("a target key that identifies two rows is rejected", {
   skip_if_slow()
   s <- gwsm_all_samples()[["ab"]]
   targets <- gwsm_targets()
@@ -580,7 +580,7 @@ test_that("a target key naming two rows is refused", {
   )
 })
 
-test_that("a generated column the register already uses is refused", {
+test_that("a generated column name used by the register is rejected", {
   skip_if_slow()
   s <- gwsm_all_samples()[["ab"]]
   targets <- gwsm_targets()
@@ -600,7 +600,32 @@ test_that("a generated column the register already uses is refused", {
   )
 })
 
-test_that("share_weights refuses a sample whose weights are already shared", {
+# Only the generated link columns were checked in targets, so a .weight
+# column was replaced and a .sample_id column was kept in the result.
+test_that("a column name reserved by samplyr in targets is rejected", {
+  skip_if_slow()
+  s <- gwsm_all_samples()[["ab"]]
+  for (col in c(".weight", ".sample_id", ".weight_1", ".replicate")) {
+    targets <- gwsm_targets()
+    targets[[col]] <- 1
+    expect_error(
+      share_weights(
+        s,
+        targets,
+        gwsm_links(),
+        by = c(unit = "unit"),
+        to = c(tid = "tid"),
+        within = hh,
+        multiplicity = complete_links()
+      ),
+      col,
+      fixed = TRUE,
+      class = "samplyr_error_frame_reserved_names"
+    )
+  }
+})
+
+test_that("share_weights rejects a sample whose weights are already shared", {
   skip_if_slow()
   s <- gwsm_all_samples()[["ab"]]
   r <- gwsm_share(s, "cluster")
@@ -619,7 +644,7 @@ test_that("share_weights refuses a sample whose weights are already shared", {
   )
 })
 
-test_that("share_weights refuses a modified sample and a non-sample", {
+test_that("share_weights rejects a modified sample and an object that is not a sample", {
   skip_if_slow()
   s <- gwsm_all_samples()[["ab"]]
 
@@ -667,9 +692,9 @@ test_that("dots must be empty and later arguments are matched by name", {
   )
 })
 
-## What the object says about itself
+## Print and summary of a shared sample
 
-test_that("print and summary say the weights are shared and the design is not", {
+test_that("print and summary report that the weights are shared and the design is not", {
   skip_if_slow()
   s <- gwsm_all_samples()[["ab"]]
   r <- gwsm_share(s, "cluster", target_scope = "population")
@@ -682,7 +707,7 @@ test_that("print and summary say the weights are shared and the design is not", 
   block <- txt[which(txt == "Weight share") + 1:3]
   expect_match(block[1], "^  links     hh, [0-9]+/[0-9]+ clusters reached$")
   expect_match(block[2], "^  coverage  [0-9]+/[0-9]+ clusters reachable$")
-  expect_match(block[3], "^  unlinked  [0-9]+ units? carr")
+  expect_match(block[3], "^  unlinked  [0-9]+ units? receives? the weight of")
   expect_true(any(startsWith(txt, "Source stage 1")))
 })
 
@@ -715,7 +740,7 @@ test_that("a shared summary describes its stages from the source sample", {
     add_stage() |>
     draw(n = 2)
   stage_lines <- function(x) {
-    # The heading says whether the stage describes a source sample.
+    # The heading shows whether the stage describes a source sample.
     txt <- capture.output(summary(x))
     txt <- txt[seq(grep("tage 1$", txt), which(txt == "Weights") - 1L)]
     txt[!grepl("tage [0-9]+$", txt)]
@@ -751,7 +776,7 @@ test_that("a real shared sample meets the weight gates", {
   s <- gwsm_all_samples()[["ab"]]
   r <- gwsm_share(s, "cluster")
 
-  # The linearized route takes it as its source-target contributions.
+  # The linearized export uses it as its source-target contributions.
   expect_false(is_null(attr(as_svydesign(r), "samplyr_weight_share")))
   expect_no_error(suppressWarnings(
     as_svrepdesign(r, type = "subbootstrap"),
@@ -898,7 +923,7 @@ test_that("share_weights accepts .data[[col]] in within and multiplicity", {
   expect_identical(pronoun_wlinks$.weight, bare_wlinks$.weight)
 })
 
-test_that("every declarative marker refuses the same way", {
+test_that("every marker stops with the same error when called alone", {
   withr::local_options(cli.num_colors = 1L, cli.unicode = FALSE)
   owners <- list(
     complete_links = c(
@@ -1004,7 +1029,7 @@ test_that("by must identify the sample's rows", {
       multiplicity = complete_links()
     )
   )
-  # A later phase carries the hits it reached under their phase-1 draw.
+  # A later phase keeps the hits it reached under their phase-1 draw.
   phase2 <- sampling_design() |> draw(n = 12) |> execute(hits, seed = 4)
   expect_gt(anyDuplicated(phase2$ea), 0)
   shared <- share_weights(

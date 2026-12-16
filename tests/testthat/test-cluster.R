@@ -1,6 +1,6 @@
 # Coverage for cluster_by() input guards.
 
-test_that("cluster_by requires a sampling_design", {
+test_that("cluster_by() requires a sampling_design", {
   expect_error(
     cluster_by(list(), ea),
     "sampling_design",
@@ -8,7 +8,7 @@ test_that("cluster_by requires a sampling_design", {
   )
 })
 
-test_that("cluster_by requires at least one variable", {
+test_that("cluster_by() requires at least one variable", {
   design <- sampling_design()
   expect_error(
     cluster_by(design),
@@ -17,7 +17,7 @@ test_that("cluster_by requires at least one variable", {
   )
 })
 
-test_that("cluster_by rejects expressions and tidy-select helpers", {
+test_that("cluster_by() rejects expressions and tidy-select helpers", {
   design <- sampling_design()
   expect_error(
     cluster_by(design, starts_with("ea")),
@@ -25,12 +25,12 @@ test_that("cluster_by rejects expressions and tidy-select helpers", {
   )
 })
 
-test_that("cluster_by rejects a second clustering on the same stage", {
+test_that("cluster_by() rejects a second clustering of the same stage", {
   design <- sampling_design() |>
     cluster_by(cluster)
   expect_error(
     cluster_by(design, stratum),
-    "Clustering already defined",
+    "Clustering is already defined",
     class = "samplyr_error_stage_duplicate"
   )
 })
@@ -82,7 +82,7 @@ test_that("cluster ids numbered within strata are read within them", {
   expect_true(validate_frame(nested, frame))
 })
 
-test_that("nest = FALSE refuses ids repeated across strata", {
+test_that("nest = FALSE rejects ids repeated across strata", {
   frame <- nested_ids_frame()
   design <- sampling_design() |>
     add_stage("Town") |>
@@ -105,17 +105,21 @@ test_that("nest = FALSE refuses ids repeated across strata", {
       "Cluster ids in town repeat across strata of county",
       fixed = TRUE
     )
-    expect_match(msg, "declares them unique with `nest = FALSE`", fixed = TRUE)
     expect_match(
       msg,
-      "cluster \"1\" would join rows from 3 strata",
+      "the ids must be unique, and cluster",
+      fixed = TRUE
+    )
+    expect_match(
+      msg,
+      "cluster \"1\" would contain rows from 3 strata",
       fixed = TRUE
     )
     expect_match(msg, "drop `nest = FALSE`", fixed = TRUE)
   }
 })
 
-test_that("later-stage cluster ids are judged within their parent", {
+test_that("later-stage cluster ids are checked within their parent", {
   frame <- nested_ids_frame()
   later <- function(nest) {
     sampling_design() |>
@@ -129,7 +133,7 @@ test_that("later-stage cluster ids are judged within their parent", {
       draw(n = 1)
   }
   # Block ids repeat across towns, and each block lies in one stratum, so
-  # the stage takes every block.
+  # every block is selected at the stage.
   expect_warning(
     s <- execute(later(FALSE), frame, seed = 1),
     class = "samplyr_warning_census"
@@ -160,7 +164,7 @@ test_that("later-stage cluster ids are judged within their parent", {
   )
   expect_match(
     msg,
-    "cluster \"A/1/1\" would join rows from 3 strata",
+    "cluster \"A/1/1\" would contain rows from 3 strata",
     fixed = TRUE
   )
 })
@@ -189,9 +193,9 @@ reach_listing <- function() {
   )
 }
 
-test_that("rows under a parent missing from the stage above are not judged", {
+test_that("rows under a parent absent from the stage above are not checked", {
   psus <- data.frame(psu = 1:6)
-  # Block 1 of PSU 99 sits in two strata, and has two sizes.
+  # Block 1 of PSU 99 is in two strata, and has two sizes.
   stray <- data.frame(psu = 99L, nbr = c(1, 2), blk = 1L, m = c(1, 2))
   register <- rbind(reach_listing(), stray)
 
@@ -209,7 +213,7 @@ test_that("rows under a parent missing from the stage above are not judged", {
   }
 })
 
-test_that("a continuation judges only the parents it selected", {
+test_that("a continuation checks only the selected parents", {
   listing <- reach_listing()
   design <- reach_design()
   s1 <- execute(design, listing, seed = 1, stages = 1)
@@ -274,7 +278,7 @@ test_that("a continuation judges only the parents it selected", {
   )
 })
 
-test_that("a later-stage cluster defect is refused whatever the seed", {
+test_that("a later-stage cluster defect is rejected with every seed", {
   skip_if_slow()
   listing <- reach_listing()
   spanning <- rbind(
@@ -333,7 +337,7 @@ two_by_two_frame <- function() {
   frame
 }
 
-test_that("nested towns get the probabilities of a hand computation", {
+test_that("nested towns have the probabilities of a hand computation", {
   skip_if_slow()
   frame <- two_by_two_frame()
   design <- sampling_design() |>
@@ -349,7 +353,7 @@ test_that("nested towns get the probabilities of a hand computation", {
       classes = "samplyr_message_singleton_pool"
     ))
     expect_identical(nrow(s), 4L)
-    # One town per stratum, two of its own elements, weight 2 * size / 2.
+    # One town per stratum, two of its elements, weight 2 * size / 2.
     expect_identical(as.vector(table(unique(s[c("st", "town")])$st)), c(1L, 1L))
     expect_true(all(table(paste(s$st, s$town)) == 2L))
     expect_true(all(s$el <= s$size))
@@ -371,7 +375,7 @@ test_that("nested towns get the probabilities of a hand computation", {
   expect_equal(joint[1, 2], prod(pik))
 })
 
-test_that("nesting selects what a global id selects, method by method", {
+test_that("nested ids give the selection of a global id, method by method", {
   skip_if_slow()
   frame <- two_by_two_frame()
   frame$prn <- c(0.2, 0.7, 0.4, 0.9)[match(frame$gid, unique(frame$gid))]
@@ -418,7 +422,7 @@ test_that("nesting selects what a global id selects, method by method", {
   }
 })
 
-test_that("every entry point reads nested ids like the explicit key", {
+test_that("every entry point reads nested ids as the explicit key", {
   frame <- nested_ids_frame()
   frame$m <- frame$town + 2
   build <- function(clusters) {
@@ -477,7 +481,7 @@ test_that("every entry point reads nested ids like the explicit key", {
   expect_equal(survey::SE(vn), survey::SE(ve))
 })
 
-test_that("a register for a later stage needs the strata only when ids repeat", {
+test_that("a frame for a later stage requires the strata only when ids repeat", {
   frame <- nested_ids_frame()
   towns <- unique(frame[c("county", "town")])
   design <- sampling_design() |>
@@ -503,7 +507,7 @@ test_that("a register for a later stage needs the strata only when ids repeat", 
   )
   expect_match(
     cli::ansi_strip(conditionMessage(cnd)),
-    "is missing county",
+    "must contain county",
     fixed = TRUE
   )
 
@@ -577,7 +581,7 @@ test_that("nest is a single TRUE or FALSE and has no effect without strata", {
   )
 })
 
-test_that("nesting is resolved at execution and written as declared", {
+test_that("nesting is resolved at execution and written to the design file as declared", {
   frame <- nested_ids_frame()
   design <- sampling_design() |>
     stratify_by(county) |>
@@ -591,7 +595,7 @@ test_that("nesting is resolved at execution and written as declared", {
   expect_true("  cluster   town (within county)" %in% printed)
   expect_true("  cluster   town" %in% format(design))
 
-  # The file carries the declaration, not a resolution of one frame.
+  # The file contains the declaration, not a resolution of one frame.
   path <- withr::local_tempfile(fileext = ".json")
   write_design(get_design(s), path)
   restored <- read_design(path)
@@ -612,7 +616,7 @@ test_that("nesting is resolved at execution and written as declared", {
   expect_false(read_design(path)$stages[[1]]$clusters$nest)
 })
 
-test_that("only rows a stage can reach decide whether its key gains strata", {
+test_that("only the rows reachable at a stage determine whether the strata join its key", {
   skip_if_slow()
   psus <- data.frame(psu = 1:4)
   blocks <- data.frame(
@@ -633,7 +637,7 @@ test_that("only rows a stage can reach decide whether its key gains strata", {
       add_stage() |>
       draw(n = 2)
   }
-  # Block 1 of a PSU the first register does not hold sits in both strata.
+  # Block 1 of a PSU absent from the first register is in both strata.
   stray <- data.frame(psu = 99L, st = c("a", "b"), blk = 1L)
   frames <- list(psus, rbind(blocks, stray), homes)
   clean <- list(psus, blocks, homes)
@@ -660,14 +664,14 @@ test_that("only rows a stage can reach decide whether its key gains strata", {
     classes = "samplyr_message_singleton_pool"
   ))
 
-  # The same rows decide the refusal under nest = FALSE.
+  # The same rows give the error under nest = FALSE.
   expect_no_error(suppressMessages(
     execute(design(FALSE), frames, seed = 1),
     classes = "samplyr_message_singleton_pool"
   ))
 
-  # Under a PSU the first register holds, the repeat is reached: the key
-  # gains st, the household register must carry it, and nest = FALSE refuses.
+  # Under a PSU of the first register, the repeat is reached: the key gains st,
+  # the household register must contain it, and nest = FALSE is an error.
   reached <- rbind(blocks, data.frame(psu = 2L, st = "b", blk = 1L))
   homes_st <- merge(reached, data.frame(hh = 1:3))
   s <- suppressMessages(
@@ -723,7 +727,7 @@ test_that("a stratified stage inside clusters allocates within each cluster", {
   )
 })
 
-test_that("within-cluster sampling handles dots in cluster variable values", {
+test_that("within-cluster sampling reads dots in cluster variable values", {
   # ("A.B", "C") and ("A", "B.C") both paste to "A.B.C" with sep = ".".
   frame <- data.frame(
     region = c("A.B", "A.B", "A", "A"),
@@ -747,7 +751,7 @@ test_that("within-cluster sampling handles dots in cluster variable values", {
   expect_equal(n_clusters, 2)
 })
 
-test_that("a cluster draw keeps whole clusters and weighs them by clusters over n", {
+test_that("a cluster draw selects whole clusters, with weight N / n over clusters", {
   frame <- data.frame(cluster_id = c(1, 2, 2, 3, 3, 3), id = 1:6)
   result <- sampling_design() |>
     cluster_by(cluster_id) |>

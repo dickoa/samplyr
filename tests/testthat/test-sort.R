@@ -164,7 +164,7 @@ test_that("serp produces correct pattern for 4 variables", {
 
   result <- df[order(serp(df$A, df$B, df$C, df$D)), ]
 
-  # At A=2 the snake carries on from where it stopped rather than restarting.
+  # At A=2 the snake continues from where it stopped rather than restarting.
   expect_identical(
     paste0(result$A, result$B, result$C, result$D),
     c(
@@ -217,7 +217,7 @@ test_that("serp is a snake at every level, for even and odd cardinalities", {
 })
 
 test_that("serp snakes through a ragged hierarchy", {
-  # Unequal numbers of children leave no fixed radix to carry.
+  # Unequal numbers of children give no fixed radix to propagate.
   df <- do.call(
     rbind,
     lapply(1:4, function(a) {
@@ -303,7 +303,7 @@ test_that("a control column named like a function is still a column", {
       class = "samplyr_error_frame_missing_vars",
       info = column
     )
-    # A control that varies inside a cluster is refused under that name too.
+    # A control that varies inside a cluster is an error under that name too.
     varying <- frame
     varying[[column]] <- seq_len(nrow(varying))
     clustered <- sampling_design() |>

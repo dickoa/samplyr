@@ -1,37 +1,32 @@
 #' Create a sampling design
 #'
-#' `sampling_design()` is the entry point for creating survey sampling
-#' specifications. It creates an empty design object that can be built
-#' up using pipe-able verbs like [stratify_by()], [cluster_by()],
-#' [draw()], and [add_stage()].
+#' `sampling_design()` creates an empty sampling design. Use [stratify_by()],
+#' [cluster_by()], [draw()] and [add_stage()] to specify the design, and
+#' [execute()] to select units from a frame.
 #'
-#' @param title Optional character string providing a title for the design.
-#'   Useful for documentation and printing purposes.
+#' @param title Optional character string, the title of the design. It is
+#'   printed with the design and stored in the design file.
 #'
-#' @return A `sampling_design` object that can be piped to other design
+#' @return A `sampling_design` object, to pipe to the other design
 #'   functions.
 #'
 #' @details
-#' The sampling design paradigm separates the specification of a sampling
-#' plan from its execution. This allows designs to be:
-#'
-#' - Reused across different data frames
-#' - Partially executed (e.g., stage by stage)
-#' - Inspected and validated before execution
-#' - Documented and shared
-#'
-#' The design specification is frame-independent: it describes *how* to sample,
-#' not *what* to sample from.
+#' A design is specified separately from the frame and from its execution.
+#' It states how units are selected, not the frame they are selected from.
+#' The same design can therefore be executed on different frames, executed
+#' one stage at a time, checked with [validate_frame()] before selection,
+#' and saved with [write_design()].
 #'
 #' @section Design flow:
-#' A design is a sequence of stages, and each stage is written in this order:
+#' A design is a sequence of stages, and each stage is written in this
+#' order:
 #'
 #' 1. [stratify_by()] and [cluster_by()], each optional and used at most once,
 #'    in either order.
 #' 2. [draw()], required, which closes the stage.
 #'
-#' [add_stage()] then opens the next stage, and [execute()] runs the design.
-#' A single-stage design needs no `add_stage()`.
+#' [add_stage()] then starts the next stage, and [execute()] selects the
+#' sample. Omit `add_stage()` in a single-stage design.
 #' ```r
 #' sampling_design() |>
 #'   stratify_by(...) |>
@@ -40,26 +35,28 @@
 #'   execute(frame)
 #' ```
 #'
-#' `draw()` reads the stage's strata and clusters when it is called. They decide
-#' which forms of `n`, `frac` and the certainty thresholds are valid, whether
-#' `min_n` and `max_n` apply, and how an svyplan plan is taken. Once a stage has
-#' its `draw()`, a `stratify_by()`, a `cluster_by()` or a second `draw()` on it
-#' is refused. The same holds for a design from [read_design()] or
-#' [get_design()], whose last stage is closed. Extend it with `add_stage()`.
+#' [draw()] reads the strata and clusters of the stage when it is called. They
+#' determine which forms of `n`, `frac` and the certainty thresholds are valid,
+#' whether `min_n` and `max_n` apply, and how an svyplan plan is read. After the
+#' [draw()] of a stage, [stratify_by()], [cluster_by()] or a second [draw()] on
+#' that stage stops with an error. In a design restored with [read_design()],
+#' complete an unfinished stage with [draw()], and use [add_stage()] once the
+#' last stage is complete. The last stage of a design from [get_design()] is
+#' complete, so extend that design with [add_stage()].
 #'
 #' @examples
-#' # Simple random sample of 100 EAs
+#' ## Simple random sample of 100 EAs
 #' sampling_design() |>
 #'   draw(n = 100) |>
 #'   execute(bfa_eas, seed = 1)
 #'
-#' # Stratified sample with proportional allocation
+#' ## Stratified sample with proportional allocation
 #' sampling_design(title = "Burkina Faso EA Survey") |>
 #'   stratify_by(region, alloc = "proportional") |>
 #'   draw(n = 400) |>
 #'   execute(bfa_eas, seed = 2)
 #'
-#' # Two-stage cluster sample of districts and EAs
+#' ## Two-stage cluster sample of districts and EAs
 #' zwe_frame <- zwe_eas |>
 #'   dplyr::mutate(district_hh = sum(households), .by = district)
 #'
@@ -121,11 +118,12 @@ sampling_design <- function(title = NULL) {
   validate_sampling_design(design)
 }
 
-#' Refuse a frame where the design goes
+#' Stop with an error for a frame passed in place of the design
 #'
-#' A design is built without its frame and meets it in `execute()`. The
-#' three first mistakes, `sampling_design(frame)`, `frame |> draw()` and
-#' `execute(frame, design)`, are each refused with a message that names it.
+#' A design is built without its frame, and the frame is passed to
+#' `execute()`. The three common mistakes, `sampling_design(frame)`,
+#' `frame |> draw()` and `execute(frame, design)`, each stop with an error
+#' that identifies the mistake.
 #' @noRd
 abort_frame_misplaced <- function(
   verb,
@@ -133,11 +131,11 @@ abort_frame_misplaced <- function(
   call = caller_env()
 ) {
   what <- if (identical(verb, "sampling_design")) {
-    "{.fn sampling_design} takes a title, not a frame."
+    "{.fn sampling_design} accepts a title, not a frame."
   } else if (identical(verb, "execute")) {
-    "{.fn execute} takes the design first and the frame after it."
+    "{.fn execute} requires the design first and the frame after it."
   } else {
-    "{.fn {verb}} takes a design, not a frame."
+    "{.fn {verb}} accepts a design, not a frame."
   }
   fix <- if (identical(verb, "execute") && design_given) {
     "Swap them: {.code execute(design, frame)}."
@@ -153,13 +151,13 @@ abort_frame_misplaced <- function(
   )
 }
 
-#' Does the design alone prove that a stage takes every unit?
+#' Does the design alone prove that every unit is selected at a stage?
 #'
 #' A fraction of one, as one value or as a table of ones, with a fixed-size
-#' draw without replacement and no cap on the take. A named `n` or an `n`
-#' table covers every stratum of the frame, so one whose entries are all
-#' `Inf` takes every unit too, whatever the method (`check_take_all()`). A
-#' finite size needs the frame to show it.
+#' draw without replacement and no cap on the sample size. A named `n` or an
+#' `n` table covers every stratum of the frame, so one whose entries are all
+#' `Inf` selects every unit too, regardless of the method
+#' (`check_take_all()`). For a finite size only the frame can show it.
 #' @noRd
 design_takes_every_unit <- function(draw) {
   if (all(design_whole_pools(draw) %||% FALSE)) {
@@ -177,7 +175,7 @@ design_takes_every_unit <- function(draw) {
     !is_random_size_method(draw)
 }
 
-#' The pools a stage's named `n` or `n` table declares taken whole
+#' The pools that a stage's named `n` or `n` table declares as take-all
 #'
 #' One flag per entry, `TRUE` for `Inf`.
 #' @return `NULL` when the stage declares no `Inf`.
@@ -194,10 +192,10 @@ design_whole_pools <- function(draw) {
   whole
 }
 
-#' Refuse a combination of stages no execution supports
+#' Stop with an error for a combination of stages that no execution supports
 #'
 #' Shared by `execute()` and every route that resolves a design without
-#' drawing, so none of them accepts a design `execute()` refuses.
+#' drawing, so none of them accepts a design that `execute()` rejects.
 #' @noRd
 check_design_stage_constraints <- function(stages, call = rlang::caller_env()) {
   check_one_reserve_stage(stages, call = call)
@@ -211,10 +209,16 @@ check_design_stage_constraints <- function(stages, call = rlang::caller_env()) {
     logical(1)
   ))
   if (length(balanced_stages) > 2) {
+    balanced_methods <- unique(vapply(
+      stages[balanced_stages],
+      function(s) s$draw_spec$method,
+      character(1)
+    ))
     abort_samplyr(
       c(
-        "Balanced sampling ({.val balanced}) is supported for at most 2 stages.",
-        "i" = "Found {.val balanced} at stages {balanced_stages}."
+        "At most two stages of a design can use a balanced method.",
+        "x" = "Stages {balanced_stages} use {.val {balanced_methods}}.",
+        "i" = "Use another method at all but two of these stages."
       ),
       call = call,
       class = "samplyr_error_draw_method_argument"
@@ -224,11 +228,11 @@ check_design_stage_constraints <- function(stages, call = rlang::caller_env()) {
   invisible(TRUE)
 }
 
-#' A balanced stage with replacement holds no sampling below it
+#' A balanced stage with replacement has no sampling below it
 #'
-#' Two hits of one unit would draw the stage below independently, and the
-#' variance of that case has no form here yet. A stage below that takes
-#' every unit is the same under every hit.
+#' Two hits of one unit would give independent subsamples at the stage
+#' below, for which no variance form is implemented. A stage below that
+#' selects every unit is the same under every hit.
 #' @noRd
 check_balanced_wr_stages <- function(stages, call = rlang::caller_env()) {
   for (i in seq_along(stages)) {
@@ -246,14 +250,14 @@ check_balanced_wr_stages <- function(stages, call = rlang::caller_env()) {
     if (any(sampled)) {
       abort_samplyr(
         c(
-          "Stage {i} is drawn with {.val {stages[[i]]$draw_spec$method}} and
-           a stage below it samples.",
-          "x" = "A unit can be hit several times, and the variance of
-                 separate subsamples of one unit has no form here yet.",
+          "Stage {i} is drawn with {.val {stages[[i]]$draw_spec$method}}, and
+           a stage below it is sampled.",
+          "x" = "A unit can be hit several times, and samplyr has no
+                 variance form for separate subsamples of one unit.",
           "i" = "Use the method at the last stage, or above stages that
-                 take every unit with {.code draw(frac = 1)}.
-                 {.val pps_chromy} draws a first stage with replacement
-                 above sampled stages."
+                 select every unit with {.code draw(frac = 1)}. Above sampled
+                 stages, use {.val pps_chromy} for minimum replacement, or a
+                 method with replacement such as {.val pps_multinomial}."
         ),
         class = "samplyr_error_draw_method_argument",
         call = call

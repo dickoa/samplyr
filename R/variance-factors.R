@@ -10,7 +10,7 @@
 #' - `"exact"`: one matrix of r rows and R columns with centered rows and
 #'   `Q Q' = m I`, where m is R with `mse` and R - 1 without, sliced to the
 #'   blocks, so the replicate variance of every total equals `u' Sigma u`.
-#'   Needs more replicates than the rank r.
+#'   Requires more replicates than the rank r.
 #' - `"fay"`: rows 2 to r + 1 of a Hadamard matrix of order K above r,
 #'   divided by `sqrt(K)`, with K replicates (Fay's generalized
 #'   replication). Exact for totals, without simulation.
@@ -19,16 +19,16 @@
 #' every factor of a row of positive weight at or above `min_factor`.
 #' @param form A `samplyr_variance_form`.
 #' @param replicates Number of replicates, ignored by `"fay"`.
-#' @param weights Base weights of the rows, used only to leave rows of
-#'   weight zero out of the choice of `tau`.
+#' @param weights Base weights of the rows, used only to exclude rows of
+#'   weight zero from the choice of `tau`.
 #'
-#' A two-phase form can carry a nested construction (`attr(form, "nested")`),
+#' A two-phase form can have a nested construction (`attr(form, "nested")`),
 #' the phase-1 factors with their mean within each phase-2 stratum replaced
-#' by the mean over the stratum's phase-1 units, plus an independent
-#' conditional part, with the same covariance. It consumes the
-#' phase-1 form's draws first, as an export of the phase-1 sample does, so
-#' the two exports share them. Its rank is that of the phase-1 form plus the
-#' conditional part's, so exact draws use it only with more replicates than
+#' by the mean over the phase-1 units of the stratum, plus an independent
+#' conditional part, with the same covariance. It uses the draws of the
+#' phase-1 form first, as an export of the phase-1 sample does, so the two
+#' exports share them. Its rank is that of the phase-1 form plus that of the
+#' conditional part, so exact draws use it only with more replicates than
 #' that, and Fay's replication never does.
 #' @return A list with `factors` (rows by replicates), `scale`, `tau`,
 #'   `rank`, `method`, `mse`, `aligned`, whether the factors continue
@@ -109,9 +109,10 @@ variance_replicate_factors <- function(
 
 #' Row perturbations of a nested two-phase construction
 #'
-#' The phase-1 perturbations of each phase-2 unit's row, plus the
-#' conditional part's. Within each phase-2 stratum not taken whole, their
-#' mean is replaced by the mean over the stratum's phase-1 units, which is
+#' The phase-1 perturbations of the row of each phase-2 unit, plus those of
+#' the conditional part. Within each phase-2 stratum that is not a census,
+#' their mean is replaced by the mean over the phase-1 units of the stratum,
+#' which is
 #' zero for a stratum whose phase-1 count is fixed (`rows1` NULL).
 #' @param phase1 The phase-1 perturbations on the rows of `nested$form1`,
 #'   or NULL to draw them from that form, the conditional part then drawing
@@ -147,8 +148,8 @@ variance_exact_draws <- function(r, replicates, mse, call) {
   if (replicates <= r) {
     abort_samplyr(
       c(
-        "Exact replicate variances need more replicates than the rank of
-         the variance form.",
+        "Exact replicate variances require more replicates than the rank of the
+         variance form.",
         "i" = "The form has rank {r}, and {.arg replicates} is {replicates}.",
         "i" = "Use at least {r + 1} replicates."
       ),

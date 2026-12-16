@@ -28,7 +28,7 @@ test_that("execute() draws 7 of 100 at frac = 0.07, per PSU as well", {
     expect_identical(nrow(s), 7L, label = rule)
   }
 
-  # The same holds in every PSU of a later stage.
+  # The same applies in every PSU of a later stage.
   frame2 <- data.frame(psu = rep(1:5, each = 100), id = 1:500)
   s2 <- sampling_design() |>
     add_stage() |>
@@ -54,7 +54,7 @@ test_that("round = 'nearest' takes halves up, as documented", {
 
 ## An allocation does not depend on the order strata arrive in
 
-# Four strata of ten and n = 6 leave two units tied across all four.
+# Four strata of ten and n = 6 give two units tied across all four.
 tied_frame <- function() {
   data.frame(
     id = 1:40,
@@ -69,7 +69,7 @@ tied_counts <- function(frame, design) {
   stats::setNames(as.vector(counts), names(counts))
 }
 
-test_that("tied strata are served in label order, whatever the frame order", {
+test_that("tied strata are served in label order, for any frame order", {
   design <- sampling_design() |>
     stratify_by(st, alloc = "proportional") |>
     draw(n = 6)

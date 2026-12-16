@@ -1,7 +1,7 @@
 ## Stage-aware panel assignment
 #
 # `panel_stage` names the stage whose selected units are assigned to panels.
-# Stage 1 rotates whole primary units. A lower stage rotates units inside
+# Stage 1 rotates complete primary units. A lower stage rotates units inside
 # parents that stay in the survey, which is the address-panel design.
 
 ps_frame <- function() {
@@ -69,7 +69,7 @@ ps_record <- function(x) attr(x, "metadata")$panel_assignment
 test_that("panel_stage = 2 rotates households inside retained parents", {
   master <- ps_master()
 
-  # Every selected PSU carries more than one panel.
+  # Every selected PSU has more than one panel.
   by_psu <- tapply(master$.panel, master$psu, function(x) length(unique(x)))
   expect_length(by_psu, 3L)
   expect_true(all(by_psu == 4L))
@@ -163,9 +163,9 @@ test_that("panel_stage = 1 is what omitting it already did", {
   expect_identical(ps_record(explicit), ps_record(implicit))
 })
 
-## Refusals
+## Errors
 
-test_that("panel_stage without panels is refused", {
+test_that("panel_stage without panels is rejected", {
   expect_error(
     execute(ps_design(), ps_frame(), seed = 1, panel_stage = 2),
     class = "samplyr_error_panel_stage_not_applicable"
@@ -200,7 +200,7 @@ test_that("panel_stage must name a stage the execution completes", {
   )
 })
 
-test_that("an unexecuted panel_stage is refused before any draw is taken", {
+test_that("an unexecuted panel_stage is rejected before any draw", {
   # A static misuse must not advance the RNG stream.
   after <- withr::with_seed(4, {
     try(
@@ -219,15 +219,15 @@ test_that("a misspelled panel_stage is named, not read as a frame", {
   )
 })
 
-test_that("an occasion takes no panel_stage", {
+test_that("an occasion accepts no panel_stage", {
   expect_error(
     execute(ps_master(), period = 2, panel_stage = 2),
     class = "samplyr_error_occasion_extra_arguments"
   )
 })
 
-test_that("a within-parent pool too small to rotate is refused", {
-  # Two households per PSU and four panels leave some occasions with no
+test_that("a within-parent pool too small to rotate is rejected", {
+  # With two households per PSU and four panels, some occasions have no
   # household.
   expect_error(
     execute(
@@ -239,7 +239,7 @@ test_that("a within-parent pool too small to rotate is refused", {
     ),
     class = "samplyr_error_panel_small_pool"
   )
-  # The opt-in promotes rather than refuses.
+  # The opt-in promotes rather than stops with an error.
   expect_warning(
     promoted <- execute(
       ps_design(hh_take = 2),
@@ -403,7 +403,7 @@ ps_stage1_assigned <- function() {
   execute(ps_design(), ps_frame(), stages = 1, seed = 3, panels = 2)
 }
 
-test_that("panels cannot be redeclared once a master carries an assignment", {
+test_that("panels cannot be declared again once a master has an assignment", {
   stage1 <- ps_stage1_assigned()
 
   expect_error(
@@ -454,7 +454,7 @@ test_that("panels cannot be redeclared once a master carries an assignment", {
   )
 })
 
-test_that("a half-assignment is refused even without new panels", {
+test_that("a partial assignment is rejected even without new panels", {
   stage1 <- ps_stage1_assigned()
 
   without_column <- stage1
@@ -504,9 +504,8 @@ test_that("a complete assignment still continues", {
 
 test_that("a window of a lower-stage master gives a constant outcome no variance", {
   skip_if_not_installed("survey")
-  # Every EA has eight households of y = 10, so the window total is the
-  # same in every sample (closed form: variance 0). Three households per EA
-  # fill four panels unevenly.
+  # Eight households of y = 10 per EA give the same window total in every sample
+  # (variance 0), and three households per EA fill four panels unevenly.
   frame <- expand.grid(hh = 1:8, ea = 1:40)
   frame$y <- 10
   frame$mos <- 10

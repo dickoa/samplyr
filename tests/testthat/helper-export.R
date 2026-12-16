@@ -3,7 +3,7 @@
 # reference variance, and the design has the expected number of stages.
 
 # survey keeps the per-stage cluster identifiers as the columns of `$cluster`.
-# A twophase2 object holds one design per phase, so it reports two counts.
+# A twophase2 object contains one design per phase, so it reports two counts.
 export_stage_count <- function(svy) {
   if (inherits(svy, "twophase2")) {
     return(c(
@@ -67,7 +67,7 @@ mc_variance_ratio <- function(design, frame, y, reps, export, seed0 = 1000L) {
   draws <- vapply(
     seq_len(reps),
     function(r) {
-      # The designs hold certainty units on purpose, reported on every run.
+      # The designs contain certainty units on purpose, reported on every run.
       s <- withCallingHandlers(
         execute(design, frame, seed = seed0 + r),
         samplyr_message_certainty_selected = function(m) {
@@ -93,7 +93,7 @@ mc_variance_ratio <- function(design, frame, y, reps, export, seed0 = 1000L) {
 quiet_approx <- function(expr) {
   withCallingHandlers(
     expr,
-    samplyr_warning_twophase_approx = function(w) {
+    samplyr_warning_twophase_approximation = function(w) {
       invokeRestart("muffleWarning")
     }
   )

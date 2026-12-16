@@ -1,15 +1,15 @@
-## A sample drawn under another rule for its chances
+## A sample drawn under another rule for its first-order values
 
-## A sample recorded by another version of samplyr or sondage can take
-## other chances when it is replayed or its frame is supplied. A chance
+## A sample recorded by another version of samplyr or sondage can have
+## other probabilities when it is replayed or its frame is supplied. A value
 ## within rounding of one that became one crossed the certainty boundary
 ## inside the 1e-9 tolerance of the comparisons, so a receipt replayed to
 ## another sample without a warning, and the joint probabilities from the
 ## frame differed from those of the sample alone. The earlier rule is
-## recreated here by drawing without setting near-whole chances whole.
+## recreated here by drawing without rounding near-integer values.
 
 drift_frame <- function() {
-  # Six units and a take of five, four of them 5e-11 below a chance of one.
+  # Six units and a sample size of five, four of them 5e-11 below 1.
   e <- 5e-11
   data.frame(
     id = 1:6,
@@ -25,7 +25,7 @@ drift_frame <- function() {
   )
 }
 
-## Execute as a version that kept sondage's chances would have
+## Execute as a version that kept sondage's values would have
 execute_unrounded <- function(design, frame, ...) {
   local_mocked_bindings(
     whole_chances_for = function(pik, method, call = NULL) pik
@@ -120,7 +120,7 @@ test_that("the digest comparison reads the selection and certainty exactly", {
 
 ## T2. Joint probabilities from the frame
 
-test_that("a frame that gives other chances than the draw took is refused", {
+test_that("a frame that gives other probabilities than the draw used is an error", {
   frame <- drift_frame()
   checked <- character(0)
   for (method in c("pps_cps", "pps_sampford", "pps_brewer")) {
@@ -130,7 +130,7 @@ test_that("a frame that gives other chances than the draw took is refused", {
       seed = 7,
       frame_digest = "full"
     )
-    # The sample alone reads the chances it was drawn with.
+    # The sample alone uses the probabilities it was drawn with.
     expect_no_error(joint_expectation(s))
     expect_error(
       joint_expectation(s, frame),
@@ -143,7 +143,7 @@ test_that("a frame that gives other chances than the draw took is refused", {
 })
 
 test_that("a frame that changes a whole number of expected hits is refused", {
-  # Unit 1 holds 2 - 5e-11 expected hits: one booked hit unrounded, two
+  # Unit 1 has 2 - 5e-11 expected hits: one booked hit unrounded, two
   # under the current rule.
   frame <- data.frame(
     id = 1:5,

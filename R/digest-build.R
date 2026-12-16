@@ -21,7 +21,7 @@
 #'   sample_row locator, which belongs to the last reached stage, and
 #'   records the reached count in its `reached_stages` attribute.
 #' @param validate Whether to validate the digest. A replicated execution
-#'   validates only the merged digest, which holds every stage it keeps.
+#'   validates only the merged digest, which contains every stage it keeps.
 #' @noRd
 build_frame_digest <- function(
   design,
@@ -173,7 +173,7 @@ build_digest_frames <- function(design, input_frames) {
       },
       n_rows = nrow(frame),
       roles = roles,
-      # Only the first executed stage receives a population frame.
+      # A population frame is passed to the first executed stage only.
       scope = if (pos == 1L) "universe" else "eligible"
     )
   })
@@ -362,7 +362,7 @@ build_digest_stage <- function(
 #' The part of a digest stage that does not depend on the selections
 #'
 #' `records` are the flattened pools without their `selected` vectors. The
-#' pools carry an `n_realized` placeholder, which the caller fills.
+#' pools have an `n_realized` placeholder, which the caller fills.
 #' @noRd
 digest_stage_skeleton <- function(
   design,
@@ -386,7 +386,7 @@ digest_stage_skeleton <- function(
   chance_kind <- first_leaf$chance_kind
   order_kind <- first_leaf$order_kind
 
-  # Record NA chances as unavailable rather than inventing values.
+  # Record NA values of `chance` as unavailable rather than inventing values.
   unavailable <- vapply(
     records,
     function(r) anyNA(r$leaf$chance),
@@ -576,9 +576,8 @@ digest_stage_skeleton <- function(
 #' per-pool selections in trace order, so the locator is positional.
 #' It is attached only after that correspondence is verified against
 #' the sample's own pool-identity columns: per-row stratum values, and
-#' the parent ancestry through the previous stage's selected keys. Any
-#' mismatch leaves the trace without locators rather than attaching
-#' wrong ones.
+#' the parent ancestry through the previous stage's selected keys. On any
+#' mismatch the trace has no locator, so a wrong one is never attached.
 #' @noRd
 attach_sample_rows <- function(stages, design, sample) {
   stage <- stages[[length(stages)]]
@@ -665,15 +664,15 @@ group_rows_by_key <- function(df, key_of) {
 #'
 #' Enumerates every parent x strata pool of the stage over the full
 #' frame and, for pools the execution never reached (their parent was
-#' not selected), resolves the first-order chances the design would
-#' have used: allocation from the draw specification, chances from the
-#' same formulas the selection engine applies. Resolution refuses,
-#' by erroring, whenever the design's chance for a pool cannot be
-#' known without running it (per-stratum allocation tables, control
-#' ordering or non-constant element chances). The caller then keeps the
-#' eligible-only stage.
+#' not selected), resolves the inclusion probabilities or expected numbers
+#' of hits under the design: the allocation from the draw specification,
+#' and the first-order values from the formulas of the selection engine.
+#' Resolution stops with an error whenever the value of a pool cannot be
+#' determined without running the selection (per-stratum allocation tables,
+#' control ordering or element values that are not constant). The caller
+#' then keeps the eligible-only stage.
 #'
-#' Resolved pools carry chance_status "design_resolved", scope
+#' Resolved pools have `chance_status` "design_resolved", scope
 #' "universe", and n_realized 0. The stage scope becomes "universe".
 #' @noRd
 expand_stage_universe <- function(
@@ -710,11 +709,16 @@ expand_stage_universe <- function(
     (identical(stage$storage, "units") ||
       identical(stage$storage, "constant"))
   if (!resolvable) {
-    abort_unresolvable("stage is not deterministically resolvable")
+    abort_unresolvable(
+      paste(
+        "The sizes or first-order values of the stage",
+        "are not determined by the design before the draw."
+      )
+    )
   }
   mos <- draw_spec$mos
   if (!is_null(mos) && !mos %in% names(frame)) {
-    abort_unresolvable("measure of size not present in the universe frame")
+    abort_unresolvable("The frame does not contain the measure of size.")
   }
 
   ancestry <- vctrs::new_data_frame(
@@ -729,7 +733,10 @@ expand_stage_universe <- function(
   ])
   if (anyNA(parent_first)) {
     abort_unresolvable(
-      "universe frame contains parents the previous stage did not record"
+      paste(
+        "The frame contains parent units that",
+        "the previous stage did not record."
+      )
     )
   }
   parent_all <- parent_first[vctrs::vec_group_id(ancestry)]
@@ -785,13 +792,19 @@ expand_stage_universe <- function(
   }
 
   if (!is_cluster) {
-    # Only element pools without MOS have one constant chance.
+    # Unreached element pools are resolved here only without a MOS or a
+    # certainty rule, which can make the first-order values vary in a pool.
     if (
       !is_null(mos) ||
         !is_null(draw_spec$certainty_size) ||
         !is_null(draw_spec$certainty_prop)
     ) {
-      abort_unresolvable("element chances vary within an unreached pool")
+      abort_unresolvable(
+        paste(
+          "The first-order values of the elements vary within",
+          "a pool that the realization did not reach."
+        )
+      )
     }
     N_vec <- lengths(groups[new_keys])
     sizes <- unique(N_vec)
@@ -890,7 +903,7 @@ expand_stage_universe <- function(
   )
 
   resolved <- if (is_null(mos)) {
-    # Without a size measure a pool's chances depend on its size alone.
+    # Without a size measure, a pool's `chance` depends on its size alone.
     sizes <- unique(N_vec)
     by_size <- lapply(sizes, function(N) {
       resolve_pool_chance(draw_spec, NULL, N)
@@ -938,17 +951,17 @@ expand_stage_universe <- function(
 
 #' Signal a pool the design alone cannot resolve
 #'
-#' Callers catch the condition and refuse with the stage named.
+#' Callers catch the condition and stop with an error that names the stage.
 #' @noRd
 abort_unresolvable <- function(reason) {
   rlang::abort(reason, class = "samplyr_exante_unresolvable", call = NULL)
 }
 
-#' Whether one pool's chances can be stored as a single constant
+#' Whether one pool's `chance` values can be stored as a single constant
 #'
-#' Equal chances are not enough under expected hits: a unit taken by the
-#' certainty rule holds its hits deterministically, which a constant
-#' cannot record, so such a pool keeps unit storage.
+#' Equal values are not enough under expected hits: a unit selected by the
+#' certainty rule has its hits deterministically, which a constant cannot
+#' record, so such a pool is stored by unit.
 #' @noRd
 digest_pool_is_constant <- function(chance_kind, chance, draw_spec, certain) {
   if (
@@ -969,12 +982,13 @@ digest_pool_is_constant <- function(chance_kind, chance, draw_spec, certain) {
   !any(flags %in% TRUE)
 }
 
-#' Which units of a digest stage were taken with certainty
+#' Which units of a digest stage were selected with certainty
 #'
 #' An inclusion probability of one is certainty. An expected hit count of
-#' one is not, so a stage drawn with replacement names its certainty units:
-#' `certain` holds, pool by pool, the positions a declared rule took. Without
-#' a rule such a stage has none to name, and the flags stay missing.
+#' one is not, so the certainty units of a stage drawn with replacement are
+#' named: `certain` contains, pool by pool, the positions selected by a
+#' declared rule. Without a rule such a stage has none to name, and the
+#' flags stay missing.
 #' @noRd
 unit_certainty_flags <- function(
   chance_kind,
@@ -1003,12 +1017,12 @@ unit_certainty_flags <- function(
   )
 }
 
-#' First-order chances of one pool, from the design alone
+#' First-order values of one pool, from the design alone
 #'
-#' Mirrors the chance computations of draw_sample() without drawing:
-#' the selection algorithm changes which units come out, never their
-#' first-order chances. Errors when the chance is not deterministic
-#' from (method, mos, n, frac).
+#' Mirrors the computation of `chance` in draw_sample() without drawing:
+#' the selection algorithm changes which units are selected, never their
+#' inclusion probabilities or expected hits. Stops with an error when the
+#' value is not determined by (method, mos, n, frac).
 #' @noRd
 resolve_pool_chance <- function(
   draw_spec,
@@ -1020,8 +1034,8 @@ resolve_pool_chance <- function(
   rlang::local_error_call(caller_env())
   if (identical(draw_spec$method_probabilities, "unknown")) {
     abort_unresolvable(paste0(
-      "the registered method declares its selection probabilities ",
-      "unknown, so they cannot be resolved from the design"
+      "The registered method declares its selection probabilities ",
+      "unknown, so they cannot be computed from the design."
     ))
   }
   method <- draw_spec$method
@@ -1045,7 +1059,8 @@ resolve_pool_chance <- function(
   } else {
     NA_real_
   }
-  # A reserve stage selects the whole list, its take plus the reserve.
+  # At a reserve stage the entire list is selected, its sample size plus the
+  # reserve.
   n_reserve <- NULL
   if (!is_null(draw_spec$reserve) && !is_null(n)) {
     check_reserve_take(n, N)
@@ -1095,8 +1110,9 @@ resolve_pool_chance <- function(
       !identical(draw_spec$certainty_overflow, "allow")
   ) {
     abort_unresolvable(paste(
-      "the certainty units outnumber the take, which execution refuses",
-      "too unless certainty_overflow = \"allow\""
+      "The number of certainty units exceeds the requested sample size.",
+      "Execution also stops with an error, unless every unit of the pool",
+      "is a certainty unit and certainty_overflow = \"allow\"."
     ))
   }
   chance <- numeric(N)
@@ -1122,18 +1138,18 @@ resolve_pool_chance <- function(
       }
     }
   }
-  # With replacement a chance of one is an expected hit, so the certainty
-  # units are named rather than read from the chance.
+  # With replacement a `chance` of one is an expected hit, so the certainty
+  # units are named rather than read from `chance`.
   list(chance = chance, n_target = n_target, certain = cert$certainty_idx)
 }
 
-#' Equal-count quantile bins of per-pool chance vectors
+#' Equal-count quantile bins of per-pool `chance` vectors
 #'
-#' Equal-count bins over the sorted chance vector, storing each bin's
+#' Equal-count bins over the sorted `chance` vector, storing each bin's
 #' mean and unit count. The n_units-weighted sum reproduces n_expected
 #' exactly, unlike an interpolated quantile grid, which is not
-#' mean-faithful under heavy skew. Pools with at most 101 units come
-#' back exact (one unit per bin).
+#' mean-faithful under heavy skew. Pools with at most 101 units are
+#' returned exact (one unit per bin).
 #' @noRd
 digest_quantile_bins <- function(chance_by_pool, pool_ids, pool_sizes) {
   n_pools <- length(chance_by_pool)
@@ -1143,7 +1159,7 @@ digest_quantile_bins <- function(chance_by_pool, pool_ids, pool_sizes) {
       length(pool_sizes) != n_pools
   ) {
     abort_internal(
-      "Internal digest invariant failed: chance vectors, pool ids, and
+      "Internal digest invariant failed: {.field chance} vectors, pool ids, and
        pool sizes must have equal lengths."
     )
   }
@@ -1164,7 +1180,7 @@ digest_quantile_bins <- function(chance_by_pool, pool_ids, pool_sizes) {
     if (!length(ch) %in% c(1L, pool_size)) {
       abort_internal(
         "Internal digest invariant failed: pool {pool_ids[[i]]} has
-         {length(ch)} stored chance values for declared size
+         {length(ch)} stored {.field chance} values for declared size
          {pool_size}."
       )
     }
@@ -1194,7 +1210,7 @@ digest_quantile_bins <- function(chance_by_pool, pool_ids, pool_sizes) {
       pool_id = rep(pool_ids[i], k),
       quantile = ((starts + ends) / 2 - 0.5) / n,
       chance = if (k == n && length(ch) == n) {
-        # A bin of one unit holds its chance as mean() returns it.
+        # A bin of one unit has its value as mean() returns it.
         as.double(ch) + 0
       } else {
         vapply(
@@ -1225,8 +1241,8 @@ digest_quantile_bins <- function(chance_by_pool, pool_ids, pool_sizes) {
 #' execution resolves them: parents split before strata, stratum
 #' allocation replayed, chances from the same formulas the selection
 #' engine applies. Nothing is drawn and no random numbers are
-#' consumed: every pool carries chance_status `"design_resolved"`,
-#' scope `"universe"` and `n_realized` 0, with no selected trace.
+#' consumed: every pool has `chance_status = "design_resolved"`,
+#' `scope = "universe"` and `n_realized = 0`, with no selected trace.
 #'
 #' This is an extension API for packages that build on the digest
 #' (such as samplens, which draws the ex-ante sampling card from it).
@@ -1234,10 +1250,10 @@ digest_quantile_bins <- function(chance_by_pool, pool_ids, pool_sizes) {
 #' versioned: it may change between samplyr releases, so extension
 #' packages should pin a minimum samplyr version.
 #'
-#' A design whose pool structure depends on the realization is refused: a
-#' stage under a with-replacement parent (the occurrence count of each
-#' parent is random) or under an element-level stage (no unit registry to
-#' nest pools in).
+#' `exante_digest()` stops with an error on a design whose pool structure
+#' depends on the realization: a stage under a with-replacement parent (the
+#' occurrence count of each parent is random) or under an element-level stage
+#' (no unit registry to nest pools in).
 #'
 #' @param design A complete `sampling_design` (a `draw()` at every
 #'   stage).
@@ -1267,9 +1283,10 @@ exante_digest <- function(design, frame, call = rlang::current_env()) {
 
 #' Apply execution's checks of stage frame values to an ex-ante walk
 #'
-#' A frame `execute()` refuses, for a missing stratum or MOS value or a PRN
-#' out of range, has no probabilities to resolve. Each stage's effective
-#' frame is checked whole, since every unit needs its chance. An empty
+#' A frame that `execute()` rejects, for a missing stratum or MOS value or a
+#' PRN out of range, has no probabilities to resolve. Each stage's effective
+#' frame is checked in full, since the inclusion probability or expected hits
+#' of every unit are required. An empty
 #' frame is left to the walk.
 #' @noRd
 check_exante_stage_frames <- function(
@@ -1293,7 +1310,8 @@ check_exante_stage_frames <- function(
 
 #' The ex-ante digest of a design's first stages
 #'
-#' A stage's chances depend on the stages above it, so what can be resolved
+#' The inclusion probabilities or expected hits of a stage depend on the
+#' stages above it, so what can be resolved
 #' alone is a prefix. `depth` is its length, `NULL` for every stage. The
 #' frame then needs only the variables of those stages, as `execute()` with
 #' `stages` does.
@@ -1316,8 +1334,8 @@ resolve_exante_digest <- function(
     abort_samplyr(
       c(
         "The design has no complete {.fn draw} specification.",
-        "i" = "The ex-ante digest resolves selection chances from
-               the design, so every stage needs a {.fn draw}."
+        "i" = "A preview computes the first-order values from the design,
+               so every stage requires a {.fn draw}."
       ),
       class = "samplyr_error_exante_unsupported",
       call = call
@@ -1355,12 +1373,12 @@ resolve_exante_digest <- function(
   stage_frames <- effective$stage_frames
   effective_frames_by_stage <- effective$by_stage
   frame_index_by_stage <- effective$frame_index
-  # A size for a stratum no unit can reach is refused, as execute() does.
-  # An empty register has no pools, so the strata a take names are not read.
+  # A size for a stratum no unit can reach is rejected, as in execute(). An
+  # empty register has no pools, so the strata named by a size are not read.
   if (nrow(stage_frames[[1L]]) > 0L) {
     check_schedule_strata_known(schedule, stage_frames, design, call = call)
   }
-  # A reserve pool with a take below 2 is refused by name, as execute() does.
+  # A reserve pool of sample size below 2 is rejected by name, as in execute().
   for (stage in seq_along(effective_frames_by_stage)) {
     if (!is_null(design$stages[[stage]]$draw_spec$reserve)) {
       targets <- check_stage_targets(
@@ -1393,13 +1411,13 @@ resolve_exante_digest <- function(
       if (is_multi_hit_method(prev$draw_spec)) {
         abort_samplyr(
           c(
-            "Stage {stage_idx} cannot be resolved ex-ante.",
-            "x" = "Stage {stage_idx - 1L} draws with replacement, so
-                   the occurrence count of each parent cluster is
-                   random.",
-            "i" = "Execute the design and plot the sample instead.",
-            "i" = "For the expected hits of each unit, use
-                   {.fn exante_expectation}."
+            "Stage {stage_idx} can be resolved before the draw only when
+             stage {stage_idx - 1L} is drawn without replacement.",
+            "x" = "Stage {stage_idx - 1L} is drawn with replacement or with
+                   minimum replacement, so the number of hits of each parent
+                   unit is random.",
+            "i" = "For the expected number of hits of each unit, use
+                   {.code exante_expectation(design, frame, key = )}."
           ),
           class = "samplyr_error_exante_unsupported",
           call = call
@@ -1442,7 +1460,8 @@ resolve_exante_digest <- function(
   digest
 }
 
-#' Every pool of one ex-ante stage, with its exact per-unit chances
+#' Every pool of one ex-ante stage, with the exact first-order value of each
+#' unit
 #'
 #' Split out of `build_exante_stage()` so the resolution has one
 #' implementation. The digest summarizes what this returns, sometimes into
@@ -1450,9 +1469,9 @@ resolve_exante_digest <- function(
 #' second copy of the pool construction and the allocation would drift from
 #' the first.
 #'
-#' Each pool also carries the frame rows its units cover and, for each of
-#' those rows, which unit it belongs to. A clustered stage resolves one chance
-#' per cluster, and every row of that cluster carries it.
+#' Each pool also has the frame rows of its units and, for each of those
+#' rows, the unit it belongs to. At a clustered stage one value is resolved
+#' per cluster, and every row of that cluster has it.
 #' @noRd
 resolve_exante_pools <- function(design, stage_idx, frame, parent_registry) {
   rlang::local_error_call(caller_env())
@@ -1542,7 +1561,7 @@ resolve_exante_pools <- function(design, stage_idx, frame, parent_registry) {
       samplyr_error_mos_zero_sum = function(e) {
         abort_exante_mos_pool(e, stage_idx, pool_label(urows[1]))
       },
-      samplyr_error_mos_positive_short = function(e) {
+      samplyr_error_mos_too_few_positive = function(e) {
         abort_exante_mos_pool(e, stage_idx, pool_label(urows[1]))
       },
       samplyr_error_certainty_zero_probability = function(e) {
@@ -1623,7 +1642,7 @@ resolve_exante_pools <- function(design, stage_idx, frame, parent_registry) {
     )
     info <- calculate_stratum_sizes(info, stage_spec$strata, parent_draw)
     info_keys <- make_group_key(info, strata_vars)
-    # A label names a stratum among this parent's, as the draw reads it.
+    # A label names a stratum among this parent's, as read in the draw.
     lookup <- prepare_stratum_draw_lookup(
       parent_draw,
       strata_vars,
@@ -1684,7 +1703,8 @@ resolve_exante_pools <- function(design, stage_idx, frame, parent_registry) {
   )
 }
 
-#' One ex-ante stage record: every pool enumerated, chances resolved
+#' One ex-ante stage record: every pool enumerated, first-order values
+#' resolved
 #' @noRd
 build_exante_stage <- function(
   design,
@@ -1847,10 +1867,11 @@ build_exante_stage <- function(
   )
 }
 
-#' Refuse a pool the ex-ante walk cannot draw from by size, naming it
+#' Stop with an error for a pool the ex-ante walk cannot draw from by size
 #'
-#' The class of `cnd` is kept, as `execute()` and `validate_frame()` refuse
-#' the same pool, so a caller handles one condition whatever the route.
+#' The error names the pool. The class of `cnd` is kept, as `execute()` and
+#' `validate_frame()` reject the same pool, so a caller handles one
+#' condition regardless of the route.
 #' @noRd
 abort_exante_mos_pool <- function(cnd, stage_idx, label) {
   zero <- inherits(cnd, "samplyr_error_mos_zero_sum")
@@ -1860,7 +1881,7 @@ abort_exante_mos_pool <- function(cnd, stage_idx, label) {
         "Stage {stage_idx}: no unit with a positive measure of size is left
          to draw in a pool."
       } else {
-        "Stage {stage_idx}: the take exceeds the number of units with a
+        "Stage {stage_idx}: the sample size exceeds the number of units with a
          positive measure of size in a pool."
       },
       if (!is.na(label)) c("i" = "Pool: {.val {label}}."),
@@ -1869,14 +1890,14 @@ abort_exante_mos_pool <- function(cnd, stage_idx, label) {
     class = if (zero) {
       "samplyr_error_mos_zero_sum"
     } else {
-      "samplyr_error_mos_positive_short"
+      "samplyr_error_mos_too_few_positive"
     },
     stage = stage_idx,
     call = NULL
   )
 }
 
-#' Re-raise a refusal with the stratum or pool it arose in
+#' Re-raise an error with the stratum or pool it arose in
 #' @noRd
 stop_in_pool <- function(cnd, stage_idx, label) {
   if (!is.na(label)) {
@@ -1914,8 +1935,8 @@ exante_pool_labels <- function(
 }
 
 #' Ex-ante mirror of the per-cluster invariance check of
-#' sample_clusters(): the resolved chances read one value per cluster,
-#' which is only valid when the frame carries one value per cluster.
+#' sample_clusters(): the resolved values are read once per cluster, which
+#' is valid only when the frame has one value per cluster.
 #' @noRd
 check_exante_cluster_invariants <- function(
   frame,
@@ -1966,7 +1987,7 @@ digest_stage_structure <- function(stage) {
   )
 }
 
-#' Narrow the stages later replicates need to build
+#' Narrow the stages required to build later replicates
 #'
 #' merge_replicated_digests() keeps the stages before the first one whose
 #' structure differs between two replicates. Equality is transitive, so
@@ -2140,7 +2161,7 @@ merge_continuation_digest <- function(
     } else {
       next_id <- next_id + 1L
       rec$frame_id <- next_id
-      # Continuation frames cover realized parents only.
+      # Continuation frames contain realized parents only.
       rec$scope <- "eligible"
       kept[[length(kept) + 1L]] <- rec
       id_map[j] <- next_id
@@ -2197,13 +2218,13 @@ merge_continuation_digest <- function(
 #' Merge the digests of the occasions drawn one at a time
 #'
 #' Each occasion extended the master's digest with its own later stages, and
-#' `parts` holds what each added: its new frame records and stage records.
+#' `parts` contains what each added: its new frame records and stage records.
 #' The merge keeps one record per later stage, with every occasion's pools,
 #' units and selected trace in the order of their parent units, so it does
 #' not depend on the order the occasions were drawn in. A listing passed for
 #' every occasion keeps its frame record. Distinct listings give one record of
-#' the rows the occasions drew from, without a fingerprint, since no single
-#' frame holds them.
+#' the rows from which the occasions were drawn, without a fingerprint, since
+#' no single frame contains them.
 #' @noRd
 merge_occasion_draw_digests <- function(prior, parts) {
   n_new <- unique(vapply(parts, function(p) length(p$stages), integer(1)))
@@ -2281,7 +2302,7 @@ merge_occasion_draw_digests <- function(prior, parts) {
   digest
 }
 
-#' The frame rows a stage record drew from
+#' The frame rows of a stage record
 #' @noRd
 digest_stage_frame_rows <- function(stage) {
   if (
@@ -2296,7 +2317,7 @@ digest_stage_frame_rows <- function(stage) {
 #' One stage record from the same stage of several occasions
 #'
 #' `unit_maps` renumbers the parent units of the previous stage, occasion by
-#' occasion, and the result carries this stage's for the next one.
+#' occasion, and the result contains the map of this stage for the next one.
 #' @noRd
 merge_occasion_stage <- function(per_occasion, unit_maps) {
   base <- per_occasion[[1]]
@@ -2407,12 +2428,12 @@ merge_occasion_stage <- function(per_occasion, unit_maps) {
   list(stage = stage, unit_maps = new_units)
 }
 
-#' The digest of the rows an occasion reads from a master drawn occasion by
+#' The digest of the rows of an occasion, from a master drawn occasion by
 #' occasion
 #'
-#' A complete master is the occasion's whole first phase, so its digest is the
+#' A complete master is the occasion's entire first phase, so its digest is the
 #' occasion's. Otherwise each draw's later-stage records are cut to the pools
-#' holding the rows, matched by their digest keys, and merged onto the
+#' that contain the rows, matched by their digest keys, and merged onto the
 #' master's. `NULL` when a record is missing or the keys do not match.
 #' @noRd
 occasion_rows_digest <- function(master, rows) {
@@ -2445,7 +2466,7 @@ occasion_rows_digest <- function(master, rows) {
   tryCatch(merge_occasion_draw_digests(prior, parts), error = function(e) NULL)
 }
 
-#' The digest of a master whose panels hold several cohorts
+#' The digest of a master whose panels contain several cohorts
 #'
 #' Every cohort drawn so far, its pools keyed by the occasion it opened at, on
 #' the master's own stages. The master never closes, so this is the record
@@ -2494,7 +2515,7 @@ cohort_digest_part <- function(part, draw, record) {
 
 #' A master's digest cut to the stages the master itself executed
 #'
-#' A master with cohorts carries the later stages of its draws in its
+#' A master with cohorts has the later stages of its draws in its
 #' digest, and each new draw extends only the master's own stages.
 #' @noRd
 master_executed_digest <- function(master) {
@@ -2514,9 +2535,9 @@ master_executed_digest <- function(master) {
   digest
 }
 
-#' One draw's later-stage records, cut to the pools holding some rows
+#' One draw's later-stage records, cut to the pools containing some rows
 #'
-#' A pool belongs to one parent unit, so it is kept whole when any of its
+#' A pool belongs to one parent unit, so it is kept in full when any of its
 #' selected units is among `rows`. Pools and units are renumbered, and each
 #' stage's parents follow the units kept above it.
 #' @noRd
@@ -2762,12 +2783,12 @@ exante_schedule <- function(design, frames, stages, call) {
   )
 }
 
-#' The frame each stage of an ex-ante walk reads, checked as execution would
+#' The frame of each stage of an ex-ante walk, checked as at execution
 #'
-#' A sample reused as a frame gives the new phase its row positions and hit
-#' numbers. Returns the schedule with those columns, the effective frame of
-#' each entry, the same frames by stage (`n_stages` long) and the supplied
-#' frame each stage reads.
+#' When a sample is reused as a frame, the new phase has its row positions
+#' and hit numbers. Returns the schedule with those columns, the effective
+#' frame of each entry, the same frames by stage (`n_stages` long) and the
+#' supplied frame of each stage.
 #' @noRd
 exante_stage_frames <- function(design, schedule, first_frame, n_stages, call) {
   for (i in seq_along(schedule$entries)) {
@@ -2808,7 +2829,7 @@ with_exante_stage_errors <- function(expr, stage_idx, call) {
     }
     abort_samplyr(
       c(
-        "Stage {stage_idx} cannot be resolved ex-ante.",
+        "Stage {stage_idx} could not be resolved before the draw.",
         "x" = "{conditionMessage(e)}"
       ),
       class = "samplyr_error_exante_unsupported",

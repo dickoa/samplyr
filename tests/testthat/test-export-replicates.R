@@ -72,11 +72,11 @@ test_that("subbootstrap reads a PPS first stage as drawn with replacement", {
     class = "samplyr_warning_replicate_wr_first_stage"
   )
   expect_s3_class(rep_svy, "svyrep.design")
-  # mrbbootstrap refuses this design, so the advice does not name it.
+  # mrbbootstrap does not support this design, so the advice does not name it.
   expect_no_match(conditionMessage(warning), "mrbbootstrap", fixed = TRUE)
 })
 
-test_that("mrbbootstrap refuses a stage drawn with unequal probabilities", {
+test_that("mrbbootstrap is an error for a stage drawn with unequal probabilities", {
   skip_if_not_installed("survey")
   # survey reads one fraction per stratum from its first row, so the
   # variance would follow the row order.
@@ -87,15 +87,15 @@ test_that("mrbbootstrap refuses a stage drawn with unequal probabilities", {
   rows <- variance_estimators(fix_pps_brewer)
   expect_identical(
     rows$status[rows$estimator == "Multistage rescaled bootstrap"],
-    "refused"
+    "unsupported"
   )
 })
 
-test_that("mrbbootstrap refuses a unit taken whole alone in its stratum", {
+# Stratum A has one EA, selected in full, whose households are drawn.
+# survey's multistage bootstrap resamples none of a stratum of one and
+# drops the stage below it, which gave that EA a standard error of 0.
+test_that("mrbbootstrap is an error for a take-all unit alone in its stratum", {
   skip_if_not_installed("survey")
-  # Stratum A holds one EA, taken whole, whose households are drawn.
-  # survey's multistage bootstrap resamples none of a stratum of one and
-  # drops the stage below it, which gave that EA a standard error of 0.
   eas <- data.frame(
     ea = 1:21,
     st = c("A", rep("B", 20)),
@@ -119,7 +119,7 @@ test_that("mrbbootstrap refuses a unit taken whole alone in its stratum", {
   rows <- variance_estimators(design, frame)
   expect_identical(
     rows$status[rows$estimator == "Multistage rescaled bootstrap"],
-    "refused"
+    "unsupported"
   )
   # Two EAs in every stratum are resampled as before.
   design2 <- sampling_design() |>
@@ -142,9 +142,8 @@ test_that("mrbbootstrap refuses a unit taken whole alone in its stratum", {
 test_that("replicate warnings name mrbbootstrap only when it replicates", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  # The advice and the export read one rule, so a warning names
-  # mrbbootstrap exactly when the export of the same sample succeeds.
-  # Stratum A's EAs are certain alone, certain in pairs, or drawn.
+  # The warning names mrbbootstrap exactly when the export succeeds. Stratum
+  # A's EAs are certain alone, certain in pairs, or drawn.
   frame <- expand.grid(person = 1:4, hh = 1:4, ea = 1:6)
   three_stage <- function(n) {
     sampling_design() |>
@@ -192,7 +191,7 @@ test_that("replicate warnings name mrbbootstrap only when it replicates", {
   }
 })
 
-test_that("as_svrepdesign says a PPS first stage is taken as with replacement", {
+test_that("as_svrepdesign reports that a PPS first stage is treated as with replacement", {
   skip_if_not_installed("survey")
 
   for (type in c("bootstrap", "JKn")) {
@@ -358,8 +357,10 @@ test_that("the replicate warning for a PMR first stage names routes that exist",
     as_svrepdesign(result, type = "bootstrap", replicates = 10),
     class = "samplyr_warning_replicate_wr_first_stage"
   )
-  # RWYB refuses minimum replacement, so the warning must not offer it.
-  expect_no_match(conditionMessage(w), "use every stage")
+  # RWYB does not support minimum replacement: the warning states this and
+  # does not offer it as a route.
+  expect_match(conditionMessage(w), "\"rwyb\" does not support", fixed = TRUE)
+  expect_no_match(conditionMessage(w), "probabilities of every stage")
   expect_match(conditionMessage(w), "random_groups", fixed = TRUE)
   expect_error(
     as_svrepdesign(result, type = "rwyb"),
@@ -582,11 +583,11 @@ test_that("every replicate design can be calibrated", {
   )
 })
 
+# A stage drawn with replacement has an infinite correction, which
+# survey's jackknife cannot use. JK1, JKn and the bootstrap left it out,
+# but "auto", survey's own choice between them, kept it and failed.
 test_that("the default replicate type exports a stage drawn with replacement", {
   skip_if_not_installed("survey")
-  # A stage drawn with replacement carries an infinite correction, which
-  # survey's jackknife cannot read. JK1, JKn and the bootstrap left it out,
-  # but "auto", survey's own choice between them, kept it and failed.
   frame <- data.frame(id = 1:30, m = rep(1:5, 6) + 2, y = (1:30) %% 7 + 1)
   designs <- list(
     srswr = sampling_design() |> draw(n = 8, method = "srswr"),
@@ -626,7 +627,7 @@ test_that("the default replicate type exports a stage drawn with replacement", {
 
 ## Certainty PSUs and a PPS first stage
 #
-# A certainty PSU is a stratum of its own whose stage-two units are
+# A certainty PSU is a separate stratum whose stage-two units are
 # resampled. A certainty unit with no stage below keeps its weight. JKn
 # replicates are deterministic, so a hand-written design is an exact oracle.
 
@@ -915,7 +916,7 @@ test_that("RWYB takes a final-stage singleton as certainty on request", {
     class = "samplyr_error_rwyb_input"
   )
 
-  # A singleton above the final stage has a stage below it and is refused.
+  # A singleton above the final stage has a stage below it and is an error.
   top <- sampling_design() |>
     add_stage() |>
     stratify_by(str) |>

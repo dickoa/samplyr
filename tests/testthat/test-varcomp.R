@@ -35,7 +35,14 @@ test_that("varcomp matches the manual svyplan recipe on 2-stage PPS", {
   expect_s3_class(vc, "svyplan_varcomp")
   expect_identical(
     names(as.data.frame(vc)),
-    c("stages", "varb", "varw", "icc", "var_ratio", "unit_relvar")
+    c(
+      "stages",
+      "between_relvar",
+      "within_relvar",
+      "icc",
+      "var_ratio",
+      "unit_relvar"
+    )
   )
 
   pi1 <- 1 / s$.weight_1
@@ -47,13 +54,13 @@ test_that("varcomp matches the manual svyplan recipe on 2-stage PPS", {
     prob = share[match(s$cl, s$cl[first])],
     weights = s$.weight_2
   )
-  expect_equal(vc$varb, manual$varb, tolerance = 1e-12)
-  expect_equal(vc$varw, manual$varw, tolerance = 1e-12)
+  expect_equal(vc$between_relvar, manual$between_relvar, tolerance = 1e-12)
+  expect_equal(vc$within_relvar, manual$within_relvar, tolerance = 1e-12)
   expect_equal(vc$icc, manual$icc, tolerance = 1e-12)
   expect_equal(vc$k, manual$k, tolerance = 1e-12)
 })
 
-test_that("a whole-take self-weighting sample recovers frame components", {
+test_that("a self-weighting sample that selects every element recovers the frame components", {
   frame <- varcomp_frame()
   s <- sampling_design() |>
     add_stage() |>
@@ -65,15 +72,14 @@ test_that("a whole-take self-weighting sample recovers frame components", {
   expect_true(all(s$.weight == 1))
   vc <- varcomp(s, ~y)
   vc_frame <- svyplan::varcomp(frame$y, stage_id = list(frame$cl))
-  expect_equal(vc$varb, vc_frame$varb, tolerance = 1e-12)
+  expect_equal(vc$between_relvar, vc_frame$between_relvar, tolerance = 1e-12)
   expect_equal(vc$icc, vc_frame$icc, tolerance = 1e-12)
 })
 
 test_that("mean icc over replicates tracks the population icc", {
   skip_if_slow()
-  # 20 clusters of 5 from 60 clusters of 10: every replicate identifies the
-  # between component, so no estimate is floored at zero and svyplan
-  # stays silent.
+  # 20 clusters of 5 from 60 of 10: every replicate identifies the between
+  # component, so no estimate is floored at zero and svyplan is silent.
   frame <- varcomp_frame(n_clusters = 60, per = 10, sd_cluster = 0.7)
   truth <- svyplan::varcomp(frame$y, stage_id = list(frame$cl))$icc
   expect_no_warning(
@@ -90,7 +96,7 @@ test_that("mean icc over replicates tracks the population icc", {
   expect_lt(abs(mean(icc) - truth), 3 * mc_se)
 })
 
-test_that("an SRS first stage takes the prob = NULL path", {
+test_that("an SRS first stage uses the prob = NULL route", {
   frame <- varcomp_frame()
   s <- sampling_design() |>
     add_stage() |>
@@ -105,12 +111,12 @@ test_that("an SRS first stage takes the prob = NULL path", {
     stage_id = list(s$cl),
     weights = s$.weight_2
   )
-  expect_equal(vc$varb, manual$varb, tolerance = 1e-12)
+  expect_equal(vc$between_relvar, manual$between_relvar, tolerance = 1e-12)
   expect_equal(vc$icc, manual$icc, tolerance = 1e-12)
 })
 
 test_that("the estimator is passed to svyplan and changes the components", {
-  # Clusters of 4 to 14 rows drawn with equal chances, where the expansion
+  # Clusters of 4 to 14 rows drawn with equal probabilities, where the expansion
   # and ratio components differ.
   sizes <- rep(c(4, 6, 9, 14), 6)
   frame <- withr::with_seed(
@@ -137,13 +143,24 @@ test_that("the estimator is passed to svyplan and changes the components", {
     ))
   }
   expansion <- quiet_unidentified(varcomp(s, ~y))
-  expect_equal(expansion$varb, manual("expansion")$varb, tolerance = 1e-12)
+  expect_equal(
+    expansion$between_relvar,
+    manual("expansion")$between_relvar,
+    tolerance = 1e-12
+  )
   named <- quiet_unidentified(varcomp(s, ~y, estimator = "expansion"))
-  expect_equal(named$varb, expansion$varb)
+  expect_equal(named$between_relvar, expansion$between_relvar)
   ratio <- quiet_unidentified(varcomp(s, ~y, estimator = "ratio"))
-  expect_equal(ratio$varb, manual("ratio")$varb, tolerance = 1e-12)
+  expect_equal(
+    ratio$between_relvar,
+    manual("ratio")$between_relvar,
+    tolerance = 1e-12
+  )
   expect_equal(ratio$icc, manual("ratio")$icc, tolerance = 1e-12)
-  expect_false(isTRUE(all.equal(ratio$varb, expansion$varb)))
+  expect_false(isTRUE(all.equal(
+    ratio$between_relvar,
+    expansion$between_relvar
+  )))
 
   expect_error(
     varcomp(s, ~y, estimator = "anova"),
@@ -183,18 +200,18 @@ test_that("3-stage decomposition uses both cluster keys and stage 2-3 weights", 
   share <- pi1[first] / sum(pi1[first])
   vil_key <- paste(s$dist, s$vil, sep = "/")
   # svyplan's contract for three stages: the stage-2 and stage-3 weights as
-  # two columns, which its element-stage correction reads apart.
+  # a list of two vectors, which its element-stage correction uses separately.
   manual <- quiet_unidentified(svyplan::varcomp(
     s$y,
     stage_id = list(s$dist, vil_key),
     prob = share[match(s$dist, s$dist[first])],
-    weights = cbind(s$.weight_2, s$.weight_3)
+    weights = list(s$.weight_2, s$.weight_3)
   ))
-  expect_equal(vc$varb, manual$varb, tolerance = 1e-12)
-  expect_equal(vc$varw, manual$varw, tolerance = 1e-12)
+  expect_equal(vc$between_relvar, manual$between_relvar, tolerance = 1e-12)
+  expect_equal(vc$within_relvar, manual$within_relvar, tolerance = 1e-12)
   expect_equal(vc$icc, manual$icc, tolerance = 1e-12)
 
-  # Villages taken whole below them: the element stage has weight one.
+  # Take-all villages below them: the element stage has weight one.
   whole <- sampling_design() |>
     add_stage() |>
     cluster_by(dist) |>
@@ -211,9 +228,13 @@ test_that("3-stage decomposition uses both cluster keys and stage 2-3 weights", 
     whole$y,
     stage_id = list(whole$dist, vil_key),
     prob = share[match(whole$dist, whole$dist[first])],
-    weights = cbind(whole$.weight_2, 1)
+    weights = list(whole$.weight_2, rep(1, nrow(whole)))
   )
-  expect_equal(varcomp(whole, ~y)$varw, manual$varw, tolerance = 1e-12)
+  expect_equal(
+    varcomp(whole, ~y)$within_relvar,
+    manual$within_relvar,
+    tolerance = 1e-12
+  )
 })
 
 test_that("stage-1 design strata give per-stratum components with per-stratum shares", {
@@ -271,7 +292,7 @@ test_that("user strata split the components when the design has none", {
   expect_identical(nrow(as.data.frame(vc)), 2L)
 })
 
-test_that("design strata plus a strata argument is refused", {
+test_that("design strata with a strata argument are rejected", {
   frame <- withr::with_seed(81, {
     data.frame(
       region = rep(c("N", "S"), each = 60),
@@ -294,7 +315,35 @@ test_that("design strata plus a strata argument is refused", {
   )
 })
 
-test_that("certainty PSUs are refused with a precise message", {
+test_that("strata across first-stage clusters are an error", {
+  frame <- varcomp_frame()
+  frame$zone <- rep(c("a", "b"), length.out = nrow(frame))
+  first <- list(
+    srs = function(d) draw(d, n = 12),
+    pps = function(d) draw(d, n = 12, method = "pps_brewer", mos = size)
+  )
+  for (draw_first in first) {
+    s <- sampling_design() |>
+      add_stage() |>
+      cluster_by(cl) |>
+      draw_first() |>
+      add_stage() |>
+      draw(n = 4) |>
+      execute(frame, seed = 3)
+    expect_error(
+      varcomp(s, ~y, strata = ~zone),
+      "constant within each first-stage cluster",
+      class = "samplyr_error_varcomp_strata"
+    )
+    # Strata of whole clusters are accepted.
+    s$half <- s$cl %in% sort(unique(s$cl))[1:6]
+    expect_no_warning(
+      expect_s3_class(varcomp(s, ~y, strata = ~half), "svyplan_varcomp")
+    )
+  }
+})
+
+test_that("certainty PSUs are rejected with a precise message", {
   frame <- varcomp_frame()
   s <- sampling_design() |>
     add_stage() |>
@@ -307,7 +356,7 @@ test_that("certainty PSUs are refused with a precise message", {
   expect_error(varcomp(s, ~y), class = "samplyr_error_varcomp_certainty")
 })
 
-test_that("capped PPS certainty is refused like explicit certainty", {
+test_that("capped PPS certainty is rejected like explicit certainty", {
   frame <- varcomp_frame(n_clusters = 12)
   frame$size <- rep(c(1000, rep(1, 11)), each = 5)
   s <- sampling_design() |>
@@ -357,11 +406,15 @@ test_that("a probability just below one is not certainty", {
 
   expect_false(any(s$.certainty_1))
   components <- varcomp(s, ~y)
-  expect_true(all(is.finite(unlist(components[c("varb", "varw", "icc")]))))
-  expect_gt(components$varb, 0)
+  expect_true(all(is.finite(unlist(components[c(
+    "between_relvar",
+    "within_relvar",
+    "icc"
+  )]))))
+  expect_gt(components$between_relvar, 0)
 })
 
-test_that("modified, two-phase, and unclustered samples are refused", {
+test_that("modified, two-phase and unclustered samples are rejected", {
   frame <- varcomp_frame()
   s <- two_stage_pps(frame)
 
@@ -376,7 +429,7 @@ test_that("modified, two-phase, and unclustered samples are refused", {
   phase2 <- sampling_design() |> draw(n = 20) |> execute(phase1, seed = 4)
   expect_error(
     varcomp(phase2, ~y),
-    class = "samplyr_error_varcomp_two_phase"
+    class = "samplyr_error_varcomp_twophase"
   )
 
   flat <- sampling_design() |> draw(n = 30) |> execute(frame, seed = 6)
@@ -393,7 +446,7 @@ test_that("modified, two-phase, and unclustered samples are refused", {
   expect_error(varcomp(s, ~nope), class = "samplyr_error_varcomp_formula")
 })
 
-test_that("a third clustered stage is refused, a second is not", {
+test_that("a third clustered stage is rejected, and a second is accepted", {
   frame <- withr::with_seed(77, {
     data.frame(
       prov = rep(sprintf("p%d", 1:6), each = 40),
@@ -432,7 +485,11 @@ test_that("a third clustered stage is refused, a second is not", {
     varcomp(refused, ~y),
     class = "samplyr_error_varcomp_stages"
   )
-  expect_match(conditionMessage(refusal), "This sample has 3", fixed = TRUE)
+  expect_match(
+    conditionMessage(refusal),
+    "The sample has 3 such stages",
+    fixed = TRUE
+  )
 })
 
 test_that("a WR first stage keys PSUs by draw, not by cluster", {
@@ -457,7 +514,7 @@ test_that("a WR first stage keys PSUs by draw, not by cluster", {
     prob = share[match(s$.draw_1, s$.draw_1[first])],
     weights = s$.weight_2
   )
-  expect_equal(vc$varb, manual$varb, tolerance = 1e-12)
+  expect_equal(vc$between_relvar, manual$between_relvar, tolerance = 1e-12)
   expect_equal(vc$icc, manual$icc, tolerance = 1e-12)
 
   merged <- svyplan::varcomp(
@@ -552,7 +609,7 @@ test_that("a strata expression is the grouping used", {
   )
 })
 
-test_that("a formula over anything but the sample's columns is refused", {
+test_that("a formula over variables that are not columns of the sample is rejected", {
   s <- two_stage_pps(varcomp_frame())
   # A variable of the calling environment is not read in place of a column.
   absent <- rep(1, nrow(s))
@@ -588,7 +645,7 @@ test_that("svyplan's identification diagnostics and warning reach the caller", {
   warnings <- list()
   vc <- withCallingHandlers(
     varcomp(s, ~y),
-    svyplan_component_unidentified = function(w) {
+    svyplan_warning_component_unidentified = function(w) {
       warnings[[length(warnings) + 1L]] <<- w
       invokeRestart("muffleWarning")
     }
@@ -611,9 +668,9 @@ test_that("svyplan's identification diagnostics and warning reach the caller", {
   expect_true(vc$diagnostics$identified)
 })
 
-## Clusters svyplan needs, refused ahead with the stratum named
+## Clusters svyplan needs, an error in advance with the stratum named
 
-test_that("varcomp() refuses a stratum of one first-stage cluster", {
+test_that("varcomp() rejects a stratum of one first-stage cluster", {
   frame <- data.frame(
     id = 1:40,
     ea = rep(1:10, each = 4),
@@ -631,24 +688,24 @@ test_that("varcomp() refuses a stratum of one first-stage cluster", {
       add_stage() |>
       draw(n = 2)
   }
-  # Design strata: stratum a holds its single EA.
+  # Design strata: stratum a has its single EA.
   s <- execute(two_stage(c(a = 1, b = 2, c = 2)), frame, seed = 1)
   err <- expect_error(
     varcomp(s, ~y),
     class = "samplyr_error_varcomp_single_psu"
   )
-  expect_match(cli::ansi_strip(conditionMessage(err)), 'Stratum "a" holds one')
+  expect_match(cli::ansi_strip(conditionMessage(err)), 'Stratum "a" has one')
   expect_identical(err$call[[1]], quote(varcomp))
   # Two EAs in every stratum pass the check.
   wider <- rbind(frame, transform(frame[1:4, ], id = 41:44, ea = 11L))
   s <- execute(two_stage(c(a = 2, b = 2, c = 2)), wider, seed = 1)
   expect_s3_class(suppressWarnings(varcomp(s, ~y)), "svyplan_varcomp")
-  # One EA in the whole sample.
+  # One EA in the complete sample.
   err <- expect_error(
     varcomp(execute(two_stage(1, strata = FALSE), frame, seed = 1), ~y),
     class = "samplyr_error_varcomp_single_psu"
   )
-  expect_match(cli::ansi_strip(conditionMessage(err)), "The sample holds one")
+  expect_match(cli::ansi_strip(conditionMessage(err)), "The sample has one")
   # A strata argument: the advice names the argument.
   s <- execute(two_stage(4, strata = FALSE), frame, seed = 3)
   counts <- tapply(s$ea, s$h, function(e) length(unique(e)))
@@ -660,5 +717,5 @@ test_that("varcomp() refuses a stratum of one first-stage cluster", {
   )
   text <- cli::ansi_strip(conditionMessage(err))
   expect_match(text, paste0('"', single[1], '"'), fixed = TRUE)
-  expect_match(text, "with a neighbor in `strata`", fixed = TRUE)
+  expect_match(text, "with a neighboring stratum", fixed = TRUE)
 })

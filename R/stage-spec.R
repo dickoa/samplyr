@@ -1,33 +1,33 @@
-## The per-stage description every export route reads
+## The per-stage description read by every export route
 
 #' What an executed sample is, stage by stage
 #'
 #' One entry per executed stage, in execution order. It describes and never
-#' refuses: each export route decides what it can carry and refuses the rest,
-#' in its own order, and a preflight can read the same description for a
-#' design some route would refuse. It writes no columns, so reading it
-#' changes nothing a route exports.
+#' stops with an error: each export route checks what it supports and
+#' rejects the rest, in its own order, and a preflight can read the same
+#' description for a design that some route would reject. It writes no
+#' columns, so reading it changes nothing in an export.
 #'
 #' Per stage:
 #' - `kind`: the variance family, from `survey_stage_kind()`.
 #' - `unequal`: a variance family the equal-probability estimators do not
 #'   cover. That is a PPS without-replacement, balanced, spatial or bounded
-#'   stage, whatever its probabilities, or a with-replacement or Poisson
+#'   stage, regardless of its probabilities, or a with-replacement or Poisson
 #'   stage with a measure of size.
-#' - `unit`: what the stage selects. `"draw"` for a with-replacement stage
-#'   with draw identifiers (its id is the `.draw_k` column), `"cluster"`
+#' - `unit`: the unit selected at the stage. `"draw"` for a with-replacement
+#'   stage with draw identifiers (its id is the `.draw_k` column), `"cluster"`
 #'   (ids in order of first appearance), or `"element"` (the row).
 #'   `midstage_element` flags an element stage with stages below it.
 #' - `strata`: the user's stratification variables (with the `.zone_k`
 #'   column when the stage drew a certainty plan's zones, each zone being a
 #'   stratum of the design), the take-all flag when the stage's certainty
-#'   units form a stratum of their own, and the partition of rows they give
+#'   units form a separate stratum, and the partition of rows they give
 #'   together, numbered in order of first appearance. A stage drawing one
-#'   PSU per zone is stratified by its `.variance_group_k` variance groups
-#'   alone, since a group may cross the user's strata.
+#'   PSU per zone is stratified by its `.variance_stratum_k` variance strata
+#'   alone, since a variance stratum may cross the user's strata.
 #' - `prob`: the conditional inclusion probability, or for a
 #'   with-replacement stage the reciprocal of the stage weight. `census` is
-#'   TRUE when every row was taken with certainty.
+#'   TRUE when every row was selected with certainty.
 #' - `pop_count`: the recorded stratum population count, when there is one.
 #'
 #' @param df The sample's rows as a data frame.
@@ -100,7 +100,7 @@ stage_replicated_as_wr <- function(
   kind = survey_stage_kind(draw_spec)
 ) {
   (identical(kind, "pps_wor") && !draws_one_per_zone(draw_spec)) ||
-    draw_spec$method %in% dependent_hit_methods
+    is_dependent_hit_draw(draw_spec)
 }
 
 #' @noRd
@@ -163,7 +163,7 @@ spec_stage_strata <- function(df, design, stage_idx, kind) {
   id <- if (length(user) > 0L || !is_null(certainty)) {
     parts <- df[user]
     if (declared_certain) {
-      # Certain units keep their design stratum, whatever their label.
+      # Certain units keep their design stratum, regardless of their label.
       for (v in user) {
         parts[[v]][certainty] <- NA
       }
@@ -235,13 +235,13 @@ midstage_element_problem <- function(stage_idx) {
   )
 }
 
-#' Read the stage-1 units taken with probability 1 as certainty units
+#' Read the stage-1 units selected with probability 1 as certainty units
 #'
-#' A stratum taken whole, or a unit whose probability reaches 1 with no
-#' certainty rule, is no random draw. With a stage below, a correction of one
-#' would remove that stage's variance from the replicates, so the replicate
-#' conversion takes its next-stage units as the sampling units, as for a
-#' certainty unit. A single stage keeps its correction, which gives such a
+#' A take-all stratum, or a unit whose probability reaches 1 with no
+#' certainty rule, is not a random draw. With a stage below, a correction of
+#' one would remove that stage's variance from the replicates, so the
+#' replicate conversion uses its next-stage units as the sampling units, as
+#' for a certainty unit. A single stage keeps its correction, which gives such a
 #' unit no variance and is exact. A first stage drawn with replacement has
 #' no such units.
 #' @noRd

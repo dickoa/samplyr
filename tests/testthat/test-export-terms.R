@@ -4,14 +4,14 @@
 # reaches the survey_*_info() helpers tested here, so a change to them reaches
 # it too.
 
-test_that("as_svydesign produces valid survey object", {
+test_that("as_svydesign() returns a survey.design2 object", {
   skip_if_not_installed("survey")
 
   svy <- as_svydesign(fix_strat_prop)
   expect_s3_class(svy, "survey.design2")
 })
 
-test_that("as_svydesign works for clustered design", {
+test_that("as_svydesign() exports a clustered design", {
   skip_if_not_installed("survey")
 
   sample <- sampling_design() |>
@@ -23,14 +23,14 @@ test_that("as_svydesign works for clustered design", {
   expect_s3_class(svy, "survey.design2")
 })
 
-test_that("as_svydesign works for multi-stage design", {
+test_that("as_svydesign() exports a multi-stage design", {
   skip_if_not_installed("survey")
 
   svy <- as_svydesign(fix_multistage)
   expect_s3_class(svy, "survey.design2")
 })
 
-test_that("operational continuation exports as one multistage design", {
+test_that("stages executed in separate calls are exported as one multi-stage design", {
   skip_if_not_installed("survey")
 
   frame <- data.frame(
@@ -63,19 +63,19 @@ test_that("operational continuation exports as one multistage design", {
   expect_identical(all.vars(svy$call$fpc), c(".fpc_1", ".fpc_2"))
 })
 
-test_that("as_svydesign uses Inf FPC for WR methods (no correction)", {
+test_that("a stage with replacement has an infinite fpc, which is no correction", {
   skip_if_not_installed("survey")
 
   svy <- as_svydesign(fix_srswr)
   expect_s3_class(svy, "survey.design2")
-  # WR design: Inf population size = no finite population correction
+  # With replacement, an infinite population size gives no correction.
   expect_true(all(svy$fpc$popsize == Inf))
 })
 
-test_that("as_svydesign handles mixed WR/WOR with Inf FPC for WR stages", {
+test_that("a stage with replacement above one without has an infinite fpc", {
   skip_if_not_installed("survey")
 
-  # Stage 1 WR gets Inf FPC, and stage 2 WOR keeps its real FPC.
+  # Stage 1, with replacement, has an infinite fpc, and stage 2 its count.
   n_districts <- 10
   n_schools_per <- 8
   n_students_per <- 5
@@ -108,7 +108,7 @@ test_that("as_svydesign handles mixed WR/WOR with Inf FPC for WR stages", {
   expect_false(is.null(svy$fpc$popsize))
 })
 
-test_that("as_svydesign preserves FPC when all clustered stages are WOR", {
+test_that("every clustered stage without replacement keeps its fpc", {
   skip_if_not_installed("survey")
 
   n_districts <- 10
@@ -143,7 +143,7 @@ test_that("as_svydesign preserves FPC when all clustered stages are WOR", {
   expect_false(is.null(svy$fpc$popsize))
 })
 
-test_that("every export asks for the survey package before anything else", {
+test_that("every export checks that survey is installed before any other check", {
   asked <- character(0)
   local_mocked_bindings(
     check_installed = function(pkg, ...) {
@@ -174,7 +174,7 @@ test_that("every export asks for the survey package before anything else", {
 
 ## Random-size Poisson methods (bernoulli, pps_poisson)
 
-test_that("as_svydesign uses poisson_sampling for single-stage bernoulli", {
+test_that("a single-stage bernoulli sample is exported with poisson_sampling()", {
   skip_if_not_installed("survey")
 
   s <- sampling_design() |>
@@ -186,7 +186,7 @@ test_that("as_svydesign uses poisson_sampling for single-stage bernoulli", {
   expect_true(".fpc_pi_1" %in% names(svy$variables))
 })
 
-test_that("as_svydesign uses poisson_sampling for single-stage pps_poisson", {
+test_that("a single-stage pps_poisson sample is exported with poisson_sampling()", {
   skip_if_not_installed("survey")
 
   s <- sampling_design() |>
@@ -198,7 +198,7 @@ test_that("as_svydesign uses poisson_sampling for single-stage pps_poisson", {
   expect_true(".fpc_pi_1" %in% names(svy$variables))
 })
 
-test_that("a pps specification must fit stage 1's sample size", {
+test_that("a pps specification must match a fixed or random size at stage 1", {
   skip_if_slow()
   skip_if_not_installed("survey")
   set.seed(3)
@@ -220,9 +220,8 @@ test_that("a pps specification must fit stage 1's sample size", {
     ),
     srswor = draw(sampling_design(), n = 40)
   )
-  # The rule written out. Overton and HR need a fixed-size PPS stage 1, and
-  # poisson_sampling() a Poisson PPS stage 1. A joint matrix, or the user's
-  # own covariance, needs a PPS stage 1 of either size regime.
+  # Overton and HR require a fixed-size PPS stage 1, poisson_sampling() a
+  # Poisson one, and a joint matrix or covariance a PPS stage 1 of either size.
   accepted <- c(
     "pps_poisson ppsmat",
     "pps_poisson poisson_sampling",
@@ -278,7 +277,7 @@ test_that("a pps specification must fit stage 1's sample size", {
   expect_setequal(seen, paste(rep(names(draws), each = 5), forms))
 })
 
-test_that("single-stage bernoulli SE matches HT-Poisson formula", {
+test_that("the SE of a bernoulli sample equals the Horvitz-Thompson Poisson formula", {
   skip_if_not_installed("survey")
 
   s <- sampling_design() |>
@@ -293,7 +292,7 @@ test_that("single-stage bernoulli SE matches HT-Poisson formula", {
   expect_equal(unname(survey::SE(est)[1]), manual_se, tolerance = 1e-6)
 })
 
-test_that("single-stage pps_poisson SE matches HT-Poisson formula", {
+test_that("the SE of a pps_poisson sample equals the Horvitz-Thompson Poisson formula", {
   skip_if_not_installed("survey")
 
   s <- sampling_design() |>
@@ -308,7 +307,7 @@ test_that("single-stage pps_poisson SE matches HT-Poisson formula", {
   expect_equal(unname(survey::SE(est)[1]), manual_se, tolerance = 1e-6)
 })
 
-test_that("multi-stage with bernoulli at stage 2 refuses invalid linearization", {
+test_that("a bernoulli stage 2 cannot be exported by linearization", {
   skip_if_not_installed("survey")
 
   frame <- data.frame(
@@ -332,7 +331,7 @@ test_that("multi-stage with bernoulli at stage 2 refuses invalid linearization",
   )
 })
 
-test_that("multi-stage with bernoulli at stage 1 errors with samplyr_error_multistage_poisson_stage1", {
+test_that("a multi-stage design with a bernoulli stage 1 cannot be exported by linearization", {
   skip_if_not_installed("survey")
 
   frame <- data.frame(
@@ -355,10 +354,10 @@ test_that("multi-stage with bernoulli at stage 1 errors with samplyr_error_multi
   )
 })
 
-test_that("clustered single-stage bernoulli with multi-row clusters errors", {
+test_that("a clustered bernoulli sample with several rows per cluster cannot be exported", {
   skip_if_not_installed("survey")
 
-  # test_frame has 5 rows per cluster, which trips the multi-row guard.
+  # test_frame has 5 rows per cluster.
   s <- sampling_design() |>
     cluster_by(cluster) |>
     draw(frac = 0.3, method = "bernoulli") |>
@@ -370,7 +369,7 @@ test_that("clustered single-stage bernoulli with multi-row clusters errors", {
   )
 })
 
-test_that("generic bootstrap methods refuse Poisson sampling", {
+test_that("generic bootstrap replicates cannot be built for Poisson sampling", {
   skip_if_not_installed("survey")
   s <- sampling_design() |>
     cluster_by(cluster) |>
@@ -438,13 +437,13 @@ test_that("as_survey_design supports grouped verbs for pps_poisson", {
     srvyr::group_by(stratum) |>
     srvyr::summarise(t = srvyr::survey_total(y, vartype = "se"))
 
-  # svyby on the survey.design object is the known-good domain estimator
+  # svyby() on the survey.design object is the reference domain estimator.
   ref <- survey::svyby(~y, ~stratum, as_svydesign(s), survey::svytotal)
   expect_equal(grouped$t, unname(ref$y), tolerance = 1e-6)
   expect_equal(grouped$t_se, unname(ref$se), tolerance = 1e-6)
 })
 
-test_that("as_svydesign for srswr uses .draw_1 as PSU with Inf FPC", {
+test_that("an srswr sample is exported with .draw_1 as PSU and an infinite fpc", {
   skip_if_not_installed("survey")
   frame <- data.frame(id = 1:20, y = rnorm(20))
 
@@ -463,7 +462,7 @@ test_that("as_svydesign for srswr uses .draw_1 as PSU with Inf FPC", {
   expect_true(all(survey::SE(est) > 0))
 })
 
-test_that("as_svydesign for pps_chromy uses .draw_1 with Inf FPC", {
+test_that("a pps_chromy sample is exported with .draw_1 and an infinite fpc", {
   skip_if_not_installed("survey")
   frame <- data.frame(
     id = 1:10,
@@ -483,7 +482,7 @@ test_that("as_svydesign for pps_chromy uses .draw_1 with Inf FPC", {
   expect_true(all(survey::SE(est) > 0))
 })
 
-test_that("two-stage WR cluster design with independent sub-samples", {
+test_that("with replacement at stage 1, each hit has its own subsample", {
   frame <- data.frame(
     cluster = rep(1:10, each = 5),
     id = 1:50,
@@ -499,7 +498,7 @@ test_that("two-stage WR cluster design with independent sub-samples", {
     draw(n = 3) |>
     execute(frame, seed = 42)
 
-  # 6 draws times 3 units per draw.
+  # 6 hits times 3 units per hit.
   expect_equal(nrow(result), 18L)
 
   expect_true(".draw_1" %in% names(result))
@@ -512,7 +511,7 @@ test_that("two-stage WR cluster design with independent sub-samples", {
   ))
 })
 
-test_that("two-stage WR cluster design produces valid survey design", {
+test_that("a two-stage cluster design with replacement is exported", {
   skip_if_not_installed("survey")
   frame <- data.frame(
     cluster = rep(1:10, each = 5),
@@ -537,14 +536,14 @@ test_that("two-stage WR cluster design produces valid survey design", {
   expect_true(all(survey::SE(est) > 0))
 })
 
-test_that("as_svydesign works with pps_sps", {
+test_that("as_svydesign() exports a pps_sps sample", {
   skip_if_not_installed("survey")
 
   svy <- as_svydesign(fix_pps_sps)
   expect_s3_class(svy, "survey.design")
 })
 
-test_that("as_svydesign works with pps_pareto", {
+test_that("as_svydesign() exports a pps_pareto sample", {
   skip_if_not_installed("survey")
 
   svy <- as_svydesign(fix_pps_pareto)
@@ -554,10 +553,10 @@ test_that("as_svydesign works with pps_pareto", {
 ## Multistage export completeness
 #
 # Every executed stage appears in the exported ids and fpc, multi-variable
-# keys collapse to one term per stage, and the certainty stratum combines
-# with user strata.
+# keys are combined into one term per stage, and the certainty stratum is
+# crossed with the user strata.
 
-test_that("first-stage census + unclustered SRS stage has positive SE matching reference", {
+test_that("a first-stage census above an SRS stage has the SE of the reference design", {
   skip_if_not_installed("survey")
 
   frame <- data.frame(
@@ -588,7 +587,7 @@ test_that("first-stage census + unclustered SRS stage has positive SE matching r
   expect_equal(se, ref_se, tolerance = 1e-10)
 })
 
-test_that("implicit final unit stage matches explicit cluster_by(id)", {
+test_that("a final stage without clusters matches an explicit cluster_by(id)", {
   skip_if_not_installed("survey")
 
   frame <- data.frame(
@@ -645,7 +644,7 @@ test_that("exported design has one id and one fpc term per executed stage", {
   expect_length(all.vars(svy$call$fpc), 2L)
 })
 
-test_that("multi-variable cluster_by exports a single interaction id", {
+test_that("cluster_by() with several variables exports a single interaction id", {
   skip_if_not_installed("survey")
 
   frame <- expand.grid(unit = 1:10, ea = 1:5, region = c("N", "S"))
@@ -674,7 +673,7 @@ test_that("multi-variable cluster_by exports a single interaction id", {
   )
 })
 
-test_that("multi-variable cluster_by at stage 1 of a two-stage design matches reference", {
+test_that("cluster_by() with several variables at stage 1 matches the reference design", {
   skip_if_not_installed("survey")
 
   frame <- expand.grid(unit = 1:10, ea = 1:5, region = c("N", "S"))
@@ -706,7 +705,7 @@ test_that("multi-variable cluster_by at stage 1 of a two-stage design matches re
   )
 })
 
-test_that("multi-variable stratify_by exports interaction strata", {
+test_that("stratify_by() with several variables exports crossed strata", {
   skip_if_not_installed("survey")
 
   frame <- expand.grid(
@@ -735,7 +734,7 @@ test_that("multi-variable stratify_by exports interaction strata", {
     weights = ~.weight,
     data = df
   )
-  # Must match full cross-classification, not first-variable-only.
+  # The strata are the full cross-classification, not the first variable.
   expect_equal(
     unname(survey::SE(survey::svytotal(~y, svy))),
     unname(survey::SE(survey::svytotal(~y, ref))),
@@ -743,7 +742,7 @@ test_that("multi-variable stratify_by exports interaction strata", {
   )
 })
 
-test_that("certainty stratum combines with user strata", {
+test_that("the certainty stratum is crossed with the user strata", {
   skip_if_not_installed("survey")
 
   frame <- data.frame(
@@ -773,7 +772,7 @@ test_that("certainty stratum combines with user strata", {
   )
 })
 
-test_that("second-stage strata are exported and match reference", {
+test_that("second-stage strata are exported and match the reference design", {
   skip_if_not_installed("survey")
 
   frame <- expand.grid(unit = 1:4, s2 = c("m", "f"), psu = 1:8)
@@ -808,7 +807,7 @@ test_that("second-stage strata are exported and match reference", {
   )
 })
 
-test_that("srswr export still matches the manual with-replacement design", {
+test_that("an srswr export matches the design with replacement written by hand", {
   skip_if_not_installed("survey")
 
   frame <- data.frame(id = 1:20, y = (1:20)^1.5)
@@ -869,7 +868,7 @@ test_that("PPS stage 1 with later stages exports fraction-scale fpc", {
   )
 })
 
-test_that("PPS stage 1 with clustered stage 2 exports without fpc scale error", {
+test_that("a PPS stage 1 above a clustered stage 2 has fpc terms on one scale", {
   skip_if_not_installed("survey")
 
   frame <- data.frame(
@@ -879,7 +878,7 @@ test_that("PPS stage 1 with clustered stage 2 exports without fpc scale error", 
     y = (1:200) %% 13
   )
 
-  # survey needs every fpc term on one scale, pi at stage 1 included.
+  # survey requires every fpc term on one scale, pi at stage 1 included.
   s <- sampling_design() |>
     add_stage() |>
     cluster_by(psu) |>
@@ -894,7 +893,7 @@ test_that("PPS stage 1 with clustered stage 2 exports without fpc scale error", 
   expect_gt(unname(survey::SE(survey::svymean(~y, svy))), 0)
 })
 
-test_that("unclustered element stage before later stages is refused", {
+test_that("execute() rejects an element stage without clusters above a clustered stage", {
   skip_if_not_installed("survey")
 
   frame <- data.frame(
@@ -910,7 +909,7 @@ test_that("unclustered element stage before later stages is refused", {
     cluster_by(psu) |>
     draw(n = 4)
 
-  # Execution refuses it: an element stage cannot name stage 2's parents.
+  # An element stage has no identifier for the parents of stage 2.
   expect_error(
     execute(design, frame, seed = 5),
     class = "samplyr_error_stage_parent_id"
@@ -937,7 +936,7 @@ test_that("WR stage 1 with unclustered stage 2 keeps the WR variance", {
 
   svy <- as_svydesign(s)
 
-  # fpc = Inf at stage 1, so the export equals the between-draw estimator.
+  # fpc = Inf at stage 1, so the variance is the estimator between hits.
   df <- as.data.frame(s)
   ref <- survey::svydesign(
     ids = ~.draw_1,
@@ -969,7 +968,7 @@ test_that("a single-stage pps specification on a multi-stage sample exports stag
     draw(n = 8) |>
     execute(frame, seed = 31)
 
-  # Overton's approximation is single-stage in survey: stage 1 only.
+  # survey applies Overton's approximation to stage 1 only.
   expect_warning(
     svy <- as_svydesign(s, pps = "overton"),
     "one stage",
@@ -978,7 +977,7 @@ test_that("a single-stage pps specification on a multi-stage sample exports stag
   expect_s3_class(svy, "survey.design")
   expect_identical(NCOL(svy$cluster), 1L)
 
-  # survey indexes a joint matrix by row, so it needs one row per stage-1 unit.
+  # survey indexes a joint matrix by row, so one row per stage-1 unit.
   jip <- joint_expectation(s, frame, stages = 1)[[1]]
   idx <- match(s$psu, sort(unique(s$psu)))
   expect_error(
@@ -1035,7 +1034,7 @@ test_that("exported two-phase and occasion designs print without their data", {
   }
 })
 
-test_that("the stored call keeps every argument and rebuilds the design", {
+test_that("the stored call contains every argument and evaluates to the same design", {
   skip_if_not_installed("survey")
   frame <- data.frame(
     psu = rep(1:40, each = 5),
@@ -1067,7 +1066,7 @@ test_that("the stored call keeps every argument and rebuilds the design", {
   expect_identical(svy$call$pps, quote(pps))
 })
 
-test_that("with-replacement 1-unit stratum warns as lonely even when expected hits equal 1", {
+test_that("a stratum with one hit drawn with replacement is lonely, even with one expected hit", {
   skip_if_not_installed("survey")
 
   frame <- data.frame(
@@ -1103,7 +1102,7 @@ test_that("with-replacement 1-unit stratum warns as lonely even when expected hi
   })
 })
 
-test_that("ppsmat on fixed-size PPS WOR defaults to YG and respects explicit variance", {
+test_that("a ppsmat() object on a fixed-size PPS stage uses YG unless variance is given", {
   skip_if_not_installed("survey")
 
   frame <- data.frame(
@@ -1129,7 +1128,7 @@ test_that("ppsmat on fixed-size PPS WOR defaults to YG and respects explicit var
   expect_identical(svy_ht$variance, "HT")
   expect_gt(var_total(svy_ht), 100)
 
-  # Random-size Poisson PPS keeps HT because sample size is not fixed.
+  # Poisson PPS keeps the HT form because its sample size is random.
   s_pois <- sampling_design() |>
     draw(n = 6, method = "pps_poisson", mos = mos) |>
     execute(frame, seed = 2025)
@@ -1137,7 +1136,7 @@ test_that("ppsmat on fixed-size PPS WOR defaults to YG and respects explicit var
   svy_pois <- as_svydesign(s_pois, pps = survey::ppsmat(jip_pois))
   expect_identical(svy_pois$variance, "HT")
 
-  # variance_estimators() prints variance = "YG" on fixed-size WOR joint row.
+  # variance_estimators() reports variance = "YG" for a fixed-size stage.
   ve <- variance_estimators(
     sampling_design() |> draw(n = 5, method = "pps_sampford", mos = mos)
   )
@@ -1148,13 +1147,58 @@ test_that("ppsmat on fixed-size PPS WOR defaults to YG and respects explicit var
   )
 })
 
-test_that("the lonely-PSU warning fires when survey stops on the stratum", {
+## The Sen-Yates-Grundy form reads only the covariances of pairs of units,
+## all zero under independent selection. With variance = "YG" forwarded to
+## survey, a Bernoulli total had an SE of 0 against 22.05 for the HT form.
+test_that("variance = \"YG\" is an error when stage 1 is a Poisson stage", {
+  skip_if_not_installed("survey")
+  b <- sampling_design() |>
+    draw(frac = 0.5, method = "bernoulli") |>
+    execute(data.frame(y = 1:10), seed = 5)
+  ht <- sqrt(sum((1 - 0.5) * (b$y / 0.5)^2))
+  expect_equal(
+    as.numeric(survey::SE(survey::svytotal(~y, as_svydesign(b)))),
+    ht
+  )
+  for (value in c("YG", "Y")) {
+    expect_error(
+      as_svydesign(b, variance = value),
+      class = "samplyr_error_survey_argument"
+    )
+  }
+  frame <- data.frame(y = (1:10)^2, m = 1:10)
+  p <- sampling_design() |>
+    draw(n = 4, method = "pps_poisson", mos = m) |>
+    execute(frame, seed = 5, frame_digest = "full")
+  supplied <- list(
+    NULL,
+    survey::ppsmat(joint_expectation(p)[[1]], tolerance = 0),
+    survey::poisson_sampling(1 / p$.weight)
+  )
+  for (pps in supplied) {
+    expect_error(
+      if (is.null(pps)) {
+        as_svydesign(p, variance = "YG")
+      } else {
+        as_svydesign(p, pps = pps, variance = "YG")
+      },
+      class = "samplyr_error_survey_argument"
+    )
+  }
+  skip_if_not_installed("srvyr")
+  expect_error(
+    srvyr::as_survey_design(b, variance = "YG"),
+    class = "samplyr_error_survey_argument"
+  )
+})
+
+# Below a hit of a stage drawn with replacement, the compiled variance of
+# survey uses no stratum, because the variance between hits includes the
+# stages below. The warning once counted those strata although survey did
+# not stop. The R variance of survey computes every stage, so it stops.
+test_that("the lonely-PSU warning is given when survey stops on the stratum", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  # Below a hit of a stage drawn with replacement, survey's compiled
-  # variance reads nothing, since the spread between hits carries the stages
-  # below. The warning counted those strata and said survey stops, and it
-  # did not. Its R variance computes every stage before scaling, so it stops.
   probe <- function(s, rpath) {
     withr::local_options(survey.use_rcpp = !rpath)
     n_strata <- 0L
@@ -1199,8 +1243,8 @@ test_that("the lonely-PSU warning fires when survey stops on the stratum", {
   areas$ea <- paste(areas$psu, rep(1:3, each = 3))
   areas$id <- seq_len(nrow(areas))
   areas$y <- areas$id %% 5 + 1
-  # Strata survey reads on its compiled path: none below an ordinary hit,
-  # one below the certain PSU of two units that takes one.
+  # Strata used by the compiled variance of survey: none below an ordinary
+  # hit, one below the certainty PSU of two units in which one unit is drawn.
   cases <- list(
     hits = list(wr(), units(rep(3, 6), m), 0L),
     certain_one_unit = list(wr(60), units(c(1, rep(3, 5)), m), 0L),
@@ -1262,7 +1306,7 @@ test_that("the lonely-PSU warning fires when survey stops on the stratum", {
     }
   }
   expect_length(unique(checked), 24L)
-  # Read as ultimate clusters, survey reads no stage below the first.
+  # With survey.ultimate.cluster, survey uses no stage below the first.
   s <- execute(
     cases$without_replacement[[1]],
     cases$without_replacement[[2]],
@@ -1274,8 +1318,8 @@ test_that("the lonely-PSU warning fires when survey stops on the stratum", {
     expect_identical(got$n_strata, 0L)
     expect_false(got$stops)
   })
-  # Exempt and exact: the compiled SE is the Hansen-Hurwitz one, computed by
-  # hand from the hits, and a PSU is drawn twice.
+  # The compiled SE is the Hansen-Hurwitz SE, computed by hand from the hits,
+  # with a PSU drawn twice.
   s <- execute(wr(), units(rep(3, 6), m), seed = 1)
   expect_true(any(tapply(s$.draw_1, s$psu, function(d) length(unique(d))) > 1))
   z <- tapply(s$y * s$.weight, s$.draw_1, sum)
@@ -1325,7 +1369,7 @@ test_that("an SRS total and variance equal the closed form on every route", {
   )
 })
 
-test_that("the srvyr route is the survey route", {
+test_that("the srvyr route and the survey route give the same design", {
   skip_if_not_installed("survey")
   skip_if_not_installed("srvyr")
   set.seed(1)
@@ -1345,7 +1389,8 @@ test_that("the srvyr route is the survey route", {
 
 test_that("a stratified second stage matches svydesign() written by hand", {
   skip_if_not_installed("survey")
-  # Stratum means 100 apart put a pooled second-stage stratum far off.
+  # With stratum means 100 apart, pooling the second-stage strata would give
+  # a very different variance.
   pop <- expand.grid(
     e = 1:10,
     h = c("a", "b"),
@@ -1384,12 +1429,12 @@ test_that("a stratified second stage matches svydesign() written by hand", {
   )
 })
 
-## Strata holding a single sampled unit are reported at export
+## Strata with a single sampled unit are reported at export
 
 test_that("a lonely probability stratum is named by stage at export", {
   skip_if_not_installed("survey")
   withr::local_options(survey.lonely.psu = "fail")
-  # Two certainties per PSU leave one probability unit in every PSU.
+  # Each PSU has two certainty units and one unit drawn with probability.
   frame <- data.frame(psu = rep(1:10, each = 6))
   frame$eid <- seq_len(nrow(frame))
   frame$x <- rep(c(50, 50, 2, 3, 4, 5), times = 10)
@@ -1420,7 +1465,7 @@ test_that("a lonely probability stratum is named by stage at export", {
 test_that("draws with replacement are counted within their own stratum", {
   skip_if_not_installed("survey")
   withr::local_options(survey.lonely.psu = "fail")
-  # Each stratum numbers its draws from 1, so draw 1 of B is not A's unit.
+  # Hits are numbered from 1 in each stratum, so hit 1 of B is not in A.
   frame <- data.frame(st = rep(c("A", "B", "C"), each = 10), ea = 1:30)
   sample <- sampling_design() |>
     stratify_by(st) |>
@@ -1430,12 +1475,12 @@ test_that("draws with replacement are counted within their own stratum", {
   expect_identical(sample$.draw_1, c(1L, 1L, 2L, 1L, 2L))
   expect_warning(
     as_svydesign(sample),
-    "In stage 1, 1 stratum holds a single sampled unit",
+    "In stage 1, 1 stratum has a single sampled unit",
     class = "samplyr_warning_lonely_psu"
   )
 })
 
-test_that("a stratum taken whole is a census, not a lonely stratum", {
+test_that("a stratum selected in full is a census, not a lonely stratum", {
   skip_if_not_installed("survey")
   withr::local_options(survey.lonely.psu = "fail")
   frame <- data.frame(
@@ -1464,11 +1509,11 @@ test_that("a stratum taken whole is a census, not a lonely stratum", {
   expect_identical(cnd$n_strata, 1L)
 })
 
-## A user column named like a generated export column survives export
+## A user column with the name of a generated export column is kept
 #
-# The export writes its own columns into a copy of the sample. Each pinned
-# generated name is given to a user column in turn: its total must be its
-# own, and the design's estimates must not move.
+# The export adds its columns to a copy of the sample. Each generated name
+# in the pinned set is given to a user column in turn. The total of that
+# column and the estimates of the design must be unchanged.
 
 collision_frame <- function() {
   set.seed(2)
@@ -1601,7 +1646,7 @@ test_that("the replicate route keeps a user column too", {
     execute(frame, seed = 1)
   user <- wr_psus
   user$.id_2 <- seq_len(nrow(user)) + 0.5
-  # survey's own conversion warnings are not what this checks.
+  # The conversion warnings of survey are not under test here.
   svy <- as_svrepdesign(user, type = "bootstrap", replicates = 20)
   expect_equal(
     unname(coef(survey::svytotal(~.id_2, svy))),
@@ -1709,11 +1754,11 @@ test_that("occasion generated names never overwrite a user column", {
   )
 })
 
-## Relabelling clusters does not change the exported variance
+## Relabeling clusters does not change the exported variance
 #
-# survey pairs cluster corrections with totals in sorted label order, so the
-# export labels units so that sorted order is first appearance, and a
-# relabelled frame or a reordered sample gives the same design.
+# survey pairs cluster corrections with totals in sorted label order, so
+# units are labeled in the export so that sorted order is the order of first
+# appearance, and a relabeled frame or a reordered sample gives the same design.
 
 test_that("permuting cluster labels leaves the variance unchanged", {
   skip_if_not_installed("survey")
@@ -1772,7 +1817,7 @@ test_that("Brewer variance does not depend on stratum size or row order", {
   frame$x_psu <- stats::ave(frame$x, frame$psu)
   frame$g <- rep(c("a", "b"), each = 40)
 
-  # Twelve units per stratum, so labels sorted as text leave row order.
+  # Twelve units per stratum, so labels sorted as text differ from row order.
   s <- sampling_design() |>
     stratify_by(h) |>
     draw(n = 12, method = "pps_brewer", mos = x) |>
@@ -1831,7 +1876,7 @@ test_that("pps = 'brewer' is the default multi-stage export", {
     add_stage() |>
     draw(n = 2) |>
     execute(pps_fixture(), seed = 2)
-  # The stage count guards against dropping stage 2.
+  # The stage count checks that stage 2 is exported.
   expect_export_invariants(
     as_svydesign(sample, pps = "brewer"),
     sample,
@@ -1858,7 +1903,7 @@ test_that("pps = FALSE on an equal-probability design changes nothing", {
   )
 })
 
-test_that("a pps value that contradicts the design is refused", {
+test_that("a pps value that does not match the design is rejected", {
   skip_if_not_installed("survey")
   frame <- pps_fixture()
   pps_sample <- sampling_design() |>
@@ -1886,7 +1931,7 @@ test_that("a pps value that contradicts the design is refused", {
   }
 })
 
-test_that("overton and HR are refused on a stage 1 with strata", {
+test_that("overton and HR require an unstratified stage 1 without certainty units", {
   skip_if_not_installed("survey")
   frame <- data.frame(
     id = 1:60,
@@ -1898,7 +1943,8 @@ test_that("overton and HR are refused on a stage 1 with strata", {
     stratify_by(h) |>
     draw(n = 4, method = "pps_brewer", mos = x) |>
     execute(frame, seed = 1)
-  # A unit of size 200 has chance one, so the export gives it a stratum.
+  # A unit of size 200 has inclusion probability 1, so it is placed in a
+  # separate stratum in the export.
   big <- transform(frame, x = replace(x, 1, 200))
   certain <- suppressMessages(
     sampling_design() |>
@@ -1911,7 +1957,7 @@ test_that("overton and HR are refused on a stage 1 with strata", {
     execute(frame, seed = 1)
   cases <- list(
     stratified = list(stratified, "Stage 1 is stratified"),
-    certain = list(certain, "Stage 1 has units taken with certainty")
+    certain = list(certain, "Stage 1 has units selected with certainty")
   )
   for (name in names(cases)) {
     for (pps in list("overton", survey::HR())) {
@@ -1924,9 +1970,98 @@ test_that("overton and HR are refused on a stage 1 with strata", {
       )
     }
   }
-  # survey computes both on an unstratified stage.
+  # survey computes both for an unstratified stage only.
   for (pps in list("overton", survey::HR())) {
     se <- survey::SE(survey::svytotal(~y, as_svydesign(plain, pps = pps)))
     expect_true(is.finite(se) && se > 0)
   }
+})
+
+## With one unit selected outside certainty, no two units of a stratum are
+## selected together, and survey's matrix form gave the stratum no variance:
+## an SE of 0 for a total whose design variance is 32, with a warning that
+## pointed to survey.lonely.psu, which does not apply to a matrix.
+test_that("a joint matrix with a stratum of one unit outside certainty is an error", {
+  skip_if_not_installed("survey")
+  one <- suppressMessages(
+    sampling_design() |>
+      draw(n = 2, method = "pps_cps", mos = m) |>
+      execute(
+        data.frame(m = 1:3, y = c(1, 10, 20)),
+        seed = 5,
+        frame_digest = "full"
+      )
+  )
+  expect_identical(sum(one$.certainty_1), 1L)
+  # A stratum that has a variance does not hide the one that has none.
+  frame <- data.frame(
+    h = rep(c("a", "b"), c(6, 3)),
+    m = c(1:6, 1:3),
+    y = c(1:6, 1, 10, 20)
+  )
+  mixed <- suppressMessages(
+    sampling_design() |>
+      stratify_by(h) |>
+      draw(n = c(a = 3, b = 2), method = "pps_cps", mos = m) |>
+      execute(frame, seed = 5, frame_digest = "full")
+  )
+  for (s in list(one, mixed)) {
+    matrix_pps <- survey::ppsmat(joint_expectation(s)[[1]], tolerance = 0)
+    expect_error(
+      as_svydesign(s, pps = matrix_pps),
+      class = "samplyr_error_pps_argument"
+    )
+    report <- suppressMessages(variance_estimators(s))
+    row <- report[report$estimator == "Linearization, joint probabilities", ]
+    expect_identical(row$status, "unsupported")
+    expect_identical(row$class, "samplyr_error_pps_argument")
+  }
+})
+
+## survey reads a joint matrix by row position. A matrix in another order
+## than the sample rows passed with only its size checked, and the SE moved
+## from 90.6 to 89.2 for the same total.
+test_that("a joint matrix must describe the sample rows in their order", {
+  skip_if_not_installed("survey")
+  frame <- data.frame(m = 1:8, y = c(10, 40, 20, 90, 30, 80, 70, 130))
+  s <- suppressMessages(
+    sampling_design() |>
+      draw(n = 4, method = "pps_cps", mos = m) |>
+      execute(frame, seed = 5, frame_digest = "full")
+  )
+  joint <- joint_expectation(s)[[1]]
+  export <- function(x, pij) {
+    as_svydesign(x, pps = survey::ppsmat(pij, tolerance = 0))
+  }
+  expect_s3_class(export(s, joint), "survey.design")
+  asymmetric <- joint
+  asymmetric[1, 2] <- asymmetric[1, 2] / 2
+  impossible <- joint
+  impossible[1, 2] <- impossible[2, 1] <- 0
+  missing <- joint
+  missing[3, 3] <- NA
+  wrong <- list(
+    permuted = joint[c(2, 1, 4, 3), c(2, 1, 4, 3)],
+    smaller = joint[1:3, 1:3],
+    asymmetric = asymmetric,
+    impossible = impossible,
+    missing = missing
+  )
+  for (name in names(wrong)) {
+    expect_error(
+      export(s, wrong[[name]]),
+      class = "samplyr_error_pps_argument",
+      label = name
+    )
+  }
+  # A reordered sample is described by its own matrix, not by the first one.
+  arranged <- dplyr::arrange(s, dplyr::desc(y))
+  expect_error(export(arranged, joint), class = "samplyr_error_pps_argument")
+  total <- function(x, pij) {
+    survey::svytotal(~y, export(x, pij))
+  }
+  expect_equal(
+    total(arranged, joint_expectation(arranged)[[1]]),
+    total(s, joint)
+  )
 })

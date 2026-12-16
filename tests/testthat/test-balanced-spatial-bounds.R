@@ -221,13 +221,13 @@ test_that("lpm2 and scps support equal and unequal spatial draws", {
 test_that("spatial methods validate their capability contract", {
   expect_error(
     sampling_design() |> draw(n = 10, method = "lpm2"),
-    "requires.*spread",
+    "`spread` coordinates are required",
     class = "samplyr_error_draw_method_argument"
   )
   expect_error(
     sampling_design() |>
       draw(n = 10, method = "scps", spread = c(lon, lat), aux = income),
-    "cannot combine",
+    "cannot be combined",
     class = "samplyr_error_draw_method_argument"
   )
   expect_error(
@@ -285,7 +285,7 @@ test_that("balanced constraint fields serialize and print", {
   expect_snapshot(print(spatial))
 })
 
-test_that("joint and linearization export refuse constrained balanced designs", {
+test_that("joint and linearization exports do not support constrained balanced designs", {
   bounded <- sampling_design() |>
     draw(n = 20, method = "cube", aux = bound(region)) |>
     execute(balanced_feature_frame, seed = 4)
@@ -295,24 +295,24 @@ test_that("joint and linearization export refuse constrained balanced designs", 
 
   expect_error(
     joint_expectation(bounded, balanced_feature_frame),
-    "unavailable",
+    "not available",
     class = "samplyr_error_joint_method_unsupported"
   )
   expect_error(
     joint_expectation(spatial, balanced_feature_frame),
-    "unavailable",
+    "not available",
     class = "samplyr_error_joint_method_unsupported"
   )
 
   skip_if_not_installed("survey")
   expect_error(
     as_svydesign(bounded),
-    "Cannot export",
+    "cannot export",
     class = "samplyr_error_variance_method_unsupported"
   )
   expect_error(
     as_svydesign(spatial),
-    "Cannot export",
+    "cannot export",
     class = "samplyr_error_variance_method_unsupported"
   )
   expect_s3_class(

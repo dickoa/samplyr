@@ -5,7 +5,7 @@
 #' [draw()], independently of any frame. The same design can then be
 #' previewed against a frame with [frame_summary()], executed on several
 #' frames, and saved with [write_design()]. The sample [execute()] returns
-#' carries its weights and its design, and [as_svydesign()] and
+#' contains its weights and its design, and [as_svydesign()] and
 #' [as_svrepdesign()] export it for analysis with the survey package.
 #'
 #' @section Where to start:
@@ -15,9 +15,9 @@
 #' estimates from it.
 #'
 #' The reference topics answer narrower questions. [selection_methods]
-#' compares the selection methods, [frame_input_grammar] says how frames
-#' and stage registers are passed, [sample_columns] lists the columns a
-#' sample carries and how its weights are computed, [reserve_lists] how
+#' compares the selection methods, [frame_input_grammar] describes how frames
+#' and stage registers are passed, [sample_columns] lists the columns of a
+#' sample and how its weights are computed, [reserve_lists] how
 #' units that fail in the field are replaced, [units_not_fielded] how a unit
 #' a stage could not field is kept, [panel_assignment] how one
 #' execution is split into rotation groups or subrounds,
@@ -46,14 +46,13 @@
 #' @importFrom cli cli_abort cli_warn cli_inform qty
 #' @importFrom stats setNames
 #' @importFrom tibble as_tibble
-#' @importFrom dplyr mutate select group_by arrange
+#' @importFrom dplyr select group_by
 #' @importFrom dplyr left_join inner_join semi_join across all_of
-#' @importFrom dplyr n summarise row_number
+#' @importFrom dplyr n summarise
 #' @importFrom dplyr bind_rows distinct
 #' @importFrom dplyr dplyr_reconstruct dplyr_row_slice dplyr_col_modify
 #' @importFrom dplyr ungroup
-#' @importFrom vctrs vec_group_loc vec_as_location vec_restore
-#' @importFrom withr with_seed
+#' @importFrom vctrs vec_group_loc vec_restore
 #' @importFrom pillar tbl_sum
 #' @importFrom pillar tbl_format_footer
 ## usethis namespace: end

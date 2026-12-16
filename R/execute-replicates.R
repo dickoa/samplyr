@@ -134,6 +134,7 @@ execute_replicated <- function(
       frame_schedule = schedule_record(schedule),
       empty_parents = ran$empty_parents,
       empty_pools = ran$empty_pools,
+      stream_stages = ran$stream_stages,
       # A replicated run draws no PRN stage, so the record is the parent's.
       prn_record = sample_prn_record(.data),
       unit_columns = attr(result, "metadata")$unit_columns,
@@ -151,11 +152,11 @@ execute_replicated <- function(
 
 #' Replicate ids of a stacked sample that have zero rows
 #'
-#' Empty replicates leave no rows in the stacked data, so they are
+#' Empty replicates have no rows in the stacked data, so they are
 #' invisible to the .replicate column. They are recovered from the
 #' per-replicate row counts recorded at execution
 #' (metadata$replicate_rows), with metadata$reps as a fallback for
-#' samples that predate replicate_rows.
+#' samples without replicate_rows.
 #' @noRd
 find_empty_replicates <- function(sample) {
   meta <- attr(sample, "metadata")
@@ -174,9 +175,9 @@ find_empty_replicates <- function(sample) {
   character(0)
 }
 
-#' Refuse a sample whose rows do not all name their replicate
+#' Stop with an error for a sample with rows without a replicate id
 #'
-#' The replicate loop would give a row without a replicate to every
+#' The replicate loop would assign a row without a replicate to every
 #' replicate.
 #' @noRd
 check_replicate_ids <- function(x, role, call = caller_env()) {
@@ -188,8 +189,8 @@ check_replicate_ids <- function(x, role, call = caller_env()) {
     c(
       "The {role} sample has {n_missing} row{?s} with a missing
        {.field .replicate}.",
-      "i" = "Each row of a replicated sample must name the replicate that
-             drew it."
+      "i" = "Each row of a replicated sample must have the number of its
+             replicate in {.field .replicate}."
     ),
     class = "samplyr_error_replicated_sample_unsupported",
     call = call
@@ -271,8 +272,11 @@ abort_empty_replicate <- function(
       header,
       if (!is_null(title)) c("i" = "Design: {.val {title}}."),
       method_bullet,
-      "i" = "Increase the expected sample size, use a fixed-size method, or handle empty replicates explicitly before {blocked_txt}.",
-      "i" = "Dropping empty replicates conditions results on nonempty realizations, which can bias simulation summaries."
+      "i" = "Increase the expected sample size, use a fixed-size method, or
+             remove the empty replicates and account for them before
+             {blocked_txt}.",
+      "i" = "Results computed without the empty replicates are conditional on
+             nonempty realizations, which can bias simulation summaries."
     ),
     class = "samplyr_error_empty_phase_replicate",
     call = call
@@ -281,12 +285,12 @@ abort_empty_replicate <- function(
 
 #' Stack the per-replicate results of one execution
 #'
-#' One `vctrs::vec_rbind()` pass, which `rbind()` made quadratic in the
-#' number of replicates through factor reassignment. It follows `rbind()`
+#' One `vctrs::vec_rbind()` pass, linear in the number of replicates. It
+#' follows `rbind()`
 #' on data frames: blocks with no rows are ignored, since a replicate that
 #' ended at an earlier stage lacks the later stages' columns, and when
 #' every block is empty the first one is returned. Nonempty blocks come
-#' from one frame and design, so a column mismatch among them is refused
+#' from one frame and design, so a column mismatch among them is rejected
 #' rather than filled with `NA`.
 #' @noRd
 stack_replicates <- function(results) {
@@ -343,11 +347,11 @@ replicate_blocks <- function(results) {
 
 #' Seeds for the replicates of one execution
 #'
-#' Consecutive seeds do not give independent first draws in R: a start taken
-#' from one uniform, as a systematic stage takes it, coincided across seeds
-#' `s, s + 1, ...` measurably less often than chance, so replicates seeded
-#' that way were negatively correlated. The seeds are drawn from `seed`
-#' instead and recorded, so each replicate can still be rerun alone.
+#' Consecutive seeds do not give independent first draws in R: a start drawn
+#' from one uniform, as at a systematic stage, coincides across seeds
+#' `s, s + 1, ...` less often than for independent draws, which makes the
+#' replicates negatively correlated. The seeds are therefore drawn from
+#' `seed` and recorded, so each replicate can still be rerun alone.
 #' @return An integer vector of `reps` distinct seeds, or NULL without a seed.
 #' @noRd
 replicate_seed_values <- function(seed, reps) {
@@ -357,28 +361,31 @@ replicate_seed_values <- function(seed, reps) {
   withr::with_seed(seed, sample.int(.Machine$integer.max, reps))
 }
 
-#' Refuse a linked draw restarted from the seed of an earlier call
+#' Stop with an error for a linked draw restarted from the seed of an earlier
+#' call
 #'
-#' A continuation or a new phase run with the seed an earlier call of its
-#' input recorded starts the random stream where that draw started, so the
-#' two selections are not independent and the weights misstate the chances.
-#' Only draws that read the stream count, in both calls: a stage on permanent
-#' random numbers, or one whose units all have weight 1, reads none.
-#' Replicated runs compare too, since both calls draw their replicate seeds
-#' from the same `seed`.
+#' A continuation or a new phase run with the seed recorded by an earlier
+#' call of its input starts the random stream at the same point as that
+#' draw, so the two selections are not independent and the weights do not
+#' match the inclusion probabilities. Only stages whose selection used the
+#' stream count, in both calls. Replicated runs are compared too, since the
+#' replicate seeds of both calls are drawn from the same `seed`.
 #' @noRd
 abort_reused_stage_seed <- function(result, seed, linked, stages, call) {
   if (
     is_null(seed) ||
-      nrow(result) == 0L ||
-      !any(stages_read_stream(result, stages))
+      !any(stages_read_stream(
+        attr(result, "metadata"),
+        get_design(result),
+        stages
+      ))
   ) {
     return(invisible(NULL))
   }
-  replicated <- !is_null(attr(result, "metadata")$reps)
+  reps <- attr(result, "metadata")$reps
   reused <- vapply(
     Filter(is_tbl_sample, linked),
-    function(s) chain_read_seed(s, as.integer(seed), replicated),
+    function(s) chain_read_seed(s, as.integer(seed), reps),
     logical(1)
   )
   if (!any(reused)) {
@@ -386,13 +393,18 @@ abort_reused_stage_seed <- function(result, seed, linked, stages, call) {
   }
   abort_samplyr(
     c(
-      "This draw restarts the random stream of a sample it extends.",
-      "x" = "Seed {.val {seed}} is the seed an earlier linked call recorded,
-             so the two selections are not independent and the weights
-             would not state the chances of the draw.",
-      "i" = "Give each call its own seed. Distinct seeds are not evidence of
-             independence. This check detects one recorded mistake and
-             nothing more."
+      if (is_null(reps)) {
+        "Seed {.val {seed}} was used by an earlier call of this sample."
+      } else {
+        "A replicate seed drawn from seed {.val {seed}} was used by an earlier
+         call of this sample."
+      },
+      "x" = "The random stream restarts, so the two selections are not
+             independent, whereas the weights assume independent randomization
+             in each call.",
+      "i" = "Use a different seed for each call. The check detects only a
+             reused seed, and distinct seeds do not by themselves make two
+             selections independent."
     ),
     class = "samplyr_error_stage_seed_reused",
     call = call
@@ -402,12 +414,16 @@ abort_reused_stage_seed <- function(result, seed, linked, stages, call) {
 #' Whether a call of a sample's chain read the random stream from `seed`
 #'
 #' Walks the sample's own call, the calls it continued and its earlier
-#' phases. A replicated call draws its replicate seeds from `seed`, so it
-#' restarts only another replicated call.
+#' phases. A replicated call with `reps` uses the replicate seeds drawn from
+#' `seed`. For a replicate extracted from a stack, each replicated call of
+#' the chain is compared through the seed of that replicate. The replicate
+#' index changes at each earlier phase that was itself an extracted
+#' replicate.
 #' @noRd
-chain_read_seed <- function(sample, seed, replicated) {
-  view <- chain_view_of_sample(sample)
-  rows <- sample
+chain_read_seed <- function(sample, seed, reps = NULL) {
+  view <- chain_view_of_sample(normalize_extracted_replicate(sample))
+  followed <- view$meta$extracted_from$replicate
+  new_seeds <- if (is_null(reps)) seed else replicate_seed_values(seed, reps)
   repeat {
     step <- chain_predecessor(view)
     continued <- identical(step$transition, "continuation")
@@ -416,35 +432,62 @@ chain_read_seed <- function(sample, seed, replicated) {
       if (continued) step$view$stages_executed
     )
     if (
-      identical(view$seed, seed) &&
-        identical(!is_null(view$meta$reps), replicated) &&
-        any(stages_read_stream(rows, own))
+      call_restarted_by(view, seed, new_seeds, followed, !is_null(reps)) &&
+        any(stages_read_stream(view$meta, view$design, own))
     ) {
       return(TRUE)
     }
     if (is_null(step$view)) {
       return(FALSE)
     }
-    if (!continued) {
-      rows <- view$meta$prev_phase$sample
-    }
     view <- step$view
+    followed <- view$meta$extracted_from$replicate %||% followed
   }
 }
 
-#' Whether each stage drew from the random stream: not on permanent random
-#' numbers, and with a unit of weight other than 1 in the sample
+#' Whether a new call restarts the stream of a call of the chain
+#'
+#' `new_seeds` are the seeds the new call draws from: `seed`, or its replicate
+#' seeds. The earlier call drew the replicate `followed` from the seed at that
+#' position of its replicate seeds, an extracted replicate from its own seed,
+#' and a single sample from its seed. A whole stack is restarted when one of
+#' its replicate seeds is among `new_seeds`. Without recorded replicate seeds,
+#' it is restarted by a replicated call with the same `seed`.
 #' @noRd
-stages_read_stream <- function(sample, stages) {
-  df <- as.data.frame(sample)
-  design <- get_design(sample)
+call_restarted_by <- function(view, seed, new_seeds, followed, replicated) {
+  meta <- view$meta
+  if (!is_null(followed) && length(meta$replicate_seeds) >= followed) {
+    return(as.integer(meta$replicate_seeds[[followed]]) %in% new_seeds)
+  }
+  extracted <- meta$extracted_from
+  if (!is_null(extracted$seed)) {
+    return(extracted$seed %in% new_seeds)
+  }
+  if (length(meta$replicate_seeds) > 0L) {
+    return(any(as.integer(meta$replicate_seeds) %in% new_seeds))
+  }
+  if (!is_null(meta$reps %||% extracted$reps)) {
+    return(replicated && identical(view$seed, seed))
+  }
+  !is_null(view$seed) && as.integer(view$seed) %in% new_seeds
+}
+
+#' Whether each stage drew from the random stream
+#'
+#' Read from `stream_stages`, the stages whose selection changed the state of
+#' the session's generator at execution. Without that record, every stage not
+#' on permanent random numbers is counted.
+#' @noRd
+stages_read_stream <- function(meta, design, stages) {
+  recorded <- meta$stream_stages
   vapply(
     stages,
     function(k) {
-      w <- df[[stage_column("weight", k)]]
-      is_null(design$stages[[k]]$draw_spec$prn) &&
-        !is_null(w) &&
-        any(abs(w - 1) > sqrt(.Machine$double.eps), na.rm = TRUE)
+      if (is_null(recorded)) {
+        is_null(design$stages[[k]]$draw_spec$prn)
+      } else {
+        k %in% recorded
+      }
     },
     logical(1)
   )
@@ -452,8 +495,8 @@ stages_read_stream <- function(sample, stages) {
 
 #' Do replicates that share an earlier phase still vary with every selection?
 #'
-#' Only a proof that the phase could select nothing else counts. Any other
-#' shared phase leaves its variance out of random groups.
+#' Only a phase shown to admit no other selection qualifies. For any other
+#' shared phase, its variance is absent from random groups.
 #' @noRd
 shares_no_random_phase <- function(prev_phase) {
   is_null(prev_phase) ||
@@ -463,9 +506,10 @@ shares_no_random_phase <- function(prev_phase) {
 
 #' Were the source's replicates independent at every stage and phase?
 #'
-#' A continuation or a later phase runs each source replicate on, so its
+#' A continuation or a later phase extends each source replicate, so its
 #' result is complete when the source was. An empty source replicate cannot
-#' be dropped on the way: `check_no_empty_replicates()` refuses it first.
+#' be dropped in between, because `check_no_empty_replicates()` rejects it
+#' first.
 #' @noRd
 replicates_carried <- function(source) {
   isTRUE(attr(source, "metadata")$replicates_complete)
@@ -495,7 +539,7 @@ execute_replicated_continuation <- function(
   rep_rows <- replicate_row_locations(sample$.replicate, rep_ids)
   meta <- attr(sample, "metadata")
   if (!is_null(meta$unit_columns)) {
-    # Judged once on the stack, so every replicate carries the same columns.
+    # Checked once on the stack, so every replicate has the same columns.
     carry <- sample_unit_columns(
       sample,
       get_design(sample),
@@ -513,13 +557,15 @@ execute_replicated_continuation <- function(
       i <<- i + 1L
       rep_sample <- sample[rep_rows[[i]], ]
       rep_sample$.replicate <- NULL
+      rep_meta <- meta
+      rep_meta$prev_phase <- get_prev_phase(sample, rep_ids[i])
       # Restore the sample class after subsetting.
       rep_sample <- new_tbl_sample(
         data = rep_sample,
         design = get_design(sample),
         stages_executed = get_stages_executed(sample),
         seed = attr(sample, "seed"),
-        metadata = meta
+        metadata = rep_meta
       )
       function() {
         rlang::local_error_call(caller_env())
@@ -574,6 +620,7 @@ execute_replicated_continuation <- function(
       frame_schedule = schedule_record(schedule),
       empty_parents = ran$empty_parents,
       empty_pools = ran$empty_pools,
+      stream_stages = ran$stream_stages,
       prn_record = sample_prn_record(sample),
       unit_columns = attr(ran$last, "metadata")$unit_columns,
       integrity = replicated_integrity(
@@ -708,6 +755,7 @@ execute_replicated_multiphase <- function(
       frame_schedule = schedule_record(schedule),
       empty_parents = ran$empty_parents,
       empty_pools = ran$empty_pools,
+      stream_stages = ran$stream_stages,
       integrity = replicated_integrity(
         combined,
         design,
@@ -740,6 +788,7 @@ run_replicates <- function(
   results <- vector("list", length(ids))
   empty_parents <- inherited_empty
   empty_pools <- inherited_pools
+  streams <- vector("list", length(ids))
   result <- NULL
   for (i in seq_along(ids)) {
     r <- ids[i]
@@ -756,6 +805,7 @@ run_replicates <- function(
     if (!is_null(on_result)) {
       on_result(result, i)
     }
+    streams[i] <- list(attr(result, "metadata")$stream_stages)
     added <- attr(result, "metadata")$empty_parents
     added <- added[setdiff(seq_along(added), seq_along(inherited_empty))]
     empty_parents <- c(empty_parents, tag_empty_parents(added, r))
@@ -776,11 +826,14 @@ run_replicates <- function(
     combined = combined,
     last = result,
     empty_parents = empty_parents,
-    empty_pools = empty_pools
+    empty_pools = empty_pools,
+    stream_stages = if (!any(vapply(streams, is_null, logical(1)))) {
+      sort(unique(unlist(streams)))
+    }
   )
 }
 
-#' Rows each replicate holds, named by replicate id
+#' The number of rows of each replicate, named by replicate id
 #' @noRd
 replicate_row_counts <- function(results, ids) {
   setNames(vapply(results, nrow, integer(1)), as.character(ids))

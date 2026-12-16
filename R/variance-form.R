@@ -6,7 +6,7 @@
 #' \eqn{\hat V = u^\top \Sigma u}, with \eqn{u_k = w_k y_k} on the analysis
 #' rows. It is stored as independent terms, never as a dense matrix. A term
 #' maps rows to its units through an index (`unit`, `NA` for a row outside
-#' the term) and holds disjoint blocks over those units. A block is one
+#' the term) and contains disjoint blocks over those units. A block is one
 #' stage kernel on one pool.
 #'
 #' Tier 1 blocks are diagonal, \eqn{S = \mathrm{diag}(a)}. Tier 2 blocks are
@@ -49,13 +49,13 @@ variance_block_centered <- function(a, v, call = rlang::caller_env()) {
     length(v) != length(a) || any(!is.finite(v)) || abs(sum(v^2) - 1) > 1e-10
   ) {
     abort_variance_form(
-      "A centered block needs a unit vector of its size.",
+      "A centered block requires a unit vector of its size.",
       call = call
     )
   }
   if (length(a) < 2L) {
     abort_variance_form(
-      "A centered block needs at least two units.",
+      "A centered block requires at least two units.",
       call = call
     )
   }
@@ -71,7 +71,7 @@ variance_block_centered_diagonal <- function(a, call = rlang::caller_env()) {
   check_variance_block_scale(a, call)
   if (length(a) < 2L) {
     abort_variance_form(
-      "A centered block needs at least two units.",
+      "A centered block requires at least two units.",
       call = call
     )
   }
@@ -84,7 +84,7 @@ variance_block_centered_diagonal <- function(a, call = rlang::caller_env()) {
 #' A tier 3 block of squared differences over pairs of its units
 #'
 #' `z' S z = sum_p c_p (z_i - z_j)^2`, PSD by construction. The factor has
-#' one column per pair, so a cycle carries one column more than its rank,
+#' one column per pair, so a cycle has one column more than its rank,
 #' and the column count is reported as the rank.
 #' @param pairs A two-column integer matrix of unit positions.
 #' @noRd
@@ -98,7 +98,7 @@ variance_block_difference <- function(pairs, c, n, call = rlang::caller_env()) {
       any(pairs[, 1] == pairs[, 2])
   ) {
     abort_variance_form(
-      "A difference block needs valid pairs and weights.",
+      "A difference block requires valid pairs and weights.",
       call = call
     )
   }
@@ -135,7 +135,7 @@ variance_block_rows <- function(i, j, x, c, n, call = rlang::caller_env()) {
       anyDuplicated(cbind(i, j)) > 0L
   ) {
     abort_variance_form(
-      "A rows block needs valid triplets and weights.",
+      "A rows block requires valid triplets and weights.",
       call = call
     )
   }
@@ -169,14 +169,14 @@ variance_rows_apply <- function(block, z) {
 #' exactly when the k x k matrix M is, and its factor
 #' D^(1/2) (I + Q (M^(1/2) - I) Q') applies in time O(m k) per column. A
 #' diagonal that is not positive, or a projection request, falls back to a
-#' dense block, refused above `max_dense` units.
+#' dense block, rejected above `max_dense` units.
 #' @noRd
 variance_block_lowrank <- function(
   d,
   u,
   w,
   where,
-  psd = "refuse",
+  psd = "no_projection",
   max_dense = 2000,
   call = rlang::caller_env()
 ) {
@@ -190,7 +190,7 @@ variance_block_lowrank <- function(
       nrow(w) != ncol(w)
   ) {
     abort_variance_form(
-      "A low-rank block needs a diagonal and matching U, W.",
+      "A low-rank block requires a diagonal and matching U, W.",
       call = call
     )
   }
@@ -199,12 +199,13 @@ variance_block_lowrank <- function(
     if (m > max_dense) {
       abort_samplyr(
         c(
-          "The variance form of {where} has no structured factor, and its
-           {m} units exceed the {max_dense} a dense block takes.",
-          "i" = "Raise {.field max_pool} in {.arg variance_options} to build
+          "The variance form of {where} has no structured factor, and its {m}
+           units exceed the {.field max_block} of {max_dense} for a dense
+           matrix.",
+          "i" = "Raise {.field max_block} in {.arg variance_options} to build
                  it densely."
         ),
-        class = "samplyr_error_variance_pool_too_large",
+        class = "samplyr_error_variance_block_too_large",
         call = call
       )
     }
@@ -240,17 +241,17 @@ variance_block_lowrank <- function(
   eig <- eigen((small + t(small)) / 2, symmetric = TRUE)
   tol <- 100 * .Machine$double.eps * max(1, abs(eig$values))
   if (k > 0L && min(eig$values) < -tol) {
-    # Projection is defined on the dense matrix, so it takes that route.
-    if (identical(psd, "project")) {
+    # Projection is defined on the dense matrix, so it uses that route.
+    if (identical(psd, "projection")) {
       return(dense())
     }
     abort_samplyr(
       c(
         "The variance form of {where} is not positive semidefinite.",
         "i" = "Some linear combinations would get a negative variance.",
-        "i" = "Projection to the nearest positive semidefinite form is
-               available only as an explicit option, since it changes the
-               estimator."
+        "i" = "Use {.code psd = \"projection\"} in {.arg variance_options} to
+               project it to the nearest positive semidefinite form, which
+               changes the estimator."
       ),
       class = "samplyr_error_variance_indefinite",
       call = call
@@ -286,7 +287,7 @@ variance_block_lowrank <- function(
 variance_block_dense_matrix <- function(
   m,
   where,
-  psd = "refuse",
+  psd = "no_projection",
   call = rlang::caller_env()
 ) {
   # Unchecked, for evaluating an estimator whose form may be indefinite. It
@@ -351,9 +352,9 @@ variance_kernel_brewer <- function(pik) {
 #'
 #' Its weights can be negative, since a fixed size does not make them
 #' nonnegative, so the count of such pairs is kept with the block and the
-#' PSD policy decides.
+#' PSD policy applies.
 #' @noRd
-variance_kernel_syg <- function(pik, pikl, where, psd = "refuse") {
+variance_kernel_syg <- function(pik, pikl, where, psd = "no_projection") {
   w <- (tcrossprod(pik) - pikl) / pikl
   diag(w) <- 0
   m <- diag(rowSums(w), length(pik)) - w
@@ -364,11 +365,12 @@ variance_kernel_syg <- function(pik, pikl, where, psd = "refuse") {
 
 #' A minimum-replacement pool read with replacement on its extra hits
 #'
-#' A unit's hits are the whole part of its expected hits or one more. The
-#' units holding the extra hit are read as independent draws, each with the
+#' The hits of a unit are the integer part of its expected hits or one
+#' more. The units with the extra hit are read as independent draws, each
+#' with the
 #' mean of its hits' weighted values, so the block acts on the units' sums
 #' through the factor 1 / hits.
-#' @param hits The realized hits of each unit holding an extra hit.
+#' @param hits The realized hits of each unit with an extra hit.
 #' @noRd
 variance_kernel_pmr_wr <- function(hits) {
   m <- length(hits)
@@ -387,7 +389,7 @@ variance_kernel_pmr_brewer <- function(
   frac,
   hits,
   where,
-  psd = "refuse",
+  psd = "no_projection",
   call = rlang::caller_env()
 ) {
   m <- length(frac)
@@ -408,9 +410,9 @@ variance_kernel_pmr_brewer <- function(
 #' The extra hits form a sample of fixed size without replacement, with
 #' inclusion probabilities the fractional parts `frac` of the expected hits
 #' and joint probabilities read from the joint expectations
-#' E(K_i K_j) = a_i a_j + a_i f_j + a_j f_i + pi_ij, where `whole` holds the
-#' a_i (Chauvet 2021 for Chromy's method). A pair never selected together
-#' leaves no unbiased form.
+#' E(K_i K_j) = a_i a_j + a_i f_j + a_j f_i + pi_ij, where `whole` contains
+#' the a_i (Chauvet 2021 for Chromy's method). A pair never selected
+#' together gives no unbiased form.
 #' @noRd
 variance_kernel_pmr_syg <- function(
   frac,
@@ -418,7 +420,7 @@ variance_kernel_pmr_syg <- function(
   hits,
   joint,
   where,
-  psd = "refuse",
+  psd = "no_projection",
   call = rlang::caller_env()
 ) {
   pikl <- joint - tcrossprod(whole) - outer(whole, frac) - outer(frac, whole)
@@ -426,8 +428,8 @@ variance_kernel_pmr_syg <- function(
   if (any(pikl <= 1e-12)) {
     abort_samplyr(
       c(
-        "The exact form of {where} needs every pair of its units to have a
-         positive chance of selection together.",
+        "The exact form of {where} requires a positive joint selection
+         probability for every pair of its units.",
         "x" = "Some pairs are never selected together.",
         "i" = "Use {.code minimum_replacement = \"approximate\"}."
       ),
@@ -446,12 +448,12 @@ variance_kernel_pmr_syg <- function(
 #' The factor a minimum-replacement stage passes to the stages below a hit
 #'
 #' Hits draw their lower stages independently, so a unit of K hits adds K
-#' times one hit's lower-stage variance. The with-replacement reading
-#' already holds 1 / K of it for a unit with an extra hit, which leaves
-#' 1 - 1 / K^2 per hit. The exact form holds f (1 - f) / (a + 1) of it in
-#' expectation, against the mu it needs, which leaves
-#' 1 - f (1 - f) / ((a + 1) mu) per hit. Brewer's approximation holds about
-#' (1 - f) / K of it, which leaves 1 - (1 - f) / K^2.
+#' times the lower-stage variance of one hit. The with-replacement reading
+#' already includes 1 / K of it for a unit with an extra hit, so the factor
+#' is 1 - 1 / K^2 per hit. The exact form includes f (1 - f) / (a + 1) of it
+#' in expectation, against the mu it requires, so the factor is
+#' 1 - f (1 - f) / ((a + 1) mu) per hit. Brewer's approximation includes
+#' about (1 - f) / K of it, so the factor is 1 - (1 - f) / K^2.
 #' @noRd
 variance_pmr_multiplier <- function(hits, whole, frac, form) {
   if (identical(form, "syg")) {
@@ -473,7 +475,7 @@ variance_kernel_wr_residual <- function(a, where, call = rlang::caller_env()) {
   m <- nrow(a)
   if (any(!is.finite(a))) {
     abort_variance_form(
-      "A balanced block needs one row of balancing values
+      "A balanced block requires one row of balancing values
                          per draw.",
       call = call
     )
@@ -485,9 +487,8 @@ variance_kernel_wr_residual <- function(a, where, call = rlang::caller_env()) {
       c(
         "The balanced sample of {where} has {m} hit{?s} beyond the whole
          parts for {q} independent balancing constraint{?s}.",
-        "i" = "Its variance is estimated from the residuals of the
-               balancing variables, which need more hits than
-               constraints."
+        "i" = "Its variance is estimated from residuals on the balancing
+               variables, which requires more hits than constraints."
       ),
       class = "samplyr_error_variance_balanced_rank",
       call = call
@@ -516,7 +517,7 @@ variance_kernel_wr_residual <- function(a, where, call = rlang::caller_env()) {
 variance_kernel_sd <- function(n, type = c("sd1", "sd2"), fpc = 1) {
   type <- with_error_class(rlang::arg_match(type), "samplyr_error_internal")
   if (n < 2L) {
-    abort_variance_form("Successive differences need at least two units.")
+    abort_variance_form("Successive differences require at least two units.")
   }
   if (identical(type, "sd1") || n == 2L) {
     pairs <- cbind(seq_len(n - 1L), seq_len(n - 1L) + 1L)
@@ -546,8 +547,8 @@ variance_kernel_sd_pik <- function(pik, type) {
 }
 
 #' The local mean form of spatially balanced samples (Grafstrom and Schelin
-#' 2014): sum_i n_i / (n_i - 1) (z_i - mean of z over N_i)^2, where N_i holds
-#' unit i and its neighbors and n_i is its size. It carries no finite
+#' 2014): sum_i n_i / (n_i - 1) (z_i - mean of z over N_i)^2, where N_i
+#' contains unit i and its neighbors and n_i is its size. It has no finite
 #' population factor.
 #' @param unit,neighbor Positions of each unit and of one of its neighbors,
 #'   one pair per row, every unit having at least one neighbor.
@@ -563,7 +564,7 @@ variance_kernel_local_mean <- function(
   size <- 1L + tabulate(unit, n)
   if (n < 2L || any(size < 2L) || any(unit == neighbor)) {
     abort_variance_form(
-      "A local mean block needs a neighbor for every unit.",
+      "A local mean block requires a neighbor for every unit.",
       call = call
     )
   }
@@ -602,7 +603,7 @@ variance_kernel_deville_tille <- function(
   n <- length(pik)
   if (nrow(a) != n || any(!is.finite(a))) {
     abort_variance_form(
-      "A balanced block needs one row of balancing values
+      "A balanced block requires one row of balancing values
                          per unit.",
       call = call
     )
@@ -615,9 +616,8 @@ variance_kernel_deville_tille <- function(
       c(
         "The balanced sample of {where} has {n} unit{?s} outside certainty
          for {q} independent balancing constraint{?s}.",
-        "i" = "Its variance is estimated from the residuals of the
-               balancing variables, which need more units than
-               constraints."
+        "i" = "Estimating the variance from residuals requires more units than
+               independent balancing constraints."
       ),
       class = "samplyr_error_variance_balanced_rank",
       call = call
@@ -985,9 +985,10 @@ variance_form_ranks <- function(form) {
 #' Row perturbations D = sum_t G_t B_t E_t
 #'
 #' `e` is either the draws stacked by block, one row per unit of rank, or a
-#' function of a block's rank returning that block's draws, so a stochastic
-#' draw never holds the whole stack. Each block's rows are added to the
-#' result in place, so no matrix of a term's units is formed.
+#' function of the rank of a block returning the draws of that block, so a
+#' stochastic draw never stores the complete stack. The rows of each block
+#' are added to the result in place, so no matrix of the units of a term is
+#' formed.
 #' @noRd
 variance_form_perturb <- function(form, e, replicates = NULL) {
   ranks <- variance_form_ranks(form)

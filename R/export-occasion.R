@@ -1,16 +1,16 @@
-## Export of a materialized occasion
+## Export of an occasion
 
 # An occasion is a two-phase sample. Its activation identifiers, strata, and counts
 # come from the frozen assignment. Each block activates its quota by SRSWOR.
 
-#' An occasion must carry the master it was activated from
+#' An occasion must include the master it was activated from
 #'
 #' [survey::twophase()] builds the first-phase design from every phase-1 row
-#' and marks the active ones with `subset`, so the master's rows are needed
-#' and nothing can reconstruct the units the occasion did not keep. Every export
-#' route checks it through `survey_validate_phase_support()`: without the
-#' link, a replicate route would read the occasion as a single-phase sample and
-#' leave the activation out of the variance.
+#' and marks the active ones with `subset`, so the master's rows are required
+#' and the units the occasion did not keep cannot be reconstructed. Every
+#' export route checks the link through `survey_validate_phase_support()`.
+#' Without it, a replicate route would export the occasion as a single-phase
+#' sample, and the variance would exclude the activation.
 #' @noRd
 check_occasion_carries_master <- function(
   x,
@@ -23,11 +23,12 @@ check_occasion_carries_master <- function(
   }
   abort_samplyr(
     c(
-      "{.fn {fn_name}} needs the master this occasion was activated from.",
-      "x" = "This sample realizes {sample_occasion_phrase(x)} but
-             carries no link to it.",
-      "i" = "The master is the first phase of the export, so materialize the
-             occasion again from it:
+      "{.fn {fn_name}} requires the master from which this occasion was
+       activated.",
+      "x" = "This sample contains {sample_occasion_phrase(x)}, without a link
+             to its master.",
+      "i" = "The master is the first phase of the export. Build the occasion
+             again from the master:
              {.code execute(master, {occasion_code(
                sample_panel_record(x)$schedule, sample_occasion(x)$occasion)})}."
     ),
@@ -39,9 +40,9 @@ check_occasion_carries_master <- function(
 #' Which master designs an activation can be exported on top of
 #'
 #' [survey::twophase()] takes no `pps` specification at phase 1, so a master
-#' whose units carry unequal inclusion probabilities has no exact
+#' whose units have unequal inclusion probabilities has no exact
 #' linearization there. Dropping the specification would return the
-#' with-replacement approximation without saying so.
+#' with-replacement approximation without a warning.
 #' @noRd
 check_activation_phase1_supported <- function(
   design,
@@ -63,13 +64,12 @@ check_activation_phase1_supported <- function(
     )
     abort_samplyr(
       c(
-        "Cannot export an occasion of a master drawn with
-         method{?s} {.val {methods}}.",
+        "An occasion of a master drawn with method{?s} {.val {methods}} cannot
+         be exported by linearization.",
         "i" = "No linearization variance estimator is available for this
                method and its declared constraints, at either phase.",
-        "i" = "Export the master itself with
-               {.code as_svrepdesign(type = \"subbootstrap\")} for a
-               bootstrap approximation of its own variance."
+        "i" = "For a bootstrap approximation of the variance of the master, use
+               {.code as_svrepdesign(master, type = \"subbootstrap\")}."
       ),
       class = "samplyr_error_variance_method_unsupported",
       call = call
@@ -87,16 +87,16 @@ check_activation_phase1_supported <- function(
   )
   abort_samplyr(
     c(
-      "Cannot export an occasion of a master drawn with
-       method{?s} {.val {unique(methods)}}.",
-      "x" = "{.fn survey::twophase} takes no {.arg pps} specification at
-             phase 1, so the master's unequal inclusion probabilities have no
-             exact treatment there.",
-      "i" = "The activation weights in {.field .weight} are exact and
-             estimate totals correctly; it is the variance that has no exact
-             form.",
-      "i" = "Export the master itself for its own exact variance:
-             {.code as_svydesign(master)}."
+      "An occasion of a master drawn with method{?s} {.val {unique(methods)}}
+       cannot be exported as two phases.",
+      "x" = "{.fn survey::twophase} reads the inclusion probabilities of
+             phase 1 from a finite population correction given as population
+             counts, which requires every stage of the master to be drawn with
+             equal probabilities and a fixed sample size.",
+      "i" = "Only the variance is affected, and the weights in {.field .weight}
+             are unchanged.",
+      "i" = "Omit {.arg method} for the export by ultimate clusters, or export
+             the master with {.code as_svydesign(master)}."
     ),
     class = "samplyr_error_occasion_phase1_pps",
     call = call
@@ -105,22 +105,23 @@ check_activation_phase1_supported <- function(
 
 #' Can a phase's inclusion probabilities be read off its correction?
 #'
-#' [survey::twophase()] derives each phase's weights from its finite
-#' population correction when no probability is given, so the correction has
-#' to state every stage's probability. It does not when a stage contributed no
-#' term, which is what an unclustered stage does at a phase (it carries no
-#' identifier there), and it does not when a term is infinite: a later
-#' unsupported stage on the count scale, and an equal-probability stage with
-#' no recorded population count. In both cases the phase's own weight is the
-#' exact probability and is passed instead. A with-replacement stage states
-#' it only when it took nothing but certainty units, which
-#' `survey_fpc_info()` writes as a sampling fraction of one. Otherwise its
-#' term is infinite on the count scale, and on the fraction scale a zero
-#' for each random hit, which survey reads as a probability of zero and
-#' cannot derive a weight from.
+#' [survey::twophase()] derives each phase's weights from its finite population
+#' correction when no probability is given, so the correction has to state every
+#' stage's probability. It does not when a stage contributed no term, as an
+#' unclustered stage does at a phase (it has no identifier there), and it does
+#' not when a term is infinite: a later unsupported stage on the count scale,
+#' and an equal-probability stage with no recorded population count. In both
+#' cases the export passes the phase's probabilities explicitly, as
+#' probabilities with the full method and as weights with the simple and
+#' approximate methods. The correction of a with-replacement stage states the
+#' probability only when all units selected at the stage are certainty units,
+#' which `survey_fpc_info()` writes as a sampling fraction of one. Otherwise its
+#' term is infinite on the count scale, and on the fraction scale a zero for
+#' each random hit, which survey reads as a probability of zero and cannot
+#' derive a weight from.
 #' @param scale The phase's FPC scale from `survey_fpc_info()`.
-#' @param certain_wr The with-replacement stages at which the phase took only
-#'   certainty units, from `phase_wr_stages_certain()`.
+#' @param certain_wr The with-replacement stages at which the phase selected
+#'   only certainty units, from `phase_wr_stages_certain()`.
 #' @noRd
 spec_fpc_states_probabilities <- function(
   spec,
@@ -178,25 +179,24 @@ twophase_stage_probs_problem <- function(n_id_stages) {
     c(
       "This two-phase design cannot be exported with
        {.code method = \"full\"}.",
-      "x" = "It has {n_id_stages} identifier stages but no finite
-             population correction to derive their per-stage
-             probabilities from.",
-      "i" = "{.code method = \"simple\"} and {.code \"approx\"} use the
-             design weights directly. They suit a phase 2 that takes whole
-             phase-1 units or rows, and overstate the variance when phase 2
-             subsamples inside the units phase 1 selected
-             ({.code samplyr_warning_twophase_approx})."
+      "x" = "It has {n_id_stages} identifier stages, and no finite population
+             correction from which the probability of each stage can be
+             derived.",
+      "i" = "{.code method = \"simple\"} and {.code \"approx\"} use the design
+             weights. They apply to a phase 2 of whole phase-1 units or rows,
+             and overstate the variance when phase 2 is drawn within the
+             phase-1 units."
     ),
-    note = "The full two-phase covariance needs a probability for each
+    note = "The full two-phase covariance requires a probability for each
      identifier stage, and no finite population correction states them.
      `method = \"simple\"` or `\"approx\"` use the weights instead, and
-     overstate the variance when phase 2 subsamples inside the units phase 1
-     selected",
-    decided_by = "frame"
+     overstate the variance when phase 2 is drawn within the phase-1
+     units",
+    determined_by = "frame"
   )
 }
 
-#' Export a materialized occasion through survey::twophase()
+#' Export an occasion through survey::twophase()
 #' @noRd
 build_activation_twophase <- function(
   x,
@@ -326,7 +326,7 @@ build_activation_twophase <- function(
   survey_twophase(args, call = call)
 }
 
-#' Rows of the stage-1 units taken whole with nothing drawn inside
+#' Rows of the stage-1 certainty units with no later stage selected inside
 #'
 #' Clusters with no later stage, and elements. Each is the same in every
 #' sample, so an export by ultimate clusters makes it a census stratum.
@@ -336,9 +336,9 @@ census_rows <- function(df, design, stages, entry, flag_only_stage = NULL) {
     !self_representing_rows(df, design, stages, entry, flag_only_stage)
 }
 
-#' Rows of the stage-1 clusters an export treats as self-representing
+#' Rows of the stage-1 clusters exported as self-representing
 #'
-#' Clusters taken whole, when a later stage was drawn inside them.
+#' Clusters selected with certainty, inside which a later stage was selected.
 #' @noRd
 self_representing_rows <- function(
   df,
@@ -353,10 +353,10 @@ self_representing_rows <- function(
   stage1_sure_rows(df, design, stages, flag_only_stage)
 }
 
-#' Make the self-representing stage-1 clusters strata of their own
+#' Make each self-representing stage-1 cluster a separate stratum
 #'
-#' Their units of the next stage become the clusters. A row that names no
-#' such unit, as a row added for a reserve pool, is a unit apart.
+#' Their units of the next stage become the clusters. A row that identifies
+#' no such unit, as a row added for a reserve pool, is a separate unit.
 #' @return list(df, entry, vars, sure), with the stratum column added to
 #'   `vars` and `sure` flagging the self-representing rows.
 #' @noRd
@@ -384,39 +384,32 @@ self_represent <- function(
   list(df = df, entry = entry, vars = c(vars, sure_col), sure = sure)
 }
 
-#' Export a materialized occasion as one phase, by ultimate clusters
+#' Export an occasion as one phase, by ultimate clusters
 #'
 #' The occasion's stage-1 units are the clusters and the master's stage-1
 #' stratification variables the strata, with the activation weights and no
-#' finite population correction. Later stages and the activation are carried
-#' in the unit totals, so the master's stage-1 method does not enter. A
-#' window of occasions also stratifies by quota block and by the occasions a
-#' unit is active at, the second-phase strata (`window_variance_cells()`),
-#' pools the units left alone (`pool_window_lone()`), and is calibrated for
-#' ratio residuals (`window_ratio_spec()`).
-#' Leaving the number of occasions in the spread between units overstated
-#' the variance by half under probabilities proportional to size, leaving
-#' which occasions they are overstated it whenever the outcome changes
-#' between occasions, and leaving the block overstated it by up to four
-#' times when a stratum's units fill its blocks unevenly. Zones,
-#' variance pairs and take-all strata are left out, since activation leaves
-#' most of them with one unit or none. Without a correction no other stratum
-#' is excused as a census.
+#' finite population correction. The unit totals include later stages and the
+#' activation, so the master's stage-1 method does not enter. For a window of
+#' occasions, the strata are also split by quota block and by the occasions
+#' at which a unit is active, which are the second-phase strata
+#' (`window_variance_cells()`). Units left alone in a stratum are collapsed
+#' (`pool_window_lone()`), and the weights are calibrated for ratio residuals
+#' (`window_ratio_spec()`). Without these strata the variance is overstated
+#' when the number of active occasions varies between units, when the outcome
+#' changes between occasions, and when the units of a stratum fill its blocks
+#' unevenly. Zones, variance pairs and take-all strata are not used, because
+#' after activation most of them contain one unit or none. Without a finite
+#' population correction, no other stratum is treated as a census.
 #'
-#' A stage-1 cluster taken with certainty is self-representing: a stratum of
-#' its own whose clusters are its units of the next stage. Folded into its
-#' stratum, its total was read as a draw among the others, and a window gave
-#' it a stratum of one. In a simulation of one certainty EA among twelve,
-#' the estimated variance of a two-occasion window fell from 5.7 times the true
-#' variance (under `survey.lonely.psu = "adjust"`) to 1.6, and of a single
-#' occasion from 1.7 to 1.1.
+#' A stage-1 cluster selected with certainty is self-representing. It is a
+#' separate stratum, whose clusters are its units of the next stage. Left in
+#' its design stratum, its total would be treated as one draw among the
+#' others.
 #'
-#' A unit taken with certainty and nothing drawn inside it, a cluster with
-#' no later stage or an element, is the same in every sample. It is a
-#' census stratum of its own, with a correction of one unit out of one, and
-#' the other strata take none. Left in its stratum, its total was read as a
-#' draw among the others, which nearly doubled the standard error of a test
-#' occasion, and a window gave it a stratum of one, on which survey stopped.
+#' A certainty unit with no later stage selected inside it, a cluster with no
+#' later stage or an element, is the same in every sample. It is a separate
+#' census stratum, with a correction of one unit out of one, and the other
+#' strata have no correction.
 #' @noRd
 build_activation_ultimate_cluster <- function(
   x,
@@ -449,8 +442,8 @@ build_activation_ultimate_cluster <- function(
     )
   }
   vars <- design$stages[[stages[1]]]$strata$vars %||% character(0)
-  # A unit taken with certainty does not vary between samples, only its
-  # next-stage units do. It is a stratum of its own, and they its clusters.
+  # A certainty unit is fixed across samples, and only its next-stage units
+  # vary. It becomes a separate stratum with those units as its clusters.
   record <- sample_panel_record(x)
   rotated <- record$assignment_stage %||% 1L
   # Under subrounds a certainty unit of the rotated stage is visited in one
@@ -458,23 +451,23 @@ build_activation_ultimate_cluster <- function(
   assigned <- identical(record$certainty, "assigned") &&
     as.integer(stages[1]) %in% as.integer(rotated)
   block_n <- NULL
-  if (assigned) {
+  # A master that took every unit has no selection variance. An occasion
+  # of it draws each quota block's units without replacement.
+  blocks <- census_master_blocks(
+    x,
+    prev_phase,
+    df,
+    design,
+    stages,
+    call = call
+  )
+  if (assigned || !is_null(blocks)) {
     census <- rep(FALSE, nrow(df))
     sure <- list(df = df, entry = entry, vars = vars, sure = census)
-    # A master that took every unit has no selection variance. An occasion
-    # of it draws each quota block's units without replacement.
-    blocks <- census_master_blocks(
-      x,
-      prev_phase,
-      df,
-      design,
-      stages,
-      call = call
-    )
     if (!is_null(blocks)) {
       block_col <- free_name(names(df), ".quota_block")
       sure$df[[block_col]] <- blocks$block
-      # A block that is its whole stratum leaves the strata as they are.
+      # A block that equals its stratum does not change the strata.
       split <- vctrs::vec_unique_count(sure$df[c(vars, block_col)]) >
         vctrs::vec_unique_count(sure$df[vars])
       if (split) {
@@ -496,8 +489,8 @@ build_activation_ultimate_cluster <- function(
   df <- sure$df
   entry <- sure$entry
   vars <- sure$vars
-  # One with nothing drawn inside it is the same in every sample, a census
-  # stratum of its own.
+  # A certainty unit with nothing selected inside it is fixed across samples
+  # and forms a separate census stratum.
   if (any(census)) {
     census_col <- free_name(names(df), ".census")
     df[[census_col]] <- ifelse(census, entry$unit$id, 0L)
@@ -518,8 +511,8 @@ build_activation_ultimate_cluster <- function(
     own_cell[attr(own_cell, "fallback")] <- NA
     attr(df[[cell_col]], "fallback") <- NULL
     vars <- c(vars, cell_col)
-    # Units the split leaves alone share one stratum, the collapsed strata
-    # whose ratio residuals the calibration below gives.
+    # Units alone in their stratum after the split are collapsed into one
+    # stratum. The calibration below computes their ratio residuals.
     pooled <- pool_window_lone(
       df,
       vars,
@@ -551,11 +544,11 @@ build_activation_ultimate_cluster <- function(
     occasions <- sample_occasion_phrase(x)
     abort_samplyr(
       c(
-        "The sample of {occasions} holds a single primary unit.",
-        "x" = "A variance compares primary units, and {.pkg survey} refuses
-               a design with only one.",
-        "i" = "The weights in {.field .weight} are exact. For a variance,
-               an occasion needs at least two primary units."
+        "The sample of {occasions} has a single primary unit.",
+        "x" = "No variance can be estimated from one primary unit, and {.pkg
+               survey} requires at least two.",
+        "i" = "Only the variance is affected, and the weights in {.field
+               .weight} are unchanged."
       ),
       class = "samplyr_error_occasion_one_unit",
       call = call
@@ -571,7 +564,7 @@ build_activation_ultimate_cluster <- function(
     # A census stratum of one unit is no lonely stratum.
     checked <- spec
     checked$stage[[1]]$census_rows <- census
-    # The strata the window's split by occasions leaves with one unit.
+    # Strata with one unit after the split by occasions.
     split <- 0L
     if (is_occasion_window(x)) {
       unsplit <- checked
@@ -601,13 +594,13 @@ build_activation_ultimate_cluster <- function(
     ),
     dots
   )
-  # The other strata take no correction.
+  # The other strata have no correction.
   if (any(census)) {
     fpc_col <- free_name(names(df), ".fpc_census")
     args$data[[fpc_col]] <- ifelse(census, 1, Inf)
     args$fpc <- stats::as.formula(paste0("~", fpc_col))
   }
-  # A quota block of a census master holds that many units.
+  # A quota block of a census master contains `block_n` units.
   if (!is_null(block_n)) {
     fpc_col <- free_name(names(df), ".fpc_block")
     args$data[[fpc_col]] <- block_n
@@ -635,9 +628,9 @@ build_activation_ultimate_cluster <- function(
 
 #' The quota blocks of an occasion of a census master
 #'
-#' A one-stage master that took every unit varies only by its activation,
-#' and an occasion that rotates its units draws, within each quota block,
-#' the block's quota of units without replacement. The block is then a
+#' The sample of a one-stage census master varies only by its activation.
+#' At an occasion that rotates its units, the quota of each quota block is
+#' selected without replacement within the block. The block is then a
 #' stratum and its size the population correction, which gives the
 #' variance of the occasion exactly. A window, or a master with a stage
 #' drawn inside its units, varies otherwise and keeps the ultimate-cluster
@@ -755,11 +748,11 @@ build_activation_ultimate_svrep <- function(
   )
 }
 
-#' Which export a materialized occasion takes
+#' Export route of an occasion
 #'
-#' An activation that keeps every unit is the master's own design. Any
-#' other occasion is exported by ultimate clusters, unless `method` asks for
-#' [survey::twophase()].
+#' An activation that keeps every unit is exported with the master's design.
+#' Any other occasion is exported by ultimate clusters, unless `method`
+#' requests [survey::twophase()].
 #' @return `NULL` for a sample that is not an occasion, otherwise `"identity"`,
 #'   `"ultimate_cluster"` or `"twophase"`.
 #' @noRd
@@ -783,8 +776,8 @@ occasion_export_route <- function(x, phase_info, method = NULL) {
 #'
 #' A primary unit the master found empty is a zero row of every occasion that
 #' activates it, once for each occasion of a window at which its panel is
-#' active, as a unit with rows would be. `notify = FALSE` leaves the warning
-#' to the call that builds the export.
+#' active, as a unit with rows would be. With `notify = FALSE`, the warning
+#' is issued by the call that builds the export.
 #' @noRd
 occasion_export_rows <- function(
   x,
@@ -795,7 +788,7 @@ occasion_export_rows <- function(
   call = caller_env()
 ) {
   df <- as.data.frame(x)
-  # Refuses a unit of the master whose record keeps no row.
+  # Stops with an error for a master unit with no row in its record.
   export_rows(master, design, stages, notify = FALSE, call = call)
   records <- export_empty_records(master, design, stages, vanished = TRUE)
   if (length(records) == 0L) {

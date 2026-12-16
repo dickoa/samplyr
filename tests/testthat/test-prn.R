@@ -273,7 +273,7 @@ test_that("validate_frame detects PRN issues", {
   frame_na_prn <- data.frame(id = 1:10, size = 10:19, u = c(runif(9), NA))
   expect_error(
     validate_frame(design, frame_na_prn),
-    "contains NA values (every unit needs its own value, new units included)",
+    "contains NA values (every unit requires a value, new units included)",
     fixed = TRUE,
     class = "samplyr_error_frame_invalid"
   )
@@ -321,7 +321,7 @@ two_stage_bernoulli <- function(first, second) {
     )
 }
 
-test_that("a stage reusing the PRNs of a stage above is refused on every route", {
+test_that("a stage reusing the PRNs of a stage above is an error on every route", {
   frame <- data.frame(id = 1:2, psu = 1:2, u = c(0.25, 0.75), v = c(0.6, 0.3))
   shared <- two_stage_bernoulli(u, u)
   refused <- function(expr) {
@@ -333,11 +333,11 @@ test_that("a stage reusing the PRNs of a stage above is refused on every route",
 
   first <- execute(shared, frame, stages = 1, seed = 1)
   refused(execute(first, frame, seed = 2))
-  # A listing that carries the stage 1 PRN of its unit.
+  # A listing with the stage 1 PRN of its unit.
   listing <- data.frame(psu = first$psu, id = first$id, u = first$u)
   refused(execute(first, listing, seed = 2))
 
-  # A copy in a register of its own.
+  # A copy in a separate register.
   psus <- data.frame(psu = 1:2, u = c(0.25, 0.75))
   units <- data.frame(
     psu = rep(1:2, each = 2),
@@ -362,12 +362,12 @@ test_that("a stage reusing the PRNs of a stage above is refused on every route",
   )
   expect_match(
     cli::ansi_strip(conditionMessage(err)),
-    "stage 3 selects on the permanent random numbers stage 1 drew on",
+    "The permanent random numbers of stage 3 repeat those used at stage 1",
     fixed = TRUE
   )
 })
 
-test_that("stages with PRNs of their own multiply their chances", {
+test_that("stages with separate PRNs multiply their probabilities", {
   # Oracle: enumeration of the four equally likely PRN pairs of one unit,
   # one value below the rate and one above at each stage.
   design <- two_stage_bernoulli(u, v)
@@ -439,7 +439,7 @@ test_that("a shared PRN leaves a comparison unresolved, with its reason", {
     )
     expect_identical(result$verdict, "unresolved")
     expect_true(any(grepl(
-      "x: stage 2 selects on the permanent random numbers stage 1 drew on",
+      "x: The permanent random numbers of stage 2 repeat those used at stage 1",
       result$checks$detail,
       fixed = TRUE
     )))
@@ -467,9 +467,8 @@ test_that("the guard reads the values a stage above drew on, not a column", {
     bern(u)
   psus <- data.frame(psu = 1:2, u = c(0.25, 0.75))
   ssus <- data.frame(psu = 1:2, ssu = 1:2)
-  # Stage 2's register drops u, and stage 3's copies stage 1's. A unit then
-  # passes both thresholds whenever its u is below 1/2, a chance of 1/2,
-  # and the product of the stages would weight it 4 rather than 2.
+  # Stage 2's register drops u and stage 3's copies stage 1's, so a unit passes
+  # both thresholds with probability 1/2, and the product would weight it 4.
   units <- data.frame(psu = 1:2, ssu = 1:2, id = 1:2, u = psus$u)
   expect_error(
     execute(three, psus, ssus, units, seed = 1),
@@ -486,9 +485,8 @@ test_that("the guard reads the values a stage above drew on, not a column", {
     class = "samplyr_error_prn_shared"
   )
 
-  # Stage 2's register holds a u stage 2 never drew on, and stage 3's copies
-  # it. Stage 3 is then independent of stage 1. Oracle: closed form, unit 1
-  # has 1/2 at stage 1 and 1/2 at stage 3.
+  # Stage 2's unused u is copied at stage 3, independent of stage 1. Oracle:
+  # closed form, unit 1 has 1/2 at stage 1 and 1/2 at stage 3.
   ssus_u <- data.frame(psu = 1:2, ssu = 1:2, u = c(0.35, 0.85))
   units_u <- data.frame(psu = 1:2, ssu = 1:2, id = 1:2, u = ssus_u$u)
   sample <- execute(three, psus, ssus_u, units_u, seed = 1)
@@ -510,7 +508,7 @@ test_that("a stage copying some PRNs from above, under any name, is refused", {
   )
   expect_match(
     gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err))),
-    "w holds, on 1 row, the value of u the row's unit was selected on",
+    "On 1 row, w has the value of u on which the unit of the row was selected",
     fixed = TRUE
   )
   units$w[1] <- 0.11
@@ -548,7 +546,7 @@ test_that("a census by size or by certainty draws nothing on its PRNs", {
     rep(0.5, 4)
   )
 
-  # A unit drawn with certainty is taken whatever its PRN, so a later stage
+  # A unit drawn with certainty is selected for every PRN, so a later stage
   # may copy it, and only it.
   sized <- data.frame(
     id = 1:4,
@@ -603,10 +601,10 @@ test_that("each hit of a unit is compared with its own PRNs", {
     draw(frac = 0.5, method = "bernoulli", prn = u, on_empty = "silent")
   first <- execute(design, psus, stages = 1, seed = 1)
   expect_identical(first$.draw_1, 1:2)
-  # The listing gives each hit of the unit its own row and PRN.
+  # In the listing, each hit of the unit has a separate row and PRN.
   ssus <- data.frame(psu = 1L, ssu = 1L, u = c(0.1, 0.2), .draw_1 = 1:2)
   middle <- execute(first, ssus, stages = 2, seed = 2)
-  # Each hit's unit holds the other hit's value, not its own.
+  # Each hit's unit has the other hit's value, not its own.
   units <- transform(ssus, id = 1:2, u = c(0.2, 0.1))
   expect_no_error(execute(middle, units, seed = 3))
   # A row without a hit number is drawn under both hits, and so copies one.
@@ -618,7 +616,7 @@ test_that("each hit of a unit is compared with its own PRNs", {
   )
 })
 
-test_that("a replicated stage carries the PRN record of the stages above", {
+test_that("a replicated stage keeps the PRN record of the stages above", {
   four <- sampling_design() |>
     add_stage() |>
     cluster_by(psu) |>
@@ -655,7 +653,7 @@ test_that("a sample without its PRN record cannot continue on PRNs", {
   psus <- data.frame(psu = 1:2, u = c(0.25, 0.75))
   units <- transform(psus, id = psu)
   first <- execute(two_stage_bernoulli(u, u), psus, stages = 1, seed = 1)
-  # A sample made before the record existed holds none.
+  # A sample without the record has none.
   attr(first, "metadata")$prn_record <- NULL
   expect_error(
     validate_frame(first, units),
@@ -708,7 +706,7 @@ test_that("a unit drawn with replacement is not certain at one expected hit", {
   )
 })
 
-test_that("the guard reads any cluster id and leaves a PRN's type to the draw", {
+test_that("the guard accepts any cluster id and leaves the check of a PRN's type to the draw", {
   psus <- data.frame(.prn = c("x", "y"), u = c(0.25, 0.75))
   units <- transform(psus, id = 1:2, w = c(0.11, 0.21))
   design <- sampling_design() |>
@@ -766,7 +764,7 @@ test_that("a later phase is checked against the PRNs its rows were drawn on", {
       class = "samplyr_error_prn_shared"
     )
   }
-  # Oracle: closed form, 1/4 in phase 1 and 1/2 on PRNs of its own.
+  # Oracle: closed form, 1/4 in phase 1 and 1/2 on separate PRNs.
   own <- dplyr::mutate(first, z = c(0.2, 0.7, 0.4, 0.9))
   second <- execute(sampling_design() |> bern(z), own, seed = 2)
   expect_identical(second$id, c(1L, 3L))
@@ -816,12 +814,13 @@ test_that("a later phase is checked against every phase behind its rows", {
       class = "samplyr_error_prn_shared"
     )
   }
-  # The record holds the last stage's values, whatever the column says now.
+  # The record contains the last stage's values, for every current value of
+  # the column.
   renamed <- dplyr::mutate(first, copy = u, u = seq(0.11, 0.19, by = 0.02))
   refused(sampling_design() |> bern(copy), renamed)
   # Rows in another order keep their own values.
   refused(on_u, first[5:1, ])
-  # A phase that takes every row stands between the two that share u.
+  # A phase that selects every row is between the two that share u.
   census <- execute(sampling_design() |> draw(frac = 1), first, seed = 2)
   refused(on_u, census)
   # Phase 3 is checked against phase 1 and against phase 2.
@@ -833,7 +832,7 @@ test_that("a later phase is checked against every phase behind its rows", {
     sampling_design() |> bern(copy),
     dplyr::mutate(second, copy = u, u = v / 2)
   )
-  # Oracle: closed form, 1/2 at each of three phases on PRNs of their own.
+  # Oracle: closed form, 1/2 at each of three phases on separate PRNs.
   own <- dplyr::mutate(second, z = c(0.1, 0.6, 0.7, 0.2))
   third <- execute(sampling_design() |> bern(z), own, seed = 3)
   expect_identical(third$id, c(1L, 8L))
@@ -865,7 +864,7 @@ test_that("a PRN tie on a row no selection can reach is not a copy", {
       on_empty = "silent"
     )
   }
-  # Unit 1 has size zero at stage 2, and its row holds its PSU's PRN.
+  # Unit 1 has size zero at stage 2, and its row has its PSU's PRN.
   frame <- data.frame(
     id = 1:4,
     psu = rep(1:2, each = 2),
@@ -898,7 +897,7 @@ test_that("a PRN tie on a row no selection can reach is not a copy", {
     first <- execute(design, frame, stages = 1, seed = 5)
     expect_true(validate_frame(first, frame, stages = 2:3))
     expect_no_error(execute(first, frame, stages = 2:3, seed = 5))
-    # The same tie on a row a selection can reach is refused.
+    # The same tie on a row a selection can reach is an error.
     reachable <- transform(frame, v = c(0.12, 0.1, 0.25, 0.35))
     expect_error(
       exante_expectation(design, reachable, key = id),
@@ -976,7 +975,7 @@ test_that("a PRN tie on a row no selection can reach is not a copy", {
   })
 })
 
-test_that("a listing apart from a phase is matched through its clusters", {
+test_that("a listing separate from a phase is matched through its clusters", {
   bern <- function(design, prn) {
     draw(
       design,
@@ -995,7 +994,7 @@ test_that("a listing apart from a phase is matched through its clusters", {
     draw(frac = 1) |>
     add_stage() |>
     bern(v)
-  # Each household's rows hold the value the other household was drawn on.
+  # Each household's rows have the value the other household was drawn on.
   swapped <- data.frame(hh = 1:3, id = 1:3, v = c(0.2, 0.31, 0.1))
   expect_true(validate_frame(design, list(first, swapped)))
   # Oracle: closed form, 1/2 in phase 1, then every household and 1/2.
@@ -1025,12 +1024,13 @@ test_that("a listing apart from a phase is matched through its clusters", {
     execute(design, first, transform(copied, hh = as.numeric(hh)), seed = 2),
     class = "samplyr_error_prn_shared"
   )
-  # A character id is refused by the stage link before any PRN is read.
+  # A character id stops the stage link with an error before any PRN is
+  # read.
   expect_error(
     execute(design, first, transform(swapped, hh = as.character(hh)), seed = 2),
     class = "samplyr_error_frame_key_type"
   )
-  # A cluster of several phase rows stands for the values of all of them.
+  # A cluster of several phase rows represents the values of all of them.
   people <- data.frame(
     psu = rep(1:3, each = 2),
     id = 1:6,
@@ -1100,7 +1100,7 @@ prn_repeated_frame <- function() {
   )
 }
 
-test_that("PRNs reused across the hits of a unit refuse every variance route", {
+test_that("PRNs reused across the hits of a unit are an error on every variance route", {
   skip_if_not_installed("survey")
   frame <- prn_repeated_frame()[1:4, ]
   design <- prn_repeated_design()
@@ -1139,14 +1139,14 @@ test_that("PRNs reused across the hits of a unit refuse every variance route", {
     class = "samplyr_error_prn_repeated_parent"
   )
   expect_setequal(refused, types)
-  # The preflight says the same on the sample and on the design.
+  # The preflight reports the same on the sample and on the design.
   for (report in list(
     variance_estimators(s),
     variance_estimators(design, frame)
   )) {
-    exported <- !report$status %in% "not applicable" &
+    exported <- !report$status %in% "not_applicable" &
       report$estimator != "Random groups"
-    expect_true(all(report$status[exported] == "refused"))
+    expect_true(all(report$status[exported] == "unsupported"))
     expect_true(all(
       report$class[exported] == "samplyr_error_prn_repeated_parent"
     ))
@@ -1183,7 +1183,7 @@ test_that("every PRN method below every repeating parent is refused", {
   }
   expect_length(unique(reached), 15L)
 
-  # A parent drawn without replacement leaves each unit one draw of its own.
+  # A parent drawn without replacement leaves each unit one separate draw.
   once <- sampling_design() |>
     add_stage() |>
     cluster_by(psu) |>
@@ -1265,7 +1265,7 @@ test_that("a replayed sample with PRNs reused across hits is refused", {
 
 # The rule is the definition of a copy: two hits of one unit that draw on
 # equal PRNs select the same subsample. Each test asserts that its sample
-# reaches that case before checking the refusal.
+# reaches that case before checking the error.
 prn_routes_refused <- function(s) {
   routes <- character(0)
   expect_error(
@@ -1285,7 +1285,7 @@ prn_routes_refused <- function(s) {
     class = "samplyr_error_prn_repeated_parent"
   )
   report <- variance_estimators(s)
-  exported <- !report$status %in% "not applicable" &
+  exported <- !report$status %in% "not_applicable" &
     report$estimator != "Random groups"
   expect_true(all(
     report$class[exported] == "samplyr_error_prn_repeated_parent"
@@ -1305,7 +1305,7 @@ test_that("a per-hit listing whose hits share PRNs is refused", {
   first <- execute(design, psus, stages = 1, seed = 4)
   twice <- first$psu[duplicated(first$psu)]
   expect_length(twice, 1L)
-  # Each hit has rows of its own, but the PRNs are the unit's, copied.
+  # Each hit has separate rows, but the PRNs are the unit's, copied.
   listing <- do.call(
     rbind,
     lapply(seq_len(nrow(first)), function(r) {
@@ -1340,7 +1340,7 @@ test_that("a per-hit listing whose hits share PRNs is refused", {
   )
 })
 
-test_that("a later phase is refused when an earlier one reuses PRNs", {
+test_that("a later phase is an error when an earlier one reuses PRNs", {
   skip_if_not_installed("survey")
   frame <- prn_repeated_frame()[1:4, ]
   first <- suppressMessages(
@@ -1367,7 +1367,7 @@ test_that("a later phase is refused when an earlier one reuses PRNs", {
     sampling_design() |> draw(frac = 0.5),
     first
   )
-  exported <- !report$status %in% "not applicable" &
+  exported <- !report$status %in% "not_applicable" &
     report$estimator != "Random groups"
   expect_true(all(
     report$class[exported] == "samplyr_error_prn_repeated_parent"
@@ -1437,11 +1437,51 @@ test_that("a later phase drawn on PRNs its parent's hits share is refused", {
   )
 })
 
+test_that("a third phase is checked against the hits of the first", {
+  frame <- data.frame(
+    id = 1:6,
+    u = c(0.05, 0.25, 0.4, 0.55, 0.7, 0.9)
+  )
+  first <- execute(
+    sampling_design() |> draw(n = 6, method = "srswr"),
+    frame,
+    seed = 1
+  )
+  expect_true(anyDuplicated(first$id) > 0L)
+  second <- execute(
+    sampling_design() |> draw(n = 6, method = "srswor"),
+    first,
+    seed = 2
+  )
+  third <- sampling_design() |> draw(frac = 0.5, method = "bernoulli", prn = u)
+  expect_message(
+    s <- execute(third, second, seed = 3),
+    class = "samplyr_message_prn_repeated_parent"
+  )
+  found <- prn_repeated_parent_problem(s)
+  expect_identical(c(found$phase, found$parent_phase), c(3L, 1L))
+  expect_error(
+    joint_expectation(s),
+    class = "samplyr_error_prn_repeated_parent"
+  )
+
+  # PRNs of each hit's own clear it.
+  own <- dplyr::mutate(second, v = (seq_len(6) - 0.5) / 6)
+  expect_no_message(
+    s <- execute(
+      sampling_design() |> draw(frac = 0.5, method = "bernoulli", prn = v),
+      own,
+      seed = 3
+    ),
+    class = "samplyr_message_prn_repeated_parent"
+  )
+  expect_null(prn_repeated_parent_problem(s))
+})
+
 test_that("PRNs below a parent that cannot repeat a unit are accepted", {
   skip_if_not_installed("survey")
-  # Rung 1: a pool of one draw cannot select a unit twice, and minimum
-  # replacement gives each unit floor(E) or ceiling(E) hits, so at most one
-  # when every expected hit E is at most one.
+  # Rung 1: one draw per pool, and minimum replacement gives floor(E) or
+  # ceiling(E) hits, so at most one when every expected hit E is at most one.
   frame <- data.frame(
     psu = rep(1:6, each = 4),
     ssu = rep(1:12, each = 2),
@@ -1548,8 +1588,8 @@ test_that("PRNs below a parent that cannot repeat a unit are accepted", {
   }
   expect_setequal(reached, names(cases))
 
-  # Without a digest, the expected hits are unknown, so the stage is refused,
-  # while a size of one draw still settles it.
+  # Without a digest, the expected hits are unknown, so the stage is an error,
+  # while a size of one draw still determines it.
   s <- suppressMessages(
     execute(
       chromy(4),
@@ -1568,7 +1608,7 @@ test_that("PRNs below a parent that cannot repeat a unit are accepted", {
     suppressWarnings(as_svydesign(s), classes = "samplyr_warning_lonely_psu"),
     "survey.design"
   )
-  # Without a frame, the report lists the refusal as a risk, and the design
+  # Without a frame, the report lists the error as a risk, and the design
   # decides where it can.
   report <- variance_estimators(chromy(4))
   expect_false("samplyr_error_prn_repeated_parent" %in% report$class)
@@ -1589,7 +1629,7 @@ test_that("PRNs below a parent that cannot repeat a unit are accepted", {
 
 test_that("PRNs at a stage that takes every unit are accepted", {
   skip_if_not_installed("survey")
-  # Every hit takes the whole subsample under any draw, so the copies add
+  # Every hit has the whole subsample under any draw, so the copies add
   # no dependence.
   frame <- prn_repeated_frame()[1:4, ]
   design <- sampling_design() |>
@@ -1609,7 +1649,7 @@ test_that("PRNs at a stage that takes every unit are accepted", {
   expect_false(
     "samplyr_error_prn_repeated_parent" %in% variance_estimators(s)$class
   )
-  # The design says so without a digest.
+  # The design report states it without a digest.
   s <- execute(design, frame, seed = 2, frame_digest = "none")
   expect_s3_class(
     as_svrepdesign(s, type = "rwyb", replicates = 20),
@@ -1709,7 +1749,7 @@ test_that("srswor on PRNs takes the smallest PRNs of each pool on every path", {
     "by_group",
     smallest_ids(frame, c(2, 5, 3), frame$g)
   )
-  # The control order changes the rows' order, not the PRNs they carry.
+  # The control order changes the rows' order, not their PRNs.
   path(
     sampling_design() |> draw(n = 7, control = x, prn = u),
     "generic",
@@ -1754,7 +1794,7 @@ test_that("srswor on the same PRNs is nested in the size and ignores the seed", 
   )
   expect_true(all(small$id %in% frac$id))
 
-  # Reversed PRNs keep two samples apart when their sizes fit in the pool.
+  # Reversed PRNs keep two samples disjoint when their sizes fit in the pool.
   reversed <- execute(
     sampling_design() |> stratify_by(g) |> draw(n = 10, prn = v),
     transform(frame, v = 1 - u),
@@ -1786,7 +1826,7 @@ test_that("a reserve on PRNs releases in PRN order", {
     )
   }
 
-  # Tied PRNs across the take and the reserve go earlier row first.
+  # Tied PRNs across the main sample and the reserve go earlier row first.
   tied <- data.frame(id = 1:6, u = c(0.3, 0.1, 0.3, 0.9, 0.3, 0.8))
   s <- execute(
     sampling_design() |> draw(n = 2, reserve = 2, prn = u),
@@ -1816,7 +1856,7 @@ test_that("srswor on PRNs exports as a simple random sample", {
   expect_equal(as.numeric(survey::SE(est))^2, hand)
 })
 
-test_that("a PRN srswor phase 2 within phase 1's pools exports as one phase", {
+test_that("a PRN srswor phase 2 within phase 1's pools is exported as one phase", {
   skip_if_not_installed("survey")
   frame <- srs_prn_frame()
   phase1 <- execute(
@@ -1871,11 +1911,11 @@ test_that("srswor shares the PRN guards of the other PRN methods", {
   )
 })
 
-test_that("srswor refuses PRNs when the installed sondage cannot draw on them", {
+test_that("srswor does not accept PRNs when the installed sondage cannot use them", {
   local_mocked_bindings(sondage_srs_takes_prn = function() FALSE)
   expect_error(
     sampling_design() |> draw(n = 5, prn = u),
-    "needs a sondage",
+    "requires a version of sondage",
     class = "samplyr_error_draw_method_argument"
   )
   expect_no_error(sampling_design() |> draw(n = 5))

@@ -12,7 +12,7 @@ it on a frame with \code{\link[=execute]{execute()}}. A design is built with
 \code{\link[=draw]{draw()}}, independently of any frame. The same design can then be
 previewed against a frame with \code{\link[=frame_summary]{frame_summary()}}, executed on several
 frames, and saved with \code{\link[=write_design]{write_design()}}. The sample \code{\link[=execute]{execute()}} returns
-carries its weights and its design, and \code{\link[=as_svydesign]{as_svydesign()}} and
+contains its weights and its design, and \code{\link[=as_svydesign]{as_svydesign()}} and
 \code{\link[=as_svrepdesign]{as_svrepdesign()}} export it for analysis with the survey package.
 }
 \section{Where to start}{
@@ -23,9 +23,9 @@ single draw to a three-stage household sample.
 estimates from it.
 
 The reference topics answer narrower questions. \link{selection_methods}
-compares the selection methods, \link{frame_input_grammar} says how frames
-and stage registers are passed, \link{sample_columns} lists the columns a
-sample carries and how its weights are computed, \link{reserve_lists} how
+compares the selection methods, \link{frame_input_grammar} describes how frames
+and stage registers are passed, \link{sample_columns} lists the columns of a
+sample and how its weights are computed, \link{reserve_lists} how
 units that fail in the field are replaced, \link{units_not_fielded} how a unit
 a stage could not field is kept, \link{panel_assignment} how one
 execution is split into rotation groups or subrounds,

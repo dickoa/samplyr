@@ -25,7 +25,7 @@ registerS3method("[", "samplyr_test_sticky", `[.samplyr_test_sticky`)
 registerS3method("[[", "samplyr_test_misnamed", `[[.samplyr_test_misnamed`)
 registerS3method("$", "samplyr_test_misnamed", `$.samplyr_test_misnamed`)
 
-# The sample's columns, without its attributes (which carry a timestamp).
+# The sample's columns, without its attributes (which have a timestamp).
 sample_columns <- function(x) lapply(x, identity)
 
 frame_class_fixture <- function() {
@@ -124,7 +124,7 @@ test_that("every entry point reads another class by its columns", {
 
 ## Grouped and rowwise frames are ungrouped
 
-test_that("a grouped or rowwise frame gives the ungrouped frame's sample", {
+test_that("the sample from a grouped or rowwise frame is the ungrouped frame's sample", {
   frame <- tibble::as_tibble(frame_class_fixture())
   design <- sampling_design() |>
     add_stage() |>
@@ -158,7 +158,7 @@ test_that("a grouped or rowwise frame gives the ungrouped frame's sample", {
   )
 })
 
-test_that("a grouped frame exports like the ungrouped one", {
+test_that("a sample from a grouped frame is exported like the ungrouped one", {
   skip_if_not_installed("survey")
   frame <- tibble::as_tibble(frame_class_fixture())
   design <- sampling_design() |>
@@ -195,7 +195,7 @@ test_that("ungrouping is announced once per session", {
 })
 
 test_that("a grouped sample used as a phase-2 frame is ungrouped", {
-  # Ungrouped in place, so the class and metadata two-phase needs survive.
+  # Ungrouped in place, so the class and metadata of two-phase are kept.
   frame <- frame_class_fixture()
   phase1 <- sampling_design() |>
     cluster_by(eid) |>

@@ -1,11 +1,11 @@
 ## The report of a sample against its exports, where pieces combine
 
 ## Each fixture is a sample at a composition point: repeated hits, merged
-## strata, a realized singleton, an extracted replicate, two phases. Settled,
-## occasion and provisional samples are left out, as the report refuses to
-## assess them. For every row of variance_estimators(), the call the
-## row names is run. A row reported supported or approximate must export and
-## raise only the classes it names; a refused row must stop with its class.
+## strata, a realized singleton, an extracted replicate, two phases. Finalized,
+## occasion and provisional samples are left out, as the report does not assess
+## them. For every row of variance_estimators(), the call the row names is run.
+## A row reported supported or approximate must export and raise only the
+## classes it names, and an unsupported row must stop with its class.
 
 contract_quiet <- function(expr) {
   suppressMessages(
@@ -36,7 +36,7 @@ contract_problems <- function(label, sample) {
   problems <- character(0)
   for (i in seq_len(nrow(report))) {
     row <- report[i, ]
-    if (row$status == "not applicable") {
+    if (row$status == "not_applicable") {
       next
     }
     why <- ve_disagreement(row, contract_outcome(row$call, sample))
@@ -60,7 +60,7 @@ contract_run <- function(
 # The first seed whose sample passes `keep`.
 contract_seek <- function(build, keep, seeds = 1:200) {
   for (seed in seeds) {
-    # A random-size draw may select nothing, which execute() refuses.
+    # A random-size draw may select nothing, which is an error in execute().
     s <- tryCatch(build(seed), error = function(e) NULL)
     if (!is.null(s) && keep(s)) {
       return(s)
@@ -229,7 +229,7 @@ test_that("every report row agrees with its own call at the composition points",
 
 test_that("the joint and random-groups rows agree with their calls for every family", {
   # The other sweeps of the report leave these two rows out. Executed once,
-  # random groups are refused; replicated, every other row is.
+  # random groups are an error, and replicated, every other row is.
   skip_if_slow()
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
@@ -241,7 +241,7 @@ test_that("the joint and random-groups rows agree with their calls for every fam
     report <- contract_quiet(variance_estimators(once))
     rows <- report$estimator %in%
       c("Linearization, joint probabilities", "Random groups") &
-      report$status != "not applicable"
+      report$status != "not_applicable"
     for (i in which(rows)) {
       why <- ve_disagreement(
         report[i, ],

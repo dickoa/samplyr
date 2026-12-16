@@ -16,117 +16,126 @@
 \arguments{
 \item{x}{A \code{frame_stack} from \code{\link[=stack_frames]{stack_frames()}}.}
 
-\item{...}{Forwarded to \code{survey::svydesign()} for every component. \code{pps}
-is refused, because a joint-probability matrix describes one component
-and there is no way to say which.}
+\item{...}{Passed to \code{survey::svydesign()} for every component. \code{pps} is
+not accepted, because a joint-probability matrix describes one component.}
 
-\item{estimator}{\code{"constant"}, the default, is Hartley's: a fixed share of
-an overlapping unit's weight through each frame. \code{"expected"} is the
-single-frame estimator of Kalton and Anderson (1986), which keeps a
-unit once for each selection and weights it by one over the sum of its
-chances across the frames reaching it, and so needs the \code{overlaps}
-declared on the stack.}
+\item{estimator}{\code{"constant"}, the default, is the estimator of Hartley
+(1962), with a fixed share of the weight of an overlapping unit through
+each frame. \code{"expected"} is the single-frame estimator of Kalton and
+Anderson (1986). It keeps a unit once for each selection, with a weight
+of one over the sum of its inclusion probabilities in the frames that
+contain it, and requires the \code{overlaps} declared on the stack.}
 
-\item{theta}{The compositing factor applied to the first frame's
-overlapping units, a single number in \verb{[0, 1]}. \code{NULL}, the default, is
-the multiplicity estimator. It belongs to \code{estimator = "constant"} and is
-refused for the other, which would otherwise discard it.}
+\item{theta}{The compositing factor of the overlapping units of the first
+frame, a single number in \verb{[0, 1]}. \code{NULL}, the default, gives the
+multiplicity estimator. \code{theta} applies to \code{estimator = "constant"} and
+must be \code{NULL} with \code{"expected"}.}
 
 \item{nest, systematic_variance}{Passed to \code{\link[=as_svydesign]{as_svydesign()}} for every
 component.}
 }
 \value{
-A \code{dualframe} object from the survey package, which
-\code{survey::svytotal()}, \code{svymean()}, \code{svyglm()} and their relatives accept.
+A \code{dualframe} object from the survey package, for use with
+\code{survey::svytotal()}, \code{svymean()}, \code{svyglm()} and related functions.
 }
 \description{
-Exports a \code{\link[=stack_frames]{stack_frames()}} collection to \code{survey::multiframe()}, which
-composites the frames into one estimator. Every component is exported on
-its own with \code{\link[=as_svydesign]{as_svydesign()}}, so each keeps its own strata, clusters and
-variance treatment, and the compositing is applied on top of them.
+\code{as_svydesign()} exports a \code{\link[=stack_frames]{stack_frames()}} collection of two frames to
+\code{survey::multiframe()}, which combines the frames in one estimator. Each
+component is first exported with \code{\link[=as_svydesign]{as_svydesign()}}, so it keeps its strata,
+clusters and variance treatment, and the compositing factors are applied to
+these designs.
 }
 \section{The compositing factor}{
-\code{theta} is Hartley's constant factor: a unit belonging to both frames
-contributes \code{theta} of its weight through the first frame and \code{1 - theta}
-through the second, so the two contributions sum to one whichever frame
-selected it. A unit belonging to one frame alone keeps its full weight.
+\code{theta} is the constant factor of Hartley (1962). A unit in both frames
+has the factor \code{theta} in the first frame and \code{1 - theta} in the second.
+The factors of an overlap unit sum to 1 across the two frames. For each
+selected unit, the factor of its frame multiplies its sampling weight. A
+unit in one frame only keeps its full weight. Lohr (2021)
+reviews these estimators.
 
-\code{theta} belongs to the first frame of the stack. Reversing the
-components and asking for the same estimator means asking for
-\code{1 - theta}. Only \code{theta = 0.5} is invariant to the order they were
-stacked in.
+\code{theta} applies to the first frame of the stack. With the components in
+the reverse order, the same estimator requires \code{1 - theta}, so only
+\code{theta = 0.5} does not depend on the order of the components.
 
-\code{theta = NULL} is the multiplicity estimator, which gives every frame
-reaching a unit an equal share and is \code{theta = 0.5} for two frames.
-samplyr resolves it and passes the value on. It never forwards \code{NULL},
-which survey reads as the ratio of the frames' mean sampling weights: a
-data-dependent heuristic standing in for frame size over sample size,
-rather than a neutral default.
+\code{theta = NULL} gives the multiplicity estimator (Mecatti 2007). The factor of
+a unit is one over the number of frames that contain it, and it multiplies
+the sampling weight of the unit in the frame that selected it. For two frames
+this is \code{theta = 0.5}, and \code{as_svydesign()} passes that value to survey. The
+default of \code{survey::multiframe()} for \code{theta = NULL} is different: the ratio
+of the mean sampling weights of the frames, which depends on the sample.
 }
 
-\section{What is not exported this way}{
-\code{survey::multiframe()} takes two frames. A stack of more is refused here
-rather than at the design layer, the same split \code{\link[=as_svydesign]{as_svydesign()}} already
-runs for phases, which chain without a bound while the export stops at
-two.
+\section{Stacks and components not exported}{
+\code{survey::multiframe()} accepts two frames, so the export of a stack of
+more frames stops with an error. \code{\link[=stack_frames]{stack_frames()}} accepts any number of
+frames, and \code{\link[=as_svrepdesign]{as_svrepdesign()}} exports them.
 
-A two-phase component is refused as well: \code{as_svydesign()} exports one with
-\code{survey::twophase()}, and \code{multiframe()} accepts only the objects
-\code{survey::svydesign()} builds. So is a component drawn in several stages,
-since \code{multiframe()} reads one selection probability per stage and the export
-carries one for the whole design. \code{\link[=as_svrepdesign]{as_svrepdesign()}} replicates such a stack.
+The export also stops with an error on the following components.
+\itemize{
+\item A two-phase component is not exported. \code{\link[=as_svydesign]{as_svydesign()}} exports it with
+\code{survey::twophase()}, and \code{survey::multiframe()} accepts only designs
+built by \code{survey::svydesign()}.
+\item A component drawn in several stages is not exported.
+\code{survey::multiframe()} requires one selection probability per stage,
+and the export has one for the whole design.
+\item A component exported as drawn with replacement is not exported, such as
+a draw by \code{srswr}, a PPS draw with replacement or minimum replacement,
+or a finalized reserve. \code{survey::multiframe()} computes the variance of
+each frame as for a draw without replacement, which understates it.
+\item A component drawn with unequal probabilities without replacement, such
+as \code{pps_brewer} or \code{pps_systematic}, is not exported.
+\code{survey::multiframe()} treats it as drawn with equal probabilities, and
+the variance can then be negative. A Poisson component keeps its
+variance.
+\item A component whose weights were shared from another population with
+\code{\link[=share_weights]{share_weights()}} is not exported. \code{survey::multiframe()} requires one
+selection probability per row.
+}
 
-So is a frame exported as drawn with replacement, such as a draw by
-\code{srswr}, a PPS draw with replacement or minimum replacement, or a settled
-reserve list.
-\code{multiframe()} computes each frame's variance as for a draw without
-replacement, which understates it there. A frame drawn with unequal
-probabilities without replacement, such as \code{pps_brewer} or
-\code{pps_systematic}, is refused with the same class, since \code{multiframe()}
-reads it as drawn with equal probabilities, and its variance can then be
-negative. Poisson sampling keeps its own variance. \code{\link[=as_svrepdesign]{as_svrepdesign()}}
-keeps each frame's own variance.
+\code{\link[=as_svrepdesign]{as_svrepdesign()}} can export a stack with components drawn in several
+stages, with replacement, with unequal probabilities or with shared weights,
+when its \code{type} can replicate each component. Each block uses the variance
+treatment of the replicate design of its component. It does not export a
+two-phase component either.
 }
 
 \section{The expected estimator}{
-\code{estimator = "expected"} needs the chance a unit had in every frame,
-including the frames it was not selected from, which is what
-\code{\link[=stack_frames]{stack_frames()}}'s \code{overlaps} argument declares. The composited weight is
-then one over the sum of those chances, and it owes nothing to the design
-weight, which cancels. A frame drawn with replacement, whose chances are
-expected hits, is refused by this export as said above, and
-\code{\link[=as_svrepdesign]{as_svrepdesign()}} takes it.
-With chances resolved by \code{\link[=exante_overlaps]{exante_overlaps()}}, both exports refuse it
-when a register could not be checked unit by unit against the frame its
-component was drawn from (\code{samplyr_error_register_unverified}).
+\code{estimator = "expected"} requires the inclusion probability of each unit in
+every frame, including the frames it was not selected from, as declared by
+the \code{overlaps} argument of \code{\link[=stack_frames]{stack_frames()}}. The composited weight is one
+over the sum of these probabilities and does not depend on the design
+weight. A frame drawn with replacement, whose values are expected hits, is
+not exported here, and \code{\link[=as_svrepdesign]{as_svrepdesign()}} exports it. With overlaps
+resolved by \code{\link[=exante_overlaps]{exante_overlaps()}}, both exports stop with an error when a
+register was not checked unit by unit against the frame of its component.
 
-The estimator of Bankier (1986), often named with this one, is another.
-It keeps each unit once and weights it by one over its probability of
-selection in at least one frame.
+The estimator of Bankier (1986) is a different estimator. It counts each
+unit once, with a weight of one over its probability of selection in at
+least one frame.
 
-samplyr hands survey the \strong{weight} form of those chances, never the
-probabilities, whichever way they were declared. \code{survey::multiframe()}
-infers the scale from the values, reading a matrix as weights when no
-non-zero entry in some frame falls below one, and that is reachable
-whenever a frame is a census or its overlapping units are certainties.
-Values at or above one are unambiguous under the same rule, so there is
-nothing left to infer.
+\code{as_svydesign()} passes the overlaps to survey as weights, never as
+probabilities, whichever scale was declared. \code{survey::multiframe()} infers
+the scale from the values, and treats a matrix as weights when no non-zero
+entry of some frame is below one. Probabilities would be read as weights
+when a frame is a census or its overlapping units are selected with
+certainty. Weights are at least one, so they are always read correctly.
 
-It is refused for a component whose weights were shared from another
-population, or adjusted when a reserve list was settled: the combination
-is harmonic, and such a realized weight is a random variable rather than
-an inverse inclusion probability.
+The estimator combines inverse inclusion probabilities harmonically. A
+component whose weights were shared from another population, or adjusted
+when a reserve was finalized, has weights that are random variables and not
+inverse inclusion probabilities, so the export stops with an error.
 }
 
 \section{Means of a variable with missing values}{
-In survey 4.5, \code{svymean(..., na.rm = TRUE)} on the returned design keeps
-the rows whose value is missing in its denominator, so the mean is wrong.
-\code{svytotal(..., na.rm = TRUE)} is not affected, nor is the design
-\code{\link[=as_svrepdesign]{as_svrepdesign()}} returns.
+In survey 4.5, \code{svymean(..., na.rm = TRUE)} on the returned design keeps the
+rows with a missing value in the denominator, so the mean is wrong.
+\code{svytotal(..., na.rm = TRUE)} gives the correct total, and the design
+returned by \code{\link[=as_svrepdesign]{as_svrepdesign()}} gives the correct mean.
 }
 
 \examples{
 \dontshow{if (requireNamespace("survey", quietly = TRUE)) withAutoprint(\{ # examplesIf}
+set.seed(1)
 population <- data.frame(
   person_id = 1:200,
   spend = stats::rnorm(200, 100, 10),
@@ -145,11 +154,12 @@ frames <- stack_frames(
   key = person_id
 )
 
-# The multiplicity estimator: an overlap unit counts half in each frame.
+## The multiplicity estimator
+# An overlap unit counts half in each frame.
 svy <- as_svydesign(frames)
 survey::svytotal(~spend, svy)
 
-# Hartley's estimator with a stated factor on the landline frame.
+## Hartley's estimator with a stated factor on the landline frame
 survey::svytotal(~spend, as_svydesign(frames, theta = 0.74))
 \dontshow{\}) # examplesIf}
 }
@@ -166,6 +176,9 @@ Kalton, G. and Anderson, D. W. (1986). Sampling rare populations.
 
 Lohr, S. L. (2021). Multiple-frame surveys for a multiple-data-source
 world. \emph{Survey Methodology}, 47(2), 229-263.
+
+Mecatti, F. (2007). A single frame multiplicity estimator for multiple
+frame surveys. \emph{Survey Methodology}, 33(2), 151-157.
 }
 \seealso{
 \code{\link[=stack_frames]{stack_frames()}} for building the collection,

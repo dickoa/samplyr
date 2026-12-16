@@ -1,13 +1,13 @@
 #' Selection trace nodes
 #'
-#' Every selection wrapper returns list(sample, trace). The trace tree
-#' records, for each selection pool, the resolved chance vector and
-#' the selected positions in executed order, captured before the
-#' engine discards them. A pool leaf holds the vectors. Split and
-#' clusters nodes record how the frame handed to a wrapper was
-#' partitioned, so pool membership maps back to frame rows by
-#' composing `rows` indices down the tree. Capture is observational:
-#' it never touches the random stream or the selected sample.
+#' Every selection wrapper returns list(sample, trace). The trace tree records,
+#' for each selection pool, the resolved vector of inclusion probabilities or
+#' expected hits and the selected positions in executed order, captured before
+#' the engine discards them. A pool leaf contains the vectors. Split and
+#' clusters nodes record how the frame passed to a wrapper was partitioned, so
+#' pool membership maps back to frame rows by composing `rows` indices down the
+#' tree. Capture is observational: it never touches the random stream or the
+#' selected sample.
 #' @noRd
 trace_pool <- function(
   N,
@@ -78,9 +78,9 @@ trace_clusters <- function(by, keys, first_rows, sizes, node) {
 #' each cluster: the size measure, stratum labels, balancing or spreading
 #' variables, the permanent random number, and any ordering controls.
 #'
-#' A clustered stage selects on one representative row per cluster, so a
-#' column in this set that varies within a cluster makes the result depend on
-#' which descendant row happens to come first.
+#' At a clustered stage, one representative row per cluster is read for the
+#' selection, so a column in this set that varies within a cluster makes the
+#' result depend on which descendant row happens to come first.
 #' @noRd
 cluster_invariant_vars <- function(frame, draw_spec, strata_vars) {
   intersect(
@@ -98,8 +98,8 @@ cluster_invariant_vars <- function(frame, draw_spec, strata_vars) {
 
 #' The frame the cluster invariants are read on
 #'
-#' A stratum taken whole reads no size, so its size column is not held
-#' constant within a cluster there.
+#' The size of a take-all stratum is not read, so its size column is not
+#' required to be constant within a cluster there.
 #' @noRd
 invariant_frame <- function(frame, draw_spec, strata_vars) {
   mos <- draw_spec$mos
@@ -120,10 +120,10 @@ invariant_frame <- function(frame, draw_spec, strata_vars) {
   frame
 }
 
-#' Whether the clusters of every parent hold their invariant values
+#' Whether the clusters of every parent have constant invariant values
 #'
-#' A later stage selects clusters within each parent unit, and
-#' `cluster_plan()` checks each parent's rows. Counting once over the whole
+#' At a later stage, clusters are selected within each parent unit, and
+#' `cluster_plan()` checks each parent's rows. Counting once over the entire
 #' frame, grouped by parent and cluster, gives the same answer, since no
 #' parent can have fewer combinations than clusters. When this is FALSE,
 #' the check per parent runs and reports the offending columns.
@@ -213,7 +213,7 @@ sample_clusters <- function(
 }
 
 
-#' One row per cluster, checked for the values it must hold constant
+#' One row per cluster, checked for the values that must be constant
 #'
 #' Depends only on the frame and the specs, so the replicates of one
 #' execution share it. `check_invariants = FALSE` when the caller has
@@ -426,8 +426,9 @@ is_simple_srswor_draw <- function(draw_spec) {
 #' Whether an equal-probability draw can run on row indices alone
 #'
 #' Systematic sampling and a reserve list depend only on each pool's size
-#' and take, as plain `srswor` does. A take below 2 at a reserve stage is
-#' left to `draw_sample()`, which refuses it with the pool named.
+#' and sample size, as plain `srswor` does. A sample size below 2 at a
+#' reserve stage is checked by `draw_sample()`, which stops with an error
+#' that identifies the pool.
 #' @noRd
 is_equal_index_draw <- function(draw_spec, n_per_group, group_sizes) {
   if (
@@ -449,10 +450,9 @@ is_equal_index_draw <- function(draw_spec, n_per_group, group_sizes) {
 
 #' Systematic or reserve-list draws of many pools from their row indices
 #'
-#' Each pool draws as `draw_sample()` and `draw_reserve_list()` do, with the
-#' same calls in the same order, so the random stream, the rows, their
-#' columns and the trace leaves are the same. The rows are sliced from the
-#' frame once.
+#' Each pool is drawn as in `draw_sample()` and `draw_reserve_list()`, with the
+#' same calls in the same order, so the random stream, the rows, their columns
+#' and the trace leaves are the same. The rows are sliced from the frame once.
 #' @noRd
 sample_equal_by_group_indices <- function(
   frame,
@@ -660,18 +660,19 @@ sample_stratified <- function(
   res
 }
 
-#' Report strata that take one unit outside certainty
+#' Report strata with one unit selected outside certainty
 #'
-#' A stratum needs two selections for its variance to be estimated. With
-#' one, survey stops with "only one PSU" and replicate methods have nothing
-#' to resample, and the export says so after the fact. `execute()` tells the
-#' designer while the allocation can still change. Certainty units are
-#' split into their own take-all stratum at export, so the count is of the
-#' units drawn outside certainty, and a stratum whose remainder is taken
-#' whole has no variance to estimate. A bridge stage drawing one PSU per
-#' zone is exported by its variance groups, so it counts per group and
-#' reports the strata of a group holding one selection. `alloc` names the
-#' allocation method that set the sizes, if any.
+#' For a fixed-size draw without replacement, the variance of a stratum can be
+#' estimated only with two selections or more. With one, survey stops with "only
+#' one PSU", replicate methods have no unit to resample, and the export reports
+#' the problem after the selection. `execute()` reports it while the allocation
+#' can still change. Certainty units are moved to a separate take-all stratum at
+#' export, so the count is of the units drawn outside certainty, and a stratum
+#' whose remainder is a census has no variance to estimate. Where the variance
+#' is read in variance strata, declared or from a bridge stage with one PSU per
+#' zone, the count is per variance stratum and the variance strata with one
+#' selection are reported. `alloc` identifies the allocation method that set the
+#' sizes, if any.
 #' @noRd
 signal_singleton_strata <- function(
   frame,
@@ -708,9 +709,9 @@ signal_singleton_strata <- function(
   n_certain <- tabulate(sample_pool[certain], length(pool_keys))
   n_drawn <- tabulate(sample_pool[!certain], length(pool_keys))
   single <- n_drawn == 1L & population - n_certain > 1L
-  group <- if (".variance_group" %in% names(sample)) sample$.variance_group
+  group <- if (".variance_stratum" %in% names(sample)) sample$.variance_stratum
   if (draws_one_per_zone(draw_spec) && !is_null(group)) {
-    # One PSU per zone: the variance groups fixed before selection, which
+    # One PSU per zone: the variance strata fixed before selection, which
     # may cross strata, are what needs two selections.
     drawn <- !certain & !is.na(group)
     per_group <- tabulate(group[drawn], max(c(0L, group[drawn])))
@@ -718,13 +719,13 @@ signal_singleton_strata <- function(
     single <- tabulate(sample_pool[alone], length(pool_keys)) > 0L
   }
   if (!is_null(variance_strata) && all(variance_strata %in% names(frame))) {
-    # Declared variance strata need two selections each, not every stratum.
-    # They are constant within a pool, so a pool's first row gives its group.
+    # Two selections are required in each declared variance stratum, not in
+    # each design stratum. A pool's group is read from its first row.
     pool_row <- vctrs::vec_match(pools, frame[strata_vars])
     group <- vctrs::vec_group_id(
       frame[pool_row, variance_strata, drop = FALSE]
     )[sample_pool]
-    # A pool taken whole has no variance and is exported in a cell of its own.
+    # A take-all pool has no variance and is exported in a separate cell.
     drawn <- !certain & (n_drawn < population - n_certain)[sample_pool]
     per_group <- tabulate(group[drawn], max(c(0L, group)))
     alone <- drawn & per_group[group] == 1L
@@ -745,12 +746,13 @@ signal_singleton_strata <- function(
   invisible(NULL)
 }
 
-#' Report units a fixed-size PPS draw took with certainty by their size
+#' Report units selected with certainty by their size in a fixed-size PPS
+#' draw
 #'
-#' Calibration sets a unit's chance to 1 when its share of the pool's size
-#' is above `1 / n`, and no rule in the design says so. A stage that states
-#' a rule (`certainty_size`, `certainty_prop` or a certainty plan) is not
-#' reported, and neither is a pool taken whole.
+#' Calibration sets a unit's inclusion probability to 1 when its share of the
+#' pool's size is above `1 / n`, and no rule in the design states it. A stage
+#' that states a rule (`certainty_size`, `certainty_prop` or a certainty
+#' plan) is not reported, and neither is a take-all pool.
 #' @noRd
 signal_certainty_selected <- function(
   frame,
@@ -791,7 +793,7 @@ signal_certainty_selected <- function(
   pool_keys <- counted$pool_keys
   sample_pool <- match(make_group_key(sample, strata_vars), pool_keys)
   n_certain <- tabulate(sample_pool[certain], length(pool_keys))
-  # A pool taken whole holds certain units by its size, not theirs.
+  # The units of a take-all pool are certain because of the pool's size.
   hit <- n_certain > 0L & n_certain < counted$population
   if (!any(hit)) {
     return(invisible(NULL))
@@ -805,11 +807,11 @@ signal_certainty_selected <- function(
   invisible(NULL)
 }
 
-#' Strata an explicit `n` names with a positive take that a parent lacks
+#' Strata given a positive sample size in an explicit `n` that a parent lacks
 #'
-#' Only a named vector or a data frame names strata. Stratum variables that
-#' repeat the parent (`label_vars` leaves them out) select the table rows for
-#' this parent, as in a per-parent take table. Values compare as text, so a
+#' Only a named vector or a data frame identifies strata. Stratum variables that
+#' repeat the parent (excluded from `label_vars`) select the table rows for this
+#' parent, as in a per-parent sample size table. Values compare as text, so a
 #' named vector matches a numeric or factor column. Rows are matched on the
 #' collision-safe group key and labeled only once found missing.
 #' @noRd
@@ -1096,7 +1098,7 @@ stratum_plan <- function(frame, strata_spec, draw_spec) {
           n_pools = nrow(stratum_info),
           n_requested = sum(as.double(stratum_info$.n_h)),
           n_actual = sum(pmin(stratum_info$.n_h, stratum_info$.N_h)),
-          # A census leaves nothing reachable behind in any stratum.
+          # In a census, every reachable unit of every stratum is selected.
           n_available = sum(stratum_info$.N_h)
         )
       }
@@ -1106,14 +1108,14 @@ stratum_plan <- function(frame, strata_spec, draw_spec) {
   list(groups = groups, stratum_info = stratum_info)
 }
 
-#' Frame columns a pool's draw reads
+#' Frame columns read for a pool's draw
 #'
-#' A stratum or a parent unit draws on these columns only, so copying,
-#' ordering and subsetting it costs the same however wide the frame is.
-#' Execution has already checked that every `control` variable is a frame
-#' column. A `control` that `control_reads_named_columns()` cannot vouch
-#' for keeps every column, since it may read one by name at run time, as
-#' `get("x")` does.
+#' Only these columns are read for the draw in a stratum or a parent unit, so
+#' copying, ordering and subsetting the pool costs the same however wide the
+#' frame is. Execution has already checked that every `control` variable is a
+#' frame column. Every column is kept when `control_reads_named_columns()`
+#' returns `FALSE` for a `control`, since the control may read a column by name
+#' at run time, as `get("x")` does.
 #' @noRd
 selection_columns <- function(frame, strata_vars, draw_spec) {
   control <- draw_spec$control
@@ -1291,7 +1293,7 @@ draw_balanced_stratified <- function(
     n_h <- min(n_h, N_h)
 
     if (!is_null(mos)) {
-      # Each stratum reads its own draw, which marks one taken whole.
+      # Each stratum has a separate draw, which marks a take-all stratum.
       pool_draw <- resolve_stratum_draw_spec(
         draw_spec,
         frame[idxs[1], strata_vars, drop = FALSE],
@@ -1530,15 +1532,16 @@ stratum_info_from_groups <- function(frame, strata_vars, group_indices) {
   out
 }
 
-#' Per-stratum draw settings, keyed as the frame keys its strata
+#' Per-stratum draw settings, keyed as the strata of the frame
 #'
 #' A table of `frac`, `certainty_size` or `certainty_prop`, and a named
-#' `frac`, name their strata by label. Each is resolved against the strata of
-#' `frame` before it is keyed, as an allocation is, so a label of a numeric
-#' stratum in either spelling R writes finds that stratum. A stratum with no
-#' row keeps the setting a missing row gives it. Two rows that resolve to the
-#' same stratum are refused, since reading either would be a guess.
-#' @param frame The rows the settings apply to, holding `strata_vars`.
+#' `frac`, identify their strata by label. Each is resolved against the
+#' strata of `frame` before it is keyed, as an allocation is, so a label of
+#' a numeric stratum in either form that R writes matches that stratum. A
+#' stratum with no row keeps the setting of a missing row. Two rows that
+#' resolve to the same stratum stop with an error, because the choice
+#' between them would be arbitrary.
+#' @param frame The rows the settings apply to, with `strata_vars`.
 #'   Without it, labels are keyed as written.
 #' @noRd
 prepare_stratum_draw_lookup <- function(
@@ -1568,9 +1571,8 @@ prepare_stratum_draw_lookup <- function(
         strata_vars
       )
       message <- c(
-        "Data frame for {.arg {value_col}} has duplicate rows for the same
-         stratum.",
-        "x" = "Rows naming one stratum: {format_pool_sample(repeated)}."
+        "The data frame {.arg {value_col}} must have one row per stratum.",
+        "x" = "Strata with several rows: {format_pool_sample(repeated)}."
       )
       abort_samplyr(
         message,
@@ -1609,7 +1611,7 @@ prepare_stratum_draw_lookup <- function(
     lookup$frac_named <- setNames(unname(frac), labels)
   }
 
-  # The strata an `n` of `Inf` takes whole, keyed as `frac` is.
+  # The take-all strata of an `n` of `Inf`, keyed as `frac` is.
   n <- draw_spec$n
   if (is.data.frame(n) && any(n$n %in% Inf)) {
     lookup$take_all <- keyed("n") %in% Inf
@@ -1633,7 +1635,7 @@ prepare_stratum_draw_lookup <- function(
   lookup
 }
 
-#' Whether a stratum's `n` is `Inf`, which takes it whole
+#' Whether a stratum's `n` is `Inf`, which makes it a take-all stratum
 #'
 #' Read from the lookup when there is one, and otherwise from the labels of
 #' a named `n`, as a named `frac` is read.
@@ -1657,10 +1659,11 @@ stratum_takes_all <- function(draw_spec, keys, stratum_key, lookup) {
   length(here) > 0L && isTRUE(n[[here[1]]] == Inf)
 }
 
-#' The rows of a frame in a stratum taken whole
+#' The rows of a frame in a take-all stratum
 #'
-#' A stratum whose `n` is `Inf` takes every unit, so its measure of size
-#' sets no chance. Read with the resolver the draw uses.
+#' Every unit of a stratum whose `n` is `Inf` is selected, so its measure of
+#' size does not determine any inclusion probability. Read with the resolver
+#' used in the draw.
 #' @noRd
 take_all_rows <- function(frame, strata_vars, draw_spec) {
   rows <- logical(nrow(frame))
@@ -1715,8 +1718,8 @@ resolve_stratum_draw_spec <- function(
   } else if (!is_null(draw_spec$frac) && length(draw_spec$frac) > 1) {
     named <- if (is_null(lookup)) NULL else lookup$frac_named
     if (!is_null(named)) {
-      # Keyed by the frame's key text, whatever scipen the labels were
-      # written under.
+      # Keyed by the frame's key text, regardless of the scipen setting under
+      # which the labels were written.
       stratum_id <- key_value_text(keys[[1]][1])
       frac <- named
     } else {
@@ -1763,7 +1766,7 @@ resolve_stratum_draw_spec <- function(
       stratum_draw_spec$certainty_zones <- list(
         psu_id = reg$psu_id[zoned],
         zone = reg$zone[zoned],
-        variance_group = reg$variance_group[zoned]
+        variance_stratum = reg$variance_stratum[zoned]
       )
     }
   }
@@ -1847,11 +1850,11 @@ srswor_rows <- function(N, n, prn = NULL) {
   sondage::equal_prob_wor(N, n, method = "srs", prn = prn)$sample
 }
 
-#' Simple SRS of a whole frame without a chance vector per unit
+#' Simple SRS of an entire frame without a vector of inclusion probabilities
 #'
-#' Draws through `srswor_rows()`. The chance stays a scalar unless a full
-#' trace records it per unit, which matters on very large frames. The
-#' stratified and clustered paths draw SRS the same way.
+#' Draws through `srswor_rows()`. The inclusion probability remains a scalar
+#' unless a full trace records it per unit, which matters on very large frames.
+#' The stratified and clustered paths draw SRS the same way.
 #' @noRd
 draw_srswor_compact <- function(data, n, trace_mode = "full", prn = NULL) {
   N <- nrow(data)
@@ -1925,10 +1928,12 @@ selection_order <- function(data, draw_spec) {
   control_order(data, draw_spec$control)
 }
 
-#' Refuse a pool whose take leaves the settlement weight undefined
+#' Stop with an error for a pool whose sample size makes the finalization
+#' weight undefined
 #'
-#' A take from `frac`, an allocation or a plan is known only per pool. A pool
-#' its take covers lists every unit, so it holds no reserve.
+#' A sample size from `frac`, an allocation or a plan is known only per pool.
+#' When the sample size covers the pool, every unit is selected, so the pool
+#' has no reserve.
 #' @noRd
 check_reserve_take <- function(n, N, call = caller_env()) {
   if (n >= 2 || N <= n) {
@@ -1936,24 +1941,27 @@ check_reserve_take <- function(n, N, call = caller_env()) {
   }
   abort_samplyr(
     c(
-      "A {.arg reserve} needs a take of at least 2 in every pool.",
-      "x" = "A pool of {N} unit{?s} has a take of {.val {n}}.",
-      "i" = "With a take of 1, a list that stops at its first unit
-             leaves the settlement weight at 0 / 0."
+      "With {.arg reserve}, the main sample size must be at least 2 in every
+       pool that it does not select in full.",
+      "x" = "A pool of {N} unit{?s} has a main sample size of {.val {n}}.",
+      "i" = "With a main sample size of 1, the weight computed when the sample
+             is finalized is 0 / 0 if fieldwork stops at the first unit of the
+             list."
     ),
     class = "samplyr_error_draw_argument",
     call = call
   )
 }
 
-#' One pool's take and its reserve, as a list in release order
+#' One pool's main sample and its reserve, as a list in release order
 #'
-#' The list of the take plus `reserve` units is drawn by the stage's method,
-#' so its chance is the list's. A separate permutation, drawn after the
-#' selection, gives the release order: the first `n` units of it form the
-#' take, and `.reserve` ranks the others from 1. With PRNs the release
-#' follows them instead, so the take is the draw of `n` without a reserve.
-#' A pool too small for the whole list lists every unit it has.
+#' The list of the main sample plus `reserve` units is drawn by the stage's
+#' method, so the inclusion probability is that of the list. A separate
+#' permutation, drawn after the selection, gives the release order: its first
+#' `n` units form the main sample, and `.reserve` ranks the others from 1.
+#' With PRNs the release order follows the PRNs instead, so the main sample
+#' is the draw of `n` without a reserve. If the pool contains fewer units than
+#' the list, all units in the pool are returned.
 #' @noRd
 draw_reserve_list <- function(data, n, draw_spec, trace_mode = "full") {
   N <- nrow(data)
@@ -2029,8 +2037,9 @@ draw_sample <- function(data, n, draw_spec, trace_mode = "full") {
     if (sum(mos_check) <= 0) {
       abort_samplyr(
         c(
-          "Cannot use PPS sampling: sum of MOS variable {.var {mos}} is zero.",
-          "i" = "At least one unit must have a positive measure of size."
+          "PPS sampling requires a pool with at least one unit of positive
+           measure of size.",
+          "x" = "The measure of size {.var {mos}} sums to zero in a pool."
         ),
         class = "samplyr_error_mos_zero_sum"
       )
@@ -2224,8 +2233,8 @@ draw_sample <- function(data, n, draw_spec, trace_mode = "full") {
           NULL
         }
         drawn <- sondage::balanced_wr(pik, aux = aux_mat)
-        # The size is a fact of the draw, which the method's declaration
-        # does not settle.
+        # The size is a property of the draw, which the method's declaration
+        # does not determine.
         if (!isTRUE(drawn$fixed_size) || length(drawn$sample) != n) {
           abort_samplyr(
             "The balanced draw with replacement did not return {n} hit{?s}.",
@@ -2343,12 +2352,12 @@ draw_sample_pps_certainty <- function(
     certainty_result$.pik <- rep(1, cert$n_certain)
     certainty_result$.certainty <- TRUE
     if (multi_hit) {
-      # A certainty unit is taken once, with one hit of its own.
+      # A certainty unit is selected once, with a single hit.
       certainty_result$.draw <- seq_len(cert$n_certain)
     }
   }
 
-  # Use chance one for certainty and zero for the unselectable remainder.
+  # Use a value of one for certainty and zero for the unselectable remainder.
   chance <- numeric(N)
   chance[cert$certainty_idx] <- 1
   selected <- cert$certainty_idx
@@ -2365,7 +2374,7 @@ draw_sample_pps_certainty <- function(
       min(cert$n_remaining, length(cert$remaining_idx))
     }
 
-    # With certainty units taken, an empty remainder is not an empty pool.
+    # With certainty units selected, an empty remainder is not an empty pool.
     remainder_spec <- draw_spec
     if (length(cert$certainty_idx) > 0) {
       remainder_spec$on_empty <- "silent"
@@ -2401,9 +2410,9 @@ draw_sample_pps_certainty <- function(
       prob_result$.draw <- prob_result$.draw + cert$n_certain
     }
     if (!is_null(forced_idx) && any(prob_result$.certainty)) {
-      # The execute gate refuses any plan whose remainder would cap.
+      # The execute() gate rejects any plan whose remainder would be capped.
       abort_internal(
-        "Internal error: the remainder draw capped a PSU the certainty plan holds noncertainty."
+        "Internal error: the remainder draw capped a PSU that the certainty plan classifies as noncertainty."
       )
     }
     chance[cert$remaining_idx] <- prob_res$chance
@@ -2455,8 +2464,8 @@ draw_sample_pps_certainty <- function(
   }
   result <- dplyr::bind_rows(certainty_result, prob_result)
   zones <- draw_spec$certainty_zones
-  if (!is_null(zones$variance_group) && ".zone" %in% names(result)) {
-    result$.variance_group <- zones$variance_group[match(
+  if (!is_null(zones$variance_stratum) && ".zone" %in% names(result)) {
+    result$.variance_stratum <- zones$variance_stratum[match(
       result$.zone,
       zones$zone
     )]
@@ -2467,7 +2476,8 @@ draw_sample_pps_certainty <- function(
 #' Draw a zoned remainder: m units from each zone, zone by zone
 #'
 #' Zones are drawn in increasing zone order, which replay relies on. Each
-#' zone is its own fixed-size draw, so a unit's chance is `m * N_i / N_zone`
+#' zone is a separate fixed-size draw, so a unit's inclusion probability is
+#' `m * N_i / N_zone`
 #' and draws in different zones are independent. The result has the shape
 #' of `draw_pps_method()`'s, with each sampled unit's zone in `.zone`.
 #' @noRd
@@ -2507,15 +2517,16 @@ draw_pps_zones <- function(data, n, method, mos_vals, draw_spec, zone, m) {
 
 #' @noRd
 draw_pps_method <- function(data, n, method, mos_vals, draw_spec) {
-  # Only PPS Poisson clamps computed chances.
+  # Only PPS Poisson clamps computed inclusion probabilities.
   n_clipped <- 0L
 
   if (!pool_takes_all(draw_spec) && sum(mos_vals) <= 0) {
     abort_samplyr(
       c(
-        "Cannot use PPS sampling: sum of MOS values is zero.",
-        "i" = "At least one remaining unit must have a positive measure of size.",
-        "i" = "This can happen when certainty selection removes all units with positive MOS."
+        "PPS sampling requires at least one unit of positive measure of size
+         outside the certainty units of a pool.",
+        "x" = "The measures of size of the units not selected with certainty
+               sum to zero."
       ),
       call = NULL,
       class = "samplyr_error_mos_zero_sum"
@@ -2617,7 +2628,7 @@ identify_certainty <- function(
 ) {
   rlang::local_error_call(caller_env())
   N <- length(mos_vals)
-  # A pool taken whole reads no size, so a missing one counts as zero here.
+  # The size of a take-all pool is not read, so a missing size counts as zero.
   if (take_all) {
     mos_vals[is.na(mos_vals)] <- 0
   }

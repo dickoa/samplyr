@@ -34,7 +34,7 @@ sampling, ensuring samples spread evenly across geographic/administrative hierar
 The algorithm builds a composite sort key by:
 \enumerate{
 \item Converting each variable to integer ranks, with character values in
-byte order (the C locale) whatever the session locale, and missing
+byte order (the C locale) for any session locale, and missing
 values last
 \item For variable i, numbering the cells of variables 1..(i-1) in the order
 the traversal visits them

@@ -1,8 +1,8 @@
 ## stack_frames(): overlapping frames over one target population
 
-# The fixture takes every unit of each frame, so rows and domains are exact
-# and no seed is recorded. Frame a holds units 1-4 and frame b units 3-6, so
-# the domains are {1, 2} in a alone, {3, 4} in both, {5, 6} in b alone.
+# The fixture takes every unit of each frame, so rows and domains are exact and
+# no seed is recorded. Frame a contains units 1 to 4 and frame b units 3 to 6,
+# so the domains are {1, 2} in a alone, {3, 4} in both, {5, 6} in b alone.
 
 frame_population <- function() {
   data.frame(
@@ -111,7 +111,7 @@ test_that("the view is a copy: editing it does not reach the components", {
   expect_true(all(frames[["a"]]$.weight > 0))
 })
 
-test_that("components may carry different columns, and the view fills them", {
+test_that("components can have different columns, and the view fills them", {
   # Only the membership columns and the key must be in every component.
   population <- frame_population()
   with_extra <- population
@@ -128,7 +128,7 @@ test_that("components may carry different columns, and the view fills them", {
   expect_identical(view$listed_at, c(rep("2026", 4), rep(NA_character_, 4)))
 })
 
-test_that("the view carries the membership columns statistical code reads", {
+test_that("the view contains the membership columns used in estimation", {
   view <- as.data.frame(frame_fixture())
   expect_true(all(c("in_a", "in_b") %in% names(view)))
   expect_identical(view$in_a & view$in_b, view$.domain == "a+b")
@@ -287,7 +287,7 @@ test_that("a key of several columns names a unit by all of them", {
   expect_identical(attr(replayed, "key"), c("region", "id"))
 })
 
-test_that("fewer than two frames is refused", {
+test_that("fewer than two frames is rejected", {
   expect_error(
     stack_frames(
       a = frame_component("in_a"),
@@ -319,7 +319,7 @@ test_that("every frame must be named, and distinctly", {
   )
 })
 
-test_that("a frame name carrying the domain separator is refused", {
+test_that("a frame name that contains the domain separator is rejected", {
   population <- frame_population()
   names(population)[names(population) == "in_a"] <- "in_x"
   expect_error(
@@ -333,7 +333,7 @@ test_that("a frame name carrying the domain separator is refused", {
   )
 })
 
-test_that("a component that is not an executed sample is refused", {
+test_that("a component that is not an executed sample is rejected", {
   expect_error(
     stack_frames(
       a = frame_component("in_a"),
@@ -359,7 +359,7 @@ test_that("a misspelled reserved argument is named, not left in the dots", {
   )
 })
 
-test_that("a replicated execution is refused as a component", {
+test_that("a replicated execution is rejected as a component", {
   population <- frame_population()
   rows <- population[population$in_a, , drop = FALSE]
   replicated <- sampling_design() |>
@@ -377,7 +377,7 @@ test_that("a replicated execution is refused as a component", {
   )
 })
 
-test_that("a tampered component is refused", {
+test_that("a tampered component is rejected", {
   tampered <- frame_component("in_a")
   tampered$.weight <- tampered$.weight * 2
 
@@ -450,7 +450,7 @@ test_that("two frames may not share one membership column", {
   )
 })
 
-test_that("every component must carry every membership column", {
+test_that("every component must contain every membership column", {
   partial <- frame_component("in_b")
   partial <- dplyr::select(partial, -"in_a")
 
@@ -465,7 +465,7 @@ test_that("every component must carry every membership column", {
   )
 })
 
-test_that("integer 0/1 membership is refused rather than read", {
+test_that("integer 0/1 membership is rejected, not read", {
   population <- frame_population()
   population$in_b <- as.integer(population$in_b)
 
@@ -485,7 +485,7 @@ test_that("a missing membership is an error, not a domain", {
   )
 })
 
-test_that("a component false on its own frame is refused", {
+test_that("a component false on its own frame is rejected", {
   # The diagonal ties each column to its frame's register.
   population <- frame_population()
   population$in_a[[1]] <- FALSE
@@ -503,7 +503,7 @@ test_that("a component false on its own frame is refused", {
 })
 
 # Two censuses of overlapping registers, 100 units in both. A's register
-# says the overlap is not in B, B's says it is.
+# records the overlap as outside B, and B's records it in B.
 conflict_population <- function() {
   data.frame(
     pid = 1:300,
@@ -517,7 +517,7 @@ census_component <- function(rows, seed) {
   sampling_design() |> draw(n = nrow(rows)) |> execute(rows, seed = seed)
 }
 
-test_that("a unit whose components disagree on its membership is refused", {
+test_that("a unit with different memberships across components is rejected", {
   population <- conflict_population()
   register_a <- population[population$in_a, ]
   register_b <- population[population$in_b, ]
@@ -549,7 +549,7 @@ test_that("a unit whose components disagree on its membership is refused", {
   )
 })
 
-test_that("agreeing memberships stack, whatever the component shapes", {
+test_that("agreeing memberships stack for every component shape", {
   population <- conflict_population()
   register_a <- population[population$in_a, ]
   register_b <- population[population$in_b, ]
@@ -570,7 +570,7 @@ test_that("agreeing memberships stack, whatever the component shapes", {
   )
 })
 
-test_that("a data column named like a generated one is refused", {
+test_that("a data column named like a generated one is rejected", {
   population <- frame_population()
   population$.domain <- "x"
 
@@ -617,7 +617,7 @@ test_that("key must be a column of every component", {
   )
 })
 
-test_that("key must hold the same kind of value in every component", {
+test_that("key must have the same type in every component", {
   population <- frame_population()
   text <- population
   text$id <- as.character(text$id)
@@ -633,7 +633,50 @@ test_that("key must hold the same kind of value in every component", {
   )
 })
 
-test_that("a missing or repeated key is refused", {
+# Factor keys were compatible with any factor, so an ordered key passed the
+# check and vctrs stopped with its own error when the components were bound.
+test_that("ordered keys must combine in every component", {
+  levels <- as.character(1:6)
+  keyed <- function(key) {
+    population <- frame_population()
+    population$id <- key(population$id)
+    population
+  }
+  stack <- function(key_a, key_b) {
+    stack_frames(
+      a = frame_component("in_a", keyed(key_a)),
+      b = frame_component("in_b", keyed(key_b)),
+      membership = c(a = "in_a", b = "in_b"),
+      key = id
+    )
+  }
+  as_factor <- function(x) factor(x, levels = levels)
+  as_ordered <- function(x) ordered(x, levels = levels)
+  expect_error(
+    stack(as_ordered, as_factor),
+    class = "samplyr_error_stack_frames_key"
+  )
+  expect_error(
+    stack(as_ordered, function(x) ordered(x, levels = rev(levels))),
+    "different levels",
+    class = "samplyr_error_stack_frames_key"
+  )
+  # Factors of different levels, and a factor with text, are combined.
+  sorted <- function(x) {
+    x <- as.data.frame(x)
+    x$id <- as.character(x$id)
+    x <- x[order(x$.frame, x$id), c(".frame", ".domain", "id", ".weight")]
+    rownames(x) <- NULL
+    x
+  }
+  reference <- sorted(stack(as.character, as.character))
+  reversed <- function(x) factor(x, levels = rev(levels))
+  for (key_b in list(reversed, as.character)) {
+    expect_equal(sorted(stack(as_factor, key_b)), reference)
+  }
+})
+
+test_that("a missing or repeated key is rejected", {
   missing_key <- frame_population()
   missing_key$id[[1]] <- NA_integer_
   expect_error(
@@ -669,13 +712,13 @@ test_that("a with-replacement component may repeat its key", {
   expect_identical(nrow(as.data.frame(frames)), 12L)
 })
 
-test_that("a second phase keeps the hits of its first phase apart", {
+test_that("a second phase keeps the hits of its first phase separate", {
   population <- frame_population()
   rows <- population[population$in_a, , drop = FALSE]
   wr <- sampling_design() |>
     draw(n = 8, method = "srswr") |>
     execute(rows, seed = 4)
-  # Phase 2 takes every row, so it holds each repeated unit once per hit.
+  # Phase 2 selects every row, so it contains each repeated unit once per hit.
   phase2 <- execute(sampling_design() |> draw(frac = 1), wr, seed = 5)
   expect_gt(sum(duplicated(phase2$id)), 0)
   expect_false(".draw_1" %in% names(phase2))
@@ -718,7 +761,7 @@ coupled_draw <- function(population, member, prn, seed) {
 test_that("frames drawn on the same PRNs are not read as independent", {
   skip_if_not_installed("survey")
   population <- coupled_population()
-  # Both frames keep the overlap units with u < 1/2, whatever the seeds.
+  # Both frames keep the overlap units with u < 1/2, for every pair of seeds.
   stack <- stack_frames(
     a = coupled_draw(population, "in_a", "u", 1),
     b = coupled_draw(population, "in_b", "u", 2),
@@ -740,8 +783,8 @@ test_that("frames drawn on the same PRNs are not read as independent", {
     sum(population$u[1:20] < 0.5) + sum(population$u[11:30] < 0.5)
   )
 
-  # PRNs of their own, or a column of the same name holding other values,
-  # couple nothing.
+  # Separate PRNs, or a column of the same name with other values, couple
+  # nothing.
   for (b in list(
     coupled_draw(population, "in_b", "v", 2),
     coupled_draw(transform(population, u = v), "in_b", "u", 2)
@@ -784,7 +827,7 @@ test_that("frames couple when most of their common units share a PRN", {
       key = id
     )
   }
-  # One tie is a chance a coarse PRN can give, and half is no majority.
+  # A coarse PRN can give one tie by chance, and half is not a majority.
   expect_length(attr(stacked(1), "prn_coupled"), 0L)
   expect_length(attr(stacked(5), "prn_coupled"), 0L)
   expect_identical(attr(stacked(6), "prn_coupled"), "a and b")
@@ -805,10 +848,10 @@ test_that("frames couple when most of their common units share a PRN", {
   )
 })
 
-## One unit of five shares its PRN and holds the whole outcome: its selection
-## is common to the frames, so adding their variances halves the variance.
-## A minority of ties was not reported at all.
-test_that("a minority of shared PRNs that carries the variance is reported", {
+## One unit of five shares its PRN and determines the whole outcome: its
+## selection is common to the frames, so adding their variances halves the
+## variance. A minority of ties was not reported at all.
+test_that("a minority of shared PRNs with a large share of the variance is reported", {
   skip_if_not_installed("survey")
   frame <- data.frame(id = 1:5, a = TRUE, b = TRUE, y = c(100, 0, 0, 0, 0))
   frame_a <- transform(frame, u = c(.2, .11, .33, .71, .91))
@@ -836,7 +879,7 @@ test_that("a minority of shared PRNs that carries the variance is reported", {
 })
 
 ## The same unit at full precision: a value of 53 random bits cannot tie by
-## chance, so one tie couples the frames and the variance is refused.
+## chance, so one tie couples the frames and the variance is an error.
 test_that("one shared PRN at full precision couples the frames", {
   skip_if_not_installed("survey")
   set.seed(11)
@@ -862,7 +905,7 @@ test_that("one shared PRN at full precision couples the frames", {
     as_svrepdesign(stack, type = "rwyb", replicates = 20),
     class = "samplyr_error_frame_stack_coupled"
   )
-  # The same tie rounded to six decimals is one chance can give.
+  # The same tie rounded to six decimals is one that chance can give.
   frames <- lapply(frames, function(f) transform(f, u = round(u, 6)))
   rounded <- stack_frames(
     a = execute(design, frames$a, seed = 1),
@@ -876,9 +919,9 @@ test_that("one shared PRN at full precision couples the frames", {
 })
 
 ## A register tie couples frames only where both drew on the PRN. The tie on
-## a certainty, and the tie on the PRN of a stage that did not run, refused
-## the variance of frames drawn independently.
-test_that("register ties on units no frame drew on its PRN couple nothing", {
+## a certainty, and the tie on the PRN of a stage that did not run, made the
+## variance of frames drawn independently an error.
+test_that("register ties on units not selected on a PRN make no frames dependent", {
   skip_if_not_installed("survey")
   set.seed(3)
   frame <- data.frame(
@@ -970,7 +1013,7 @@ test_that("a shared PRN at one expected hit couples frames drawn with replacemen
     draw(n = 2, method = "pps_stack_wr_prn", mos = size, prn = u)
   a <- execute(design, frame_a, seed = 1)
   b <- execute(design, frame_b, seed = 2)
-  # Neither frame selected the unit, so only the registers hold the tie.
+  # Neither frame selected the unit, so only the registers contain the tie.
   expect_false(1L %in% c(a$id, b$id))
   stack <- stack_frames(
     a = a,
@@ -985,9 +1028,9 @@ test_that("a shared PRN at one expected hit couples frames drawn with replacemen
   expect_identical(attr(stack, "prn_coupled"), "a and b")
 })
 
-## A register edited after the draw is not evidence of what the draw read.
-## One unsampled PRN set equal to the other frame's refused the variance of
-## frames drawn on distinct PRNs.
+## A register edited after the draw is not evidence of the values used in the
+## draw. One unsampled PRN set equal to the other frame's made the variance of
+## frames drawn on distinct PRNs an error.
 test_that("a tie found only in an unverified register warns", {
   skip_if_not_installed("survey")
   set.seed(11)
@@ -1022,13 +1065,13 @@ test_that("a tie found only in an unverified register warns", {
     as_svydesign(stack),
     class = "samplyr_warning_frame_stack_prn_shared"
   )
-  # The frames as drawn hold no tie.
+  # The frames as drawn contain no tie.
   stack <- stacked(frame_b)
   expect_length(attr(stack, "prn_coupled"), 0L)
   expect_length(attr(stack, "prn_tied"), 0L)
 })
 
-test_that("the tie count comes from a source that holds the ties", {
+test_that("the tie count comes from a source that contains the ties", {
   # The register compares more units but ties none of them, so the
   # sample's count is reported.
   counts <- list(c(common = 4L, tied = 1L), c(common = 9L, tied = 0L))
@@ -1099,8 +1142,8 @@ test_that("a recorded PRN tied to the other frame's exact register couples them"
 
 ## A sample without a PRN record falls back on its PRN column, which can be
 ## edited after the draw. Compared with the other frame's exact register, an
-## edited value refused the variance of frames whose exact registers held
-## distinct PRNs.
+## edited value made the variance an error for frames whose exact registers
+## contained distinct PRNs.
 test_that("a PRN column read without a record is not a recorded draw", {
   skip_if_not_installed("survey")
   set.seed(11)
@@ -1127,7 +1170,7 @@ test_that("a PRN column read without a record is not a recorded draw", {
       )
     )
   }
-  # Both registers exact: they hold the values drawn on, which differ.
+  # Both registers exact: they contain the values drawn on, which differ.
   stack <- stacked(frame_a)
   expect_length(attr(stack, "prn_coupled"), 0L)
   expect_length(attr(stack, "prn_tied"), 0L)
@@ -1154,7 +1197,8 @@ test_that("a PRN column read without a record is not a recorded draw", {
 
 ## Both frames selected a unit, one sample had no PRN record, and its PRN
 ## column, edited after the draw, matched the other frame's value. The tie
-## refused the variance even when the exact registers held distinct PRNs.
+## made the variance an error even when the exact registers contained
+## distinct PRNs.
 test_that("an edited PRN column on a unit both frames selected is not a shared draw", {
   skip_if_not_installed("survey")
   set.seed(11)
@@ -1180,7 +1224,7 @@ test_that("an edited PRN column on a unit both frames selected is not a shared d
       ...
     )
   }
-  # The exact registers hold the values drawn on, which differ.
+  # The exact registers contain the values used in the draw, which differ.
   stack <- stacked(
     overlaps = exante_overlaps(
       list(a = frame_a, b = frame_b),
@@ -1243,7 +1287,7 @@ test_that("samples without a PRN record drawn on one PRN set still couple", {
 test_that("registers show PRNs shared by units only one frame selected", {
   skip_if_not_installed("survey")
   # The overlap units all have u above 1/2, so neither frame selects one of
-  # them, and only the registers carry the shared values.
+  # them, and only the registers contain the shared values.
   population <- coupled_population()
   population$u[11:20] <- 0.7
   a <- coupled_draw(population, "in_a", "u", 1)
@@ -1418,7 +1462,7 @@ test_that("print reports the frames, the key and what is not combined", {
   frames <- frame_fixture()
   output <- capture.output(print(frames))
 
-  # Units 3 and 4 are in both frames, and each frame took them.
+  # Units 3 and 4 are in both frames, and each frame's sample contains them.
   expect_identical(
     output,
     c(
@@ -1545,7 +1589,7 @@ test_that("summary prints each seed as the whole number given", {
 
 ## Compositions with the longitudinal feature
 
-test_that("a materialized occasion may be a component, and is refused at export", {
+test_that("an occasion can be a component, and is rejected at export", {
   skip_if_not_installed("survey")
 
   population <- data.frame(
@@ -1600,7 +1644,7 @@ test_that("a materialized occasion may be a component, and is refused at export"
   expect_output(print(summary(stack)), "2 frames")
 
   # An occasion's second phase is an activation, not a selection, so both
-  # refuse.
+  # stop with an error.
   expect_error(
     as_svydesign(stack),
     regexp = "two-phase",
@@ -1626,7 +1670,7 @@ test_that("a materialized occasion may be a component, and is refused at export"
   expect_s3_class(as_svydesign(from_master), "multiframe")
 })
 
-test_that("a unit sampled in two frames states one chance in each", {
+test_that("a unit sampled in two frames has one probability in each", {
   population <- data.frame(
     id = 1:60,
     y = 1:60,
@@ -1651,7 +1695,7 @@ test_that("a unit sampled in two frames states one chance in each", {
     key = id,
     overlaps = overlaps
   ))
-  # Frame b drew those units with chance 1/4, which frame a's row restates.
+  # Frame b drew those units with probability 1/4, which frame a's row restates.
   a$pi_b[a$id %in% both] <- 0.9
   expect_error(
     stack_frames(
@@ -1665,7 +1709,7 @@ test_that("a unit sampled in two frames states one chance in each", {
   )
 })
 
-test_that("srvyr takes a frame stack through its replicate export", {
+test_that("srvyr accepts a frame stack through its replicate export", {
   skip_if_not_installed("survey")
   skip_if_not_installed("srvyr")
   stack <- frame_fixture()

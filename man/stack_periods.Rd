@@ -2,138 +2,128 @@
 % Please edit documentation in R/stack-periods.R
 \name{stack_periods}
 \alias{stack_periods}
-\title{Stack materialized periods or occasions into a long table}
+\title{Stack periods or occasions into a long table}
 \usage{
 stack_periods(...)
 }
 \arguments{
-\item{...}{Two or more materialized samples of one master realization,
-all whole periods or all single occasions.}
+\item{...}{Two or more periods or occasions returned from one master by
+\code{\link[=execute]{execute()}}, all whole periods or all single occasions.}
 }
 \value{
 A tibble with \code{period}, \code{subround}, \code{master_id}, \code{panel}, \code{visit}
-and \code{design_weight} first, then the columns of the elements
-themselves, with a \code{level} attribute. One row per active master row per
-element: under with-replacement selection a population unit may occupy
-several master rows, so a row is a selection occurrence rather than
-necessarily a distinct population unit. \code{master_id} is unique within an
-element either way. It is an ordinary tibble, not a \code{tbl_sample}: it
-holds several realizations and repeats the unit key on purpose.
+and \code{design_weight} first, then the columns of the elements, with a
+\code{level} attribute. It is a tibble, not a \code{tbl_sample}, because it
+contains several realizations and repeats the unit key.
 }
 \description{
-Verifies that two or more materialized samples come from one executed
-master and stacks them into a plain long table, one row per active master
-row per element. This is the structural handoff to an inference layer for
-change between reporting periods, or between occasions. Which estimator of
-change is appropriate, and under what conditions, is a separate question
-that depends on the design and the overlap.
+\code{stack_periods()} checks that two or more periods or occasions returned
+by \code{\link[=execute]{execute()}} come from one executed master, and binds them into one
+long table, with one row per active master row in each element. The
+table is the input of an analysis of change between periods or between
+occasions. The estimator of change, and its conditions, depend on the
+design and on the overlap, and are chosen in that analysis.
 
-Row-binding samples by hand does not reproduce the checks this performs.
-Two executions of one design produce identical \code{.sample_id} values, so
-samples of \emph{different} masters stack without complaint. A sample edited
-after execution keeps a correct provenance record while its rows no longer
-match it. Both are refused here.
+Binding samples with \code{rbind()} does not make these checks. Two
+executions of one design have the same \code{.sample_id} values, so samples
+of different masters bind without an error, and a sample edited after
+execution keeps a record that its rows no longer match.
+\code{stack_periods()} stops with an error in both cases.
 }
-\section{What it stacks}{
-The elements are all whole periods, as \code{execute(master, period = 2)}
-gives, for change between periods, or all single occasions, as
-\code{execute(master, period = 2, subround = 1)} gives, for change between
-subrounds. The two are not mixed, and the result records which in its
-\code{level} attribute, \code{"period"} or \code{"occasion"}. On a schedule without
-subrounds a period is one occasion, and the level is \code{"period"}.
+\section{Elements}{
+The elements are all whole periods, as returned by
+\code{execute(master, period = 2)}, for change between periods, or all single
+occasions, as returned by \code{execute(master, period = 2, subround = 1)},
+for change between subrounds. The two levels are not mixed, and the
+\code{level} attribute of the result is \code{"period"} or \code{"occasion"}. On a
+schedule without subrounds, a period is one occasion, and the level is
+\code{"period"}.
 
-A whole period is accepted when each panel is active at one of its
-subrounds, so each unit has one row, at its own subround. A period in which
-a panel is active at two of its subrounds would hold a unit twice, and the
-stack's key would repeat.
-It is refused, and so is any other window, whose window-averaged weights
-a \code{period} label would misdescribe. \code{\link[=execute]{execute()}} materializes such a
-window on its own.
-}
-
-\section{What the columns mean}{
-Six columns are generated, and their names are chosen to prevent the two
-substitutions that would quietly invalidate a downstream estimate:
-
-\describe{
-\item{\code{period}, \code{subround}}{The occasion each row was observed at. A
-row of a whole period keeps the subround it was observed at.}
-\item{\code{master_id}}{A \strong{master-local} unit key, taken from \code{.sample_id}.
-It matches units across the elements of one master and means nothing
-outside it. It is not a population identity, and it is not generally
-a primary sampling unit: a clustered design's own cluster variable is
-carried through unchanged and is what a consumer's \code{PSU} argument
-wants.}
-\item{\code{panel}}{The rotation panel the row's \strong{assignment unit} was
-given. Always present: a master drawn without panels has no schedule
-to materialize, so it has nothing to stack. That unit is the one the
-master's \code{panel_stage} names, so several rows can share one panel: all
-the members of a rotating household under a retained primary unit
-carry its label, not one of their own.}
-\item{\code{visit}}{The interview number of the row's unit within its
-cohort, from the schedule, which is what conditioning and attrition
-follow. Permanent units are active at every occasion outside the
-rotation and have \code{NA}.}
-\item{\code{design_weight}}{samplyr's exact design weight for that element,
-including the activation factor. It is \strong{not} a final weight:
-nothing here is adjusted for nonresponse or calibrated, so a consumer
-asking for \code{w_final} is asking for something the analysis must
-supply.}
+A whole period is accepted when each unit has one row in it, at its
+subround. A period in which a panel is active at two subrounds has two
+rows for each of its units, with the same key, and is rejected. So is a
+period with several subrounds on a master with certainty units, which
+are active at every occasion. Stack the occasions of such periods
+instead. Other windows are rejected too, because their weights are
+averaged over the window, which a \code{period} value would misdescribe.
+\code{\link[=execute]{execute()}} returns such a window as one sample. Each period or occasion
+can be stacked once.
 }
 
-Every other column of each element is carried through unchanged,
-including the strata and cluster variables a consumer needs. samplyr's
-internal columns are dropped, stage-specific quantities such as \code{.fpc_1}
-among them.
+\section{Columns}{
+Six columns are generated. Their names separate them from the columns a
+later analysis could mistake them for.
+\itemize{
+\item \code{period} and \code{subround} give the occasion at which the row was
+observed. A row of a whole period keeps its subround.
+\item \code{master_id} is a unit key local to the master, from \code{.sample_id}. It
+matches units across the elements of one master and has no meaning
+outside it. It is not a population identifier, and it is not in
+general the primary sampling unit: the cluster variable of a clustered
+design is kept unchanged and is the one to pass as the cluster of a
+design.
+\item \code{panel} is the panel of the assignment unit of the row, the unit at the
+stage named by \code{panel_stage}. Several rows can have one panel, as the
+members of a rotating household under a retained primary unit have the
+panel of the household. A master drawn without panels has no occasion
+to stack.
+\item \code{visit} is the interview number of the unit within its cohort, from the
+schedule. Units active at every occasion, outside the rotation, have
+\code{NA}.
+\item \code{design_weight} is the design weight of the row in its element,
+activation factor included. It is not adjusted for nonresponse or
+calibrated, so it is not a final weight.
+}
+
+The other columns of each element are kept unchanged, the strata and
+cluster variables included. The internal columns of samplyr, such as
+\code{.fpc_1}, are dropped. With selection with replacement, a population unit
+can have several master rows, so a row is a selection, not always a
+distinct unit. \code{master_id} is unique within an element. A data column
+with one of the six generated names, such as a frame column \code{visit},
+must be renamed before stacking.
 }
 
 \section{Masters drawn one occasion at a time}{
-A master whose later stages are drawn one occasion at a time stacks too,
-as a master whose panels open several cohorts always is. A cohort keeps
-its units' \code{master_id} over its visits, and the next cohort of a panel
-takes new ones. Each element records the master's first stages and the
-draws its rows come from. The stack is refused when two elements read
-different draws of one cohort, as after drawing a period again with
-another seed, and when some elements come from the master once its draws
-were complete, since completing them numbers the units again. It is also
-refused when the elements read occasions drawn into separate copies of
-the master, each drawn from the same earlier master, since each copy
-numbers its new units from the same point.
+A master whose later stages are drawn one occasion at a time can be
+stacked, as a master whose panels open several cohorts always is. A
+cohort keeps the \code{master_id} of its units over its visits, and the next
+cohort of a panel has new values. \code{stack_periods()} stops with an error
+when two elements use different draws of one cohort, as after a period
+is drawn again with another seed, when some elements come from the
+master before its draws were complete and others after, because
+completing the draws numbers the units again, and when the elements use
+occasions drawn into separate copies of one master, which number their
+new units independently.
 }
 
-\section{The variance of a change}{
-The variance of a change between two periods is that of the window of
-both, exported by \code{\link[=as_svydesign]{as_svydesign()}} by ultimate clusters, the
-approximation it uses for every occasion. The export reads the
-activation's quota blocks and the periods each unit is active in as
-second-phase strata (\link{panel_assignment}). The window averages its \code{M}
-occasions, so a period of \code{m} occasions enters it at \code{m / M} of its
-total. The change is the window's total of the outcome times \code{M / m2} in
-the later period and \code{-M / m1} in the earlier, for \code{m1} and \code{m2} the
-occasions of each. Periods of equal length give 2 and -2. With one
-occasion in period 1 and two in period 2:
+\section{Change between periods}{
+The variance of a change between two periods is computed on the window
+of both, exported by \code{\link[=as_svydesign]{as_svydesign()}} by ultimate clusters with the quota
+blocks and the activation sets as second-phase strata
+(\link{panel_assignment}). The window averages its \code{M} occasions, so the
+change is the window total of the outcome times \code{M / m2} in the later
+period and \code{-M / m1} in the earlier, where \code{m1} and \code{m2} are the numbers
+of occasions of each period. Periods of equal length give 2 and -2. With
+one occasion in period 1 and two in period 2:
 
 \if{html}{\out{<div class="sourceCode r">}}\preformatted{both <- execute(master, period = c(1, 2))
 both$change <- ifelse(both$.period == 2, 3 / 2, -3) * both$y
 survey::svytotal(~change, as_svydesign(both))
 }\if{html}{\out{</div>}}
 
-A design built on the stack, clustered by the primary units, must at
-least cross the design's strata with \code{panel}. Without it, a change
-between periods that read different panels mixes their totals in one
-stratum, which overstates its variance. Crossing with \code{panel} still
-leaves out the quota blocks and the calibration the window's export
-applies, so it overstates too. The window, \code{execute(master, period = )}
-with \code{\link[=as_svydesign]{as_svydesign()}}, is the design for a change.
-}
+Use the window for the variance of a change. A design built on the stack,
+clustered by the primary units, must at least cross the strata with
+\code{panel}, because without it the totals of different panels are mixed in
+one stratum. Crossed with \code{panel}, it still omits the quota blocks
+and the calibration of the window export, so its standard error differs
+from that of the window, in either direction.
 
-\section{What it does not do}{
-It does not compute a covariance, a correlation, or a variance of change.
-Those belong to the inference layer, and which estimator is appropriate
-depends on the overlap and the design. It does not reshape outcomes:
-attach each element's measurement under a common name before stacking.
-It does not span the selections of a \code{\link[=rotation_program]{rotation_program()}}, because
-identity across frame vintages is not established.
+\code{stack_periods()} computes no covariance, correlation or variance of
+change, and does not reshape outcomes, so give the outcome one name in
+every element before stacking. It does not accept the selections of a
+\code{\link[=rotation_program]{rotation_program()}}, because the identity of a unit across versions of
+the frame is not established.
 }
 
 \examples{
@@ -155,18 +145,15 @@ master <- sampling_design() |>
 stack_periods(execute(master, period = 1), execute(master, period = 2))
 
 }
-\references{
-Berger, Y. G. (2004). Variance estimation for measures of change in
-probability sampling. \emph{Canadian Journal of Statistics}, 32(4), 451-467.
-
-Tam, S. M. (1984). On covariances from overlapping samples. \emph{The
-American Statistician}, 38, 288-289.
-}
 \seealso{
-\code{\link[=execute]{execute()}} for materializing a period or an occasion,
-\code{\link[=as_svydesign]{as_svydesign()}} for the export that supplies each element's own
-variance, \code{\link[=joint_expectation]{joint_expectation()}} with \code{period} for how far two occasions
-overlap
+\code{\link[=execute]{execute()}} to return a period or an occasion, \code{\link[=as_svydesign]{as_svydesign()}}
+for the export of each element and of a window, \code{\link[=joint_expectation]{joint_expectation()}}
+with \code{period} for the overlap of two occasions.
+
+For the standard error of a change computed on the window and on the
+stack, see
+\href{https://www.ahmadoudicko.com/sampling-design-r-book/chapters/20-panels-master-samples.html}{Rotating panels and master samples}
+in the book \emph{Survey Sampling Design with R}.
 
 Other panels and rotation:
 \code{\link{panel_assignment}},

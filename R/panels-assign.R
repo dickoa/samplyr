@@ -1,6 +1,7 @@
 ## Panel assignment
 
-# Random fixed quotas within ordered blocks. Certainty units stay permanent.
+# Random fixed quotas within ordered blocks. Certainty units are permanent
+# unless `certainty = "assigned"`, as under subrounds().
 
 #' Normalize the `panels` argument to a count and an optional schedule
 #'
@@ -46,11 +47,11 @@ normalize_panel_input <- function(
   if (is.numeric(panels) && length(panels) > 1L) {
     abort_samplyr(
       c(
-        "{.arg panels} takes one count, the number of equal random panels,
+        "{.arg panels} must be one count, the number of equal random panels,
          not {length(panels)} sizes.",
-        "i" = "To hold part of the sample back, split it into panels and
-               activate the held panels in a later occasion through a rotation
-               schedule, as {.help execute} describes."
+        "i" = "To field part of the sample at a later occasion, divide it into
+               panels and activate those panels later with a rotation
+               schedule, as described in {.help panel_assignment}."
       ),
       class = "samplyr_error_panel_count",
       call = call
@@ -67,7 +68,7 @@ normalize_panel_input <- function(
       c(
         "{.arg panels} must be a single integer >= 2, a rotation schedule, or
          {.fn subrounds}.",
-        "i" = "One panel is no partition, so there is nothing to rotate."
+        "i" = "One panel does not divide the sample."
       ),
       class = "samplyr_error_panel_count",
       call = call
@@ -92,9 +93,9 @@ normalize_panel_input <- function(
 
 #' Periods as a schedule: period `p` is active at occasion `p` only
 #'
-#' The schedule gives every period an occasion of its own, and `certainty =
-#' "assigned"` keeps certainty units in their stratum's pool, so each unit
-#' belongs to one period.
+#' In the schedule, every period has a separate occasion, and
+#' `certainty = "assigned"` keeps certainty units in their stratum's pool, so
+#' each unit belongs to one period.
 #' @noRd
 normalize_subrounds <- function(split, stage, small_pool, call = caller_env()) {
   policy <- normalize_small_pool(small_pool, call = call)
@@ -104,7 +105,7 @@ normalize_subrounds <- function(split, stage, small_pool, call = caller_env()) {
         "{.arg small_pool} cannot be {.val permanent} with {.fn subrounds}.",
         "i" = "A unit active in every subround is visited in each of them,
                and subrounds are visited once.",
-        "i" = "Give each stratum at least as many units as subrounds, or use
+        "i" = "Give each pool at least as many units as subrounds, or use
                fewer subrounds."
       ),
       class = "samplyr_error_subrounds_small_pool",
@@ -116,7 +117,7 @@ normalize_subrounds <- function(split, stage, small_pool, call = caller_env()) {
     data.frame(panel = seq_len(k), period = 1L, subround = seq_len(k)),
     call = call
   )
-  # Every subround needs a unit of each pool, so no rotation groups.
+  # Every subround requires a unit of each pool, so no rotation groups.
   spec$reporting <- NULL
   spec$small_pool <- policy
   spec$stage <- stage
@@ -139,8 +140,8 @@ normalize_plan_panels <- function(
       c(
         "{.arg small_pool} cannot be {.val permanent} with an
          {.cls svyplan_schedule}.",
-        "i" = "The planning schedule describes a rotating cohort life.
-               Permanent activation has a different overlap contract."
+        "i" = "The overlap of an {.cls svyplan_schedule} assumes that every
+               unit rotates, and permanent units do not rotate."
       ),
       class = "samplyr_error_plan_small_pool",
       call = call
@@ -206,7 +207,8 @@ normalize_panel_stage <- function(panel_stage, call = caller_env()) {
       c(
         "{.arg panel_stage} must be a single stage number of 1 or more.",
         "i" = "It names the stage whose selected units are assigned to
-               panels, and every later stage inherits the assignment."
+               panels, and the units of later stages have the panel of their
+               parent."
       ),
       class = "samplyr_error_panel_stage_value",
       call = call
@@ -222,9 +224,9 @@ check_panel_stage_applicable <- function(panel_stage, call = caller_env()) {
   }
   abort_samplyr(
     c(
-      "{.arg panel_stage} names the stage that assigns panels.",
-      "x" = "No {.arg panels} was supplied, so nothing is assigned.",
-      "i" = "Supply {.arg panels} as a count or a rotation schedule, or drop
+      "{.arg panel_stage} requires {.arg panels}.",
+      "x" = "No {.arg panels} was given, so no panel is assigned.",
+      "i" = "Give {.arg panels} as a count or a rotation schedule, or omit
              {.arg panel_stage}."
     ),
     class = "samplyr_error_panel_stage_not_applicable",
@@ -235,7 +237,7 @@ check_panel_stage_applicable <- function(panel_stage, call = caller_env()) {
 #' Resolve the assignment stage against the execution about to run
 #'
 #' Checked against the resolved schedule, not the design, so a partial
-#' execution that stops before the named stage is refused.
+#' execution that stops before the named stage is rejected.
 #' @noRd
 resolve_panel_stage <- function(spec, executed, design, call = caller_env()) {
   if (is_null(spec)) {
@@ -250,15 +252,15 @@ resolve_panel_stage <- function(spec, executed, design, call = caller_env()) {
     n_stages <- length(design$stages)
     abort_samplyr(
       c(
-        "{.arg panel_stage} must name a stage this execution completes.",
+        "{.arg panel_stage} must name a stage drawn by this call.",
         "x" = if (stage > n_stages) {
           "Stage {stage} was named, and the design has {n_stages} stage{?s}."
         } else {
           "Stage {stage} was named, and this execution covers
            {cli::qty(length(executed))}stage{?s} {executed}."
         },
-        "i" = "Panels are assigned from the units a stage selected, so the
-               stage has to have been drawn."
+        "i" = "Panels are assigned to the units selected at a stage, so the
+               stage must be drawn."
       ),
       class = "samplyr_error_panel_stage_unexecuted",
       call = call
@@ -268,10 +270,11 @@ resolve_panel_stage <- function(spec, executed, design, call = caller_env()) {
   spec
 }
 
-#' Refuse panels assigned at the stage that holds a reserve
+#' Stop with an error for panels assigned at the stage with a reserve
 #'
-#' A panel would split a pool's list, so the release order no longer runs
-#' within one work list. Panels at the other stages leave the list whole.
+#' A panel would split a pool's list, so the release order would no longer
+#' apply within one work list. Panels at the other stages do not change the
+#' list.
 #' @noRd
 check_panel_stage_reserve <- function(stage, design, call = caller_env()) {
   if (is.na(stage) || is_null(design$stages[[stage]]$draw_spec$reserve)) {
@@ -279,7 +282,7 @@ check_panel_stage_reserve <- function(stage, design, call = caller_env()) {
   }
   abort_samplyr(
     c(
-      "Panels cannot be assigned at stage {stage}, which holds a
+      "Panels cannot be assigned at stage {stage}, which has a
        {.arg reserve}.",
       "i" = "Assign them at another stage with {.arg panel_stage}."
     ),
@@ -290,8 +293,8 @@ check_panel_stage_reserve <- function(stage, design, call = caller_env()) {
 
 #' The small-pool policy, and where it does and does not apply
 #'
-#' An occasion activating `r` of `k` panels takes nothing from a pool of `m`
-#' units exactly when `m <= k - r`. The policy governs only that case, and
+#' An occasion activating `r` of `k` panels has no active unit in a pool of
+#' `m` units exactly when `m <= k - r`. The policy governs only that case, and
 #' only with a schedule, since a scalar `panels` has no `r_min`.
 #' @noRd
 normalize_small_pool <- function(small_pool, call = caller_env()) {
@@ -306,9 +309,9 @@ normalize_small_pool <- function(small_pool, call = caller_env()) {
     abort_samplyr(
       c(
         "{.arg small_pool} must be {.val error} or {.val permanent}.",
-        "i" = "{.val error} refuses an assignment whose schedule would leave
-               a pool with no active unit. {.val permanent} activates such a
-               pool at every occasion instead."
+        "i" = "With {.val error}, {.fn execute} stops when the schedule would
+               give a pool no active unit. With {.val permanent}, the
+               units of such a pool are active at every occasion."
       ),
       class = "samplyr_error_small_pool_value",
       call = call
@@ -329,14 +332,14 @@ check_small_pool_applicable <- function(
   }
   abort_samplyr(
     c(
-      "{.arg small_pool} is a policy for a rotation schedule.",
+      "{.arg small_pool} requires a rotation schedule.",
       "x" = if (has_panels) {
-        "{.arg panels} is a panel count, which declares no occasion activation."
+        "{.arg panels} is a count, which declares no occasion."
       } else {
-        "No {.arg panels} was supplied."
+        "No {.arg panels} was given."
       },
-      "i" = "Supply a schedule with {.field panel}, {.field period} and
-             optionally {.field active} columns, or drop
+      "i" = "Give a schedule with {.field panel}, {.field period} and
+             optionally {.field active} columns, or omit
              {.arg small_pool}."
     ),
     class = "samplyr_error_small_pool_not_applicable",
@@ -344,11 +347,12 @@ check_small_pool_applicable <- function(
   )
 }
 
-#' A schedule with cohorts redraws the stages below its panels
+#' Under a schedule with cohorts, the stages below the panels are drawn again
 #'
-#' Each cohort draws them at the occasion it opens, from that occasion's listing, so
-#' a design with nothing below the panels has nothing to redraw, and drawing
-#' those stages in the assigning call would give every cohort the same units.
+#' They are drawn for each cohort at the occasion it opens, from that
+#' occasion's listing. A design with no stage below the panels therefore has
+#' nothing to draw again, and drawing those stages in the assignment call
+#' would give every cohort the same units.
 #' @param executed The stages drawn once this call ends.
 #' @noRd
 check_cohort_stages <- function(
@@ -365,19 +369,19 @@ check_cohort_stages <- function(
   if (assignment_stage >= n_stages) {
     abort_samplyr(
       c(
-        "A schedule that opens several cohorts per panel needs a stage below
-         the panels.",
+        "A schedule that opens several cohorts per panel requires a stage
+         below the panels.",
         "x" = "The panels are assigned at stage {assignment_stage}, the last
                stage of the design.",
-        "i" = "A cohort draws new units under its panel's units, at the occasion
-               it opens. Without {.field visit}, each panel keeps its units
-               for its whole life."
+        "i" = "The units of a cohort are drawn under the units of its panel,
+               at the occasion where it opens. Without {.field visit}, each
+               panel keeps its units for its whole life."
       ),
       class = "samplyr_error_cohort_stages",
       call = call
     )
   }
-  # Its master never completes, and an occasion exports no reserve.
+  # Its master is never complete, and no reserve is exported for an occasion.
   listed <- which(vapply(
     design$stages,
     function(stage) {
@@ -388,22 +392,23 @@ check_cohort_stages <- function(
   if (length(listed) > 0L) {
     abort_samplyr(
       c(
-        "A schedule that opens several cohorts per panel cannot take a
+        "A schedule that opens several cohorts per panel accepts no
          reserve.",
         "x" = "{cli::qty(length(listed))}Stage{?s} {listed}
-               {cli::qty(length(listed))}draw{?s/} a {.arg reserve}.",
-        "i" = "Each cohort draws again, so the master is never complete and
-               cannot be settled and exported as a whole, and an occasion cannot
-               export a reserve.",
+               {cli::qty(length(listed))}{?has/have} a {.arg reserve}.",
+        "i" = "Each cohort is drawn separately, so the master is never complete
+               and cannot be finalized and exported as a whole, and the
+               reserve of an occasion cannot be exported.",
         "i" = "Without {.field visit}, each panel keeps its units for its
-               whole life, and the completed master settles and exports."
+               whole life, and the completed master can be finalized and
+               exported."
       ),
       class = "samplyr_error_cohort_stages",
       call = call
     )
   }
-  # A new cohort leaves out the units drawn before, and its weights reach
-  # the whole listing only for an equal-probability draw of named units.
+  # The units drawn before are left out of a new cohort, and its weights are
+  # set on the entire listing only for an equal-probability draw of named units.
   cohort_stage <- design$stages[[assignment_stage + 1L]]
   method <- cohort_stage$draw_spec$method
   if (
@@ -412,17 +417,16 @@ check_cohort_stages <- function(
   ) {
     abort_samplyr(
       c(
-        "A schedule that opens several cohorts per panel needs the stage
-         below the panels to draw named units with equal probabilities.",
+        "A schedule that opens several cohorts per panel requires equal
+         probabilities and named units at the stage below the panels.",
         "x" = if (is_null(cohort_stage$clusters)) {
-          "Stage {assignment_stage + 1L} names no units with
-           {.fn cluster_by}."
+          "Stage {assignment_stage + 1L} has no {.fn cluster_by}."
         } else {
-          "Stage {assignment_stage + 1L} draws by {.val {method}}."
+          "Stage {assignment_stage + 1L} uses {.val {method}}."
         },
-        "i" = "A new cohort leaves out the units earlier cohorts drew, and
-               its weights count those units back only when every unit of the
-               listing had the same chance: {.val srswor} or
+        "i" = "A new cohort excludes the units drawn by earlier cohorts, and its
+               weights include those units only when every unit of the listing
+               has the same inclusion probability. Use {.val srswor} or
                {.val systematic}, with {.fn cluster_by} naming the units."
       ),
       class = "samplyr_error_cohort_stages",
@@ -433,9 +437,9 @@ check_cohort_stages <- function(
   if (length(below) > 0L) {
     abort_samplyr(
       c(
-        "A schedule that opens several cohorts per panel draws the stages
-         below the panels one cohort at a time.",
-        "x" = "This call also draws {cli::qty(length(below))}stage{?s}
+        "With a schedule that opens several cohorts per panel, the stages
+         below the panels are drawn one cohort at a time.",
+        "x" = "This call also includes {cli::qty(length(below))}stage{?s}
                {below}.",
         "i" = "Execute through stage {assignment_stage} now, then draw each
                cohort where it opens:
@@ -463,7 +467,7 @@ panel_assignment_context <- function(
 ) {
   spec <- design$stages[[stage_num]]
   draw_col <- stage_column("draw", stage_num)
-  # With-replacement panel units need draw IDs.
+  # With-replacement panel units require draw IDs.
   multi_hit <- is_multi_hit_method(spec$draw_spec)
   if (multi_hit && !draw_col %in% names(sample)) {
     abort_panel_missing_identity(
@@ -527,9 +531,9 @@ panel_assignment_context <- function(
 
 #' Assignment-stage units with no row left, from the records of empty parents
 #'
-#' A later stage that found a unit's descendants empty leaves it out of the
-#' sample, so the assignment would split the rest of its pool as if it were
-#' never drawn. One row per unit, from the recorded rows of the stage above
+#' A unit whose descendants were found empty at a later stage is absent from the
+#' sample, so the assignment would split the rest of its pool as if the unit
+#' were never drawn. One row per unit, from the recorded rows of the stage above
 #' the empty one.
 #' @noRd
 vanished_assignment_units <- function(records, sample, context) {
@@ -556,10 +560,10 @@ vanished_assignment_units <- function(records, sample, context) {
   ]
 }
 
-#' Carry each unit's panel into the recorded rows of its empty parents
+#' Copy each unit's panel into the recorded rows of its empty parents
 #'
-#' An export turns those rows into zero rows, which an occasion activates with
-#' the panel of their unit.
+#' Those rows become zero rows at export, and they are activated at an
+#' occasion with the panel of their unit.
 #' @noRd
 panel_empty_parents <- function(records, assigned, key_vars) {
   units <- assigned[
@@ -577,12 +581,11 @@ panel_empty_parents <- function(records, assigned, key_vars) {
   })
 }
 
-#' Say what a panel count does with certainty units
+#' Report the treatment of certainty units under a panel count
 #'
-#' A count declares no occasions, so it reads as rotation groups or as a
-#' one-visit split alike. Only certainty units tell the two apart, and
-#' subrounds() is what the second needs. A schedule states rotation, so it is
-#' not reported.
+#' A count declares no occasions, so it can mean rotation groups or a
+#' one-visit split. Only certainty units distinguish the two, and the second
+#' requires subrounds(). A schedule declares rotation, so it is not reported.
 #' @noRd
 inform_panel_certainty <- function(pools, k, stage) {
   certain <- Filter(function(pool) identical(pool$class, "certainty"), pools)
@@ -600,7 +603,7 @@ inform_panel_certainty <- function(pools, k, stage) {
   inform_samplyr(
     c(
       "Stage {stage}: {n_certainty} certainty unit{?s} in {n_pools}
-       pool{?s} {qty(n_certainty)}{?is/are} kept apart from the rotating
+       pool{?s} {qty(n_certainty)}{?is/are} assigned outside the rotating
        panels.",
       "i" = "{qty(n_certainty)}{?It/They} will be active at every occasion of a
              rotation schedule.",
@@ -700,10 +703,10 @@ assign_panels <- function(result, spec, context, call = caller_env()) {
 
 #' Resolve every pool's activation before any assignment is drawn
 #'
-#' A rotating pool of at most `k - r_min` units is short, or with reporting
-#' periods, of at most the groups the leanest period leaves inactive. A
-#' promoted pool is not selection-certain, so readers branch on
-#' `activation`, not `class`.
+#' A rotating pool is small when it has at most `k - r_min` units or, with
+#' reporting periods, at most the number of groups inactive in the period
+#' with the fewest active groups. A promoted pool is not selection-certain,
+#' so callers test `activation`, not `class`.
 #' @noRd
 resolve_small_pools <- function(pools, spec, call = caller_env()) {
   policy <- spec$small_pool %||% "error"
@@ -729,10 +732,11 @@ resolve_small_pools <- function(pools, spec, call = caller_env()) {
   if (isTRUE(spec$from_plan) && any(certain)) {
     abort_samplyr(
       c(
-        "An {.cls svyplan_schedule} cannot assign selection-certainty units
-         to its rotating panels.",
-        "i" = "Execute this design with an explicit panel schedule until
-               certainty-aware overlap planning is supported."
+        "Units selected with certainty cannot be assigned to the panels of
+         an {.cls svyplan_schedule}.",
+        "i" = "Pass a schedule written as a data frame with {.field panel},
+               {.field period} and {.field active} columns. With such a
+               schedule, certainty units are active at every occasion."
       ),
       class = "samplyr_error_plan_certainty",
       call = call
@@ -768,12 +772,12 @@ resolve_small_pools <- function(pools, spec, call = caller_env()) {
   if (identical(policy, "error") && is_subrounds_spec(spec)) {
     abort_samplyr(
       c(
-        "Every subround needs units from every pool.",
-        "x" = "{qty(n_short)}{n_short} pool{?s} hold{?s/} fewer units than
-               the {spec$k} subrounds, so some subround would hold none of
+        "Every subround requires units from every pool.",
+        "x" = "{qty(n_short)}{n_short} pool{?s} {?has/have} fewer units than
+               the {spec$k} subrounds, so some subround would have none of
                {qty(n_short)}{?its/their} units: {.val {labels}}.",
-        "i" = "Give each stratum at least {spec$k} units, ideally a multiple
-               of {spec$k} so every subround gets the same number, or use
+        "i" = "Give each pool at least {spec$k} units, ideally a multiple of
+               {spec$k} so that every subround has the same number, or use
                fewer subrounds."
       ),
       class = "samplyr_error_panel_small_pool",
@@ -783,15 +787,15 @@ resolve_small_pools <- function(pools, spec, call = caller_env()) {
   if (identical(policy, "error") && !is_null(reporting)) {
     abort_samplyr(
       c(
-        "A rotation schedule must leave every pool a unit to activate in
-         each reporting period.",
-        "x" = "{qty(n_short)}{n_short} pool{?s} hold{?s/} at most
-               {threshold} unit{?s} against {reporting$groups} rotation
-               groups, of which the leanest period activates
-               {reporting$groups - threshold}, so some period would select
+        "A rotation schedule must give every pool an active unit in each
+         reporting period.",
+        "x" = "{qty(n_short)}{n_short} pool{?s} {?has/have} at most
+               {threshold} unit{?s} for {reporting$groups} rotation
+               groups, of which the period with fewest active groups has
+               {reporting$groups - threshold}, so some period would include
                none of {qty(n_short)}{?its/their} units: {.val {labels}}.",
         "i" = "Use fewer rotation groups, activate more groups per period,
-               take more units per pool, or set
+               select more units per pool, or set
                {.code small_pool = \"permanent\"} to activate
                {qty(n_short)}{?this pool/these pools} at every occasion."
       ),
@@ -802,13 +806,13 @@ resolve_small_pools <- function(pools, spec, call = caller_env()) {
   if (identical(policy, "error")) {
     abort_samplyr(
       c(
-        "A rotation schedule must leave every pool a unit to activate.",
-        "x" = "{qty(n_short)}{n_short} pool{?s} hold{?s/} at most
-               {threshold} unit{?s} against {spec$k} panels and
-               {.field r_min} = {spec$r_min}, so some occasion would select none
+        "A rotation schedule must give every pool an active unit.",
+        "x" = "{qty(n_short)}{n_short} pool{?s} {?has/have} at most
+               {threshold} unit{?s} for {spec$k} panels and
+               {.field r_min} = {spec$r_min}, so some occasion would include none
                of {qty(n_short)}{?it/them}: {.val {labels}}.",
-        "i" = "Use fewer panels, activate more panels per occasion, take more
-               units per pool, or set {.code small_pool = \"permanent\"} to
+        "i" = "Use fewer panels, activate more panels per occasion, select
+               more units per pool, or set {.code small_pool = \"permanent\"} to
                activate {qty(n_short)}{?this pool/these pools} at every
                occasion."
       ),
@@ -825,9 +829,8 @@ resolve_small_pools <- function(pools, spec, call = caller_env()) {
     c(
       "!" = "{qty(n_short)}{n_short} pool{?s} {?is/are} too small to rotate
              and {?is/are} now active at every occasion: {.val {labels}}.",
-      "i" = "{qty(n_short)}{?Its/Their} units are permanent rather than
-             rotating, so occasion sizes, overlap and repeated interviewing all
-             increase."
+      "i" = "{qty(n_short)}{?Its/Their} units do not rotate, so occasion
+             sizes, overlap and repeated interviews increase."
     ),
     class = "samplyr_warning_panel_small_pool",
     call = call
@@ -851,7 +854,7 @@ format_pool_stratum <- function(pool, empty = "(unstratified)") {
   )
 }
 
-#' The units an occasion takes from each block of a pool
+#' The number of active units in each block of a pool at an occasion
 #'
 #' Fails with "incorrect number of dimensions" when `quotas` came back from
 #' JSON as a list rather than a matrix.
@@ -910,7 +913,8 @@ panel_pools <- function(units, context, split_certainty = TRUE) {
 
 #' Selection certainty at the assignment stage, and only there
 #'
-#' A certain ancestor says nothing about whether this stage's units rotate.
+#' Certainty of an ancestor does not determine whether the units of this
+#' stage rotate.
 #' @noRd
 panel_certainty_flag <- function(units, certainty_col) {
   if (!certainty_col %in% names(units)) {
@@ -978,7 +982,7 @@ assign_blocked_panels <- function(
 #'
 #' Each next label comes from the group used least so far, then from the
 #' subround used least, and the permutation breaks the remaining ties. The
-#' first `g` labels then hold `g` distinct groups, spread over subrounds.
+#' first `g` labels then contain `g` distinct groups, spread over subrounds.
 #' @param perm A random permutation of the panels.
 #' @noRd
 spread_panel_order <- function(perm, group, subround) {

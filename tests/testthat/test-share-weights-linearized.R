@@ -77,7 +77,7 @@ expect_matches_oracle <- function(
 
 ## The identity
 
-test_that("the export is the HT total of the derived source variable", {
+test_that("the total from as_svydesign() is the Horvitz-Thompson total of the derived source variable", {
   skip_if_not_installed("survey")
   source_sample <- sampling_design() |>
     stratify_by(region) |>
@@ -93,7 +93,7 @@ test_that("the export is the HT total of the derived source variable", {
   )
 })
 
-test_that("it holds for every source design shape it accepts", {
+test_that("the identity holds for every source design accepted by as_svydesign()", {
   skip_if_not_installed("survey")
   dwellings <- linearized_dwellings()
 
@@ -114,8 +114,8 @@ test_that("it holds for every source design shape it accepts", {
       draw(n = 3) |>
       execute(dwellings, seed = 7)
   )
-  # With replacement, a size measure included: the variance reads draw
-  # identifiers, which the expansion carries, not a structure over rows.
+  # With replacement, a size measure included: the variance uses draw
+  # identifiers, which the expansion keeps, not a structure over rows.
   expect_matches_oracle(
     sampling_design() |>
       draw(n = 18, method = "pps_multinomial", mos = size) |>
@@ -123,7 +123,7 @@ test_that("it holds for every source design shape it accepts", {
   )
 })
 
-test_that("a target reached twice is carried, with no condition on it", {
+test_that("a target linked to two source units is exported without a condition", {
   skip_if_not_installed("survey")
   source_sample <- sampling_design() |>
     draw(n = 18) |>
@@ -215,7 +215,7 @@ test_that("a source unit linked to no target inside a primary unit keeps a zero 
   skip_if_not_installed("survey")
   dwellings <- linearized_dwellings()
   links <- linearized_links()
-  # The fourth dwelling of every block holds nobody.
+  # The fourth dwelling of every block is empty.
   links <- links[links$dw_id %% 5L != 4L, , drop = FALSE]
 
   for (n_ssu in c(2L, 3L)) {
@@ -258,7 +258,7 @@ test_that("a source unit linked to no target inside a primary unit keeps a zero 
   }
 })
 
-test_that("the contribution weight is the coefficient times the source's", {
+test_that("the weight of a contribution is the coefficient times the source weight", {
   skip_if_not_installed("survey")
   source_sample <- sampling_design() |>
     draw(n = 18) |>
@@ -276,7 +276,7 @@ test_that("the contribution weight is the coefficient times the source's", {
   )
 })
 
-test_that("a mean's denominator is the target population either way", {
+test_that("the denominator of a mean is the sum of the shared weights", {
   skip_if_not_installed("survey")
   source_sample <- sampling_design() |>
     draw(n = 18) |>
@@ -289,9 +289,9 @@ test_that("a mean's denominator is the target population either way", {
   )
 })
 
-## What it refuses
+## Rejected sources
 
-test_that("a source design whose variance is indexed by its rows is refused", {
+test_that("a source design whose variance is indexed by its rows is rejected", {
   skip_if_not_installed("survey")
   # Pairwise and random-size variances do not survive one row becoming several.
   dwellings <- linearized_dwellings()
@@ -301,17 +301,21 @@ test_that("a source design whose variance is indexed by its rows is refused", {
     sampling_design() |> draw(n = 18, method = "pps_poisson", mos = size),
     sampling_design() |> draw(frac = 0.3, method = "bernoulli")
   )
-  kinds <- c("An unequal-probability", "A random-size", "A random-size")
+  kinds <- c(
+    "a stage with an unequal-probability variance without replacement",
+    "a first stage of random size",
+    "a first stage of random size"
+  )
   for (i in seq_along(designs)) {
     shared <- linearized_shared(execute(designs[[i]], dwellings, seed = 7))
     expect_error(
       as_svydesign(shared),
-      paste(kinds[[i]], "source design"),
+      paste("source design has", kinds[[i]]),
       class = "samplyr_error_share_weights_source_design"
     )
   }
 
-  # The route the refusal names does take the unequal-probability case.
+  # The export named in the error accepts the unequal-probability case.
   unequal <- linearized_shared(
     sampling_design() |>
       draw(n = 18, method = "pps_brewer", mos = size) |>
@@ -323,6 +327,23 @@ test_that("a source design whose variance is indexed by its rows is refused", {
       classes = "samplyr_warning_replicate_wr_first_stage"
     )
   )
+})
+
+test_that("a source with a later Poisson stage is rejected by as_svydesign()", {
+  skip_if_not_installed("survey")
+  source_sample <- sampling_design() |>
+    add_stage() |>
+    cluster_by(blk) |>
+    draw(n = 6) |>
+    add_stage() |>
+    draw(frac = 0.6, method = "bernoulli") |>
+    execute(linearized_dwellings(), seed = 7)
+  shared <- linearized_shared(source_sample)
+  err <- expect_error(
+    as_svydesign(shared),
+    class = "samplyr_error_multistage_poisson_later"
+  )
+  expect_identical(conditionCall(err)[[1L]], quote(as_svydesign))
 })
 
 test_that("a source unit found empty keeps its zero row", {
@@ -350,7 +371,7 @@ test_that("a source unit found empty keeps its zero row", {
   )
   source_sample$.derived <- 0
   source_sample$.derived[as.integer(rownames(totals))] <- totals[, 1]
-  # survey drops the second stage's correction, and says so.
+  # survey drops the second stage's correction, and reports it.
   got <- suppressWarnings(
     as_svrepdesign(shared, type = "JK1"),
     classes = "simpleWarning"
@@ -368,7 +389,7 @@ test_that("a source unit found empty keeps its zero row", {
   )
 })
 
-test_that("pps is refused, because it describes the unexpanded sample", {
+test_that("pps is rejected, because it is indexed by the rows of the source sample", {
   skip_if_not_installed("survey")
   source_sample <- sampling_design() |>
     draw(n = 18) |>
@@ -408,7 +429,7 @@ test_that("arguments forwarded to survey are checked as on every other path", {
   )
 })
 
-test_that("a two-phase source is refused without naming the route that refused it", {
+test_that("the error for a two-phase source recommends the types that accept it", {
   skip_if_not_installed("survey")
 
   # Both phases declare the dwelling as their unit, so the bridge exists.
@@ -422,22 +443,31 @@ test_that("a two-phase source is refused without naming the route that refused i
     execute(phase1, seed = 12)
   shared <- linearized_shared(phase2)
 
-  # Neither route takes it, so neither refusal may advise the other.
-  for (export in list(
-    function() as_svydesign(shared),
-    function() as_svrepdesign(shared, type = "bootstrap", replicates = 10)
-  )) {
-    expect_error(
-      export(),
-      regexp = "weights were shared from is two-phase",
-      class = "samplyr_error_share_weights_twophase_source"
-    )
+  # The linearized export and the bootstrap reject it, and each error
+  # recommends the generalized replicate types, which accept it.
+  linear <- tryCatch(as_svydesign(shared), error = identity)
+  boot <- tryCatch(
+    as_svrepdesign(shared, type = "bootstrap", replicates = 10),
+    error = identity
+  )
+  for (cnd in list(linear, boot)) {
+    expect_s3_class(cnd, "samplyr_error_share_weights_twophase_source")
+    expect_match(conditionMessage(cnd), "when the source sample is a two-phase")
+    expect_match(conditionMessage(cnd), "gen_boot", fixed = TRUE)
+    expect_no_match(conditionMessage(cnd), "Use `as_svydesign()`", fixed = TRUE)
   }
-  expect_no_match(
-    conditionMessage(tryCatch(as_svydesign(shared), error = identity)),
-    "Use `as_svydesign()`",
+  expect_match(conditionMessage(boot), "type = \"bootstrap\"", fixed = TRUE)
+  expect_no_match(conditionMessage(linear), "master sample", fixed = TRUE)
+  expect_no_match(conditionMessage(boot), "master sample", fixed = TRUE)
+  auto <- tryCatch(as_svrepdesign(shared), error = identity)
+  expect_match(
+    conditionMessage(auto),
+    "with the default replicate type cannot export",
     fixed = TRUE
   )
+  for (type in c("gen_boot", "fay_gen_rep")) {
+    expect_s3_class(as_svrepdesign(shared, type = type), "svyrep.design")
+  }
 
   # The advice it gives instead has to work.
   from_phase1 <- linearized_shared(phase1)
@@ -451,9 +481,9 @@ test_that("a two-phase source is refused without naming the route that refused i
   expect_s3_class(as_svydesign(phase2), "twophase2")
 })
 
-test_that("a target column may not take a source design column's name", {
+test_that("a target column cannot have the name of a source design column", {
   skip_if_not_installed("survey")
-  # These names carry the source selection's strata, units or counts.
+  # These names contain the strata, units or counts of the source selection.
   targets <- linearized_targets()
   targets$region <- "n"
 
@@ -469,10 +499,10 @@ test_that("a target column may not take a source design column's name", {
   )
 })
 
-test_that("a target column named like samplyr's is carried unless reserved", {
+test_that("a target column with a samplyr-like name is exported", {
   skip_if_not_installed("survey")
-  # Only the names execute() writes are samplyr's. The replicate export
-  # already carried the others.
+  # Only the names execute() writes are samplyr's, and share_weights()
+  # refuses them in targets. The replicate export already had the others.
   source_sample <- sampling_design() |>
     stratify_by(region) |>
     draw(n = c(n = 12, s = 6)) |>
@@ -480,7 +510,6 @@ test_that("a target column named like samplyr's is carried unless reserved", {
   targets <- linearized_targets()
   targets$.weight_adj <- seq_len(nrow(targets)) + 0.5
   targets$.fpc_note <- rev(seq_len(nrow(targets))) + 0.25
-  targets$.weight_1 <- -1
   shared <- linearized_shared(source_sample, targets)
   svy <- as_svydesign(shared)
   operator <- attr(shared, "metadata")$weight_share$operator
@@ -491,11 +520,6 @@ test_that("a target column named like samplyr's is carried unless reserved", {
       info = nm
     )
   }
-  # A name execute() writes stays the source design's own.
-  expect_identical(
-    svy$variables$.weight_1,
-    source_sample$.weight_1[operator$source_row]
-  )
 })
 
 test_that("generated source columns never overwrite a user column", {
@@ -563,7 +587,7 @@ test_that("generated source columns never overwrite a user column", {
   }
 })
 
-test_that("a stack still refuses a shared component on this route", {
+test_that("as_svydesign() rejects a stack with a shared component", {
   skip_if_not_installed("survey")
   # survey::multiframe() reads one selection probability per row.
   targets <- linearized_targets()
@@ -591,9 +615,9 @@ test_that("a stack still refuses a shared component on this route", {
   )
 })
 
-## What the export carries
+## Contents of the export
 
-test_that("the transformation and its coverage travel with the design", {
+test_that("the transformation and its coverage are stored in the exported design", {
   skip_if_not_installed("survey")
   source_sample <- sampling_design() |>
     draw(n = 18) |>
@@ -611,7 +635,7 @@ test_that("the transformation and its coverage travel with the design", {
   expect_false(is_null(attr(svy, "samplyr_weight_share_coverage")))
 })
 
-test_that("the export records the systematic approximation the source export records", {
+test_that("as_svydesign() records the systematic approximation recorded by the export of the source", {
   skip_if_not_installed("survey")
   frame <- data.frame(unit = 1:40, st = rep(1:2, each = 20), x = rep(1:4, 10))
   designs <- list(
@@ -649,7 +673,7 @@ test_that("the export records the systematic approximation the source export rec
   }
 })
 
-test_that("a tampered result is refused before anything is built", {
+test_that("a modified result is rejected before the export is built", {
   skip_if_not_installed("survey")
   source_sample <- sampling_design() |>
     draw(n = 18) |>
@@ -660,7 +684,7 @@ test_that("a tampered result is refused before anything is built", {
   tampered$.weight <- tampered$.weight * 2
   expect_error(as_svydesign(tampered), class = "samplyr_error")
 
-  # The integrity record cannot see an altered source, so alignment catches it.
+  # The integrity record does not cover the source, so the alignment check rejects it.
   altered <- shared
   metadata <- attr(altered, "metadata")
   metadata$weight_share$source_sample$.weight[[1]] <- 999
@@ -684,9 +708,9 @@ test_that("a tampered result is refused before anything is built", {
   )
 })
 
-test_that("a source taken whole one unit per stratum exports with no variance", {
+test_that("a source with take-all strata of one unit is exported with variance 0", {
   skip_if_not_installed("survey")
-  # Each dwelling is a stratum of its own, taken whole: the shared total is
+  # Each dwelling is a separate take-all stratum: the shared total is
   # exact, as the census of the source is.
   dwellings <- linearized_dwellings()
   dwellings$st <- paste0("s", seq_len(nrow(dwellings)))
@@ -709,11 +733,11 @@ test_that("a source taken whole one unit per stratum exports with no variance", 
   expect_equal(unname(stats::coef(total)), sum(shared$.weight * shared$y))
 })
 
-test_that("a reordered source shares the same weights in every replicate type", {
+# The generalized types list the source's rows in draw order, and the
+# share operator uses them in recorded order. Matched by position, a
+# reversed source gave its targets other units' weights.
+test_that("a reordered source gives the same shared weights for every replicate type", {
   skip_if_slow()
-  # The generalized types list the source's rows in draw order, and the
-  # share operator reads them in recorded order. Matched by position, a
-  # reversed source gave its targets other units' weights.
   skip_if_not_installed("survey")
   source <- sampling_design() |>
     stratify_by(region) |>
@@ -760,7 +784,7 @@ test_that("a reordered source shares the same weights in every replicate type", 
   )
 })
 
-test_that("a source row the generalized export does not list once is refused", {
+test_that("a source row not listed exactly once in the generalized export is rejected", {
   source <- data.frame(.sample_id = c(3L, 1L, 2L))
   listed <- function(ids) list(variables = data.frame(.sample_id = ids))
   rows <- samplyr:::share_source_rows
@@ -785,10 +809,9 @@ test_that("a source row the generalized export does not list once is refused", {
   )
 })
 
-test_that("shared weights from a two-phase source take generalized replicates", {
-  # WS9: the target total's replicate variance is the source's for the
-  # derived variable (the operator identity), and that is survey's
-  # two-phase variance of it, since SRS then SRS has a PSD form.
+test_that("as_svrepdesign() accepts generalized replicate types for weights shared from a two-phase source", {
+  # WS9: the target's replicate variance is the source's for the derived
+  # variable, survey's two-phase variance, as SRS then SRS has a PSD form.
   skip_if_not_installed("survey")
   phase1 <- sampling_design() |>
     cluster_by(dw_id) |>
@@ -817,7 +840,7 @@ test_that("shared weights from a two-phase source take generalized replicates", 
     as.numeric(survey::SE(want)),
     tolerance = 1e-10
   )
-  # The other types still refuse a two-phase source.
+  # The other types still reject a two-phase source.
   expect_error(
     as_svrepdesign(shared, type = "bootstrap", replicates = 10),
     class = "samplyr_error_share_weights_twophase_source"

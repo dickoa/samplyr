@@ -13,119 +13,141 @@
 \method{print}{summary_tbl_sample}(x, ...)
 }
 \arguments{
-\item{object}{A \code{tbl_sample} object produced by \code{\link[=execute]{execute()}}.}
+\item{object}{A \code{tbl_sample} object returned by \code{\link[=execute]{execute()}}.}
 
 \item{...}{Must be empty.}
 
 \item{x}{A \code{summary_tbl_sample} object.}
 }
 \value{
-A \code{summary_tbl_sample} object, which prints the summary below
-and returns it invisibly. \code{format()} returns the printed lines. Its
-fields hold the figures the print shows: \code{n}, \code{stages}, \code{seed},
-\code{weights} (mean, minimum, maximum and coefficient of variation of
-\code{.weight}), \code{design_effect} and \code{effective_n} (as \code{\link[=design_effect]{design_effect()}} and
-\code{\link[=effective_n]{effective_n()}} give them, \code{NA} while stages are still to draw),
-\code{certainty}, the units taken with
-certainty at each executed stage, and \code{single_unit_pools}, the pools of
-one unit each stage took whole. Such a unit is certain too, as
-\code{.certainty_k} records, but it is counted only in \code{single_unit_pools},
-so a stage of unsegmented EAs does not read as large units taken for
-their size. \code{subrounds} is \code{NULL} unless the sample is split into
-\code{\link[=subrounds]{subrounds()}}. It then holds \code{k} and a \code{pools} table with each pool's
-fewest and most units per subround (\code{min}, \code{max}). \code{variance_strata}
-is \code{NULL} unless a stage declares variance strata in \code{\link[=stratify_by]{stratify_by()}}.
-It then has one row per such stage, with \code{stage}, \code{columns},
-\code{n_groups} (the variance strata holding units drawn outside
-certainty), \code{n_pooled} (those that pool several design strata) and
-\code{n_strata_pooled} (the design strata they pool). \code{stages_summary} has
-one record per stage of the design, with the counts its section
-prints. Weight figures are \code{NULL} for an empty sample and for stacked
-replicates. \code{sample} is the summarized sample itself.
+A \code{summary_tbl_sample} object with the figures of the print.
+Its \code{print()} method prints the summary and returns the object
+invisibly, and \code{format()} returns the lines as a character vector. The
+object contains:
+
+\describe{
+\item{\code{n}, \code{stages}, \code{seed}}{The number of rows, the stages executed
+and the seed.}
+\item{\code{weights}}{The mean, minimum, maximum and coefficient of
+variation of \code{.weight}.}
+\item{\code{design_effect}, \code{effective_n}}{The values of \code{\link[=design_effect]{design_effect()}}
+and \code{\link[=effective_n]{effective_n()}}, \code{NA} until every stage is drawn.}
+\item{\code{certainty}}{The number of units selected with certainty at
+each executed stage.}
+\item{\code{single_unit_pools}}{The number of pools of one unit at each
+executed stage, which are selected in full. Such a unit is also
+selected with certainty, as \code{.certainty_k} records, but it is
+counted only here, so a stage of EAs that are not segmented is not
+reported as large units selected for their size.}
+\item{\code{subrounds}}{\code{NULL} unless the sample is divided into
+\code{\link[=subrounds]{subrounds()}}. Otherwise a list with \code{k}, \code{unit} (the label of the
+pools) and a \code{pools} table with the fewest and most units per
+subround of each pool (\code{min}, \code{max}).}
+\item{\code{variance_strata}}{\code{NULL} unless a stage declares variance
+strata in \code{\link[=stratify_by]{stratify_by()}}. Otherwise one row per such stage, with
+\code{stage}, \code{columns}, \code{n_variance_strata} (the variance strata that
+contain units selected outside certainty), \code{n_collapsed} (those
+formed by collapsing several design strata) and
+\code{n_strata_collapsed} (the design strata collapsed into them).}
+\item{\code{stages_summary}}{One record per stage of the design, with the
+counts that its section prints.}
+\item{\code{sample}}{The summarized sample.}
+}
+
+The weight figures are \code{NULL} for an empty sample and for stacked
+replicates.
 }
 \description{
-Produces a plain-text summary of a sample: one section per stage of the
-design, with the stage's declarations and the figures of its realization,
-followed by weight diagnostics.
+\code{summary()} returns a plain-text summary of a sample: one section per
+stage of the design, with the declarations of the stage and the figures
+of its realization, followed by weight diagnostics.
 }
-\details{
+\section{Header}{
 The first line is the title of the design, or \verb{Sample summary}. The
-second line counts the rows and gives the seed. The count is divided by
-the size of the frame when the frame digest records a complete
-denominator, the executed path has no with-replacement stage, and each
-row is one unit. Under \code{frame_digest = "none"}, for stacked replicates
-and for a window that visits a unit more than once, the count stands
-alone. The line also gives the stages executed when the execution is
-partial, and the number of replicates. When the later stages were drawn
-one occasion at a time, it gives the seeds of the draws the rows come
-from, such as \verb{seeds 101 to 112} for the completed master. An occasion
-shows the seed of the draw that took its units, and no seed when that
-draw ran without one. A third line says when rows or values were edited
-after selection.
+second line gives the number of rows and the seed. The number of rows is
+divided by the size of the frame when the frame digest records a
+complete denominator, the executed stages include no stage drawn with
+replacement, and each row is one unit. It is given alone under
+\code{frame_digest = "none"}, for stacked replicates, and for a window that
+includes a unit more than once. The line also gives the stages executed
+when the execution is partial, and the number of replicates. When the
+later stages were drawn one occasion at a time, it gives the seeds of the
+draws from which the rows come, such as \verb{seeds 101 to 112} for the
+completed master. An occasion has the seed of the draw that selected its
+units, and no seed when that draw had none. A third line reports rows or
+values edited after selection.
 
-A sample split into \code{\link[=subrounds]{subrounds()}} gets a \code{Subrounds} block. It gives \code{k},
-the strata that have the same number of units in every subround
-(\verb{even  10/13 strata}), the units per subround when they are even, and
-the range of each uneven stratum (\verb{uneven  Cascades 2 to 3}). This is the
-table fieldwork is planned from, and an uneven stratum shows an
-allocation that is not a multiple of the number of subrounds. While the
-later stages are drawn one subround at a time, a \code{drawn} line says how
-far they are.
+A sample divided into \code{\link[=subrounds]{subrounds()}} has a \code{Subrounds} block. It gives
+\code{k}, the selection pools that have the same number of units in every
+subround, the number of units per subround when it is the same, and the
+range of each other pool. The pools are the strata when the subrounds
+divide the first stage (\verb{even  10/13 strata}, \verb{uneven  Cascades 2 to 3}), and the pools of the selected parent units below it. Fieldwork is
+planned from this table, and an uneven pool has a sample size that is
+not a multiple of the number of subrounds. While the later
+stages are drawn one subround at a time, a \code{drawn} line gives the
+subrounds drawn.
 
-A materialized occasion, period or window describes itself in a block
-that names it and counts the units its panels were assigned to
-(\verb{units  26/104 master units}), each once however many of the occasions
-activate it. Its stage sections count the occasion's own units, with or
-without a frame digest, since the digest records the master's draw. A
-stage drawn for the occasion alone is read from the occasion's part of
-the digest. The master's own summary describes its draw.
+An occasion, period or window returned from a master has a block that
+names it and gives the number of units assigned to its panels
+(\verb{units  26/104 master units}), each counted once, however many of the
+occasions activate it. Its stage sections count the units of the
+occasion, with or without a frame digest, because the digest records the
+draw of the master. A stage drawn for the occasion alone is read from the
+part of the digest for the occasion. The summary of the master describes
+its draw.
+}
 
-Each stage section opens with the declarations of the stage, as
-\code{print()} shows them for the design, with with-replacement and
-approximate-probabilities qualifiers on the method. A count line
-follows, such as \verb{130/44,570 clusters in 13 strata}, and then the
-figures of the realization:
+\section{Stage sections}{
+Each stage section starts with the declarations of the stage, as
+\code{print()} shows them for the design, with the method marked when it
+selects with replacement or has approximate probabilities. A count line
+follows, such as \verb{130/44,570 clusters in 13 strata}, and then the figures
+of the realization:
 \itemize{
 \item \code{N_h}, \code{n_h} and \code{f_h}, as one value or as a range over the selection
-pools. \code{f_h} is a realized sampling fraction, not a unit-level
-inclusion probability for unequal-probability designs. A later stage
-says how many of the universe pools the realization reached
-(\verb{in 8/24 pools}).
+pools. \code{f_h} is a realized sampling fraction, which for a design with
+unequal probabilities is not the inclusion probability of a unit. At a
+later stage, the number of pools of the universe in which units were
+selected is given (\verb{in 8/24 pools}).
 \item \code{n_reserve} for a stage drawn with a reserve list, and \code{n_expected}
-for a random-size method.
-\item \code{certainty} and \code{single_unit_pools}, the counts the fields of the same
-name hold, \code{pooled} and \code{unpooled} for variance strata, and the scope
-of a later stage.
-\item a balance table for a balanced draw, the settlement of a reserve list
-once the response status is recorded, and the share of the units a
-recorded stage fielded (\link{units_not_fielded}).
+for a method of random size.
+\item \code{certainty} and \code{single_unit_pools}, the counts of the fields of the
+same name, \code{collapsed} and \code{not_collapsed} for variance strata, and the
+scope of a later stage.
+\item A balance table for a balanced draw, the finalization of a reserve
+list once the response status is recorded, and the share of units
+fielded at a recorded stage (\link{units_not_fielded}).
 }
 
-Per-pool detail (one row per parent-by-stratum pool and realization)
-lives in \code{\link[=frame_summary]{frame_summary()}} with \code{detail = "pool"}. \code{N_h}, \code{n_h} and
-\code{f_h} correspond to that table's \code{N}, \code{n_realized} and \code{take_rate}
-columns, and \code{take_rate} is \code{n_realized / N}. Here \code{h} indexes the
-displayed selection pools: strata at a first stratified stage and
-parent-by-stratum pools at later stages. For a replicated execution, the
-pool table has one row per \code{pool_id} and \code{replicate}.
+The detail by pool, one row per pool of parent and stratum and per
+realization, is given by \code{\link[=frame_summary]{frame_summary()}} with \code{detail = "pool"}.
+\code{N_h}, \code{n_h} and \code{f_h} correspond to its columns \code{N}, \code{n_realized} and
+\code{realized_sampling_rate}, where \code{realized_sampling_rate} is
+\code{n_realized / N}. Here \code{h} indexes the selection pools shown: strata at
+a first stratified stage, and pools of parent and stratum at later
+stages. For a replicated execution, the pool table has one row per
+\code{pool_id} and \code{replicate}.
 
 For a sample returned by \code{\link[=share_weights]{share_weights()}}, the rows are target units. A
-\verb{Weight share} block counts the clusters the links reach, and the
-sections headed \verb{Source stage k}, with the \code{certainty} and
-\code{single_unit_pools} fields, describe the source sample the weights were
-shared from. The second line and the weight figures describe the target
-rows.
+\verb{Weight share} block gives the number of clusters reached by the links,
+and the sections headed \verb{Source stage k}, with the \code{certainty} and
+\code{single_unit_pools} fields, describe the source sample from which the
+weights were shared. The second line and the weight figures describe the
+target rows.
+}
 
+\section{Weights}{
 The \code{Weights} block gives the mean, minimum, maximum, coefficient of
-variation, Kish design effect and effective sample size, or the one
-value when every weight is equal. \verb{Kish DEFF} is the weighting loss
-alone, as computed by \code{\link[=design_effect]{design_effect()}} on the \code{.weight} column. Before
-the last stage is drawn, the block leaves out \verb{Kish DEFF} and \code{n_eff},
-since the final weights depend on the stages still to draw.
-Clustering and stratification also move precision and are invisible in
-the weights, so a design effect that reflects them needs
+variation, Kish design effect and effective sample size, or the single
+value when every weight is equal. \verb{Kish DEFF} is the effect of the
+weighting alone, as computed by \code{\link[=design_effect]{design_effect()}} on the \code{.weight}
+column. Before the last stage is drawn, \verb{Kish DEFF} and \code{n_eff} are left
+out, because the final weights depend on the stages still to be drawn.
+Clustering and stratification also change the precision, and the weights
+do not show it, so a design effect that includes them is computed with
 \code{\link[=as_svydesign]{as_svydesign()}} and \code{survey::svymean(deff = TRUE)}.
 }
+
 \examples{
 sample <- sampling_design() |>
   stratify_by(region, alloc = "proportional") |>
@@ -137,8 +159,8 @@ summary(sample)
 }
 \seealso{
 \code{\link[=tbl_sum.tbl_sample]{tbl_sum.tbl_sample()}} for the compact print method,
-\code{\link[=frame_summary]{frame_summary()}} for per-pool allocation tables,
-\code{\link[=as_svydesign]{as_svydesign()}} for exporting to the survey package
+\code{\link[=frame_summary]{frame_summary()}} for the tables by pool, \code{\link[=as_svydesign]{as_svydesign()}} for the
+export to the survey package.
 
 Other diagnostics:
 \code{\link[=compare_designs]{compare_designs()}},

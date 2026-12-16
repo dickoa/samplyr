@@ -107,14 +107,14 @@ executable field, rather than replay the whole stack.
 
 ## Method vocabulary
 
-`sampling-methods-v2.json` is the maintained source of built-in descriptors.
+`sampling-methods-v3.json` is the maintained source of built-in descriptors.
 The R dictionary reads it directly, and the schema generator derives method
 constraints from it.
 
-Documents declare vocabulary version 2, and readers refuse any other version.
+Documents declare vocabulary version 3, and readers refuse any other version.
 The reader requires design format 6. A design written in an earlier format
-must be rebuilt with the current writer. Method vocabulary version 1 is
-also refused.
+must be rebuilt with the current writer. Method vocabulary versions 1 and 2
+are also refused.
 
 | Field | Meaning |
 |---|---|
@@ -122,7 +122,7 @@ also refused.
 | `family`, `algorithm` | Method family and algorithm identity |
 | `replacement` | Without, with, or minimum replacement |
 | `sample_size` | Fixed or random realized count |
-| `probabilities` | Equal, unequal, or equal-or-unequal chances |
+| `probability_type` | Equal, unequal, or equal-or-unequal selection probabilities |
 | `probability_quantity` | `inclusion_probability` or `expected_hits` |
 | `probability_quality` | `exact`, `approximate`, or `unknown` |
 
@@ -143,7 +143,7 @@ not substitute algorithm definitions.
 The schemas and `runtime-contract.json` are generated, not edited by hand.
 The generator and an independent parity check live in the samplyr source
 repository and are not part of the installed package. Edit
-`sampling-methods-v2.json` for current method descriptors and the generator
+`sampling-methods-v3.json` for current method descriptors and the generator
 for structural rules, then regenerate and commit the outputs with their
 sources. The native checker implements only this contract's fixed set of
 operations. Generation refuses an unsupported schema keyword, so adding a new

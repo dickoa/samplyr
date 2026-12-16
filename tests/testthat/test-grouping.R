@@ -1,7 +1,7 @@
 ## Numeric group values that print alike
 
 # 0.1 + 0.2 and 0.3 differ as doubles but print as "0.3", so a key built
-# from either would merge two strata. The same holds for 1 and 1 + 1e-15.
+# from either would merge two strata. The same applies to 1 and 1 + 1e-15.
 alike_frame <- function() {
   data.frame(
     id = 1:6,
@@ -11,7 +11,7 @@ alike_frame <- function() {
   )
 }
 
-test_that("strata whose values print alike are refused, not merged", {
+test_that("strata whose values print alike are an error, not merged", {
   frame <- alike_frame()
   thresholds <- data.frame(h = c(0.1 + 0.2, 0.3), certainty_size = c(5, 20))
   certainty <- sampling_design() |>
@@ -58,7 +58,7 @@ test_that("strata whose values print alike are refused, not merged", {
   )
 })
 
-test_that("clusters whose ids print alike are refused, not merged", {
+test_that("clusters whose ids print alike are an error, not merged", {
   frame <- alike_frame()
   design <- sampling_design() |> cluster_by(cl) |> draw(n = 1)
 
@@ -87,7 +87,7 @@ test_that("clusters whose ids print alike are refused, not merged", {
   )
 })
 
-test_that("the refusal names the column and both values", {
+test_that("the error names the column and both values", {
   err <- expect_error(
     execute(
       sampling_design() |> stratify_by(h) |> draw(n = 1),
@@ -106,7 +106,7 @@ test_that("the refusal names the column and both values", {
 ## Dates, difftimes and missing codes in the same check
 
 # A date or a difftime is written as it prints, so two that print alike share
-# one key. The check once skipped them, and a panel record then held four
+# one key. The check once skipped them, and a panel record then had four
 # PSUs for five selected.
 
 date_panel <- function(days) {
@@ -126,12 +126,12 @@ date_panel <- function(days) {
   execute(design, list(psu = psu, el = el), seed = 1, panels = rotation)
 }
 
-test_that("dates that print alike are refused before panels are assigned", {
+test_that("dates that print alike are an error before panels are assigned", {
   expect_error(
     date_panel(c(0.1, 0.2, 1, 2, 3, 4)),
     class = "samplyr_error_key_precision"
   )
-  # Whole dates record every PSU the sample holds.
+  # Whole dates record every PSU of the sample.
   s <- date_panel(c(0, 1, 2, 3, 4, 5))
   record <- attr(s, "metadata")$panel_assignment
   keys <- unlist(lapply(record$pools, `[[`, "keys"))
@@ -209,7 +209,7 @@ test_that("missing values are not a clash, and never shown as one", {
 
 ## Missing values in key text
 
-test_that("key text keeps NaN apart from NA in every key", {
+test_that("key text keeps NaN distinct from NA in every key", {
   df <- data.frame(a = c(1, NA_real_, NaN), b = c("x", "x", "x"))
   expect_identical(make_group_key(df, "a"), c("1", NA, "NaN"))
   expect_identical(
@@ -237,8 +237,8 @@ test_that("a character code declared missing is missing in every key", {
 })
 
 test_that("a date-time key is written element by element", {
-  # The keys are written in the zone the value carries, whatever the local
-  # zone of the session.
+  # The keys are written in the zone of the value, for any local zone of the
+  # session.
   withr::local_timezone("Europe/Vienna")
   t0 <- as.POSIXct("2026-01-01", tz = "UTC")
   x <- t0 + c(0, 3600, 0.5, 1.25, 86400, 45296, 3599.123456, NA)
@@ -257,14 +257,14 @@ test_that("a date-time key is written element by element", {
   # The text of one value does not depend on the others in the vector.
   expect_identical(key_value_text(x[c(1, 5)]), expected[c(1, 5)])
   expect_identical(key_value_text(as.POSIXlt(x)), expected)
-  # The clock of the time zone the value carries.
+  # The clock of the time zone of the value.
   paris <- as.POSIXct("2026-03-29", tz = "Europe/Paris") + c(0, 3600)
   expect_identical(
     key_value_text(paris),
     c("2026-03-29", "2026-03-29 01:00:00")
   )
   # A value with no date is written as base R writes it, and NaN stays
-  # apart from NA.
+  # distinct from NA.
   odd <- as.POSIXct(c(0, NA, Inf, -Inf, NaN), origin = t0, tz = "UTC")
   odd_text <- c("2026-01-01", NA, "Inf", "-Inf", "NaN")
   expect_identical(key_value_text(odd), odd_text)

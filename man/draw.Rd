@@ -27,462 +27,375 @@ draw(
 )
 }
 \arguments{
-\item{.data}{A \code{sampling_design} object (piped from \code{\link[=sampling_design]{sampling_design()}},
-\code{\link[=add_stage]{add_stage()}}, \code{\link[=stratify_by]{stratify_by()}}, or \code{\link[=cluster_by]{cluster_by()}}).}
+\item{.data}{A \code{sampling_design} object from \code{\link[=sampling_design]{sampling_design()}},
+\code{\link[=add_stage]{add_stage()}}, \code{\link[=stratify_by]{stratify_by()}} or \code{\link[=cluster_by]{cluster_by()}}.}
 
-\item{n}{Sample size. Can be:
+\item{n}{Sample size. A single value applies to the whole stage if it is
+unstratified and to each stratum if it is stratified. With
+\code{stratify_by(alloc = )}, it is the total allocated across strata. At a
+later stage, these rules apply within each selected parent unit. For a
+random-size method, \code{n} is the target expected sample size, converted to
+\code{frac = n / N}. Other forms:
 \itemize{
-\item A scalar: the size taken in each stratum when \code{\link[=stratify_by]{stratify_by()}} has no
-\code{alloc}, or the total shared across the strata when it has one. At a
-later stage either meaning applies within each selected parent, so a
-total is a total per parent, not one for the whole survey.
-\item A named vector: stratum-specific sizes (for single stratification
-variable). A numeric stratum is named by its number as
-\code{as.character()} writes it, as svyplan names its
-sizes, and the same holds for a character column of a data frame.
-A name, or a data frame row, for a stratum the stage cannot
-reach is refused at execution.
-A named vector or a data frame gives the sizes itself, so it is
-refused alongside \code{alloc}.
-\code{Inf} takes every unit of a stratum in the frame the stage runs on, so
-a take-all stratum stays whole when the design is executed on a later
-register where it has grown: \code{draw(n = c(small = 20, large = Inf))}.
-Each of its units has chance one and stage weight one. The measure of
-size does not set any chance there, so a unit of size zero or with a
-missing size is taken too.
-It is refused for a stage as a whole and for a method that can
-select a unit more than once. To take every unit of a stage, use
-\code{draw(frac = 1, method = "srswor")} without \code{mos}.
-\item A data frame: stratum-specific sizes, with every stratification column
-of \code{\link[=stratify_by]{stratify_by()}} and an \code{n} column. For a take per parent unit,
-stratify the stage by the parent's cluster id:
-\code{add_stage() |> stratify_by(ea_id) |> draw(n = take)}. The table may
-cover every parent of the design, and a continuation on a listing of
-the selected parents uses only their rows. Entries for parents the
-sample did not select are not checked, so a mistyped identifier that
-matches no selected parent passes unnoticed.
-\item A svyplan size or plan object, a certainty-aware
-\code{\link[svyplan:n_alloc_joint]{svyplan::n_alloc_joint()}} plan with a \code{psu} register included. Each
-stage takes its own size from the plan, as the section "Sizes from
-svyplan" describes, and a precision assessment or an
-\code{\link[svyplan:n_panel]{svyplan::n_panel()}} plan is refused.
+\item A named vector of sample sizes by stratum, for a single stratification
+variable: \code{draw(n = c(small = 20, large = Inf))}.
+\item A data frame with every stratification column and an \code{n} column. For a
+sample size per parent unit, stratify the stage by the parent identifier:
+\code{add_stage() |> stratify_by(ea_id) |> draw(n = sizes)}. Rows for parent
+units that were not selected are not checked, so a mistyped identifier is
+not detected.
+\item A size or plan object from svyplan ("Sizes from svyplan").
 }
 
-Fixed-size methods and allocation methods need whole units. For
-random-size methods (\code{bernoulli}, \code{pps_poisson}, or a custom method
-registered with \code{fixed_size = FALSE}), \code{n} is the \strong{expected} sample
-size, converted to \code{frac = n / N}, and may be fractional (\code{n = 2.6})
-when no allocation method is given. At a later stage it is the expected
-take in each parent unit, whatever the parent's size.
-\link{selection_methods} explains the fixed versus random distinction and the
-warning raised when \code{pps_poisson} falls short of \code{n}.}
+Stratum values are matched as \code{as.character()} writes them. When you supply
+sizes as a named vector or a data frame, omit \code{alloc}.
 
-\item{frac}{Sampling fraction: a scalar for all strata, a named vector of
-stratum-specific fractions, or a data frame with every stratification
-column and a \code{frac} column. Give \code{n} or \code{frac}, not both.}
+With a size of \code{Inf}, \code{\link[=execute]{execute()}} selects every unit of the stratum in the
+frame it receives, with inclusion probability 1, so the stratum is
+enumerated in full whenever \code{\link[=execute]{execute()}} runs the design. The measure of
+size has no effect on selection in that stratum, but is still checked (see
+\code{mos}). \code{Inf} is not accepted for a whole stage or for a method that can
+select a unit more than once. To select every unit of a stage, use
+\code{draw(frac = 1, method = "srswor")} without \code{mos}.
 
-\item{...}{These dots are for future extensions and must be empty.
-Arguments after \code{...} must be named in full, so a positional fourth
-argument is refused rather than taken for \code{min_n}.}
+\code{n} must be a whole number for a fixed-size method or an allocation method.
+With a random-size method and no allocation method, \code{n} can be fractional
+(\link{selection_methods}).}
 
-\item{min_n}{Minimum sample size per stratum, \code{NULL} (no minimum) by
-default. With \code{frac}, a stratum whose rounded \code{N_h * frac} falls short
-is raised to \code{min_n}. With an allocation method, a stratum assigned
-fewer units is raised to \code{min_n} and the other strata give up the
-difference. For without-replacement designs a \code{min_n} above a
-stratum's population makes that stratum a census. \code{min_n} counts the
-stratum's whole take, certainty units included, so a stratum can hold
-fewer than \code{min_n} units drawn outside certainty, and \code{execute()} names
-one left with a single such unit (\code{samplyr_message_singleton_pool}).
-Allocations that give a nonempty stratum zero units are refused.
-\code{min_n = 1} requests positive allocations explicitly. For minimums that
-differ by stratum, compute the sizes and pass them as a named \code{n} or a
-data frame.}
+\item{frac}{Sampling fraction: a single value, a named vector by stratum, or
+a data frame with every stratification column and a \code{frac} column. Give \code{n}
+or \code{frac}, not both.}
 
-\item{max_n}{Maximum sample size per stratum, \code{NULL} (no maximum) by
-default. With \code{frac}, a stratum's rounded take is capped at \code{max_n}.
-With an allocation method, a stratum assigned more is capped and the
-surplus goes to the other strata.
+\item{...}{Must be empty. Arguments after \code{...} must be named in full.}
 
-With \code{frac}, the bounds follow SPSS CSPLAN (\code{RATE} with \code{MINSIZE} and
-\code{MAXSIZE}) and SAS SURVEYSELECT (\verb{SAMPRATE=} with \verb{NMIN=} and \verb{NMAX=}).
-Each stratum, or each parent unit at a later stage, is bounded on its
-own after \code{round}, with no fixed total. A random-size method bounds its
-expected size. With \code{n} and no allocation method, the bounds are
-ignored with a warning.
+\item{min_n, max_n}{Minimum and maximum sample size per pool. \code{NULL} (no
+bound) by default.
+\itemize{
+\item With \code{frac}, each pool is bounded separately after rounding, with no
+fixed total, as \code{MINSIZE} and \code{MAXSIZE} in SPSS CSPLAN and \verb{NMIN=} and
+\verb{NMAX=} in SAS SURVEYSELECT. For a random-size method, the bounds apply
+to the target expected sample size.
+\item With an allocation method, the sample size moved by a bound is
+reallocated over the other strata ("Population bounds and redistribution"
+in \code{\link[=stratify_by]{stratify_by()}}).
+\item With \code{n} and no allocation method, the bounds are ignored with a warning.
+}
 
-Under an allocation method the bounds narrow a range the stratum
-population already caps. The
-"Population bounds and redistribution" section of \code{\link[=stratify_by]{stratify_by()}} gives
-how the surplus is shared and why with-replacement methods differ.
-\code{frame_summary(design, frame, detail = "pool")} reports the per-stratum
-target each bound produces, without selecting or consuming random
-numbers.}
+Each nonempty stratum must receive at least one unit from the allocation,
+and \code{min_n = 1} ensures it. \code{min_n} includes the certainty units, so fewer
+than \code{min_n} units of a stratum can be drawn outside certainty. If \code{min_n}
+exceeds the population of a stratum and the method is without replacement,
+every unit of the stratum is selected. For bounds that differ by stratum,
+pass the sample sizes as a named \code{n} or a data frame.
+\code{frame_summary(design, frame, detail = "pool")} reports the sample size of
+each pool before selection.}
 
-\item{reserve}{Number of reserve units listed after the main take of
-each pool, \code{NULL} (no reserve) by default, a whole number of at least 1, or
-\code{Inf} to list every unit of the pool. Each pool lists its take plus
-\code{reserve} units in a random order, the take first and the reserve in
-release order. \code{n} and \code{frac} keep their meaning, the take to be
-interviewed, and a pool too small for the whole list lists what it has. A
-svyplan plan given as \code{n} with a rate below 1 for the units the reserve
-replaces warns (\code{samplyr_warning_reserve_plan_rates}), since its take can
-already make up for them. A reserve needs \code{method = "srswor"} or
-\code{"systematic"} and a take of at least 2 in every pool, which \code{\link[=execute]{execute()}}
-and \code{\link[=validate_frame]{validate_frame()}} check for a take given by \code{frac}, an allocation or a
-plan, before anything is drawn. One stage of a design can carry a reserve,
-and panels cannot be assigned at that stage.
+\item{reserve}{Number of reserve units to select in each pool in addition to
+the main sample: a whole number of at least 1, \code{Inf} for every unit of the
+pool, or \code{NULL} (no reserve, the default). For each pool, \code{\link[=execute]{execute()}}
+selects the main sample and \code{reserve} additional units in random order.
+\code{.reserve_k} gives the release rank of each unit: 0 for the main sample,
+then 1, 2, ... for the reserve units in the order they are released. The
+rows of the sample are not sorted by this rank. \code{n} and \code{frac} still define
+the main sample only. If a pool contains fewer units than the main sample
+plus the reserve, all units in the pool are returned.
 
-The executed sample holds the whole list, ranked in \code{.reserve_k}, and
-is exported only once \code{\link[=execute]{execute()}} settles it. \link{reserve_lists} describes
-the field protocol, the list's weights, the settlement and how to size
-the reserve.}
+\code{reserve} requires \code{method = "srswor"} or \code{"systematic"}. An \code{n} below 2 is
+not accepted with it. A size from \code{frac}, an allocation or a plan must be
+at least 2 in every pool, unless it selects the whole pool, and
+\code{\link[=validate_frame]{validate_frame()}} and \code{\link[=execute]{execute()}} check this before selection. The sample
+can be exported only after \code{\link[=execute]{execute()}} finalizes it with the fieldwork
+outcomes (\link{reserve_lists}).}
 
-\item{method}{Selection method, \code{"srswor"} by default.
-\link{selection_methods} lists the eighteen built-ins with what each one
-requires and the paper behind each.
+\item{method}{Selection method, \code{"srswor"} by default. The eighteen built-in
+methods and their requirements are listed in \link{selection_methods}. A method
+registered with \code{\link[sondage:register_method]{sondage::register_method()}} is named \code{"pps_<name>"} or
+\code{"balanced_<name>"}, and its \code{probabilities} tier must be \code{"exact"} or
+\code{"approximate"} ("Registered methods" in \link{selection_methods}).}
 
-A method registered with \code{\link[sondage:register_method]{sondage::register_method()}} is named
-\code{"pps_<name>"} or \code{"balanced_<name>"}. "Registered methods" in
-\link{selection_methods} gives what its registration declares and why
-\code{draw()} refuses one whose \code{probabilities} tier is \code{"unknown"}.}
+\item{mos}{Measure of size, a bare column name. Required for the PPS methods.
+Optional for \code{cube}, \code{cube_wr}, \code{lpm2}, \code{scps} and registered \code{balanced_}
+methods. Without \code{mos}, equal inclusion probabilities are used, or equal
+expected numbers of hits for \code{cube_wr}. A unit of size zero is not selected
+in a stratum drawn by size, and \code{\link[=execute]{execute()}} warns. The column must exist
+and must not contain negative or infinite values, even in a stratum with \code{n = Inf}, where sizes can be zero, missing, or differ between the rows of a
+cluster.
 
-\item{mos}{Measure of size, a bare column name. Required for built-in PPS
-methods and registered \code{pps_} methods. Optional for \code{cube}, \code{cube_wr},
-\code{lpm2}, \code{scps}, and registered \code{balanced_} methods, which use equal
-inclusion probabilities, or equal expected hits for \code{cube_wr}, without
-it. A column name held in a variable is written
-\code{.data[[v]]}, here and in \code{prn}, \code{aux} and \code{spread}. A quoted string is
-refused. A unit of size zero is never selected in a stratum drawn by
-size, and \code{execute()} warns about it (\code{samplyr_warning_mos_zero}). A
-stratum whose \code{n} is \code{Inf} reads no size, so its sizes may be zero,
-missing, or differ between the rows of a cluster. The column must
-still exist and hold no negative or infinite value.}
+A column name stored in a variable is written \code{.data[[v]]}, here and in
+\code{prn}, \code{aux} and \code{spread}, including inside \code{c()}: \code{aux = c(.data[[v1]], .data[[v2]])}.}
 
-\item{prn}{Permanent random numbers for sample coordination, a bare
-numeric column with values in the open interval (0, 1) and no missing
-values. Supported by \code{"srswor"}, \code{"bernoulli"}, \code{"pps_poisson"},
-\code{"pps_sps"}, \code{"pps_pareto"}, and \code{"scps"}. The sample is then
-deterministic for a given set of PRN values, which coordinates samples
-across survey occasions. With \code{"srswor"} each pool takes the units with
-the smallest PRNs, ties going to the earlier row, so draws on the same
-PRNs are nested in \code{n} and a reserve is released in PRN order.
-With \code{"scps"} it is also fixed by the order the pool's units are
-visited in, the frame's row order or the \code{control} order, so
-coordinated draws need the same order. Keeping two samples apart
-needs an update of the PRNs that depends on the method, \code{1 - prn} for
-\code{"srswor"}, \code{"pps_sps"}, \code{"pps_pareto"} and \code{"scps"}. \code{vignette("design-semantics")}
-gives the rules. PRNs are continuous uniforms. The chances of the
-stages of a design multiply only when each stage draws independently
-of the stages above it, so each stage needs PRNs of its own. A stage
-whose PRN equals, on any row, the one its unit was selected on at a
-stage above is refused, whatever the column is called, unless either
-stage takes that unit with certainty, as a census does, or no
-selection can reach the row. A later phase is checked against the PRNs
-its rows were selected on, in every phase before it. Below a stage that
-can select a unit more than once, every hit of a unit draws on the
-same PRNs unless the frame lists each hit apart, so the sample keeps
-its weights but has no variance export.}
+\item{prn}{Permanent random numbers for sample coordination (Ohlsson 1995): a
+bare numeric column with values strictly between 0 and 1 and no missing
+value. Accepted with \code{"srswor"}, \code{"bernoulli"}, \code{"pps_poisson"},
+\code{"pps_sps"}, \code{"pps_pareto"} and \code{"scps"}. The sample is then determined by
+the PRN values, so samples drawn on the same PRNs are positively
+coordinated, and \code{seed} has no effect on the selection. Under \code{"srswor"},
+the units with the smallest PRNs are selected in each pool.
 
-\item{aux}{Cube balancing declarations for \code{method = "cube"}, balancing
-variables for \code{"cube_wr"}, which takes no \code{\link[=bound]{bound()}} marker, or ordinary
-balancing variables for a registered balanced method that declares
-\code{supports_aux = TRUE}. Bare numeric columns, such as
-\code{aux = c(income, pop_density)}, request approximate Horvitz-Thompson
-total balance. A \code{\link[=bound]{bound()}} marker requests adjacent-integer count bounds
-for every observed category, as in
-\code{aux = c(income, bound(region), bound(urban_rural))}, with a separate
-\code{bound()} for each marginal constraint. With \code{cluster_by()}, ordinary
-auxiliary values are summed to cluster level, while bound variables
+Use independent PRNs for random selections at different stages. A unit
+selected with certainty at either stage does not depend on its PRN. Before
+selection, \code{\link[=execute]{execute()}} stops with an error if a candidate row has the PRN
+value on which its unit was selected at a stage above, even if that value
+would leave the row outside the sample. A different column or value does
+not by itself make two stages independent. See \code{vignette("design-semantics")} for the rules of
+each method, the further exemptions of this check, and the update of the
+PRNs for negative coordination, which reduces the overlap of two samples.}
+
+\item{aux}{Balancing variables for \code{method = "cube"}, \code{"cube_wr"}, or a
+balanced method registered with \code{supports_aux = TRUE}. Bare numeric
+columns, as in \code{aux = c(income, pop_density)}, are balancing variables: the
+Horvitz-Thompson estimates of their totals approximately equal the
+population totals. With \code{"cube"}, \code{\link[=bound]{bound()}} declares bounds on the sample
+count of each category of a variable: \code{aux = c(income, bound(region))}.
+Under \code{\link[=cluster_by]{cluster_by()}}, numeric values are summed to cluster level, and
+\code{bound()} variables must be constant within each cluster.}
+
+\item{spread}{Spatial coordinates, required for \code{method = "lpm2"}, \code{"scps"},
+and a balanced method registered with \code{supports_spread = TRUE}. Bare
+numeric columns, as in \code{spread = c(longitude, latitude)}, finite, with no
+missing value and on comparable scales. Under \code{\link[=cluster_by]{cluster_by()}}, coordinates
 must be constant within each cluster.}
 
-\item{spread}{Spatial coordinates for \code{method = "lpm2"} or \code{"scps"}, or
-for a registered balanced method declaring \code{supports_spread = TRUE},
-which requires them. Bare numeric columns such as
-\code{spread = c(longitude, latitude)}, finite, with no missing values, and
-placed on comparable scales. With \code{cluster_by()}, coordinates must be
-constant within each cluster.}
-
-\item{round}{Rounding when \code{frac} is converted to the sample size of a
-fixed-size method. One of:
+\item{round}{Rounding of \code{frac * N} to the sample size of a fixed-size
+method:
 \itemize{
-\item \code{"up"} (default): ceiling, the SAS SURVEYSELECT default.
+\item \code{"up"} (default): ceiling, the default of SAS SURVEYSELECT.
 \item \code{"down"}: floor.
-\item \code{"nearest"}: nearest integer, halves up, as SPSS rounds a rate.
+\item \code{"nearest"}: nearest integer, with halves rounded up, as SPSS CSPLAN
+rounds a rate.
 }
 
-An \code{n} given directly is not rounded. A product within floating-point
-error of an integer counts as that integer, so \code{frac = 0.07} of 100
-units draws 7 under every rule. After rounding, every stratum or group
-receives at least 1 unit. When that takes every pool whole, \code{\link[=execute]{execute()}}
-warns with \code{samplyr_warning_census}. A random-size method, built in or
-registered with \code{fixed_size = FALSE}, takes the expected size
-\code{N * frac} unrounded, which may be fractional or below 1.}
+After rounding, at least one unit is selected in each pool. A product
+within rounding error of an integer is treated as that integer. For a
+random-size method, the target expected sample size is \code{N * frac}, not
+rounded. An \code{n} given directly is not rounded either.}
 
-\item{control}{<\code{\link[dplyr:dplyr_data_masking]{data-masking}}> Variables for
-sorting the frame before selection. Can be:
+\item{control}{<\code{\link[dplyr:dplyr_data_masking]{data-masking}}> Variables by
+which the frame is ordered before selection:
 \itemize{
-\item A single variable: \code{control = region}
-\item Multiple variables: \code{control = c(region, district)}
-\item With \code{\link[=serp]{serp()}} for serpentine sorting: \code{control = serp(region, district)}
-\item With \code{\link[dplyr:desc]{dplyr::desc()}} for descending: \code{control = c(region, desc(population))}
-\item Mixed: \code{control = c(region, serp(district, commune), desc(size))}
+\item one variable: \code{control = region}
+\item nested variables: \code{control = c(region, district)}
+\item serpentine order with \code{\link[=serp]{serp()}}: \code{control = serp(region, district)}
+\item descending order with \code{\link[dplyr:desc]{dplyr::desc()}}: \code{control = c(region, desc(population))}
+\item a combination: \code{control = c(region, serp(district, commune), desc(size))}
 }
 
-Character values sort by their bytes in UTF-8, as in the C locale, so
-the order and the sample do not depend on the session locale. Missing
-values sort last, also under \code{desc()}. Ties keep the frame's order. See
-the "Control sorting" section.}
+Character values are sorted by their bytes in UTF-8, as in the C locale, so
+the sample does not depend on the session locale. Missing values come last,
+even under \code{desc()}, and tied rows remain in frame order. See "Control
+sorting".}
 
-\item{certainty_size}{For PPS methods, units with MOS >= this value are
-selected with certainty (probability 1), and once under a method that
-can take a unit more than once. A scalar
-for all strata, or a data frame with the stratification columns and a
-\code{certainty_size} column. Certainty units are removed from the frame
-before probability sampling, which draws the remaining sample size.
-Mutually exclusive with \code{certainty_prop}. Equivalent to SAS
-SURVEYSELECT \verb{CERTSIZE=}.}
+\item{certainty_size, certainty_prop}{Thresholds for certainty selection with
+a PPS method. Give one of the two:
+\itemize{
+\item \code{certainty_size}: units with a measure of size at or above this value are
+selected with certainty. Equivalent to \verb{CERTSIZE=} in SAS SURVEYSELECT.
+\item \code{certainty_prop}: units whose share of the total size of the pool (\code{mos_i / sum(mos)}) is at or above this value, strictly between 0 and 1, are
+selected with certainty. The shares are computed again without the
+certainty units until no other unit reaches the threshold.
+}
 
-\item{certainty_prop}{For PPS methods, units whose
-MOS share (MOS_i / sum(MOS)) >= this value are selected with certainty.
-A scalar strictly between 0 and 1, or a data frame with the
-stratification columns and a \code{certainty_prop} column. Shares are
-recomputed after removing certainty units, until no new unit qualifies.
-Mutually exclusive with \code{certainty_size}.}
+Each is a single value, or a data frame with the stratification columns and
+a column of the same name. A certainty unit is selected with probability 1,
+and once under a method that can select a unit more than once. The rest of
+the sample size is drawn from the other units.}
 
-\item{certainty_overflow}{What to do when certainty units exceed the
-target sample size of a sampling pool (a stratum within its parent,
-when applicable). One of:
+\item{certainty_overflow}{What happens when the number of certainty units of
+a pool exceeds its sample size:
+\itemize{
+\item \code{"error"} (default): \code{\link[=execute]{execute()}} stops with an error.
+\item \code{"allow"}: every unit of the pool is selected with stage weight 1,
+provided that every unit of the pool is a certainty unit.
+}
+
+If the certainty units reach or exceed the sample size of a pool that has
+other units, \code{\link[=execute]{execute()}} stops with an error under either value, because
+the other units would have inclusion probability zero.}
+
+\item{on_empty}{What happens when no unit is selected by a random-size method
+in a stratum or in the whole stage, or when a unit selected at the previous
+stage has no rows in the frame of this stage, such as a household with no
+eligible member:
 \itemize{
 \item \code{"error"} (default): stop with an error.
-\item \code{"allow"}: permit a census above the target only when every unit in
-that pool is certain. All units in the pool get stage weight 1.
-}
-
-Under either setting, certainty units that exactly exhaust or exceed
-the target are refused if any noncertainty units remain in the pool,
-because those units would have zero inclusion probability.}
-
-\item{on_empty}{What to do when this stage selects nothing or has nothing
-to select from: a random-size method (\code{bernoulli}, \code{pps_poisson}, or a
-custom method registered with \code{fixed_size = FALSE}) that selects zero
-units in a stratum or the whole frame, or a unit selected at the
-previous stage with no rows in this stage's frame, such as a household
-with no eligible member. One of:
-\itemize{
-\item \code{"error"} (default): stop with an error. Zero selections usually
-signal a design problem, such as a sampling fraction or a stratum
-that is too small.
 \item \code{"warn"}: warn and keep the empty selection.
-\item \code{"silent"}: keep the empty selection without a message, at the
-draw or at export.
+\item \code{"silent"}: keep the empty selection without a message.
 }
 
-An empty selection is a valid realization of a random-size design. It
-contributes zero to Horvitz-Thompson totals, so estimates over repeated
-executions remain unbiased. Later stages of a multi-stage design then
-have nothing to select from, and the sample is empty. \code{"warn"} and
-\code{"silent"} are meant for simulation and replicated runs, so check
-\code{nrow()} before analyzing a single realization.
+An empty selection is a valid outcome of a random-size design. It
+contributes zero to Horvitz-Thompson totals, which remain unbiased over
+repeated executions. \code{"warn"} and \code{"silent"} are intended for simulations
+and replicated executions, so check \code{nrow()} before analyzing a single
+sample. A unit that could not be listed or reached is nonresponse, not an
+empty unit, and is recorded with \code{response_status} (\link{units_not_fielded}).
+See \link{execution_conditions} for how an empty unit is recorded and exported.}
 
-A selected unit with no rows in the next frame is refused under
-\code{"error"} and kept with nothing under it otherwise. This holds for a
-unit verified to have nothing to sample. A unit that could not be
-listed or reached is nonresponse, which \code{on_empty} does not treat. It
-is recorded with \code{response_status} (\link{units_not_fielded}). When every
-selected unit is empty, the stage gives a sample of no rows, and its
-export holds one zero row for each of them. The frame digest is not
-extended to such a stage, with a warning.
-\code{on_empty} belongs to the design, so a unit found empty only once the
-earlier stages are drawn needs the design declared again with it. The
-earlier stages executed again with the seed they were drawn with select
-the same units.
-\link{execution_conditions} gives how such a unit is
-carried, and why a replicated execution with empty replicates cannot
-be continued.}
-
-\item{on_capped}{What to do when a fixed take \code{n}, drawn without
-replacement, exceeds the units of a pool, such as a take of 12
-households in an EA that lists 10. One of:
+\item{on_capped}{What happens when a fixed sample size drawn without
+replacement exceeds the number of units of a pool, such as 12 households
+requested in an EA with 10 listed households:
 \itemize{
-\item \code{"warn"} (default): take every unit of the pool and warn with
-\code{samplyr_warning_size_capped} (or \code{samplyr_warning_census} when every
-pool of the stage is exhausted). The inclusion probabilities describe
-that take-all rule, so the weights stay valid.
-\item \code{"error"}: refuse before anything is drawn, naming the stage and the
-short pools.
+\item \code{"warn"} (default): select every unit of the pool and warn. The inclusion
+probabilities are computed with this rule, so the weights remain valid.
+\item \code{"error"}: stop before selection, and report the stage and the pools.
 }
 
-\code{"error"} is refused with a random-size method, a method with
-replacement, or \code{frac}, where no fixed take can fall short.
-\link{execution_conditions} gives which pools the check covers and when it
-runs.}
+\code{"error"} requires \code{n} and a fixed-size method without replacement. See
+\link{execution_conditions} for the pools covered by the check.}
 }
 \value{
-A modified \code{sampling_design} object with selection parameters specified.
+A \code{sampling_design} object with the stage completed, to pass to
+\code{\link[=add_stage]{add_stage()}} or \code{\link[=execute]{execute()}}.
 }
 \description{
-\code{draw()} sets the sample size or sampling fraction, the selection method,
-and whatever that method needs: a measure of size for PPS, auxiliary
-variables for balanced sampling, coordinates for spatial spread. Every
-stage in a sampling design ends with \code{draw()}, which closes it. A second
-\code{draw()}, or a \code{\link[=stratify_by]{stratify_by()}} or \code{\link[=cluster_by]{cluster_by()}} after it, is refused, and
-\code{\link[=sampling_design]{sampling_design()}} describes the stage grammar.
+\code{draw()} sets the sample size or sampling fraction and the selection method
+for the current stage, with the inputs required by the method: a measure of
+size for PPS, balancing variables for the cube method, coordinates for the
+spatial methods. It completes the stage. Use \code{\link[=add_stage]{add_stage()}} to specify the
+next stage, or \code{\link[=execute]{execute()}} to select units from a frame.
 
-What a scalar \code{n} counts depends on the stage:\tabular{ll}{
-   Stage \tab \code{n = 5} takes \cr
-   No \code{\link[=stratify_by]{stratify_by()}} \tab 5 units \cr
-   \code{stratify_by()} without \code{alloc} \tab 5 units in each stratum \cr
-   \code{stratify_by(alloc = )} \tab 5 units in all, shared across the strata \cr
-   A later stage \tab The same, within each selected parent unit \cr
-}
+A selection pool is the set of units eligible for selection at a stage within
+one stratum and one selection of the parent unit. Stage 1 has one pool per
+stratum, or one pool if it is unstratified. At a later stage, each selection
+of a parent unit has one pool per stratum, so a parent unit selected twice
+above a stage stratified by sex has four pools.
 }
 \section{Sizes from svyplan}{
-A svyplan size or plan object is converted through svyplan's documented
-coercions, stage by stage for cluster and stratified multi-stage plans.
-An allocation from \code{\link[svyplan:n_alloc]{svyplan::n_alloc()}} or \code{\link[svyplan:n_alloc_joint]{svyplan::n_alloc_joint()}}
-that plans PSUs gives stage 1 its whole PSU counts (\code{n_1_int}) and each
-later stage k its whole take per parent unit (\code{take_k_int}), up to the
-plan's \code{stages}. These are keyed by stratum, so each later stage repeats
-the \code{stratify_by()} of stage 1, since strata do not carry over from one
-stage to the next. A plan giving one size for a stage stratified without
-\code{alloc} is refused rather
-than taken in every stratum. A plan for a stage stratified by several
-variables is matched on those columns of its table, which svyplan
-carries from the frame's character and factor columns, and a plan
-without them is refused.
-A stratum that a one-stage allocation marks \code{take_all} is given as
-\code{Inf}, so it is enumerated in the frame the design runs on.
-A precision assessment from a \verb{prec_*()} function is not a size and is
-refused. So is an \code{\link[svyplan:n_panel]{svyplan::n_panel()}} plan, which sizes a whole panel,
-and the refusal names the count to pass instead. A fixed panel issues
-\code{ceiling(plan$n_issued)} units. A rotating panel is issued selection by
-selection, and how many units its startup takes depends on its \code{start}
-and \code{rotation}, which \code{\link[svyplan:design_schedule]{svyplan::design_schedule()}} resolves. Each
-selection's \code{operational_issue} in the schedule's \code{selections} table is
-the count to draw, a count of PSUs when the schedule was built with
-\code{take}, and with subrounds the sum of each panel's rounded issue.
-\code{\link[=rotation_program]{rotation_program()}} checks the count against the schedule.
+A size or plan object from svyplan is converted stage by stage, with the
+coercions documented in svyplan. From an allocation of \code{\link[svyplan:n_alloc]{svyplan::n_alloc()}}
+or \code{\link[svyplan:n_alloc_joint]{svyplan::n_alloc_joint()}} that plans PSUs, \code{draw()} reads the number of
+PSUs per stratum (\code{.n_1}) at stage 1 and the sample size per parent unit
+(\code{.take_k}) at each later stage k, from the integer solution. These sizes
+are given by stratum, and strata are declared stage by stage, so repeat the
+\code{stratify_by()} of stage 1 at each later stage. A plan with a single size
+cannot be used at a stage stratified without \code{alloc}. For a stage
+stratified by several variables, the plan must contain those columns,
+copied from the character and factor columns of the frame. A stratum marked
+\code{take_all} in a one-stage allocation is given \code{n = Inf}.
 
-\if{html}{\out{<div class="sourceCode r">}}\preformatted{issue <- with(schedule$selections, setNames(operational_issue, selection))
-startup <- sampling_design() |> draw(n = issue[["startup"]])
-}\if{html}{\out{</div>}}
+A precision object from a \verb{prec_*()} function and an \code{\link[svyplan:n_panel]{svyplan::n_panel()}}
+plan are not sample sizes. For a panel, pass the number of units to select:
+\code{ceiling(plan$n_issued)} for a fixed panel, and for a rotating panel the
+\code{integer_issue} of each selection in the \code{selections} table of
+\code{\link[svyplan:design_schedule]{svyplan::design_schedule()}}, a number of PSUs when the schedule was built
+with \code{take}. \code{\link[=rotation_program]{rotation_program()}} checks these numbers against the schedule.
+The planning choices are described in \code{vignette("joint-allocation", package = "svyplan")}.
+}
 
-The planning choices are covered in
-\code{vignette("joint-allocation", package = "svyplan")}.
+\section{Certainty-aware plans from svyplan}{
+For a certainty-aware \code{\link[svyplan:n_alloc_joint]{svyplan::n_alloc_joint()}} plan built with a \code{psu}
+register that has \code{psu_id}, pass the plan as \code{n} at stage 1 and again at the
+stage where units are sampled within PSUs. At stage 1, use \code{\link[=cluster_by]{cluster_by()}} and
+stratify by the stratum column of the plan. Units can be sampled within PSUs
+at stage 2, or at a lower stage below stages with one unit selected per PSU,
+such as \code{draw(n = 1)} of a segment per EA.
 
-A certainty-aware \code{\link[svyplan:n_alloc_joint]{svyplan::n_alloc_joint()}} plan, solved with a \code{psu}
-register carrying \code{psu_id}, is given at a clustered stage 1 stratified by
-the plan's one stratum column, and again at stage 2 for the per-PSU
-takes. The takes may also come lower, below stages that keep one unit of
-each PSU, such as \code{draw(n = 1)} of a segment per EA, and are then taken
-inside that unit. Stage 1 takes every certainty PSU and draws exactly the
-plan's remainder per stratum. A plan solved with \code{n_psu_per_zone = 2}
-draws two PSUs from each of its zones instead, records the zone in
-\code{.zone_1}, and exports one variance stratum per zone. With
-\code{n_psu_per_zone = 1} it draws one PSU per zone, records the plan's
-variance group in \code{.variance_group_1}, and exports the groups as variance
-strata (\link{variance_estimation}). Stage 1's method must be
-\code{pps_systematic}, \code{pps_brewer}, \code{pps_cps} or \code{pps_sampford}, with \code{mos}
-equal to the register's \code{N}. The frame's PSU ids are matched to \code{psu_id}
-by value, so both must be numbers or both labels, and 64-bit integer ids
-(bit64) are matched exactly. A design file holds such ids only from
--2^53 to 2^53 (\code{\link[=write_design]{write_design()}}). The take stage selects
-by \code{srswor} or \code{systematic}, and stratifying there requires an \code{alloc}
-method. Arguments the plan owns (\code{frac}, \code{certainty_size},
-\code{certainty_prop}, \code{min_n}, \code{max_n}, and at stage 1 \code{alloc}) are refused
-alongside it. \code{\link[svyplan:merge_psus]{svyplan::merge_psus()}} merges PSUs smaller than the take.
+At stage 1, \code{\link[=execute]{execute()}} selects every certainty PSU and draws the remaining
+number of PSUs in each stratum. With \code{n_psu_per_zone = 2}, two PSUs are drawn
+per zone, and \code{.zone_1} identifies the zone, which is exported as a variance
+stratum. With \code{n_psu_per_zone = 1}, one PSU is drawn per zone, and
+\code{.variance_stratum_1} identifies the variance stratum formed by collapsing
+zones (\link{variance_estimation}). The following requirements apply to such a
+plan.
+\itemize{
+\item The method of stage 1 must be \code{pps_systematic}, \code{pps_brewer}, \code{pps_cps} or
+\code{pps_sampford}, with \code{mos} equal to the \code{N} of the register.
+\item The PSU identifiers of the frame are matched to \code{psu_id} by value, so both
+must be numbers or both labels. 64-bit integer identifiers (bit64) are
+matched exactly. See \code{\link[=write_design]{write_design()}} for the range stored in a design
+file.
+\item At the stage where units are sampled within PSUs, the method must be
+\code{srswor} or \code{systematic}, and an \code{alloc} method is required if the stage is
+stratified.
+\item \code{frac}, \code{certainty_size}, \code{certainty_prop}, \code{min_n}, \code{max_n}, and at stage
+1 \code{alloc}, cannot be combined with the plan.
+}
+
+\code{\link[svyplan:merge_psus]{svyplan::merge_psus()}} merges the PSUs that are smaller than the sample size
+per PSU.
 }
 
 \section{Certainty selection}{
-In PPS without-replacement sampling, very large units can have
-theoretical inclusion probabilities above 1. Certainty selection takes
-them with probability 1 before sampling the remainder, and marks them in
-the \code{.certainty_k} column described in \link{sample_columns}. It is available
-for the WOR PPS methods (\code{pps_systematic}, \code{pps_brewer}, \code{pps_cps},
-\code{pps_sampford}, \code{pps_poisson}, \code{pps_sps}, \code{pps_pareto}), for the methods
-that can take a unit more than once (\code{pps_multinomial}, \code{pps_chromy},
+In PPS sampling without replacement, the target inclusion probability \code{n * mos_i / sum(mos)} of a large unit can exceed 1. Under certainty selection,
+such units are given probability 1 and the rest of the sample is drawn from
+the other units. The certainty units are marked in \code{.certainty_k}
+(\link{sample_columns}). Certainty selection is available for the PPS methods
+without replacement (\code{pps_systematic}, \code{pps_brewer}, \code{pps_cps},
+\code{pps_sampford}, \code{pps_poisson}, \code{pps_sps}, \code{pps_pareto}), for the methods that
+can select a unit more than once (\code{pps_multinomial}, \code{pps_chromy},
 \code{pps_systematic_mr}), and for methods registered with \code{type = "wor"} or
-\code{"wr"}. A pool censused under
-\code{certainty_overflow = "allow"} has stage weight 1, but in a multi-stage
-design the final \code{.weight} can still exceed 1 because it compounds all
-stage weights.
+\code{"wr"}.
 
-Without a declared rule, the fixed-size methods spread \code{n} by
-\code{sondage::inclusion_prob()}. A unit whose share of its pool's size is above
-\code{1 / n} gets chance 1, and the rest of the take is spread over the other
-units, repeatedly until no chance exceeds 1. Such units are selected with
-certainty, marked in \code{.certainty_k}, and counted in \code{n}. \code{\link[=execute]{execute()}} reports
-them with \code{samplyr_message_certainty_selected}. Rounding can leave a chance
-that is whole in exact arithmetic slightly off, as for a unit whose share is
-exactly \code{1 / n}, so a chance within about 1e-10 of a whole number of at least
-one is taken as that number, for inclusion probabilities and expected hits
-alike. The other chances of its pool are scaled so that the pool keeps its
-take. Where they cannot keep it, a balanced draw is refused and the other
-methods take the chances as computed. Poisson sampling, whose size is random,
-takes them as computed in every case. \code{certainty_size} and
-\code{certainty_prop} state a rule in the design instead, which also lets the
-threshold sit below 1. A unit drawn with chance 0.98 is in practice a
-certainty unit with an unstable weight.
+Without a certainty rule, the inclusion probabilities of a fixed-size method
+are computed with \code{sondage::inclusion_prob()}. A unit whose share of the
+total size of the pool is above \code{1 / n} is given probability 1, and the rest
+of the sample size is spread over the other units, until no probability
+exceeds 1. These units are selected with certainty, marked in \code{.certainty_k},
+counted in \code{n} and reported by \code{\link[=execute]{execute()}}. Use \code{certainty_size} or
+\code{certainty_prop} to declare the rule in the design instead. A unit whose
+inclusion probability would be below 1 can also be selected with certainty by
+a declared rule.
 
-A method that can take a unit more than once needs no rule, since a large
-unit gets several hits, each with a subsample of its own at the next
-stage. Under \code{certainty_size} or \code{certainty_prop} such a unit is taken
-once instead, with weight 1, and the remaining \code{n - n_c} hits are drawn by
-the method over the remaining sizes, where a unit can still be hit more
-than once. A certainty PSU then has one subsample at the next stage. When
-the size measure counts the units below, a take of \code{m} per hit is
-self-weighting, and a certainty PSU keeps the same weight if its take is
-\code{m} times its size over the remainder's interval, the remaining size
-total divided by \code{n - n_c}. The export treats the certainty units as a
-take-all stratum and the remaining hits as drawn with replacement.
-\code{pps_systematic_mr} with \code{certainty_size} corresponds to SAS SURVEYSELECT
-\code{METHOD=PPS_SYS} with \verb{CERTSIZE=}, and \code{pps_multinomial} to
-\code{METHOD=PPS_WR}. SAS has no \verb{CERTSIZE=P=} for these methods, and no
-certainty option for its Chromy method.
+A method that can select a unit more than once requires no rule. A large unit
+can then be selected several times, with a separate subsample at the next
+stage for each hit. With \code{certainty_size} or \code{certainty_prop}, such a unit is
+selected once, with weight 1, and the remaining \code{n - n_c} hits are drawn from
+the other units, where a unit can still be selected more than once. A
+certainty PSU then has one subsample at the next stage. In the export, the
+certainty units form a take-all stratum and the other hits are treated as
+drawn with replacement. \code{pps_systematic_mr} with \code{certainty_size} corresponds
+to \code{METHOD=PPS_SYS} with \verb{CERTSIZE=} in SAS SURVEYSELECT, and
+\code{pps_multinomial} to \code{METHOD=PPS_WR}.
 
-With \code{pps_poisson}, both \code{n} and \code{frac} give a target expected total
-that includes certainty units, \code{frac} as the unrounded \code{frac * N} over
-the original pool. After \code{n_cert} certainty units are
-selected, the remaining probabilities are
-\code{pmin(1, (target - n_cert) * mos / sum(mos))} over the remaining units'
-sizes. Thus \code{n = 5} and \code{frac = 0.5} on ten units give the same
-probabilities, with or without a certainty rule. Clipping at one does not
-redistribute the excess to other units, so the expected size can fall
-below the target. \code{\link[=frame_summary]{frame_summary()}} reports both \code{n_target} and
-\code{n_expected}.
+For \code{pps_poisson}, \code{n} or \code{frac} gives the target expected sample size,
+certainty units included. The rest of the target is shared among the other
+units in proportion to \code{mos}, and a probability above 1 is set to 1 without
+redistributing the excess. The expected sample size after this step,
+\code{n_expected} in \code{\link[=frame_summary]{frame_summary()}}, can therefore be below the target
+\code{n_target} ("Fixed and random sample size" in \link{selection_methods}).
 }
 
 \section{Control sorting}{
-Control sorting orders the frame before selection, giving implicit
-stratification with the systematic and sequential methods (\code{systematic},
-\code{pps_systematic}, \code{pps_systematic_mr}, \code{pps_chromy}), where the sample
-spreads evenly across the sorted variables. Other methods accept \code{control}
-but get no implicit stratification from it. The sort can change which units a
-given seed draws, but the sample does not spread over the sorted variables. A
-coordinated \code{pps_sps} draw with \code{prn}, for example, keeps nothing of a sort
-by district. "Spreading the sample" in \link{selection_methods} compares the sort
-with the other ways to spread a sample.
+Use \code{control} to order the units before selection. For the systematic and
+sequential methods (\code{systematic}, \code{pps_systematic}, \code{pps_systematic_mr},
+\code{pps_chromy}), sorting is a form of implicit stratification. Units are
+selected at regular intervals along the sort order, of the cumulated
+measure of size for the PPS methods, which can spread the sample over the
+sorted variables. With the other methods, \code{control} is
+accepted and the sort can change which units are selected for a given seed,
+but the sample is not spread along it. With \code{\link[=stratify_by]{stratify_by()}}, the frame is
+sorted within each stratum.
 
-Nested sorting (the default, \code{control = c(var1, var2, var3)}) sorts
-ascending by each variable in turn. Serpentine sorting
-(\code{control = serp(var1, var2, var3)}) alternates direction at each
-hierarchy level, which minimizes the jumps between adjacent units. For a
-geographic hierarchy, the last district of region 1 is then adjacent to
-the last district of region 2.
-
-With \code{\link[=stratify_by]{stratify_by()}}, sorting is applied within each stratum, combining
-explicit stratification for variance control with implicit
-stratification for sample spread.
+Nested sorting (\code{control = c(var1, var2)}) is in ascending order by each
+variable in turn. In serpentine sorting (\code{\link[=serp]{serp()}}, Williams and Chromy 1980),
+the direction alternates at each level, so units adjacent in the sorted frame
+are also close in the hierarchy. See "Spreading the sample" in
+\link{selection_methods} for a comparison of control sorting with the other ways
+to spread a sample.
 }
 
 \examples{
-# Simple random sample of 100 EAs
-sampling_design() |>
+## Simple random sample of 100 EAs
+srs <- sampling_design() |>
   draw(n = 100) |>
   execute(bfa_eas, seed = 1)
+nrow(srs)
+summary(srs$.weight)
 
-# Stratified with different sizes per stratum (data frame)
+## A size per stratum or a total allocated across strata
+# The same total of 52 EAs, as 4 per region or allocated across the 13
+# regions in proportion to their number of EAs.
+per_region <- sampling_design() |>
+  stratify_by(region) |>
+  draw(n = 4) |>
+  execute(bfa_eas, seed = 12)
+allocated <- sampling_design() |>
+  stratify_by(region, alloc = "proportional") |>
+  draw(n = 52) |>
+  execute(bfa_eas, seed = 12)
+table(per_region$region)
+table(allocated$region)
+
+## Sample sizes from a data frame
 region_sizes <- data.frame(
   region = levels(bfa_eas$region),
   n = c(20, 12, 25, 18, 22, 16, 14, 15, 20, 18, 12, 10, 8)
@@ -492,16 +405,18 @@ sampling_design() |>
   draw(n = region_sizes) |>
   execute(bfa_eas, seed = 123)
 
-# PPS with certainty selection: EAs above 800 households are taken for
-# sure, the rest drawn with probability proportional to size
+## PPS with certainty selection
+# EAs with 800 households or more are selected with certainty, and the
+# others with probability proportional to size.
 sampling_design() |>
   stratify_by(region) |>
   draw(n = 100, method = "pps_brewer", mos = households,
        certainty_size = 800) |>
   execute(bfa_eas, seed = 3)
 
-# Systematic PPS on a frame sorted by province and commune, as many
-# household survey protocols ask, which spreads the EAs over both
+## Systematic PPS on a sorted frame
+# The EAs of each stratum are selected at regular intervals of the
+# cumulated households, along the frame sorted by province and commune.
 sampling_design() |>
   stratify_by(region, urban_rural) |>
   cluster_by(ea_id) |>
@@ -509,15 +424,17 @@ sampling_design() |>
        control = c(province, commune)) |>
   execute(bfa_eas, seed = 7)
 
-# Bernoulli sampling with expected n (converted to frac = 500/N)
+## Bernoulli sampling with an expected sample size
+# n = 500 is converted to frac = 500 / N.
 sampling_design() |>
   draw(n = 500, method = "bernoulli") |>
   execute(bfa_eas, seed = 42)
 
-# Systematic PPS with minimum replacement (SAS PPS_SYS). The largest EA
-# of Poura holds more than an eighth of its households, so it expects
-# 1.74 of 8 hits and is drawn once or twice, here twice. Each hit is a
-# row, numbered by `.draw_1`, with weight 1 / 1.74.
+## Systematic PPS with minimum replacement
+# The largest EA of Poura has more than an eighth of its households, so its
+# expected number of hits is 1.74 out of 8, and it is selected once or
+# twice, here twice. Each hit is a row, numbered by `.draw_1`, with weight
+# 1 / 1.74.
 poura <- subset(bfa_eas, commune == "Poura")
 poura_sample <- sampling_design() |>
   draw(n = 8, method = "pps_systematic_mr", mos = households) |>
@@ -526,17 +443,6 @@ as.data.frame(poura_sample)[c("ea_id", "households", ".draw_1", ".weight")]
 
 }
 \references{
-Deville, J.-C. and \enc{Tillé}{Tille}, Y. (2004). Efficient balanced
-sampling: the cube method. \emph{Biometrika}, 91(4), 893-912.
-
-\enc{Grafström}{Grafstrom}, A. (2012). Spatially correlated Poisson
-sampling. \emph{Journal of Statistical Planning and Inference}, 142(1),
-139-147. \doi{10.1016/j.jspi.2011.07.003}
-
-\enc{Grafström}{Grafstrom}, A., \enc{Lundström}{Lundstrom}, N. L. P. and
-Schelin, L. (2012). Spatially balanced sampling through the pivotal method.
-\emph{Biometrics}, 68(2), 514-520. \doi{10.1111/j.1541-0420.2011.01699.x}
-
 Ohlsson, E. (1995). Coordination of samples using permanent random
 numbers. In Cox, B. G. et al. (eds.), \emph{Business Survey Methods}, 153-169.
 Wiley. \doi{10.1002/9781118150504.ch9}
@@ -546,12 +452,10 @@ Williams, R. L. and Chromy, J. R. (1980). SAS sample selection MACROS.
 Conference}, 392-396.
 }
 \seealso{
-\code{\link[=sampling_design]{sampling_design()}} for creating designs,
-\code{\link[=stratify_by]{stratify_by()}} for stratification,
-\code{\link[=cluster_by]{cluster_by()}} for clustering,
-\code{\link[=execute]{execute()}} for running designs,
-\code{\link[=serp]{serp()}} for serpentine sorting,
-\link{variance_estimation} for how each method's variance is estimated
+\code{\link[=sampling_design]{sampling_design()}} for the stage grammar, \code{\link[=stratify_by]{stratify_by()}} and
+\code{\link[=cluster_by]{cluster_by()}} for the stage structure, \code{\link[=execute]{execute()}} to select units,
+\link{selection_methods} for the methods, \link{variance_estimation} for the variance
+of each method.
 
 Other design specification:
 \code{\link[=add_stage]{add_stage()}},

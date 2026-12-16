@@ -14,210 +14,251 @@ frame_summary(
 )
 }
 \arguments{
-\item{x}{A \code{tbl_sample} produced by \code{\link[=execute]{execute()}} that carries a
-frame digest, or a \code{sampling_design} restored by \code{\link[=read_design]{read_design()}}
-from a file written from an executed sample. That file's execution
-receipt carries the digest, so it supports next-round planning
-without the frame or the sample. With \code{frame}, any complete
-\code{sampling_design} will do.}
+\item{x}{A \code{tbl_sample} returned by \code{\link[=execute]{execute()}} with a frame digest, or a
+\code{sampling_design} restored by \code{\link[=read_design]{read_design()}} from a file written from
+an executed sample. The execution receipt in that file contains the
+digest, so the next round can be planned without the frame or the
+sample. With \code{frame}, \code{x} can also be a \code{sampling_design} whose stages
+all end with \code{\link[=draw]{draw()}}, and a sample is previewed from its design.}
 
-\item{frame}{Optional frame on which to preview what the design
-\emph{would} do, in a form \code{\link[=execute]{execute()}} accepts: one data frame for a
-shared hierarchy, or an ordered list of stage registers. No
-sampling is performed, no random numbers are drawn, and
-\code{.Random.seed} is left as it was. See "Previewing a design" below.}
+\item{frame}{Optional. A frame on which to preview the design, in a form
+that \code{\link[=execute]{execute()}} accepts: one data frame for all stages, or a list of
+stage registers in stage order. No unit is selected, no random number
+is used, and \code{.Random.seed} is unchanged. See the section "Previewing a
+design".}
 
 \item{...}{Must be empty. Arguments after it are matched by exact name.}
 
-\item{stages}{An integer vector of stage numbers to report, or
-\code{NULL} (default) for all recorded stages. With \code{frame}, only the
-stages up to the last one named are resolved, so the frame needs the
-variables of those stages only, as \code{\link[=execute]{execute()}} does with \code{stages}.}
+\item{stages}{An integer vector of stage numbers to report, or \code{NULL},
+the default, for every recorded stage. With \code{frame}, only the stages up
+to the last one named are resolved, so the frame requires the variables
+of those stages only, as with \code{stages} in \code{\link[=execute]{execute()}}.}
 
-\item{scope}{Denominator basis for population sizes and take rates.
-\code{"eligible"} (default) counts the units eligible for the recorded
-execution. \code{"universe"} reports denominators only where the digest
-covers the full population hierarchy. A denominator the recorded
-scope cannot support is \code{NA}, never invented.}
+\item{scope}{The population counted in \code{N} and in the realized sampling
+rates. With \code{"eligible"}, the default, the units eligible at the
+recorded execution. With \code{"universe"}, the whole population of the
+stage, where the digest covers it. A size that the digest cannot give
+is \code{NA}.}
 
-\item{detail}{Resolution of the report: \code{"stage"} (one row per
-stage), \code{"pool"} (one row per selection pool and realization), or
-\code{"unit"} (one row per population unit, only for stages that
-retained a unit-level representation).}
+\item{detail}{The level of the report: \code{"stage"} for one row per stage,
+\code{"pool"} for one row per selection pool and replicate, or \code{"unit"} for
+one row per population unit of the stages whose digest stores units.}
 }
 \value{
-A tibble. Its \code{scope} column states how complete the
-underlying representation is (\code{"eligible"}, \code{"universe"},
-\code{"conditional"}, \code{"partial"}, or \code{"unknown"}).
-
-For \code{detail = "stage"}, one row per stage with \code{stage}, \code{unit_level},
-\code{scope}, \code{chance_kind}, \code{probabilities}, \code{storage}, \code{n_pools}, \code{n_capped},
-\code{N}, \code{n_target}, \code{n_expected}, \code{n_certainty}, \code{n_moved}, \code{n_tied},
-\code{n_realized}, and \code{take_rate}. \code{n_capped} counts the stage's pools whose
-\code{capped} is \code{TRUE} at \code{detail = "pool"}, and is \code{NA} when any of them is
-\code{NA}. Like \code{n_pools}, it counts pools without weighting, so in a preview it
-counts candidate pools. \code{n_moved} is the number of units an allocation
-method moved away from strata it saturated, which \code{n_target} no longer
-shows. A preview reports it, rolled up like \code{n_target}. It is \code{NA} for a
-stage without an allocation method and on a recorded digest, which does not
-keep it. \code{n_tied} counts the pools marked \code{tied} at \code{detail = "pool"},
-without weighting, and is \code{NA} in the same cases. \code{n_certainty} adds up the
-pools' \code{n_certainty}, rolled up like \code{n_target}. A design that sets
-\code{reserve} in \code{\link[=draw]{draw()}} adds \code{n_reserve}, the reserve units its pools list
-after their take, rolled up like \code{n_target}. \code{n_expected} and \code{n_realized}
-then count the whole list, take and reserve. A design that sets
-\code{variance_strata} in \code{\link[=stratify_by]{stratify_by()}} adds \code{n_variance_strata}, the variance
-strata holding units drawn outside certainty, read from the frame in a
-preview and from the sample's rows otherwise. It is \code{NA} for a stage that
-declares none, for a design restored with a receipt, which holds no rows,
-and when the grouping does not fit the frame.
-
-For \code{detail = "pool"}, one row per selection pool and realization
-with \code{stage}, \code{pool_id}, \code{replicate}, \code{parent_unit}, \code{pool_key}, any
-stratum label columns, \code{N}, \code{n_target}, \code{n_expected}, \code{n_certainty},
-\code{n_realized}, \code{scope}, \code{chance_status}, \code{chance} (the constant per-unit
-chance where one applies, \code{NA} otherwise), \code{take_rate}, \code{capped}, and
-\code{tied}, and \code{n_reserve} when the design sets \code{reserve}.
-\code{replicate} is \code{1} for an ordinary execution. \code{parent_unit} is the
-number of the unit of the stage above that holds the pool, with that
-stage's units numbered pool by pool, and \code{NA} on a first-stage pool.
-Pools with the same \code{parent_unit} lie in the same unit. \code{pool_key} names the
-pool in the frame's values, its parent path then its stratum, as the
-\code{pool_keys} field of a condition from \code{\link[=execute]{execute()}} does. Only a
-preview can name pools, so it is \code{NA} on a recorded digest, and on a
-first-stage pool without strata. In a replicated execution, \code{pool_id}
-identifies the shared structural pool and the key is \code{stage},
-\code{pool_id}, and \code{replicate}. Stratum columns are \code{NA} for stages that
-do not use them.
-
-\code{capped} marks a pool that could not supply the executable target
-it was given. It is always \code{FALSE} on a random-size stage, and \code{NA}
-for a shortfall when no design is available to record which kind of
-stage it is. A stratum that an allocation method had already
-reduced to its population is \code{FALSE}, because \code{n_target} records
-the post-redistribution target. \code{execute()} reports that event as
-\code{samplyr_message_allocation_capped} or, when the stage takes
-everything within reach, \code{samplyr_warning_census} (see
-\link{execution_conditions}).
-
-\code{n_certainty} counts the units of a pool whose chance is 1, so a
-pool taken whole counts all of its units. Before the draw it shows
-which pools a fixed-size PPS stage will take units from with
-certainty (see the certainty section of \code{\link[=draw]{draw()}}). After the draw it
-comes from the stored chances or from the sample's \code{.certainty_k}
-column, and it is \code{NA} when neither is available. A stage drawn with
-replacement or minimum replacement has expected hits for chances, so
-it counts the units its certainty rule took, and is \code{NA} without a
-rule.
-
-\code{tied} marks a pool whose allocated take was decided by a tie in the
-rounding: its remainder equals that of a stratum on the other side of
-the cut, and the rule in \code{\link[=stratify_by]{stratify_by()}} chose which got the extra
-unit. A preview reports it under an allocation method, and it is \code{NA}
-otherwise and on a recorded digest.
-
-For \code{detail = "unit"}, one row per population unit of each stage
-that stored units, with \code{stage}, \code{pool_id}, \code{unit_id},
-\code{unit_order}, \code{chance}, \code{is_certainty}, \code{n_descendants},
-\code{is_selected}, and \code{n_hits}. Stages that stored only a constant or a
-chance distribution contribute no rows, and requesting such a stage
-explicitly is an error.
+A tibble, with the columns given in the sections "Stage detail",
+"Pool detail" and "Unit detail". Its \code{scope} column is \code{"universe"}
+when the record covers the whole population of the stage, and
+\code{"eligible"} when it covers the units eligible at execution.
 }
 \description{
-An executed sample can carry a frame digest, a compact record of the
-frames, selection pools, resolved selection chances, and allocation
-that each stage encountered at execution time. \code{frame_summary()}
-turns that record into tibbles, so the structure of the selection
-stays readable after the original frame has gone away.
-}
-\details{
-\code{take_rate} is \code{n_realized / N}, not an inclusion probability, and
-the two differ for unequal-probability designs. \code{chance_kind} states
-what the recorded chances mean: first-order inclusion probabilities
-for without-replacement stages, expected hits for with-replacement
-stages. \code{probabilities} is the stage's probability tier (see
-\link{sample_columns}): \code{"exact"} when the recorded chances equal the
-design's true first-order chances, \code{"approximate"} when the method
-achieves them only to a documented approximation, and \code{NA} for
-digests recorded before the field existed.
+\code{frame_summary()} reports the frame digest of an executed sample, the
+record of the frames, selection pools, allocation and first-order values
+of each stage at execution. The report remains available after the frame is no
+longer at hand. With \code{frame}, it previews the same report for a design
+before any unit is selected.
 
-The allocation columns distinguish three quantities:
+The first-order value of a unit is its inclusion probability at a stage
+drawn without replacement, and its expected number of hits at a stage
+drawn with replacement or with minimum replacement. Both are expected
+numbers of selections, the term used below for either. The column
+\code{chance} contains this value.
+}
+\section{Sample sizes}{
+
+Three columns give the size of a pool or a stage.
 \itemize{
-\item \code{n_target} is the nominal count requested by the design, before
-execution-time population limits, probability capping, or
-certainty overflow. For a random-size design specified with
-\code{frac}, it is \code{N * frac} and may be fractional.
-\item \code{n_expected} is the sum of the final resolved inclusion
-probabilities or expected hits. Probability capping or other
-feasibility adjustments can make it differ from \code{n_target}.
-\item \code{n_realized} is the number of selected units or occurrences.
+\item \code{n_target} is the size requested by the design, before the limits of
+the population, the capping of probabilities or the overflow of
+certainty units. With \code{frac}, it is \code{N * frac} and can be fractional.
+It is \code{NA} when the design gives no nominal size.
+\item \code{n_expected} is the sum of the expected numbers of selections, after
+capping. Capping can make it
+smaller than \code{n_target}.
+\item \code{n_realized} is the number of units selected, or of hits at a stage
+drawn with replacement.
 }
 
-The three often coincide for a feasible fixed-size design. Under
-Bernoulli and Poisson sampling, \code{n_realized} varies around
-\code{n_expected} and \code{n_target} keeps the nominal expectation.
-\code{n_target} is \code{NA} only when no nominal count can be recovered, as
-from an older digest or a method with unspecified target semantics.
-
-In a replicated execution, stage detail reports the realized
-allocation when every replicate shares it, and \code{NA} for \code{n_realized}
-and \code{take_rate} otherwise. Pool detail has one row per pool and
-replicate even when the replicates agree, with population and design
-columns repeated, so select one replicate before using it as a
-next-round planning frame. Unit detail spans the stacked replicates:
-\code{is_selected} marks units selected in at least one and \code{n_hits}
-counts occurrences across all, so a without-replacement unit can show
-\code{n_hits > 1}. The per-replicate trace is the \code{replicate} column of
-the digest's selected units. A replicated multi-stage execution
-records only the stage prefix every replicate shares, because
-later-stage pools hang off each replicate's own selected parents, and
-\code{frame_summary()} says so.
-
-A materialized occasion carries the digest of the realization it was
-activated from: its master's, or, while the master's later stages are
-drawn one occasion at a time, the master's stages and the pools of the
-cohorts or periods it takes. A master whose panels hold several cohorts
-records every cohort drawn so far, its pools keyed by the occasion the
-cohort opened at. Stage detail then has a \code{cohort} column and one row
-per cohort of a stage drawn by cohort, and pool detail a \code{cohort}
-column. Both also have \code{n_excluded}, the units of the listing that the
-cohort left out because earlier cohorts drew them (see
-\link{panel_assignment}). These columns are absent otherwise.
-
-A digest whose sample was modified after execution (rows, weights,
-or design columns changed) is reported as invalidated and refused.
+The three are often equal for a fixed-size design. Under Bernoulli and
+Poisson sampling, \code{n_realized} varies around \code{n_expected}.
+\code{realized_sampling_rate} is \code{n_realized / N}. It is not an inclusion
+probability, and the two differ under unequal probabilities.
 }
+
+\section{Stage detail}{
+
+One row per stage, with these columns.
+
+\describe{
+\item{\code{stage}, \code{unit_level}}{The stage number, and whether its units
+are elements or clusters.}
+\item{\code{scope}}{The population covered by the record of the stage.}
+\item{\code{chance_kind}}{\code{"inclusion_probability"} or \code{"expected_hits"}.}
+\item{\code{probabilities}}{\code{"exact"} when the recorded values are the
+first-order values of the design, \code{"approximate"} when the method
+reaches them only approximately, as described in \link{sample_columns},
+and \code{NA} when the tier is not recorded.}
+\item{\code{storage}}{How the digest stores the values: \code{"constant"}, one
+value per pool, \code{"units"}, one value per unit, or \code{"quantiles"}, a
+distribution.}
+\item{\code{n_pools}, \code{n_capped}, \code{n_tied}}{The number of pools, of pools
+whose \code{capped} is \code{TRUE}, and of pools whose \code{tied} is \code{TRUE}, at
+\code{detail = "pool"}. In a preview they count candidate pools.
+\code{n_capped} is \code{NA} when \code{capped} is \code{NA} for a pool. \code{n_tied} is \code{NA}
+without an allocation method and on a recorded digest.}
+\item{\code{N}, \code{n_target}, \code{n_expected}, \code{n_realized},
+\code{realized_sampling_rate}}{The sizes described in the section "Sample
+sizes".}
+\item{\code{n_certainty}}{The total of the pools' \code{n_certainty}.}
+\item{\code{n_moved}}{The number of units that an allocation method moved
+from the strata it allocated in full to other strata. It is \code{NA}
+without an allocation method and on a recorded digest.}
+\item{\code{n_reserve}}{With \code{reserve} in \code{\link[=draw]{draw()}}, the number of reserve
+units. \code{n_expected} and \code{n_realized} then count the main sample and
+the reserve together.}
+\item{\code{n_variance_strata}}{With \code{variance_strata} in \code{\link[=stratify_by]{stratify_by()}},
+the number of variance strata that contain units selected outside
+certainty, counted on the frame in a preview and on the rows of the
+sample otherwise. It is \code{NA} at a stage without variance strata, when
+it is read from the stored digest of a design restored from a file,
+and when the grouping does not match the frame.}
+}
+
+Below the first stage, the sizes of a preview are the totals over the
+candidate pools weighted by the probability that their parent unit is
+selected, which gives the expected size of the stage.
+}
+
+\section{Pool detail}{
+
+One row per selection pool and replicate, with these columns.
+
+\describe{
+\item{\code{stage}, \code{pool_id}, \code{replicate}}{The key of the row.
+\code{replicate} is 1 without replicates.}
+\item{\code{parent_unit}}{The number of the unit of the stage above that
+contains the pool, with the units of that stage numbered pool by
+pool. It is \code{NA} at the first stage.}
+\item{\code{pool_key}}{The pool named by the values of the frame, its
+parent units, then its stratum, as in the \code{pool_keys} field of a
+condition raised by \code{\link[=execute]{execute()}}. It is given in a preview only, and
+is \code{NA} for a first-stage pool without strata.}
+\item{Stratum columns}{The stratum of the pool, \code{NA} at a stage
+without strata.}
+\item{\code{N}, \code{n_target}, \code{n_expected}, \code{n_realized},
+\code{realized_sampling_rate}}{The sizes described in the section "Sample
+sizes".}
+\item{\code{n_certainty}}{At a stage drawn without replacement, the number
+of units of the pool with inclusion probability 1, so a pool selected
+in full counts all its units. In a preview, it
+shows the pools in which a fixed-size PPS stage selects units with
+certainty, as described in \code{\link[=draw]{draw()}}. After the draw, it is read from
+the stored values or from the \code{.certainty_k} column, and is \code{NA}
+when neither is available. At a stage drawn with replacement or with
+minimum replacement, it counts the units selected with certainty
+under the rule of the stage, and is \code{NA} without a rule.}
+\item{\code{scope}, \code{chance_status}}{The population covered, and the
+source of the values: \code{"executed"} for a pool of the realization,
+\code{"design_resolved"} for a pool not reached by the realization whose
+values were computed from the design.}
+\item{\code{chance}}{The expected number of selections of every unit of the
+pool when they share one, and \code{NA} otherwise.}
+\item{\code{capped}}{\code{TRUE} for a pool smaller than the sample size it was
+given. It is \code{FALSE} at a stage of random size, and \code{NA} when the
+digest does not record the kind of stage. It is also \code{FALSE} for a
+stratum that an allocation method already reduced to its population,
+because \code{n_target} is then the size after reallocation. \code{\link[=execute]{execute()}}
+reports that case with a message, or with a warning when every unit
+within reach is selected, as described in \link{execution_conditions}.}
+\item{\code{tied}}{\code{TRUE} for a pool whose allocated size was decided by a
+tie in the rounding: its remainder equals that of a stratum on the
+other side of the cut, and the rule described in \code{\link[=stratify_by]{stratify_by()}}
+chose the stratum that receives the extra unit. It is given in a
+preview with an allocation method, and is \code{NA} otherwise.}
+\item{\code{n_reserve}}{With \code{reserve} in \code{\link[=draw]{draw()}}, the number of reserve
+units of the pool.}
+}
+}
+
+\section{Unit detail}{
+
+One row per population unit of each stage whose digest stores units,
+with \code{stage}, \code{pool_id}, \code{unit_id}, \code{unit_order}, \code{chance},
+\code{is_certainty}, \code{n_descendants}, \code{is_selected} and \code{n_hits}. With
+\code{frame_digest = "full"} in \code{\link[=execute]{execute()}}, a stage whose values differ
+within a pool stores units. A stage stored as a constant or as a
+distribution adds no row, and naming it in \code{stages} is an error.
+}
+
+\section{Replicates}{
+
+At \code{detail = "stage"}, \code{n_realized} and \code{realized_sampling_rate} are
+given when every replicate has the same realized sizes, and are \code{NA}
+otherwise. At \code{detail = "pool"}, each pool has one row per replicate,
+with the population and design columns repeated, so keep one replicate
+before using the table as a frame for the next round. At
+\code{detail = "unit"}, \code{is_selected} is \code{TRUE} for a unit selected in at
+least one replicate, and \code{n_hits} counts its selections over all
+replicates, so it can exceed 1 at a stage without replacement. With
+several stages, the digest records only the stages that every replicate
+shares, because the pools of a later stage depend on the units selected
+in each replicate, and \code{frame_summary()} gives a message.
+}
+
+\section{Digests of later stages and occasions}{
+
+When one frame is used for every stage, the digest of a later stage also
+contains the pools not reached by the realization, with
+\code{chance_status = "design_resolved"}, so the sizes for
+\code{scope = "universe"} are complete without the frame. When a sample is
+continued, the digest of the input sample is extended, and no digest is
+recorded when the input has no valid digest. No digest is recorded for a
+replicated execution of several phases or a replicated continuation.
+
+An occasion returned from a master contains the digest of the master.
+When the later stages of the master are drawn one occasion at a time, it
+contains the stages of the master and the pools of its cohorts or
+periods. A master whose panels have several cohorts records every cohort
+drawn so far. Stage and pool detail then have a \code{cohort} column, with one
+stage row per cohort at a stage drawn by cohort, and an \code{n_excluded}
+column, the number of units of the listing excluded because an earlier
+cohort selected them, as described in \link{panel_assignment}.
+
+The digest of a sample modified after execution, in its rows, weights or
+design columns, is invalidated, and \code{frame_summary()} stops with an
+error.
+}
+
 \section{Previewing a design}{
 
-With \code{frame}, every selection pool is enumerated and every chance
-resolved, but nothing is selected. An allocation can be inspected
-before it is committed to, and a design restored from a file can be
-checked against next occasion's frame. \code{n_realized} and \code{take_rate} are
-\code{NA}, as are \code{is_selected} and \code{n_hits} at \code{detail = "unit"}. Every
-other column, and the shape of the table, matches a recorded digest,
-so the two are directly comparable.
+With \code{frame}, every selection pool is listed and every first-order value
+is computed, but no unit is selected, so an allocation can be checked before
+the draw, and a design restored from a file can be checked against the
+frame of the next occasion. \code{n_realized}, \code{realized_sampling_rate},
+\code{is_selected} and \code{n_hits} are \code{NA}. The other columns are those of a
+recorded digest, so the two tables can be compared directly.
 
-A frame of primary units can be previewed before the frames below it
-exist. \code{frame_summary(design, frame, stages = 1)} checks the chances of
-the first stage, certainty included, on a frame that lacks the cluster
-or size variables of later stages.
+A frame of primary units can be previewed before the frames of later
+stages exist. \code{frame_summary(design, frame, stages = 1)} computes the
+first-order values of the first stage, certainty units included, on a frame without
+the cluster or size variables of later stages.
 
-At \code{detail = "pool"}, a stage below a clustered stage reports one pool
-per \emph{candidate} parent, and its \code{n_target} is what that stage would
-take \strong{given that parent is selected}, such as how many households
-to list in a selected cluster. At \code{detail = "stage"}, those pools are
-rolled up weighted by the probability each parent is selected, so the
-row reports the \strong{expected} stage size rather than the total over
-every candidate. A design taking 10 of 100 clusters and 5 units in
-each reports \code{n_target = 50} at stage 2, not 500. With fixed stage
-sizes this is also the exact size. Where per-parent takes vary (\code{frac}
-over unequal clusters, for instance) the realized size varies around
-it.
+At \code{detail = "pool"}, the pools of a stage below a clustered stage are
+formed within each candidate parent unit, one per stratum of the stage.
+The \code{n_target} of a pool is its size if the parent unit is selected,
+such as the number of households to list in a selected cluster. At
+\code{detail = "stage"}, these sizes are weighted by the probabilities of the
+parent units. A design that selects 10 of 100 clusters and 5 units in
+each has \code{n_target = 50} at stage 2, not 500. This is the realized size
+when the stage above selects a fixed number of parent units and every
+pool has the same fixed size and can supply it. Otherwise, as when the
+sizes differ between parent units, with \code{frac} over clusters of unequal
+sizes, or below a stage of random size, the realized size depends on the
+parent units selected and varies around it.
 
-Not every design can be previewed. A stage below a with-replacement
-stage is refused, because the number of times each parent is hit is
-random, and so is a design whose non-final stage selects elements,
-which cannot be executed either.
+A preview requires every stage above the last stage reported to be drawn
+without replacement, because the number of hits of a parent unit at a
+stage drawn with replacement or with minimum replacement is random. Every stage above the last one
+must also select clusters, as for \code{\link[=execute]{execute()}}.
 }
 
 \examples{
@@ -226,7 +267,7 @@ frame <- data.frame(
   stratum = rep(c("A", "B"), each = 10)
 )
 
-# Fixed-size allocation: target, expectation, and realization agree.
+## Fixed-size allocation: the three sizes are equal
 fixed <- sampling_design() |>
   stratify_by(stratum) |>
   draw(n = 3) |>
@@ -234,14 +275,12 @@ fixed <- sampling_design() |>
 frame_summary(fixed)
 allocation_columns <- c(
   "stage", "pool_id", "replicate", "stratum", "N",
-  "n_target", "n_expected", "n_realized", "take_rate"
+  "n_target", "n_expected", "n_realized", "realized_sampling_rate"
 )
 fixed_pools <- frame_summary(fixed, detail = "pool")
 print(fixed_pools[allocation_columns], width = Inf)
 
-# The same report before anything is drawn: pass the frame instead.
-# Nothing is selected and no random numbers are used, so an allocation
-# can be checked before it is committed to.
+## The same report before the draw, with the frame
 planned <- sampling_design() |>
   stratify_by(stratum) |>
   draw(n = 3)
@@ -251,8 +290,8 @@ print(
   width = Inf
 )
 
-# A short pool before drawing: one of three villages holds fewer
-# households than the take of 4, and the preview names it.
+## A pool smaller than its sample size
+# Village v2 has 3 households, and the design selects 4 in each village.
 villages <- data.frame(
   village = rep(c("v1", "v2", "v3"), c(6, 3, 8)),
   household = 1:17
@@ -267,7 +306,7 @@ frame_summary(two_stage, villages)[c("stage", "n_pools", "n_capped")]
 short <- frame_summary(two_stage, villages, detail = "pool")
 short[short$capped, c("stage", "pool_key", "N", "n_target")]
 
-# Random-size allocation: one scalar row per pool and replicate.
+## Random-size allocation: one row per pool and replicate
 random_sample <- sampling_design() |>
   stratify_by(stratum) |>
   draw(frac = 0.3, method = "bernoulli", on_empty = "silent") |>
@@ -275,8 +314,7 @@ random_sample <- sampling_design() |>
 random_pools <- frame_summary(random_sample, detail = "pool")
 print(random_pools[allocation_columns], width = Inf)
 
-# Probability capping can make the resolved expectation smaller
-# than the nominal target.
+## Capping makes the expected size smaller than the target
 pps_frame <- data.frame(id = 1:20, mos = c(100, rep(1, 19)))
 capped <- sampling_design() |>
   draw(n = 5, method = "pps_poisson", mos = mos, on_empty = "silent") |>
@@ -287,15 +325,15 @@ print(
   width = Inf
 )
 
-# Full digests support anonymous unit-level inspection.
+## Unit detail from a full digest
 full <- sampling_design() |>
   draw(n = 5, method = "pps_brewer", mos = id) |>
   execute(frame, seed = 42, frame_digest = "full")
 head(frame_summary(full, detail = "unit"))
 
-# Before drawing, the pools a PPS stage will take units from with
-# certainty. Poura's largest urban EA holds more than 1/12 of its
-# households, so 12 EAs drawn by size include it for sure.
+## Certainty units of a PPS stage before the draw
+# The largest urban EA of Poura has more than 1/12 of the households,
+# so a sample of 12 EAs drawn by size selects it with certainty.
 poura <- subset(bfa_eas, commune == "Poura" & urban_rural == "Urban")
 by_size <- sampling_design() |>
   draw(n = 12, method = "pps_systematic", mos = households)

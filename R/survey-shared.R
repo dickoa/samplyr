@@ -1,17 +1,16 @@
 #' Replicate weights for a sample whose weights were shared
 #'
-#' The ordering is the whole content of this function. Weight sharing is
-#' linear in the source weights, so the recorded operator can be applied to a
-#' replicate weight system exactly as it is applied to the base weights. What
-#' it cannot do is act on replicate weights that were built from the target
-#' rows: those rows were never sampled, and resampling them would describe a
-#' selection that did not happen.
+#' The function fixes the order of two operations. Weight sharing is linear
+#' in the source weights, so the recorded operator is applied to each
+#' replicate weight as it is applied to the base weights. Replicate weights
+#' built from the target rows would be wrong, because those rows were not
+#' sampled and resampling them describes a selection that did not happen.
 #'
-#' So the source sample is replicated first, by its own design and through the
-#' ordinary path, and the transformation is applied inside every replicate.
-#' Every restriction the source export carries (unequal probability, Poisson,
-#' systematic, balanced, spatial) reaches the user from that call, because it
-#' is that call: sharing weights makes no replicate method more exact.
+#' The source sample is therefore replicated first, by its design and
+#' through the usual export, and the operator is applied in each replicate.
+#' Every restriction of the source export (unequal probability, Poisson,
+#' systematic, balanced, spatial) is raised by that call, and sharing
+#' weights makes no replicate method more exact.
 #'
 #' @return A `svyrep.design` over the target rows.
 #' @noRd
@@ -31,12 +30,12 @@ svrep_from_shared_weights <- function(
   if (nrow(x) == 0L) {
     abort_samplyr(
       c(
-        "{.fn as_svrepdesign} cannot replicate a shared sample with no
-         rows.",
-        "x" = "No selected source unit is linked to a target, so the
-               replicates have no row to carry their weights.",
-        "i" = "{.fn as_svydesign} keeps each source unit as a zero row, and
-               gives the estimates of zero their variance of zero."
+        "{.fn as_svrepdesign} requires at least one row in the result of
+         {.fn share_weights}.",
+        "x" = "No selected source unit is linked to a target unit, so the
+               result has no row for the replicate weights.",
+        "i" = "Check that {.arg by} matches the source sample to the columns
+               of {.arg links} that contain the same identifiers."
       ),
       class = "samplyr_error_svrep_conversion_failed",
       call = call
@@ -45,13 +44,13 @@ svrep_from_shared_weights <- function(
   # Restore target rows to the operator's recorded order.
   pos <- align_share_rows(x, record, "as_svrepdesign", call = call)
 
-  # Refuse unsupported shared-weight replication here.
-  # The generalized replicates carry a two-phase source.
+  # Stop here on a source that the replicate type does not support.
+  # The generalized replicate types accept a two-phase source.
   survey_validate_phase_support(
     record$source_sample,
     allow_twophase = type %in% genrep_types,
     fn_name = "as_svrepdesign",
-    advice = shared_twophase_source_advice(),
+    message = shared_twophase_source_message(type),
     class = "samplyr_error_share_weights_twophase_source",
     call = call
   )
@@ -64,7 +63,7 @@ svrep_from_shared_weights <- function(
     !!!dots
   )
 
-  # The zero rows of empty units follow the source rows and reach no target.
+  # The zero rows of empty units follow the source rows and have no target.
   source_rows <- share_source_rows(
     record$source_sample,
     source_rep,
@@ -104,7 +103,7 @@ svrep_from_shared_weights <- function(
   )
   result <- compress_replicate_weights(result, dots[["compress"]])
 
-  # Carry the source approximation flag to target rows.
+  # Copy the approximation flag of the source to the target rows.
   attr(result, "samplyr_systematic_variance") <-
     attr(source_rep, "samplyr_systematic_variance")
   attr(result, "samplyr_weight_share") <- list(
@@ -124,11 +123,11 @@ svrep_from_shared_weights <- function(
 #' The rows of a source's replicate export, in the source's own order
 #'
 #' The share operator reads the source rows in the order they were
-#' recorded. The generalized types list a sample's rows in draw order, by
-#' `.sample_id`, so there each source row is found by its id, and a row
-#' that cannot be found is refused rather than read by position. The other
-#' types, and a source whose ids do not identify its rows, keep the
-#' source's own order.
+#' recorded. The generalized types return the rows of a sample in draw
+#' order, by `.sample_id`, so each source row is found by its id there, and
+#' a row that is not found stops with an error rather than being read by
+#' position. The other types, and a source whose ids do not identify its
+#' rows, keep the order of the source.
 #' @noRd
 share_source_rows <- function(
   source,
@@ -157,11 +156,11 @@ share_source_rows <- function(
   ) {
     abort_samplyr(
       c(
-        "The replicate export cannot match its source rows to the recorded
-         weight sharing.",
-        "x" = "The {.val {type}} replicates list the source's rows by
-               {.field .sample_id}, and some source rows were not found
-               there once each."
+        "{.fn as_svrepdesign} requires each row of the source sample to
+         appear exactly once in the replicate design.",
+        "x" = "The {.val {type}} replicate design identifies the source rows
+               by {.field .sample_id}, and some source rows are absent from it
+               or appear more than once."
       ),
       class = "samplyr_error_weight_share_misaligned",
       call = call
@@ -170,21 +169,23 @@ share_source_rows <- function(
   at
 }
 
-#' Say what the export does with source units linked to no target
+#' Warn that source units linked to no target are exported as zero rows
 #'
-#' A zero row keeps an unlinked source unit in the variance as a zero total
-#' and needs `na.rm = TRUE`.
+#' A zero row includes an unlinked source unit in the variance with a total
+#' of 0, and estimates then require `na.rm = TRUE`.
 #' @noRd
 warn_share_unlinked <- function(n_zero, call = caller_env()) {
   if (n_zero > 0L) {
     warn_samplyr(
       c(
-        "{n_zero} selected source unit{?s} {?is/are} linked to no target, so
-         the export adds a zero row for {?it/each}.",
-        "i" = "A zero row has weight 0, so totals and counts are unchanged,
-               and it keeps the unit in the variance as a zero total.",
-        "i" = "Its target variables hold {.code NA}, so estimates need
-               {.code na.rm = TRUE}."
+        "{n_zero} selected source unit{?s} {?is/are} linked to no target
+         unit, and {.fn as_svydesign} exports {?it/each} as a row with
+         weight 0.",
+        "i" = "Totals and counts are unchanged, and the variance includes
+               {cli::qty(n_zero)}{?this unit/these units} with a total of 0.",
+        "i" = "The target variables of {cli::qty(n_zero)}{?this row/these
+               rows} are
+               {.code NA}, so estimates require {.code na.rm = TRUE}."
       ),
       class = "samplyr_warning_export_empty_parent",
       n_empty = n_zero,
@@ -202,12 +203,10 @@ warn_share_unlinked <- function(n_zero, call = caller_env()) {
 #' `z_j = sum_i (L_ji / L_i) y_i`.
 #'
 #' `z` depends on the variable being analyzed, so it cannot be formed in
-#' advance. Expanding one row per contribution instead, weighted by the
-#' recorded coefficient times the source weight, makes survey form `z` inside
-#' each primary sampling unit for whatever variable it is given. That is exact
-#' for any link structure, and needs no condition on how many source units
-#' reach a target, which is what an earlier draft's cluster-level shortcut
-#' would have required.
+#' advance. With one row per contribution, weighted by the recorded
+#' coefficient times the source weight, survey forms `z` within each primary
+#' sampling unit for any variable. This is exact for any link structure, and
+#' requires no condition on the number of source units linked to a target.
 #'
 #' The rows of the result are contributions, not target units, so there are
 #' more of them than the transformation returned. No estimate is affected: a
@@ -228,12 +227,13 @@ svydesign_from_shared_weights <- function(
   if ("pps" %in% names(dots)) {
     abort_samplyr(
       c(
-        "{.arg pps} describes the source sample, not its contributions.",
-        "i" = "A joint-probability matrix is indexed by the rows of the
-               sample it was computed for, and this export expands one row
-               per source-target contribution.",
+        "{.arg pps} must not be given for the result of
+         {.fn share_weights}.",
+        "i" = "A matrix of joint inclusion probabilities is indexed by the
+               rows of the source sample, and {.fn as_svydesign} exports one
+               row per contribution of a source unit to a target unit.",
         "i" = "Use {.fn as_svrepdesign}, which replicates the source design
-               and applies the sharing inside every replicate."
+               and applies the weight sharing in each replicate."
       ),
       class = "samplyr_error_share_weights_pps",
       call = call
@@ -253,7 +253,7 @@ svydesign_from_shared_weights <- function(
     source_sample,
     allow_twophase = FALSE,
     fn_name = "as_svydesign",
-    advice = shared_twophase_source_advice(),
+    message = shared_twophase_source_message(),
     class = "samplyr_error_share_weights_twophase_source",
     call = call
   )
@@ -262,7 +262,7 @@ svydesign_from_shared_weights <- function(
   # Only the names execution writes are samplyr's, as in execute().
   carried <- setdiff(names(target), samplyr_reserved_names(names(target)))
 
-  # Generated source columns avoid the target columns carried alongside.
+  # Generated source columns avoid the target columns included in the result.
   parts <- share_contribution_frame(
     source_sample,
     systematic_variance,
@@ -277,11 +277,18 @@ svydesign_from_shared_weights <- function(
   if (length(clash) > 0) {
     abort_samplyr(
       c(
-        "A target column has the name of a source design column.",
-        "x" = "Conflicting: {.field {clash}}.",
-        "i" = "The exported design describes the source selection, and these
-               names carry its strata, its units or its population counts.
-               Rename the target columns before sharing."
+        "Each target column must have a name different from the design
+         columns of the source sample.",
+        "x" = "{.field {clash}} {?is a target column and a design
+               column/are target columns and design columns} of the source
+               sample.",
+        "i" = "{.fn as_svydesign} exports the design of the source sample,
+               and {cli::qty(length(clash))}{?this column contains/these
+               columns contain} its strata, its sampling units or its
+               population sizes.",
+        "i" = "Rename the target
+               {cli::qty(length(clash))}column{?s} before
+               {.fn share_weights}."
       ),
       class = "samplyr_error_share_weights_columns",
       call = call
@@ -303,7 +310,7 @@ svydesign_from_shared_weights <- function(
   }
   rownames(expanded) <- NULL
 
-  # As every one-phase export, so a census of the source is restated.
+  # As in every one-phase export, a census of the source is restated.
   result <- survey_svydesign(
     c(
       list(
@@ -342,15 +349,15 @@ svydesign_from_shared_weights <- function(
 
 #' The source design, resolved before the rows are expanded
 #'
-#' The order is the whole of it. `spec_survey_ids()` returns `~1` for an
-#' unclustered design, meaning every row is a primary sampling unit, and
-#' synthesizes an element identifier as a row counter. Either one computed
-#' *after* expansion would make each contribution its own unit and split the
-#' variance into pieces that are not independent. So the identifiers are
-#' resolved on the source sample and carried through the expansion, and an
-#' unclustered design is given an explicit source-unit identifier rather than
-#' left at `~1`. Every column added takes a name free in the source sample
-#' and in `taken`, the target columns the expansion carries.
+#' `spec_survey_ids()` returns `~1` for an unclustered design, meaning every
+#' row is a primary sampling unit, and synthesizes an element identifier as a
+#' row counter. Either one computed *after* expansion would make each
+#' contribution a separate unit and split the variance into pieces that are not
+#' independent. The identifiers are therefore resolved on the source sample
+#' and copied through the expansion, and an unclustered design is given an
+#' explicit source-unit identifier instead of `~1`. Every added column has a
+#' name absent from the source sample and from `taken`, the target columns
+#' copied into the expansion.
 #' @noRd
 share_contribution_frame <- function(
   source_sample,
@@ -358,6 +365,7 @@ share_contribution_frame <- function(
   taken = character(0),
   call = caller_env()
 ) {
+  rlang::local_error_call(call)
   design <- get_design(source_sample)
   stages <- get_stages_executed(source_sample)
   df <- export_rows(source_sample, design, stages, call = call)
@@ -399,20 +407,19 @@ share_contribution_frame <- function(
   poisson_first <- identical(kinds[[1]], "rs_poisson")
   if (poisson_first || any(kinds == "pps_wor")) {
     kind <- if (poisson_first) {
-      "A random-size"
+      "a first stage of random size"
     } else {
-      "An unequal-probability"
+      "a stage with an unequal-probability variance without replacement"
     }
     abort_samplyr(
       c(
-        "{kind} source design cannot be linearized through its
-         contributions.",
-        "i" = "Its variance comes from a structure indexed by the rows of the
-               source sample, and this export expands one row per
-               source-target contribution, so those rows are no longer the
-               units that were selected.",
+        "{.fn as_svydesign} cannot export the result of {.fn share_weights}
+         when the source design has {kind}.",
+        "i" = "The variance of this source design uses terms indexed by the
+               rows of the source sample, and {.fn as_svydesign} exports one
+               row per contribution of a source unit to a target unit.",
         "i" = "Use {.fn as_svrepdesign}, which replicates the source design
-               and applies the sharing inside every replicate."
+               and applies the weight sharing in each replicate."
       ),
       class = "samplyr_error_share_weights_source_design",
       call = call
@@ -451,21 +458,32 @@ share_contribution_frame <- function(
   )
 }
 
-#' Generic replicates do not represent a Poisson sample-size variance
+#' Generic replicate types omit the variance of a random sample size
+#'
+#' `subset` is `TRUE` when the call restricts the export with `stages`, which
+#' none of the three types that include this variance accepts.
 #' @noRd
-poisson_replicates_problem <- function(stage = NA_integer_) {
+poisson_replicates_problem <- function(stage = NA_integer_, subset = FALSE) {
   problem(
     "samplyr_error_poisson_replicates",
     c(
-      "Generic replicate methods do not represent Poisson sample-size variance.",
-      "i" = "Use {.code as_svrepdesign(x, type = \"rwyb\")} for independent Poisson sampling."
+      "{.fn as_svrepdesign} requires {.code type = \"rwyb\"},
+       {.code \"gen_boot\"} or {.code \"fay_gen_rep\"} for a stage drawn with
+       a random-size method, such as Poisson or Bernoulli sampling.",
+      "x" = "The other replicate types omit the variance of the random sample
+             size.",
+      "i" = if (subset) {
+        "These three types require every stage, so call
+         {.fn as_svrepdesign} without {.arg stages}."
+      },
+      "i" = "{.fn variance_estimators} lists the supported types."
     ),
-    "Generic replicates do not represent a Poisson sample-size variance",
+    "The variance of a random sample size is omitted by generic replicates",
     stage = stage
   )
 }
 
-#' Refuse a replicate conversion that survey could not make
+#' Stop with an error when survey cannot convert to replicate weights
 #'
 #' An error of samplyr's own passes through unchanged, naming the public call.
 #' @noRd
@@ -478,7 +496,8 @@ abort_svrep_conversion_failed <- function(e, call) {
   }
   abort_samplyr(
     c(
-      "{.fn as_svrepdesign} failed to convert this design to replicate weights.",
+      "{.fn as_svrepdesign} could not convert the design to replicate
+       weights.",
       "x" = "{conditionMessage(e)}"
     ),
     class = "samplyr_error_svrep_conversion_failed",
@@ -486,11 +505,11 @@ abort_svrep_conversion_failed <- function(e, call) {
   )
 }
 
-#' Refuse `method` outside a two-phase conversion
+#' Stop with an error on `method` outside a two-phase export
 #' @noRd
 abort_method_not_twophase <- function(call = caller_env()) {
   abort_samplyr(
-    "{.arg method} is only valid when converting a two-phase sample.",
+    "{.arg method} must be given only for a two-phase sample.",
     call = call,
     class = "samplyr_error_survey_argument"
   )

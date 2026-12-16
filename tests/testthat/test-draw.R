@@ -171,7 +171,7 @@ test_that("draw() validates n is positive", {
 test_that("draw() validates n is integer", {
   expect_error(
     sampling_design() |> draw(n = 10.5),
-    "integer",
+    "whole number",
     class = "samplyr_error_alloc_n_integer"
   )
 })
@@ -194,12 +194,13 @@ test_that("draw() rejects non-finite n values", {
   )
 })
 
-test_that("the census the Inf refusal advises takes every unit", {
+test_that("the census call suggested by the Inf error selects every unit", {
   frame <- data.frame(id = 1:5, size = 1:5)
   s <- execute(sampling_design() |> draw(frac = 1, method = "srswor"), frame)
   expect_identical(sort(s$id), frame$id)
   expect_identical(s$.weight, rep(1, 5))
-  # pps_poisson with frac = 1 clips 3 * size / 15 at one and takes about 4.
+  # With pps_poisson and frac = 1, the probabilities 5 * size / 15 are capped
+  # at 1, and the expected sample size is 4, not 5.
   chance <- exante_expectation(
     sampling_design() |> draw(frac = 1, method = "pps_poisson", mos = size),
     frame,
@@ -225,7 +226,7 @@ test_that("draw() validates frac is positive", {
 test_that("draw() validates frac <= 1 for WOR methods", {
   expect_error(
     sampling_design() |> draw(frac = 1.5, method = "srswor"),
-    "cannot exceed 1",
+    "must be at most 1",
     class = "samplyr_error_alloc_frac_wor_bounds"
   )
 })
@@ -233,13 +234,13 @@ test_that("draw() validates frac <= 1 for WOR methods", {
 test_that("draw() rejects non-finite frac values", {
   expect_error(
     sampling_design() |> draw(frac = NA_real_),
-    "NA, NaN, or Inf",
+    "must contain finite numbers",
     class = "samplyr_error_alloc_frac_non_finite"
   )
 
   expect_error(
     sampling_design() |> draw(frac = Inf),
-    "NA, NaN, or Inf",
+    "must contain finite numbers",
     class = "samplyr_error_alloc_frac_non_finite"
   )
 })
@@ -299,7 +300,7 @@ test_that("draw() validates data frame has required columns", {
     sampling_design() |>
       stratify_by(region) |>
       draw(n = sizes_df),
-    "missing",
+    "must contain every stratification variable",
     class = "samplyr_error_alloc_missing_columns"
   )
 
@@ -320,7 +321,7 @@ test_that("draw() validates custom n data frame values", {
     sampling_design() |>
       stratify_by(region) |>
       draw(n = data.frame(region = c("A", "B"), n = c(1, NA_real_))),
-    "no NA, NaN",
+    "must be numbers, and not NA, NaN",
     class = "samplyr_error_alloc_n_non_finite"
   )
 
@@ -328,7 +329,7 @@ test_that("draw() validates custom n data frame values", {
     sampling_design() |>
       stratify_by(region) |>
       draw(n = data.frame(region = c("A", "B"), n = c(1.5, 2))),
-    "integer-valued",
+    "must be whole numbers",
     class = "samplyr_error_alloc_n_integer"
   )
 })
@@ -346,7 +347,7 @@ test_that("draw() validates custom frac data frame values", {
     sampling_design() |>
       stratify_by(region) |>
       draw(frac = data.frame(region = c("A", "B"), frac = c(1.2, 0.3))),
-    "cannot exceed 1",
+    "must be at most 1",
     class = "samplyr_error_alloc_frac_wor_bounds"
   )
 })
@@ -374,7 +375,7 @@ test_that("draw() defaults round to 'up'", {
 test_that("draw() rejects named vector n without stratification", {
   expect_error(
     sampling_design() |> draw(n = c(A = 5, B = 6)),
-    "scalar",
+    "single value",
     class = "samplyr_error_alloc_invalid_input_type"
   )
 })
@@ -382,7 +383,7 @@ test_that("draw() rejects named vector n without stratification", {
 test_that("draw() rejects named vector frac without stratification", {
   expect_error(
     sampling_design() |> draw(frac = c(A = 0.1, B = 0.2)),
-    "scalar",
+    "single value",
     class = "samplyr_error_alloc_invalid_input_type"
   )
 })
@@ -404,7 +405,7 @@ test_that("draw() limits a named n or frac to one stratification variable", {
     sampling_design() |>
       stratify_by(group, domain) |>
       draw(frac = c(A = 0.1, B = 0.2)),
-    "single stratification",
+    "stratified by one variable",
     class = "samplyr_error_alloc_invalid_input_type"
   )
   expect_error(
@@ -415,7 +416,7 @@ test_that("draw() limits a named n or frac to one stratification variable", {
   )
 })
 
-test_that("draw() refuses a named n or frac that repeats or omits a name", {
+test_that("draw() rejects a named n or frac that repeats or omits a name", {
   strat <- sampling_design() |> stratify_by(group)
 
   # Equal and conflicting repeats alike: indexing by name keeps the first.
@@ -523,7 +524,7 @@ test_that("draw() accepts min_n/max_n from floating-point arithmetic", {
   expect_equal(nrow(result), 60)
 })
 
-test_that("a count computed as a near-whole double is read as the whole number", {
+test_that("a count computed as a near-integer double is taken as the integer", {
   thirty <- (0.3 / 0.1) * 10
   expect_lt(thirty, 30)
   frame <- data.frame(
@@ -569,7 +570,7 @@ test_that("a count computed as a near-whole double is read as the whole number",
     panels = (0.3 / 0.1) * 1
   )
   expect_identical(attr(master, "metadata")$panel_assignment$panels, 3L)
-  # Two stages read as the second stage alone, not truncated to the first.
+  # Two stages are taken as the second stage alone, not truncated to the first.
   two <- sampling_design() |>
     add_stage() |>
     cluster_by(ea) |>
@@ -582,7 +583,7 @@ test_that("a count computed as a near-whole double is read as the whole number",
   )
 })
 
-test_that("a size beyond the largest integer is refused at draw()", {
+test_that("draw() rejects a size beyond the largest integer", {
   expect_error(
     draw(sampling_design(), n = 3e9),
     class = "samplyr_error_alloc_n_bounds"
@@ -609,7 +610,7 @@ test_that("a size beyond the largest integer is refused at draw()", {
   expect_no_error(draw(sampling_design(), n = .Machine$integer.max))
 })
 
-## Strata taken whole
+## Take-all strata (n = Inf)
 
 whole_frame <- function(n_large = 10) {
   data.frame(
@@ -619,7 +620,7 @@ whole_frame <- function(n_large = 10) {
   )
 }
 
-test_that("Inf in a size table takes every unit of its stratum", {
+test_that("Inf in a size table selects every unit of its stratum", {
   named <- sampling_design() |>
     stratify_by(size) |>
     draw(n = c(S = 6, M = 6, L = Inf))
@@ -645,7 +646,7 @@ test_that("Inf in a size table takes every unit of its stratum", {
   }
 })
 
-test_that("Inf draws as the stratum's own count would", {
+test_that("Inf selects the same units as the stratum count", {
   frame <- whole_frame(15)
   whole <- sampling_design() |>
     stratify_by(size) |>
@@ -660,7 +661,7 @@ test_that("Inf draws as the stratum's own count would", {
   }
 })
 
-test_that("previews read Inf as the frame's count", {
+test_that("previews resolve Inf to the stratum count of the frame", {
   frame <- whole_frame(15)
   design <- sampling_design() |>
     stratify_by(size) |>
@@ -676,7 +677,7 @@ test_that("previews read Inf as the frame's count", {
   expect_true(validate_frame(design, frame))
 })
 
-test_that("Inf takes the stratum whole under every method, or is refused", {
+test_that("Inf selects every unit of the stratum under every method that accepts it", {
   frame <- whole_frame(15)
   frame$y <- rev(frame$x)
   toy <- function(pik, n = NULL, prn = NULL, ...) {
@@ -730,7 +731,7 @@ test_that("Inf takes the stratum whole under every method, or is refused", {
   )
 })
 
-test_that("a stratum taken whole reads no size, under every method", {
+test_that("the size has no effect on selection in a take-all stratum, under every method", {
   toy <- function(pik, n = NULL, prn = NULL, ...) {
     order(pik, decreasing = TRUE)[seq_len(n)]
   }
@@ -782,7 +783,7 @@ test_that("a stratum taken whole reads no size, under every method", {
         design |> draw(n = c(a = 3, b = Inf), method = method, mos = size)
       }
       info <- paste(method, case)
-      # The zeros sit in the census, so nothing warns.
+      # The zero sizes are in the take-all stratum, so no warning is raised.
       expect_no_warning(expect_true(validate_frame(design, frame)))
       chance <- exante_expectation(
         design,
@@ -799,8 +800,8 @@ test_that("a stratum taken whole reads no size, under every method", {
   }
   expect_length(checked, length(sized) * 3L)
 
-  # A zero in the stratum drawn by size still warns, and its chances do not
-  # depend on the sizes of the census.
+  # A zero size in the stratum drawn by size still raises the warning, and the
+  # inclusion probabilities there do not depend on the take-all sizes.
   frame <- base
   frame$size <- c(0, 2:8, 1:4)
   design <- sampling_design() |>
@@ -808,7 +809,7 @@ test_that("a stratum taken whole reads no size, under every method", {
     draw(n = c(a = 3, b = Inf), method = "pps_brewer", mos = size)
   expect_warning(
     execute(design, frame, seed = 1),
-    "1 zero value in strata drawn by size",
+    "is zero for 1 unit in strata drawn by size",
     class = "samplyr_warning_mos_zero"
   )
   census_zero <- frame
@@ -817,7 +818,7 @@ test_that("a stratum taken whole reads no size, under every method", {
     suppressWarnings(exante_expectation(design, frame, key = id)),
     suppressWarnings(exante_expectation(design, census_zero, key = id))
   )
-  # A missing size outside the census is still refused.
+  # A missing size outside the take-all stratum is still an error.
   frame$size[2] <- NA
   expect_error(
     execute(design, frame, seed = 1),
@@ -825,7 +826,7 @@ test_that("a stratum taken whole reads no size, under every method", {
   )
 })
 
-test_that("the zero-size warning counts a lower-stage cluster within its parent", {
+test_that("a lower-stage cluster of size zero is counted within its parent", {
   areas <- data.frame(ea = 1:2)
   # Household ids repeat across areas, and each household has two rows.
   listing <- data.frame(
@@ -847,7 +848,7 @@ test_that("the zero-size warning counts a lower-stage cluster within its parent"
         found <<- c(
           found,
           as.integer(sub(
-            "(?s).*contains ([0-9]+) zero value.*",
+            "(?s).*is zero for ([0-9]+) unit.*",
             "\\1",
             conditionMessage(w),
             perl = TRUE
@@ -886,7 +887,7 @@ test_that("the zero-size warning counts a lower-stage cluster within its parent"
   }
 })
 
-test_that("a clustered census does not hold its size constant within a cluster", {
+test_that("sizes may differ within a cluster of a take-all stratum", {
   units <- data.frame(
     id = 1:10,
     h = rep(c("A", "B"), c(4, 6)),
@@ -898,7 +899,8 @@ test_that("a clustered census does not hold its size constant within a cluster",
     cluster_by(id) |>
     draw(n = c(A = Inf, B = 3), method = "pps_brewer", mos = size)
   reference <- execute(design, listing, seed = 12)
-  # One row of a census cluster lacks its size, as a joined listing can.
+  # One row of a cluster in the take-all stratum has a missing size, as in a
+  # joined listing.
   mixed <- listing
   mixed$size[1L] <- NA
   expect_true(validate_frame(design, mixed))
@@ -907,7 +909,7 @@ test_that("a clustered census does not hold its size constant within a cluster",
   expect_identical(s$id, reference$id)
   expect_identical(s$.weight, reference$.weight)
   expect_setequal(s$id[s$h == "A"], 1:4)
-  # The same inconsistency in the stratum drawn by size is refused.
+  # The same inconsistency in the stratum drawn by size is an error.
   drawn <- listing
   drawn$size[9L] <- 99
   expect_error(
@@ -922,7 +924,7 @@ test_that("a clustered census does not hold its size constant within a cluster",
     exante_digest(design, drawn),
     class = "samplyr_error_frame_cluster_invariant"
   )
-  # A census size must still be finite and not negative.
+  # A size in the take-all stratum must still be finite and not negative.
   negative <- listing
   negative$size[1:2] <- -1
   expect_error(
@@ -930,7 +932,7 @@ test_that("a clustered census does not hold its size constant within a cluster",
     class = "samplyr_error_frame_invalid"
   )
 
-  # A census stratum inside the clusters of a stage above.
+  # A take-all stratum within the clusters of a stage above.
   areas <- data.frame(ea = 1:2)
   households <- data.frame(
     ea = rep(1:2, each = 20L),
@@ -951,8 +953,8 @@ test_that("a clustered census does not hold its size constant within a cluster",
   expect_identical(nrow(unique(s2[s2$h == "A", c("ea", "hh")])), 8L)
 })
 
-test_that("a certainty threshold reads no missing size in a census stratum", {
-  # Stratum B holds one unit above the threshold: 10 of 15, over 0.6.
+test_that("a missing size in a take-all stratum does not affect a certainty threshold", {
+  # Stratum B has one unit above the threshold: 10 of 15 is above 0.6.
   frame <- data.frame(
     id = 1:10,
     h = rep(c("A", "B"), c(4, 6)),
@@ -981,7 +983,7 @@ test_that("a certainty threshold reads no missing size in a census stratum", {
   expect_identical(checked, c("pps_brewer", "pps_poisson"))
 })
 
-test_that("a census of zero sizes holds in tables, plans, later stages and replay", {
+test_that("a take-all stratum of zero sizes is selected in full in tables, plans, later stages and replay", {
   frame <- data.frame(
     id = 1:14,
     h = rep(c("a", "b"), c(8, 6)),
@@ -998,7 +1000,8 @@ test_that("a census of zero sizes holds in tables, plans, later stages and repla
   s <- execute(design, frame, seed = 3)
   census <- s$h == "b"
   expect_identical(sort(s$id[census]), 9:14)
-  # Every pair holding a census unit has the other unit's chance.
+  # The joint inclusion probability of a take-all unit and any other unit
+  # equals the inclusion probability of the other unit.
   joint <- joint_expectation(s, frame)$stage_1
   pik <- 1 / s$.weight
   for (i in which(census)) {
@@ -1010,7 +1013,7 @@ test_that("a census of zero sizes holds in tables, plans, later stages and repla
   expect_identical(replayed$id, s$id)
   expect_identical(replayed$.weight, s$.weight)
 
-  # A svyplan take_all stratum whose register holds sizes of zero.
+  # A svyplan take_all stratum whose register has sizes of zero.
   plan <- svyplan::n_alloc(
     data.frame(
       stratum = c("S", "M", "L"),
@@ -1036,8 +1039,8 @@ test_that("a census of zero sizes holds in tables, plans, later stages and repla
   expect_identical(sum(planned$stratum == "L"), 60L)
   expect_identical(unique(planned$.weight[planned$stratum == "L"]), 1)
 
-  # At a later stage the census holds in every parent, and the overall
-  # weight carries stage 1.
+  # At a later stage, every unit of the stratum is selected in every parent,
+  # and the overall weight includes the stage 1 weight.
   households <- data.frame(
     ea = rep(1:4, each = 7),
     hid = 1:28,
@@ -1061,7 +1064,7 @@ test_that("a census of zero sizes holds in tables, plans, later stages and repla
   expect_identical(unique(two$.weight[b]), 2)
 })
 
-test_that("Inf takes the stratum whole under pps_poisson, in every preview", {
+test_that("Inf selects every unit of the stratum under pps_poisson, in every preview", {
   frame <- data.frame(
     id = 1:25,
     h = rep(c("small", "large"), c(5, 20)),
@@ -1077,7 +1080,7 @@ test_that("Inf takes the stratum whole under pps_poisson, in every preview", {
     small <- frame$h == "small"
     chance <- exante_expectation(design, frame, key = id)
     expect_identical(chance$expectation[small], rep(1, 5))
-    # The finite stratum keeps its clipped chances, 4 * size / 50.
+    # The probabilities of the other stratum remain 4 * size / 50.
     expect_equal(chance$expectation[!small], 4 * frame$size[!small] / 50)
     expect_identical(frame_summary(design, frame)$n_expected, 9)
     for (seed in 1:30) {
@@ -1088,7 +1091,7 @@ test_that("Inf takes the stratum whole under pps_poisson, in every preview", {
   }
 })
 
-test_that("Inf at a later stage takes the stratum whole in each parent", {
+test_that("Inf at a later stage selects every unit of the stratum in each parent", {
   frame <- data.frame(
     ea = rep(1:6, each = 20),
     hh = 1:120,
@@ -1106,7 +1109,7 @@ test_that("Inf at a later stage takes the stratum whole in each parent", {
   expect_identical(as.vector(table(s$ea, s$type)[, "a"]), rep(2L, 3))
 })
 
-test_that("Inf is refused where it cannot take a stratum whole", {
+test_that("Inf is rejected where it cannot select every unit of a stratum", {
   strata <- function() sampling_design() |> stratify_by(size)
   expect_error(
     strata() |> draw(n = Inf),
@@ -1135,7 +1138,7 @@ test_that("Inf is refused where it cannot take a stratum whole", {
   )
 })
 
-test_that("every stratum may be taken whole", {
+test_that("every stratum can be a take-all stratum", {
   frame <- whole_frame(10)
   for (n in list(
     c(S = Inf, M = Inf, L = Inf),

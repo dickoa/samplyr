@@ -210,12 +210,12 @@ test_that("RWYB respects local IDs and later-stage strata", {
   expect_equal(rwyb_variance(sample), target, tolerance = .05)
 })
 
+# Rung 1: the unbiased estimator for clusters drawn by SRS and Poisson
+# households within them, where a cluster that drew nothing is a total of
+# zero, and its estimated variance within, a sum over the units drawn, is
+# zero too.
 test_that("RWYB keeps a unit a later Poisson stage emptied", {
   skip_if_slow()
-  # Rung 1: the unbiased estimator for clusters drawn by SRS and Poisson
-  # households within them, where a cluster that drew nothing is a total of
-  # zero, and its estimated variance within, a sum over the units drawn, is
-  # zero too.
   N <- 6
   n <- 4
   p <- 0.3
@@ -559,9 +559,8 @@ test_that("an empty middle stage keeps its parent without a selected child", {
 
 test_that("every stage's selected units are those its prefix selected", {
   skip_if_slow()
-  # The invariant over a grid, against executing the first k stages alone
-  # with the same seed, which the zero rows must reproduce exactly at each
-  # stage, under every digest setting, with the same RWYB result.
+  # Invariant over a grid: the zero rows reproduce the first k stages run alone
+  # with the same seed, for every digest setting, with the same RWYB result.
   areas <- data.frame(a = 1:5, mos = c(50, 1, 1, 2, 3))
   clusters <- data.frame(
     a = rep(1:5, each = 3),
@@ -635,7 +634,7 @@ test_that("every stage's selected units are those its prefix selected", {
                 info = paste(info, k)
               )
             }
-            # A unit kept by a selected child has no placeholder of its own.
+            # A unit kept by a selected child has no separate placeholder.
             placeholder <- rows$.weight == 0 & zero_from %in% 2L
             child <- !placeholder & !is.na(rows$b)
             expect_false(
@@ -679,7 +678,7 @@ test_that("every stage's selected units are those its prefix selected", {
   )
 })
 
-test_that("RWYB refuses a singleton before it warns of an approximation", {
+test_that("RWYB stops with an error on a singleton before it warns of an approximation", {
   skip_if_not_installed("svrep")
   frame <- data.frame(
     st = rep(c("a", "b"), c(5, 4)),
@@ -696,7 +695,7 @@ test_that("RWYB refuses a singleton before it warns of an approximation", {
     as_svrepdesign(s, type = "rwyb", replicates = 20),
     class = "samplyr_error_rwyb_singleton"
   ))
-  # A sample it exports still says it approximates.
+  # A sample it exports is still reported as an approximation.
   n$n <- 2
   s <- sampling_design() |>
     stratify_by(st) |>
@@ -748,6 +747,12 @@ test_that("a two-phase RWYB reproduces the exact two-phase form", {
   }
 })
 
+# Oracle (rung 3): the mean over 2,000 sets of 3 replicates estimates the
+# exact form. The draws follow the eigenvectors that the platform's LAPACK
+# returns, so each platform sees its own realization of the seed. The
+# band of 12 percent is about five Monte Carlo standard errors. The
+# second phase's part is most of the form, so a part shrunk by
+# (R - 1) / R falls near 0.77, five errors beyond the band.
 test_that("a two-phase RWYB keeps the second phase's part under mse = FALSE", {
   skip_if_slow()
   skip_if_not_installed("survey")
@@ -768,12 +773,6 @@ test_that("a two-phase RWYB keeps the second phase's part under mse = FALSE", {
     type = "gen_boot",
     variance_options = list(exact_vcov = TRUE)
   ))
-  # Oracle (rung 3): the mean over 2,000 sets of 3 replicates estimates the
-  # exact form. The draws follow the eigenvectors that the platform's LAPACK
-  # returns, so each platform sees its own realization of the seed. The
-  # band of 12 percent is about five Monte Carlo standard errors. The
-  # second phase's part is most of the form, so a part shrunk by
-  # (R - 1) / R falls near 0.77, five errors beyond the band.
   for (mse in c(TRUE, FALSE)) {
     v <- withr::with_seed(
       5,
@@ -790,7 +789,72 @@ test_that("a two-phase RWYB keeps the second phase's part under mse = FALSE", {
   }
 })
 
-test_that("a two-phase RWYB is refused alike by the export and the report", {
+# The phase-1 factors of a two-phase RWYB follow Brewer's approximation,
+# and the form of the second phase's part was built on the exact phase-1
+# form. On a Bernoulli phase 2, the part was not positive semidefinite on
+# half of the samples, which the report did not show, a CPS phase 1
+# required the joint probabilities, and the variance was 42 percent above
+# the form of the factors on the other samples.
+test_that("a two-phase RWYB reads a PPS first phase with Brewer's approximation", {
+  skip_if_not_installed("survey")
+  skip_if_not_installed("svrep")
+  pop <- data.frame(
+    str = rep(1:6, each = 10),
+    mos = rep(c(1, 1, 1, 1, 2, 2, 3, 4, 8, 12), 6)
+  )
+  pop$y <- pop$mos * 3 + c(0.3, -1.2, 0.8, 0.1, -0.5, 1.4, -0.9, 0.6, -0.2, 1)
+  p1 <- sampling_design() |>
+    stratify_by(str) |>
+    draw(n = 2, method = "pps_brewer", mos = mos) |>
+    execute(pop, seed = 1, frame_digest = "full")
+  bernoulli <- sampling_design() |> draw(frac = 0.5, method = "bernoulli")
+  for (seed in 101:104) {
+    p2 <- execute(bernoulli, p1, seed = seed)
+    report <- variance_estimators(p2)
+    expect_identical(
+      report$status[grepl('"rwyb"', report$call)],
+      "approximate",
+      label = seed
+    )
+    expect_warning(
+      as_svrepdesign(p2, type = "rwyb", replicates = 20),
+      class = "samplyr_warning_rwyb_pps_approximation"
+    )
+  }
+  # Without the joint probabilities of a CPS phase 1.
+  cps <- sampling_design() |>
+    draw(n = 10, method = "pps_cps", mos = mos) |>
+    execute(pop, seed = 5, frame_digest = "summary")
+  p2 <- execute(bernoulli, cps, seed = 6)
+  report <- variance_estimators(p2)
+  expect_identical(
+    report$status[grepl('"rwyb"', report$call)],
+    "approximate"
+  )
+  expect_s3_class(
+    suppressWarnings(as_svrepdesign(p2, type = "rwyb", replicates = 20)),
+    "svyrep.design"
+  )
+
+  skip_if_slow()
+  # Oracle (rung 3): the bootstrap variance estimates the two-phase form
+  # with Brewer's approximation at phase 1, here 30 percent below the exact
+  # form. The band of 5 percent was fixed before the run.
+  p2 <- execute(bernoulli, p1, seed = 103)
+  variance <- function(d) unname(stats::vcov(survey::svytotal(~y, d))[1, 1])
+  brewer <- variance(as_svrepdesign(
+    p2,
+    type = "gen_boot",
+    variance_options = list(exact_vcov = TRUE, pps_brewer = "approximate")
+  ))
+  rep <- withr::with_seed(
+    3,
+    suppressWarnings(as_svrepdesign(p2, type = "rwyb", replicates = 20000))
+  )
+  expect_lt(abs(variance(rep) / brewer - 1), 0.05)
+})
+
+test_that("a two-phase RWYB is an error in both the export and the report", {
   skip_if_slow()
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
@@ -842,7 +906,7 @@ test_that("a two-phase RWYB is refused alike by the export and the report", {
       quiet(variance_estimators(cases[[case]][[2]], s1))
     )) {
       row <- report$call == 'as_svrepdesign(x, type = "rwyb")'
-      expect_identical(report$status[row], "refused", info = case)
+      expect_identical(report$status[row], "unsupported", info = case)
       expect_identical(report$class[row], class, info = case)
     }
   }

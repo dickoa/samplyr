@@ -1,4 +1,5 @@
-## A replicate extracted from a stack, then settled, shared, continued or saved
+## A replicate extracted from a stack, then finalized, shared, continued or
+## saved
 
 extraction_frame <- function() data.frame(id = 1:20, y = 1:20)
 
@@ -8,7 +9,7 @@ listed_stack <- function() {
     execute(extraction_frame(), seed = 1, reps = 2)
 }
 
-# The take responds, and the reserve is not released.
+# The main sample responds, and the reserve is not released.
 code_take <- function(sample, k = 1L) {
   sample$code <- ifelse(sample[[paste0(".reserve_", k)]] == 0L, 1, NA)
   sample
@@ -36,9 +37,9 @@ replay_both_ways <- function(sample, frame, ...) {
   )
 }
 
-## One replicate after settlement or a weight share
+## One replicate after finalization or a weight share
 
-test_that("a settled replicate is one sample for both exports", {
+test_that("a finalized replicate is one sample for both exports", {
   skip_if_not_installed("survey")
   stack <- listed_stack()
   for (r in 1:2) {
@@ -58,11 +59,11 @@ test_that("a settled replicate is one sample for both exports", {
   }
 })
 
-test_that("a settled replicate keeps its stack ids, in any row order", {
+test_that("a finalized replicate keeps its stack ids, in any row order", {
   stack <- listed_stack()
   one <- dplyr::filter(stack, .replicate == 2)
   settled <- execute(code_take(one), response_status = code)
-  # The settled rows keep the positions they held in the stack.
+  # The finalized rows keep the positions they had in the stack.
   expect_identical(settled$.sample_id, one$.sample_id[one$.reserve_1 == 0L])
 
   reordered <- dplyr::arrange(one, dplyr::desc(id))
@@ -74,7 +75,7 @@ test_that("a settled replicate keeps its stack ids, in any row order", {
   )
 })
 
-test_that("the nonempty replicate of a stack with empty siblings settles", {
+test_that("the nonempty replicate of a stack with empty replicates is finalized", {
   skip_if_not_installed("survey")
   frame <- data.frame(ea = rep(1:20, each = 5), hh = 1:100, y = 1)
   design <- sampling_design() |>
@@ -84,7 +85,7 @@ test_that("the nonempty replicate of a stack with empty siblings settles", {
     add_stage() |>
     draw(n = 2, reserve = 1)
   stack <- execute(design, frame, seed = 5, reps = 3)
-  # Replicates 2 and 3 are empty, and replicate 1 holds EAs 2 and 20.
+  # Replicates 2 and 3 are empty, and replicate 1 contains EAs 2 and 20.
   expect_identical(unique(stack$.replicate), 1L)
   expect_identical(sort(unique(stack$ea)), c(2L, 20L))
   # The stack itself stays a stack of three replicates.
@@ -136,7 +137,7 @@ test_that("a replicate shared to its targets exports like a lone sample", {
   )
 })
 
-test_that("a replicate continued to stage 2 carries only its own digest", {
+test_that("a replicate continued to stage 2 contains only its own digest", {
   frame <- data.frame(ea = rep(1:20, each = 5), hh = 1:100, y = (1:100) %% 7)
   design <- sampling_design() |>
     add_stage() |>
@@ -157,7 +158,7 @@ test_that("a replicate continued to stage 2 carries only its own digest", {
   expect_equal(frame_summary(continued), frame_summary(continued_alone))
 })
 
-test_that("extractions that are no replicate stay refused", {
+test_that("extractions that are not a complete replicate are rejected", {
   skip_if_not_installed("survey")
   stack <- listed_stack()
   one <- dplyr::filter(stack, .replicate == 2)
@@ -178,7 +179,7 @@ test_that("extractions that are no replicate stay refused", {
     execute(code_take(edited), response_status = code),
     class = "samplyr_error_modified_sample"
   )
-  # An edit after settlement.
+  # An edit after finalization.
   settled <- execute(code_take(one), response_status = code)
   settled$.weight[1] <- 2 * settled$.weight[1]
   expect_error(as_svydesign(settled), class = "samplyr_error_modified_sample")
@@ -221,7 +222,7 @@ test_that("a receipt of a reordered replicate replays its units", {
   }
 })
 
-test_that("a receipt of a settled replicate replays the settled sample", {
+test_that("a receipt of a finalized replicate replays the finalized sample", {
   skip_if_not_installed("survey")
   frame <- extraction_frame()
   stack <- listed_stack()
@@ -339,7 +340,7 @@ test_that("a receipt of one replicate still reports a changed frame", {
   )
 })
 
-test_that("a receipt that selects a replicate it cannot hold is refused", {
+test_that("a receipt that selects a replicate the call did not draw is rejected", {
   frame <- extraction_frame()
   stack <- sampling_design() |>
     draw(n = 3) |>
@@ -427,7 +428,7 @@ test_that("the digest and summaries of one replicate describe that replicate", {
     )
   }
 
-  # A receipt of the replicate reads back as one replicate too.
+  # A receipt of the replicate is read back as one replicate too.
   path <- withr::local_tempfile(fileext = ".json")
   write_design(one, path, frame = elements)
   restored <- frame_summary(read_design(path), detail = "pool")
@@ -456,7 +457,7 @@ test_that("the certainty count of one replicate counts its own rows", {
   }
 })
 
-test_that("a settled replicate with no row left keeps its empty parents", {
+test_that("a finalized replicate with no row left keeps its empty parents", {
   skip_if_not_installed("survey")
   primary <- data.frame(ea = 1:6)
   listing <- data.frame(ea = rep(5:6, each = 5), hh = 1:10, y = 1:10)
@@ -510,7 +511,7 @@ test_that("the header of one replicate flags only real edits", {
     "rows, columns"
   )
 
-  # After a replay or a settlement the replicate is a sample of its own,
+  # After a replay or a finalization the replicate is a separate sample,
   # and a row dropped from it is flagged as from any sample.
   replayed <- replay_design(one, frame)
   expect_false("Modified" %in% names(tbl_sum(replayed)))
@@ -563,13 +564,13 @@ test_that("a replicate replayed empty on another frame is an empty sample", {
   expect_identical(frame_summary(replayed), frame_summary(alone))
 })
 
-test_that("one replicate of a replicated second phase reads its own phase 1", {
+# Each replicate of phase 2 was drawn from its own replicate of phase 1.
+# Extracted, it exported against the whole stack of phase 1: a key
+# error when replicates shared units, a total divided by the
+# replicate count when they did not.
+test_that("one replicate of a replicated second phase is linked to its own phase 1", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  # Each replicate of phase 2 was drawn from its own replicate of phase 1.
-  # Extracted, it exported against the whole stack of phase 1: a key
-  # refusal when replicates shared units, a total divided by the
-  # replicate count when they did not.
   frame <- data.frame(
     id = 1:100,
     stratum = rep(c("A", "B"), each = 50),
@@ -608,7 +609,7 @@ test_that("one replicate of a replicated second phase reads its own phase 1", {
     p2 <- execute(d2, p1, seed = 2)
     for (r in c(1L, 3L)) {
       alone <- dplyr::filter(p2, .replicate == r)
-      # The same draw from that replicate of phase 1, as a phase of its own.
+      # The same draw from that replicate of phase 1, as a separate phase.
       direct <- execute(d2, dplyr::filter(p1, .replicate == r), seed = seeds[r])
       expect_identical(alone$id, direct$id)
       info <- paste(case, r)
@@ -624,7 +625,7 @@ test_that("one replicate of a replicated second phase reads its own phase 1", {
       )
     }
   }
-  # Composed with phase 1, a replicate keeps the records of its own empty
+  # Composed with phase 1, a replicate keeps the records of its empty
   # primary units only.
   psus <- data.frame(psu = 1:12)
   hh <- data.frame(
@@ -669,7 +670,7 @@ test_that("one replicate of a replicated second phase reads its own phase 1", {
   rds <- withr::local_tempfile(fileext = ".rds")
   saveRDS(alone, rds)
   expect_equal(fit(readRDS(rds)), fit(alone))
-  # A replicate of phase 1 changed after execution is still refused.
+  # A replicate of phase 1 changed after execution is still an error.
   cut <- dplyr::filter(p1, .replicate == 2L)[-1, ]
   expect_error(
     as_svydesign(suppressWarnings(
@@ -680,14 +681,14 @@ test_that("one replicate of a replicated second phase reads its own phase 1", {
   )
 })
 
-test_that("new replicates drawn from one replicate keep the whole of it", {
+# Replicate 2 of phase 1, used as a separate sample, keeps
+# `.replicate == 2` in its rows. Phase 2 drawn from it with `reps = 3`
+# numbers its own replicates 1 to 3, and those labels do not name
+# replicates of phase 1. Cutting phase 1 by them left replicates 1 and 3
+# with no phase-1 row, an error as drawn from a modified phase 1.
+test_that("new replicates drawn from one replicate keep all of it", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  # Replicate 2 of phase 1, taken as a sample of its own, keeps
-  # `.replicate == 2` in its rows. Phase 2 drawn from it with `reps = 3`
-  # numbers its own replicates 1 to 3, and those labels do not name
-  # replicates of phase 1. Cutting phase 1 by them left replicates 1 and 3
-  # with no phase-1 row, refused as drawn from a modified phase 1.
   frame <- data.frame(
     id = 1:100,
     x = (1:100 %% 9) + 1,
@@ -730,7 +731,7 @@ test_that("new replicates drawn from one replicate keep the whole of it", {
           )
           expect_identical(replay_design(one, frame)$id, one$id, info = info)
         }
-        # The same draw from the same parent, as a phase of its own.
+        # The same draw from the same parent, as a separate phase.
         direct <- execute(d2, parent, seed = seeds[r], frame_digest = digest)
         expect_identical(one$id, direct$id, info = info)
         expect_equal(
@@ -753,7 +754,7 @@ test_that("new replicates drawn from one replicate keep the whole of it", {
       paste
     ))
   )
-  # A replicate whose rows were edited before phase 2 is still refused.
+  # A replicate whose rows were edited before phase 2 is still an error.
   p1 <- execute(sampling_design() |> draw(n = 20), frame, seed = 1, reps = 3)
   two <- dplyr::filter(p1, .replicate == 2L)
   edited <- two[two$id != min(two$id), ]
@@ -773,7 +774,7 @@ test_that("new replicates drawn from one replicate keep the whole of it", {
 
 ## The variance of one replicate beyond the first
 
-test_that("a replicate beyond the first finds its rows in the digest", {
+test_that("the rows of a replicate after the first are found in the digest", {
   skip_if_not_installed("survey")
   # The extracted replicate's digest numbers its rows from 1, and its
   # `.sample_id` continues the stack's numbering.

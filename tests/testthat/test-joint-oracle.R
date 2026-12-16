@@ -132,8 +132,8 @@ test_that("joint expected hits across strata are products of first moments", {
 ## Certainty units of a stage with hits
 
 # Oracle rung 1. Unit 1 is taken once by the certainty rule. The remaining
-# draws go to the other units, which have equal sizes, so their chances
-# equal the certainty unit's and only the flag tells them apart.
+# draws go to the other units, which have equal sizes, so their
+# probabilities equal the certainty unit's and only the flag distinguishes them.
 oracle_certainty_hits <- function(method, size_rest, n_rest) {
   rest <- oracle_for(method, size_rest, n_rest)
   k <- length(size_rest) + 1L
@@ -171,8 +171,8 @@ test_that("a certainty unit with the same expected hits as the others keeps its 
     c("pps_multinomial 2", "pps_multinomial 3", "pps_systematic_mr 3")
   )
 
-  # A summarized digest holds no flags, so it refuses rather than read
-  # the pool as three exchangeable units.
+  # A summarized digest contains no flags, so it is an error rather than a
+  # reading of the pool as three exchangeable units.
   s <- execute(
     sampling_design() |>
       draw(n = 3, method = "pps_multinomial", mos = size, certainty_size = 50),
@@ -215,9 +215,8 @@ test_that("a pool where every unit is certain gives one hit to each", {
 
 test_that("a later stage's joint expected hits multiply across parent hits", {
   skip_if_slow()
-  # Stage 1 can hit a PSU more than once, and each hit draws its own
-  # households, stratified within the PSU. The matrix nests the strata
-  # inside the hits of each PSU.
+  # Stage 1 can hit a PSU twice, and each hit has separate households,
+  # stratified within the PSU, so the matrix nests the strata in the hits.
   psus <- data.frame(psu = 1:3, size = c(5, 2, 1))
   households <- data.frame(
     psu = rep(1:3, each = 4),
@@ -398,15 +397,16 @@ test_that("joint matrices keep their properties across strata and stages", {
   )
 })
 
+# One element per phase-1 PSU exports as phase 1's two-stage design, so
+# the preflight gives its joint-probability recipe. joint_expectation()
+# read phase 2 alone, returned no stage-1 matrix, and the recipe failed
+# with "jointprob must be a square matrix".
+#
+# Exact oracle: conditional Poisson sampling of 3 PSUs of 6 enumerated,
+# with working odds solved so each PSU's probability is its target, i / 7.
 test_that("a second phase drawn within phase 1's units has phase 1's joint", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  # One element per phase-1 PSU exports as phase 1's two-stage design, so
-  # the preflight gives its joint-probability recipe. joint_expectation()
-  # read phase 2 alone, returned no stage-1 matrix, and the recipe failed
-  # with "jointprob must be a square matrix".
-  # Exact oracle: conditional Poisson sampling of 3 PSUs of 6 enumerated,
-  # with working odds solved so each PSU's chance is its target, i / 7.
   cps_joint <- function(target, n) {
     sets <- utils::combn(length(target), n)
     odds <- target / (1 - target)
@@ -487,7 +487,7 @@ test_that("a second phase drawn within phase 1's units has phase 1's joint", {
 
   expect_setequal(checked, c("seed 1", "seed 7"))
 
-  # Two elements per PSU stay refused by the preflight, and a phase 2 that
+  # Two elements per PSU remain an error in the preflight, and a phase 2 that
   # is not drawn within phase 1's units keeps its own matrices.
   two <- execute(
     sampling_design() |> stratify_by(psu) |> draw(n = 2),
@@ -508,17 +508,18 @@ test_that("a second phase drawn within phase 1's units has phase 1's joint", {
   expect_identical(names(joint_expectation(across)), "stage_1")
 })
 
+# A selected PSU with nothing below it is exported as a zero row after
+# the sample's rows. Both routes read the sample's rows alone, so the
+# digest kept the drawn order and the frame route dropped the PSU. Seed 1
+# draws PSUs 4, 5 and 6, and emptying 6 alone kept the drawn order by
+# chance. This covers a plain sample with one row per PSU and a second
+# phase composed with phase 1.
+#
+# Exact oracle: conditional Poisson sampling of 3 PSUs of 6 enumerated,
+# with working odds solved so each PSU's probability is its target, i / 7.
 test_that("joint matrices follow the exported rows when a PSU is empty", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  # A selected PSU with nothing below it is exported as a zero row after
-  # the sample's rows. Both routes read the sample's rows alone, so the
-  # digest kept the drawn order and the frame route dropped the PSU. Seed 1
-  # draws PSUs 4, 5 and 6, and emptying 6 alone kept the drawn order by
-  # chance. This covers a plain sample with one row per PSU and a second
-  # phase composed with phase 1.
-  # Exact oracle: conditional Poisson sampling of 3 PSUs of 6 enumerated,
-  # with working odds solved so each PSU's chance is its target, i / 7.
   target <- (1:6) / 7
   sets <- utils::combn(6, 3)
   odds <- target / (1 - target)
@@ -609,8 +610,8 @@ test_that("joint matrices follow the exported rows when a PSU is empty", {
         expect_identical(nrow(svy$variables), 3L)
         expect_false(is.na(survey::SE(survey::svytotal(~y, svy, na.rm = TRUE))))
         if (kind == "plain") {
-          # Stage 2 holds the sampled units, never the zero row's placeholder.
-          # One unit of size s is drawn from each PSU's sizes 1 to 5.
+          # Stage 2 has the sampled units, never the zero row's placeholder,
+          # and one unit of size s is drawn from each PSU's sizes 1 to 5.
           chance <- as.data.frame(s)$size / 15
           exact2 <- outer(chance, chance)
           diag(exact2) <- chance
@@ -648,9 +649,9 @@ test_that("joint matrices follow the exported rows when a PSU is empty", {
   )
 })
 
-test_that("joint_expectation() refuses an empty PSU it cannot place", {
-  # A record that keeps no row gives no zero row, so the export refuses the
-  # sample and no matrix could line up with it.
+test_that("joint_expectation() stops with an error on an empty PSU it cannot place", {
+  # A record that keeps no row gives no zero row, so the export stops with an
+  # error on the sample and no matrix could line up with it.
   psu_frame <- data.frame(psu = 1:6, mos = 10 * (1:6))
   units <- data.frame(psu = rep(c(4L, 6L), each = 5), y = 1:10)
   sample <- sampling_design() |>

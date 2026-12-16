@@ -1,124 +1,137 @@
 #' Replay an execution receipt
 #'
-#' Re-executes a design exactly as recorded in its execution receipt,
-#' passing the stored `seed`, `stages`, `panels`, and `reps` back to
+#' @description
+#' `replay_design()` executes a design again as its execution receipt
+#' records, passing the stored `seed`, `stages`, `panels` and `reps` to
 #' [execute()].
 #'
 #' @details
-#' Given the same frame and compatible recorded implementations, the replayed
-#' sample is identical to the original: the same rows in the same order, the
-#' same weights and design columns, and the same `.panel` and `.replicate`
-#' assignments. Only the execution timestamp differs. Replay restores the
-#' execution-time RNG configuration and then the caller's RNG state. It
-#' warns when recorded R or package versions differ.
+#' `replay_design()` reproduces the recorded execution from the inputs
+#' given, not later edits of the sample: a column added to the sample after
+#' execution is not in the replay. With the same frame and compatible
+#' versions of the recorded methods, the replayed sample has the same
+#' selected rows in the same order, the same weights and design columns,
+#' and the same `.panel` and `.replicate` values.
+#' `replay_design()` sets the random number generator recorded at
+#' execution, then restores the generator of the session. It gives a
+#' warning when the recorded versions of R or of the packages differ.
 #'
-#' When the design was saved with a frame fingerprint, `frame` is compared
-#' against it before replaying. A differing frame still yields a valid sample,
-#' but not the recorded one, so the default is to error. Several frames are
-#' compared one by one, and a mismatch names the register by position and
-#' recorded label. A wrong number of frames is refused. After replaying, the row
-#' count is checked against the receipt's `n_selected`.
+#' When the design was written with a frame fingerprint, `frame` is
+#' compared with it before the replay. A different frame can give another
+#' sample, or fail the checks of [execute()], so by default
+#' `replay_design()` stops with an error. Several frames are compared one by one, and an error
+#' names the register by its position and recorded label. A wrong number
+#' of frames is rejected. After the replay, the number of rows is compared
+#' with the `n_selected` of the receipt.
 #'
-#' A `chained` sample, produced by several [execute()] calls, is replayed call
-#' by call, each under its own seed, stages and RNG kind. The first call and
-#' each continuation read the frames given here, a new phase reads the phase
-#' replayed before it, and an occasion reads its replayed master. An occasion of
-#' a [rotation_program()] is rebuilt from the panels, visits and activation
-#' pools its receipt records, not from the selection's own schedule. A record
-#' whose panels and pools contradict each other, or an occasion recorded under a
-#' schedule other than its master's, is refused. Inherited panels and replicates
-#' are carried rather than declared again. A call recorded with `replicate`
-#' keeps that replicate of its replayed stack before its settlement or the next
-#' call, and a replicate the call did not draw is refused. The fingerprints
-#' cover every call's frames, and the row count is checked after each call. A
-#' call run without a seed is refused, unless it never read R's random stream,
-#' as a draw from permanent random numbers does not, which [execute()]
-#' records. When a new phase was drawn from a
-#' sample modified after its execution, the record starts at that phase, and its
-#' frame must be the modified sample as the `tbl_sample` it was.
+#' # Chained samples
 #'
-#' A chained receipt that does not record its earlier calls (a continuation
-#' of a modified sample, or a file written before receipts recorded earlier
-#' calls) is refused. The refusal
-#' carries the final call's `seed` and `stages` as fields and gives the
-#' recipe. Rebuild the sample that call ran on by replaying its own receipt,
-#' or keep it when it was modified, since no receipt rebuilds a modified
-#' sample. Then run
-#' `execute(earlier, frame, seed = seed, stages = stages)` for a continuation,
-#' or `execute(design, earlier, seed = seed)` for a new phase. That
-#' reproduces the sample exactly under the same RNG kind, which the refusal
-#' names since a direct [execute()] does not set it.
+#' A `chained` sample, built by several calls of [execute()], is replayed
+#' call by call, each with its own seed, stages and random number
+#' generator. The first call and each continuation read the frames given
+#' here, a new phase reads the phase replayed before it, and an occasion
+#' reads its replayed master. An occasion of a [rotation_program()] is
+#' rebuilt from the panels, visits and activation pools recorded in its
+#' receipt, not from the schedule of the selection. A record whose panels
+#' and pools contradict each other, and an occasion recorded under a
+#' schedule other than that of its master, are rejected. Panels and
+#' replicates of an earlier call are kept, not declared again. For a call
+#' recorded with `replicate`, that replicate of the replayed stack is kept
+#' before a finalized reserve or the next call, and a replicate that the
+#' call did not draw is rejected. The fingerprints cover the frames of every
+#' call, and the number of rows is checked after each call.
 #'
-#' A shared-weight sample re-executes the source selection against `frame`,
-#' then re-applies the recorded transformation to `links` and `targets`.
-#' Those are not in the file, so replay checks the source and the result
-#' against the hashes the file records. A source that does not reproduce
-#' means `frame` is wrong, and a result that does not means `links` or
-#' `targets` is.
+#' A call executed without a seed is rejected, unless it used no random
+#' numbers, as for a draw on permanent random numbers, which [execute()]
+#' records. When a new phase was drawn from a sample modified after its
+#' execution, the record starts at that phase, and its frame must be the
+#' modified sample, as the `tbl_sample` it was.
 #'
-#' A frame collection replays each component against its register, with
-#' `frame` a list named by component. Every component is checked before any
-#' runs. The results are stacked through [stack_frames()] rather than by
-#' restoring attributes, so a register that has lost the membership column,
-#' or whose key is no longer unique, is reported as that. Shared-weight
-#' samples and collections are accepted both from a file and live.
+#' A chained receipt that does not record its earlier calls, such as for
+#' a continuation of a modified sample, is rejected. The error has the
+#' `seed` and `stages` of the final call as fields, and gives the steps to
+#' follow. First rebuild the sample on which that call ran, by replaying
+#' its own receipt, or keep it when it was modified, because no receipt
+#' rebuilds a modified sample. Then run
+#' `execute(earlier, frame, seed = seed, stages = stages)` for a
+#' continuation, or `execute(design, earlier, seed = seed)` for a new
+#' phase. This reproduces the sample with the same random number
+#' generator, which the error names, because [execute()] called directly
+#' does not set it.
+#'
+#' # Shared weights and collections
+#'
+#' For a sample with shared weights, `replay_design()` executes the source
+#' design on `frame`, then applies the recorded transformation to `links`
+#' and `targets`. These tables are not in the file, so the source sample and
+#' the result are checked against the hashes recorded in the file. A source
+#' sample that is not reproduced points to `frame`, and a result that is
+#' not reproduced points to `links` or `targets`.
+#'
+#' A frame collection is replayed component by component, each on its
+#' register, with `frame` a list named by component. Every component is
+#' checked before any is replayed. The results are stacked with
+#' [stack_frames()], so a register without the membership column, or whose
+#' key is no longer unique, is reported as such. Samples with shared
+#' weights and collections are accepted from a file and as objects.
+#'
+#' # Custom methods and panel records
 #'
 #' For a registered custom method, the receipt records a fingerprint of the
-#' implementation (the formals and body of the registered `sample_fn` and
-#' `joint_fn`). Replay refuses when the currently registered function
-#' differs, since identical registry metadata does not imply the same
-#' selections. The fingerprint normalizes formatting and comments and does
-#' not cover the enclosing environment, so a registered function that reads
-#' from its environment can change behavior without changing its
-#' fingerprint.
+#' implementation: the formals and body of the registered `sample_fn` and
+#' `joint_fn`. `replay_design()` stops with an error when the function
+#' registered now is different, because the same registry metadata do not
+#' imply the same selections. The fingerprint ignores formatting and
+#' comments and does not cover the enclosing environment, so a function
+#' that reads from its environment can change its behavior without
+#' changing its fingerprint.
 #'
-#' A panel assignment record naming an algorithm or schema version this
-#' samplyr does not know is refused. One
-#' that lacks what its stated version requires, or is not a set of named
-#' fields, is refused. Neither is replayed
-#' under the current law or repaired, since the assignment stage decides the
-#' assignment units and filling in a missing one would replay a different
-#' assignment.
+#' A panel assignment record that names an algorithm or a schema version
+#' unknown to this version of samplyr is rejected, and so is a record that
+#' lacks a field required by its version or is not a set of named fields.
+#' Such a record is neither replayed with the current rules nor repaired,
+#' because the assignment stage determines the assignment units, and a
+#' missing one filled in would give a different assignment.
 #'
 #' `vignette("serialization")` works through these cases with examples.
 #'
-#' @param x A `sampling_design` carrying an execution receipt, as
-#'   returned by [read_design()] for a file written from a
-#'   `tbl_sample`. A `tbl_sample` is also accepted and is replayed from
-#'   its own metadata, which is useful for verifying reproducibility
-#'   without a file round trip.
-#' @param frame The sampling frame the receipt refers to: a data frame
-#'   for a one-frame call, or the ordered list of stage frames for a
-#'   call that supplied one register per stage. For a sample built by
-#'   several calls, one element per call that read frames, in the form
-#'   `frame` takes in [write_design()].
+#' @param x A `sampling_design` with an execution receipt, as returned by
+#'   [read_design()] for a file written from a `tbl_sample`. A `tbl_sample`
+#'   is also accepted, and is replayed from its own metadata, which checks
+#'   reproducibility without writing a file.
+#' @param frame The frame recorded in the receipt: a data frame for a call
+#'   with one frame, or the list of stage frames in order for a call with
+#'   one register per stage. For a sample built by several calls, give one
+#'   element per call that read frames, in the form described for `frame`
+#'   in [write_design()].
 #' @param ... Must be empty. Arguments after it are matched by exact name.
-#' @param fingerprint How to respond when `frame` differs from the
-#'   fingerprint stored in the design file: `"error"` (default), `"warn"`,
-#'   `"inform"`, or `"ignore"`.
+#' @param fingerprint What happens when `frame` differs from the
+#'   fingerprint stored in the design file: `"error"`, the default,
+#'   `"warn"`, `"inform"` or `"ignore"`.
 #' @param links,targets The link table and the target register, for a
-#'   shared-weight sample only. Both are required there and refused
-#'   elsewhere, so a sample is never returned untransformed to a caller
-#'   expecting a transformation. The result is checked against the integrity
-#'   the file records.
+#'   sample with shared weights only. Both are required for such a sample
+#'   and rejected for any other object, so a caller that expects shared
+#'   weights never receives a sample without them. The result is checked
+#'   against the integrity records of the file.
 #'
 #' @return The replayed `tbl_sample`, or the rebuilt `frame_stack` for a
-#'   frame collection. When the receipt carries a frame digest, the replay
-#'   captures its own digest in the same mode (`"summary"` or `"full"`) and
-#'   compares pool sizes, targets, expected sizes and chances, plus chance
-#'   quantiles or every unit's chance, within rounding. The units selected,
-#'   and under `"full"` the units taken with certainty, must be the same
-#'   exactly, since a chance can cross to one within any rounding
-#'   tolerance. A difference warns with
-#'   `samplyr_warning_replay_digest`. The digest describes the last call, so
-#'   it catches a change in that call's frame saved without its fingerprint,
-#'   and a version of samplyr or its dependencies that resolves the design
-#'   differently. A change in the frame of an earlier call of a chain, such
-#'   as the first phase of a two-phase sample, is caught only by the
-#'   fingerprints written with `frame =`. The comparison is skipped under
-#'   `fingerprint = "ignore"` and once a frame difference has been reported.
+#'   frame collection. When the receipt contains a frame digest, the replay
+#'   records its own digest in the same mode (`"summary"` or `"full"`) and
+#'   compares the pool sizes, the sample sizes, the expected sizes and the
+#'   first-order values, as values by pool, values by unit or quantiles,
+#'   within rounding. The selected units, and under `"full"` the units
+#'   selected with certainty, must be identical, because a first-order value
+#'   can reach one within any rounding tolerance. A difference gives a warning. The digest
+#'   describes the last call, so it detects a change of the frame of that
+#'   call written without its fingerprint, and a version of samplyr or of
+#'   its dependencies that resolves the design differently. A change of the
+#'   frame of an earlier call of a chain, such as the first phase of a
+#'   two-phase sample, is detected only by the fingerprints written with
+#'   `frame`. The comparison is skipped with `fingerprint = "ignore"` and
+#'   after a difference of the frame has been reported.
 #'
 #' @examples
+#' ## A sample with panels
 #' sample <- sampling_design() |>
 #'   stratify_by(region) |>
 #'   draw(n = 100) |>
@@ -131,7 +144,7 @@
 #' identical(replayed$ea_id, sample$ea_id)
 #' identical(replayed$.panel, sample$.panel)
 #'
-#' # One register per stage replays from the same ordered list
+#' ## One register per stage, replayed from the same list
 #' regions <- dplyr::distinct(bfa_eas, region)
 #' two_stage <- sampling_design() |>
 #'   add_stage(label = "Regions") |>
@@ -147,7 +160,7 @@
 #'   registers$ea_id
 #' )
 #'
-#' # A second phase replays both calls from the first phase's frame
+#' ## A second phase, replayed from the frame of the first phase
 #' phase1 <- sampling_design() |>
 #'   stratify_by(region) |>
 #'   draw(n = 300) |>
@@ -160,9 +173,10 @@
 #' identical(replay_design(read_design(path), bfa_eas)$ea_id, phase2$ea_id)
 #'
 #' unlink(path)
+#'
 #' @seealso [write_design()] and [read_design()] for the receipt
-#'   round trip, [validate_frame()] for checking a frame against a
-#'   design before executing.
+#'   files, [validate_frame()] to check a frame against a design before
+#'   execution.
 #' @family serialization
 #' @export
 replay_design <- function(
@@ -224,23 +238,23 @@ replay_design <- function(
   if (is_null(receipt)) {
     abort_samplyr(
       c(
-        "{.arg x} carries no execution receipt.",
-        "i" = "Receipts are written by {.fn write_design} when given an
-               executed {.cls tbl_sample}, and restored by
-               {.fn read_design}."
+        "{.arg x} has no execution receipt.",
+        "i" = "{.fn write_design} writes a receipt for an executed
+               {.cls tbl_sample}, and {.fn read_design} reads it back."
       ),
       class = "samplyr_error_no_receipt"
     )
   }
 
   seed <- receipt$seed
-  # A call that never read the random stream needs no seed.
+  # A call that uses no random numbers requires no seed.
   if (is_null(seed) && !identical(receipt$random_stream, FALSE)) {
     abort_samplyr(
       c(
-        "The execution receipt has no seed, so the sample cannot be
-         reproduced.",
-        "i" = "Re-run {.fn execute} with {.arg seed} before saving."
+        "Each {.fn execute} call of the sample that uses random numbers
+         must have a {.arg seed} for the sample to be reproduced.",
+        "x" = "The last call was run without a seed.",
+        "i" = "Run that call again with {.arg seed} before saving."
       ),
       class = "samplyr_error_receipt_no_seed"
     )
@@ -301,10 +315,10 @@ replay_design <- function(
     )
     abort_samplyr(
       c(
-        "This sample was produced by more than one {.fn execute} call
-         (stage continuation or multi-phase).",
-        "i" = "The receipt records only the final call and cannot
-               reproduce the sample by itself.",
+        "This sample was produced by several calls of {.fn execute}, a
+         continuation of stages or several phases.",
+        "i" = "The receipt does not record the earlier calls, so it cannot
+               reproduce the sample alone. Follow these steps.",
         recipe$bullets
       ),
       class = "samplyr_error_receipt_chained",
@@ -418,8 +432,8 @@ replay_design <- function(
       c(
         "The replayed sample has {nrow(result)} row{?s}; the receipt
        recorded {n_recorded}.",
-        "i" = "The frame likely differs from the one used originally, or
-               the receipt was edited."
+        "i" = "The frame is probably not the frame of the execution, or the
+               receipt was edited."
       ),
       class = "samplyr_warning_replay_rows"
     )
@@ -433,17 +447,15 @@ replay_design <- function(
 
 #' Compare a replayed sample's frame digest with the recorded one
 #'
-#' The row count alone passed a replay that drew the same units with other
-#' probabilities, after the way `frac` resolves for a custom random-size method
-#' changed. The digest records each pool's size, target, expectation,
-#' realization and chance, and either every unit's chance or chance quantiles
-#' per pool, so comparing them catches a change in what was drawn or how,
-#' whatever caused it. The replay captures in the recorded mode so that the unit
-#' chances of a full digest are compared too. For a design saved without its
-#' frame it is also the only check that the frame is the recorded one. Nothing
-#' is compared when either side has no complete digest, as with `frame_digest =
-#' "none"`, under `fingerprint = "ignore"`, or once a frame difference has been
-#' reported.
+#' The digest records each pool's size, target, expected and realized sample
+#' size and `chance`, and either the `chance` of every unit or its quantiles per
+#' pool, so the comparison detects any change in what was drawn or how,
+#' regardless of the cause. The replay records its digest in the recorded mode,
+#' so that the unit values of a full digest are compared too. For a design saved
+#' without its frame it is also the only check that the frame is the recorded
+#' one. Nothing is compared when either side has no complete digest, as with
+#' `frame_digest = "none"`, under `fingerprint = "ignore"`, or once a frame
+#' difference has been reported.
 #' @noRd
 check_replay_digest <- function(recorded, replayed) {
   complete <- function(d) !is_null(d) && identical(d$status, "complete")
@@ -492,9 +504,10 @@ check_replay_digest <- function(recorded, replayed) {
         !is_null(b$units$chance) &&
         !same(a$units$chance, b$units$chance)
     ) {
-      diffs <- c(diffs, cli::format_inline("stage {k}: unit chances"))
+      diffs <- c(diffs, cli::format_inline("stage {k}: unit-level values"))
     }
-    # A chance can cross to one within any tolerance, so these are exact.
+    # A `chance` can reach one within any tolerance, so these are compared
+    # exactly.
     if (
       !is_null(a$units$is_certainty) &&
         !is_null(b$units$is_certainty) &&
@@ -508,7 +521,7 @@ check_replay_digest <- function(recorded, replayed) {
     if (!same_digest_selection(a$selected, b$selected)) {
       diffs <- c(diffs, cli::format_inline("stage {k}: selected units"))
     }
-    # A summary digest keeps chance quantiles per pool instead of units.
+    # A summary digest keeps quantiles of `chance` per pool instead of units.
     qa <- a$chance_distribution
     qb <- b$chance_distribution
     if (
@@ -518,7 +531,10 @@ check_replay_digest <- function(recorded, replayed) {
           !same(qa$chance, qb$chance) ||
           !same(qa$n_units, qb$n_units))
     ) {
-      diffs <- c(diffs, cli::format_inline("stage {k}: chance distribution"))
+      diffs <- c(
+        diffs,
+        cli::format_inline("stage {k}: distribution of first-order values")
+      )
     }
   }
   if (length(diffs) > 0) {
@@ -526,7 +542,7 @@ check_replay_digest <- function(recorded, replayed) {
       c(
         "The replay does not match the digest recorded at execution:",
         setNames(diffs, rep("*", length(diffs))),
-        "i" = "The replay drew with other pool sizes or probabilities. Either
+        "i" = "The replay used other pool sizes or probabilities. Either
              the frame differs, or this version of samplyr or its
              dependencies resolves the design differently from the one that
              recorded it."
@@ -560,10 +576,12 @@ same_digest_selection <- function(a, b) {
   identical(key(a), key(b))
 }
 
-#' A receipt from separately supplied registers cannot be replayed against one
-#' frame: the stages would all draw from it and select different units. The
-#' count is checked before any fingerprint so the caller learns the shape is
-#' wrong rather than that three frames' worth of content disagrees.
+#' Require the replay to supply the frames of the recorded call
+#'
+#' A receipt from separately supplied registers cannot be replayed against
+#' one frame, because every stage would be drawn from it and other units
+#' selected. The count is checked before any fingerprint, so the error
+#' reports a wrong number of frames rather than a content difference in each.
 #' @noRd
 normalize_replay_frames <- function(record, frame, call = caller_env()) {
   frames <- as_frame_list(frame, call = call)
@@ -574,8 +592,8 @@ normalize_replay_frames <- function(record, frame, call = caller_env()) {
     c(
       "The receipt records {record$n_supplied} supplied frame{?s};
        {length(frames)} {?was/were} given.",
-      "x" = "Frames map to stages by position, so replay needs the same
-             frames in the same order.",
+      "x" = "Frames are matched to stages by position, so the replay requires
+             the same frames in the same order.",
       if (identical(record$mode, "separate_frames")) {
         c(
           "i" = "This sample was drawn from one register per stage:
@@ -625,8 +643,7 @@ check_replay_environment <- function(recorded, call = caller_env()) {
       c(
         "The replay environment differs from the recorded execution:",
         setNames(differences, rep("*", length(differences))),
-        "i" = "Replay will be attempted, but an identical realization is
-               not guaranteed."
+        "i" = "The replay runs, but an identical sample is not guaranteed."
       ),
       call = call,
       class = "samplyr_warning_replay_environment"
@@ -635,11 +652,11 @@ check_replay_environment <- function(recorded, call = caller_env()) {
   invisible(recorded)
 }
 
-#' Refuse link arguments where they describe nothing
+#' Stop with an error for link arguments where they do not apply
 #'
-#' Accepting and ignoring them would let a user replay an ordinary sample
-#' while believing a transformation was re-applied, and get an untransformed
-#' result that looks like the one they asked for.
+#' If they were accepted and ignored, a user could replay an ordinary sample
+#' assuming that a transformation was applied again, and get an
+#' untransformed result that looks like the one requested.
 #' @noRd
 check_replay_link_args <- function(
   links,
@@ -657,7 +674,7 @@ check_replay_link_args <- function(
       "{cli::qty(length(given))}{.arg {given}} {?is/are} not used when
        replaying {subject}.",
       "i" = "{cli::qty(length(given))}{?It describes/They describe} a
-             {.fn share_weights} transformation, and this object carries
+             {.fn share_weights} transformation, and this object has
              none."
     ),
     class = "samplyr_error_replay_argument",
@@ -674,10 +691,11 @@ check_replay_link_args <- function(
 #' result is checked against its own recorded integrity, which is what catches
 #' a link table or a target register that is not the one used originally.
 #'
-#' It goes back through `share_weights()` rather than replaying the stored
+#' It calls `share_weights()` again rather than replaying the stored
 #' operator. The operator addresses rows by position, so replaying it would
-#' assume the supplied tables match a layout nothing has checked. Re-running
-#' the verb holds the inputs to every rule the first call was held to.
+#' assume that the supplied tables match a layout that was never checked.
+#' Calling the function again applies every rule of the first call to the
+#' inputs.
 #' @noRd
 replay_shared_sample <- function(
   x,
@@ -702,12 +720,13 @@ replay_shared_sample <- function(
       c(
         "{.arg links} and {.arg targets} must both be given to replay a
          shared-weight sample.",
-        "i" = "The file records the selection and the transformation's
-               arguments. The link table and the target register are supplied
-               here, the way {.arg frame} is, so that neither is written into
-               it.",
-        "i" = "Supply the same tables the transformation was built from. The
-               result is checked against the integrity the file records."
+        "i" = "The file records the source sample and the arguments of the
+               transformation. The link table and the target register are
+               given here, as {.arg frame} is, so that neither is written in
+               the file.",
+        "i" = "Give the tables from which the transformation was built. The
+               result is checked against the integrity records of the
+               file."
       ),
       class = "samplyr_error_replay_argument",
       call = call
@@ -828,7 +847,10 @@ check_replayed_integrity <- function(
     )
   }
   abort_samplyr(
-    c("Replaying this shared-weight sample did not reproduce it.", bullets),
+    c(
+      "The replay of this sample with shared weights did not reproduce it.",
+      bullets
+    ),
     class = "samplyr_error_replay_weight_share_mismatch",
     call = call
   )
@@ -836,15 +858,15 @@ check_replayed_integrity <- function(
 
 #' Replay every component of a collection and stack the results
 #'
-#' Takes both kinds: a collection read back from a file, and a live one, for
-#' the same reason `replay_design()` takes both a restored design and an
-#' executed sample.
+#' Accepts both kinds: a collection read back from a file, and one in memory,
+#' for the same reason that `replay_design()` accepts both a restored design
+#' and an executed sample.
 #'
-#' The collection is rebuilt through `stack_frames()` rather than by restoring
-#' the attributes directly, so a replay is held to every structural rule a
-#' first call was: a register that no longer carries the membership column, or
-#' whose key has stopped being unique, is reported as that rather than
-#' returned as a collection nothing else will accept.
+#' The collection is rebuilt through `stack_frames()` rather than by
+#' restoring the attributes directly, so every structural rule of a first
+#' call applies to a replay: a register that no longer has the membership
+#' column, or whose key is no longer unique, is reported as such rather than
+#' returned as a collection that no other function accepts.
 #' @noRd
 replay_frame_stack <- function(x, frame, fingerprint, call = caller_env()) {
   # Validate collection inputs before replaying components.
@@ -879,12 +901,13 @@ replay_frame_stack <- function(x, frame, fingerprint, call = caller_env()) {
 
 #' Replay every call of a chained receipt in order
 #'
-#' Each call is re-run with its own seed, stages and RNG kind, on what it
-#' originally read: the caller's frames for the first call, for each
-#' continuation and for each occasion's draw of later stages, the replayed
-#' earlier phase for a new phase, the replayed master for an occasion. Arguments a call inherited rather than declared are not
-#' passed again, because execute() refuses them: panels on a sample that
-#' already carries an assignment, and replicates on a replicated input.
+#' Each call is run again with its own seed, stages and RNG kind, on its
+#' original input: the caller's frames for the first call, for each continuation
+#' and for each occasion's draw of later stages, the replayed earlier phase for
+#' a new phase, the replayed master for an occasion. Arguments a call inherited
+#' rather than declared are not passed again, because execute() rejects them:
+#' panels on a sample that already has an assignment, and replicates on a
+#' replicated input.
 #' @noRd
 replay_execution_chain <- function(
   calls,
@@ -893,21 +916,20 @@ replay_execution_chain <- function(
   fingerprint = "error",
   call = caller_env()
 ) {
-  # Every call's record is read before any is replayed, an occasion's too,
-  # though an occasion reads the record of the master it replays.
+  # Every call's record is read before any replay, an occasion's too,
+  # although the record of its master is read when the occasion is replayed.
   for (cl in calls) {
     prepare_receipt_record(cl$panel_assignment, "A replay", call = call)
   }
   counts <- chain_frame_counts(calls)
   offsets <- cumsum(c(0L, counts))
-  slot <- 0L
   result <- NULL
   n <- length(calls)
   for (k in seq_len(n)) {
     cl <- calls[[k]]
     own_frames <- NULL
-    if (k == 1L || cl$transition %in% c("continuation", "occasion_draw")) {
-      slot <- slot + 1L
+    slot <- match(as.character(k), names(counts))
+    if (!is.na(slot)) {
       own_frames <- frames[offsets[slot] + seq_len(counts[[slot]])]
     }
     if (
@@ -922,7 +944,7 @@ replay_execution_chain <- function(
       check_recorded_occasion_panels(result, cl$occasion, call = call)
     } else if (identical(cl$transition, "occasion_draw")) {
       # A draw at an occasion records no schedule digest, and is never one of
-      # a program's, since a program takes only complete selections.
+      # a program's, since a program accepts only complete selections.
       at <- recorded_occasions(result, cl$occasion$occasion)
       result <- with_replay_rng(
         cl$rng,
@@ -943,14 +965,16 @@ replay_execution_chain <- function(
         continuation = result,
         phase = if (k == 1L) own_frames[[1]] else result
       )
+      # The frames after the earlier sample are the registers of a phase.
+      registers <- if (k == 1L) own_frames[-1L] else own_frames
       if (identical(cl$transition, "phase") && !is_tbl_sample(input)) {
         abort_samplyr(
           c(
             "The first recorded call drew a new phase from an earlier
              sample, which was modified or reordered before that phase was
              drawn.",
-            "i" = "Supply that earlier sample, as the {.cls tbl_sample} the
-                   phase was drawn from, as its frame."
+            "i" = "Give that earlier sample as the frame, as the {.cls tbl_sample}
+                   from which the phase was drawn."
           ),
           class = "samplyr_error_replay_phase_frame",
           call = call
@@ -1015,7 +1039,10 @@ replay_execution_chain <- function(
           cl$transition,
           start = run(cl$design, own_frames),
           continuation = run(input, own_frames),
-          phase = run(cl$design, input)
+          phase = run(
+            cl$design,
+            if (length(registers) > 0L) c(list(input), registers) else input
+          )
         ),
         call = call
       )
@@ -1034,8 +1061,8 @@ replay_execution_chain <- function(
         c(
           "Call {k} of {n} replayed {nrow(result)} row{?s}; the receipt
          recorded {n_recorded}.",
-          "i" = "The frame likely differs from the one used originally, or
-                 the receipt was edited."
+          "i" = "The frame is probably not the frame of the execution, or the
+               receipt was edited."
         ),
         class = "samplyr_warning_replay_rows"
       )
@@ -1047,10 +1074,10 @@ replay_execution_chain <- function(
 #' Rebuild a rotation program's component from the occasion it records
 #'
 #' The program's schedule chose the active panels and numbered the visits, and
-#' no receipt holds the program, so both are read from the record instead of
-#' from the selection's own schedule. The pools the activation rebuilds must be
-#' the recorded ones, so a record whose panels and pools contradict each other
-#' is refused rather than replayed.
+#' no receipt contains the program, so both are read from the record instead
+#' of from the selection's own schedule. The pools rebuilt by the activation
+#' must be the recorded ones, so a record whose panels and pools contradict
+#' each other is rejected rather than replayed.
 #' @param source The replayed selection.
 #' @param occasion The recorded occasion, as written or as read from a file.
 #' @noRd

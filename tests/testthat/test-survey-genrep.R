@@ -127,9 +127,8 @@ test_that("exact replicates cover stratified, Poisson and with-replacement sampl
 })
 
 test_that("a two-stage Sampford sample is exported with its exact first stage", {
-  # The linearized joint route reads one stage only, so this export is the
-  # route for the whole design. The form is checked by enumeration in
-  # test-variance-multistage.R.
+  # The linearized joint route covers one stage only, so this export covers the
+  # design. test-variance-multistage.R checks the form by enumeration.
   sizes <- c(3, 6, 4.5, 7.5, 5, 4, 2, 2, 5, 3, 4, 4)
   frame <- data.frame(
     psu = rep(rep(1:6, each = 3), 2),
@@ -294,9 +293,8 @@ test_that("a census first phase has columns to match with its second phase", {
 ## The stochastic bootstrap (rung 3)
 
 test_that("gen_boot is unbiased for the form within a band fixed in advance", {
-  # One export of R = 2000 has relative standard error about
-  # sqrt(2 / R) = 0.032. Over five seeds the mean error is held to four of
-  # its standard errors, and each seed to five of its own.
+  # R = 2000 gives a relative SE of about sqrt(2 / R) = 0.032. The mean error of
+  # five seeds is within four of its SEs, and each seed within five.
   s <- two_stage_sample()
   target <- form_vcov(s)[1, 1]
   errors <- vapply(
@@ -314,9 +312,9 @@ test_that("gen_boot is unbiased for the form within a band fixed in advance", {
   expect_true(all(abs(errors) < 5 * sqrt(2 / 2000)))
 })
 
-## Options and refusals
+## Options and errors
 
-test_that("exact replicates refuse a rank above max_rank", {
+test_that("exact replicates stop with an error on a rank above max_rank", {
   s <- two_stage_sample()
   expect_error(
     as_svrepdesign(
@@ -376,7 +374,7 @@ test_that("variance_options are checked for each type", {
   )
 })
 
-test_that("samples the form does not describe yet are refused by class", {
+test_that("samples the form does not describe yet are an error by class", {
   s <- two_stage_sample()
   expect_error(
     as_svrepdesign(s, type = "gen_boot", stages = 1),
@@ -431,7 +429,7 @@ test_that("samples the form does not describe yet are refused by class", {
   )
 })
 
-test_that("a systematic stage carries the systematic policy", {
+test_that("a systematic stage has the systematic policy", {
   frame <- data.frame(id = 1:30, y = (1:30) %% 7)
   s <- sampling_design() |>
     draw(n = 6, method = "systematic") |>
@@ -541,7 +539,7 @@ test_that("an indefinite Horvitz-Thompson type two-phase form is projected", {
     as_svrepdesign(
       phase2,
       type = "fay_gen_rep",
-      variance_options = list(twophase = "ht", psd = "refuse")
+      variance_options = list(twophase = "ht", psd = "no_projection")
     ),
     class = "samplyr_error_variance_indefinite"
   )
@@ -549,11 +547,11 @@ test_that("an indefinite Horvitz-Thompson type two-phase form is projected", {
   expect_no_warning(as_svrepdesign(
     phase2,
     type = "fay_gen_rep",
-    variance_options = list(psd = "refuse")
+    variance_options = list(psd = "no_projection")
   ))
 })
 
-test_that("a Poisson second phase is exported, which linearization refuses", {
+test_that("a Poisson second phase is exported, which linearization does not support", {
   phase1 <- sampling_design() |>
     stratify_by(h) |>
     draw(n = 8) |>

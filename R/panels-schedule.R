@@ -67,10 +67,10 @@ pair_phrase <- function(pairs, occasion) {
 
 #' Rotation groups of a schedule with subrounds
 #'
-#' Panels with the same visits in every period form a group, since the
-#' schedule tells them apart only by their subround. A pool reaches every
-#' period once it holds more units than the groups the leanest period leaves
-#' inactive.
+#' Panels with the same visits in every period form a group, since in the
+#' schedule they differ only by their subround. A pool has a unit in every
+#' period once it contains more units than the number of groups inactive in
+#' the period with the fewest active groups.
 #' @return `NULL` when every period is one occasion, else `group` and
 #'   `subround` per panel, `groups`, the number of groups, and `threshold`,
 #'   the largest pool size that can miss a period.
@@ -149,9 +149,9 @@ schedule_grid_visit <- function(grid, schedule, key, call = caller_env()) {
   if (!ok) {
     abort_samplyr(
       c(
-        "{.field visit} must hold whole numbers of 1 or more, or {.val NA}.",
-        "i" = "It numbers a panel's interviews within a cohort, and a cohort
-               opens where it is 1."
+        "{.field visit} must contain whole numbers of 1 or more, or {.val NA}.",
+        "i" = "It numbers the interviews of a panel within a cohort, and a
+               cohort opens where it is 1."
       ),
       class = "samplyr_error_schedule_visit",
       call = call
@@ -194,7 +194,7 @@ schedule_grid_visit <- function(grid, schedule, key, call = caller_env()) {
           "x" = "Panel {p} has visit {visit[b]} at
                  {pair_phrase(grid_pairs(grid), grid$occasion[b])}.",
           "i" = "A visit of 1 after the first opens a new cohort, where the
-                 panel's later stages are drawn again."
+                 later stages of the panel are drawn again."
         ),
         class = "samplyr_error_schedule_visit",
         call = call
@@ -204,11 +204,11 @@ schedule_grid_visit <- function(grid, schedule, key, call = caller_env()) {
   visit
 }
 
-#' Refuse a cohort column that disagrees with the visits
+#' Stop with an error for a cohort column that does not match the visits
 #'
 #' The cohort is read from `visit`, so a `cohort` column only restates it.
 #' Within a panel it must change exactly where a visit of 1 opens a new
-#' cohort. Inactive rows carry no cohort and are not read.
+#' cohort. Inactive rows have no cohort and are not read.
 #' @noRd
 check_schedule_cohort <- function(grid, schedule, key, call = caller_env()) {
   if (!"cohort" %in% names(schedule)) {
@@ -297,7 +297,8 @@ schedule_subject <- function(arg) {
   }
 }
 
-#' The table shape both schedules need before any column is read
+#' Check that a schedule is a data frame with `panel` and `period` columns,
+#' before any other column is read
 #' @noRd
 check_schedule_columns <- function(
   schedule,
@@ -315,7 +316,7 @@ check_schedule_columns <- function(
   if (!"period" %in% names(schedule) && "wave" %in% names(schedule)) {
     abort_samplyr(
       c(
-        "A schedule indexes time by {.field period} and an optional
+        "A schedule gives time in {.field period} and an optional
          {.field subround}.",
         "x" = "{subject$upper} has a {.field wave} column and no
                {.field period}.",
@@ -331,7 +332,7 @@ check_schedule_columns <- function(
   if (length(missing) > 0) {
     abort_samplyr(
       c(
-        "{subject$upper} needs a {.field panel} and a {.field period}
+        "{subject$upper} requires a {.field panel} and a {.field period}
          column.",
         "x" = "Missing: {.field {missing}}.",
         extra
@@ -478,7 +479,7 @@ check_schedule_idle_occasions <- function(
 }
 
 #' Shared by the draw-time and program schedule paths, which differ only in
-#' which argument carried the schedule.
+#' which argument contains the schedule.
 #' @noRd
 check_schedule_integers <- function(
   x,
@@ -492,7 +493,7 @@ check_schedule_integers <- function(
     all(x >= 1)
   if (!ok) {
     abort_samplyr(
-      "The {.field {name}} column of a {.arg {arg}} schedule must hold
+      "The {.field {name}} column of a {.arg {arg}} schedule must contain
        complete integers of 1 or more.",
       class = "samplyr_error_schedule_values",
       call = call
@@ -562,8 +563,8 @@ normalize_panel_schedule <- function(
         "{subject$upper} may declare each panel once per period and
          subround.",
         "x" = "It repeats a {.field panel}, {.field period} and
-               {.field subround}, and has a {.field wave} column, so it may
-               hold several waves per period.",
+               {.field subround}, and has a {.field wave} column, so it can
+               contain several waves per period.",
         "i" = "Name each occasion of a period by its {.field subround}."
       ),
       class = "samplyr_error_schedule_duplicates",
@@ -643,8 +644,9 @@ occasion_span <- function(occasions) {
 
 #' Block size for a pool
 #'
-#' Large enough that the `r_min` panels of the leanest occasion take two units
-#' per block, the smallest take with a within-block variance estimate.
+#' Large enough that the `r_min` panels of the occasion with the fewest
+#' active panels have two active units per block, the smallest number with a
+#' within-block variance estimate.
 #' @noRd
 panel_block_size <- function(k, r_min) {
   as.integer(k * ceiling(2 / r_min))

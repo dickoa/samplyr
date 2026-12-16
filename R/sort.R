@@ -26,7 +26,7 @@
 #' The algorithm builds a composite sort key by:
 #'
 #' 1. Converting each variable to integer ranks, with character values in
-#'    byte order (the C locale) whatever the session locale, and missing
+#'    byte order (the C locale) for any session locale, and missing
 #'    values last
 #' 2. For variable i, numbering the cells of variables 1..(i-1) in the order
 #'    the traversal visits them
@@ -242,7 +242,7 @@ sort_keys <- function(x) {
 #'
 #' An integer64 column is hashed by the bytes of its values, since the hash
 #' reads them as doubles and some negative values are then equal. A factor
-#' is read by its labels where the caller says so.
+#' is read by its labels where the caller requests it.
 #' @noRd
 hash_ready <- function(x) {
   if (inherits(x, "integer64")) {
@@ -256,7 +256,7 @@ hash_ready <- function(x) {
 
 #' Character values as UTF-8, ready for a radix sort
 #'
-#' `order(method = "radix")` refuses non-ASCII strings marked "unknown",
+#' `order(method = "radix")` rejects non-ASCII strings marked "unknown",
 #' which is what `read.csv()` returns in a UTF-8 locale. Those that are valid
 #' UTF-8 are marked as UTF-8 and keep their bytes. The rest are translated
 #' from the native encoding. A radix sort then orders the UTF-8 bytes, the

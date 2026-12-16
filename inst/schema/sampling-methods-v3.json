@@ -1,6 +1,6 @@
 {
   "id": "samplyr/common-sampling-method",
-  "version": 2,
+  "version": 3,
   "external_standard": {
     "name": "DDI SamplingProcedure",
     "version": "1.1.4",
@@ -13,7 +13,7 @@
       "algorithm": "simple_random",
       "replacement": "without_replacement",
       "sample_size": "fixed",
-      "probabilities": "equal",
+      "probability_type": "equal",
       "implementations": {
         "samplyr": "srswor"
       },
@@ -30,7 +30,7 @@
       "algorithm": "simple_random",
       "replacement": "with_replacement",
       "sample_size": "fixed",
-      "probabilities": "equal",
+      "probability_type": "equal",
       "implementations": {
         "samplyr": "srswr"
       },
@@ -47,7 +47,7 @@
       "algorithm": "systematic",
       "replacement": "without_replacement",
       "sample_size": "fixed",
-      "probabilities": "equal",
+      "probability_type": "equal",
       "implementations": {
         "samplyr": "systematic"
       },
@@ -64,7 +64,7 @@
       "algorithm": "bernoulli",
       "replacement": "without_replacement",
       "sample_size": "random",
-      "probabilities": "equal",
+      "probability_type": "equal",
       "implementations": {
         "samplyr": "bernoulli"
       },
@@ -81,7 +81,7 @@
       "algorithm": "systematic",
       "replacement": "without_replacement",
       "sample_size": "fixed",
-      "probabilities": "unequal",
+      "probability_type": "unequal",
       "implementations": {
         "samplyr": "pps_systematic"
       },
@@ -98,7 +98,7 @@
       "algorithm": "generalized_brewer",
       "replacement": "without_replacement",
       "sample_size": "fixed",
-      "probabilities": "unequal",
+      "probability_type": "unequal",
       "implementations": {
         "samplyr": "pps_brewer"
       },
@@ -115,7 +115,7 @@
       "algorithm": "conditional_poisson",
       "replacement": "without_replacement",
       "sample_size": "fixed",
-      "probabilities": "unequal",
+      "probability_type": "unequal",
       "implementations": {
         "samplyr": "pps_cps"
       },
@@ -132,7 +132,7 @@
       "algorithm": "sampford",
       "replacement": "without_replacement",
       "sample_size": "fixed",
-      "probabilities": "unequal",
+      "probability_type": "unequal",
       "implementations": {
         "samplyr": "pps_sampford"
       },
@@ -149,7 +149,7 @@
       "algorithm": "poisson",
       "replacement": "without_replacement",
       "sample_size": "random",
-      "probabilities": "unequal",
+      "probability_type": "unequal",
       "implementations": {
         "samplyr": "pps_poisson"
       },
@@ -166,7 +166,7 @@
       "algorithm": "sequential_poisson",
       "replacement": "without_replacement",
       "sample_size": "fixed",
-      "probabilities": "unequal",
+      "probability_type": "unequal",
       "implementations": {
         "samplyr": "pps_sps"
       },
@@ -183,7 +183,7 @@
       "algorithm": "pareto",
       "replacement": "without_replacement",
       "sample_size": "fixed",
-      "probabilities": "unequal",
+      "probability_type": "unequal",
       "implementations": {
         "samplyr": "pps_pareto"
       },
@@ -200,7 +200,7 @@
       "algorithm": "multinomial",
       "replacement": "with_replacement",
       "sample_size": "fixed",
-      "probabilities": "unequal",
+      "probability_type": "unequal",
       "implementations": {
         "samplyr": "pps_multinomial"
       },
@@ -217,7 +217,7 @@
       "algorithm": "chromy",
       "replacement": "minimum_replacement",
       "sample_size": "fixed",
-      "probabilities": "unequal",
+      "probability_type": "unequal",
       "implementations": {
         "samplyr": "pps_chromy"
       },
@@ -234,7 +234,7 @@
       "algorithm": "systematic",
       "replacement": "minimum_replacement",
       "sample_size": "fixed",
-      "probabilities": "unequal",
+      "probability_type": "unequal",
       "implementations": {
         "samplyr": "pps_systematic_mr"
       },
@@ -251,7 +251,7 @@
       "algorithm": "cube",
       "replacement": "without_replacement",
       "sample_size": "fixed",
-      "probabilities": "equal_or_unequal",
+      "probability_type": "equal_or_unequal",
       "implementations": {
         "samplyr": "cube"
       },
@@ -268,7 +268,7 @@
       "algorithm": "local_pivotal",
       "replacement": "without_replacement",
       "sample_size": "fixed",
-      "probabilities": "equal_or_unequal",
+      "probability_type": "equal_or_unequal",
       "implementations": {
         "samplyr": "lpm2"
       },
@@ -285,7 +285,7 @@
       "algorithm": "spatially_correlated_poisson",
       "replacement": "without_replacement",
       "sample_size": "fixed",
-      "probabilities": "equal_or_unequal",
+      "probability_type": "equal_or_unequal",
       "implementations": {
         "samplyr": "scps"
       },
@@ -302,7 +302,7 @@
       "algorithm": "cube",
       "replacement": "with_replacement",
       "sample_size": "fixed",
-      "probabilities": "equal_or_unequal",
+      "probability_type": "equal_or_unequal",
       "implementations": {
         "samplyr": "cube_wr"
       },

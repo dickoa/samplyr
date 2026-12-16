@@ -1,10 +1,11 @@
-#' The frame columns one stage reads, by role
+#' The frame columns read for one stage, by role
 #'
-#' Each role names its columns, the label its messages use, whether its
-#' columns are judged together (`grouped`) and the value checks it runs.
-#' `abort` words every refusal of the role when execution says it in one way.
-#' `frame_var_issues()` collects every failure for `validate_frame()`, and
-#' `validate_frame_vars()` stops at the first one before execution draws.
+#' Each role names its columns, the label of its messages, whether its
+#' columns are checked together (`grouped`) and its value checks. `abort`
+#' gives the wording of every error of the role when `execute()` uses one
+#' wording. `frame_var_issues()` collects every failure for
+#' `validate_frame()`, and `validate_frame_vars()` stops at the first one
+#' before any selection.
 #' @noRd
 frame_var_roles <- function(stage_spec) {
   draw_spec <- stage_spec$draw_spec
@@ -51,8 +52,8 @@ frame_var_roles <- function(stage_spec) {
 #' Value checks a frame column can fail
 #'
 #' `fails` is TRUE when the values break the rule. `message` builds the text
-#' from the role label, and `abort` replaces it where execution words the
-#' refusal differently. `numeric` gates the checks after it.
+#' from the role label, and `abort` replaces it where `execute()` words the
+#' error differently. `numeric` gates the checks after it.
 #' @noRd
 frame_var_checks <- list(
   numeric = list(
@@ -72,8 +73,8 @@ frame_var_checks <- list(
       } else if (identical(label, "PRN")) {
         paste0(
           label,
-          " variable {.var {vars}} contains NA values (every unit needs its",
-          " own value, new units included)"
+          " variable {.var {vars}} contains NA values (every unit requires a",
+          " value, new units included)"
         )
       } else {
         paste0(label, " variable {.var {vars}} contains NA values")
@@ -176,10 +177,11 @@ frame_var_issues <- function(
   issues
 }
 
-#' The rows of a stage's frame whose measure of size sets no chance
+#' The rows of a stage's frame whose measure of size sets no inclusion
+#' probability
 #'
-#' The rows of strata taken whole. All `FALSE` when the stage reads no size
-#' or its strata cannot be read yet, which other checks report.
+#' The rows of take-all strata. All `FALSE` when no size is read for the
+#' stage or its strata cannot be read yet, which other checks report.
 #' @noRd
 size_free_rows <- function(frame, stage_spec) {
   none <- logical(nrow(frame))
@@ -196,9 +198,9 @@ size_free_rows <- function(frame, stage_spec) {
   )
 }
 
-#' Missing values in the strata and cluster columns a stage reads
+#' Missing values in the strata and cluster columns read for a stage
 #'
-#' The NA check of `frame_var_issues()` alone, on the columns the frame holds.
+#' The NA check of `frame_var_issues()` alone, on the columns of the frame.
 #' @noRd
 frame_var_na_issues <- function(stage_spec, frame, stage_idx) {
   roles <- frame_var_roles(stage_spec)[c("strata", "cluster")]
@@ -214,13 +216,13 @@ frame_var_na_issues <- function(stage_spec, frame, stage_idx) {
 report_validation_issues <- function(issues) {
   names(issues) <- rep("x", length(issues))
   abort_samplyr(
-    c("Frame validation failed:", cli_literal(issues)),
+    c("The frame is not valid:", cli_literal(issues)),
     class = "samplyr_error_frame_invalid",
     call = NULL
   )
 }
 
-#' Refuse a frame on the first failure of one role's checks
+#' Stop with an error on the first failure of one role's checks
 #' @noRd
 abort_frame_var <- function(frame, role, checks = role$checks, call) {
   if (length(role$vars) == 0L) {
@@ -261,7 +263,8 @@ abort_frame_var <- function(frame, role, checks = role$checks, call) {
   invisible(NULL)
 }
 
-#' Refuse a frame whose columns cannot serve one stage, before any draw
+#' Stop with an error for a frame whose columns do not meet the requirements
+#' of one stage, before any draw
 #' @noRd
 validate_frame_vars <- function(
   frame,
@@ -272,7 +275,7 @@ validate_frame_vars <- function(
 ) {
   if (nrow(frame) == 0 && !allow_empty) {
     abort_samplyr(
-      "Frame has 0 rows",
+      "The frame has no rows.",
       call = call,
       class = "samplyr_error_frame_empty"
     )
@@ -282,7 +285,8 @@ validate_frame_vars <- function(
   if (length(missing) > 0) {
     abort_samplyr(
       c(
-        "Required {cli::qty(length(missing))} variable{?s} not found in frame:",
+        "Required {cli::qty(length(missing))} variable{?s} {?is/are} missing
+         from the frame:",
         "x" = "{.val {missing}}"
       ),
       call = call,
@@ -295,7 +299,7 @@ validate_frame_vars <- function(
   abort_frame_var(frame, roles$cluster, "na", call = call)
   abort_frame_var(frame, roles$strata, "key", call = call)
   abort_frame_var(frame, roles$cluster, "key", call = call)
-  # A stratum taken whole reads no size, so a missing one is allowed there.
+  # No size is read in a take-all stratum, so a missing one is allowed there.
   whole <- size_free_rows(frame, stage_spec)
   abort_frame_var(frame[!whole, , drop = FALSE], roles$mos, call = call)
   if (any(whole)) {
@@ -344,11 +348,13 @@ warn_mos_zero <- function(
     n_zero <- sum(mos_vals == 0)
     warn_samplyr(
       c(
-        "MOS variable {.var {mos_var}} contains {n_zero} zero value{?s} in
+        "The measure of size {.var {mos_var}} is zero for {n_zero} unit{?s} in
          strata drawn by size.",
-        "i" = "Units with MOS = 0 have zero inclusion probability and will
-               never be selected.",
-        "i" = "Consider removing them from the frame or assigning a positive measure of size."
+        "i" = "A unit with a measure of size of zero has an inclusion
+               probability of zero and is never selected.",
+        "i" = "Remove these units only if they are outside the target
+               population. Otherwise, give them a positive measure of size, or
+               place them in a stratum drawn with equal probabilities."
       ),
       class = "samplyr_warning_mos_zero"
     )

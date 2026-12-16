@@ -226,7 +226,7 @@ block_kinds <- function() {
     # c_k = 0 for a unit of probability one, with v zero there too.
     deville_with_certainty = variance_kernel_deville(c(0.3, 1, 0.6)),
     beaumont_emond = variance_kernel_beaumont_emond(c(0.6, 0.3, 0.9)),
-    # a_k = 0 where v is not, so v leaves the support and the block has
+    # a_k = 0 where v is not, so v is outside the support and the block has
     # full rank on it.
     beaumont_emond_with_certainty = variance_kernel_beaumont_emond(c(
       0.6,
@@ -327,7 +327,7 @@ test_that("a block's quadratic form agrees with its dense matrix", {
 })
 
 test_that("a block's entries are those of its dense matrix", {
-  # The two-phase forms read blocks entry by entry.
+  # The two-phase forms use blocks entry by entry.
   for (kind in names(block_kinds())) {
     block <- block_kinds()[[kind]]
     dense <- variance_block_dense(block)
@@ -373,7 +373,7 @@ test_that("a block does not depend on the order of its units", {
   )
 })
 
-test_that("blocks refuse what has no centered form", {
+test_that("blocks stop with an error on what has no centered form", {
   expect_error(variance_kernel_srswor(1), class = "samplyr_error_internal")
   expect_error(
     variance_block_centered(c(1, 1), c(1, 1)),
@@ -576,13 +576,13 @@ test_that("HT's form is indefinite under CPS and has no factor", {
       cps_test_pik(),
       cps_test_joint(),
       "test",
-      psd = "refuse"
+      psd = "no_projection"
     ),
     class = "samplyr_error_variance_indefinite"
   )
 })
 
-test_that("SYG weights of the wrong sign are refused, or projected on request", {
+test_that("SYG weights of the wrong sign are an error, or projected on request", {
   # Two samples, {1, 2} and {3, 4}, with probability 1/2 each: pi_12 = 1/2
   # exceeds pi_1 pi_2 = 1/4, and the SYG form on {1, 2} is negative.
   design <- enum_design(rbind(c(1, 1, 0, 0), c(0, 0, 1, 1)), c(0.5, 0.5))
@@ -593,7 +593,12 @@ test_that("SYG weights of the wrong sign are refused, or projected on request", 
     class = "samplyr_error_variance_indefinite"
   )
   expect_warning(
-    block <- variance_kernel_syg(pik, pikl, "stage 1, pool 1", psd = "project"),
+    block <- variance_kernel_syg(
+      pik,
+      pikl,
+      "stage 1, pool 1",
+      psd = "projection"
+    ),
     class = "samplyr_warning_psd_projected"
   )
   expect_equal(block$negative_pairs, 1L)
@@ -638,7 +643,7 @@ test_that("a form's dense matrix is the sum of its terms", {
 })
 
 test_that("perturbations from one draw per rank reproduce the whole form", {
-  # E = I makes D a factor of the full form, so D D' must hold the entries
+  # E = I makes D a factor of the full form, so D D' must contain the entries
   # between terms and between blocks, not only those within a block.
   form <- two_term_form()
   r <- sum(variance_form_ranks(form))
@@ -662,7 +667,7 @@ test_that("a unit with no row counts in its block and adds nothing", {
     variance_form_quad(form, u)[1, 1],
     drop(t(z) %*% variance_block_dense(variance_kernel_srswor(3, 0)) %*% z)
   )
-  # The unit without rows sits between the others, so totals must be placed
+  # The unit without rows is between the others, so totals must be placed
   # by unit position and not in the order rowsum() returns them.
   deville <- variance_kernel_deville(c(0.2, 0.5, 0.7))
   term <- variance_term(c(3, 1, 3), list(deville), list(1:3))
@@ -681,7 +686,7 @@ lowrank_fixture <- function() {
   set.seed(9)
   m <- 6
   u <- cbind(stats::rnorm(m), rep(1, m), stats::rnorm(m))
-  # A W that is indefinite on its own, made PSD overall by the diagonal.
+  # A W that is indefinite alone, made PSD overall by the diagonal.
   w <- matrix(c(0.3, -0.1, 0, -0.1, -0.05, 0.02, 0, 0.02, 0.2), 3, 3)
   list(d = seq(1, 2, length.out = m), u = u, w = w)
 }
@@ -722,7 +727,7 @@ test_that("a low-rank block with dependent columns keeps its factor", {
   )
 })
 
-test_that("an indefinite low-rank block is refused, and projected densely", {
+test_that("an indefinite low-rank block is an error, and projected densely", {
   f <- lowrank_fixture()
   w <- -diag(3) * 5
   expect_error(
@@ -730,7 +735,7 @@ test_that("an indefinite low-rank block is refused, and projected densely", {
     class = "samplyr_error_variance_indefinite"
   )
   expect_warning(
-    block <- variance_block_lowrank(f$d, f$u, w, "pool", psd = "project"),
+    block <- variance_block_lowrank(f$d, f$u, w, "pool", psd = "projection"),
     class = "samplyr_warning_psd_projected"
   )
   expect_identical(block$kind, "dense")
@@ -750,6 +755,6 @@ test_that("a diagonal that is not positive takes the dense route", {
   )
   expect_error(
     variance_block_lowrank(d, f$u, w, "test", max_dense = 3),
-    class = "samplyr_error_variance_pool_too_large"
+    class = "samplyr_error_variance_block_too_large"
   )
 })

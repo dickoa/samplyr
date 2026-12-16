@@ -4,9 +4,9 @@ is_svyplan_schedule <- function(x) {
   inherits(x, "svyplan_schedule")
 }
 
-#' Check that a planning schedule holds what samplyr reads
+#' Check that a planning schedule contains the fields samplyr reads
 #'
-#' The schedule carries no format version. The class and the fields read
+#' The schedule has no format version. The class and the fields read
 #' are checked instead, and the meaning of each field is pinned by
 #' `test-svyplan-contract.R`.
 #' @noRd
@@ -41,7 +41,7 @@ check_svyplan_schedule <- function(x, arg = "schedule", call = caller_env()) {
       "entry_period",
       "panels",
       "panel_issue",
-      "operational_issue"
+      "integer_issue"
     )
   )
   for (table in names(reads)) {
@@ -113,35 +113,36 @@ svyplan_draw_occasions <- function(plan, tab) {
 #'
 #' Uses svyplan's `as.data.frame()` contract for tabular plans and the
 #' design context for multi-stage ones. A stage is "stage-aware" when it
-#' is clustered or is not the first stage. There, cluster plans hand over
-#' the value for that stage (PSU count, then per-cluster take) instead
+#' is clustered or is not the first stage. There, cluster plans pass the
+#' value for that stage (PSU count, then per-cluster sample size) instead
 #' of a grand total.
 #'
 #' - `n_alloc()` and `n_alloc_joint()` results (class `svyplan_alloc`):
 #'   named per-stratum vector. A plan with `$stages` of 2 or more fields
-#'   PSUs and takes within them: stage 1 gets `n_1_int` and stage k gets
-#'   `take_<k>_int`, solved or fixed, all named by stratum. An element
-#'   allocation
-#'   (`$stages` of 1) gives `n_int` at whatever stage it sizes. A stage
-#'   stratified by several variables gets a data frame keyed on them
-#'   instead, when the plan's table carries them all and they identify its
-#'   rows. Otherwise the vector is returned and `draw()` refuses it.
+#'   PSUs and sample sizes within them: stage 1 gets `.n_1` and stage k
+#'   gets `.take_<k>` of the integer solution, solved or fixed, all named by
+#'   stratum. An element allocation (`$stages` of 1) gives `.n` at the stage
+#'   it sizes, at any stage index. A stage stratified by several variables
+#'   gets a data frame keyed on them instead, when the plan's table contains
+#'   them all and they identify its rows. Otherwise the vector is returned
+#'   and `draw()` rejects it.
 #' - Certainty-aware allocations (an `n_alloc_joint()` fit with a `psu`
 #'   register): never coerced. `draw()` intercepts them before this
 #'   function runs: a clustered, stratified stage 1 fields the plan's
 #'   stored classification (`certainty_bridge_spec()`) and stage 2 applies
-#'   its per-PSU takes (`certainty_take_spec()`). Any plan reaching this
-#'   function is in a context the bridge does not serve and is refused,
-#'   because the element-total fallback would misstate the design.
+#'   its per-PSU sample sizes (`certainty_take_spec()`). Any plan passed to
+#'   this function is in a context the bridge does not support and stops
+#'   with an error, because the element-total fallback would misstate the
+#'   design.
 #' - `n_multi()` results with domains: data frame keyed on the domain
 #'   columns (requires a matching `stratify_by()`).
 #' - `n_cluster()` results: `as.integer()` returns the integerized
 #'   field design as a stage vector named by stage (`names(n$n)`).
-#'   Stage-aware contexts take the value for their stage, a flat
-#'   single-stage design takes the product (operational element total).
-#'   Per-domain plans take each domain's whole stage sizes from
-#'   `$operational$domains`, which svyplan rounds within the domain's
-#'   budget, matched on the domain columns. A plan without them gives only
+#'   A stage-aware context reads the value of its stage, and a flat
+#'   single-stage design the product (integer element total). For
+#'   per-domain plans, each domain's integer stage sizes are read from
+#'   `$integer$domains`, which svyplan rounds within the domain's
+#'   budget, matched on the domain columns. A plan without them has only
 #'   continuous sizes, which are rounded up.
 #' - Other svyplan objects: scalar total via `as.integer()`.
 #' @noRd
@@ -156,7 +157,7 @@ coerce_svyplan_n <- function(
   stage_aware <- clustered || stage_index > 1L
 
   if (is_svyplan_alloc(n)) {
-    detail <- as.data.frame(n)
+    detail <- as.data.frame(n, solution = "integer")
     keyed <- length(strata_vars) > 1L &&
       is_null(svyplan_strata_key_problem(detail, strata_vars))
     per_stratum <- function(field) {
@@ -171,24 +172,32 @@ coerce_svyplan_n <- function(
     if (is_certainty_alloc_plan(n)) {
       deeper <- if (stage_index > 2L) {
         c(
-          "x" = "At stage {stage_index}, the plan's per-PSU takes have no
-                 stage to attach to. They apply directly below the PSUs, or
-                 below stages that keep one unit of each PSU, such as one
-                 segment per EA, and a stage in between here takes more.",
-          "i" = "To field them here, split each PSU's take over the k units
-                 the stage above keeps in it, stratify this stage by the PSU
-                 id and pass the split takes as a table:
+          "x" = "At stage {stage_index}, the sample sizes per PSU of the plan
+                 cannot be applied. They apply directly below the PSUs, or
+                 below stages that select one unit in each PSU, such as one
+                 segment per EA, and a stage between them here does not
+                 select exactly one unit per PSU.",
+          "i" = "To apply them at this stage, divide the sample size of each
+                 PSU by the number k of its units selected at the stage
+                 above, stratify this stage by the PSU identifier and pass
+                 the results as a table:
                  {.code stratify_by(psu_id) |> draw(n = data.frame(psu_id =
-                 plan$psu$psu_id, n = plan$psu$take_2 / k))}."
+                 plan$psu$psu_id, n = plan$psu$.take_2 / k))}."
         )
       }
       abort_samplyr(
         c(
-          "This svyplan allocation is certainty-aware and cannot be a stage size.",
-          "x" = "The plan takes every certainty PSU whole, at its own take, and draws the remaining PSUs by PPS; coercing it to per-stratum totals would field a different design.",
+          "A certainty-aware svyplan allocation cannot be converted to the
+           sample sizes of a stage.",
+          "x" = "The plan selects every certainty PSU with certainty, with a
+                 separate sample size within it, and selects the remaining
+                 PSUs by PPS. Stratum totals computed from it would give a
+                 different design.",
           deeper %||%
             c(
-              "i" = "Pass it to {.fn draw} at a clustered, stratified stage 1 with an exact-pik PPS method, and samplyr fields the plan's own classification."
+              "i" = "Pass it to {.fn draw} at a clustered, stratified stage 1
+                     with a PPS method of exact inclusion probabilities, and
+                     {.fn execute} applies the classification of the plan."
             )
         ),
         class = "samplyr_error_svyplan_certainty_plan"
@@ -196,8 +205,9 @@ coerce_svyplan_n <- function(
     }
     stages <- svyplan_alloc_stages(n)
     if (stages == 1L) {
-      sizes <- per_stratum("n_int")
-      # A stratum the plan enumerates stays whole on a later register.
+      sizes <- per_stratum(".n")
+      # A stratum enumerated in the plan remains a take-all stratum on a later
+      # register.
       whole <- detail[["take_all"]] %in% TRUE
       if (!any(whole)) {
         return(sizes)
@@ -228,9 +238,9 @@ coerce_svyplan_n <- function(
       )
     }
     if (stage_index == 1L) {
-      return(per_stratum("n_1_int"))
+      return(per_stratum(".n_1"))
     }
-    return(per_stratum(paste0("take_", stage_index, "_int")))
+    return(per_stratum(paste0(".take_", stage_index)))
   }
 
   if (
@@ -238,7 +248,7 @@ coerce_svyplan_n <- function(
       identical(n$type, "multi") &&
       !is_null(n$domains)
   ) {
-    tab <- as.data.frame(n)
+    tab <- as.data.frame(n, solution = "integer")
     out <- tab[,
       setdiff(names(tab), grep("^\\.", names(tab), value = TRUE)),
       drop = FALSE
@@ -250,7 +260,7 @@ coerce_svyplan_n <- function(
   if (inherits(n, "svyplan_cluster")) {
     stage_cols <- names(n$n)
     if (!is_null(n$domains)) {
-      dom <- as.data.frame(n)
+      dom <- as.data.frame(n, solution = "continuous")
       keep <- setdiff(
         names(dom),
         c(stage_cols, grep("^\\.", names(dom), value = TRUE))
@@ -273,7 +283,7 @@ coerce_svyplan_n <- function(
       }
       out <- dom[, keep, drop = FALSE]
       stage_col <- stage_cols[stage_index]
-      whole <- n$operational$domains
+      whole <- n$integer$domains
       # Rounding each stage up can exceed the budget the plan was sized to.
       if (is_null(whole)) {
         out$n <- as.integer(ceiling(dom[[stage_col]]))
@@ -287,9 +297,9 @@ coerce_svyplan_n <- function(
           c(
             "This svyplan plan's whole domain sizes do not match its domains.",
             "x" = if (is_null(at)) {
-              "{.code $operational$domains} lacks {.val {setdiff(c(keep, stage_col), names(whole))}}."
+              "{.code $integer$domains} lacks {.val {setdiff(c(keep, stage_col), names(whole))}}."
             } else {
-              "{.code $operational$domains} has no row for {sum(is.na(at))} domain{?s} of {.code $domains}."
+              "{.code $integer$domains} has no row for {sum(is.na(at))} domain{?s} of {.code $domains}."
             },
             "i" = "The plan object is inconsistent. Rebuild it with {.fn svyplan::n_cluster}."
           ),
@@ -320,8 +330,9 @@ coerce_svyplan_n <- function(
 
 #' What to pass instead of an svyplan panel plan
 #'
-#' A panel plan sizes a whole panel, and a rotating one a schedule of
-#' selections, so `draw()` refuses it and names the count to take instead.
+#' A panel plan sizes an entire panel, and a rotating one a schedule of
+#' selections, so `draw()` rejects it and identifies the count to use
+#' instead.
 #' A rotating plan's startup depends on its start and rotation, which only
 #' the schedule resolves, so the hint points to the schedule's count of
 #' each selection. `NULL` for anything else, a `prec_panel()` assessment
@@ -334,14 +345,15 @@ panel_size_hint <- function(n) {
   if (!is_null(n$n_cohorts)) {
     return(paste(
       "A rotating panel plan is issued selection by selection. Build its",
-      "schedule with {.fn svyplan::design_schedule} and pass each",
-      "selection's {.field operational_issue} from",
-      "{.code schedule$selections} as {.arg n}, the startup and each later",
-      "intake its own. Without a schedule,",
-      "{.code ceiling(plan$n_entrants)} is one intake of elements."
+      "schedule with {.fn svyplan::design_schedule} and pass the",
+      "{.field integer_issue} of each selection in",
+      "{.code schedule$selections} as {.arg n}, for the startup and for each",
+      "later selection. Without a schedule, {.code ceiling(plan$n_entrants)}",
+      "is the number of elements of one selection."
     ))
   }
-  "A panel plan sizes the units issued. Pass {.code ceiling(plan$n_issued)}."
+  "A panel plan contains the number of units to issue in {.field n_issued}.
+   Pass {.code ceiling(plan$n_issued)}."
 }
 
 #' Is this an svyplan object draw() takes as a size?
@@ -362,7 +374,7 @@ is_svyplan_alloc <- function(x) {
   inherits(x, "svyplan_alloc")
 }
 
-#' Refuse svyplan objects that are not sample sizes
+#' Stop with an error for svyplan objects that are not sample sizes
 #'
 #' A precision assessment (`svyplan_prec`, from `prec_alloc()`,
 #' `prec_alloc_joint()` or another `prec_*()`) reports the precision of
@@ -426,7 +438,7 @@ svyplan_alloc_stages <- function(plan, call = caller_env()) {
   as.integer(stages)
 }
 
-#' Whole counts from a plan field, or a typed refusal
+#' Whole counts from a plan field, or a classed error
 #'
 #' svyplan reports field sizes as numbers. A missing field, a value that is
 #' not a whole non-negative count, or one beyond R's integer range would
@@ -453,8 +465,8 @@ svyplan_counts <- function(values, field, call = caller_env()) {
   if (any(bad)) {
     abort_samplyr(
       c(
-        "This svyplan plan's {.field {field}} holds {sum(bad)} value{?s} that
-         {?is/are} not a whole count.",
+        "This svyplan plan's {.field {field}} contains {sum(bad)} value{?s}
+         that {?is/are} not a whole count.",
         "i" = "Pass the stage counts as {.arg n} directly."
       ),
       class = "samplyr_error_svyplan_field",
@@ -477,22 +489,23 @@ svyplan_counts <- function(values, field, call = caller_env()) {
   as.integer(values)
 }
 
-#' Warn when a plan's take can already cover the losses a reserve covers
+#' Warn when a plan's sample size can already cover the losses a reserve
+#' covers
 #'
-#' The one place samplyr reads a plan's rates. The note appears when a rate
-#' below 1 can have affected the take. A take at a stage above the last
-#' depends on that stage's response rate, and a take of final-stage units on
-#' `eligibility_rate` and `resp_rate`. The rates are the ones the fit used,
-#' as svyplan reports them, so samplyr never restates svyplan's precedence
-#' between arguments, frame columns and measure columns.
+#' The only place where samplyr reads a plan's rates. The note is issued when a
+#' rate below 1 can have affected the sample size. A sample size at a stage
+#' above the last depends on that stage's response rate, and a sample size of
+#' final-stage units on `eligibility_rate` and `resp_rate`. The rates are the
+#' ones the fit used, as svyplan reports them, so samplyr never restates
+#' svyplan's precedence between arguments, frame columns and measure columns.
 #'
-#' For `n_multi()` the rows that can affect the take are exactly those that
-#' set its size, because the take is the ceiling of the largest requirement
-#' and a row below the maximum cannot change it. For the other plans every
-#' row used is read, since a target with slack can still move the
-#' allocation or a stage bound. A rate of 1 in one place then cannot hide a
-#' lower one elsewhere, and the lowest below 1 is named with where it
-#' applies.
+#' For `n_multi()` the rows that can affect the sample size are exactly
+#' those that set it, because the sample size is the ceiling of the largest
+#' requirement and a row below the maximum cannot change it. For the other
+#' plans every row used is read, because a target with slack can still move
+#' the allocation or a stage bound. A rate of 1 in one place then cannot hide
+#' a lower one elsewhere, and the lowest below 1 is reported with the place
+#' where it applies.
 #' @noRd
 warn_reserve_plan_rates <- function(
   plan,
@@ -515,7 +528,8 @@ warn_reserve_plan_rates <- function(
   } else {
     1L
   }
-  # A register's take can sit below stages that keep one unit of each PSU.
+  # A register's sample size can apply below stages that keep one unit of
+  # each PSU.
   plan_stage <- if (certainty) min(stage_index, 2L) else stage_index
   final <- plan_stage >= plan_stages
   names <- if (final) {
@@ -565,35 +579,35 @@ warn_reserve_plan_rates <- function(
   )
   below <- vapply(lowest, function(rate) rate$name, character(1))
   covers <- c(
-    if ("eligibility_rate" %in% below) "replaces ineligible units",
-    if (any(below != "eligibility_rate")) "covers nonresponse at this stage"
+    if ("eligibility_rate" %in% below) "replace ineligible units",
+    if (any(below != "eligibility_rate")) "cover nonresponse at this stage"
   )
   warn_samplyr(
     c(
       paste(
-        "The plan behind {.arg n} sized the take with",
+        "The plan given as {.arg n} computes the sample size with",
         if (length(below) == 1L) "a rate" else "rates",
         "below 1 for losses that the {.arg reserve} also covers."
       ),
       "x" = paste0(
-        "It sets ",
+        "The plan sets ",
         paste(shown, collapse = " and "),
-        ". The reserve also ",
+        ". The reserve units also ",
         paste(covers, collapse = " and "),
-        ", so each pool can be worked
-         until it holds more responding units than the plan needed."
+        ", so fieldwork in a pool can continue until it has more
+         responding units than the plan requires."
       ),
       "i" = paste(
-        "Plan the take with",
+        "Set",
         if (length(below) == 1L) "this rate" else "these rates",
-        "at 1 and let the reserve replace the units lost."
+        "to 1 in the plan and use the reserve to replace the lost units."
       ),
       "i" = if (final && "resp_rate" %in% below) {
         paste(
-          "Keep {.code resp_rate} if it covers nonresponse within responding
-           units.",
+          "Keep {.code resp_rate} if it accounts for nonresponse within
+           responding units.",
           if ("eligibility_rate" %in% below) {
-            "The advice still holds for {.code eligibility_rate}."
+            "Set {.code eligibility_rate} to 1 in either case."
           }
         )
       }
@@ -618,7 +632,7 @@ warn_reserve_plan_rates <- function(
 #' - `n_multi()` fits: the indicator table, filled from the arguments, read
 #'   only on the rows whose requirement in `$detail` equals the size the
 #'   plan or its domain fields. A domain raised to `min_n_domain` has no
-#'   such row. svyplan leaves out an `eligibility_rate` column of ones.
+#'   such row. svyplan omits an `eligibility_rate` column of ones.
 #' - Other plans: the value in `params`.
 #' @noRd
 plan_rate_values <- function(plan, name, stage, stage_aware) {
@@ -677,9 +691,10 @@ plan_rate_values <- function(plan, name, stage, stage_aware) {
   rows(tab[[name]], where = where)
 }
 
-#' The rates of an `n_multi()` fit on the indicator rows that set its take
+#' The rates of an `n_multi()` fit on the indicator rows that set its sample
+#' size
 #'
-#' An unnamed indicator is labelled by its row in `$indicators`, as svyplan
+#' An unnamed indicator is labeled by its row in `$indicators`, as svyplan
 #' labels it in `$detail`. When the two tables cannot be matched, every row
 #' is read.
 #' @noRd
@@ -718,8 +733,8 @@ multi_rate_values <- function(plan, name, rows) {
 
 #' Why an allocation table cannot key a stage's strata, or NULL
 #'
-#' The table must hold every stratification variable, and together they must
-#' tell its rows apart.
+#' The table must contain every stratification variable, and together they
+#' must distinguish its rows.
 #' @noRd
 svyplan_strata_key_problem <- function(detail, strata_vars) {
   missing <- setdiff(strata_vars, names(detail))
@@ -741,5 +756,5 @@ svyplan_strata_key_problem <- function(detail, strata_vars) {
 #' @noRd
 is_certainty_alloc_plan <- function(n) {
   is_svyplan_alloc(n) &&
-    (!is_null(n$params$psu) || "n_psu_certain" %in% names(n$detail))
+    (!is_null(n$params$psu) || ".n_psu_certain" %in% names(n$detail))
 }

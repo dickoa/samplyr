@@ -3,14 +3,14 @@
 # The disk format is a versioned JSON envelope.
 # Scalar, named vector, and data frame values become JSON values, objects,
 # and row arrays. Control terms use declarative JSON and never contain R code.
-# One frame uses `frame.fingerprint`. Multiple frames use ordered
+# One frame has `frame.fingerprint`. Multiple frames have ordered
 # `frame.fingerprints` plus `execution.frames` for stage mapping.
 
 design_format_id <- "samplyr/design"
 # Every file declares the current version. Earlier versions were never released.
 design_format_version <- 6L
 method_vocabulary_id <- "samplyr/common-sampling-method"
-method_vocabulary_version <- 2L
+method_vocabulary_version <- 3L
 
 # Collections use a distinct format to prevent single-design replay.
 # Each component adds its name and membership column to a full design document.
@@ -20,194 +20,193 @@ frame_stack_format_version <- 1L
 # Shared-weight files store the source and declarative transformation only.
 shared_sample_format_id <- "samplyr/shared-sample"
 shared_sample_format_version <- 1L
-# The file states the call, not the record's row keys, so its version stays
-# apart from the in-memory record's.
+# The file records the call, not the row keys of the record, so its version
+# is separate from that of the in-memory record.
 shared_sample_transformation_version <- 1L
 
 #' Write a sampling design to a file
 #'
 #' @description
-#' `write_design()` saves a sampling design (or the design carried by an
-#' executed sample) to a human-readable, samplyr-native JSON file.
-#' `read_design()` reads it back into a `sampling_design` that executes
-#' identically to the original.
+#' `write_design()` writes a sampling design, or the design of an executed
+#' sample, to a JSON file in the samplyr format. `read_design()` reads it
+#' back as a `sampling_design` that executes as the original does.
 #'
-#' The file is versioned JSON, diffable in version control. It stores the
-#' complete design specification (stages, stratification, clustering, draw
-#' settings, including per-stratum vectors and data frames), never the frame
-#' data itself. A certainty plan from svyplan is the exception: its PSU register
-#' (identifiers, strata, sizes and certainty flags) is part of the design and is
-#' written with it. JSON reads numbers back as doubles, which hold every integer
-#' from -2^53 to 2^53 exactly, so a register of 64-bit integer identifiers
-#' (bit64) is written only within that range. Beyond it an identifier can read
-#' back as its neighbor, and the register is refused. Give such identifiers as
-#' character labels, or keep the design with [saveRDS()], which preserves their
-#' type.
+#' The file is versioned JSON that can be compared in version control. It
+#' contains the complete design: stages, stratification, clustering and
+#' the arguments of [draw()], including vectors and data frames of values
+#' by stratum. It does not contain the frame. The register of primary units
+#' of a certainty plan from svyplan, with identifiers, strata, sizes and
+#' certainty flags, is part of the design and is written with it. JSON reads
+#' numbers back as doubles, which represent every integer from -2^53 to 2^53
+#' exactly, so a register with 64-bit integer identifiers (bit64) is written
+#' only within that range. Outside it, `write_design()` stops with an error.
+#' Give such identifiers as character values, or keep the design with
+#' [saveRDS()], which keeps their type.
 #'
-#' A file written from an executed sample can also contain its frame digest.
-#' That digest retains selected-unit identifiers and may contain per-unit
-#' chance metadata. Treat an execution receipt as potentially confidential
-#' even though it does not contain the ordinary frame columns.
+#' A file written from an executed sample contains its receipt, which does
+#' not contain the frame: a replay requires the frame again. The receipt
+#' can contain identifiers of units and values taken from the frame. Its
+#' frame digest contains the stratum labels of the pools, the identifiers
+#' of the selected units, and the first-order values of the units or their
+#' quantiles, and the receipt of a finalized reserve contains the fieldwork
+#' codes. Treat such a file as confidential.
 #'
 #' @details
 #' # Lifecycle
 #'
-#' The serialization interface and its samplyr-native file format are
-#' experimental. They are not a finalized cross-tool interchange standard,
-#' and the structure may change. `vignette("serialization")` walks through
-#' the file contents and the replay workflow.
+#' The serialization functions and the samplyr file format are
+#' experimental. They are not a standard for exchange between tools, and
+#' the structure can change. `vignette("serialization")` describes the
+#' content of a file and the replay workflow.
 #'
 #' # Frame information
 #'
-#' Design files are frame-independent. Every file records the columns each
-#' stage needs (stratification, clustering, `mos`, `prn`, `aux`, `bounds`,
-#' `spread`, and control variables), so a candidate frame can be checked with
-#' [validate_frame()]
-#' before execution. When `frame` is supplied, the file also records a
-#' fingerprint: portable dimensions and column types in `frame`, plus the R
-#' source label, native classes, and content hash in `tools.samplyr`.
+#' A design file does not depend on a frame. Every file records the columns
+#' that each stage uses (stratification, clustering, `mos`, `prn`, `aux`,
+#' `bounds`, `spread` and control variables), so a frame can be checked with
+#' [validate_frame()] before execution. With `frame`, the file also records
+#' a fingerprint of the frame: its dimensions and column types in the
+#' `frame` block, and the R source label, the R classes and a hash of the
+#' content in `tools.samplyr`.
 #'
 #' # Execution receipts
 #'
-#' When `x` is a `tbl_sample`, the file also records an execution receipt:
-#' every [execute()] argument that affects the result (`seed`, executed
-#' stages, `panels`, `reps`, and the per-replicate seeds), the RNG
-#' configuration, package versions, the number of selected units, the
-#' execution timestamp, and how each call mapped its frames to stages. A
-#' receipt without that mapping is read as a one-frame call. With the same
-#' frame, compatible package implementations, and any recorded custom
-#' methods, [replay_design()] reproduces the sample. The sampled rows
-#' themselves are not stored. Use a data format (CSV, parquet) for those.
+#' When `x` is a `tbl_sample`, the file also contains an execution receipt:
+#' every argument of [execute()] that affects the result (`seed`, the
+#' stages executed, `panels`, `reps` and the seed of each replicate), the
+#' random number generator, the package versions, the number of selected
+#' units, the time of execution, and the frames read at each stage. A
+#' receipt without the frames by stage is read as one call with one frame.
+#' With the same frame, compatible package versions and the recorded custom
+#' methods, [replay_design()] reproduces the sample. The selected rows are
+#' not stored. Use a data format, such as CSV or Parquet, for them.
 #'
-#' A sample built by several [execute()] calls (a stage continuation, a new
-#' phase drawn from an earlier sample, or a materialized panel occasion) is
-#' flagged as `chained`. Its receipt records every earlier call in
-#' `earlier_calls`: seed, stages, frame mapping, panel and replicate
-#' arguments, RNG kind, how it used the call before it, and, for a call
-#' followed by a new phase, its own design.
+#' A sample built by several calls of [execute()], such as a continuation
+#' of stages, a new phase drawn from an earlier sample, or an occasion
+#' returned from a master with panels, is marked `chained`. Its receipt
+#' records every earlier call in `earlier_calls`: the seed, the stages, the
+#' frames by stage, the arguments for panels and replicates, the random
+#' number generator, the relation to the call before it, and, for a call
+#' followed by a new phase, its design.
 #'
-#' A component of a [rotation_program()] occasion is activated by the
-#' program's schedule, which no receipt holds. Its `occasion` therefore
-#' records the program's part of it: the selection, its entry period, the
-#' program's period and subround, the program's subrounds per period, and
-#' the visit of each active panel. The component and any phase drawn from it
-#' replay from the selection's frame alone.
+#' A sample of a [rotation_program()] occasion is activated by the schedule
+#' of the program, which no receipt contains. Its `occasion` therefore
+#' records the selection, its entry period, the period and subround of the
+#' program, the number of subrounds per period, and the visit of each active
+#' panel. The sample and any phase drawn from it are replayed from the frame
+#' of the selection alone.
 #'
 #' One replicate kept from a stack with `filter(.replicate == r)` is
-#' recorded as `replicate`, with the stack's `reps`, on the call whose result
-#' was filtered. [replay_design()] replays the stack and keeps that
-#' replicate, then replays any settlement or later call.
+#' recorded as `replicate`, with the `reps` of the stack, on the call whose
+#' result was filtered. [replay_design()] replays the stack, keeps that
+#' replicate, then replays a finalized reserve or a later call.
 #'
 #' A sample whose rows or design columns were modified after execution is
-#' flagged `modified`, and its receipt describes the original execution. A
+#' marked `modified`, and its receipt describes the original execution. A
 #' new phase drawn from a modified sample is recorded from that phase on,
 #' with the modified sample as its frame. Two chains cannot be recorded: a
-#' continuation of a modified sample, since replaying the earlier call
-#' rebuilds the sample as it was before the change, and a continuation made
-#' by a samplyr version that did not keep its parent's seed. For these
-#' `write_design()` warns with class `samplyr_warning_receipt_chained` and
-#' gives the recipe of [replay_design()].
+#' continuation of a modified sample, because the replay of the earlier
+#' call returns the sample before the modification, and a continuation
+#' made by a version of samplyr that did not keep the seed of its parent.
+#' For these, `write_design()` gives a warning with the steps of
+#' [replay_design()] to follow.
 #'
 #' # File size
 #'
-#' A receipt carries the sample's frame digest, which [execute()] records
-#' by default (`frame_digest = "summary"`) with one entry per frame unit of a
-#' cluster stage. The file grows with the frame, by about 120 bytes per unit
-#' written compactly and twice that pretty-printed. A stage-1 sample of the
-#' 107,250 EAs of `zwe_eas` gives 12.5 MB with `pretty = FALSE`. A path
-#' ending in `.gz` writes the file compressed, about 1 MB here in either
-#' layout, and `read_design()` reads it as it is. A sample executed with
-#' `frame_digest = "none"` writes a file of a few kilobytes, without the
-#' digest that [frame_summary()] and [replay_design()] read.
+#' The receipt contains the frame digest of the sample, which [execute()]
+#' records by default (`frame_digest = "summary"`), with one entry per unit
+#' of the frame at a cluster stage. The file grows with the frame, by about
+#' 120 bytes per unit written compactly and twice that with `pretty = TRUE`.
+#' A path that ends in `.gz` writes the file compressed, which makes it much
+#' smaller, and [read_design()] reads it directly. A sample executed with
+#' `frame_digest = "none"` gives a file of a few kilobytes, without the
+#' digest used by [frame_summary()] and [replay_design()].
 #'
 #' # Control expressions
 #'
-#' `draw(control = ...)` expressions are stored as declarative JSON terms
-#' (`"ascending"`, `"descending"`, or `"serpentine"`, with their variables),
-#' not R code. Only bare column names, `desc()` written without its package,
-#' and [serp()] can be represented, and `write_design()` errors on anything
-#' else.
+#' The expressions of `draw(control = )` are stored as declarative JSON
+#' terms (`"ascending"`, `"descending"` or `"serpentine"`, with their
+#' variables), not as R code. Bare column names, `desc()` written without
+#' its package, and [serp()] can be stored, and `write_design()` stops with
+#' an error on any other expression.
 #'
 #' # Collections and shared weights
 #'
-#' A `frame_stack` from [stack_frames()] is written as `samplyr/frame-stack`.
-#' Each component entry is a complete `samplyr/design` document plus its name
-#' and membership column, and the collection's key and any overlaps declared
-#' with [declared_overlaps()] are recorded alongside. [read_design()] returns
-#' the components' designs and receipts rather than the collection, which
-#' needs the registers.
+#' A `frame_stack` from [stack_frames()] is written as
+#' `samplyr/frame-stack`. Each component is a complete `samplyr/design`
+#' document with its name and membership column, and the file also records
+#' the key of the collection and the overlaps declared with
+#' [declared_overlaps()]. [read_design()] returns the designs and receipts
+#' of the components, not the collection, which requires the registers.
 #'
-#' A sample carrying shared weights from [share_weights()] is written as
-#' `samplyr/shared-sample`. It records the source selection, the
-#' transformation's arguments, and two integrity records, and nothing else.
-#' The links and the target register are supplied again to
-#' [replay_design()], the way a frame is.
+#' A sample with weights shared by [share_weights()] is written as
+#' `samplyr/shared-sample`. It records the source sample, the arguments of
+#' the transformation and two integrity records. The links and the target
+#' register are given again to [replay_design()], as a frame is.
 #'
-#' Frame data, target data and link tables are never written. What would
-#' need them is refused rather than written in part: a collection whose
-#' overlaps come from [exante_overlaps()] (one chance per selected unit, which
-#' is unit-level data), and a shared-weight sample used as a component of a
-#' collection (no place for a link table). Serialize the sample on its own,
-#' or the collection without them, and rebuild afterwards. `saveRDS()`
-#' preserves any of these objects whole.
+#' Frames, target registers and link tables are never written. An object
+#' that requires them is rejected rather than written in part: a collection
+#' with overlaps from [exante_overlaps()], which are values by unit, and a
+#' collection with a component whose weights are shared, which has no place
+#' for a link table. Write the sample alone, or the collection without
+#' them, and rebuild the object after reading. [saveRDS()] keeps any of
+#' these objects complete.
 #'
 #' # Document validation
 #'
-#' Reads and writes check the document before reconstruction or file
-#' creation, with native R checks generated from the same source as the
-#' bundled JSON Schemas. Unknown executable fields, duplicate JSON keys,
-#' malformed structures and contradictory method descriptors are refused, and
-#' so is a nonempty `required_extensions` array at any level, since no
-#' executable extensions are currently supported. The reader accepts design
-#' format version 6 and version 1 of the frame-stack and shared-sample
-#' formats. An optional `execution.frame_digest` is exempt and keeps its own
-#' version check and warn-and-drop policy. Frame-dependent checks run in
-#' [validate_frame()] and [execute()]. Validation errors name
-#' `read_design()`, also when it is called inside
+#' [read_design()] and `write_design()` check the document before the
+#' object is built or the file is written, with R checks generated from the
+#' same source as the JSON Schemas of the package. Unknown executable
+#' fields, duplicate JSON keys, malformed structures and contradictory
+#' method descriptors are rejected, and so is a nonempty
+#' `required_extensions` array at any level, because no executable
+#' extension is supported. The reader accepts version 6 of the design
+#' format and version 1 of the frame-stack and shared-sample formats. An
+#' optional `execution.frame_digest` has its own version check, and a
+#' digest of an unknown version is dropped with a warning. The checks that
+#' require a frame run in [validate_frame()] and [execute()]. Validation
+#' errors name [read_design()], even when it is called inside
 #' `replay_design(read_design(path), frame)`.
 #'
-#' The `design`, `frame`, and `execution` blocks are declarative JSON, with
-#' method vocabulary version 2. Its descriptors are not a finalized external
-#' method vocabulary. The `tools.samplyr` block holds what
-#' rebuilding and replaying the native object needs (exact method names, R
-#' classes, the R-derived frame hash, the execution environment). Unknown
-#' namespaces in the top-level `annotations` and `tools` objects are
-#' preserved when a file is written again, but cannot change selection.
-#' `system.file("schema", "README.md", package = "samplyr")` locates the
-#' schema and compatibility notes.
+#' The `design`, `frame` and `execution` blocks are declarative JSON, with
+#' version 3 of the method vocabulary. Its descriptors are not a finalized
+#' external vocabulary of methods. The `tools.samplyr` block contains what
+#' R requires to rebuild and replay the object: the exact method names, the
+#' R classes, the hash of the frame and the execution environment. Unknown
+#' namespaces in the top-level `annotations` and `tools` objects are kept
+#' when a file is written again, and do not change the selection.
+#' `system.file("schema", "README.md", package = "samplyr")` gives the
+#' schemas and the notes on compatibility.
 #'
-#' @param x A `sampling_design`, a `tbl_sample` (the stored design is saved
-#'   along with an execution receipt), a `frame_stack`, or a sample carrying
-#'   shared weights.
-#' @param path File path to write to. Conventionally with a `.json`
-#'   extension. A path ending in `.gz`, such as `design.json.gz`, is written
-#'   gzip-compressed.
-#' @param frame Optional sampling frame, fingerprinted (name, dimensions,
-#'   column types, content hash) so it can be verified later. A data frame is
-#'   the one frame the design was built against. An ordered list of data
-#'   frames is the stage registers, in the order [execute()] received them,
-#'   each fingerprinted separately. A one-element list is one frame (see
-#'   [frame_input_grammar]). The number of frames must be one the design
-#'   could be executed with, and for an executed sample the number its
-#'   receipt records. For a sample built by several calls, one element per
-#'   call that read frames (the first call and each continuation), in call
-#'   order: that call's frame, or the list of its registers. One data frame
-#'   stands for all of them when each read that same frame. For a
-#'   `frame_stack`, a list **named** by component, holding what each
-#'   component was drawn from, matched by name rather than position. For a
-#'   shared-weight sample, the register the source selection was drawn from.
-#'   `vignette("serialization")` states what the hash covers. The ordinary
-#'   frame columns are never written, but an executed sample's receipt can
-#'   still contain selected-unit identifiers in its frame digest.
+#' @param x A `sampling_design`, a `tbl_sample`, whose design is written with
+#'   an execution receipt, a `frame_stack`, or a sample with shared weights.
+#' @param path The path of the file, usually with a `.json` extension. A
+#'   path that ends in `.gz`, such as `design.json.gz`, is written with gzip
+#'   compression.
+#' @param frame Optional. The frame, whose fingerprint (name, dimensions,
+#'   column types and a hash of the content) is recorded so that it can be
+#'   checked later. A data frame is the frame of the design. A list of data
+#'   frames gives the stage registers in the order [execute()] received
+#'   them, each with its own fingerprint. A list of one data frame is one
+#'   frame, as described in [frame_input_grammar]. The number of frames must
+#'   be one with which the design can be executed, and for an executed
+#'   sample, the number its receipt records. For a sample built by several
+#'   calls, give one element per call that read frames, the first call and
+#'   each continuation, in call order: the frame of that call, or the list
+#'   of its registers. One data frame stands for all of them when every call
+#'   read that frame. For a `frame_stack`, give a list named by component,
+#'   with the frame of each component, matched by name. For a sample with
+#'   shared weights, give the register of the source sample.
+#'   `vignette("serialization")` gives what the hash covers.
 #' @param ... These dots are for future extensions and must be empty.
-#'   `pretty` follows `...`, so it is matched exactly and must be named.
-#' @param pretty Whether to pretty-print the JSON. Defaults to `TRUE` for
-#'   files and `FALSE` for [design_json()].
+#'   `pretty` follows `...`, so it is matched by exact name.
+#' @param pretty Whether to indent the JSON. Defaults to `TRUE` for files
+#'   and `FALSE` for [design_json()].
 #'
-#' @return `write_design()` returns `x` invisibly. `read_design()` returns
-#'   a `sampling_design`, a `frame_stack_design` for a frame collection file,
-#'   or a `shared_sample_design` for a shared-weight sample file. Any frame
-#'   information and execution receipt in the file are attached as the
+#' @return `write_design()` returns `x` invisibly. `read_design()` returns a
+#'   `sampling_design`, a `frame_stack_design` for a collection file, or a
+#'   `shared_sample_design` for a file of a sample with shared weights. The
+#'   frame information and the execution receipt of the file are the
 #'   `"frame_info"` and `"execution"` attributes.
 #'
 #' @examples
@@ -221,20 +220,21 @@ shared_sample_transformation_version <- 1L
 #' restored <- read_design(path)
 #' restored
 #'
-#' # The restored design executes identically
+#' ## The restored design selects the same units
 #' s1 <- execute(design, bfa_eas, seed = 42)
 #' s2 <- execute(restored, bfa_eas, seed = 42)
 #' identical(s1$ea_id, s2$ea_id)
 #'
-#' # Saving an executed sample records a reproducibility receipt
+#' ## A file written from a sample contains an execution receipt
 #' write_design(s1, path, frame = bfa_eas)
 #' attr(read_design(path), "execution")$seed
 #'
-#' # Replay the receipt to reproduce the sample exactly
+#' ## The replay of the receipt reproduces the sample
 #' s3 <- replay_design(read_design(path), bfa_eas)
 #' identical(s3$ea_id, s1$ea_id)
 #'
 #' unlink(path)
+#'
 #' @seealso [replay_design()] for reproducing a sample from its receipt,
 #'   [design_json()] for in-memory JSON, [validate_frame()] for
 #'   checking a frame against a design, [get_design()] for extracting the
@@ -269,7 +269,7 @@ write_design <- function(x, path, frame = NULL, ..., pretty = TRUE) {
 
 #' Convert a sampling design to JSON
 #'
-#' Renders a design (or the design carried by a `tbl_sample`) as a JSON
+#' Renders a design (or the design stored in a `tbl_sample`) as a JSON
 #' string in the same format written by [write_design()]. Useful for
 #' storing designs in databases or sending them over APIs. [read_design()]
 #' accepts the resulting string as well as file paths.
@@ -307,10 +307,9 @@ design_json <- function(x, frame = NULL, ..., pretty = FALSE) {
   )
 }
 
-#' @param file A path to a local file, plain or gzip-compressed, or a JSON
-#'   string produced by [design_json()]. URLs are refused: `read_design()`
-#'   never fetches remote files. Download the file first and read the local
-#'   copy.
+#' @param file The path of a local file, plain or compressed with gzip, or
+#'   a JSON string returned by [design_json()]. `read_design()` does not read
+#'   a URL. Download the file first and read the local copy.
 #' @rdname write_design
 #' @export
 read_design <- function(file) {
@@ -365,21 +364,21 @@ read_design <- function(file) {
   }
 }
 
-#' Verify that registered methods a design names are present and still
-#' advertise the metadata the design recorded.
+#' Verify that registered methods a design names are present and have the
+#' metadata recorded in the design.
 #'
-#' A design names its custom method by string, so what that string resolves to
-#' is decided by the registry at the moment it runs and not by the design.
-#' Both paths that take a design and produce a sample have to ask.
+#' A design names its custom method by string, so the registry at run time,
+#' not the design, determines what that string resolves to. Both functions
+#' that execute a design must check it.
 #'
-#' `strict = TRUE` is [replay_design()], which claims to reproduce one
-#' specific sample, so every recorded field has to agree. `strict = FALSE` is
-#' [execute()], which is drawing a new sample. There the four contract fields
-#' still have to agree, because they say what the sample *means*:
-#' `variance_family` alone decides the export's variance treatment, and the
-#' recorded value is the one the result carries. A changed implementation
-#' under an unchanged contract is a different matter, and warns: the design is
-#' still the design, and the caller may well have re-registered on purpose.
+#' `strict = TRUE` is [replay_design()], which reproduces one specific
+#' sample, so every recorded field must agree. `strict = FALSE` is
+#' [execute()], which draws a new sample. There the four contract fields
+#' must still agree, because they define the interpretation of the sample:
+#' `variance_family` alone determines the variance at export, and the
+#' recorded value is the one in the result. A changed implementation under
+#' an unchanged contract gives a warning only, since the design is unchanged
+#' and the method may have been registered again on purpose.
 #' @noRd
 check_custom_methods_match_record <- function(
   design,
@@ -447,10 +446,10 @@ check_custom_methods_match_record <- function(
 
     warn_samplyr(
       c(
-        "Registered method {.val {spec$method}} carries a different
-         implementation than the design recorded.",
-        "i" = "The declared contract still agrees, so the sample is drawn
-               under the implementation registered now.",
+        "The registered method {.val {spec$method}} has a different
+         implementation from the one recorded in the design.",
+        "i" = "The declared properties agree, so the sample is drawn with
+               the implementation registered now.",
         "i" = "Re-register the recorded implementation to reproduce the
                design as written, or {.fn draw} it again to record this one."
       ),
@@ -588,14 +587,14 @@ is_shared_weight_sample <- function(x) {
 #' Encode a shared-weight sample as its source and its transformation
 #'
 #' The file records the selection the links start from, and the arguments
-#' `share_weights()` was given. It does not record the links, the target
-#' register, or the transformed rows: those are supplied again at replay, the
-#' way a frame is, so nothing unit-level and no linkage is written.
+#' passed to `share_weights()`. It does not record the links, the target
+#' register, or the transformed rows. Those are supplied again at replay, as
+#' a frame is, so no unit-level data and no linkage is written.
 #'
-#' Two integrity records travel with it and are what replay is checked
-#' against. They cost three fields each and need no data the record does not
-#' already hold, which is why the file needs no fingerprint of the link table:
-#' a wrong `links` or `targets` shows up as a result that does not match.
+#' Two integrity records are written with it, and replay is checked against
+#' them. They have three fields each and use only data the record already
+#' contains, so the file needs no fingerprint of the link table. With a wrong
+#' `links` or `targets`, the result does not match.
 #' @noRd
 shared_sample_payload <- function(
   x,
@@ -622,12 +621,12 @@ shared_sample_payload <- function(
   )
 }
 
-#' Refuse a transformation this build cannot write back out
+#' Stop with an error for a transformation this version cannot write
 #'
-#' Same discipline as the panel assignment record. A record naming an
-#' algorithm or a schema version this samplyr does not know is refused rather
-#' than written under the current one, because the file would then claim a
-#' transformation nobody performed.
+#' As for the panel assignment record, a record that names an algorithm or a
+#' schema version unknown to this version of samplyr is rejected rather than
+#' written under the current one, because the file would then describe a
+#' transformation that was never performed.
 #' @noRd
 check_weight_share_record_writable <- function(
   record,
@@ -642,10 +641,10 @@ check_weight_share_record_writable <- function(
       c(
         "{.fn {fn_name}} cannot write this transformation record.",
         "x" = "It states algorithm {.val {record$algorithm}} at version
-               {.val {record$version}}, and this samplyr writes
+               {.val {record$version}}, and this version of samplyr writes
                {.val {weight_share_record_algorithm}} at version
                {.val {supported_weight_share_record_versions}}.",
-        "i" = "{.fn saveRDS} preserves the object whole."
+        "i" = "{.fn saveRDS} keeps the complete object."
       ),
       class = "samplyr_error_serialize_unsupported",
       call = call
@@ -678,15 +677,15 @@ encode_weight_share_call <- function(record) {
 
 #' Encode a frame collection as one document
 #'
-#' The envelope carries what makes the components a collection: the shared
-#' `key`, and per component its name and membership column. Everything else is
-#' the component's own design document, built by the same encoder a lone
-#' sample goes through, so the two never drift.
+#' The envelope has what makes the components a collection: the shared
+#' `key`, and per component its name and membership column. The rest is the
+#' design document of each component, built by the same encoder as a single
+#' sample, so the two stay consistent.
 #'
-#' `frame` is a list keyed by component name. Per component rather than one
-#' frame for the collection, because the components are separate selections
-#' and generally have separate registers. Frames are fingerprinted, never
-#' written, exactly as for a lone design.
+#' `frame` is a list keyed by component name. It has one frame per component
+#' rather than one for the collection, because the components are separate
+#' selections and generally have separate registers. Frames are
+#' fingerprinted, never written, exactly as for a single design.
 #' @noRd
 frame_stack_payload <- function(
   x,
@@ -725,24 +724,24 @@ frame_stack_payload <- function(
   payload
 }
 
-#' Encode a declared overlap specification, and refuse a resolved one
+#' Encode a declared overlap specification, and reject a resolved one
 #'
-#' A declared specification names one column per frame and states the scale it
-#' is on. That is the whole thing, and it is what the estimator reads.
+#' A declared specification names one column per frame and states its scale.
+#' That is the entire specification, and the estimator reads it.
 #'
 #' A specification built from `exante_overlaps()` is resolved when the
-#' collection is formed, and what it leaves on the collection is one matrix
-#' per frame holding a chance per selected unit. That is microdata, which this
-#' format never writes.
+#' collection is formed, and the collection then has one matrix per frame,
+#' with the inclusion probability or expected hits of each selected unit.
+#' That is microdata, which this format never writes.
 #'
 #' The branch tests `cols`, not the class. A resolved record is a bare list
-#' carrying no class at all, so `is_exante_overlap_spec()` is FALSE for it and
-#' a class test falls through to the declared branch and writes `cols: null`,
-#' losing the matrices without a word. `print.frame_stack()` already
-#' discriminates the two the same way. Dropping the specification is what the
-#' refusal prevents: the collection would read back looking complete and
-#' export under a different estimator, which is a different total rather than
-#' an error.
+#' without a class, so `is_exante_overlap_spec()` is FALSE for it, and a
+#' class test would fall through to the declared branch and write
+#' `cols: null`, which drops the matrices. `print.frame_stack()`
+#' distinguishes the two the same way. The error prevents the loss of the
+#' specification: the collection would read back as complete and be
+#' exported under a different estimator, which gives a different total
+#' rather than an error.
 #' @noRd
 encode_overlap_spec <- function(overlaps) {
   if (is_null(overlaps)) {
@@ -770,16 +769,16 @@ check_overlap_spec_portable <- function(
         "{.fn {fn_name}} is not defined for a collection whose overlaps come
          from {.fn exante_overlaps}.",
         "x" = "They are resolved when the collection is formed, into one
-               chance per selected unit. That is unit-level data, which this
-               format never writes, and the request that produced it is not
-               kept, so it cannot be re-run either.",
+               inclusion probability or expected number of hits per selected
+               unit. These are values by unit, which the
+               format does not write, and the call that produced them is not
+               recorded.",
         "i" = "Rebuild the collection without them, and pass
-               {.fn exante_overlaps} to {.fn stack_frames} again afterwards.
-               The registers it resolves against are the ones the components
-               are replayed from.",
+               {.fn exante_overlaps} to {.fn stack_frames} again after reading.
+               Its registers are the frames from which the components are
+               replayed.",
         "i" = "Overlaps from {.fn declared_overlaps} name columns of the
-               components, and
-               travel with the collection."
+               components, and are written with the collection."
       ),
       class = "samplyr_error_serialize_unsupported",
       call = call
@@ -846,10 +845,10 @@ frame_stack_component_frames <- function(
   frame[names_x]
 }
 
-#' @param fn_name The public verb this was reached through. Required rather
-#'   than defaulted, so a new entry point has to say what it is: the refusals
-#'   below name it, and a message naming a verb the user did not call is
-#'   worse than the missing-argument error.
+#' @param fn_name The public function this was reached through. It is
+#'   required rather than defaulted, so each new entry point passes its name.
+#'   The errors below name it, and a message naming a function the user did
+#'   not call is worse than the missing-argument error.
 #' @noRd
 design_payload <- function(
   x,
@@ -861,7 +860,7 @@ design_payload <- function(
   execution <- NULL
   execution_environment <- NULL
   if (is_tbl_sample(x)) {
-    # Refuse transformed samples before receipt encoding.
+    # Reject transformed samples before receipt encoding.
     check_weight_contract_serialize(x, fn_name, call = call)
     execution <- encode_execution(x, call = call)
     execution_environment <- occasion_draw_final_call(
@@ -872,8 +871,8 @@ design_payload <- function(
       warn_samplyr(
         c(
           "{.arg x} was executed without a seed.",
-          "i" = "The execution receipt cannot reproduce the sample. Re-run
-               {.fn execute} with {.arg seed} for a reproducible receipt."
+          "i" = "The execution receipt cannot reproduce the sample. For a
+               receipt that does, execute the design again with {.arg seed}."
         ),
         class = "samplyr_warning_receipt_no_seed"
       )
@@ -891,11 +890,11 @@ design_payload <- function(
       if (any(unseeded)) {
         warn_samplyr(
           c(
-            "An earlier {.fn execute} call behind {.arg x} ran without a
+            "An earlier call of {.fn execute} that produced {.arg x} had no
            seed.",
-            "i" = "The execution receipt cannot reproduce the sample. Re-run
-                 that call and the ones after it with {.arg seed} for a
-                 reproducible receipt."
+            "i" = "The execution receipt cannot reproduce the sample. For a
+                 receipt that does, execute that call and the later calls
+                 again with {.arg seed}."
           ),
           class = "samplyr_warning_receipt_no_seed"
         )
@@ -912,11 +911,10 @@ design_payload <- function(
       )
       warn_samplyr(
         c(
-          "{.arg x} was produced by more than one {.fn execute} call
-           (stage continuation or multi-phase).",
-          "i" = "The receipt records only the final call, so
-                 {.fn replay_design} cannot reproduce this sample by
-                 itself.",
+          "{.arg x} was produced by several calls of {.fn execute}, a
+           continuation of stages or several phases.",
+          "i" = "The receipt cannot record this chain, so {.fn replay_design}
+                 alone cannot reproduce the sample. Follow these steps.",
           recipe$bullets
         ),
         class = "samplyr_warning_receipt_chained",
@@ -927,11 +925,11 @@ design_payload <- function(
     if (isTRUE(execution$modified)) {
       warn_samplyr(
         c(
-          "{.arg x} was modified after execution (rows or design columns
-         changed).",
-          "i" = "The receipt describes the original execution;
-               {.fn replay_design} reproduces the full original sample,
-               not this object."
+          "{.arg x} was modified after execution, in its rows or design
+         columns.",
+          "i" = "The receipt describes the original execution, and
+               {.fn replay_design} reproduces the original sample, not this
+               object."
         ),
         class = "samplyr_warning_modified_sample"
       )
@@ -939,7 +937,7 @@ design_payload <- function(
     design <- get_design(x)
     if (is_null(design)) {
       abort_samplyr(
-        "{.arg x} does not carry a stored design",
+        "{.arg x} has no stored design.",
         call = call,
         class = "samplyr_error_tbl_sample_missing_attributes"
       )
@@ -964,14 +962,14 @@ design_payload <- function(
   validate_sampling_design(design, call = call)
   check_controls_serializable(design, call = call)
 
-  # Refuse frame counts inconsistent with the design or receipt.
+  # Reject frame counts inconsistent with the design or receipt.
   if (!is_null(frame) && !is_null(execution[["earlier_calls"]])) {
     flat <- flatten_chain_frames(
       frame,
       chain_frame_counts(encoded_chain_calls(execution)),
       labels = frame_label,
       class = c(
-        "samplyr_error_serialization_frame_count",
+        "samplyr_error_serialize_frame_count",
         "samplyr_error_frame_count"
       ),
       call = call
@@ -998,11 +996,11 @@ design_payload <- function(
   ) {
     warn_samplyr(
       c(
-        "{.arg x} is being saved without a frame fingerprint.",
+        "{.arg x} is written without a frame fingerprint.",
         "i" = "The receipt can be replayed, but {.fn replay_design} cannot
-             verify that the supplied frame is the one originally sampled.",
-        "i" = "Supply {.arg frame} to {.fn {fn_name}} for verifiable
-             replay."
+             check that the frame given is the frame of the execution.",
+        "i" = "To check the frame at replay, give {.arg frame} to
+             {.fn {fn_name}}."
       ),
       class = "samplyr_warning_no_fingerprint"
     )
@@ -1065,7 +1063,7 @@ encode_method <- function(spec) {
       } else {
         "random"
       },
-      probabilities = "tool_specific",
+      probability_type = "tool_specific",
       ddi = list(
         code = "Probability",
         uri = paste0(
@@ -1081,7 +1079,7 @@ encode_method <- function(spec) {
     algorithm = entry$algorithm,
     replacement = entry$replacement,
     sample_size = entry$sample_size,
-    probabilities = entry$probabilities,
+    probability_type = entry$probability_type,
     probability_quantity = entry$probability_quantity %||%
       if (identical(spec$method_type, "wr")) {
         "expected_hits"
@@ -1174,7 +1172,7 @@ encode_stage <- function(stage) {
       draw$on_capped <- spec$on_capped
     }
     if (!is_null(spec$reserve)) {
-      # JSON has no infinity, so a whole-pool list is written as "Inf".
+      # JSON has no infinity, so a list of the entire pool is written as "Inf".
       draw$reserve <- if (is.infinite(spec$reserve)) "Inf" else spec$reserve
     }
     out$draw <- draw
@@ -1190,12 +1188,12 @@ encode_stage <- function(stage) {
 #' Encode a certainty-plan bridge spec (since design format 4)
 #'
 #' Plain data throughout: the register as row objects, the per-stratum
-#' vectors as JSON objects. `take_2`, the plan's nominal take below the
-#' PSUs, may hold NA (a plan that records no take), which the writer turns
-#' into null and the decoder restores. JSON reads a number back as a
-#' double, which holds every integer from -2^53 to 2^53 exactly, so a
-#' register of 64-bit integer ids outside that range is refused, since an
-#' id there can read back as its neighbor.
+#' vectors as JSON objects. `take_2`, the plan's nominal sample size below
+#' the PSUs, may contain NA (a plan with no recorded sample size), which the
+#' writer turns into null and the decoder restores. JSON reads a number back
+#' as a double, which represents every integer from -2^53 to 2^53 exactly,
+#' so a register of 64-bit integer ids outside that range is rejected, since
+#' an id there can read back as its neighbor.
 #' @noRd
 encode_certainty_plan <- function(spec) {
   ids <- spec$register$psu_id
@@ -1206,17 +1204,17 @@ encode_certainty_plan <- function(spec) {
       n_beyond <- sum(beyond)
       abort_samplyr(
         c(
-          "A design file holds 64-bit integer PSU ids only from -2^53 to
+          "A design file stores 64-bit integer PSU ids only from -2^53 to
            2^53.",
-          "x" = "The certainty plan's register holds {n_beyond}
+          "x" = "The register of the certainty plan has {n_beyond}
                  id{?s} outside that range, such as
                  {.val {shown_values(ids[beyond], 2)}}.",
-          "i" = "JSON reads numbers back as doubles, which hold every integer
-                 within that range exactly. Beyond it an id can read back as
-                 its neighbor.",
-          "i" = "Give the ids as character labels, in the plan's register
-                 and in the frames, or keep the design with
-                 {.fn saveRDS}, which preserves their type."
+          "i" = "JSON reads numbers back as doubles, which represent every integer
+                 within that range exactly. Outside it, an id can be read
+                 back as a different integer.",
+          "i" = "Give the ids as character values, in the register of the
+                 plan and in the frames, or keep the design with
+                 {.fn saveRDS}, which keeps their type."
         ),
         class = "samplyr_error_serialize_unsupported",
         call = NULL
@@ -1277,10 +1275,10 @@ encode_key_columns <- function(x) {
   x
 }
 
-#' A stage size, with a stratum taken whole written `"Inf"`
+#' A stage size, with a take-all stratum written `"Inf"`
 #'
-#' JSON has no infinity, so a named size or a table's `n` column carries the
-#' string `"Inf"`, as `reserve` does.
+#' JSON has no infinity, so a named size or a table's `n` column has the
+#' string `"Inf"`, as for `reserve`.
 #' @noRd
 encode_size <- function(x) {
   whole <- function(v) is.numeric(v) & !is.na(v) & v == Inf
@@ -1409,7 +1407,7 @@ decode_control_term <- function(term, call = caller_env()) {
     abort_samplyr(
       c(
         "Design file contains an invalid control term.",
-        "i" = "Each term needs a supported {.field type} and a non-empty
+        "i" = "Each term requires a supported {.field type} and a nonempty
                {.field variables} array."
       ),
       class = "samplyr_error_design_file_malformed",
@@ -1470,10 +1468,10 @@ control_eval_env <- function() {
 
 ## Frame information
 
-#' The label, or labels, of whatever shape `frame` was given in
+#' The label, or labels, of the `frame` argument regardless of its shape
 #'
-#' The expression is read before `frame` is looked at: forcing the argument
-#' first leaves `enquo()` with the value rather than the call that produced it,
+#' The expression is read before `frame` is evaluated: forcing the argument
+#' first gives `enquo()` the value rather than the call that produced it,
 #' and every label would be lost.
 #' @noRd
 frame_label_for <- function(frame_quo, frame) {
@@ -1738,7 +1736,7 @@ encode_execution <- function(sample, call = caller_env()) {
     )
     receipt$occasion <- encode_occasion_draw(final)
   }
-  # A chain records every earlier call it can replay.
+  # A chain contains every earlier call that can be replayed.
   if (
     !is_null(meta$continued_from) ||
       !is_null(sample_prev_phase(sample)) ||
@@ -1765,14 +1763,14 @@ encode_execution <- function(sample, call = caller_env()) {
   receipt
 }
 
-#' Keep the replicate a receipt selects from the replayed stack
+#' Keep the replicate recorded in a receipt from the replayed stack
 #'
 #' Filters as `filter(.replicate == r)` does, so the result is a verified
-#' extraction with its stack ids, then makes it a sample of its own, as the
-#' recorded sample was. A receipt names only a replicate that held rows, but
+#' extraction with its stack ids, then makes it a separate sample, as the
+#' recorded sample was. A receipt names only a replicate that had rows, but
 #' on another frame, under `fingerprint = "warn"` or weaker, the replayed
 #' replicate can be empty. It then becomes an empty sample, as the same draw
-#' run on its own gives.
+#' gives when run alone.
 #' @noRd
 replay_extract_replicate <- function(
   sample,
@@ -1796,7 +1794,7 @@ replay_extract_replicate <- function(
     abort_samplyr(
       c(
         "The receipt selects replicate {.val {replicate}}, which the replayed
-         execution does not hold.",
+         execution does not contain.",
         "i" = if (is.na(n)) {
           "It records no replicates for that call."
         } else {
@@ -1811,20 +1809,20 @@ replay_extract_replicate <- function(
   normalize_extracted_replicate(out, r = r)
 }
 
-#' Was the settlement made by this call, rather than carried from a parent?
+#' Was the `settlement` made by this call, rather than copied from a parent?
 #' @noRd
 settled_here <- function(record) {
   !is_null(record) && !isTRUE(record$carried)
 }
 
-#' The record of a call that recorded units, rather than carried them
+#' The record of a call that recorded units, rather than copied them
 #' @noRd
 disposition_recorded_here <- function(records) {
   here <- Filter(function(r) !isTRUE(r$carried), records %||% list())
   if (length(here) == 0L) NULL else here[[1L]]
 }
 
-#' Refuse a record that holds no sizes of its units not fielded
+#' Stop with an error for a record without the sizes of its units not fielded
 #'
 #' Replay restores the sizes from the file, so a record made before they
 #' were kept cannot be written. Earlier phases are read too.
@@ -1835,10 +1833,10 @@ check_disposition_sizes <- function(sample, call = caller_env()) {
       abort_samplyr(
         c(
           "{.fn write_design} cannot write the record of stage
-           {record$stage}, which holds no sizes of the units not fielded.",
+           {record$stage}, which has no sizes of the units not fielded.",
           "i" = "Record the codes again with
                  {.code execute(sample, response_status = , unit_size = )}.",
-          "i" = "{.fn saveRDS} preserves the object whole."
+          "i" = "{.fn saveRDS} keeps the complete object."
         ),
         class = "samplyr_error_serialize_unsupported",
         call = call
@@ -1879,9 +1877,10 @@ encode_disposition <- function(record) {
 
 #' The outcome category of every listed unit, in `.sample_id` order
 #'
-#' Replay draws the same list from the seed and settles it again, so the
-#' categories are written, 0 for a unit the field did not release, with the
-#' name and type of the response status column the replay rebuilds.
+#' Replay draws the same list from the seed and finalizes it again, so the
+#' categories are written, 0 for a unit not released by the field office,
+#' with the name and type of the response status column that replay
+#' rebuilds.
 #' @noRd
 encode_reserve_settlement <- function(record) {
   out <- list(
@@ -1908,10 +1907,9 @@ encode_reserve_settlement <- function(record) {
 #' the block sizes, and the realized block-by-panel quotas. Those are the
 #' denominators a later activation of a subset of panels is computed against.
 #'
-#' The record is read here under the version it states, exactly as a reader
-#' reads it. A writer that filled in a field the record does not carry, such
-#' as a stage, would produce a well-formed file describing an assignment
-#' nothing recorded.
+#' The record is read here under its stated version, as for a design file.
+#' Filling in a field the record does not have, such as a stage, would give a
+#' well-formed file describing an assignment that was never recorded.
 #' @noRd
 encode_panel_assignment <- function(record, call = caller_env()) {
   record <- prepare_panel_record(record, "An execution receipt", call = call)
@@ -1940,7 +1938,7 @@ encode_panel_assignment <- function(record, call = caller_env()) {
         visit = as.integer(record[["schedule"]]$visit)
       )
     },
-    # A schedule edited after the execution is refused when the file is read.
+    # A schedule edited after the execution is rejected when the file is read.
     schedule_checksum = if (!is_null(record[["schedule"]])) {
       schedule_checksum(record[["schedule"]])
     }
@@ -1959,8 +1957,8 @@ encode_panel_assignment <- function(record, call = caller_env()) {
 #' @param record The prepared assignment record. Its stage is a whole number of
 #'   1 or more under every readable version, so there is nothing to test here
 #'   but whether it is the first: a version-1 or version-2 record means stage 1
-#'   whatever it carries, and a version-3 record that does not state a stage was
-#'   refused before this was called.
+#'   regardless of its content, and a version-3 record that does not state a
+#'   stage was rejected before this was called.
 #' @noRd
 decode_panel_stage_argument <- function(record) {
   stage <- record$assignment_stage
@@ -1972,11 +1970,11 @@ decode_panel_stage_argument <- function(record) {
 
 #' The small-pool policy a scheduled receipt recorded
 #'
-#' `NULL` unless the receipt both carries a schedule and names a policy. A
-#' version-1 receipt names none because it applied none, so omitting the
-#' argument replays it under today's default. That is a stricter rule than it
-#' was drawn under, which is the intended direction: an assignment that would
-#' now be refused should not be reproduced in silence.
+#' `NULL` unless the receipt both has a schedule and names a policy. A
+#' version-1 receipt names none because none was applied, so omitting the
+#' argument replays it under the current default. That rule is stricter than
+#' the one it was drawn under, which is the intended direction: an assignment
+#' that would now be rejected is not reproduced without a message.
 #' @noRd
 decode_small_pool_argument <- function(record, panels) {
   if (!is.data.frame(panels)) {
@@ -1993,9 +1991,8 @@ decode_small_pool_argument <- function(record, panels) {
 #'
 #' Reads back the same shape the original call was given: `subrounds()` when
 #' the record assigned certainty units, a schedule when the master declared
-#' one, otherwise the panel count. A receipt written before
-#' schedules existed carries only the count, which is what it was executed
-#' with.
+#' one, otherwise the panel count. A receipt written before schedules
+#' existed has only the count, which is what it was executed with.
 #' @param record The receipt's record, as `prepare_receipt_record()` returns
 #'   it.
 #' @noRd
@@ -2004,7 +2001,7 @@ decode_panel_argument <- function(receipt, record) {
     return(NULL)
   }
   # Periods store their diagonal schedule, but replaying it as a schedule
-  # would keep certainty units apart and active at every occasion.
+  # would keep certainty units separate and active at every occasion.
   if (identical(record$certainty, "assigned")) {
     return(subrounds(as.integer(receipt$panels)))
   }
@@ -2016,7 +2013,7 @@ decode_panel_argument <- function(receipt, record) {
   schedule[c("panel", "period", "subround", "active", "visit")]
 }
 
-#' The occasion a materialized sample realizes
+#' The occasion of a sample returned by `execute(master, period = )`
 #'
 #' The activation probabilities are recorded per block rather than per unit:
 #' a unit's probability is its block's, and the block a unit belongs to is
@@ -2045,7 +2042,7 @@ encode_occasion <- function(record) {
       out
     })
   )
-  # A program's schedule activated the occasion, and no receipt holds the
+  # A program's schedule activated the occasion, and no receipt contains the
   # program, so its part of the occasion is recorded here.
   if (!is_null(record$selection)) {
     out$selection <- as.character(record$selection)
@@ -2356,11 +2353,12 @@ decode_weight_share_call <- function(transformation, call = caller_env()) {
   ) {
     abort_samplyr(
       c(
-        "This file records a transformation this samplyr cannot replay.",
+        "This file records a transformation that this version of samplyr
+       cannot replay.",
         "x" = "It states algorithm {.val {algorithm}} at version
                {.val {version}}.",
-        "i" = "Replaying it under the rules of a different algorithm would
-               reproduce a sample nobody drew."
+        "i" = "A replay under the rules of a different algorithm would give
+               weights different from those of the sample."
       ),
       class = "samplyr_error_weight_share_record_unsupported",
       call = call
@@ -2501,9 +2499,9 @@ decode_frame_stack_payload <- function(payload, call = caller_env()) {
       c(
         "Frame collection file has a component without a usable
          {.field name} or {.field membership}.",
-        "i" = "Each component names itself, and names the column saying which
-               frames its units belong to. Neither can be inferred from the
-               other components."
+        "i" = "Each component records its name and the column that gives the
+               frames of its units. Neither can be inferred from the other
+               components."
       ),
       call = call,
       class = "samplyr_error_design_file_malformed"
@@ -2648,7 +2646,7 @@ decode_design_payload <- function(payload, call = caller_env()) {
 }
 
 #' A design from its `title` and `stages`, with the samplyr method record of
-#' each stage beside it
+#' each stage
 #'
 #' Shared by the file's design and the design of each earlier phase of a
 #' chained receipt.
@@ -2793,7 +2791,7 @@ decode_method <- function(
       "algorithm",
       "replacement",
       "sample_size",
-      "probabilities"
+      "probability_type"
     )
     fields <- c(
       fields,
@@ -2871,7 +2869,7 @@ decode_method <- function(
     if (!is_null(known) && length(stated) > 0L) {
       abort_samplyr(
         c(
-          "Built-in method {.val {name}} carries fields of a registered
+          "Built-in method {.val {name}} has fields of a registered
            method.",
           "x" = "It states {.field {stated}}, which only a method
                  registered with {.fn sondage::register_method} records."
@@ -2894,7 +2892,7 @@ decode_method <- function(
       )
     }
     family <- decode_chr(tool_method$variance_family)
-    # A built-in method records no family, which decodes empty.
+    # No family is recorded for a built-in method, so it decodes empty.
     if (
       length(family) == 1L &&
         !is.na(family) &&
@@ -3049,8 +3047,8 @@ decode_value <- function(x) {
 #'
 #' Shape checks only: the execute-time gates are the validators for what the
 #' spec means against a frame, and they run for deserialized designs too.
-#' What the reader refuses is a block the gates could misread - missing
-#' columns, wrong types, takes that are not positive whole numbers.
+#' The reader rejects a block that the gates could misread: missing columns,
+#' wrong types, or sample sizes that are not positive whole numbers.
 #' @noRd
 decode_certainty_plan <- function(x, call = caller_env()) {
   rlang::local_error_call(call)
@@ -3095,9 +3093,9 @@ decode_certainty_plan <- function(x, call = caller_env()) {
     malformed("the register must have psu_id, stratum, N, certainty, take_2")
   }
   zoned <- "zone" %in% names(register)
-  paired <- "variance_group" %in% names(register)
+  paired <- "variance_stratum" %in% names(register)
   register <- as.data.frame(
-    register[, c(needed, if (zoned) "zone", if (paired) "variance_group")],
+    register[, c(needed, if (zoned) "zone", if (paired) "variance_stratum")],
     stringsAsFactors = FALSE
   )
   register$stratum <- as.character(register$stratum)
@@ -3122,9 +3120,9 @@ decode_certainty_plan <- function(x, call = caller_env()) {
       any(register$take_2 < 1) ||
       any(register$take_2 != floor(register$take_2))
   ) {
-    malformed("register takes must be positive whole numbers")
+    malformed("register take_2 values must be positive whole numbers")
   }
-  # Stored as the plan's normalized register stores them, whole or not.
+  # Stored as in the plan's normalized register, integer or not.
   register$N <- as.numeric(register$N)
   register$take_2 <- as.numeric(register$take_2)
 
@@ -3143,7 +3141,7 @@ decode_certainty_plan <- function(x, call = caller_env()) {
       is.na(out) | out < 0 | out != floor(out)
     }
     if (any(bad)) {
-      malformed(paste(what, "must hold whole numbers"))
+      malformed(paste(what, "must contain whole numbers"))
     }
     out
   }
@@ -3171,12 +3169,12 @@ decode_certainty_plan <- function(x, call = caller_env()) {
   }
   if (paired != (zoned && identical(as.numeric(zone_m), 1))) {
     malformed(
-      "variance groups are recorded exactly for a plan drawing one PSU per zone"
+      "variance strata are recorded exactly for a plan drawing one PSU per zone"
     )
   }
   if (paired) {
-    group <- register$variance_group
-    # A plan whose PSUs are all certain has no zones, so every group is null.
+    group <- register$variance_stratum
+    # A plan whose PSUs are all certain has no zones or variance strata.
     if (all(is.na(group))) {
       group <- as.integer(group)
     }
@@ -3185,10 +3183,10 @@ decode_certainty_plan <- function(x, call = caller_env()) {
         any(!is.na(group) & (group < 1 | group != floor(group)))
     ) {
       malformed(
-        "register variance groups must be positive whole numbers or null"
+        "register variance strata must be positive whole numbers or null"
       )
     }
-    register$variance_group <- as.integer(group)
+    register$variance_stratum <- as.integer(group)
   }
 
   out <- list(
@@ -3297,13 +3295,11 @@ capture_execution_environment <- function() {
   )
 }
 
-#' Require the replay to supply the frames the recorded call was given
-#'
 #' How to reproduce a sample built by more than one `execute()` call
 #'
-#' A receipt holds the final call only. What that call needs is the sample it
-#' ran on, rebuilt from that sample's own receipt, and the final call's seed
-#' and stages, which the receipt does hold. A continuation's final call starts
+#' A receipt contains the final call only. That call requires the sample it ran
+#' on, rebuilt from that sample's own receipt, and the final call's seed and
+#' stages, which the receipt does contain. A continuation's final call starts
 #' after stage 1. A new phase starts again at stage 1, on the earlier phase as
 #' its frame. A direct `execute()` does not set the recorded RNG kind the way
 #' `replay_design()` does, so the recipe names it.
@@ -3383,8 +3379,8 @@ chained_replay_recipe <- function(seed, stages, rng = NULL, modified = FALSE) {
 #' but writes 0.1 as 0.10000000000000001. A number that 15 digits restore is
 #' written as `toJSON(digits = NA)` writes it, the others with 16 digits or
 #' as written. "Restore" means as jsonlite parses the text, the reader of a
-#' design file. Strings are matched whole, so digits inside them are left
-#' alone.
+#' design file. Strings are matched in full, so digits inside them are
+#' unchanged.
 #' @noRd
 json_shortest_numbers <- function(json) {
   token <- paste0(

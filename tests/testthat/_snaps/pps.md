@@ -4,9 +4,9 @@
       invisible(execute(poisson_design(n = 40), skewed_pps_frame(), seed = 1))
     Condition
       Warning:
-      Stage 1: PPS Poisson expected sample size fell short of the reachable target in 1 pool.
+      Stage 1: the expected sample size under "pps_poisson" is below the reachable target in 1 pool.
       x Reachable 40 units, expected 6.9.
       x 3 units have an inclusion probability clipped at 1.
-      i Handle dominant units explicitly with `certainty_size` or `certainty_prop`.
-      i See `?selection_methods` for the "pps_poisson" contract.
+      i Select dominant units with certainty through `certainty_size` or `certainty_prop`.
+      i See `?selection_methods` for the target and expected sample sizes under "pps_poisson".
 

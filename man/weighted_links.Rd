@@ -7,7 +7,7 @@
 weighted_links(x, total)
 }
 \arguments{
-\item{x}{A single non-negative column of \code{links} holding the importance of
+\item{x}{A single non-negative column of \code{links} with the importance of
 each link.}
 
 \item{total}{The population total of that importance for each target unit:

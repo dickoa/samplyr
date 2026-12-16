@@ -2,7 +2,8 @@
 #'
 #' The frame digest is a compact, versioned execution manifest
 #' attached to executed samples under `metadata$frame_digest`: frames,
-#' selection pools, resolved chances, allocation, and the
+#' selection pools, resolved inclusion probabilities or expected hits,
+#' allocation, and the
 #' selected-unit trace. It is a plain list of base-typed records and
 #' data frames whose size scales with selection pools, retained
 #' cluster units, and quantile bins rather than with frame rows.
@@ -29,21 +30,22 @@ NULL
 #' @noRd
 frame_digest_version <- 2L
 
-#' The schema versions this build reads
+#' The schema versions this version of samplyr reads
 #'
 #' Version 3 adds a pool column `cohort`, for the stages of a master whose
-#' primary units hold several cohorts, and with it `n_excluded`, the units
-#' each pool's exclusion left out. A digest without them stays at 2, so
-#' earlier builds still read it, and one with them is refused by them rather
-#' than read as cohorts drawn at once.
+#' primary units contain several cohorts, and with it `n_excluded`, the units
+#' excluded from each pool. A digest without them stays at 2, so earlier
+#' versions still read it, and they reject a digest with them rather than
+#' read it as cohorts drawn at once.
 #'
-#' Version 4 adds a pool column `n_reserve`, the reserve units each pool of a
-#' reserve stage lists after its take. A build that predates it refuses the
-#' digest rather than read the list as the take.
+#' Version 4 adds a pool column `n_reserve`, the number of reserve units
+#' selected in each pool of a reserve stage after the main sample. An earlier
+#' version rejects the digest rather than read the reserve as the main
+#' sample.
 #' @noRd
 frame_digest_versions <- c(2L, 3L, 4L)
 
-#' The version a digest's stage records call for
+#' The version required by a digest's stage records
 #' @noRd
 digest_schema_version <- function(stages) {
   has_pool_col <- function(col) {
@@ -76,9 +78,10 @@ digest_scope_values <- c(
 #' @noRd
 digest_chance_kind_values <- c("inclusion_probability", "expected_hits")
 
-#' Per-stage probabilities tier: do the recorded chances equal the
-#' design's true first-order chances, or a target the method honors to
-#' a documented approximation (SPS, Pareto, registered "approximate")?
+#' Per-stage probabilities tier: do the recorded values equal the
+#' first-order inclusion probabilities or expected hits of the design, or a
+#' target that the method reaches to a documented approximation (SPS,
+#' Pareto, registered "approximate")?
 #' @noRd
 digest_probabilities_values <- c("exact", "approximate")
 
@@ -132,7 +135,7 @@ digest_reserved_pool_cols <- c(
   "n_descendants",
   "parent_occurrence",
   "stage",
-  "take_rate",
+  "realized_sampling_rate",
   "cohort",
   "n_excluded",
   "n_reserve",
@@ -180,7 +183,7 @@ new_digest_frame <- function(
 #' Build one stage manifest record
 #'
 #' `storage` determines whether probabilities are constant, unit-level, or
-#' quantile summaries. `selected` holds the optional selected-unit trace.
+#' quantile summaries. `selected` contains the optional selected-unit trace.
 #' @noRd
 new_digest_stage <- function(
   stage_id,
@@ -304,21 +307,24 @@ check_frame_digest_version <- function(version) {
   if (version < min(frame_digest_versions)) {
     abort_digest(
       c(
-        "Frame digest schema version {version} is unsupported by this
-         version of samplyr.",
-        "i" = "Use the samplyr version that wrote this artifact to
-               read it.",
-        "i" = "To use the current samplyr, re-execute the original
-               design and save it again."
+        "The frame digest schema version must be
+         {.or {frame_digest_versions}}.",
+        "x" = "The frame digest has version {version}, written by an earlier
+               version of samplyr.",
+        "i" = "Use the samplyr version that wrote this file to read it.",
+        "i" = "To use the current samplyr, execute the original design
+               again and save the result."
       ),
       "version"
     )
   }
   abort_digest(
     c(
-      "Frame digest schema version {version} is newer than the
-       supported version{?s} {frame_digest_versions}.",
-      "i" = "Update samplyr to a newer version to read this artifact."
+      "The frame digest schema version must be
+       {.or {frame_digest_versions}}.",
+      "x" = "The frame digest has version {version}, written by a later
+             version of samplyr.",
+      "i" = "Update samplyr to a newer version to read this file."
     ),
     "version"
   )
@@ -335,9 +341,9 @@ is_id_vector <- function(x) {
 #' Validate every invariant of a frame digest
 #'
 #' Checks the digest against the schema contract: identifier
-#' uniqueness, parent links, chance ranges by chance_kind, storage and
-#' scope declarations, n_expected consistency with the retained chance
-#' representation, selected-trace linkage, and certainty declarations.
+#' uniqueness, parent links, ranges of `chance` by `chance_kind`, storage
+#' and scope declarations, consistency of `n_expected` with the retained
+#' values, selected-trace linkage, and certainty declarations.
 #'
 #' @param x A frame digest list.
 #' @param tol Absolute-relative tolerance for exact representations
@@ -363,15 +369,15 @@ validate_frame_digest <- function(x, tol = 1e-6, quantile_tol = 0.05) {
   stages <- x$stages
   if (!is.list(stages) || length(stages) == 0) {
     abort_digest(
-      "A frame digest needs at least one stage record.",
+      "A frame digest must contain at least one stage record.",
       "malformed"
     )
   }
   if (!identical(as.integer(x$version), digest_schema_version(stages))) {
     abort_digest(
-      "A frame digest is version 4 exactly when its pools carry
-       {.field n_reserve}, and otherwise version 3 exactly when they carry
-       {.field cohort}.",
+      "The version of a frame digest must be 4 when its pools have
+       {.field n_reserve}, 3 when they have {.field cohort} and no
+       {.field n_reserve}, and {frame_digest_version} otherwise.",
       "version"
     )
   }
@@ -381,7 +387,7 @@ validate_frame_digest <- function(x, tol = 1e-6, quantile_tol = 0.05) {
       id <- s$stage_id
       if (!is_scalar_count(id)) {
         abort_digest(
-          "Every stage record needs an integer {.field stage_id}.",
+          "Every stage record must have an integer {.field stage_id}.",
           "field"
         )
       }
@@ -413,7 +419,8 @@ validate_frame_digest <- function(x, tol = 1e-6, quantile_tol = 0.05) {
     abort_digest(
       c(
         "Every recorded frame must be the frame of some stage.",
-        "x" = "Recorded but claimed by no stage: {.val {orphaned}}.",
+        "x" = "{cli::qty(length(orphaned))}Frame{?s} {.val {orphaned}}
+               {cli::qty(length(orphaned))}{?is/are} referenced by no stage.",
         "i" = "Stage frame references: {.val {referenced}}."
       ),
       "frame_ref"
@@ -450,7 +457,7 @@ validate_digest_privacy <- function(privacy) {
 validate_digest_frames <- function(frames) {
   if (!is.list(frames) || length(frames) == 0) {
     abort_digest(
-      "A frame digest needs at least one frame record.",
+      "A frame digest must contain at least one frame record.",
       "malformed"
     )
   }
@@ -459,13 +466,14 @@ validate_digest_frames <- function(frames) {
     function(f) {
       if (!is.list(f) || !is_scalar_count(f$frame_id)) {
         abort_digest(
-          "Every frame record needs an integer {.field frame_id}.",
+          "Every frame record must have an integer {.field frame_id}.",
           "field"
         )
       }
       if (!is_scalar_count(f$n_rows)) {
         abort_digest(
-          "Frame record {f$frame_id} needs an integer {.field n_rows}.",
+          "Frame record {f$frame_id} must have an integer
+           {.field n_rows}.",
           "field"
         )
       }
@@ -546,7 +554,7 @@ validate_digest_stage <- function(
       )
     }
   }
-  # Older digests carry no probability tier.
+  # A digest may record no probability tier.
   if (
     !is_null(stage$probabilities) &&
       (!is_scalar_string(stage$probabilities) ||
@@ -595,7 +603,7 @@ validate_digest_pools <- function(stage, pos, prev, tol) {
   }
   if (!is_id_vector(pools$pool_id)) {
     abort_digest(
-      "Stage {id}: {.field pool_id} must be integers without NA.",
+      "Stage {id}: {.field pool_id} must be integers without {.code NA}.",
       "field"
     )
   }
@@ -618,16 +626,18 @@ validate_digest_pools <- function(stage, pos, prev, tol) {
     missing_strata <- setdiff(strata, names(pools))
     if (length(missing_strata) > 0) {
       abort_digest(
-        "Stage {id}: stratum column{?s} {.field {missing_strata}} not
-         found in {.field pools}.",
+        "Stage {id}: stratum
+         {cli::qty(length(missing_strata))}column{?s}
+         {.field {missing_strata}} not found in {.field pools}.",
         "broken_link"
       )
     }
     reserved <- intersect(strata, digest_reserved_pool_cols)
     if (length(reserved) > 0) {
       abort_digest(
-        "Stage {id}: stratum column{?s} {.field {reserved}} collide
-         with reserved digest column names.",
+        "Stage {id}: stratum {cli::qty(length(reserved))}column{?s}
+         {.field {reserved}} {cli::qty(length(reserved))}{?has/have} the
+         name of a reserved digest column.",
         "field"
       )
     }
@@ -683,9 +693,9 @@ validate_digest_pools <- function(stage, pos, prev, tol) {
     )
     if (stage$storage != "constant" && !all(is.na(pools$chance))) {
       abort_digest(
-        "Stage {id}: pool {.field chance} may only carry values under
-         {.val constant} storage; unit chances belong in the units or
-         distribution table.",
+        "Stage {id}: pool {.field chance} must be {.code NA} unless the
+         storage is {.val constant}. The values of units are stored in the
+         {.field units} or {.field chance_distribution} table.",
         "storage"
       )
     }
@@ -696,8 +706,8 @@ validate_digest_pools <- function(stage, pos, prev, tol) {
     if (is_null(chance) || anyNA(chance[resolvable])) {
       abort_digest(
         "Stage {id}: {.val constant} storage requires a non-missing
-         pool {.field chance} for every pool whose chance is not
-         {.val unavailable}.",
+         pool {.field chance} for every pool whose {.field chance_status}
+         is not {.val unavailable}.",
         "storage"
       )
     }
@@ -756,7 +766,7 @@ validate_digest_pools <- function(stage, pos, prev, tol) {
   parent <- pools$parent_unit
   if (!is.numeric(parent) && !all(is.na(parent))) {
     abort_digest(
-      "Stage {id}: {.field parent_unit} must be integer or NA.",
+      "Stage {id}: {.field parent_unit} must be integer or {.code NA}.",
       "field"
     )
   }
@@ -797,7 +807,7 @@ validate_digest_pools <- function(stage, pos, prev, tol) {
   pools
 }
 
-#' Range check for a chance vector under a chance kind
+#' Range check for a `chance` vector under a `chance_kind`
 #' @noRd
 check_chance_range <- function(
   values,
@@ -877,7 +887,7 @@ validate_digest_units <- function(stage, pools, tol) {
   }
   if (!is_id_vector(units$unit_id)) {
     abort_digest(
-      "Stage {id}: {.field unit_id} must be integers without NA.",
+      "Stage {id}: {.field unit_id} must be integers without {.code NA}.",
       "field"
     )
   }
@@ -896,7 +906,7 @@ validate_digest_units <- function(stage, pools, tol) {
   }
   if (!is_id_vector(units$unit_order)) {
     abort_digest(
-      "Stage {id}: {.field unit_order} must be integers without NA.",
+      "Stage {id}: {.field unit_order} must be integers without {.code NA}.",
       "field"
     )
   }
@@ -919,8 +929,8 @@ validate_digest_units <- function(stage, pools, tol) {
   chance_na <- is.na(units$chance)
   if (any(chance_na & status_by_pool != "unavailable")) {
     abort_digest(
-      "Stage {id}: unit {.field chance} may be NA only in pools whose
-       chance is {.val unavailable}.",
+      "Stage {id}: unit {.field chance} may be {.code NA} only in pools whose
+       {.field chance_status} is {.val unavailable}.",
       "chance"
     )
   }
@@ -1017,8 +1027,8 @@ validate_digest_distribution <- function(stage, pools, tol) {
   }
   if (anyNA(dist$chance)) {
     abort_digest(
-      "Stage {id}: {.field chance_distribution} chances must not be
-       NA.",
+      "Stage {id}: the {.field chance} column of
+       {.field chance_distribution} must not contain {.code NA}.",
       "chance"
     )
   }
@@ -1067,15 +1077,19 @@ validate_digest_distribution <- function(stage, pools, tol) {
     }
     abort_digest(
       "Stage {id}: {.field chance} must be non-decreasing in
-       {.field quantile}; the table is a quantile function of the
-       resolved chance.",
+       {.field quantile}, because the table is the quantile function of the
+       inclusion probabilities or expected numbers of hits.",
       "chance"
     )
   }
   invisible(NULL)
 }
 
-#' n_expected must match the retained chance representation
+#' n_expected must equal the expected count computed from the stored values
+#'
+#' The count is N times the value for constant storage, the sum for unit
+#' storage, and the mean of the quantiles times N, or the weighted sum, for
+#' quantile storage.
 #' @noRd
 validate_digest_n_expected <- function(stage, pools, units, tol, quantile_tol) {
   id <- stage$stage_id
@@ -1114,10 +1128,18 @@ validate_digest_n_expected <- function(stage, pools, units, tol, quantile_tol) {
     !is.na(represented) &
     abs(pools$n_expected - represented) > use_tol * pmax(1, pools$n_expected)
   if (any(bad)) {
+    first <- which(bad)[1]
+    recorded <- format(pools$n_expected[first], digits = 6)
+    computed <- format(represented[first], digits = 6)
     abort_digest(
-      "Stage {id}: {.field n_expected} does not match the sum of
-       retained chances for {cli::qty(sum(bad))}pool{?s}
-       {.val {pools$pool_id[bad]}}.",
+      c(
+        "Stage {id}: {.field n_expected} must equal, within the tolerance, the
+         expected count computed from the stored inclusion probabilities or
+         expected numbers of hits, which is not the case for
+         {cli::qty(sum(bad))}pool{?s} {.val {pools$pool_id[bad]}}.",
+        "x" = "Pool {.val {pools$pool_id[first]}} has {.field n_expected}
+               {recorded}, and the stored values give {computed}."
+      ),
       "allocation"
     )
   }
@@ -1164,7 +1186,7 @@ validate_digest_selected <- function(stage, pools, units) {
   if (!is_id_vector(selected$unit_id)) {
     abort_digest(
       "Stage {id}: selected {.field unit_id} must be integers without
-       NA.",
+       {.code NA}.",
       "field"
     )
   }
@@ -1238,7 +1260,7 @@ validate_digest_selected <- function(stage, pools, units) {
     if (!is.character(key) || anyNA(key)) {
       abort_digest(
         "Stage {id}: selected {.field key} must be character without
-         NA.",
+         {.code NA}.",
         "trace"
       )
     }
@@ -1268,7 +1290,7 @@ validate_digest_selected <- function(stage, pools, units) {
 #' Read the frame digest of an executed sample
 #'
 #' Low-level accessor to the frame digest that `execute()` records.
-#' Returns `NULL` when the sample carries no digest. When a digest is
+#' Returns `NULL` when the sample has no digest. When a digest is
 #' present, its effective status is computed lazily: the stored digest
 #' is immutable, and a sample that no longer matches its executed
 #' realization (per the sealed integrity record) reports status
@@ -1327,21 +1349,22 @@ get_frame_digest <- function(x) {
   digest
 }
 
-#' Units with chance one in each pool of a stage
+#' Units with inclusion probability 1 in each pool of a stage
 #'
-#' A preview counts them as it resolves the chances. A recorded digest knows
-#' them from its stored units or a constant chance. Otherwise the sample it
-#' was recorded with does, since a unit with chance one is always selected.
-#' Expected hits are not chances, so a with-replacement stage has none
-#' unless a declared rule names them in its units.
+#' A preview counts them as it computes the probabilities. A recorded digest
+#' gives them from its stored units or a constant value. Otherwise they are
+#' counted in the sample recorded with the digest, since a unit with
+#' probability 1 is always selected. Expected hits are not probabilities, so
+#' a stage drawn with replacement has none unless a declared rule flags them
+#' in its units.
 #' @noRd
 pool_certainty_counts <- function(s, certain = NULL, sample = NULL) {
   pools <- s$pools
   if (!is_null(certain)) {
     return(as.integer(certain[[s$stage_id]]))
   }
-  # A with-replacement stage names certainty units only under a declared rule.
-  # Without units, the sample's flags name them and chances are expected hits.
+  # A stage drawn with replacement flags certainty units only under a rule.
+  # Without units, the flags of the sample identify them.
   named <- !is_null(s$units) &&
     "is_certainty" %in% names(s$units) &&
     !all(is.na(s$units$is_certainty))
@@ -1375,7 +1398,7 @@ pool_certainty_counts <- function(s, certain = NULL, sample = NULL) {
     # `sample_row` is the `.sample_id` of the row, which survives reordering.
     in_rep <- rep(TRUE, nrow(sample))
     if ("replicate" %in% names(selected) && ".replicate" %in% names(sample)) {
-      # Chance one is fixed by the design, so the first replicate holds
+      # Probability 1 is fixed by the design, so the first replicate contains
       # every such unit.
       selected <- selected[
         selected$replicate == selected$replicate[1],
@@ -1394,7 +1417,7 @@ pool_certainty_counts <- function(s, certain = NULL, sample = NULL) {
   rep(NA_integer_, nrow(pools))
 }
 
-#' Does a sample's stage declare a rule that takes units with certainty?
+#' Does a stage of the sample declare a rule that selects units with certainty?
 #' @noRd
 stage_declares_certainty <- function(sample, stage_id) {
   if (!is_tbl_sample(sample)) {
@@ -1405,7 +1428,7 @@ stage_declares_certainty <- function(sample, stage_id) {
     (has_certainty_rule(draw) || !is_null(draw$certainty_plan))
 }
 
-#' Does a stage declare a rule that takes some units with certainty?
+#' Does a stage declare a rule that selects some units with certainty?
 #' @noRd
 has_certainty_rule <- function(draw_spec) {
   !is_null(draw_spec$certainty_size) || !is_null(draw_spec$certainty_prop)

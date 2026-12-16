@@ -3,8 +3,8 @@
 # as.character() writes the stratum 100000 as "1e+05" under the default scipen
 # and as "100000" under a large one. svyplan names its sizes that way, and so
 # do table() and setNames(x, unique(col)). Either spelling names the stratum,
-# under any scipen, through every argument that takes stratum labels. The
-# expected takes are written by hand.
+# under any scipen, through every argument that accepts stratum labels. The
+# expected sample sizes are written by hand.
 
 sl_frame <- function(values = c(1e5, 2e5)) {
   data.frame(st = rep(values, each = 10L), id = 1:20)
@@ -102,7 +102,7 @@ test_that("a svyplan allocation on numeric strata is drawn as planned", {
     design <- sampling_design() |> stratify_by(st) |> draw(n = plan)
     expect_identical(
       sl_take(design, frame),
-      as.integer(plan$detail$n_int),
+      as.integer(plan$integer$detail$.n),
       info = paste("scipen", scipen)
     )
   }
@@ -126,7 +126,7 @@ test_that("character and factor strata compare their labels literally", {
   }
 })
 
-test_that("a label that names no stratum keeps its own refusal", {
+test_that("a label that names no stratum gives the unknown-stratum or coverage error", {
   frame <- sl_frame()
   # R never writes 1e+5, so it is no spelling of the stratum.
   misspelled <- sampling_design() |>
@@ -150,7 +150,7 @@ test_that("a label that names no stratum keeps its own refusal", {
   )
 })
 
-test_that("two spellings of one stratum are refused as one stratum twice", {
+test_that("two spellings of one stratum are rejected as one stratum given twice", {
   frame <- sl_frame()
   twice <- list(
     n = sampling_design() |>
@@ -183,7 +183,7 @@ test_that("two spellings of one stratum are refused as one stratum twice", {
   )
 })
 
-test_that("a secondary stage reads labels within each selected parent", {
+test_that("a secondary stage resolves labels within each selected parent", {
   frame <- data.frame(
     psu = rep(1:2, each = 20L),
     st = rep(rep(c(1e5, 2e5), each = 10L), 2),
@@ -261,10 +261,10 @@ test_that("labels resolve to the key text of the stratum they spell", {
 ## Per-stratum draw settings
 
 # A certainty threshold or a sampling fraction given by stratum names its
-# strata by label too, and every route that reads it must find the same
-# stratum. Unit 1 of each stratum holds 40 of the stratum's 100, so a
-# threshold of 39 (or 0.39) takes it with certainty and weight 1 in stratum
-# 100000, and 50 (or 0.50) takes no unit of stratum 200000.
+# strata by label too, and every route that uses it must find the same
+# stratum. Unit 1 of each stratum has 40 of the stratum's 100, so a
+# threshold of 39 (or 0.39) selects it with certainty and weight 1 in stratum
+# 100000, and 50 (or 0.50) selects no unit of stratum 200000.
 
 sl_cert_frame <- function(mos = rep(c(40, 20, 20, 20), 2)) {
   data.frame(id = 1:8, st = rep(c(1e5, 2e5), each = 4L), mos = mos)
@@ -348,9 +348,8 @@ test_that("a certainty threshold finds its stratum in either spelling", {
 })
 
 test_that("validation and joint expectations read the draw's threshold", {
-  # Stratum 100000 holds one unit of positive size. With it taken with
-  # certainty, the remaining take of 1 meets only units of size 0. Without
-  # the threshold, the take of 2 exceeds the one positive unit.
+  # Stratum 100000 has one unit of positive size. Certain, it leaves 1 draw on
+  # units of size 0, and without the threshold 2 exceed the positive unit.
   short <- sl_cert_frame(mos = c(40, 0, 0, 0, 40, 20, 20, 20))
   for (spelling in names(sl_cert_spellings)) {
     design <- sl_cert_design(sl_cert_spellings[[spelling]], "certainty_size")
@@ -387,7 +386,7 @@ test_that("validation and joint expectations read the draw's threshold", {
   expect_identical(joint$stage_1[in_1, in_1], 1)
 })
 
-test_that("a stratum a threshold table leaves out keeps no threshold", {
+test_that("a stratum absent from a threshold table keeps no threshold", {
   frame <- sl_cert_frame()
   design <- sampling_design() |>
     stratify_by(st) |>
@@ -448,7 +447,7 @@ test_that("a compound threshold table is read within its parent", {
   expect_setequal(regions, c(1e5, 2e5))
 })
 
-test_that("two spellings of one stratum in a draw table are refused", {
+test_that("two spellings of one stratum in a draw table are rejected", {
   frame <- sl_cert_frame()
   for (threshold in c("certainty_size", "certainty_prop")) {
     design <- sl_cert_design(
@@ -523,12 +522,12 @@ test_that("a random-size draw keeps the fraction its stratum is named with", {
 
 # as.character() keeps 15 significant digits in scientific form, so it writes
 # 1000000000000001 and 1000000000000002 both as "1e+15". Such a label names
-# no single stratum and is refused, in whatever order the strata come.
+# no single stratum and is an error, in any order of the strata.
 
 sl_wide <- 1e15 + c(1, 2)
 sl_wide_text <- sprintf("%.0f", sl_wide)
 
-test_that("a label R writes for two strata is refused, not resolved to one", {
+test_that("a label that R writes for two strata is rejected, not resolved to one", {
   for (values in list(sl_wide, rev(sl_wide))) {
     expect_error(
       resolve_stratum_labels("1e+15", values),
@@ -555,7 +554,7 @@ test_that("a label R writes for two strata is refused, not resolved to one", {
   expect_match(msg, sl_wide_text[2], fixed = TRUE)
 })
 
-test_that("every argument that names strata refuses the shared spelling", {
+test_that("every argument that names strata rejects the shared spelling", {
   skip_if_slow()
   checked <- character(0)
   for (reversed in c(FALSE, TRUE)) {
@@ -628,13 +627,13 @@ test_that("every argument that names strata refuses the shared spelling", {
   )
 })
 
-test_that("the other columns of a row can tell a shared spelling apart", {
+test_that("the other columns of a row can distinguish a shared spelling", {
   frame <- data.frame(
     region = rep(c(1, 2), each = 6L),
     st = rep(sl_wide, each = 6L),
     id = 1:12
   )
-  # Region 1 holds only 1000000000000001 and region 2 only
+  # Region 1 has only 1000000000000001 and region 2 only
   # 1000000000000002, so each row names one stratum.
   table <- data.frame(region = c(1, 2), st = "1e+15", n = c(2L, 3L))
   design <- sampling_design() |> stratify_by(region, st) |> draw(n = table)
@@ -642,7 +641,7 @@ test_that("the other columns of a row can tell a shared spelling apart", {
   expect_identical(as.vector(table(s$region)), c(2L, 3L))
   expect_true(all(sprintf("%.0f", s$st[s$region == 1]) == sl_wide_text[1]))
 
-  # A region holding both strata leaves the row ambiguous.
+  # A region with both strata makes the row ambiguous.
   both <- frame
   both$st[both$region == 1][1:3] <- sl_wide[2]
   err <- expect_error(
@@ -661,7 +660,7 @@ test_that("the other columns of a row can tell a shared spelling apart", {
   expect_match(msg, "Write each value of the key in full", fixed = TRUE)
 })
 
-test_that("a later stage reads a shared spelling within its parent", {
+test_that("a later stage resolves a shared spelling within its parent", {
   frame <- data.frame(
     psu = rep(1:2, each = 6L),
     region = rep(c(1, 2), each = 6L),
@@ -690,11 +689,11 @@ test_that("a later stage reads a shared spelling within its parent", {
 
 ## The scope a label is read in
 
-# A later stage draws within each parent, and reads a stratum label among
+# A later stage draws within each parent, and finds a stratum label among
 # that parent's strata. "1e+15" names 1000000000000001 in PSU 1 and
-# 1000000000000002 in PSU 2, so it names one stratum wherever it is read.
-# The same label is refused within one parent that holds both, and at the
-# first stage, whose one scope holds both.
+# 1000000000000002 in PSU 2, so it names one stratum wherever it is used.
+# The same label is an error within one parent that has both, and at the
+# first stage, whose one scope has both.
 
 sl_parent_frame <- function() {
   data.frame(
@@ -720,12 +719,11 @@ sl_probabilities <- function(design, frame) {
   p$expectation[order(p$id)]
 }
 
-test_that("a later stage reads a threshold label within each parent", {
+test_that("a later stage resolves a threshold label within each parent", {
   skip_if_slow()
   frame <- sl_parent_frame()
-  # Brewer takes 2 of mos 40, 20, 20, 20 in each parent. The threshold
-  # makes the 40 certain and spreads the other draw over the three 20s.
-  # Without it the chances are 2 x mos / 100.
+  # Brewer selects 2 of mos 40, 20, 20, 20 per parent. The threshold makes 40
+  # certain, and without it the probabilities are 2 x mos / 100.
   certain <- rep(c(1, 1, 1, 1) / c(1, 3, 3, 3), 2)
   free <- rep(c(0.8, 0.4, 0.4, 0.4), 2)
   tables <- list(
@@ -751,7 +749,7 @@ test_that("a later stage reads a threshold label within each parent", {
       expect_equal(unname(diag(joint)), certain[s$id], info = info)
       checked <- c(checked, info)
     }
-    # A table for one parent's stratum leaves the other without a threshold.
+    # A table for one parent's stratum gives the other no threshold.
     args <- list(n = 2, method = "pps_brewer", mos = quote(mos))
     args[[threshold]] <- tables[[threshold]](sl_wide_text[1])
     expect_equal(
@@ -763,8 +761,8 @@ test_that("a later stage reads a threshold label within each parent", {
   expect_length(unique(checked), 6L)
 })
 
-test_that("a threshold label naming two strata of one parent is refused", {
-  # PSU 1 holds both strata, so the label names two of its strata.
+test_that("a threshold label naming two strata of one parent is rejected", {
+  # PSU 1 has both strata, so the label names two of its strata.
   frame <- sl_parent_frame()
   frame$st[2] <- sl_wide[2]
   design <- sl_two_stage(
@@ -816,7 +814,7 @@ test_that("a compound threshold table is read within each parent", {
   )
 })
 
-test_that("a later stage reads a size label within each parent", {
+test_that("a later stage resolves a size label within each parent", {
   skip_if_slow()
   frame <- sl_parent_frame()
   routes <- list(
@@ -844,7 +842,7 @@ test_that("a later stage reads a size label within each parent", {
   }
   expect_setequal(checked, names(routes))
 
-  # Within one parent holding both strata the label is refused.
+  # Within one parent with both strata the label is an error.
   both <- frame
   both$st[2] <- sl_wide[2]
   for (route in names(routes)) {
@@ -863,8 +861,8 @@ test_that("a later stage reads a size label within each parent", {
 
 ## A continuation reads labels among the units it can reach
 
-# Only PSU 1 is selected. PSU 2 holds both strata "1e+15" can name, and the
-# take table's row for it names a parent the sample did not select.
+# Only PSU 1 is selected. PSU 2 has both strata "1e+15" can name, and the
+# sample size table's row for it names a parent the sample did not select.
 
 sl_listing <- function() {
   data.frame(
@@ -924,7 +922,7 @@ test_that("a continuation gives the same sample from a full or a selected listin
   expect_setequal(checked, c("n", "frac"))
 })
 
-test_that("a continuation still refuses what its selected parent cannot read", {
+test_that("a continuation rejects an ambiguous or unknown label under its selected parent", {
   listing <- sl_listing()
   continue <- function(table, frame = listing) {
     parent <- sl_continued(n = table, listing = frame)
@@ -1072,7 +1070,7 @@ test_that("a third stage continued under two completed ancestors reads its paren
   expect_identical(as.vector(table(full$ssu)), c(2L, 2L))
 })
 
-test_that("an unkeyed size may name a stratum only an unselected parent holds", {
+test_that("an unkeyed size can name a stratum that only an unselected parent contains", {
   listing <- data.frame(
     psu = rep(1:2, each = 4L),
     id = 1:8,
@@ -1104,9 +1102,9 @@ test_that("an unkeyed size may name a stratum only an unselected parent holds", 
   )
 })
 
-## Previews refuse what execution refuses
+## Previews stop with an error where execution does
 
-test_that("the previews refuse a size for a stratum no unit can reach", {
+test_that("the previews reject a size for a stratum that no unit can reach", {
   frame <- data.frame(
     psu = rep(1:2, each = 4L),
     id = 1:8,
@@ -1223,7 +1221,7 @@ test_that("a parent reads a key text as the stratum it spells there", {
   expect_length(unique(checked), 8L)
 })
 
-test_that("a continuation under the spelled stratum's parent draws its take", {
+test_that("a continuation under the parent of the spelled stratum selects its sample size", {
   frame <- sl_split_frame()
   design <- sampling_design() |>
     add_stage() |>
@@ -1248,7 +1246,7 @@ test_that("a continuation under the spelled stratum's parent draws its take", {
 })
 
 test_that("a key text keeps its own stratum where both strata are", {
-  # One scope holds both, so the label names its own stratum.
+  # One scope has both, so the label names its stratum.
   frame <- data.frame(st = rep(c(sl_above, sl_below), each = 4L), id = 1:8)
   design <- sampling_design() |>
     stratify_by(st) |>
@@ -1256,8 +1254,8 @@ test_that("a key text keeps its own stratum where both strata are", {
   s <- sl_quiet(execute(design, frame, seed = 1))
   expect_identical(as.vector(table(s$st == sl_above)), c(3L, 1L))
 
-  # So does a parent holding both, while the other parent reads the label
-  # as the one stratum it spells there.
+  # So does a parent with both, while the other parent resolves the label
+  # to the one stratum it spells there.
   frame <- sl_split_frame()
   frame$st[2] <- sl_below
   table <- data.frame(
@@ -1299,11 +1297,11 @@ test_that("each parent reads only the table rows that can name it", {
     n = 1:5
   )
   read <- parent_table_reader(list(n = table), list(vars = "st"), frame, "psu")
-  # Either spelling of the parent, and the missing label its reader refuses.
+  # Either spelling of the parent, and the missing label its reader rejects.
   expect_identical(read(frame[frame$psu == 1e5, ])$draw$n$n, c(1L, 2L, 4L))
   expect_identical(read(frame[frame$psu == 2e5, ])$draw$n$n, c(3L, 4L))
   expect_identical(read(frame[frame$psu == 3e5, ])$draw$n$n, 4L)
-  # A table without the parent's column is read whole.
+  # A table without the parent's column is used in full.
   whole <- parent_table_reader(
     list(n = table[c("st", "n")]),
     list(vars = "st"),
@@ -1313,7 +1311,7 @@ test_that("each parent reads only the table rows that can name it", {
   expect_identical(whole(frame[1, ])$draw$n$n, 1:5)
 })
 
-test_that("a selected parent written in either spelling keeps its unknown-stratum refusal", {
+test_that("the unknown-stratum error applies to a selected parent written in either spelling", {
   listing <- data.frame(
     psu = rep(c(1e5, 2e5), each = 4L),
     st = rep(c(1, 2), 4L),
@@ -1345,8 +1343,8 @@ test_that("a selected parent written in either spelling keeps its unknown-stratu
 })
 
 test_that("a row of another parent stays as written, not resolved column by column", {
-  # Parent 2 holds 2^53 - 1 only. Resolved alone, each st label of parent
-  # 1's rows names it, and the two rows would read as one stratum twice.
+  # Parent 2 has 2^53 - 1 only. Resolved alone, each st label of parent
+  # 1's rows names it, and the two rows would name one stratum twice.
   info <- data.frame(psu = 2, st = sl_below)
   table <- data.frame(
     psu = c(1, 1, 2),
@@ -1366,13 +1364,13 @@ test_that("a row of another parent stays as written, not resolved column by colu
   expect_identical(by_column$st, rep(key_value_text(sl_below), 3L))
 })
 
-## A row read by all its columns, whatever their order
+## A row read by all its columns, in any order
 
 # The row ("9.00719925474099e+15", "9.00719925474099e+15") is exact in x for
 # the stratum (2^53 + 2, 2^53 - 1) and exact in y for (2^53 - 1, 2^53 + 2).
 # Neither stratum is named exactly in more columns than the other, so the
 # row is ambiguous in either column order. The probabilities are written by
-# hand: Brewer takes 2 of mos 40, 20, 20, 20 in each stratum, 0.8 and 0.4,
+# hand: Brewer selects 2 of mos 40, 20, 20, 20 in each stratum, 0.8 and 0.4,
 # and a certain 40 leaves one draw over the three 20s.
 
 sl_cross_frame <- function(full = FALSE, reversed = FALSE) {
@@ -1403,7 +1401,7 @@ sl_cross_designs <- function(vars, tables) {
   })
 }
 
-test_that("a row exact in different columns for two strata is refused in either order", {
+test_that("a row exact in different columns for two strata is rejected in either order", {
   skip_if_slow()
   fixed_below <- key_value_text(sl_below)
   tables <- list(
@@ -1586,9 +1584,9 @@ test_that("typed declarations name each crossed stratum in either order", {
   }
 })
 
-test_that("each parent reads a crossed row as the one stratum it holds", {
-  # Parent 1 holds only (2^53 + 2, 2^53 - 1) and parent 2 only the other,
-  # so the row names one stratum in each. A parent holding both refuses it.
+test_that("a crossed row is read as the one stratum that each parent contains", {
+  # Parent 1 has only (2^53 + 2, 2^53 - 1) and parent 2 only the other, so
+  # the row names one stratum in each, and is an error in a parent with both.
   frame <- sl_cross_frame()
   frame$psu <- rep(1:2, each = 4L)
   for (vars in list(c("psu", "x", "y"), c("psu", "y", "x"))) {

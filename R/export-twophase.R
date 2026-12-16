@@ -1,26 +1,25 @@
-#' Refuse a phase 2 that survey's two-phase estimator cannot represent
+#' Stop with an error for a phase 2 that survey's two-phase estimator cannot
+#' represent
 #'
 #' `survey::twophase()` builds the phase-2 variance of an unequal-probability
-#' selection from a joint probability matrix only. A Brewer specification is
-#' ignored there (a census phase 1 then gave a phase-2 variance 1.9 times the
-#' direct one), `method = "approx"` and `"simple"` drop `pps` altogether, and
-#' a user's `pps` value (the spelling that would name Brewer) gave a wrong
-#' total and a zero variance.
+#' selection from a joint probability matrix only. It ignores a Brewer
+#' specification, `method = "approx"` and `"simple"` drop `pps` altogether,
+#' and a user's `pps` value gives a wrong total and a zero variance.
 #'
 #' Phase 2's frame is the phase-1 sample, so samplyr computes that matrix
-#' itself for one PPS stage without replacement. The methods are those
-#' whose joint probabilities are positive for every pair: exact for Sampford,
-#' CPS and Brewer in a small pool, the high-entropy approximation otherwise.
-#' Systematic PPS is left out, since its pairs can have zero joint
-#' probability, which leaves the variance estimator biased whatever the
-#' matrix. So are units of several rows, since survey reads the matrix by
-#' rows.
-#' Anything else unequal, and a `pps` argument, is refused.
+#' itself for one PPS stage without replacement. The supported methods are
+#' those whose joint probabilities are positive for every pair: exact for
+#' Sampford, CPS and Brewer in a small pool, the high-entropy approximation
+#' otherwise. Systematic PPS is excluded, because some of its pairs can have
+#' a zero joint probability, and the variance estimator is then biased
+#' regardless of the matrix. Units of several rows are also excluded,
+#' because survey reads the matrix by rows. Any other unequal-probability
+#' phase 2, and a `pps` argument, stop with an error.
 #' @param spec2 The phase-2 description, or NULL for an activation phase,
 #'   which is equal-probability by construction.
-#' @param multirow Whether a phase-2 unit holds several phase-1 rows.
-#' @return TRUE when phase 2 takes the joint-matrix route, FALSE when it
-#'   needs no `pps`.
+#' @param multirow Whether a phase-2 unit spans several phase-1 rows.
+#' @return TRUE when phase 2 is exported with the joint matrix, FALSE when it
+#'   requires no `pps`.
 #' @noRd
 check_twophase_phase2_family <- function(
   spec2,
@@ -32,10 +31,9 @@ check_twophase_phase2_family <- function(
   if (!is_null(user_pps)) {
     abort_samplyr(
       c(
-        "{.arg pps} is not available for a two-phase export.",
-        "x" = "{.fn survey::twophase} does not apply it to the phase-2
-               variance, so the export would state a variance it does not
-               compute."
+        "{.arg pps} cannot be used for a two-phase sample.",
+        "x" = "{.fn survey::twophase} does not use it for the phase-2 variance,
+               so the variance would not match the specification."
       ),
       class = "samplyr_error_twophase_phase2_pps",
       call = call
@@ -53,10 +51,10 @@ check_twophase_phase2_family <- function(
     methods <- spec2$stage[[1]]$method
     abort_samplyr(
       c(
-        "{.code method = \"{method}\"} cannot export {.val {methods}} at
-         phase 2.",
-        "x" = "Only {.code method = \"full\"} uses the phase-2 joint
-               probabilities. The others would drop them."
+        "A phase 2 drawn with {.val {methods}} requires {.code method =
+         \"full\"}.",
+        "x" = "Only {.code method = \"full\"} uses the joint probabilities of
+               phase 2, which {.code method = \"{method}\"} would omit."
       ),
       class = "samplyr_error_twophase_phase2_pps",
       call = call
@@ -67,7 +65,7 @@ check_twophase_phase2_family <- function(
 
 #' A phase 2 that survey's two-phase estimator cannot represent
 #'
-#' Unequal-probability phases need a joint matrix, which the export supplies
+#' Unequal-probability phases require a joint matrix, supplied at export
 #' only on the route `twophase_joint_route()` names.
 #' @param entries The phase-2 stages, each with `kind`, `unequal` and
 #'   `method`.
@@ -84,11 +82,11 @@ twophase_phase2_problem <- function(entries, multirow) {
     return(problem(
       "samplyr_error_twophase_phase2_wr",
       c(
-        "Two-phase export does not support a phase 2 drawn with replacement.",
-        "x" = "{.fn survey::twophase} reads phase 2 as a subset of the
-               phase-1 rows, which cannot hold a unit drawn more than once.",
-        "i" = "Draw phase 2 without replacement, for instance with
-               {.val srswor}."
+        "Phase 2 must be drawn without replacement for a two-phase export.",
+        "x" = "{.fn survey::twophase} treats phase 2 as a subset of the phase-1
+               rows, in which a unit cannot appear more than once.",
+        "i" = "Draw phase 2 without replacement, for example with {.val
+               srswor}."
       ),
       note = "Phase 2 is drawn with replacement, which survey's two-phase
        estimator cannot represent. Draw it without replacement",
@@ -107,14 +105,14 @@ twophase_phase2_problem <- function(entries, multirow) {
     return(problem(
       "samplyr_error_twophase_phase2_pps",
       c(
-        "Two-phase export does not support clusters of several rows drawn
-         with {.val {methods}} at phase 2.",
-        "x" = "{.fn survey::twophase} reads phase 2's joint probabilities row
+        "A phase 2 of clusters with several rows drawn with {.val {methods}}
+         cannot be exported as two phases.",
+        "x" = "{.fn survey::twophase} indexes the phase-2 joint probabilities
                by row, which does not give the variance of a selection of
                clusters.",
-        "i" = "The weights are valid for point estimates. Draw the clusters
-               with equal probabilities, or phase 2 by elements, for a
-               two-phase variance."
+        "i" = "The weights in {.field .weight} are unchanged. For a two-phase
+               variance, draw the clusters with equal probabilities, or phase 2
+               by elements."
       ),
       note = paste0(
         "Phase 2 draws clusters of several rows with ",
@@ -158,7 +156,8 @@ twophase_joint_route <- function(entries) {
     entries[[1]]$method %in% twophase_joint_methods
 }
 
-#' Phase-2 methods whose joint probabilities the two-phase export supplies
+#' Phase-2 methods whose joint probabilities are supplied in the two-phase
+#' export
 #' @noRd
 twophase_joint_methods <- c(
   "pps_sampford",
@@ -168,7 +167,7 @@ twophase_joint_methods <- c(
   "pps_pareto"
 )
 
-#' Whether a unit of phase 2's first stage holds several rows of its frame,
+#' Whether a unit of phase 2's first stage spans several rows of its frame,
 #' the phase-1 sample
 #' @noRd
 twophase_phase2_multirow <- function(phase1, design2, stages2) {
@@ -186,7 +185,7 @@ twophase_phase2_multirow <- function(phase1, design2, stages2) {
 #' Phase 2's joint inclusion probabilities, over its rows in order
 #'
 #' Computed on the phase-1 sample, which is the frame phase 2 was drawn
-#' from. A phase-2 unit lies within one phase-1 unit (execution refuses one
+#' from. A phase-2 unit lies within one phase-1 unit (`execute()` rejects one
 #' that spans several) and the phase bridge is unique on phase-1 rows, so
 #' each phase-2 unit is one row, and the matrix, in order of first
 #' appearance, is in row order.
@@ -224,9 +223,9 @@ twophase_phase2_joint <- function(
 #' is unbiased over repeated samples but unstable in any one, the more so as
 #' the outcome's level is large next to its spread. A mean or a ratio is
 #' linearized on residuals, which removes the level. Phase 2 drawn within
-#' each phase-1 unit, or taking whole phase-1 units, is stable. Read on the
-#' phase-1 rows, which carry the phase-2 design's variables because they
-#' were its frame.
+#' each phase-1 unit, or selecting entire phase-1 units, is stable. Read on
+#' the phase-1 rows, which contain the phase-2 design's variables because
+#' they were its frame.
 #' @noRd
 twophase_across_units <- function(df1, spec1, design2, stages2) {
   psu1 <- spec1$stage[[1]]$unit$id
@@ -247,7 +246,7 @@ units_per_group <- function(ids, by) {
 
 #' Does phase 2 select units smaller than phase 1's primary units?
 #'
-#' Read on the phase-1 rows, which carry the phase-2 design's variables.
+#' Read on the phase-1 rows, which contain the phase-2 design's variables.
 #' An unclustered phase 1 has rows for primary units, so never.
 #' @noRd
 twophase_finer_than_psu <- function(df1, spec1, design2, stages2) {
@@ -259,14 +258,14 @@ twophase_finer_than_psu <- function(df1, spec1, design2, stages2) {
 #' Does phase 2 subsample inside units phase 1's final stage drew with
 #' replacement?
 #'
-#' Each hit is a unit of its own, and only random hits count: a unit a certainty
-#' rule took once adds no with-replacement variance. `survey::twophase()` with
-#' `method = "full"` leaves out much of the variance between those hits. In
-#' simulations of clusters drawn by `srswr` and households subsampled within
-#' each hit, within each cluster or across clusters, it gave 0.49 to 0.82 of the
-#' true variance. Read on the phase-1 rows, which carry phase 2's variables and
-#' phase 1's hit numbers. Rows of a phase 1 changed after execution need not
-#' hold every hit it drew, so there no hit counts as certain.
+#' Each hit is a separate unit, and only random hits count: a unit selected
+#' once by a certainty rule adds no with-replacement variance.
+#' `survey::twophase()` with `method = "full"` omits much of the variance
+#' between those hits, whether phase 2 is selected within each hit, within
+#' each cluster or across clusters. Read on the phase-1 rows, which contain
+#' phase 2's variables and phase 1's hit numbers. The rows of a phase 1
+#' changed after execution may not contain every hit, so for such a phase 1
+#' no hit is counted as certain.
 #' @param complete Whether phase 1 is as executed.
 #' @noRd
 twophase_subsamples_wr_units <- function(
@@ -282,7 +281,7 @@ twophase_subsamples_wr_units <- function(
   if (!identical(survey_stage_kind(design1$stages[[last]]$draw_spec), "wr")) {
     return(FALSE)
   }
-  # Units a certainty rule took once add no with-replacement variance.
+  # Units selected once by a certainty rule add no with-replacement variance.
   entry <- list(
     prob = spec_stage_prob(df1, last),
     certainty = df1[[stage_column("certainty", last)]]
@@ -298,7 +297,7 @@ twophase_subsamples_wr_units <- function(
   )
 }
 
-#' A phase 2 inside with-replacement units, refused for `method = "full"`
+#' A phase 2 inside with-replacement units, rejected with `method = "full"`
 #' @noRd
 twophase_wr_subsample_problem <- function(
   df1,
@@ -332,37 +331,35 @@ twophase_wr_subsample_problem <- function(
     c(
       "This two-phase design cannot be exported with
        {.code method = \"full\"}.",
-      "x" = "Phase 2 subsamples inside the units phase 1's last stage drew
-             with replacement, and {.fn survey::twophase} leaves out much
-             of the variance between their hits. In simulations it gave
-             0.49 to 0.82 of the true variance.",
+      "x" = "Phase 2 is drawn within the units selected with replacement at the
+             last stage of phase 1, and {.fn survey::twophase} omits much of
+             the variance between their hits.",
       "x" = if (!complete) {
-        "Phase 1 was changed after execution, so its rows need not hold
-         every hit it drew, and none of them is taken as certain."
+        "Phase 1 was modified after execution, so its rows may not contain
+         every hit, and none of them is treated as certain."
       },
-      "i" = "Draw the units inside them as a stage of phase 1, with
-             {.code add_stage() |> draw(frac = 1)}, and phase 2 within each
-             hit, with {.code stratify_by({paste(units, collapse = ', ')})}.
-             The sample then exports as one phase. See {.help as_svydesign}."
+      "i" = "Draw the units within them as a stage of phase 1, with {.code
+             add_stage() |> draw(frac = 1)}, and phase 2 within each hit, with
+             {.code stratify_by({paste(units, collapse = ', ')})}. The sample
+             is then exported as one phase. See {.help as_svydesign}."
     ),
-    note = "Phase 2 subsamples inside the units phase 1's last stage drew with
-     replacement, and the full two-phase covariance leaves out much of the
-     variance between their hits. Draw those units as a stage of phase 1 and
+    note = "Phase 2 is drawn within units selected with replacement at the
+     last stage of phase 1, and the full two-phase covariance omits much of
+     the variance between their hits. Draw those units as a stage of phase 1 and
      phase 2 within each hit, which exports as one phase",
-    decided_by = "frame"
+    determined_by = "frame"
   )
 }
 
 #' Do `method = "approx"` and `"simple"` overstate this sample's variance?
 #'
 #' survey estimates the phase-1 part of their variance from the phase-2
-#' rows, weighting each phase-1 primary unit by its chance of entering
-#' phase 2, which it reads off the unit's first row. When phase 2 subsamples
-#' inside the primary units, that is a row's chance, while the unit itself
-#' is in phase 2 for certain, so the part is inflated. In a simulation it was
-#' 2.9 times the true phase-1 variance with two `srswor` stages in phase 1
-#' and 43 times with a `pps_multinomial` first stage. A phase 2 that takes
-#' whole primary units, or every row, reads the right chance.
+#' rows, weighting each phase-1 primary unit by its probability of entering
+#' phase 2, which survey reads from the unit's first row. When phase 2
+#' subsamples inside the primary units, that is the probability of a row,
+#' whereas the unit itself is in phase 2 with certainty, so the phase-1 part
+#' is overstated. When phase 2 selects entire primary units, or every row,
+#' survey reads the correct probability.
 #' @noRd
 twophase_approx_overstates <- function(df1, spec1, design2, stages2, all_rows) {
   !all_rows && twophase_finer_than_psu(df1, spec1, design2, stages2)
@@ -378,20 +375,19 @@ warn_twophase_approx <- function(
   units <- design1$stages[[stages1[1]]]$clusters$vars
   warn_samplyr(
     c(
-      "{.code method = \"{method}\"} overstates the phase-1 variance of this
-       sample.",
-      "x" = "Phase 2 subsamples inside the units phase 1 selected
-             ({.field {units}}), and {.fn survey::twophase} weights each of
-             those units by a row's chance of entering phase 2, while the
-             unit itself is in phase 2 for certain. In a simulation the
-             phase-1 part was 2.9 to 43 times its true value.",
-      "i" = "The weights in {.field .weight} are exact, so totals and means
-             are unaffected.",
-      "i" = "{.code method = \"full\"} reads the probabilities stage by
-             stage where phase 1's corrections state them. See
-             {.help as_svydesign}."
+      "With {.code method = \"{method}\"}, the phase-1 variance of this sample
+       is overstated.",
+      "x" = "Phase 2 is drawn within the phase-1 units ({.field {units}}). {.fn
+             survey::twophase} weights each of those units by the probability
+             of a row to enter phase 2, whereas the unit itself is in phase 2
+             with certainty.",
+      "i" = "Only the variance is affected, and the weights in {.field .weight}
+             are unchanged.",
+      "i" = "With {.code method = \"full\"}, the probability of each stage is
+             used when it can be derived from the finite population corrections
+             of phase 1. See {.help as_svydesign}."
     ),
-    class = "samplyr_warning_twophase_approx",
+    class = "samplyr_warning_twophase_approximation",
     call = call
   )
 }
@@ -410,7 +406,7 @@ twophase_across_units_problem <- function(
   }
   units <- design1$stages[[stages1[1]]]$clusters$vars
   if (is_multi_hit_method(design1$stages[[stages1[1]]]$draw_spec)) {
-    # Each hit is a unit of its own, named by the hit number phase 2 carries.
+    # Each hit is a separate unit, identified by its hit number in phase 2.
     units <- c(units, paste0(".phase1_draw_", stages1[1]))
   }
   problem(
@@ -425,8 +421,8 @@ twophase_across_units_problem <- function(
       "i" = "A mean, a ratio or a proportion is linearized on residuals
              from the estimate, which removes the outcome's level. Estimate
              a total as the known population size times the mean.",
-      "i" = "The weights in {.field .weight} are exact, so the estimates
-             themselves are unaffected.",
+      "i" = "The weights in {.field .weight} and the point estimates are
+             unchanged.",
       "i" = "Phase 2 drawn within each phase-1 unit, with
              {.code stratify_by({paste(units, collapse = ', ')})} and at
              least two units in each stratum, avoids it. See
@@ -438,7 +434,7 @@ twophase_across_units_problem <- function(
      two units in each stratum",
     effect = "approximate",
     phase = 2L,
-    decided_by = "frame"
+    determined_by = "frame"
   )
 }
 
@@ -468,7 +464,7 @@ build_twophase_svydesign <- function(
     call = call
   )
   result <- survey_twophase(prepared$args, call = call)
-  # Checked once survey accepts the phases, so its own refusals come first.
+  # Checked after survey accepts the phases, so survey's own errors come first.
   if (any(prepared$lonely1 > 0L)) {
     if (prepared$use_weights) {
       warn_twophase_phase1_lonely(
@@ -535,19 +531,19 @@ warn_twophase_phase2_lonely <- function(
     return(invisible(NULL))
   }
   effect <- if (use_weights) {
-    "{.pkg survey} computes phase 2's variance by its one-phase code,
-     which under its default {.code survey.lonely.psu = \"fail\"} stops
+    "{.pkg survey} computes the phase-2 variance as for one phase, and under
+     its default {.code survey.lonely.psu = \"fail\"}, it stops with an error
      when a standard error is requested."
   } else {
-    "{.fn survey::twophase} gives such a unit a variance term with no pair
-     to compare and does not read {.code survey.lonely.psu}, so the variance
-     of an outcome of one sign is overstated, the more so as its level is
-     large."
+    "{.fn survey::twophase} gives such a unit a variance term without a pair of
+     units, and {.code survey.lonely.psu} has no effect, so the variance of an
+     outcome of constant sign is overstated, more so as the level of the
+     outcome is larger."
   }
   warn_samplyr(
     c(
-      "In phase 2, {n_lonely} strat{?um/a} hold{?s/} a single sampled unit
-       drawn from several.",
+      "In phase 2, {n_lonely} strat{?um/a} ha{?s/ve} a single sampled unit
+       selected among several.",
       "i" = effect,
       "i" = "Draw at least two units outside certainty in each phase-2
              stratum ({.code min_n = 2} in {.fn draw}), or merge such strata
@@ -569,15 +565,15 @@ twophase_phase1_problem <- function(prev_phase) {
     return(problem(
       "samplyr_error_variance_method_unsupported",
       c(
-        "Cannot export a two-phase sample whose phase 1 was drawn with
-         {.val {unsupported1}}.",
+        "A two-phase sample whose phase 1 was drawn with {.val {unsupported1}}
+         cannot be exported by linearization.",
         "x" = "No linearization variance estimator is available for this
                method and its declared constraints, at either phase.",
-        "i" = "The weights in {.field .weight} are exact and estimate
-               totals and means correctly. It is the variance that has no
-               exact route.",
-        "i" = "An ultimate-cluster approximation treats phase 1's units
-               as drawn with replacement. See {.help as_svydesign}."
+        "i" = "Only the variance is affected, and the weights in {.field
+               .weight} are unchanged.",
+        "i" = "For a variance, the phase-1 units can be treated as drawn with
+               replacement, in an ultimate-cluster design. See {.help
+               as_svydesign}."
       ),
       note = paste0(
         "Phase 1 was drawn with ",
@@ -585,7 +581,7 @@ twophase_phase1_problem <- function(prev_phase) {
         ", which has no linearization variance estimator"
       ),
       phase = 1L,
-      decided_by = "frame"
+      determined_by = "frame"
     ))
   }
   pps1 <- phase1_pps_methods(prev_phase)
@@ -593,32 +589,33 @@ twophase_phase1_problem <- function(prev_phase) {
     return(problem(
       "samplyr_error_twophase_phase1_pps",
       c(
-        "Cannot export a two-phase sample whose phase 1 was drawn with
-         {.val {pps1}}.",
-        "x" = "{.fn survey::twophase} takes no {.arg pps} specification at
-               phase 1, so phase 1's unequal inclusion probabilities have
-               no linearization variance there.",
-        "i" = "The weights in {.field .weight} are exact and estimate
-               totals and means correctly. It is the variance that has no
-               exact route.",
-        "i" = "An ultimate-cluster approximation treats phase 1's units
-               as drawn with replacement. See {.help as_svydesign}."
+        "A two-phase sample whose phase 1 was drawn with {.val {pps1}} cannot
+         be exported as two phases.",
+        "x" = "{.fn survey::twophase} has no {.arg pps} specification at phase
+               1, so the unequal inclusion probabilities of phase 1 are not
+               represented in its variance.",
+        "i" = "Only the variance is affected, and the weights in {.field
+               .weight} are unchanged.",
+        "i" = "For a variance, the phase-1 units can be treated as drawn with
+               replacement, in an ultimate-cluster design. See {.help
+               as_svydesign}."
       ),
       note = paste0(
-        "survey::twophase() takes no pps specification at phase 1,",
+        "survey::twophase() accepts no pps specification at phase 1,",
         " which was drawn with ",
         pps1[1],
         ". The ultimate-cluster approximation in ?as_svydesign is",
         " conservative"
       ),
       phase = 1L,
-      decided_by = "frame"
+      determined_by = "frame"
     ))
   }
   NULL
 }
 
-#' Poisson sampling in either phase, which the two-phase export cannot carry
+#' Poisson sampling in either phase, which the two-phase export does not
+#' support
 #' @noRd
 twophase_poisson_problem <- function(design1, stages1, design2, stages2) {
   in_phase1 <- "rs_poisson" %in% stage_kinds(design1, stages1)
@@ -631,17 +628,17 @@ twophase_poisson_problem <- function(design1, stages1, design2, stages2) {
       "Two-phase export does not support Poisson sampling in either phase.",
       "i" = "The current two-phase bridge cannot represent the random sample-size variance."
     ),
-    note = "Two-phase export does not carry Poisson sampling in either phase",
-    decided_by = if (in_phase1) "frame" else "design"
+    note = "Two-phase export does not support Poisson sampling in either phase",
+    determined_by = if (in_phase1) "frame" else "design"
   )
 }
 
 #' The arguments of survey::twophase() for a two-phase sample
 #'
-#' Everything `build_twophase_svydesign()` decides before calling survey,
-#' its refusals and warnings included, so `variance_estimators()` can read
+#' Everything `build_twophase_svydesign()` computes before calling survey,
+#' its errors and warnings included, so `variance_estimators()` can read
 #' the same arguments without calling it.
-#' @return A list of `args`, and of what the joint-probability route needs
+#' @return A list of `args`, and of what the joint-probability route requires
 #'   afterwards: `joint_route`, `spec2`, `design2`, `row2` and `n2`. Also
 #'   the phase-1 strata of one unit per stage (`lonely1`), `design1` and
 #'   `use_weights`, for the check made once survey accepts the phases.
@@ -660,7 +657,7 @@ twophase_svydesign_args <- function(
   design1 <- prev_phase$design %||% get_design(phase1)
   stages1 <- prev_phase$stages %||% get_stages_executed(phase1)
   # A phase-1 unit found empty is a zero row that phase 2 did not reach.
-  # Phase 2's design names phase 1's hits by their carried names.
+  # Phase 2's design identifies phase 1's hits by their draw columns.
   df1 <- with_phase_draw_columns(
     export_rows(phase1, design1, stages1, call = call),
     phase1
@@ -676,7 +673,7 @@ twophase_svydesign_args <- function(
   spec1 <- export_stage_spec(df1, design1, stages1, phase = 1L)
   spec2 <- export_stage_spec(df2, design2, stages_executed, phase = 2L)
 
-  # Refused before the bridge, so a linkage problem is not reported instead.
+  # Checked before the bridge, so that a linkage error does not replace it.
   refused <- twophase_poisson_problem(
     design1,
     stages1,
@@ -775,7 +772,7 @@ twophase_svydesign_args <- function(
   strata2_extra <- setdiff(strata2$vars, names(df1))
   id_vars2_extra <- setdiff(id_vars2, names(df1))
 
-  # Phase 1 also holds .fpc_k, so phase 2's terms are renamed.
+  # Phase 1 also has .fpc_k, so phase 2's terms are renamed.
   taken_all <- union(names(df1), names(df2))
   fpc2_vars <- fpc2$fpc_vars
   fpc2_vars_renamed <- character(0)
@@ -846,8 +843,10 @@ twophase_svydesign_args <- function(
   if (!any(in_phase2)) {
     abort_samplyr(
       c(
-        "Phase 2 rows could not be matched to phase 1 identifiers.",
-        "i" = "Ensure a shared unique identifier is present in both phases."
+        "The phase-2 rows cannot be matched to the phase-1 rows by their
+         identifiers.",
+        "i" = "Declare with {.fn cluster_by} an identifier that is present in
+               both phases and identifies the phase-1 rows reached in phase 2."
       ),
       class = "samplyr_error_twophase_bridge",
       call = call
@@ -871,7 +870,8 @@ twophase_svydesign_args <- function(
   )
   if (any(!is.finite(df_combined[[cond_col]][in_phase2]))) {
     abort_samplyr(
-      "Invalid phase 2 conditional weights detected after matching phases.",
+      "After the phases are matched, some phase-2 conditional weights are not
+       finite.",
       class = "samplyr_error_twophase_bridge",
       call = call
     )
@@ -911,7 +911,7 @@ twophase_svydesign_args <- function(
     abort_problem(refused, call = call)
   }
 
-  # One probability term per ID stage unless the FPCs carry it.
+  # One probability term per ID stage unless the FPCs include it.
   n_id_stages <- max(
     length(id_info1$id_vars),
     length(id_vars2)
@@ -964,9 +964,13 @@ twophase_svydesign_args <- function(
       if (!phase1_covered) survey_formula_from_vars(prob1_col),
       survey_formula_from_vars(prob2_col)
     )
-    # The matrix carries phase 2's strata and certainty units.
+    # The matrix accounts for phase 2's strata and certainty units.
     strata2$formula <- NULL
-    pps_arg <- list(NULL, survey::ppsmat(joint[row2, row2, drop = FALSE]))
+    # survey's default tolerance zeroes small covariances.
+    pps_arg <- list(
+      NULL,
+      survey::ppsmat(joint[row2, row2, drop = FALSE], tolerance = 0)
+    )
   } else {
     check_twophase_stage_probs(
       n_id_stages,
@@ -1036,7 +1040,8 @@ twophase_svydesign_args <- function(
     warn_twophase_approx(method, design1, stages1, call = call)
   }
   lonely1 <- if (use_weights) {
-    # The approximate methods read phase 1's design on the phase-2 rows only.
+    # With the approximate methods, phase 1's design is read on the phase-2
+    # rows only.
     reached <- !is.na(vctrs::vec_match(
       df1[, bridge_vars, drop = FALSE],
       df2[, bridge_vars, drop = FALSE]
@@ -1070,11 +1075,11 @@ twophase_svydesign_args <- function(
 
 #' Put phase-1 values back on the phase-1 rows phase 2 did not reach
 #'
-#' The export joins phase 2's columns onto every phase-1 row, which leaves a
-#' column both phases hold empty outside phase 2. survey's phase-1 design,
+#' The export joins phase 2's columns onto every phase-1 row, so a column
+#' present in both phases is empty outside phase 2. survey's phase-1 design,
 #' and so `calibrate(phase = 2)`, reads those rows. Phase 2's value stays on
-#' its own rows.
-#' @param shared The phase-1 columns phase 2 also holds, in phase-1 row order.
+#' the phase-2 rows.
+#' @param shared The phase-1 columns phase 2 also has, in phase-1 row order.
 #' @param row1 The phase-1 row of each combined row.
 #' @noRd
 keep_phase1_values <- function(df_combined, shared, row1, in_phase2) {
@@ -1158,15 +1163,13 @@ twophase_phase2_lonely <- function(spec2, design2, row2) {
 #'
 #' `survey::twophase()` reads the phase-2 joint matrix in the
 #' Horvitz-Thompson form only. For a PPS phase 2 that form is unbiased but
-#' unstable: in a simulation with y proportional to size it was negative in
-#' 3.6 % of samples and its intervals covered 86 %. Sen-Yates-Grundy is the
-#' same quadratic form with each diagonal entry lowered by its row sum, as
-#' survey's `ygvar.matrix()` computes it. Lowering the phase-2 and full
-#' matrices by the same diagonal leaves the phase-1 term, their difference,
-#' unchanged. The simulation then covered 93 % with no negative value.
-#' survey's subset method zeroes only entries whose rows carry zero values,
-#' so domains keep the form. An object laid out otherwise is refused rather
-#' than left in the Horvitz-Thompson form.
+#' unstable, and it can be negative. Sen-Yates-Grundy is the same quadratic
+#' form with each diagonal entry lowered by its row sum, as survey's
+#' `ygvar.matrix()` computes it. Lowering the phase-2 and full matrices by
+#' the same diagonal does not change the phase-1 term, their difference.
+#' survey's subset method sets to zero only the entries whose rows have zero
+#' values, so domains keep the form. An object with another layout stops
+#' with an error instead of being left in the Horvitz-Thompson form.
 #' @noRd
 twophase_phase2_syg <- function(
   result,
@@ -1185,10 +1188,11 @@ twophase_phase2_syg <- function(
   ) {
     abort_samplyr(
       c(
-        "Cannot export a PPS phase 2 with this version of {.pkg survey}.",
-        "x" = "Its two-phase object does not hold the phase-2 joint
-               probabilities where the export expects them, so the
-               Sen-Yates-Grundy form cannot be applied."
+        "A PPS phase 2 cannot be exported with the installed version of {.pkg
+         survey}.",
+        "x" = "The phase-2 joint probabilities are not found at the expected
+               place in its two-phase object, so the Sen-Yates-Grundy form
+               cannot be applied."
       ),
       class = "samplyr_error_twophase_phase2_pps",
       call = call
@@ -1204,15 +1208,15 @@ twophase_phase2_syg <- function(
     if (identical(opt, "fail")) {
       abort_samplyr(
         c(
-          "In phase 2, {n_lonely} strat{?um/a} hold{?s/} a single
-           non-certainty sampled unit.",
-          "x" = "The Sen-Yates-Grundy variance has no pair to compare in a
-                 one-unit stratum, and {.code survey.lonely.psu = \"fail\"}
-                 refuses one.",
-          "i" = "Set {.code options(survey.lonely.psu = \"adjust\")} for
-                 grand-mean centering, {.code \"certainty\"} or
-                 {.code \"remove\"} to drop that stratum's phase-2
-                 contribution, or allocate at least two phase-2 units per
+          "In phase 2, {n_lonely} strat{?um/a} ha{?s/ve} a single sampled unit
+           not selected with certainty.",
+          "x" = "The Sen-Yates-Grundy variance requires a pair of units in each
+                 stratum, and {.code survey.lonely.psu = \"fail\"} does not
+                 allow a stratum of one unit.",
+          "i" = "Set {.code options(survey.lonely.psu = \"adjust\")} to center
+                 such strata at the grand mean, {.code \"certainty\"} or {.code
+                 \"remove\"} to omit their contribution to the phase-2
+                 variance, or allocate at least two phase-2 units to each
                  stratum."
         ),
         class = "samplyr_error_lonely_psu",
@@ -1224,9 +1228,10 @@ twophase_phase2_syg <- function(
       if (n2 < 2L) {
         abort_samplyr(
           c(
-            "Cannot apply {.code survey.lonely.psu = \"adjust\"} to a
-             phase-2 sample of a single unit.",
-            "i" = "Grand-mean centering needs at least two phase-2 units."
+            "{.code survey.lonely.psu = \"adjust\"} requires at least two
+             phase-2 units.",
+            "i" = "Centering at the grand mean is not defined for a phase-2
+                   sample of one unit."
           ),
           class = "samplyr_error_lonely_psu",
           call = call
@@ -1241,12 +1246,12 @@ twophase_phase2_syg <- function(
       abort_samplyr(
         c(
           "{.code survey.lonely.psu = {.val {opt}}} is not supported for a
-           PPS phase-2 export.",
-          "x" = "{.fn survey::twophase} evaluates a data-independent check
-                 matrix, which cannot average realized variances from other
-                 strata.",
-          "i" = "Use {.val adjust}, {.val certainty}, {.val remove}, or
-                 {.val fail}."
+           phase 2 drawn with unequal probabilities.",
+          "x" = "{.fn survey::twophase} computes the variance from a check
+                 matrix that does not depend on the data, so the variances of
+                 other strata cannot be averaged.",
+          "i" = "Set {.code survey.lonely.psu} to {.val adjust}, {.val
+                 certainty}, {.val remove} or {.val fail}."
         ),
         class = "samplyr_error_lonely_psu",
         call = call

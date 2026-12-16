@@ -41,7 +41,7 @@ occasion_masters <- function() {
   shapes <- list(
     stratified = sampling_design() |> stratify_by(region) |> draw(n = 60),
     srs = sampling_design() |> draw(n = 80),
-    # Panels of primary units, each holding its second stage.
+    # Panels of primary units, each with its second stage.
     clusters = sampling_design() |>
       add_stage() |>
       stratify_by(region) |>
@@ -70,12 +70,12 @@ total_variance <- function(design) {
 
 ## T1. The form itself
 
+# Phase 1: 6 clusters by SRS of 20, then 2 of 5 elements in each. Phase 2
+# takes 3 of the 6 clusters. Element by element, Sarndal, Swensson and
+# Wretman (1992, sec. 9.3) give Sigma_1 (.) C + Sigma_2 with
+# C_kl = q_k q_l / q_kl, where two elements of one cluster are selected
+# together.
 test_that("first-phase blocks held inside second-phase units enter scaled by q", {
-  # Phase 1: 6 clusters by SRS of 20, then 2 of 5 elements in each. Phase 2
-  # takes 3 of the 6 clusters. Element by element, Sarndal, Swensson and
-  # Wretman (1992, sec. 9.3) give Sigma_1 (.) C + Sigma_2 with
-  # C_kl = q_k q_l / q_kl, where two elements of one cluster are taken
-  # together.
   cluster <- rep(1:6, each = 2)
   stage1 <- variance_term(
     cluster,
@@ -237,7 +237,7 @@ test_that("a window of occasions stays refused", {
   )
 })
 
-test_that("an occasion of primary-unit panels takes the pair form on its stage-1 term", {
+test_that("an occasion of primary-unit panels uses the pair form on its stage-1 term", {
   skip_if_not_installed("survey")
   design <- sampling_design() |>
     add_stage() |>
@@ -287,7 +287,7 @@ test_that("a second phase of whole first-phase units gives survey's two-phase va
       by_g,
       TRUE
     ),
-    # The clusters hold whole strata under another column.
+    # The clusters contain complete strata under another column.
     strata_in_clusters = list(
       sampling_design() |> stratify_by(g) |> draw(n = 4),
       sampling_design() |> cluster_by(h) |> draw(n = 3),
@@ -315,13 +315,13 @@ test_that("a second phase of whole first-phase units gives survey's two-phase va
       boot <- occasion_gen(s2, exact_vcov = TRUE)
       reference <- as_svydesign(s2, method = "full")
       expect_equal(total_variance(boot), total_variance(reference), info = name)
-      expect_false("refused" %in% status, info = name)
+      expect_false("unsupported" %in% status, info = name)
     } else {
       expect_error(
         as_svrepdesign(s2, type = "gen_boot"),
         class = "samplyr_error_genrep_unsupported"
       )
-      expect_identical(status, "refused", info = name)
+      expect_identical(status, "unsupported", info = name)
     }
   }
 })
@@ -394,5 +394,32 @@ test_that("an occasion's seeded columns do not depend on the master's row order"
   expect_identical(
     stats::weights(export(from_shuffled), "analysis"),
     stats::weights(export(occasion), "analysis")
+  )
+})
+
+test_that("an occasion of a scheduled census master draws within quota blocks", {
+  skip_if_not_installed("survey")
+  # Each stratum of four units fills a quota block and the occasion activates
+  # two of four panels, 2 of 4 without replacement per stratum (closed form).
+  frame <- data.frame(id = 1:8, g = rep(1:2, each = 4), y = (1:8)^2)
+  master <- sampling_design() |>
+    stratify_by(g) |>
+    draw(frac = 1) |>
+    execute(frame, seed = 3, panels = occasion_rotation())
+  occasion <- execute(master, period = 1)
+  y <- split(occasion$y, occasion$g)
+  n <- lengths(y)
+  expect_identical(unname(n), c(2L, 2L))
+  expected <- sum(4^2 * (1 - n / 4) * vapply(y, stats::var, numeric(1)) / n)
+  expect_equal(
+    as.numeric(vcov(survey::svytotal(~y, as_svydesign(occasion)))),
+    expected,
+    tolerance = 1e-12
+  )
+  rep <- as_svrepdesign(occasion, type = "JKn")
+  expect_equal(
+    as.numeric(vcov(survey::svytotal(~y, rep))),
+    expected,
+    tolerance = 1e-12
   )
 })

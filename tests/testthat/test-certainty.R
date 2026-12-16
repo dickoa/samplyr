@@ -128,7 +128,7 @@ test_that("draw errors when certainty specified without mos", {
   expect_error(
     sampling_design() |>
       draw(n = 10, method = "pps_brewer", certainty_size = 1000),
-    "require `mos`",
+    "is required for PPS methods",
     class = "samplyr_error_draw_method_argument"
   )
 })
@@ -379,7 +379,7 @@ test_that("certainty_prop as data frame applies stratum-specific thresholds", {
   expect_true(4 %in% result_A$id)
   expect_true(result_A[result_A$id == 4, ]$.certainty_1 == TRUE)
 
-  # B is taken whole, so the census, not the 30% threshold, gives certainty.
+  # B is a take-all stratum, so certainty comes from the census, not 30%.
   result_B <- result[result$stratum == "B", ]
   expect_true(all(result_B$.certainty_1))
 })
@@ -422,7 +422,7 @@ test_that("certainty_size data frame errors with missing strata column", {
     sampling_design() |>
       stratify_by(stratum) |>
       draw(n = 10, method = "pps_brewer", mos = size, certainty_size = cert_df),
-    "missing stratification",
+    "must contain every stratification variable",
     class = "samplyr_error_draw_argument"
   )
 })
@@ -578,7 +578,7 @@ test_that("certainty_overflow = 'allow' with stratification", {
   expect_true(all(result$.certainty_1 == TRUE))
 })
 
-test_that("certainty_overflow defaults to refusing an above-target census", {
+test_that("certainty_overflow defaults to an error on an above-target census", {
   frame <- data.frame(
     id = 1:10,
     mos = c(100, 200, 300, 400, 500, 600, 700, 800, 900, 1000)
@@ -643,7 +643,7 @@ test_that("certainty_overflow error message mentions allow option", {
   )
 })
 
-test_that("missing stratum in certainty data frame uses no threshold", {
+test_that("a stratum missing from the certainty data frame has no threshold", {
   frame <- data.frame(
     id = 1:12,
     stratum = rep(c("A", "B", "C"), each = 4),
@@ -807,11 +807,11 @@ test_that("certainty propagates per stage in stratified and clustered designs", 
     execute(clustered, seed = 7)
 
   expect_setequal(unique(multi$psu[multi$.certainty_1]), c(1, 2, 3))
-  # Stage 2 is equal-probability, so it carries no certainty column.
+  # Stage 2 is equal-probability, so it has no certainty column.
   expect_false(".certainty_2" %in% names(multi))
 })
 
-test_that("equal-probability stages carry no certainty column", {
+test_that("equal-probability stages have no certainty column", {
   frame <- dominant_frame()
 
   for (design in list(
@@ -880,7 +880,7 @@ test_that("stratified cube resolves certainty and exports a take-all stratum", {
   ))
 })
 
-test_that("every unequal-probability stage carries a consistent certainty column", {
+test_that("every unequal-probability stage has a consistent certainty column", {
   # A selection path that builds its own result must not omit the column.
   frame <- dominant_frame()
   frame$x <- rep(c(1, 2), length.out = nrow(frame))
@@ -926,7 +926,7 @@ test_that("the certainty tolerance is an exactness test", {
   expect_false(is_certainty_probability(Inf))
 })
 
-test_that("a refusal inside a stratum keeps its class and names the stratum", {
+test_that("an error inside a stratum keeps its class and names the stratum", {
   frame <- data.frame(
     s = rep(c("a", "b"), each = 5),
     id = 1:10,
@@ -944,7 +944,7 @@ test_that("a refusal inside a stratum keeps its class and names the stratum", {
   )
 })
 
-test_that("a certainty refusal names the stratum or pool by its values at every entry point", {
+test_that("a certainty error names the stratum or pool by its values at every entry point", {
   frame <- data.frame(
     id = 1:12,
     sector = rep(c("Food", "Textile"), 6),
@@ -988,7 +988,7 @@ test_that("a certainty refusal names the stratum or pool by its values at every 
   )
 })
 
-## Units taken with certainty by their size, without a declared rule
+## Units selected with certainty by their size, without a declared rule
 
 capture_certainty_selected <- function(expr) {
   found <- list()
@@ -1051,7 +1051,7 @@ test_that("an unstratified draw reports its certain units without pools", {
   expect_match(conditionMessage(found[[1]]), "1 unit is selected")
 })
 
-test_that("a declared rule, a pool taken whole and other routes are silent", {
+test_that("a declared rule, a take-all pool and other routes are silent", {
   frame <- calibrated_frame()
   run <- function(...) {
     capture_certainty_selected(suppressWarnings(
@@ -1092,7 +1092,7 @@ test_that("a later stage reports its pools under their parent", {
   expect_identical(found[[1]]$payload$n_certain, 1L)
 })
 
-test_that("a pool taken whole adds nothing to the count of another", {
+test_that("a take-all pool adds nothing to the count of another", {
   frame <- rbind(
     calibrated_frame(),
     data.frame(st = "c", id = 19:21, size = c(5, 6, 7))
@@ -1109,7 +1109,7 @@ test_that("a pool taken whole adds nothing to the count of another", {
   expect_identical(found[[1]]$payload$n_pools, 3L)
 })
 
-## The units each pool takes with certainty, in frame_summary()
+## The units selected with certainty in each pool, in frame_summary()
 
 late_certain_frame <- function() {
   # The dominant unit is the last of the second pool, so it is the last
@@ -1175,7 +1175,7 @@ test_that("after the draw the count follows the sample's rows by id", {
   )
 })
 
-test_that("a pool taken whole counts all its units, expected hits none", {
+test_that("a take-all pool counts every unit as certain and a multinomial pool reports NA", {
   frame <- late_certain_frame()
   whole <- sampling_design() |>
     stratify_by(st) |>

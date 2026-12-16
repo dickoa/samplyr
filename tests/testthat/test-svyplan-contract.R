@@ -59,7 +59,7 @@ test_that("the svyplan schedule contract changed: fields samplyr reads", {
       "entry_period",
       "panels",
       "panel_issue",
-      "operational_issue"
+      "integer_issue"
     ) %in%
       names(plan$selections)
   ))
@@ -71,7 +71,7 @@ test_that("the svyplan schedule contract changed: fields samplyr reads", {
 
 test_that("a schedule missing a field names the table it is missing from", {
   plan <- contract_plan()
-  # A schedule refuses changes in place, so the copy is edited as a list.
+  # A schedule does not accept changes in place, so a list copy is edited.
   without <- function(table, column) {
     x <- unclass(plan)
     x[[table]][[column]] <- NULL

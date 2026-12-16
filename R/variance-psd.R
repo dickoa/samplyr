@@ -1,10 +1,10 @@
 ## The positive semidefinite policy for dense variance blocks
 
-#' Check a dense variance block, refuse or project an indefinite one
+#' Check a dense variance block, and reject or project an indefinite one
 #'
 #' Negative eigenvalues within `100 * eps * max(1, lambda_max)` are rounding
-#' and are clipped. A larger negative eigenvalue is refused by default. With
-#' `psd = "project"`, the negative eigenvalues are set to zero, which gives
+#' and are clipped. A larger negative eigenvalue is rejected by default. With
+#' `psd = "projection"`, the negative eigenvalues are set to zero, which gives
 #' the nearest positive semidefinite matrix in the Frobenius norm (Higham
 #' 1988), with a warning and a record of what changed.
 #' @param m A symmetric matrix.
@@ -17,7 +17,7 @@
 variance_psd_check <- function(
   m,
   where,
-  psd = c("refuse", "project"),
+  psd = c("no_projection", "projection"),
   call = rlang::caller_env()
 ) {
   psd <- with_error_class(rlang::arg_match(psd), "samplyr_error_internal")
@@ -29,15 +29,15 @@ variance_psd_check <- function(
   negative <- values < -tol
   projection <- NULL
   if (any(negative)) {
-    if (identical(psd, "refuse")) {
+    if (identical(psd, "no_projection")) {
       abort_samplyr(
         c(
           "The variance form of {where} is not positive semidefinite.",
           "i" = "Its smallest eigenvalue is {signif(lambda_min, 3)}, so some
                  linear combinations would get a negative variance.",
-          "i" = "Projection to the nearest positive semidefinite form is
-                 available only as an explicit option, since it changes the
-                 estimator."
+          "i" = "Use {.code psd = \"projection\"} in {.arg variance_options} to
+                 project it to the nearest positive semidefinite form, which
+                 changes the estimator."
         ),
         class = "samplyr_error_variance_indefinite",
         call = call
@@ -57,7 +57,7 @@ variance_psd_check <- function(
         "i" = "Its smallest eigenvalue was {signif(lambda_min, 3)}, and the
                projection changed it by {signif(100 * change, 3)}% in the
                Frobenius norm, dropping {sum(negative)} direction{?s}.",
-        "i" = "The change is on the matrix scale and says nothing about the
+        "i" = "The change is measured on the matrix and does not describe the
                coverage of the intervals."
       ),
       class = "samplyr_warning_psd_projected"

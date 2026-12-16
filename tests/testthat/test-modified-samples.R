@@ -1,5 +1,5 @@
-# Changing rows or internal design columns leaves a sample its stored design
-# does not describe. Such samples are marked as modified and rejected by
+# Changing rows or internal design columns gives a sample that its stored
+# design does not describe. Such samples are marked as modified and rejected by
 # design-based computations, except a verified complete single replicate.
 
 test_that("filter() marks the sample and as_svydesign() rejects it", {
@@ -77,12 +77,22 @@ test_that("renaming internal columns invalidates", {
     class = "samplyr_error_modified_sample"
   )
 
+  # Renaming .weight away gives a plain tibble, as dropping it does.
+  for (out in list(
+    dplyr::rename(fix_srs, w = .weight),
+    stats::setNames(fix_srs, sub("^\\.weight$", "w", names(fix_srs))),
+    dplyr::select(fix_srs, -.weight)
+  )) {
+    expect_false(inherits(out, "tbl_sample"))
+    expect_null(attr(out, "design"))
+  }
+
   # Renaming ordinary data columns stays clean
   benign <- dplyr::rename(fix_srs, outcome = y)
   expect_length(sample_modifications(benign), 0)
 })
 
-test_that("two-phase export refuses a modified phase 1", {
+test_that("two-phase export stops with an error on a modified phase 1", {
   skip_if_not_installed("survey")
 
   pop <- data.frame(
@@ -108,7 +118,7 @@ test_that("two-phase export refuses a modified phase 1", {
     as_svrepdesign(p2, type = "JK1"),
     class = "samplyr_error_modified_sample"
   )
-  # The preflight refuses it the same way, before and after drawing.
+  # The preflight stops with an error the same way, before and after drawing.
   for (v in list(
     variance_estimators(p2),
     variance_estimators(get_design(p2), p1_screened)
@@ -131,13 +141,13 @@ test_that("two-phase export refuses a modified phase 1", {
   expect_no_warning(as_svydesign(p2_clean))
 })
 
+# Twenty of forty units, half of them eligible. Phase 2 drawn from the
+# screened rows composed into one phase and gave SE 0 for a random
+# eligible count, and through survey::twophase() read the screened rows
+# as a sample of the whole frame, doubling the total.
 test_that("a screened phase 1 has no export, its stratified phase 2 has", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  # Twenty of forty units, half of them eligible. Phase 2 drawn from the
-  # screened rows composed into one phase and gave SE 0 for a random
-  # eligible count, and through survey::twophase() read the screened rows
-  # as a sample of the whole frame, doubling the total.
   frame <- data.frame(
     id = 1:40,
     eligible = rep(c(TRUE, FALSE), each = 20),
@@ -180,7 +190,7 @@ test_that("a screened phase 1 has no export, its stratified phase 2 has", {
       )) {
         expect_identical(
           v$status[v$estimator != "Random groups"],
-          rep("refused", length(estimator_catalog()) - 1L),
+          rep("unsupported", length(estimator_catalog()) - 1L),
           info = info
         )
         expect_identical(
@@ -192,7 +202,7 @@ test_that("a screened phase 1 has no export, its stratified phase 2 has", {
     }
   }
 
-  # Edits that leave the realization intact keep the export.
+  # Edits that keep the realization intact keep the export.
   direct <- as_svydesign(execute(srs, phase1, seed = 2))
   kept <- list(
     column = dplyr::mutate(phase1, z = 1),
@@ -230,8 +240,8 @@ test_that("a screened phase 1 has no export, its stratified phase 2 has", {
   )
   expect_gt(as.vector(survey::SE(est)), 0)
 
-  # Random groups read each replicate's total alone, which a screening
-  # applied in every replicate leaves estimable.
+  # Random groups use each replicate's total alone, which stays estimable
+  # under a screening applied in every replicate.
   reps <- execute(sampling_design() |> draw(n = 20), frame, seed = 1, reps = 4)
   phase2 <- suppressWarnings(
     execute(
@@ -313,12 +323,12 @@ test_that("overwriting internal design columns invalidates", {
   expect_s3_class(as_svydesign(extended), "survey.design")
 })
 
+# The exports use a variance stratum or a correction column by its name,
+# so one written by hand would replace the engine's. One PSU per stratum
+# gave SE 367.5 with a hand-made pairing, against 410.8 for the collapsed
+# form, which drops the correction.
 test_that("a reserved column written after execution invalidates", {
   skip_if_not_installed("survey")
-  # The exports read a variance group or a correction column by its name,
-  # so one written by hand would replace the engine's. One PSU per stratum
-  # gave SE 367.5 with a hand-made pairing, against 410.8 for the collapsed
-  # form, which drops the correction.
   frame <- data.frame(
     id = 1:40,
     g = rep(letters[1:4], each = 10),
@@ -329,7 +339,7 @@ test_that("a reserved column written after execution invalidates", {
     cluster_by(id) |>
     draw(n = 1) |>
     execute(frame, seed = 1)
-  added <- c(".variance_group_1", ".zone_1", ".fpc_2", ".certainty_1")
+  added <- c(".variance_stratum_1", ".zone_1", ".fpc_2", ".certainty_1")
   refused <- character(0)
   for (col in added) {
     edited <- sample
@@ -341,9 +351,9 @@ test_that("a reserved column written after execution invalidates", {
     )
     expect_match(conditionMessage(err), paste(col, "was added"), fixed = TRUE)
     expect_no_match(conditionMessage(err), "overwritten", fixed = TRUE)
-    # A variance grouping written by hand is pointed to the declaration.
+    # A variance stratum written by hand is pointed to the declaration.
     pointed <- grepl("variance_strata", conditionMessage(err), fixed = TRUE)
-    expect_identical(pointed, col == ".variance_group_1", label = col)
+    expect_identical(pointed, col == ".variance_stratum_1", label = col)
     refused <- c(refused, col)
   }
   expect_setequal(refused, added)
@@ -411,7 +421,7 @@ test_that("a partial or forged replicate is rejected", {
     class = "samplyr_error_modified_sample"
   )
 
-  # Rewriting .replicate marks "columns", which the exemption refuses
+  # Rewriting .replicate marks "columns", which is an error under the exemption
   forged <- reps |>
     dplyr::filter(.replicate %in% c(1, 2)) |>
     dplyr::mutate(.replicate = 1)
@@ -484,7 +494,7 @@ test_that("domain analysis via survey::subset matches, filtered export blocked",
   correct <- survey::svytotal(~y, subset(full_design, domain))
   expect_gt(as.numeric(survey::SE(correct)), 0)
 
-  # Filtering before export would understate the SE, so it is refused.
+  # Filtering before export would understate the SE, so it is an error.
   expect_error(
     as_svydesign(dplyr::filter(sample, domain)),
     class = "samplyr_error_modified_sample"
@@ -566,7 +576,8 @@ test_that("grouping preserves provenance and marks flow through", {
   expect_identical(dplyr::group_vars(gm), "stratum")
   expect_length(sample_modifications(gm), 0)
 
-  # grouped filter marks rows, and export refuses after ungrouping too
+  # grouped filter marks rows, and export stops with an error after ungrouping
+  # too
   gf <- dplyr::filter(g, y > min(y))
   expect_true(is_tbl_sample(gf))
   expect_identical(sample_modifications(gf), "rows")
@@ -575,7 +586,7 @@ test_that("grouping preserves provenance and marks flow through", {
     class = "samplyr_error_modified_sample"
   )
 
-  # grouped summarise leaves the sample world
+  # grouped summarise returns an object that is not a sample
   gs <- dplyr::summarise(g, mn = mean(y))
   expect_false(is_tbl_sample(gs))
 
@@ -617,7 +628,7 @@ test_that("reordering and one-to-one joins verify against the integrity record",
   expect_s3_class(as_svydesign(reshaped), "survey.design")
 })
 
-## What the integrity refusal names
+## What the integrity error names
 
 test_that("a factor turned into its labels is the same realization", {
   # Levels out of label order, so ordering by codes and by labels differ.
@@ -647,7 +658,7 @@ test_that("a factor turned into its labels is the same realization", {
   )
 })
 
-test_that("the integrity refusal names the column and not a route", {
+test_that("the integrity error names the column and not a route", {
   s <- sampling_design() |>
     stratify_by(region) |>
     cluster_by(ea_id) |>
@@ -789,7 +800,7 @@ test_that("a subround filtered out of a master cannot be continued into an expor
   expect_error(as_svydesign(continued), class = "samplyr_error_modified_sample")
 })
 
-test_that("a written record carries the file fields only", {
+test_that("a written record has the file fields only", {
   record <- attr(fix_srs, "metadata")$integrity
   expect_named(
     record,
@@ -816,7 +827,7 @@ test_that("the generated names are matched exactly, not by prefix", {
     ".draw_1",
     ".certainty_3",
     ".zone_1",
-    ".variance_group_1",
+    ".variance_stratum_1",
     ".reserve_2"
   )
   lookalike <- c(
@@ -855,7 +866,7 @@ test_that("stage columns are found by role and read back as stage numbers", {
     c(2L, 10L)
   )
   expect_identical(stage_column("fpc", 1:2), c(".fpc_1", ".fpc_2"))
-  expect_identical(stage_columns(nms, "variance_group"), character(0))
+  expect_identical(stage_columns(nms, "variance_stratum"), character(0))
 })
 
 test_that("every column execution adds is generated and protected", {
@@ -919,7 +930,7 @@ test_that("every column execution adds is generated and protected", {
       ".weight_2",
       ".fpc_2",
       ".zone_1",
-      ".variance_group_1"
+      ".variance_stratum_1"
     )
   )
   for (x in samples) {
@@ -959,7 +970,7 @@ test_that("a frame column named like a generated one stays the user's", {
   }
 })
 
-test_that("a column added to a sample carries into its next phase", {
+test_that("a column added to a sample is kept in its next phase", {
   phase1 <- sampling_design() |>
     draw(n = 20) |>
     execute(data.frame(id = 1:100), seed = 1)
@@ -981,7 +992,7 @@ test_that("negative integer64 values are sorted and fingerprinted by value", {
   skip_if_not_installed("bit64")
   skip_if_not_installed("survey")
   # bit64 stores each value in the bits of a double, and negative values are
-  # NaN payloads that a sort or a hash of doubles cannot tell apart.
+  # NaN payloads that a sort or a hash of doubles cannot distinguish.
   ids <- bit64::as.integer64(c(-5, 3, -100, 7, 0, -2147483648))
   frame <- data.frame(id = 1:6, k = ids, ea = rep(1:3, 2))
   expect_identical(
@@ -1027,9 +1038,9 @@ test_that("negative integer64 values are sorted and fingerprinted by value", {
   ))
 })
 
-test_that("a preflight fallback reads a refusal as unknown, not an internal error", {
-  # The preflight tries a computation and lists a risk when samplyr refuses
-  # it. An internal error is a defect, and is raised again.
+test_that("a preflight fallback treats an error as unknown, not an internal error", {
+  # The preflight tries a computation and lists a risk when samplyr stops
+  # with an error on it. An internal error is a defect, and is raised again.
   refusal <- tryCatch(
     abort_samplyr("Refused.", class = "samplyr_error_frame_missing_vars"),
     samplyr_error = null_unless_internal

@@ -57,7 +57,7 @@ test_that("an empty replicate counts as a zero estimate", {
   expect_equal(unname(vcov(total))[1, 1], stats::var(totals) / 5)
 })
 
-test_that("random groups refuse replicates that share an earlier selection", {
+test_that("random groups stop with an error on replicates that share an earlier selection", {
   skip_if_not_installed("survey")
   frame <- data.frame(psu = rep(1:20, each = 10), id = 1:200, y = 1)
   design <- sampling_design() |>
@@ -116,7 +116,7 @@ test_that("random groups of a later phase follow what phase 1 shares", {
   skip_if_not_installed("survey")
   rg_status <- function(v) v$status[v$estimator == "Random groups"]
   # Phase 2 within the pools of one realized phase 1 composes with it, and
-  # the preflight called random groups supported where the export refuses.
+  # the preflight called random groups supported where the export is an error.
   frame <- data.frame(
     psu = rep(1:6, each = 5),
     mos = rep(10 * (1:6), each = 5),
@@ -139,7 +139,7 @@ test_that("random groups of a later phase follow what phase 1 shares", {
     variance_estimators(within, phase1),
     variance_estimators(phase2)
   )) {
-    expect_identical(rg_status(v), "refused")
+    expect_identical(rg_status(v), "unsupported")
     expect_identical(
       v$class[v$estimator == "Random groups"],
       "samplyr_error_random_groups_shared"
@@ -171,7 +171,7 @@ test_that("random groups of a later phase follow what phase 1 shares", {
   expect_equal(unname(vcov(total))[1, 1], stats::var(totals) / 4)
   expect_identical(rg_status(variance_estimators(sub, fixed)), "supported")
   expect_identical(rg_status(variance_estimators(phase2)), "supported")
-  # Its continuation carries the answer.
+  # Its continuation keeps the answer.
   two <- sampling_design() |>
     add_stage() |>
     cluster_by(hh) |>
@@ -212,7 +212,7 @@ test_that("random groups need every replicate and only their own arguments", {
   )
 })
 
-test_that("random groups are refused for a stage drawn on permanent random numbers", {
+test_that("random groups are an error for a stage drawn on permanent random numbers", {
   skip_if_not_installed("survey")
   frame <- data.frame(
     ea = rep(1:8, each = 5),
@@ -238,8 +238,8 @@ test_that("random groups are refused for a stage drawn on permanent random numbe
     list(variance_estimators(later, frame), 2L)
   )) {
     row <- random_groups(case[[1]])
-    expect_identical(row$status, "refused")
-    expect_identical(row$decided_by, "design")
+    expect_identical(row$status, "unsupported")
+    expect_identical(row$determined_by, "design")
     expect_identical(row$stage, case[[2]])
     expect_identical(row$class, "samplyr_error_random_groups_input")
   }
@@ -281,9 +281,8 @@ test_that("the two-phase replicate shapes are the ones the help pages name", {
   )
   sub <- sampling_design() |> draw(n = 4)
 
-  # A census of two primary units could select nothing else, but is not one
-  # primary unit, so it keeps the two-phase route and has no replicate
-  # export, by random groups neither.
+  # A census of two primary units is not one primary unit, so it keeps the
+  # two-phase route and has no replicate export, random groups included.
   census <- sampling_design() |>
     cluster_by(psu) |>
     draw(frac = 1) |>
@@ -308,8 +307,8 @@ test_that("the two-phase replicate shapes are the ones the help pages name", {
     class = "samplyr_error_random_groups_shared"
   )
 
-  # A phase 1 drawn with unequal probabilities is refused by the exports,
-  # and replicated by random groups when the design runs whole with reps.
+  # A phase 1 drawn with unequal probabilities is an error in the exports,
+  # and replicated by random groups when the complete design runs with reps.
   pps <- sampling_design() |>
     cluster_by(psu) |>
     draw(n = 2, method = "pps_brewer", mos = mos) |>

@@ -13,109 +13,114 @@ exante_expectation(design, frame, ..., key, allow_approximate = FALSE)
 
 \item{...}{Must be empty. Arguments after it are matched by exact name.}
 
-\item{key}{The column of \code{frame} identifying the population unit, bare
-or as \code{.data[[v]]}, or several with \code{c()} that together identify it,
-such as \code{c(region, ea_id)}. It must identify each row once, and no key
-column can be named \code{expectation}, \code{expectation_kind} or
+\item{key}{The column of \code{frame} that identifies the population unit, bare
+or as \code{.data[[v]]}, or several columns with \code{c()} that identify it
+together, such as \code{c(region, ea_id)}. It must identify each row once, and
+no key column can be named \code{expectation}, \code{expectation_kind} or
 \code{expectation_quality}.}
 
-\item{allow_approximate}{Logical, default \code{FALSE}. Explicitly accept
-approximate probability targets, with the limitations the section
-"Approximate probabilities" gives.}
+\item{allow_approximate}{Logical, default \code{FALSE}. Set to \code{TRUE} to accept
+approximate probability targets, with the limitations given in the
+section on approximate probabilities.}
 }
 \value{
-A tibble with the key columns, \code{expectation},
-\code{expectation_kind} and \code{expectation_quality} (\code{"exact"} or
-\code{"approximate"}), one row per unit in the register's own order.
-\code{expectation_kind} is \code{"expected_hits"} when a stage of the design can
-select a unit more than once, and \code{"inclusion_probability"} otherwise.
-It is the same on every row. Quality reflects the weakest stage's
-probability contract.
+A tibble with the key columns, \code{expectation}, \code{expectation_kind}
+and \code{expectation_quality} (\code{"exact"} or \code{"approximate"}), one row per
+unit in the order of the register. \code{expectation_kind} is
+\code{"expected_hits"} when a stage of the design can select a unit more than
+once, and \code{"inclusion_probability"} otherwise. It is the same on every
+row. \code{expectation_quality} is the least exact \code{probabilities} value over
+the stages, as reported for each stage by \code{\link[=frame_summary]{frame_summary()}}.
 }
 \description{
-Returns, for each unit of a register, the expected number of times a
-design selects it. The value is computed from the design and not observed
-from a sample. It draws no random numbers, and it needs no execution.
+\code{exante_expectation()} returns, for each unit of a register, the expected
+number of times the design selects it. The value is computed from the
+design, not observed in a sample, so no random numbers are drawn and no
+execution is required.
 
-When no method of the design can select a unit more than once, that
-number is the unit's selection probability, its first-order inclusion
-probability. Under a method drawn with replacement or with minimum
-replacement, it is the unit's expected number of hits, and it can exceed
-one. The column \code{expectation_kind} says which of the two the result
-holds.
+When no method of the design can select a unit more than once, the value
+is the first-order inclusion probability of the unit. When a stage is
+drawn with replacement or with minimum replacement, the value is the
+expected number of hits of the unit, which can exceed one. The column
+\code{expectation_kind} identifies which of the two the result contains.
 
-By default, every stage must supply exact values. Approximate targets
-require \code{allow_approximate = TRUE} and are labeled in the result.
+By default, \code{exante_expectation()} requires exact values. Set
+\code{allow_approximate = TRUE} to use the targets of \code{pps_sps}, \code{pps_pareto}
+or registered methods that declare approximate probabilities. The result
+labels them.
 
-The values check a design against its frame before fieldwork, give the
-weights a sample will carry, and let \code{\link[=compare_designs]{compare_designs()}} compare two
-designs unit by unit. A survey covering one population through several
-registers needs them too, since the expected multiple-frame estimator
-uses a unit's chance in the frames it was \emph{not} selected from, which
-\code{\link[=exante_overlaps]{exante_overlaps()}} resolves for a whole \code{\link[=stack_frames]{stack_frames()}} collection.
+Use the values to check a design against its frame before fieldwork, to
+see the weights of a future sample, and to compare two designs unit by unit
+with \code{\link[=compare_designs]{compare_designs()}}. A survey of one population through several
+registers also requires them: the expected multiple-frame estimator uses
+the inclusion probability of a unit in the frames it was \emph{not} selected
+from (Lohr 2021), and \code{\link[=exante_overlaps]{exante_overlaps()}} computes these values for a whole
+\code{\link[=stack_frames]{stack_frames()}} collection.
 }
 \details{
-The value multiplies the chances of the stages. For a two-stage design it
-is the chance the unit's cluster is selected times its chance within the
-cluster. Expected hits multiply the same way, because each hit of a
-cluster gets its own selection at the next stage. The value is therefore
-the expected number of rows the unit has in a sample, and the values sum
-to the expected number of rows, which is the sample size only when the
-design fixes the number of rows. One cluster drawn from a cluster of one
-unit and a cluster of four gives values that sum to 2.5, and a sample of
-one row or of four.
+The value is the product of the values of the stages. For a two-stage
+design, it is the probability that the cluster of the unit is selected
+times the probability of the unit within the cluster. Expected hits
+multiply in the same way, because each hit of a cluster has a separate
+selection at the next stage. The value is therefore the expected number of
+rows of the unit in a sample, and the values sum to the expected number of
+rows. This sum is the sample size only when the number of rows is fixed by
+the design. With one cluster drawn from a cluster of one unit and a
+cluster of four, the values sum to 2.5, and a sample has one row or four.
 
-The stage-by-stage quantities come from the same allocation and chance
-resolvers execution uses, so the weights of an executed sample reproduce
-these numbers, and each row of a unit has \code{.weight} equal to one over the
-unit's value. Agreement with weights verifies that the same targets were
-used.
-It does not establish that approximate targets are the method's actual
-inclusion probabilities.
+The values of each stage come from the same allocation and probability
+computations as in \code{\link[=execute]{execute()}}. For an unadjusted single-phase sample, the
+weights reproduce them: each row of a unit has a \code{.weight} equal to one over
+the value of the unit. Agreement with the weights shows that the same targets
+were used. It does not show that approximate targets are the actual inclusion
+probabilities of the method.
 
-A unit whose stage chances are all positive but whose product is too
-small to store as a number is refused, instead of passing as a chance of
-zero. \code{\link[=execute]{execute()}} refuses the weight of such a unit in the same way.
+A unit whose stage values are all positive, but whose product is too small
+to be stored as a number, stops \code{exante_expectation()} with an error
+instead of passing as a value of zero. \code{\link[=execute]{execute()}} stops with an error on
+the weight of such a unit in the same way.
 
 Panels and occasions are assigned by \code{\link[=execute]{execute()}} and are not part of a
 design, so the value is that of the whole selection. The weights of an
-occasion also carry the activation of its panels, as \link{panel_assignment}
-describes, so they need not equal one over this value.
+occasion also include the activation of its panels, as described in
+\link{panel_assignment}, so they need not equal one over this value.
 
-A phase-1 sample given as the register is the frame of the second phase,
-so the value is the chance given that phase-1 sample. The weights of the
-second phase carry phase 1 too, so they need not equal one over this
-value.
+With a phase-1 sample as \code{frame}, the inclusion probabilities or expected
+hits are conditional on that sample. The phase-2 weights also include the
+phase-1 weights, so they need not equal one over this value.
 
-At a stage that sets \code{reserve} in \code{\link[=draw]{draw()}}, the value is the chance
-of the whole list, the take plus its reserve, as \code{.weight_k} records it.
-The take's share of it is \code{n / (n + reserve)} in a pool large enough for
-the whole list.
+At a stage with \code{reserve} in \code{\link[=draw]{draw()}}, the value is the probability of the
+whole list, the main sample and its reserve, as recorded in \code{.weight_k}.
+In a pool large enough for the whole list, the share of the main sample is
+\code{n / (n + reserve)}.
 
-\code{\link[=frame_summary]{frame_summary()}} answers a different question. It reports the pools and
-chances a design resolves, at whatever resolution the digest retained, and
-returns no unit rows at all where that was a quantile summary.
+\code{\link[=frame_summary]{frame_summary()}} reports the pools and the values resolved by a design,
+at the resolution kept in the digest, and returns no unit rows when the
+digest has a quantile summary.
 }
 \section{Approximate probabilities}{
-\code{pps_sps} and \code{pps_pareto}, and custom methods declaring approximate
-probabilities, are refused by default. With \code{allow_approximate = TRUE},
-their targets are returned and compounded across stages. The whole result
-is labeled \code{"approximate"} if any stage has this probability contract,
-including rows selected with certainty. Estimators using these targets
-need not be design-unbiased. Methods declaring \code{"unknown"} probabilities
-remain unsupported even with this opt-in.
+\code{pps_sps}, \code{pps_pareto} and registered methods that declare approximate
+probabilities stop with an error by default. With
+\code{allow_approximate = TRUE}, their targets are returned and multiplied
+across stages. The whole result is labeled \code{"approximate"} if any stage
+has approximate probabilities, including the rows selected with certainty.
+Estimators that use these targets need not be design-unbiased. Methods
+that declare \code{"unknown"} probabilities are not supported, even with this
+option.
 }
 
-\section{What it refuses}{
-It refuses a method whose registered probabilities are \code{"unknown"}, and a
-design given several registers, one per stage, because the compounding runs
-along the rows of one register and the rows of two do not correspond. A stage
-that sets \code{on_capped = "error"} in \code{\link[=draw]{draw()}} and has a candidate pool smaller
-than its take cannot be executed on the frame, so it is refused, as
-\code{\link[=execute]{execute()}} refuses it.
+\section{Designs not supported}{
+\code{exante_expectation()} stops with an error on a method whose registered
+probabilities are \code{"unknown"}, and on a design with several registers, one
+per stage, because the product is computed along the rows of one register
+and the rows of two registers do not correspond. \code{allow_approximate}
+does not change the first case. With \code{on_capped = "error"} in \code{\link[=draw]{draw()}},
+\code{exante_expectation()} stops with an error if a pool contains fewer units
+than the requested sample size, as \code{\link[=execute]{execute()}} does.
 }
 
 \examples{
+## Expected values of a single-stage PPS design
 register <- data.frame(
   person_id = 1:40,
   size = rep(c(2, 5, 3, 8), times = 10),
@@ -128,7 +133,7 @@ design <- sampling_design() |>
 
 head(exante_expectation(design, register, key = person_id))
 
-# The design's own sample carries the same numbers, as 1 / .weight.
+# The sample of the design has the same values, as 1 / .weight.
 sample <- execute(design, register, seed = 1)
 resolved <- exante_expectation(design, register, key = person_id)
 all.equal(
@@ -136,9 +141,9 @@ all.equal(
   1 / sample$.weight
 )
 
-# Four blocks drawn with replacement, then two persons in each hit of a
-# block. A block can be hit more than once, so the values are expected
-# hits, and those of the large block exceed one.
+## Four blocks drawn with replacement, then two persons in each hit
+# A block can be hit more than once, so the values are expected hits, and
+# those of the large block exceed one.
 two_stage <- sampling_design() |>
   add_stage("Blocks") |>
   cluster_by(block) |>

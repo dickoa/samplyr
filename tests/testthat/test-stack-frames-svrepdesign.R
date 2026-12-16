@@ -41,8 +41,8 @@ svrep_factor <- function(component, cols = c("in_a", "in_b")) {
     ))
 }
 
-# What one frame's block would compute on its own, which is the quantity the
-# combined design has to add up.
+# The value of one frame's block alone, which the combined design has to add
+# up.
 svrep_component_variance <- function(component, factor, type = "auto") {
   rep_design <- as_svrepdesign(component, type = type, mse = TRUE)
   design <- survey::svrepdesign(
@@ -161,7 +161,7 @@ test_that("each frame's block leaves every other frame at full sample", {
 
 test_that("each component's scale is folded into the combined rscales", {
   skip_if_not_installed("survey")
-  # JKn carries its factors in `rscales`, and JK1 carries 0.475 in `scale`.
+  # JKn has its factors in `rscales`, and JK1 has 0.475 in `scale`.
   frames <- svrep_fixture()
   combined <- as_svrepdesign(frames)
 
@@ -184,7 +184,7 @@ test_that("each component's scale is folded into the combined rscales", {
 
 ## Heterogeneous methods
 
-test_that("frames may take different replicate methods", {
+test_that("frames can use different replicate methods", {
   skip_if_not_installed("survey")
   frames <- svrep_fixture()
 
@@ -209,7 +209,7 @@ test_that("frames may take different replicate methods", {
   expect_equal(survey::SE(survey::svytotal(~y, combined))^2, sum(parts))
 })
 
-test_that("a PPS frame needs a type its own design supports", {
+test_that("a PPS frame requires a type supported by its design", {
   skip_if_not_installed("survey")
   population <- svrep_population()
   frames <- stack_frames(
@@ -239,7 +239,7 @@ test_that("a PPS frame needs a type its own design supports", {
 
 ## The returned object
 
-test_that("the data carries the composited weight and the frame labels", {
+test_that("the data contain the composited weight and the frame labels", {
   skip_if_not_installed("survey")
   frames <- svrep_fixture()
   combined <- as_svrepdesign(frames)
@@ -333,16 +333,16 @@ test_that("a component whose weights were shared composites here", {
     by_hand
   )
 
-  # The transformation each component carries is recorded, per frame.
+  # The transformation of each component is recorded, per frame.
   record <- attr(combined, "samplyr_weight_share")
   expect_identical(names(record), c("reached", "list"))
   expect_identical(record$reached$algorithm, "generalized_weight_share")
   expect_null(record$list)
 })
 
-## Refusals and forwarding
+## Errors and forwarding
 
-test_that("an explicit theta above two frames is refused", {
+test_that("an explicit theta above two frames is rejected", {
   skip_if_not_installed("survey")
   population <- svrep_population()
   population$in_c <- rep(c(TRUE, FALSE, TRUE), times = c(15, 25, 20))
@@ -360,7 +360,7 @@ test_that("an explicit theta above two frames is refused", {
     key = id
   )
 
-  # Three frames are fine by multiplicity: the refusal is about theta alone.
+  # Three frames are fine by multiplicity: the error concerns theta alone.
   expect_s3_class(as_svrepdesign(frames), "svyrep.design")
   expect_error(
     as_svrepdesign(frames, theta = 0.4),
@@ -380,7 +380,7 @@ test_that("svrepdesign theta is scalar and in the unit interval", {
   }
 })
 
-test_that("mse is refused, because the blocks share one center", {
+test_that("mse is rejected, because the blocks share one center", {
   skip_if_not_installed("survey")
   expect_error(
     as_svrepdesign(svrep_fixture(), mse = FALSE),
@@ -392,7 +392,7 @@ test_that("mse is refused, because the blocks share one center", {
   )
 })
 
-test_that("a two-phase component is refused, and the frame is named", {
+test_that("a two-phase component is rejected, and the frame is named", {
   skip_if_not_installed("survey")
   population <- svrep_population()
   phase1 <- sampling_design() |>
@@ -419,7 +419,7 @@ test_that("a two-phase component is refused, and the frame is named", {
   )
 })
 
-test_that("forwarded arguments reach the components and strays are refused", {
+test_that("forwarded arguments are passed to the components and others are rejected", {
   skip_if_not_installed("survey")
   frames <- svrep_fixture()
 
@@ -501,7 +501,7 @@ test_that("a frame with an empty primary unit keeps its zero row", {
       classes = c("samplyr_warning_replicate_first_stage_fpc", "simpleWarning")
     )
     # Each frame's own export, its rows composited by the oracle's factor:
-    # an equal share on the overlap, or one over the summed chances.
+    # an equal share on the overlap, or one over the summed probabilities.
     parts <- lapply(c("a", "b"), function(nm) {
       own <- suppressWarnings(
         as_svrepdesign(frames[[nm]], type = "JK1", mse = TRUE),
@@ -550,22 +550,22 @@ test_that("a frame with an empty primary unit keeps its zero row", {
     expect_identical(zero$.weight, 0)
     expect_identical(c(zero$in_a, zero$in_b), c(TRUE, FALSE))
   }
-  # The linearized route reads one probability per stage, which a
-  # multistage export does not carry.
+  # The linearized route requires one probability per stage, which a
+  # multistage export does not have.
   expect_error(
     as_svydesign(stacks$constant),
     class = "samplyr_error_survey_multiframe_stages"
   )
 })
 
-test_that("a settled reserve's dropped units composite with their membership", {
+# Frame A lists units 1 to 8 with a reserve, frame B units 5 to 12, and
+# units 1, 2, 5, 6 and 9 are ineligible. The rows A's export adds for its
+# ineligible units held no membership and took factor 1 in A, which
+# counted each one of the overlap that A found ineligible twice: over
+# 2,000 samples 6.00 ineligible units for 5, against 5.00 with each unit's
+# own membership.
+test_that("the dropped units of a finalized reserve are composited with their membership", {
   skip_if_not_installed("survey")
-  # Frame A lists units 1 to 8 with a reserve, frame B units 5 to 12, and
-  # units 1, 2, 5, 6 and 9 are ineligible. The rows A's export adds for its
-  # ineligible units held no membership and took factor 1 in A, which
-  # counted each one of the overlap that A found ineligible twice: over
-  # 2,000 samples 6.00 ineligible units for 5, against 5.00 with each unit's
-  # own membership.
   ineligible <- c(1, 2, 5, 6, 9)
   frame_a <- data.frame(
     id = 1:8,
@@ -642,7 +642,7 @@ test_that("a settled reserve's dropped units composite with their membership", {
   again <- as_svrepdesign(again, type = "auto")
   expect_equal(added_a(again), added_a(replicate))
 
-  # A membership joined after the settlement has no value for them.
+  # A membership joined after the finalization has no value for them.
   bare <- listed[setdiff(names(listed), "in_B")]
   late <- execute(bare, response_status = disp)
   late$in_B <- late$id >= 5
@@ -659,12 +659,20 @@ test_that("a settled reserve's dropped units composite with their membership", {
   )
 })
 
+# A census has no replicate column under the jackknife. Its block in the
+# stack's matrix then ran backwards and the export failed, with a census
+# beside a sampled frame as with two censuses.
+#
+# One-to-one complete links leave each weight as it was. The source's
+# replicate system had no column either, and survey's constructor failed
+# on it with "missing value where TRUE/FALSE needed".
+#
+# Disjoint frames give every row the weight 1. survey 4.5's calibrate()
+# then reads compress = NA as NA || FALSE on the uncompressed matrix and
+# fails, so it needs compress = FALSE.
 test_that("a census component composites with no replicate column", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  # A census exports no replicate column under the jackknife. Its block in
-  # the stack's matrix then ran backwards and the export failed, with a
-  # census beside a sampled frame as with two censuses.
   frame_a <- data.frame(
     id = 1:6,
     in_A = TRUE,
@@ -683,9 +691,6 @@ test_that("a census component composites with no replicate column", {
   sampled <- function(frame, seed) {
     execute(sampling_design() |> draw(n = 4), frame, seed = seed)
   }
-  # One-to-one complete links leave each weight as it was. The source's
-  # replicate system had no column either, and survey's constructor failed
-  # on it with "missing value where TRUE/FALSE needed".
   shared <- function(frame, seed) {
     share_weights(
       census(frame, seed),
@@ -697,9 +702,8 @@ test_that("a census component composites with no replicate column", {
       multiplicity = complete_links()
     )
   }
-  # By hand: each frame's total of y, halved on the overlap, and for a
-  # simple random sample of n from N its variance N^2 (1 - n / N) s^2 / n.
-  # A census adds its total and no variance.
+  # By hand: each frame's total of y, halved on the overlap, with the SRS
+  # variance N^2 (1 - n / N) s^2 / n. A census adds its total and no variance.
   by_hand <- function(s, N, other) {
     z <- s$y * ifelse(s[[other]], 1 / 2, 1)
     n <- nrow(s)
@@ -750,9 +754,6 @@ test_that("a census component composites with no replicate column", {
   calibrated <- survey::calibrate(design, ~ one - 1, population = c(one = 30))
   expect_equal(sum(weights(calibrated, type = "sampling")), 30)
 
-  # Disjoint frames give every row the weight 1. survey 4.5's calibrate()
-  # then reads compress = NA as NA || FALSE on the uncompressed matrix and
-  # fails, so it needs compress = FALSE.
   frame_c <- data.frame(
     id = 13:18,
     in_A = FALSE,

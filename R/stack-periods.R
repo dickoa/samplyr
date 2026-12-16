@@ -1,101 +1,98 @@
 ## Multi-period interchange
 
-#' Stack materialized periods or occasions into a long table
+#' Stack periods or occasions into a long table
 #'
 #' @description
-#' Verifies that two or more materialized samples come from one executed
-#' master and stacks them into a plain long table, one row per active master
-#' row per element. This is the structural handoff to an inference layer for
-#' change between reporting periods, or between occasions. Which estimator of
-#' change is appropriate, and under what conditions, is a separate question
-#' that depends on the design and the overlap.
+#' `stack_periods()` checks that two or more periods or occasions returned
+#' by [execute()] come from one executed master, and binds them into one
+#' long table, with one row per active master row in each element. The
+#' table is the input of an analysis of change between periods or between
+#' occasions. The estimator of change, and its conditions, depend on the
+#' design and on the overlap, and are chosen in that analysis.
 #'
-#' Row-binding samples by hand does not reproduce the checks this performs.
-#' Two executions of one design produce identical `.sample_id` values, so
-#' samples of *different* masters stack without complaint. A sample edited
-#' after execution keeps a correct provenance record while its rows no longer
-#' match it. Both are refused here.
+#' Binding samples with `rbind()` does not make these checks. Two
+#' executions of one design have the same `.sample_id` values, so samples
+#' of different masters bind without an error, and a sample edited after
+#' execution keeps a record that its rows no longer match.
+#' `stack_periods()` stops with an error in both cases.
 #'
 #' @details
-#' # What it stacks
+#' # Elements
 #'
-#' The elements are all whole periods, as `execute(master, period = 2)`
-#' gives, for change between periods, or all single occasions, as
-#' `execute(master, period = 2, subround = 1)` gives, for change between
-#' subrounds. The two are not mixed, and the result records which in its
-#' `level` attribute, `"period"` or `"occasion"`. On a schedule without
-#' subrounds a period is one occasion, and the level is `"period"`.
+#' The elements are all whole periods, as returned by
+#' `execute(master, period = 2)`, for change between periods, or all single
+#' occasions, as returned by `execute(master, period = 2, subround = 1)`,
+#' for change between subrounds. The two levels are not mixed, and the
+#' `level` attribute of the result is `"period"` or `"occasion"`. On a
+#' schedule without subrounds, a period is one occasion, and the level is
+#' `"period"`.
 #'
-#' A whole period is accepted when each panel is active at one of its
-#' subrounds, so each unit has one row, at its own subround. A period in which
-#' a panel is active at two of its subrounds would hold a unit twice, and the
-#' stack's key would repeat.
-#' It is refused, and so is any other window, whose window-averaged weights
-#' a `period` label would misdescribe. [execute()] materializes such a
-#' window on its own.
+#' A whole period is accepted when each unit has one row in it, at its
+#' subround. A period in which a panel is active at two subrounds has two
+#' rows for each of its units, with the same key, and is rejected. So is a
+#' period with several subrounds on a master with certainty units, which
+#' are active at every occasion. Stack the occasions of such periods
+#' instead. Other windows are rejected too, because their weights are
+#' averaged over the window, which a `period` value would misdescribe.
+#' [execute()] returns such a window as one sample. Each period or occasion
+#' can be stacked once.
 #'
-#' # What the columns mean
+#' # Columns
 #'
-#' Six columns are generated, and their names are chosen to prevent the two
-#' substitutions that would quietly invalidate a downstream estimate:
+#' Six columns are generated. Their names separate them from the columns a
+#' later analysis could mistake them for.
 #'
-#' \describe{
-#'   \item{`period`, `subround`}{The occasion each row was observed at. A
-#'     row of a whole period keeps the subround it was observed at.}
-#'   \item{`master_id`}{A **master-local** unit key, taken from `.sample_id`.
-#'     It matches units across the elements of one master and means nothing
-#'     outside it. It is not a population identity, and it is not generally
-#'     a primary sampling unit: a clustered design's own cluster variable is
-#'     carried through unchanged and is what a consumer's `PSU` argument
-#'     wants.}
-#'   \item{`panel`}{The rotation panel the row's **assignment unit** was
-#'     given. Always present: a master drawn without panels has no schedule
-#'     to materialize, so it has nothing to stack. That unit is the one the
-#'     master's `panel_stage` names, so several rows can share one panel: all
-#'     the members of a rotating household under a retained primary unit
-#'     carry its label, not one of their own.}
-#'   \item{`visit`}{The interview number of the row's unit within its
-#'     cohort, from the schedule, which is what conditioning and attrition
-#'     follow. Permanent units are active at every occasion outside the
-#'     rotation and have `NA`.}
-#'   \item{`design_weight`}{samplyr's exact design weight for that element,
-#'     including the activation factor. It is **not** a final weight:
-#'     nothing here is adjusted for nonresponse or calibrated, so a consumer
-#'     asking for `w_final` is asking for something the analysis must
-#'     supply.}
-#' }
+#' - `period` and `subround` give the occasion at which the row was
+#'   observed. A row of a whole period keeps its subround.
+#' - `master_id` is a unit key local to the master, from `.sample_id`. It
+#'   matches units across the elements of one master and has no meaning
+#'   outside it. It is not a population identifier, and it is not in
+#'   general the primary sampling unit: the cluster variable of a clustered
+#'   design is kept unchanged and is the one to pass as the cluster of a
+#'   design.
+#' - `panel` is the panel of the assignment unit of the row, the unit at the
+#'   stage named by `panel_stage`. Several rows can have one panel, as the
+#'   members of a rotating household under a retained primary unit have the
+#'   panel of the household. A master drawn without panels has no occasion
+#'   to stack.
+#' - `visit` is the interview number of the unit within its cohort, from the
+#'   schedule. Units active at every occasion, outside the rotation, have
+#'   `NA`.
+#' - `design_weight` is the design weight of the row in its element,
+#'   activation factor included. It is not adjusted for nonresponse or
+#'   calibrated, so it is not a final weight.
 #'
-#' Every other column of each element is carried through unchanged,
-#' including the strata and cluster variables a consumer needs. samplyr's
-#' internal columns are dropped, stage-specific quantities such as `.fpc_1`
-#' among them.
+#' The other columns of each element are kept unchanged, the strata and
+#' cluster variables included. The internal columns of samplyr, such as
+#' `.fpc_1`, are dropped. With selection with replacement, a population unit
+#' can have several master rows, so a row is a selection, not always a
+#' distinct unit. `master_id` is unique within an element. A data column
+#' with one of the six generated names, such as a frame column `visit`,
+#' must be renamed before stacking.
 #'
 #' # Masters drawn one occasion at a time
 #'
-#' A master whose later stages are drawn one occasion at a time stacks too,
-#' as a master whose panels open several cohorts always is. A cohort keeps
-#' its units' `master_id` over its visits, and the next cohort of a panel
-#' takes new ones. Each element records the master's first stages and the
-#' draws its rows come from. The stack is refused when two elements read
-#' different draws of one cohort, as after drawing a period again with
-#' another seed, and when some elements come from the master once its draws
-#' were complete, since completing them numbers the units again. It is also
-#' refused when the elements read occasions drawn into separate copies of
-#' the master, each drawn from the same earlier master, since each copy
-#' numbers its new units from the same point.
+#' A master whose later stages are drawn one occasion at a time can be
+#' stacked, as a master whose panels open several cohorts always is. A
+#' cohort keeps the `master_id` of its units over its visits, and the next
+#' cohort of a panel has new values. `stack_periods()` stops with an error
+#' when two elements use different draws of one cohort, as after a period
+#' is drawn again with another seed, when some elements come from the
+#' master before its draws were complete and others after, because
+#' completing the draws numbers the units again, and when the elements use
+#' occasions drawn into separate copies of one master, which number their
+#' new units independently.
 #'
-#' # The variance of a change
+#' # Change between periods
 #'
-#' The variance of a change between two periods is that of the window of
-#' both, exported by [as_svydesign()] by ultimate clusters, the
-#' approximation it uses for every occasion. The export reads the
-#' activation's quota blocks and the periods each unit is active in as
-#' second-phase strata ([panel_assignment]). The window averages its `M`
-#' occasions, so a period of `m` occasions enters it at `m / M` of its
-#' total. The change is the window's total of the outcome times `M / m2` in
-#' the later period and `-M / m1` in the earlier, for `m1` and `m2` the
-#' occasions of each. Periods of equal length give 2 and -2. With one
-#' occasion in period 1 and two in period 2:
+#' The variance of a change between two periods is computed on the window
+#' of both, exported by [as_svydesign()] by ultimate clusters with the quota
+#' blocks and the activation sets as second-phase strata
+#' ([panel_assignment]). The window averages its `M` occasions, so the
+#' change is the window total of the outcome times `M / m2` in the later
+#' period and `-M / m1` in the earlier, where `m1` and `m2` are the numbers
+#' of occasions of each period. Periods of equal length give 2 and -2. With
+#' one occasion in period 1 and two in period 2:
 #'
 #' ```r
 #' both <- execute(master, period = c(1, 2))
@@ -103,34 +100,26 @@
 #' survey::svytotal(~change, as_svydesign(both))
 #' ```
 #'
-#' A design built on the stack, clustered by the primary units, must at
-#' least cross the design's strata with `panel`. Without it, a change
-#' between periods that read different panels mixes their totals in one
-#' stratum, which overstates its variance. Crossing with `panel` still
-#' leaves out the quota blocks and the calibration the window's export
-#' applies, so it overstates too. The window, `execute(master, period = )`
-#' with [as_svydesign()], is the design for a change.
+#' Use the window for the variance of a change. A design built on the stack,
+#' clustered by the primary units, must at least cross the strata with
+#' `panel`, because without it the totals of different panels are mixed in
+#' one stratum. Crossed with `panel`, it still omits the quota blocks
+#' and the calibration of the window export, so its standard error differs
+#' from that of the window, in either direction.
 #'
-#' # What it does not do
+#' `stack_periods()` computes no covariance, correlation or variance of
+#' change, and does not reshape outcomes, so give the outcome one name in
+#' every element before stacking. It does not accept the selections of a
+#' [rotation_program()], because the identity of a unit across versions of
+#' the frame is not established.
 #'
-#' It does not compute a covariance, a correlation, or a variance of change.
-#' Those belong to the inference layer, and which estimator is appropriate
-#' depends on the overlap and the design. It does not reshape outcomes:
-#' attach each element's measurement under a common name before stacking.
-#' It does not span the selections of a [rotation_program()], because
-#' identity across frame vintages is not established.
-#'
-#' @param ... Two or more materialized samples of one master realization,
-#'   all whole periods or all single occasions.
+#' @param ... Two or more periods or occasions returned from one master by
+#'   [execute()], all whole periods or all single occasions.
 #'
 #' @return A tibble with `period`, `subround`, `master_id`, `panel`, `visit`
-#'   and `design_weight` first, then the columns of the elements
-#'   themselves, with a `level` attribute. One row per active master row per
-#'   element: under with-replacement selection a population unit may occupy
-#'   several master rows, so a row is a selection occurrence rather than
-#'   necessarily a distinct population unit. `master_id` is unique within an
-#'   element either way. It is an ordinary tibble, not a `tbl_sample`: it
-#'   holds several realizations and repeats the unit key on purpose.
+#'   and `design_weight` first, then the columns of the elements, with a
+#'   `level` attribute. It is a tibble, not a `tbl_sample`, because it
+#'   contains several realizations and repeats the unit key.
 #'
 #' @examples
 #' rotation <- data.frame(
@@ -150,17 +139,14 @@
 #'
 #' stack_periods(execute(master, period = 1), execute(master, period = 2))
 #'
-#' @references
-#' Berger, Y. G. (2004). Variance estimation for measures of change in
-#' probability sampling. *Canadian Journal of Statistics*, 32(4), 451-467.
+#' @seealso [execute()] to return a period or an occasion, [as_svydesign()]
+#'   for the export of each element and of a window, [joint_expectation()]
+#'   with `period` for the overlap of two occasions.
 #'
-#' Tam, S. M. (1984). On covariances from overlapping samples. *The
-#' American Statistician*, 38, 288-289.
-#'
-#' @seealso [execute()] for materializing a period or an occasion,
-#'   [as_svydesign()] for the export that supplies each element's own
-#'   variance, [joint_expectation()] with `period` for how far two occasions
-#'   overlap
+#' For the standard error of a change computed on the window and on the
+#' stack, see
+#' [Rotating panels and master samples](https://www.ahmadoudicko.com/sampling-design-r-book/chapters/20-panels-master-samples.html)
+#' in the book *Survey Sampling Design with R*.
 #'
 #' @family panels and rotation
 #' @export
@@ -179,7 +165,7 @@ stack_periods <- function(...) {
   out
 }
 
-#' The provenance one element carries, and the guards it must pass alone
+#' The provenance of one element, and the checks it must pass separately
 #' @noRd
 stack_periods_provenance <- function(occasion, call = caller_env()) {
   check_single_replicate(occasion, "stack_periods", call = call)
@@ -191,16 +177,18 @@ stack_periods_provenance <- function(occasion, call = caller_env()) {
   )
   # Shared samples cannot also be occasions.
 
-  # Refuse occasion stacks spanning selections without cross-vintage identity.
+  # Reject occasions of several selections without an identity across them.
   if (!is_null(sample_occasion(occasion)$selection)) {
     abort_samplyr(
       c(
-        "{.fn stack_periods} does not span the selections of a rotation
+        "{.fn stack_periods} does not accept the selections of a rotation
          program.",
         "x" = "This sample is selection {.val {sample_occasion(occasion)$selection}} of a
                program.",
-        "i" = "Identity across selections is not established, so units of
-               different selections cannot be matched by {.field master_id}."
+        "i" = "The identity of a unit across selections is not established, so units of
+               different selections cannot be matched by {.field master_id}.",
+        "i" = "If the master of the selection has the same schedule, return
+               each occasion from it with {.code execute(master, period = p)}."
       ),
       class = "samplyr_error_stack_periods_input",
       call = call
@@ -218,7 +206,7 @@ stack_periods_provenance <- function(occasion, call = caller_env()) {
       length(sample_occasion(occasion)$occasion) < 1L ||
         !is_integerish_numeric(sample_occasion(occasion)$occasion)
     ) {
-      "the occasions it holds"
+      "its occasion identifiers"
     },
     if (is_null(sample_occasion(occasion)$master_digest)) {
       "a master fingerprint"
@@ -231,10 +219,10 @@ stack_periods_provenance <- function(occasion, call = caller_env()) {
   if (length(missing) > 0) {
     abort_samplyr(
       c(
-        "A sample is missing the provenance {.fn stack_periods} verifies.",
+        "A sample lacks the occasion record that {.fn stack_periods} checks.",
         "x" = "Missing: {missing}.",
-        "i" = "Materialize it from the master with
-               {.code execute(master, period = p)} rather than assembling it."
+        "i" = "Return the occasion from its master with
+               {.code execute(master, period = p)}."
       ),
       class = "samplyr_error_stack_periods_provenance",
       call = call
@@ -246,11 +234,12 @@ stack_periods_provenance <- function(occasion, call = caller_env()) {
     abort_samplyr(
       c(
         "{.fn stack_periods} stacks whole periods or single occasions.",
-        "x" = "This sample pools {sample_occasion_phrase(occasion)}, which is
-               neither a whole period read once per unit nor one occasion.",
-        "i" = "Materialize such a window on its own with {.fn execute}, or
-               stack its periods, {.code execute(master, period = p)}, or its
-               occasions, {.code execute(master, period = p, subround = s)}."
+        "x" = "This sample combines {sample_occasion_phrase(occasion)}, which is
+               neither a whole period with one row per unit nor one occasion.",
+        "i" = "Stack its occasions, returned one by one with
+               {.code execute(master, period = p, subround = s)}. For a window
+               of several periods with one row per unit in each period, stack
+               the periods, returned with {.code execute(master, period = p)}."
       ),
       class = "samplyr_error_stack_periods_input",
       call = call
@@ -261,11 +250,10 @@ stack_periods_provenance <- function(occasion, call = caller_env()) {
   if (is_null(master)) {
     abort_samplyr(
       c(
-        "{.fn stack_periods} needs the master each element was activated
-         from.",
-        "x" = "The sample of {sample_occasion_phrase(occasion)} carries no
-               link to it.",
-        "i" = "Materialize it again from the master:
+        "{.fn stack_periods} requires the master of each element.",
+        "x" = "The sample of {sample_occasion_phrase(occasion)} has no
+               link to its master.",
+        "i" = "Return it again from the master with
                {.code execute(master, {occasion_code(
                sample_panel_record(occasion)$schedule, sample_occasion(occasion)$occasion)})}."
       ),
@@ -302,7 +290,7 @@ check_stack_periods_inputs <- function(occasions, call = caller_env()) {
       c(
         "{.fn stack_periods} stacks two or more periods or occasions.",
         "x" = "{length(occasions)} {?was/were} given.",
-        "i" = "A single one is already a sample: use it directly, or export
+        "i" = "A single element is already a sample. Use it directly, or export
                it with {.fn as_svydesign}."
       ),
       class = "samplyr_error_stack_periods_input",
@@ -322,13 +310,13 @@ check_stack_periods_inputs <- function(occasions, call = caller_env()) {
   if (length(bad) > 0) {
     abort_samplyr(
       c(
-        "{.fn stack_periods} takes materialized periods or occasions.",
+        "{.fn stack_periods} accepts periods or occasions returned by {.fn execute}.",
         "x" = if (length(bad) == 1L) {
-          "Argument {bad} is not a materialized period or occasion."
+          "Argument {bad} is not a period or an occasion returned by {.fn execute}."
         } else {
-          "Arguments {bad} are not materialized periods or occasions."
+          "Arguments {bad} are not periods or occasions returned by {.fn execute}."
         },
-        "i" = "One comes from {.code execute(master, period = p)}."
+        "i" = "A period is returned by {.code execute(master, period = p)}."
       ),
       class = "samplyr_error_stack_periods_input",
       call = call
@@ -361,17 +349,18 @@ check_stack_periods_agreement <- function(records, call = caller_env()) {
     abort_samplyr(
       c(
         "Every element must come from one state of the master.",
-        "x" = "Some were read while the master's later stages were drawn one
-               occasion at a time, and others after they were complete.",
-        "i" = "Completing the draws numbers the units again, so read every
+        "x" = "Some were returned while the later stages of the master were drawn
+               one occasion at a time, and others after the draws were
+               complete.",
+        "i" = "Completing the draws numbers the units again, so return every
                element from the same master."
       ),
       class = "samplyr_error_occasion_master_mismatch",
       call = call
     )
   }
-  # A provisional element's fingerprint describes its own rows. Its master's
-  # first stages and the draws it reads say which realization it is.
+  # A provisional element's fingerprint describes its own rows. The first
+  # stages of the master and the recorded draws identify the realization.
   same_master <- if (all(provisional)) {
     !disagree_realization(records)
   } else {
@@ -389,9 +378,9 @@ check_stack_periods_agreement <- function(records, call = caller_env()) {
       c(
         "Every element must come from one execution of one master.",
         "x" = "These samples differ on {differing}.",
-        "i" = "Two executions of one design carry the same
-               {.field .sample_id} values, so stacking them would match units
-               that were never the same unit."
+        "i" = "Two executions of one design have the same
+               {.field .sample_id} values, so stacking them would match
+               different units."
       ),
       class = "samplyr_error_occasion_master_mismatch",
       call = call
@@ -401,11 +390,11 @@ check_stack_periods_agreement <- function(records, call = caller_env()) {
   if (all(provisional) && diverged_draws(records)) {
     abort_samplyr(
       c(
-        "Every element must come from one line of draws of the master.",
-        "x" = "They read occasions drawn into separate copies of the master,
+        "Every element must come from one sequence of draws of the master.",
+        "x" = "They use occasions drawn into separate copies of the master,
                which number their units independently.",
-        "i" = "Draw each occasion into the master the previous draw returned,
-               and read every element from the last."
+        "i" = "Draw each occasion into the master returned by the previous draw,
+               and return every element from the last master."
       ),
       class = "samplyr_error_occasion_master_mismatch",
       call = call
@@ -439,7 +428,7 @@ check_stack_periods_agreement <- function(records, call = caller_env()) {
     repeated <- unique(labels[duplicated(labels)])
     abort_samplyr(
       c(
-        "Each period or occasion may be stacked once.",
+        "Each period or occasion can be stacked once.",
         "x" = "{repeated} {?was/were} given more than once."
       ),
       class = "samplyr_error_stack_periods_input",
@@ -471,9 +460,9 @@ disagree_realization <- function(records) {
 
 #' Do provisional elements read draws of separate copies of a master?
 #'
-#' One master holds every draw they read when the elements could all have
-#' been read from one copy. Otherwise two of the draws may have numbered
-#' different units alike.
+#' One master contains every draw they read when the elements could all have
+#' been read from one copy. Otherwise two of the draws may have given the
+#' same number to different units.
 #' @noRd
 diverged_draws <- function(records) {
   read <- unique(unname(unlist(lapply(records, function(r) {
@@ -488,9 +477,9 @@ diverged_draws <- function(records) {
   ))
 }
 
-#' The level a materialized sample enters a stack at
+#' The level at which an occasion returned by execute() enters a stack
 #'
-#' `"period"` for a whole period read once per unit, or for one occasion of
+#' `"period"` for an entire period read once per unit, or for one occasion of
 #' a period that has only one, `"occasion"` for one subround of a period
 #' with several, and `NULL` for any other window.
 #' @noRd
@@ -533,17 +522,17 @@ stack_periods_rows <- function(occasion, record, call = caller_env()) {
   data <- as.data.frame(occasion)
   carried <- setdiff(names(data), samplyr_internal_cols(data))
 
-  # Refuse collisions with the generated interchange columns.
+  # Reject names equal to the generated interchange columns.
   clash <- intersect(carried, stack_periods_columns)
   if (length(clash) > 0) {
     abort_samplyr(
       c(
-        "{.fn stack_periods} generates columns that a sample already carries
-         as data.",
+        "{.fn stack_periods} generates columns that a sample already has as
+         data columns.",
         "x" = "Conflicting: {.field {clash}}.",
         "i" = "The generated names are {.field {stack_periods_columns}}. Rename
-               the data columns before stacking; {.fn execute} cannot refuse
-               them, because none is a reserved samplyr name."
+               the data columns before stacking. {.fn execute} accepts them,
+               because none is a reserved name of samplyr."
       ),
       class = "samplyr_error_stack_periods_columns",
       call = call

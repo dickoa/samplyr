@@ -6,7 +6,8 @@
 \description{
 The frame digest is a compact, versioned execution manifest
 attached to executed samples under \code{metadata$frame_digest}: frames,
-selection pools, resolved chances, allocation, and the
+selection pools, resolved inclusion probabilities or expected hits,
+allocation, and the
 selected-unit trace. It is a plain list of base-typed records and
 data frames whose size scales with selection pools, retained
 cluster units, and quantile bins rather than with frame rows.

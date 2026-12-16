@@ -2,72 +2,106 @@
 % Please edit documentation in R/stack-frames.R
 \name{declared_overlaps}
 \alias{declared_overlaps}
-\title{Declare the overlap values and the scale they are on}
+\title{Declare the overlap columns and their scale}
 \usage{
 declared_overlaps(..., scale)
 }
 \arguments{
-\item{...}{One named argument per frame, giving the column name as a
-string: \code{declared_overlaps(area = "pi_area", list = "pi_list")}.}
+\item{...}{One named argument per frame, with the frame name and the
+column name as a string:
+\code{declared_overlaps(area = "pi_area", list = "pi_list", scale = ...)}.}
 
-\item{scale}{Which quantity the columns hold, \code{"probabilities"} or
-\code{"weights"}. Required, and matched by exact name.}
+\item{scale}{The quantity that the columns contain, \code{"probabilities"} or
+\code{"weights"}. It must be given by name.}
 }
 \value{
-An object of class \code{samplyr_overlap_spec}, carrying the declared
-scale and the column mapping, for \code{stack_frames()}'s \code{overlaps} argument.
+An object of class \code{samplyr_overlap_spec}, with the scale and the
+columns, passed as \code{overlaps} to \code{\link[=stack_frames]{stack_frames()}}.
 }
 \description{
-Builds the overlap specification \code{\link[=stack_frames]{stack_frames()}} takes as \code{overlaps}. It
-names, for every frame, the column holding the chance a unit would have
-been selected from that frame, including the frames it was not selected
-from, and states which scale those columns are on.
+\code{declared_overlaps()} specifies the \code{overlaps} argument of \code{\link[=stack_frames]{stack_frames()}}
+by naming, for each frame, the column that contains the inclusion
+probability of each sampled unit in that frame, or its weight. The value
+is required for every frame, including the frames from which the unit was
+not selected. \code{scale} states whether the columns contain probabilities
+or weights.
 
-It is the declaring half of a pair. \code{\link[=exante_overlaps]{exante_overlaps()}} is the other:
-rather than naming columns that already hold the chances, it names the
-registers and lets samplyr resolve them from each frame's own design.
+To compute the values from the frame registers instead, use
+\code{\link[=exante_overlaps]{exante_overlaps()}}.
 }
 \details{
-The scale is declared rather than inferred from the values.
-\code{survey::multiframe()} infers it, reading a matrix as weights when no
-non-zero entry in some frame falls below one, which is reachable whenever a
-frame is a census or its overlapping units are certainties. samplyr
-produces those routinely, so the value that decides the reading is a value
-this package generates on purpose.
+The scale is declared and not inferred from the values.
+\code{survey::multiframe()} infers it, and reads the values as weights when,
+for one of the samples, no non-zero value in any frame is below 1.
+\code{stack_frames()} converts weights to probabilities, so the two scales give
+the same result. \code{scale} has no default, because a probability of 1 and a
+weight of 1 are the same number.
 
-\code{"probabilities"} and \code{"weights"} are reciprocal statements of the same
-thing, and the record normalizes either to probabilities, so the two are
-interchangeable once the scale is stated. \code{scale} has no default for the
-same reason it is not inferred: a probability of one and a weight of one
-are the same number.
+A probability is between 0 and 1, and a weight is at least 1. For a frame
+drawn with replacement or with minimum replacement, the column contains
+the expected number of hits of the unit in that frame on the
+\code{"probabilities"} scale, and its inverse on the \code{"weights"} scale. The
+expected number of hits can exceed 1, and its inverse can be below 1. The
+bound of the column of a frame depends on the stages executed by the
+component of that frame, and applies in every component that contains the
+column. For a partial sample whose stages with replacement are not
+executed yet, the probabilities of the members of the frame are at most 1
+and their weights are at least 1.
 
-A probability lies between zero and one, and a weight is at least one.
-The column of a frame drawn with replacement or with minimum replacement
-is read differently. On the \code{"probabilities"} scale it holds the expected
-number of times the unit is selected from that frame, and on the
-\code{"weights"} scale the reciprocal of that number. Neither is bounded at
-one. The rule follows the stages the frame the column describes has
-executed, in every component that carries the column, so a partial sample
-whose stages with replacement are still to come is bounded at one.
+A member of a frame with inclusion probability 0 in that frame, such as a
+unit of size zero, has \code{0} on the \code{"probabilities"} scale and \code{Inf} on the
+\code{"weights"} scale. Any other weight of a member must be positive and have a
+finite inverse. A unit outside a frame has \code{0} or \code{NA} in the column of that
+frame, on either scale. On the probability scale, the values of a unit
+must sum to a positive, finite number over the frames.
 
-A member with no chance in another frame, such as a unit of size zero there,
-takes \code{0} on the \code{"probabilities"} scale and \code{Inf} on the \code{"weights"} scale.
-Any other weight must have a finite reciprocal, and a unit's values must sum
-to a finite number over the frames. A selected row's value in its own frame
-is the one its weight records, so it is never zero. Every row of a unit
-states the same value for each frame, whichever component selected it, in
-each of its hits, and whether or not that frame selected it.
+For a unit selected from a frame, the value in that frame must equal
+\code{1 / .weight} on the \code{"probabilities"} scale and \code{.weight} on the
+\code{"weights"} scale, so it is positive and finite.
+All rows of a unit must have the same value for a given frame, in each
+component that selected the unit and in each of its hits, whether or not
+the unit was selected from that frame.
 }
 \examples{
-declared_overlaps(area = "pi_area", list = "pi_list",
-                  scale = "probabilities")
+## Two registers of one population, with the probabilities as columns
+# Persons 1 to 40 are in register a, persons 21 to 60 in register b.
+population <- data.frame(id = 1:60, in_a = 1:60 <= 40, in_b = 1:60 > 20)
+population$pi_a <- ifelse(population$in_a, 10 / 40, 0)
+population$pi_b <- ifelse(population$in_b, 20 / 40, 0)
+population$w_a <- ifelse(population$in_a, 1 / population$pi_a, 0)
+population$w_b <- ifelse(population$in_b, 1 / population$pi_b, 0)
 
-declared_overlaps(area = "w_area", list = "w_list", scale = "weights")
+a <- sampling_design() |>
+  draw(n = 10) |>
+  execute(population[population$in_a, ], seed = 1)
+b <- sampling_design() |>
+  draw(n = 20) |>
+  execute(population[population$in_b, ], seed = 2)
+
+stack_frames(
+  a = a,
+  b = b,
+  membership = c(a = "in_a", b = "in_b"),
+  key = id,
+  overlaps = declared_overlaps(
+    a = "pi_a",
+    b = "pi_b",
+    scale = "probabilities"
+  )
+)
+
+## The same values as weights
+stack_frames(
+  a = a,
+  b = b,
+  membership = c(a = "in_a", b = "in_b"),
+  key = id,
+  overlaps = declared_overlaps(a = "w_a", b = "w_b", scale = "weights")
+)
 
 }
 \seealso{
-\code{\link[=exante_overlaps]{exante_overlaps()}} to resolve the chances from the registers
-instead of naming columns that hold them
+\code{\link[=exante_overlaps]{exante_overlaps()}} to compute the values from the registers
 
 Other multiple frames:
 \code{\link[=as.data.frame.frame_stack]{as.data.frame.frame_stack()}},

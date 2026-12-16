@@ -116,7 +116,7 @@ test_that("a reached-scope transformation states nothing and does not warn", {
   expect_identical(coverage_of(shared)$status, "unknown")
 })
 
-test_that("an ordinary sample carries no coverage finding at all", {
+test_that("an ordinary sample has no coverage finding at all", {
   skip_if_not_installed("survey")
   ordinary <- sampling_design() |>
     draw(n = 10) |>
@@ -243,7 +243,7 @@ test_that("components describing different populations are incompatible", {
 
 test_that("a record written without the digest leaves the union unknown", {
   skip_if_not_installed("survey")
-  # A missing digest reads as "not asked", never as coverage.
+  # A missing digest means "not asked", never coverage.
   a <- coverage_component(1:9, seed = 11)
   b <- coverage_component(4:12, seed = 12)
   metadata <- attr(b, "metadata")

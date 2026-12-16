@@ -1,7 +1,7 @@
 # samplyr 0.50.0
 
 Initial release. samplyr specifies survey sampling designs as pipelines,
-executes them against sampling frames, and carries the design metadata
+executes them against sampling frames, and keeps the design metadata
 needed for weighting, replay, and export to the survey and srvyr packages.
 
 ## Design grammar
@@ -19,29 +19,29 @@ needed for weighting, replay, and export to the survey and srvyr packages.
   drawn more than once, so a subsample within each hit exports as one
   phase.
 * Cluster ids may be numbered within the level above them, so town 1 of
-  every county is its own unit. `cluster_by(nest = FALSE)` instead declares
+  every county is a separate unit. `cluster_by(nest = FALSE)` instead declares
   ids unique across strata and checks it.
 * `validate_frame()` runs every check `execute()` would run, and
-  `frame_summary()` previews pool sizes and selection chances without
-  drawing. Both name the pools too small for their take, and
+  `frame_summary()` previews pool sizes and selection probabilities without
+  drawing. Both name the pools too small for their sample size, and
   `validate_frame()` also names the strata an explicit size table gives a
-  take that a parent does not hold.
-* `Inf` in a named `n` or an `n` table takes every unit of a stratum, so a
-  take-all stratum stays whole when a design runs on a later register. The
+  sample size that a parent does not contain.
+* `Inf` in a named `n` or an `n` table selects every unit of a stratum, so a
+  take-all stratum stays complete when a design runs on a later register. The
   `take_all` strata of a svyplan allocation are read this way.
-* `draw(on_capped = "error")` refuses a stage before anything is drawn when
-  a fixed take exceeds a pool the stage could reach. By default such a pool
-  is taken whole, with a warning.
-* `draw(reserve = r)` lists `r` reserve units after the take of each pool,
-  or the whole pool with `reserve = Inf`, in a random release order, so
-  units that fail in the field are replaced inside the design.
-  `execute(sample, response_status = col)` settles the lists from the
+* `draw(on_capped = "error")` stops with an error before anything is drawn
+  when a fixed sample size exceeds a pool the stage could reach. By default
+  such a pool is selected in full, with a warning.
+* `draw(reserve = r)` lists `r` reserve units after the main sample of each
+  pool, or the whole pool with `reserve = Inf`, in a random release order,
+  so units that fail in the field are replaced inside the design.
+  `execute(sample, response_status = col)` finalizes the lists from the
   field's AAPOR disposition codes and weights the respondents, as
   `?reserve_lists` describes.
 * A unit of an upper stage that the field could not reach, such as an EA
   closed by insecurity, is recorded with `execute(sample, response_status =
   col, unit_size = size)` before the next stage is drawn. The weights stay
-  unchanged, and the export keeps the unit as a row carrying its weight, so
+  unchanged, and the export keeps the unit as a row with its weight, so
   the analysis can adjust for it, as `?units_not_fielded` describes.
 * `compare_designs()` compares two designs on one frame, by allocation or
   by the first-order inclusion probability or expected number of hits of
@@ -56,7 +56,7 @@ needed for weighting, replay, and export to the survey and srvyr packages.
   each unit of a register, or its expected number of hits under a design
   drawn with or minimum replacement, without drawing.
 * Errors name the argument or frame column at fault and suggest the fix.
-  Every condition carries a stable class for programmatic handling, and
+  Every condition has a stable class for programmatic handling, and
   errors, warnings and messages inherit `samplyr_error`, `samplyr_warning`
   and `samplyr_message`.
 
@@ -69,15 +69,15 @@ needed for weighting, replay, and export to the survey and srvyr packages.
   replacement), and balanced sampling (cube, cube with replacement, local
   pivotal, spatially correlated Poisson).
 * Certainty selection for large units through absolute or proportional
-  thresholds, also for the methods that can take a unit more than once,
-  which then take it once. Units a fixed-size PPS draw takes with
+  thresholds, also for the methods that can select a unit more than once,
+  which then select it once. Units a fixed-size PPS draw selects with
   certainty by their size are reported, and `frame_summary()` counts them
   before drawing.
 * Permanent random numbers coordinate samples across surveys and rounds,
   for simple random sampling too, whose draws on the same numbers are
-  nested in the sample size. Within one survey, each stage and each phase needs numbers of its own,
-  and a stage that reuses those its units were selected on is refused,
-  since its chances would no longer multiply.
+  nested in the sample size. Within one survey, each stage and each phase
+  needs separate numbers, and a stage that reuses those its units were
+  selected on is an error, since its probabilities would no longer multiply.
 * Custom methods registered with `sondage::register_method()` work
   throughout the package.
 
@@ -91,15 +91,15 @@ needed for weighting, replay, and export to the survey and srvyr packages.
   variance, the collapsed strata estimator, at any stage and within each
   parent unit, from a frame column checked before the draw. The sample and
   its weights do not change. Linearization and the replicate types that
-  can carry the groups read them. Phases, shared weights, settled reserves
-  and frame stacks refuse them, and `variance_estimators()` reports which
-  route reads them.
+  support the groups use them. Phases, shared weights, finalized reserves
+  and frame stacks do not support them, and `variance_estimators()` reports
+  which route uses them.
 
 ## Panels and replication
 
 * Panel assignment and rotation schedules that index time by reporting
   period and subround, as svyplan does. `execute(master, period = ,
-  subround = )` materializes an occasion with exact activation weights, or
+  subround = )` draws an occasion with exact activation weights, or
   a window of several, such as a quarter of monthly subrounds or a rolling
   quarter, pooled into one sample. `rotation_program()` links the
   selections of a panel replenished across frame vintages, and
@@ -123,7 +123,7 @@ needed for weighting, replay, and export to the survey and srvyr packages.
   two-phase sample with a Bernoulli, Poisson or SRSWOR second phase.
   `variance_estimators()` reports before sampling which estimators a design
   supports, and on an executed sample reads what the sample drew, so the
-  frame is not needed to settle them.
+  frame is not needed to determine them.
 * The generalized bootstrap and Fay's generalized replication build
   replicate weights from the sample's own variance estimator, stage by
   stage, with exact joint probabilities for CPS and Sampford at every stage
@@ -143,17 +143,17 @@ needed for weighting, replay, and export to the survey and srvyr packages.
   `phase1_aligned` entry of its replication record says, so a calibration
   of the second phase on the first is recomputed in every replicate.
 * `stages = 1` exports any single-phase sample by ultimate clusters, the
-  variance many survey programs publish, with certainty units and strata
-  taken whole moved down a stage, and `stages = 1:k` carries the stages
+  variance many survey programs publish, with certainty units and take-all
+  strata moved down a stage, and `stages = 1:k` includes the stages
   below k in the stage-k totals.
-* A materialized occasion exports by ultimate clusters, the variance rotating
-  surveys publish, whatever method drew its master, and its replicate
+* A drawn occasion exports by ultimate clusters, the variance rotating
+  surveys publish, for any method that drew its master, and its replicate
   weights follow the same design. `method` gives its two-phase export, and
   the generalized replicates follow that two-phase form.
 * `joint_expectation()` gives joint inclusion probabilities or joint
   expected hits.
 * A sample whose rows or design columns were changed after execution is
-  refused at export.
+  an error at export.
 
 ## Reproducibility
 
@@ -166,7 +166,8 @@ needed for weighting, replay, and export to the survey and srvyr packages.
   `?execute` lists the executions that record none.
 * A design file writes a rotation schedule in full, one row per panel and
   occasion with its activation and visit, and records an MD5 checksum of
-  it, so `read_design()` refuses a schedule edited after the execution.
+  it, so `read_design()` stops with an error on a schedule edited after the
+  execution.
 
 ## Planning with svyplan
 
@@ -182,12 +183,11 @@ needed for weighting, replay, and export to the survey and srvyr packages.
 * `share_weights()` applies the generalized weight share method to reach a
   linked population.
 * `stack_frames()` combines samples from overlapping frames for
-  multiple-frame estimation. The chance of a unit in each frame is
-  declared with `declared_overlaps()` or resolved from the registers with
-  `exante_overlaps()`, for frames drawn with or without replacement. Its
-  replicate export offers the
-  pseudo-maximum-likelihood estimator for two frames of known sizes,
-  recomputed in every replicate.
+  multiple-frame estimation. The inclusion probability or expected hits of a
+  unit in each frame are declared with `declared_overlaps()` or resolved from
+  the registers with `exante_overlaps()`, for frames drawn with or without
+  replacement. Its replicate export offers the pseudo-maximum-likelihood
+  estimator for two frames of known sizes, recomputed in every replicate.
 
 ## Datasets
 

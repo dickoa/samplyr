@@ -14,29 +14,48 @@ survey_phase_info <- function(sample) {
   )
 }
 
-#' What to tell someone whose shared weights came from a two-phase sample
+#' The error message for shared weights whose source sample is two-phase
 #'
-#' Neither export route takes it, so neither may name the other. The one
-#' thing that does work is sharing from the first phase, whose own export is
-#' single-phase.
+#' `type` is the replicate type, or `NULL` for the linearized export. The
+#' generalized replicate types accept this source and do not call this helper.
 #' @noRd
-shared_twophase_source_advice <- function() {
+shared_twophase_source_message <- function(type = NULL) {
+  result <- "the result of {.fn share_weights} when the source sample is a
+             two-phase sample"
+  if (is_null(type)) {
+    return(c(
+      paste0("{.fn as_svydesign} cannot export ", result, "."),
+      "i" = "A shared weight is exported as the contributions of the source
+             units, with the strata and sampling units of one selection, and
+             a two-phase sample has two selections.",
+      "i" = "Share weights from the phase-1 sample instead, or use
+             {.fn as_svrepdesign} with {.code type = \"gen_boot\"} or
+             {.code \"fay_gen_rep\"}."
+    ))
+  }
+  with_type <- if (identical(type, "auto")) {
+    "the default replicate type"
+  } else {
+    paste0("{.code type = \"", type, "\"}")
+  }
   c(
-    "x" = "The sample its weights were shared from is two-phase.",
-    "i" = "A shared weight linearizes as the contributions of the source
-           units it came from, and those rows carry one selection's strata
-           and units, which a two-phase sample does not have.",
-    "i" = "Share weights from the first-phase sample instead, or from the
-           master if the second phase is an occasion activation, or
-           replicate with {.code type = \"gen_boot\"} or
-           {.code \"fay_gen_rep\"}."
+    paste0(
+      "{.fn as_svrepdesign} with ",
+      with_type,
+      " cannot export ",
+      result,
+      "."
+    ),
+    "i" = "Use {.code type = \"gen_boot\"} or {.code \"fay_gen_rep\"}, which
+           accept a two-phase source sample, or share weights from the phase-1
+           sample."
   )
 }
 
 #' Unequal-probability methods drawn without replacement at phase 1
 #'
-#' [survey::twophase()] takes no `pps` specification for its first phase, so
-#' these have no linearization route through it. `kinds` widens the question to
+#' [survey::twophase()] accepts no `pps` specification for its first phase,
+#' so these cannot be linearized through it. `kinds` widens the question to
 #' other variance families, such as `"unsupported"` for the spatial and bounded
 #' methods, which have none at any phase. Read from the phase-1 design before
 #' anything else about the export, so that a linkage problem downstream of it is
@@ -95,7 +114,7 @@ survey_stage_kind <- function(draw_spec) {
   }
 
   # A registered variance family overrides inference from method metadata.
-  # An unknown family is refused, never inferred over.
+  # An unknown family stops with an error and is never inferred.
   if (!is_null(draw_spec$method_variance)) {
     check_variance_family(draw_spec$method_variance, draw_spec$method)
     return(switch(
@@ -141,12 +160,12 @@ survey_stage_kind <- function(draw_spec) {
   "equal_wor"
 }
 
-#' Does every phase-2 row carry the position of its phase-1 row?
+#' Does every phase-2 row record the position of its phase-1 row?
 #'
-#' A phase drawn from the phase-1 sample alone keeps each phase-1 row's
-#' position, which links the phases exactly. Rows a later stage drew from
-#' a register of its own carry none, and link through the identifiers the
-#' phases declare.
+#' A phase drawn from the phase-1 sample alone keeps the position of each
+#' phase-1 row, which links the phases exactly. For rows of a later stage
+#' drawn from a separate register, no position is recorded, and they are
+#' linked through the identifiers declared in the phases.
 #' @noRd
 phase_rows_linked <- function(df2, row_col, n1) {
   rows <- df2[[row_col]]
@@ -176,11 +195,12 @@ resolve_phase_bridge <- function(
   if (length(bridge_vars) == 0) {
     abort_samplyr(
       c(
-        "Two-phase conversion needs a variable linking the phases.",
-        "i" = "Neither phase declares a unit identifier that both samples
-               carry.",
-        "i" = "Declare the sampling units with {.fn cluster_by}, and keep the
-               phase-1 identifier on the phase-2 frames."
+        "The export of a two-phase sample requires a unit identifier that
+         is a column of both phases.",
+        "x" = "No unit identifier declared in either phase is a column of
+               both samples.",
+        "i" = "Declare the sampling units with {.fn cluster_by}, and include
+               the phase-1 identifier in the phase-2 frame."
       ),
       class = "samplyr_error_twophase_bridge",
       call = call
@@ -198,10 +218,10 @@ resolve_phase_bridge <- function(
     if (!compatible) {
       abort_samplyr(
         c(
-          "{.field {var}} cannot link the phases.",
-          "x" = "Phase 1 holds {.cls {vctrs::vec_ptype_full(df1[[var]])}} and
-                 phase 2 holds {.cls {vctrs::vec_ptype_full(df2[[var]])}}.",
-          "i" = "Give the identifier the same type in both phases."
+          "{.field {var}} must have compatible types in both phases.",
+          "x" = "{.field {var}} is
+                 {.cls {vctrs::vec_ptype_full(df1[[var]])}} in phase 1 and
+                 {.cls {vctrs::vec_ptype_full(df2[[var]])}} in phase 2."
         ),
         class = "samplyr_error_twophase_bridge",
         call = call
@@ -211,17 +231,24 @@ resolve_phase_bridge <- function(
 
   keys1 <- df1[, bridge_vars, drop = FALSE]
   keys2 <- df2[, bridge_vars, drop = FALSE]
+  key_noun <- if (length(bridge_vars) == 1L) "value" else "combination"
+  key_unit <- if (length(bridge_vars) == 1L) {
+    "value"
+  } else {
+    "combination of values"
+  }
 
   # Missing phase keys never link.
   incomplete2 <- !stats::complete.cases(keys2)
   if (any(incomplete2)) {
     abort_samplyr(
       c(
-        "{sum(incomplete2)} phase-2 row{?s} {?has/have} a missing
-         {.field {bridge_vars}}.",
-        "x" = "A row with no identifier cannot be matched to the phase-1
-               sample.",
-        "i" = "Missing values never link two phases."
+        "Each phase-2 row must have a value of {.field {bridge_vars}}.",
+        "x" = "{sum(incomplete2)} phase-2 row{?s} {?has/have} a missing
+               value.",
+        "i" = "The phase-2 rows are matched to the phase-1 sample on
+               {cli::qty(length(bridge_vars))}{?this column/these columns},
+               and a missing value matches no row."
       ),
       class = "samplyr_error_twophase_bridge",
       call = call
@@ -229,7 +256,7 @@ resolve_phase_bridge <- function(
   }
   keys1 <- keys1[stats::complete.cases(keys1), , drop = FALSE]
 
-  # Only reachable phase-1 keys must be unique.
+  # Only the phase-1 keys matched by phase 2 must be unique.
   distinct2 <- unique(keys2)
   matches <- vctrs::vec_count(
     vctrs::vec_slice(
@@ -252,10 +279,11 @@ resolve_phase_bridge <- function(
     ]
     abort_samplyr(
       c(
-        "{nrow(orphans)} phase-2 {.field {bridge_vars}} value{?s} {?is/are}
-         absent from the phase-1 sample.",
-        "x" = "{format_pool_sample(format_key_preview(orphans))}",
-        "i" = "Every phase-2 observation must belong to a phase-1 unit."
+        "Each {key_unit} of {.field {bridge_vars}} in phase 2 must be
+         present in the phase-1 sample.",
+        "x" = "{nrow(orphans)} phase-2 {key_noun}{?s} {?is/are} absent from
+               the phase-1 sample.",
+        "x" = "{format_pool_sample(format_key_preview(orphans))}"
       ),
       class = "samplyr_error_twophase_bridge",
       call = call
@@ -266,11 +294,14 @@ resolve_phase_bridge <- function(
     ambiguous <- matches$key[matches$count > 1, , drop = FALSE]
     abort_samplyr(
       c(
-        "{.field {bridge_vars}} does not identify phase-1 rows uniquely.",
-        "x" = "{format_pool_sample(format_key_preview(ambiguous))} match more than one
-               phase-1 row, so the join would be many-to-many and would
-               duplicate observations.",
-        "i" = "A finer identifier shared by both phases resolves this."
+        "Each {key_unit} of {.field {bridge_vars}} in phase 2 must match
+         exactly one phase-1 row.",
+        "x" = "{format_pool_sample(format_key_preview(ambiguous))}
+               {cli::qty(nrow(ambiguous))}{?matches/match} more than one
+               phase-1 row, and the match would duplicate phase-2
+               rows.",
+        "i" = "Declare with {.fn cluster_by} a unit identifier that
+               distinguishes these rows and is a column of both phases."
       ),
       class = "samplyr_error_twophase_bridge",
       call = call
@@ -280,11 +311,11 @@ resolve_phase_bridge <- function(
   bridge_vars
 }
 
-#' The units of an export's last kept stage that are no random draw
+#' The units of the last exported stage that are not randomly selected
 #'
 #' A recorded certainty unit, or a unit drawn without replacement with
 #' probability 1. A stage drawn with replacement records expected hits, which
-#' can reach 1 in a random draw, so only its recorded certainty units count.
+#' can equal 1 for a random draw, so only its recorded certainty units count.
 #' @param draw_spec The stage as drawn, before `with_replacement_stage()`.
 #' @noRd
 export_stage_sure <- function(entry, draw_spec, n) {
@@ -322,29 +353,30 @@ survey_is_activation <- function(phase_info) {
 
 #' Is phase 1 fixed, in a single primary unit?
 #'
-#' `survey::twophase()` builds phase 1 without `nest`, so it refuses one
-#' primary unit whatever its strata. When phase 1 could only have selected
-#' what it did, phase 2 is a sample of that unit's population itself. A
-#' final weight of one does not show it, since stage weights can cancel and
-#' a unit drawn with replacement can be hit more than once. So every stage
-#' must have taken each of its units for sure, by its own mechanism (only a
-#' recorded certainty counts at a stage drawn with replacement). A
-#' fixed-size stage whose units are all sure gave the others no chance, and
-#' a stage drawn with replacement whose hits are all recorded certainties
-#' had no draw left. A random-size stage can miss units by chance, and a
-#' pool in which it selected nothing leaves no row. It has to be proved to
-#' take every unit of every pool. Execution records every such empty pool,
-#' so where the record names none at the stage, its pools are those with
-#' rows, and each must hold as many units, all sure, as its population
-#' count. A sample without the record leaves its empty pools unknown, and
-#' only the design can prove the stage, see `bernoulli_takes_every_unit()`.
-#' A fixed-size stage without a
-#' variance formula of its own takes at least one unit in every pool it
-#' draws from, so its pools must hold as many units as their recorded
-#' population counts. The proof reads the sample and the design alone, so it
+#' `survey::twophase()` builds phase 1 without `nest`, so it stops with an
+#' error on a single primary unit, regardless of its strata. When phase 1
+#' could only have selected the units it selected, phase 2 is a sample of
+#' the population of that unit. A final weight of one does not show it,
+#' because stage weights can cancel and a unit drawn with replacement can be
+#' hit more than once. So every stage must have selected each of its units
+#' with certainty, by its own method (only a recorded certainty counts at a
+#' stage drawn with replacement). A fixed-size stage whose units are all
+#' certainty units gave the other units inclusion probability 0, and a stage
+#' drawn with replacement whose hits are all recorded certainties has no
+#' random draw. A random-size stage can select no unit in a pool, and that
+#' pool then has no row. It must be shown to select every unit of every
+#' pool. `execute()` records every such empty pool, so where the record has
+#' none at the stage, its pools are those with rows, and each must contain
+#' as many units, all certainty units, as its population count. For a sample
+#' without the record, the empty pools are unknown, and only the design can
+#' show the property, see `bernoulli_takes_every_unit()`. A fixed-size stage
+#' without a separate variance formula selects at least one unit in every
+#' pool, so its pools must contain as many units as their recorded
+#' population counts. This function reads the sample and the design alone, so it
 #' is the same with or without a frame digest, and a sample changed after
-#' execution never qualifies. It reads every unit selected, including those
-#' an empty stage below left with no row, from their execution records.
+#' execution never qualifies. It reads every selected unit from its
+#' execution record, including units with no row because a lower stage is
+#' empty.
 #' @noRd
 phase1_is_fixed_one_unit <- function(phase1) {
   if (
@@ -404,13 +436,14 @@ phase1_is_fixed_one_unit <- function(phase1) {
 
 #' A subsample within phase 1's final-stage pools, as phase 1's sample
 #'
-#' Every phase-1 quantity the export reads (each stage's weight, fpc, certainty,
-#' zone, pair and hit number, and the ids and strata) is constant within a
-#' final-stage pool, so phase 2's rows take them from their pool and no row
-#' identifier is needed. Below a stage that can repeat a unit the pool is one
-#' hit, which phase 2 names by its carried hit number. The final stage's weight
-#' absorbs phase 2's, so its take, probability and weight agree. `NULL` when the
-#' shape does not apply.
+#' Every phase-1 quantity read by the export (the weight, fpc, certainty,
+#' zone, pair and hit number of each stage, and the ids and strata) is
+#' constant within a final-stage pool, so the phase-2 rows copy them from
+#' their pool and no row identifier is needed. Below a stage that can select
+#' a unit more than once, the pool is one hit, identified in phase 2 by the
+#' recorded hit number. The weight of the final stage includes the phase-2
+#' weight, so its sample size, probability and weight agree. `NULL` when the
+#' structure does not apply.
 #' @noRd
 compose_within_pool_subsample <- function(x) {
   phase1 <- get_prev_phase(x)$sample
@@ -433,7 +466,7 @@ compose_within_pool_subsample <- function(x) {
         ".fpc_",
         ".certainty_",
         ".zone_",
-        ".variance_group_",
+        ".variance_stratum_",
         ".draw_"
       ),
       rep(stages1, each = 6L)
@@ -489,16 +522,17 @@ compose_within_pool_subsample <- function(x) {
   )
 }
 
-#' Rows of the stage-1 units taken whole
+#' Rows of the stage-1 units selected with certainty
 #'
 #' A recorded certainty unit, or a unit of a stage drawn without replacement
-#' whose probability is 1, as a census stratum gives. A with-replacement
-#' stage's expected hits never count. Neither does the weight of a stage
-#' that does not give its own probability (`flag_only_stage`). A reserve
-#' settlement rewrites that stage's weights, and an occasion's panels rotate
-#' the units of the stage they are assigned at, so a unit of a census is in
-#' some occasions only. There the recorded flag alone counts. Rows added for
-#' a reserve carry their parent's certainty in the same two columns.
+#' whose probability is 1, as in a take-all stratum. The expected hits of a
+#' stage drawn with replacement never count. Neither does the weight of a
+#' stage whose weight is not the inverse of its probability
+#' (`flag_only_stage`). Finalizing with reserve units rewrites the weights of
+#' that stage, and the panels of an occasion rotate the units of the stage
+#' where they are assigned, so a unit of a census is in some occasions only.
+#' There the recorded flag alone counts. Rows added for a reserve have the
+#' certainty of their parent in the same two columns.
 #' @noRd
 stage1_sure_rows <- function(df, design, stages, flag_only_stage = NULL) {
   first <- stages[1]

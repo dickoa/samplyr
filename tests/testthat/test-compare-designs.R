@@ -122,7 +122,7 @@ test_that("units can be keyed by several columns", {
   )
 })
 
-test_that("a total read as per stratum is caught at the first stage", {
+test_that("a total read as a size per stratum is detected at the first stage", {
   shared <- compare_requirement()
   shared$stages[[1]]$strata$alloc <- "equal"
   shared$stages[[1]]$draw_spec$n <- 4
@@ -177,7 +177,7 @@ test_that("pools are matched by their rows, not by variable names", {
   expect_identical(result$verdict, "agree")
 })
 
-test_that("a different stratification names the pools it splits", {
+test_that("a different stratification names the pools that are split", {
   unstratified <- compare_requirement()
   unstratified$stages[[2]]$strata <- NULL
   unstratified$stages[[2]]$draw_spec$n <- 2
@@ -190,7 +190,7 @@ test_that("a different stratification names the pools it splits", {
   expect_identical(result$verdict, "differ")
   stage2 <- result$checks[result$checks$stage == 2L, ]
   expect_identical(stage2$status, c("agree", "differ", "not_run"))
-  expect_match(stage2$detail[[2]], "x splits", fixed = TRUE)
+  expect_match(stage2$detail[[2]], "Split in x", fixed = TRUE)
 })
 
 test_that("probabilities agree with the design's own file", {
@@ -220,7 +220,7 @@ test_that("probabilities agree with the design's own file", {
   expect_identical(result$units$compound, compare_frame()$compound)
 })
 
-test_that("probabilities find a measure of size that changed", {
+test_that("the expectation level detects a measure of size that changed", {
   frame <- compare_frame()
   changed <- frame
   changed$village_pop[changed$village == "d01-v1"] <- 999
@@ -267,7 +267,7 @@ test_that("a permuted frame gives the same agreement", {
   expect_identical(result$verdict, "agree")
 })
 
-test_that("probabilities compare across different numbers of stages", {
+test_that("probabilities are compared across different numbers of stages", {
   hierarchy <- data.frame(id = 1:80, ea = rep(1:8, each = 10))
   one <- sampling_design() |> draw(n = 8)
   two <- sampling_design() |>
@@ -312,7 +312,8 @@ test_that("checks that cannot run are unresolved, not agreement", {
     frame,
     key = compound
   )
-  # A first stage drawn with replacement resolves, and its takes agree.
+  # A first stage drawn with replacement is resolved, and its sample sizes
+  # agree.
   expect_identical(result$verdict, "agree")
   expect_identical(unique(result$checks$status), "agree")
 
@@ -333,7 +334,7 @@ test_that("checks that cannot run are unresolved, not agreement", {
   expect_match(result$checks$detail, "exact expectations and y approximate")
 })
 
-test_that("a strict stage on a short frame is unresolved", {
+test_that("a stage with on_capped = 'error' and a pool smaller than its size is unresolved", {
   strict <- compare_requirement()
   strict$stages[[3]]$draw_spec$n <- 6
   strict$stages[[3]]$draw_spec$on_capped <- "error"
@@ -372,7 +373,7 @@ test_that("probability differences treat zeros and tolerances explicitly", {
   expect_true(relative$agree)
 })
 
-test_that("compare_designs() refuses invalid inputs", {
+test_that("compare_designs() rejects invalid inputs", {
   frame <- compare_frame()
   design <- compare_requirement()
   sample <- execute(design, frame, seed = 1)
@@ -389,7 +390,7 @@ test_that("compare_designs() refuses invalid inputs", {
     compare_designs(design, design, frame, key = compound, level = "units"),
     class = "samplyr_error_compare_argument"
   )
-  # Units need a key, and pools are matched by the rows they hold.
+  # Units need a key, and pools are matched by their rows.
   missing_key <- expect_error(
     compare_designs(design, design, frame, level = "expectations"),
     class = "samplyr_error_exante_key"
@@ -415,7 +416,7 @@ test_that("compare_designs() refuses invalid inputs", {
   )
 })
 
-test_that("compare_designs() refuses a key named like a unit-table column", {
+test_that("compare_designs() rejects a key with the name of a unit-table column", {
   frame <- data.frame(id = 1:20)
   design <- sampling_design() |> draw(n = 5)
   for (name in c(
@@ -447,7 +448,7 @@ test_that("compare_designs() refuses a key named like a unit-table column", {
   expect_false(anyDuplicated(names(units)) > 0)
 })
 
-test_that("compare_designs() draws nothing", {
+test_that("compare_designs() selects no unit", {
   frame <- compare_frame()
   set.seed(42)
   before <- .Random.seed
@@ -514,18 +515,18 @@ test_that("a stage of one pool and a reserve are named in plain words", {
   text <- printed(plain, sampling_design() |> draw(n = 8, reserve = 4))
   expect_match(text, "\nOutside the verdict\n  reserve  none  4$")
   expect_no_match(text, "mos", fixed = TRUE)
-  # The reserve lengthens the list, so the targets differ although the takes
-  # agree, and the check says which.
+  # The reserve lengthens the list, so the targets differ although the sample
+  # sizes agree, and the check reports which.
   expect_match(
     text,
     paste0(
       "\n  targets  8     8   differ\n",
-      "           the takes agree, but x lists 8 units in all and y 12\n"
+      "           the sample sizes agree, but the lists have 8 units in x and 12 in y\n"
     ),
     fixed = TRUE
   )
 
-  # One pool needs no line naming it: the takes are in the columns.
+  # One pool needs no line naming it: the sample sizes are in the columns.
   text <- printed(plain, sampling_design() |> draw(n = 6))
   expect_match(text, "\n  targets  8   6   differ$")
   # Both are srswor without a measure of size, so nothing differs outside.
@@ -534,7 +535,7 @@ test_that("a stage of one pool and a reserve are named in plain words", {
   text <- printed(plain, sampling_design() |> stratify_by(st) |> draw(n = 4))
   expect_match(
     text,
-    "\n  pools    1   2   differ\n           y splits the pool of x\n",
+    "\n  pools    1   2   differ\n           the pool of x is split in y\n",
     fixed = TRUE
   )
   expect_match(text, "\n  targets  not_run$")
@@ -617,10 +618,9 @@ test_that("proportional sizes whose sums overflow are compared", {
   expect_identical(spec$status, c("same", "differ"))
 })
 
-test_that("a unit only one design can draw is a coverage difference", {
-  # Oracle rung 1: one draw by size from sizes (0, 1, 1) and (1e-10, 1, 1).
-  # Unit 1 has probability 0 in x and 5e-11 in y, inside the default
-  # tolerance, and the two others 0.5 in both up to 2.5e-11.
+test_that("a unit that only one design can select is a coverage difference", {
+  # Rung 1: one draw by size from (0, 1, 1) and (1e-10, 1, 1). Unit 1 has 0
+  # and 5e-11, within tolerance, and the others 0.5 in both up to 2.5e-11.
   frame <- data.frame(id = 1:3, m = c(0, 1, 1), m2 = c(1e-10, 1, 1))
   x <- sampling_design() |> draw(n = 1, method = "pps_brewer", mos = m)
   y <- sampling_design() |> draw(n = 1, method = "pps_brewer", mos = m2)
@@ -860,7 +860,7 @@ test_that("two designs with repeated hits are compared on expected hits", {
     "\nOutside the verdict\n  method  pps_multinomial  pps_chromy$"
   )
 
-  # Half the take halves every value.
+  # Half the sample size halves every value.
   half <- sampling_design() |>
     draw(n = 2, method = "pps_chromy", mos = size)
   less <- compare_designs(
@@ -978,11 +978,11 @@ test_that("the kind of expectation stays outside the verdict", {
   expect_no_match(comparison_text(allocation), "Kind of expectation")
 })
 
+# Oracle: closed form. Three multinomial draws give 3 * size / 32, so the
+# unit of size 16 expects 1.5 hits. Without replacement, the units of size
+# 8 and 16 are certain and one draw is left for the four others, of total
+# size 8.
 test_that("designs of two kinds differ where their values differ", {
-  # Oracle: closed form. Three multinomial draws give 3 * size / 32, so the
-  # unit of size 16 expects 1.5 hits. Without replacement, the units of size
-  # 8 and 16 are certain and one draw is left for the four others, of total
-  # size 8.
   frame <- compare_hits_frame()
   x <- 3 * frame$size / 32
   y <- c(frame$size[1:4] / 8, 1, 1)
@@ -1012,7 +1012,7 @@ test_that("designs of two kinds differ where their values differ", {
   )
 })
 
-test_that("expectation differences hold above one", {
+test_that("expectation differences are kept above one", {
   diff <- expectation_differences(
     c(2, 1.5, 0),
     c(2, 1, 0.5),
@@ -1025,7 +1025,7 @@ test_that("expectation differences hold above one", {
   expect_identical(diff$n_coverage, 1L)
 })
 
-test_that("tiers are not mixed whatever the kinds", {
+test_that("different tiers are unresolved for every kind", {
   on.exit(sondage::unregister_method("compare_hits_approx"), add = TRUE)
   sondage::register_method(
     "compare_hits_approx",
@@ -1155,7 +1155,7 @@ test_that("pools below repeated hits are described for one hit", {
   expect_identical(same$checks$stage, c(1L, 1L, 1L, 2L, 2L, 2L))
   expect_identical(same$checks$check, rep(c("units", "pools", "targets"), 2))
   expect_identical(same$checks$status, rep("agree", 6))
-  # One pool for the blocks, then one per candidate block, with the take
+  # One pool for the blocks, then one per candidate block, with the sample size
   # and the expected size of a single hit of that block.
   expect_identical(
     as.list(same$pools),
@@ -1171,7 +1171,7 @@ test_that("pools below repeated hits are described for one hit", {
     )
   )
 
-  # A second-stage take that differs is reported on every pool of stage 2.
+  # A different second-stage sample size is reported on every pool of stage 2.
   second <- compare_designs(
     compare_blocks_design("pps_multinomial"),
     compare_blocks_design("pps_multinomial", n_units = 1),
@@ -1185,7 +1185,7 @@ test_that("pools below repeated hits are described for one hit", {
   expect_identical(second$pools$agree, c(TRUE, FALSE, FALSE))
   expect_identical(second$pools$n_target_y, c(4, 1, 1))
 
-  # A first-stage take that differs is reported on the pool of stage 1 only.
+  # A different first-stage sample size is reported on the pool of stage 1 only.
   first <- compare_designs(
     compare_blocks_design("pps_multinomial"),
     compare_blocks_design("pps_systematic_mr", n_blocks = 2),
@@ -1200,7 +1200,7 @@ test_that("pools below repeated hits are described for one hit", {
   expect_identical(first$pools$n_expected_y, c(2, 2, 2))
 })
 
-test_that("a register with no units leaves both levels unresolved", {
+test_that("both levels are unresolved for a register with no units", {
   design <- sampling_design() |> draw(n = 2)
   empty <- data.frame(id = integer())
   for (level in c("allocation", "expectations")) {
@@ -1212,7 +1212,7 @@ test_that("a register with no units leaves both levels unresolved", {
     nrow(compare_designs(design, design, empty, key = id)$pools),
     0L
   )
-  # A take named by stratum has no stratum to be checked against.
+  # A sample size named by stratum has no stratum to be checked against.
   named <- sampling_design() |> stratify_by(h) |> draw(n = c(a = 1, b = 1))
   empty_strata <- data.frame(id = integer(), h = character())
   for (level in c("allocation", "expectations")) {
@@ -1235,8 +1235,8 @@ test_that("a register with no units leaves both levels unresolved", {
   expect_type(resolved$expectation, "double")
 })
 
-test_that("refusals that depend on the frame leave a comparison unresolved", {
-  # Each refusal is raised the same way by execute() on this frame, so the
+test_that("a comparison is unresolved for rejections that depend on the frame", {
+  # Each error is raised the same way by execute() on this frame, so the
   # comparison reports it and does not fail.
   e <- 5e-11
   cases <- list(
@@ -1300,14 +1300,14 @@ test_that("refusals that depend on the frame leave a comparison unresolved", {
       "samplyr_error_stage_parent_id",
       "samplyr_error_prn_shared",
       "samplyr_error_mos_zero_sum",
-      "samplyr_error_mos_positive_short",
+      "samplyr_error_mos_too_few_positive",
       "samplyr_error_reserve_unsettled",
       names(cases)
     )
   )
 
-  # Certainty units that fill a pool are refused at execution unless
-  # allowed, and the comparison says so.
+  # Certainty units that fill a pool stop execution with an error unless
+  # allowed, and the preview gives the same requirement.
   full <- data.frame(id = 1:2, size = c(100, 100))
   over <- sampling_design() |>
     draw(n = 1, method = "pps_brewer", mos = size, certainty_size = 50)
@@ -1317,14 +1317,14 @@ test_that("refusals that depend on the frame leave a comparison unresolved", {
   )
   expect_error(
     exante_expectation(over, full, key = id),
-    "execution refuses too",
+    "Execution also stops with an error",
     class = "samplyr_error_exante_unsupported"
   )
 })
 
 ## The checks store each design's figures, and the print shows them
 
-test_that("each check holds the counts and takes of both designs", {
+test_that("each check contains the counts and sample sizes of both designs", {
   frame <- compare_frame()
   two_stage <- function(n1, n2, reserve = NULL) {
     sampling_design() |>
@@ -1353,7 +1353,7 @@ test_that("each check holds the counts and takes of both designs", {
     )
   )
   expect_identical(checks$y[checks$stage == 1L], checks$x[checks$stage == 1L])
-  # A later stage gives its take per pool, as the pools table holds it.
+  # A later stage gives its sample size per pool, as in the pools table.
   pools_2 <- result$pools[result$pools$stage == 2L, ]
   expect_identical(
     checks[checks$stage == 2L & checks$check == "targets", c("x", "y")],

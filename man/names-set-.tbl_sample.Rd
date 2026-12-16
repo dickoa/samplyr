@@ -13,7 +13,7 @@
 }
 \value{
 A tbl_sample, marked as modified if an internal design
-column was renamed
+column was renamed, or a plain tibble if \code{.weight} was renamed
 }
 \description{
 \code{\link[dplyr:rename]{dplyr::rename()}} assigns names directly instead of reconstructing,

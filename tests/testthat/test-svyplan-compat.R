@@ -65,7 +65,7 @@ test_that("draw accepts svyplan n_alloc with per-stratum allocation", {
     sd = c(10, 15, 8)
   )
   alloc_obj <- svyplan::n_alloc(alloc_frame, n = 100, alloc = "neyman")
-  n_expected <- alloc_obj$detail$n_int
+  n_expected <- alloc_obj$integer$detail$.n
 
   frame <- data.frame(
     id = seq_len(1000),
@@ -138,7 +138,7 @@ test_that("svyplan predict returns sensitivity data frame", {
   result <- predict(x, data.frame(deff = c(1.0, 2.0)))
   expect_s3_class(result, "data.frame")
   expect_true(nrow(result) == 2)
-  expect_true("n" %in% names(result))
+  expect_true(".n" %in% names(result))
 })
 
 test_that("strata_bound + predict + n_h workflow", {
@@ -299,7 +299,7 @@ test_that("svyplan_cluster feeds both stages of a clustered design", {
   expect_equal(nrow(res), prod(stages))
 })
 
-test_that("svyplan_cluster keeps the operational total in a flat design", {
+test_that("svyplan_cluster keeps the integer total in a flat design", {
   cl <- svyplan::n_cluster(
     cv = 0.05,
     icc = 0.05,
@@ -361,15 +361,15 @@ test_that("stratified two-stage n_alloc plan feeds both stages", {
   eas <- unique(res[, c("ea", "region")])
   expect_equal(
     as.integer(table(eas$region)[d$stratum]),
-    d$n_1_int
+    d$.n_1
   )
-  take <- as.integer(d$take_2_int)
+  take <- as.integer(d$.take_2)
   expect_equal(
     as.integer(table(res$region)[d$stratum]),
-    d$n_1_int * take
+    d$.n_1 * take
   )
 
-  # Without the repeated stratification the takes have nothing to match.
+  # Without the repeated stratification the sample sizes have nothing to match.
   err <- expect_error(
     sampling_design() |>
       stratify_by(region) |>
@@ -382,7 +382,7 @@ test_that("stratified two-stage n_alloc plan feeds both stages", {
   msg <- cli::ansi_strip(conditionMessage(err))
   expect_match(
     msg,
-    "This svyplan plan gives a sample size for each",
+    "The svyplan plan has a sample size for each",
     fixed = TRUE
   )
   expect_match(msg, "`stratify_by(region)`", fixed = TRUE)
@@ -449,7 +449,7 @@ test_that("cluster domain plans feed both stages", {
   whole <- nm$domains[2:1, c("domain", "stage_1", "stage_2")]
   whole$stage_1 <- floor(whole$stage_1)
   whole$stage_2 <- floor(whole$stage_2)
-  nm$operational$domains <- whole
+  nm$integer$domains <- whole
   continuous <- nm$domains[match(c("urban", "rural"), nm$domains$domain), ]
   expect_true(all(floor(continuous$stage_1) < continuous$stage_1))
   expect_equal(
@@ -467,7 +467,7 @@ test_that("cluster domain plans feed both stages", {
   )
 
   # A plan without the whole design rounds the continuous sizes up.
-  nm$operational$domains <- NULL
+  nm$integer$domains <- NULL
   expect_equal(
     drawn(nm),
     list(
@@ -500,7 +500,7 @@ test_that("named n with crossed strata errors at draw time", {
     sampling_design() |>
       stratify_by(region, phc) |>
       draw(n = c(yes = 1, no = 2)),
-    "single stratification variable",
+    "stratified by one variable",
     class = "samplyr_error_alloc_invalid_input_type"
   )
 })
@@ -547,20 +547,20 @@ test_that("cluster-mode alloc plan draws PSUs from an EA-level frame", {
     execute(ea_frame, seed = 3)
   expect_equal(
     as.integer(table(res$region)[d$stratum]),
-    d$n_1_int
+    d$.n_1
   )
 })
 
 ## Certainty-aware alloc plans
 
-# A plan solved with a psu register takes its certainty PSUs whole. Only a
+# A plan solved with a psu register selects its certainty PSUs in full. Only a
 # clustered, stratified stage 1 fields it (test-certainty-bridge.R), and every
-# other context refuses. The fixtures live in helper-certainty.R.
+# other context is an error. The fixtures are in helper-certainty.R.
 
-test_that("a certainty-aware alloc plan is refused as an unclustered stage size", {
+test_that("a certainty-aware alloc plan is an error as an unclustered stage size", {
   plan <- certainty_plan_fixture()
   expect_false(is.null(plan$params$psu))
-  expect_true(any(plan$psu$certainty))
+  expect_true(any(plan$psu$.certainty))
   expect_error(
     sampling_design() |> stratify_by(stratum) |> draw(n = plan),
     class = "samplyr_error_svyplan_certainty_plan"
@@ -576,11 +576,11 @@ test_that("a certainty-aware alloc plan is bridged at a clustered stage 1", {
   expect_false(is.null(d$stages[[1]]$draw_spec$certainty_plan))
   expect_equal(
     unname(d$stages[[1]]$draw_spec$n),
-    unname(plan$detail$n_psu_certain + plan$detail$n_psu_draw)
+    unname(plan$integer$detail$.n_psu_certain + plan$integer$detail$.n_psu_draw)
   )
 })
 
-test_that("a certainty-aware alloc plan is refused at stage 2", {
+test_that("a certainty-aware alloc plan is an error at stage 2", {
   plan <- certainty_plan_fixture()
   expect_error(
     sampling_design() |>
@@ -596,9 +596,9 @@ test_that("a certainty-aware alloc plan is refused at stage 2", {
 test_that("a certainty plan stripped of its register is still refused", {
   plan <- certainty_plan_fixture()
   plan$params$psu <- NULL
-  # A register fit also reports n_1_int, so only the certainty split tells
+  # A register fit also reports .n_1, so only the certainty split tells
   # it from an ordinary two-stage allocation.
-  expect_true("n_1_int" %in% names(as.data.frame(plan)))
+  expect_true(".n_1" %in% names(as.data.frame(plan)))
   expect_error(
     coerce_svyplan_n(plan, stage_index = 1L, clustered = TRUE),
     class = "samplyr_error_svyplan_certainty_plan"
@@ -632,12 +632,12 @@ test_that("an n_twophase() plan drives a two-phase design by subsampling fractio
 
   phase1 <- sampling_design() |>
     cluster_by(unit_id) |>
-    draw(n = plan$operational$n[["n_phase1"]]) |>
+    draw(n = plan$integer$n[["n_phase1"]]) |>
     execute(pop, seed = 11)
-  expect_equal(nrow(phase1), plan$operational$n[["n_phase1"]])
+  expect_equal(nrow(phase1), plan$integer$n[["n_phase1"]])
 
   # nu is a share of what phase 1 found, so phase 2 draws by fraction
-  nu <- setNames(plan$detail$nu, plan$detail$stratum)
+  nu <- setNames(plan$detail$.nu, plan$detail$stratum)
   phase2 <- sampling_design() |>
     stratify_by(stratum) |>
     cluster_by(unit_id) |>
@@ -798,7 +798,7 @@ test_that("with alloc a plan's size is the stage total", {
   expect_identical(nrow(s), as.integer(prod(stages)))
 })
 
-test_that("the plain size a refusal suggests is taken in every stratum", {
+test_that("the plain size an error suggests is selected in every stratum", {
   plan <- svyplan::n_prop(p = 0.3, moe = 0.05)
   s <- sampling_design() |>
     stratify_by(region) |>
@@ -827,14 +827,14 @@ test_that("a joint-target cluster plan fields its fixed take at stage 2", {
     measures,
     targets = data.frame(name = "y", cv = 0.08)
   )
-  expect_identical(plan$detail$take_2_int, plan$detail$take_2)
+  expect_identical(plan$integer$detail$.take_2, plan$detail$take_2)
   expect_identical(
     coerce_svyplan_n(plan, stage_index = 2L),
     c(a = 12L, b = 8L)
   )
   expect_identical(
     coerce_svyplan_n(plan, stage_index = 1L, clustered = TRUE),
-    stats::setNames(as.integer(as.data.frame(plan)$n_1_int), c("a", "b"))
+    stats::setNames(as.integer(plan$integer$detail$.n_1), c("a", "b"))
   )
 })
 
@@ -872,7 +872,7 @@ test_that("a plan carrying the strata columns fields a two-variable stage", {
   expect_identical(design$stages[[1]]$strata$vars, c("region", "residence"))
   expect_identical(
     design$stages[[1]]$draw_spec$n,
-    data.frame(region = d$region, residence = d$residence, n = d$n_int)
+    data.frame(region = d$region, residence = d$residence, n = d$.n)
   )
   expect_match(
     paste(capture.output(print(design)), collapse = "\n"),
@@ -883,10 +883,10 @@ test_that("a plan carrying the strata columns fields a two-variable stage", {
   s <- execute(design, frame, seed = 3)
   pasted <- sampling_design() |>
     stratify_by(cell) |>
-    draw(n = stats::setNames(d$n_int, d$stratum)) |>
+    draw(n = stats::setNames(d$.n, d$stratum)) |>
     execute(frame, seed = 3)
   got <- table(paste(s$region, s$residence, sep = "."))
-  expect_identical(as.integer(got[d$stratum]), as.integer(d$n_int))
+  expect_identical(as.integer(got[d$stratum]), as.integer(d$.n))
   expect_identical(
     as.integer(table(pasted$cell)[d$stratum]),
     as.integer(got[d$stratum])
@@ -915,7 +915,7 @@ test_that("a two-stage plan keys both stages on the strata columns", {
       clustered = TRUE,
       strata_vars = c("region", "residence")
     ),
-    data.frame(region = d$region, residence = d$residence, n = d$n_1_int)
+    data.frame(region = d$region, residence = d$residence, n = d$.n_1)
   )
   expect_identical(
     coerce_svyplan_n(
@@ -926,7 +926,7 @@ test_that("a two-stage plan keys both stages on the strata columns", {
     data.frame(
       residence = d$residence,
       region = d$region,
-      n = as.integer(d$take_2_int)
+      n = as.integer(d$.take_2)
     )
   )
 
@@ -951,14 +951,14 @@ test_that("a two-stage plan keys both stages on the strata columns", {
   )
   key <- paste(res$region, res$residence, sep = ".")
   eas <- unique(data.frame(ea = res$ea, key = key))
-  expect_identical(as.integer(table(eas$key)[d$stratum]), d$n_1_int)
+  expect_identical(as.integer(table(eas$key)[d$stratum]), d$.n_1)
   expect_identical(
     as.integer(table(key)[d$stratum]),
-    d$n_1_int * as.integer(d$take_2_int)
+    d$.n_1 * as.integer(d$.take_2)
   )
 })
 
-test_that("a plan without a strata column is refused and names it", {
+test_that("a plan without a strata column is an error that names it", {
   fr <- two_key_plan_frame()
   fr$region <- match(fr$region, c("North", "South"))
   plan <- svyplan::n_alloc(fr, n = 200)
@@ -973,7 +973,7 @@ test_that("a plan without a strata column is refused and names it", {
   expect_match(msg, "factor()", fixed = TRUE)
 })
 
-test_that("strata columns that do not tell the plan's rows apart are refused", {
+test_that("strata columns that do not distinguish the plan's rows are an error", {
   fr <- two_key_plan_frame()
   fr$residence <- "All"
   plan <- svyplan::n_alloc(fr, n = 200)
@@ -984,14 +984,14 @@ test_that("strata columns that do not tell the plan's rows apart are refused", {
   expect_s3_class(err, "samplyr_error_svyplan_multivariable_strata")
   expect_match(
     cli::ansi_strip(conditionMessage(err)),
-    "do not tell its strata apart",
+    "do not distinguish its strata",
     fixed = TRUE
   )
 })
 
 ## svyplan 0.26.0 allocations at any number of stages
 
-# Strata A and B hold 60 and 120 EAs of 4 segments of 20 households.
+# Strata A and B have 60 and 120 EAs of 4 segments of 20 households.
 three_stage_frame <- function() {
   ea <- data.frame(stratum = rep(c("A", "B"), c(60, 120)))
   ea$ea <- paste0(
@@ -1037,9 +1037,9 @@ three_stage_design <- function(n1, n2, n3) {
     draw(n = n3)
 }
 
-# The whole sizes a stage fields, named by stratum, read without samplyr.
+# The integer sizes a stage fields, named by stratum, read without samplyr.
 plan_field <- function(plan, col) {
-  d <- as.data.frame(plan)
+  d <- plan$integer$detail
   stats::setNames(as.integer(d[[col]]), as.character(d$stratum))
 }
 
@@ -1074,7 +1074,7 @@ test_that("allocations of both entry points reach the allocation branch", {
   for (plan in list(classic, joint)) {
     expect_false(inherits(plan, "svyplan_n"))
     expect_true(is_svyplan_size(plan))
-    expect_identical(coerce_svyplan_n(plan), plan_field(plan, "n_int"))
+    expect_identical(coerce_svyplan_n(plan), plan_field(plan, ".n"))
   }
   multi <- svyplan::n_multi(
     data.frame(name = c("a", "b"), p = c(0.3, 0.5), moe = 0.05)
@@ -1095,9 +1095,9 @@ test_that("a three-stage n_alloc() fields every stage it plans", {
     expect_identical(plan$stages, 3L)
     s <- execute(three_stage_design(plan, plan, plan), frame, seed = 7)
     sizes <- realized_sizes(s)
-    expect_identical(sizes$n_1, plan_field(plan, "n_1_int"))
-    take_2 <- plan_field(plan, "take_2_int")
-    take_3 <- plan_field(plan, "take_3_int")
+    expect_identical(sizes$n_1, plan_field(plan, ".n_1"))
+    take_2 <- plan_field(plan, ".take_2")
+    take_3 <- plan_field(plan, ".take_3")
     expect_identical(
       unname(sizes$take_2),
       unname(take_2[sub("[0-9]+$", "", names(sizes$take_2))])
@@ -1107,7 +1107,7 @@ test_that("a three-stage n_alloc() fields every stage it plans", {
       unname(take_3[sub("[0-9]+-[0-9]+$", "", names(sizes$take_3))])
     )
     explicit <- execute(
-      three_stage_design(plan_field(plan, "n_1_int"), take_2, take_3),
+      three_stage_design(plan_field(plan, ".n_1"), take_2, take_3),
       frame,
       seed = 7
     )
@@ -1128,7 +1128,7 @@ test_that("a three-stage n_alloc() fields every stage it plans", {
   )
 })
 
-test_that("a joint fixed take fields its whole take at every stage", {
+test_that("a joint fixed sample size fields its complete size at every stage", {
   skip_if_slow()
   frame <- three_stage_frame()
   plan_frame <- transform(
@@ -1158,11 +1158,11 @@ test_that("a joint fixed take fields its whole take at every stage", {
     targets = data.frame(name = "y", cv = 0.02)
   )
   expect_identical(plan$stages, 3L)
-  expect_identical(plan$detail$take_2_int, plan$detail$take_2)
-  expect_identical(plan$detail$take_3_int, plan$detail$take_3)
+  expect_identical(plan$integer$detail$.take_2, plan$detail$take_2)
+  expect_identical(plan$integer$detail$.take_3, plan$detail$take_3)
   s <- execute(three_stage_design(plan, plan, plan), frame, seed = 11)
   sizes <- realized_sizes(s)
-  expect_identical(sizes$n_1, plan_field(plan, "n_1_int"))
+  expect_identical(sizes$n_1, plan_field(plan, ".n_1"))
   expect_true(all(sizes$take_2 == 3L))
   expect_identical(
     unname(sizes$take_3),
@@ -1171,7 +1171,7 @@ test_that("a joint fixed take fields its whole take at every stage", {
   )
   explicit <- execute(
     three_stage_design(
-      plan_field(plan, "n_1_int"),
+      plan_field(plan, ".n_1"),
       c(A = 3L, B = 3L),
       c(A = 6L, B = 5L)
     ),
@@ -1197,8 +1197,8 @@ test_that("a joint free take fields its rounded take", {
     take_2_max = 30
   )
   expect_identical(plan$stages, 2L)
-  take <- plan_field(plan, "take_2_int")
-  expect_false(isTRUE(all.equal(unname(take), plan$detail$take_2)))
+  take <- plan_field(plan, ".take_2")
+  expect_false(isTRUE(all.equal(unname(take), plan$detail$.take_2)))
   design <- function(n1, n2) {
     sampling_design() |>
       add_stage() |>
@@ -1213,7 +1213,7 @@ test_that("a joint free take fields its rounded take", {
   d <- as.data.frame(s)
   expect_identical(
     c(table(unique(d[c("stratum", "ea")])$stratum)[c("A", "B")]),
-    plan_field(plan, "n_1_int")
+    plan_field(plan, ".n_1")
   )
   per_ea <- tapply(d$hh, d$ea, length)
   expect_identical(
@@ -1221,7 +1221,7 @@ test_that("a joint free take fields its rounded take", {
     unname(take[sub("[0-9]+$", "", names(per_ea))])
   )
   explicit <- execute(
-    design(plan_field(plan, "n_1_int"), take),
+    design(plan_field(plan, ".n_1"), take),
     frame,
     seed = 5
   )
@@ -1247,7 +1247,7 @@ test_that("an element allocation still sizes a single later stage", {
   frame <- three_stage_frame()
   s <- execute(design(plan), frame, seed = 3)
   per_ea <- tapply(as.data.frame(s)$hh, as.data.frame(s)$ea, length)
-  n_int <- plan_field(plan, "n_int")
+  n_int <- plan_field(plan, ".n")
   expect_identical(
     unname(c(per_ea)),
     unname(n_int[sub("[0-9]+$", "", names(per_ea))])
@@ -1258,7 +1258,7 @@ test_that("an element allocation still sizes a single later stage", {
   )
 })
 
-test_that("assessments and pre-0.26.0 allocations are refused as sizes", {
+test_that("assessments and pre-0.26.0 allocations are an error as sizes", {
   frame <- data.frame(stratum = c("A", "B"), N = c(4000, 3000), sd = c(10, 15))
   assessment <- svyplan::prec_alloc(frame, n = c(150, 150))
   expect_error(
@@ -1273,7 +1273,7 @@ test_that("assessments and pre-0.26.0 allocations are refused as sizes", {
   err <- expect_error(
     sampling_design() |>
       stratify_by(stratum) |>
-      draw(n = svyplan::prec_alloc_joint(joint, n = joint$detail$n_int)),
+      draw(n = svyplan::prec_alloc_joint(joint, n = joint$integer$detail$.n)),
     class = "samplyr_error_svyplan_assessment"
   )
   expect_match(conditionMessage(err), "n_alloc_joint(assessment)", fixed = TRUE)
@@ -1297,20 +1297,20 @@ test_that("assessments and pre-0.26.0 allocations are refused as sizes", {
   )
 })
 
-test_that("a missing or unusable stage field is refused by name", {
+test_that("a missing or unusable stage field is an error by name", {
   plan <- svyplan::n_alloc(three_stage_plan_frame(), cv = 0.015)
-  # The model take is not a whole field size, so it never stands in.
+  # The model sample size is not an integer field size, so it is never used.
   stripped <- plan
-  stripped$detail$take_2_int <- NULL
-  expect_false(is.null(stripped$detail$take_2))
+  stripped$integer$detail$.take_2 <- NULL
+  expect_false(is.null(stripped$detail$.take_2))
   err <- expect_error(
     coerce_svyplan_n(stripped, stage_index = 2L, clustered = TRUE),
     class = "samplyr_error_svyplan_field"
   )
-  expect_match(conditionMessage(err), "take_2_int", fixed = TRUE)
+  expect_match(conditionMessage(err), ".take_2", fixed = TRUE)
 
   fractional <- plan
-  fractional$detail$n_1_int <- fractional$detail$n_1_int + 0.5
+  fractional$integer$detail$.n_1 <- fractional$integer$detail$.n_1 + 0.5
   expect_error(
     coerce_svyplan_n(fractional, stage_index = 1L, clustered = TRUE),
     class = "samplyr_error_svyplan_field"
@@ -1318,7 +1318,7 @@ test_that("a missing or unusable stage field is refused by name", {
 
   # Beyond R's integer range a narrowing conversion would give NA.
   huge <- plan
-  huge$detail$n_1_int[1] <- 2^31
+  huge$integer$detail$.n_1[1] <- 2^31
   err <- expect_error(
     coerce_svyplan_n(huge, stage_index = 1L, clustered = TRUE),
     class = "samplyr_error_svyplan_field"
@@ -1351,7 +1351,7 @@ test_that("n_cluster() domain plans follow custom stage names and domain keys", 
     stage_cost = c(ea = 500, hh = 50)
   )
   expect_identical(names(plan$n), c("ea", "hh"))
-  whole <- plan$operational$domains
+  whole <- plan$integer$domains
   at <- match(c("urban", "rural"), whole$domain)
   for (k in 1:2) {
     out <- coerce_svyplan_n(plan, stage_index = k, clustered = k == 1L)
@@ -1361,23 +1361,23 @@ test_that("n_cluster() domain plans follow custom stage names and domain keys", 
     )
   }
 
-  # Reordered whole rows are matched on the domain, not the position.
+  # Reordered complete rows are matched on the domain, not the position.
   reordered <- plan
-  reordered$operational$domains <- whole[2:1, ]
+  reordered$integer$domains <- whole[2:1, ]
   expect_identical(
     coerce_svyplan_n(reordered, stage_index = 1L, clustered = TRUE),
     coerce_svyplan_n(plan, stage_index = 1L, clustered = TRUE)
   )
 
-  # A whole table that names other domains is inconsistent.
+  # A complete table that names other domains is inconsistent.
   unmatched <- plan
-  unmatched$operational$domains$domain <- c("north", "south")
+  unmatched$integer$domains$domain <- c("north", "south")
   expect_error(
     coerce_svyplan_n(unmatched, stage_index = 1L, clustered = TRUE),
     class = "samplyr_error_svyplan_domains"
   )
   missing_col <- plan
-  missing_col$operational$domains$ea <- NULL
+  missing_col$integer$domains$ea <- NULL
   expect_error(
     coerce_svyplan_n(missing_col, stage_index = 1L, clustered = TRUE),
     class = "samplyr_error_svyplan_domains"
@@ -1396,7 +1396,7 @@ test_that("a take_all stratum of an svyplan allocation is enumerated", {
   design <- sampling_design() |> stratify_by(stratum) |> draw(n = plan)
   sizes <- design$stages[[1]]$draw_spec$n
   expect_identical(unname(sizes[["L"]]), Inf)
-  expect_equal(unname(sizes[c("S", "M")]), plan$detail$n_int[1:2])
+  expect_equal(unname(sizes[c("S", "M")]), plan$integer$detail$.n[1:2])
   # A later register where the take-all stratum grew.
   register <- data.frame(
     id = 1:960,

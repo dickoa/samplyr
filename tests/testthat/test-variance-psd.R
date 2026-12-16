@@ -7,7 +7,7 @@ with_eigenvalues <- function(values) {
   q %*% diag(values) %*% t(q)
 }
 
-test_that("an indefinite form is refused by class", {
+test_that("an indefinite form is an error by class", {
   m <- with_eigenvalues(c(2, 1, -0.5))
   expect_error(
     variance_psd_check(m, "stage 1, pool 2"),
@@ -18,7 +18,7 @@ test_that("an indefinite form is refused by class", {
 test_that("projection warns by class and records its effect", {
   m <- with_eigenvalues(c(2, 1, -0.5))
   expect_warning(
-    res <- variance_psd_check(m, "stage 1, pool 2", psd = "project"),
+    res <- variance_psd_check(m, "stage 1, pool 2", psd = "projection"),
     class = "samplyr_warning_psd_projected"
   )
   expect_equal(res$values, c(2, 1, 0))
@@ -28,7 +28,7 @@ test_that("projection warns by class and records its effect", {
   expect_equal(res$projection$frobenius, 0.5 / sqrt(4 + 1 + 0.25))
 })
 
-test_that("rounding below zero is clipped without a refusal", {
+test_that("rounding below zero is clipped without an error", {
   # The tolerance is 100 * eps * 3, about 6.7e-14, so -3e-14 is rounding,
   # and it stays negative after the rotation.
   m <- with_eigenvalues(c(3, 1, -3e-14))

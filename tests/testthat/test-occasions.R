@@ -1,4 +1,4 @@
-## Rotation schedules and occasion materialization
+## Rotation schedules and the drawing of occasions
 
 occasion_frame <- function(n = 400) {
   data.frame(
@@ -87,7 +87,7 @@ test_that("a schedule naming only its active rows is completed", {
   )
 })
 
-test_that("rotation schedules are refused by defect kind", {
+test_that("rotation schedules are rejected with one class per kind of defect", {
   expect_error(
     normalize_panel_input(data.frame(panel = 1:4)),
     class = "samplyr_error_schedule_columns"
@@ -156,7 +156,7 @@ test_that("a schedule assigns panels exactly as a count would, but blocked
   }
 })
 
-## Materialization
+## Drawing an occasion
 
 test_that("an occasion activates exactly the scheduled panels", {
   master <- master_2_2()
@@ -174,7 +174,7 @@ test_that("an occasion activates exactly the scheduled panels", {
   }
 })
 
-test_that("the activation factor is the block take, and totals are preserved", {
+test_that("the activation factor comes from the block counts, and totals are preserved", {
   master <- master_2_2()
   materialized <- execute(master, period = 1)
 
@@ -188,7 +188,7 @@ test_that("the activation factor is the block take, and totals are preserved", {
   expect_equal(sum(master$.weight), 400)
 })
 
-test_that("a single-panel occasion carries the wider factor", {
+test_that("a single-panel occasion has the larger factor", {
   master <- sampling_design() |>
     draw(n = 80) |>
     execute(occasion_frame(), seed = 5, panels = rotation_1_of_4())
@@ -202,7 +202,7 @@ test_that("a single-panel occasion carries the wider factor", {
   expect_identical(nrow(materialized), 20L)
 })
 
-test_that("the recorded probability matches the realized take of each block", {
+test_that("the recorded probability matches the realized count of each block", {
   master <- master_2_2()
   materialized <- execute(master, period = 2)
 
@@ -226,7 +226,7 @@ test_that("the recorded probability matches the realized take of each block", {
     )
     expect_equal(recorded$probability, recorded$take / recorded$blocks)
 
-    # The take is what the occasion actually selected from that block.
+    # The sample size is what the occasion actually selected from that block.
     block_of_unit <- rep(seq_along(pool$blocks), pool$blocks)
     at <- match(keys, pool$keys)
     rows <- which(!is.na(at))
@@ -272,7 +272,7 @@ test_that("permanent certainty units are activated at every occasion", {
   expect_true(all(occasion$pools[[2]]$probability == 1))
 })
 
-test_that("a materialized occasion is authoritative, not a filtered sample", {
+test_that("execute() returns an occasion with a valid realization record, not a filtered sample", {
   master <- master_2_2()
   materialized <- execute(master, period = 1)
 
@@ -306,7 +306,7 @@ test_that("pool rows are the rows a lookup pool by pool finds", {
     record_pool_rows(keys, pools, complete = FALSE),
     per_pool(keys, pools)
   )
-  # A key two pools list is read by each.
+  # A key listed in two pools is used by each.
   shared <- list(list(keys = c("a", "b")), list(keys = c("b", "c")))
   expect_identical(
     record_pool_rows(keys, shared, complete = FALSE),
@@ -314,7 +314,7 @@ test_that("pool rows are the rows a lookup pool by pool finds", {
   )
 })
 
-test_that("a row the record's pools do not name is refused, not left out", {
+test_that("a row outside the pools of the record is rejected, not left out", {
   pools <- list(list(keys = c("b", "a")), list(keys = c("d", "c", "e")))
   expect_identical(
     record_pool_rows(c("a", "e", "c"), pools),
@@ -328,9 +328,8 @@ test_that("a row the record's pools do not name is refused, not left out", {
 })
 
 test_that("a row found twice does not stand in for a row found nowhere", {
-  # Rows 1 and 2 are one unit, rows 3 and 4 another. Unit "b" is listed in
-  # both pools and unit "x" in none, so the row counts agree and the row
-  # positions do not.
+  # Rows 1 to 2 and 3 to 4 are two units, "b" in both pools and "x" in none,
+  # so the row counts agree and the row positions do not.
   keys <- c("b", "b", "x", "x")
   overlap <- list(list(keys = c("a", "b")), list(keys = c("b", "c")))
   err <- expect_error(
@@ -380,7 +379,7 @@ test_that("a record with no pools, or none naming the sample, finds no row", {
     expect_match(cli::ansi_strip(conditionMessage(err)), "3 of 3 rows")
     expect_identical(record_pool_rows(keys, pools, complete = FALSE), list())
   }
-  # Valid pools that hold none of the sample's units.
+  # Valid pools that contain none of the sample's units.
   elsewhere <- list(list(keys = c("x", "y")), list(keys = "z"))
   err <- expect_error(
     record_pool_rows(keys, elsewhere),
@@ -399,7 +398,7 @@ test_that("a record with no pools, or none naming the sample, finds no row", {
 
 ## Guards
 
-test_that("the occasion route refuses every other execution input", {
+test_that("the occasion route rejects every other execution input", {
   master <- master_2_2()
 
   expect_error(
@@ -434,7 +433,7 @@ test_that("the occasion route refuses every other execution input", {
   # `frame_digest` has a real default, so its presence is read from `missing()`.
   expect_error(
     execute(master, period = 1, frame_digest = "full"),
-    regexp = "reads no\\s+frame",
+    regexp = "without a\\s+frame",
     class = "samplyr_error_occasion_extra_arguments"
   )
   # Passing the default value is still passing it.
@@ -445,7 +444,7 @@ test_that("the occasion route refuses every other execution input", {
   # Not passing it is not passing it.
   expect_s3_class(execute(master, period = 1), "tbl_sample")
 
-  # Every name at once, and the message says all of them.
+  # Every name at once, and the message names all of them.
   expect_error(
     execute(master, period = 1, seed = 3, frame_digest = "full"),
     regexp = "seed and frame_digest",
@@ -453,7 +452,7 @@ test_that("the occasion route refuses every other execution input", {
   )
 })
 
-test_that("only a scheduled, complete, unmaterialized master carries an occasion", {
+test_that("only a complete master with a schedule, not an occasion, returns an occasion", {
   expect_error(
     execute(sampling_design() |> draw(n = 10), period = 1),
     class = "samplyr_error_occasion_not_a_sample"
@@ -523,7 +522,7 @@ test_that("only a scheduled, complete, unmaterialized master carries an occasion
 test_that("period must name declared periods once each", {
   master <- master_2_2()
 
-  # Several periods are a window, so an undeclared one is refused.
+  # Several periods are a window, so an undeclared one is an error.
   for (bad in list(5, c(1, 5))) {
     expect_error(
       execute(master, period = bad),
@@ -539,7 +538,7 @@ test_that("period must name declared periods once each", {
   }
 })
 
-test_that("a modified master cannot be materialized", {
+test_that("no occasion is returned from a modified master", {
   master <- master_2_2()
   master$.weight <- master$.weight * 2
 
@@ -578,7 +577,7 @@ test_that("the schedule survives the design file and replay reproduces it", {
   expect_identical(replayed$id, master$id)
 })
 
-test_that("a materialized occasion is recorded and replays from its master", {
+test_that("a returned occasion is recorded and replayed from its master", {
   frame <- occasion_frame()
   materialized <- execute(master_2_2(), period = 3)
 
@@ -603,7 +602,7 @@ test_that("a materialized occasion is recorded and replays from its master", {
   )
 })
 
-## Survey export of a materialized occasion
+## Survey export of a drawn occasion
 
 test_that("an occasion retains the master as its first phase", {
   master <- master_2_2()
@@ -622,7 +621,7 @@ test_that("an occasion retains the master as its first phase", {
   )
 })
 
-test_that("an occasion of a complete master carries the master's digest", {
+test_that("an occasion of a complete master has the digest of the master", {
   master <- master_2_2()
   occasion <- execute(master, period = 2)
   expect_identical(get_frame_digest(occasion), get_frame_digest(master))
@@ -631,7 +630,7 @@ test_that("an occasion of a complete master carries the master's digest", {
   expect_identical(get_frame_digest(window), get_frame_digest(master))
 })
 
-test_that("an occasion exports by ultimate clusters on its own rows", {
+test_that("an occasion is exported by ultimate clusters on its rows", {
   skip_if_not_installed("survey")
   frame <- occasion_frame()
   frame$mos <- rep(c(rep(1, 190), rep(60, 10)), 2)
@@ -739,8 +738,8 @@ test_that("an occasion's replicate weights resample its primary units", {
     as_svrepdesign(occasion, type = "rwyb"),
     class = "samplyr_error_occasion_replicate_type"
   )
-  # The primary units alone leave mrbbootstrap only the first stage, which
-  # survey reported in a warning of its own.
+  # With the primary units alone, mrbbootstrap has only the first stage, which
+  # survey reported in a separate warning.
   for (x in list(occasion, execute(master_2_2(), period = 1:2))) {
     expect_error(
       as_svrepdesign(x, type = "mrbbootstrap", replicates = 20),
@@ -787,7 +786,7 @@ test_that("an occasion's replicate weights resample its primary units", {
   )
 })
 
-test_that("an occasion of one primary unit is refused by name", {
+test_that("an occasion of one primary unit is rejected by name", {
   skip_if_not_installed("survey")
   schedule <- data.frame(
     panel = rep(1:2, times = 2),
@@ -820,7 +819,7 @@ test_that("nest reaches the ultimate-cluster export and not the two-phase one", 
   )
 })
 
-test_that("an occasion exports through twophase() with its exact weights", {
+test_that("an occasion is exported through twophase() with its exact weights", {
   skip_if_not_installed("survey")
   master <- master_2_2()
   materialized <- execute(master, period = 1)
@@ -845,7 +844,7 @@ test_that("an occasion exports through twophase() with its exact weights", {
   expect_gt(unname(survey::SE(total)), 0)
 })
 
-test_that("the activation phase carries the frozen blocks, not a filter", {
+test_that("the activation phase has the recorded blocks, not a filter", {
   skip_if_not_installed("survey")
   master <- master_2_2()
   materialized <- execute(master, period = 1)
@@ -859,7 +858,7 @@ test_that("the activation phase carries the frozen blocks, not a filter", {
   expect_equal(length(unique(strata2)), length(blocks))
   expect_setequal(unique(svy$phase2$fpc$popsize[, 1]), unique(blocks))
 
-  # A hand-written filter of the same rows is a modified sample and is refused.
+  # A hand-written filter of the same rows is a modified sample and is an error.
   filtered <- dplyr::filter(master, .panel %in% c(1L, 2L))
   expect_error(
     as_svydesign(filtered),
@@ -967,7 +966,7 @@ test_that("an occasion of a multistage master matches a hand-written twophase()"
   expect_equal(unname(survey::SE(total)), unname(survey::SE(reference_total)))
 })
 
-test_that("the two-phase occasion export refuses unequal master probabilities", {
+test_that("the two-phase occasion export rejects unequal master probabilities", {
   skip_if_not_installed("survey")
   frame <- occasion_frame()
   frame$mos <- rep(c(rep(1, 190), rep(60, 10)), 2)
@@ -986,7 +985,7 @@ test_that("the two-phase occasion export refuses unequal master probabilities", 
   # The default export does not depend on the master's method.
   expect_s3_class(as_svydesign(materialized), "survey.design2")
 
-  # A method with no linearization treatment refuses on that ground instead.
+  # A method with no linearization treatment is an error for that reason.
   spatial <- sampling_design() |>
     draw(n = 40, method = "lpm2", spread = c(score, value)) |>
     execute(frame, seed = 5, panels = rotation_2_2())
@@ -1004,7 +1003,7 @@ test_that("an occasion inherits the restrictions of any second phase", {
   skip_if_not_installed("survey")
   materialized <- execute(master_2_2(), period = 1)
 
-  # Activation joints are computed from the master, not a materialized occasion.
+  # Activation joints are computed from the master, not a drawn occasion.
   expect_error(
     joint_expectation(materialized),
     class = "samplyr_error_occasion_joint_unsupported"
@@ -1012,7 +1011,7 @@ test_that("an occasion inherits the restrictions of any second phase", {
   # Variance components assume nested stages, and a phase is not a stage.
   expect_error(
     varcomp(materialized),
-    class = "samplyr_error_varcomp_two_phase"
+    class = "samplyr_error_varcomp_twophase"
   )
 
   # An occasion of a master that is itself a second phase would be a third.
@@ -1030,7 +1029,7 @@ test_that("an occasion inherits the restrictions of any second phase", {
   )
 })
 
-test_that("an occasion without its master refuses rather than exporting", {
+test_that("an occasion without its master is rejected, not exported", {
   skip_if_not_installed("survey")
   materialized <- execute(master_2_2(), period = 2)
 
@@ -1080,7 +1079,7 @@ test_that("an occasion names its master's systematic stage once", {
   expect_no_match(conditionMessage(warning), "phase")
 })
 
-test_that("weights shared from an occasion without its master are refused", {
+test_that("weights shared from an occasion without its master are rejected", {
   skip_if_not_installed("survey")
   materialized <- execute(master_2_2(), period = 2)
   metadata <- attr(materialized, "metadata")
@@ -1111,7 +1110,7 @@ test_that("an occasion whose rows are not the master's is caught", {
   )
 })
 
-test_that("srvyr export of an occasion takes the route as_svydesign() takes", {
+test_that("the srvyr export of an occasion follows the route of as_svydesign()", {
   skip_if_not_installed("survey")
   skip_if_not_installed("srvyr")
   materialized <- execute(master_2_2(), period = 1)
@@ -1146,7 +1145,7 @@ test_that("analysis columns added to an occasion reach the exported design", {
   )
 })
 
-test_that("a selection drawn whole exports as the single-phase design it is", {
+test_that("a census selection is exported as a single-phase design", {
   skip_if_not_installed("survey")
   frame <- occasion_frame()
 
@@ -1172,7 +1171,7 @@ test_that("a selection drawn whole exports as the single-phase design it is", {
   )
   live <- execute(program, period = 2)
 
-  # The partitioned selection is two-phase, the whole one stays single-phase.
+  # The partitioned selection is two-phase, the complete one stays single-phase.
   expect_s3_class(as_svydesign(live$a, method = "full"), "twophase2")
   expect_s3_class(as_svydesign(live$b), "survey.design")
   expect_equal(
@@ -1183,7 +1182,7 @@ test_that("a selection drawn whole exports as the single-phase design it is", {
 
 ## What the documented limits of the occasion export actually are
 
-test_that("an occasion of a master with no schedule is refused, so `panel` is never NA", {
+test_that("an occasion of a master with no schedule is rejected, so `panel` is never NA", {
   # `stack_periods()` documents `panel` as always present.
   bare <- sampling_design() |>
     draw(n = 10) |>
@@ -1193,8 +1192,8 @@ test_that("an occasion of a master with no schedule is refused, so `panel` is ne
     class = "samplyr_error_occasion_no_schedule"
   )
 
-  # Only a whole selection would carry NA, and it is refused for spanning
-  # selections.
+  # Only a complete selection would have NA, and it is an error for
+  # spanning selections.
   st <- data.frame(
     panel = rep(1:2, times = 3),
     period = rep(1:3, each = 2),
@@ -1237,8 +1236,8 @@ test_that("an occasion of a master with no schedule is refused, so `panel` is ne
 
 test_that("an occasion total's variance is positive and ignores the outcome's level", {
   skip_if_not_installed("survey")
-  # Unequal stratum takes: survey 4.5's own phase-1 term made this variance
-  # negative and dependent on the outcome's level.
+  # Unequal stratum sample sizes: survey 4.5's own phase-1 term made this
+  # variance negative and dependent on the outcome's level.
   set.seed(20260820)
   population <- data.frame(
     uid = sprintf("a%04d", 1:1000),
@@ -1275,7 +1274,7 @@ test_that("an occasion total's variance is positive and ignores the outcome's le
 
 ## An occasion that activates every panel is the master's own design
 
-test_that("an occasion activating every panel exports as its master", {
+test_that("an occasion activating every panel is exported as its master", {
   skip_if_not_installed("survey")
   frame <- data.frame(
     id = 1:400,

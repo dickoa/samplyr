@@ -1,118 +1,123 @@
 ## Selection probabilities and expected hits resolved from a design
 
-# Resolve cross-frame chances with execution's allocation machinery.
-# Frame digests cannot serve because they may bin chances under internal keys.
+# Resolve the values in other frames with the allocation code of execution.
+# Frame digests are not used, because they can bin values under internal keys.
 
 #' Inclusion probabilities or expected hits without sampling
 #'
 #' @description
-#' Returns, for each unit of a register, the expected number of times a
-#' design selects it. The value is computed from the design and not observed
-#' from a sample. It draws no random numbers, and it needs no execution.
+#' `exante_expectation()` returns, for each unit of a register, the expected
+#' number of times the design selects it. The value is computed from the
+#' design, not observed in a sample, so no random numbers are drawn and no
+#' execution is required.
 #'
-#' When no method of the design can select a unit more than once, that
-#' number is the unit's selection probability, its first-order inclusion
-#' probability. Under a method drawn with replacement or with minimum
-#' replacement, it is the unit's expected number of hits, and it can exceed
-#' one. The column `expectation_kind` says which of the two the result
-#' holds.
+#' When no method of the design can select a unit more than once, the value
+#' is the first-order inclusion probability of the unit. When a stage is
+#' drawn with replacement or with minimum replacement, the value is the
+#' expected number of hits of the unit, which can exceed one. The column
+#' `expectation_kind` identifies which of the two the result contains.
 #'
-#' By default, every stage must supply exact values. Approximate targets
-#' require `allow_approximate = TRUE` and are labeled in the result.
+#' By default, `exante_expectation()` requires exact values. Set
+#' `allow_approximate = TRUE` to use the targets of `pps_sps`, `pps_pareto`
+#' or registered methods that declare approximate probabilities. The result
+#' labels them.
 #'
-#' The values check a design against its frame before fieldwork, give the
-#' weights a sample will carry, and let [compare_designs()] compare two
-#' designs unit by unit. A survey covering one population through several
-#' registers needs them too, since the expected multiple-frame estimator
-#' uses a unit's chance in the frames it was *not* selected from, which
-#' [exante_overlaps()] resolves for a whole [stack_frames()] collection.
+#' Use the values to check a design against its frame before fieldwork, to
+#' see the weights of a future sample, and to compare two designs unit by unit
+#' with [compare_designs()]. A survey of one population through several
+#' registers also requires them: the expected multiple-frame estimator uses
+#' the inclusion probability of a unit in the frames it was *not* selected
+#' from (Lohr 2021), and [exante_overlaps()] computes these values for a whole
+#' [stack_frames()] collection.
 #'
 #' @details
-#' The value multiplies the chances of the stages. For a two-stage design it
-#' is the chance the unit's cluster is selected times its chance within the
-#' cluster. Expected hits multiply the same way, because each hit of a
-#' cluster gets its own selection at the next stage. The value is therefore
-#' the expected number of rows the unit has in a sample, and the values sum
-#' to the expected number of rows, which is the sample size only when the
-#' design fixes the number of rows. One cluster drawn from a cluster of one
-#' unit and a cluster of four gives values that sum to 2.5, and a sample of
-#' one row or of four.
+#' The value is the product of the values of the stages. For a two-stage
+#' design, it is the probability that the cluster of the unit is selected
+#' times the probability of the unit within the cluster. Expected hits
+#' multiply in the same way, because each hit of a cluster has a separate
+#' selection at the next stage. The value is therefore the expected number of
+#' rows of the unit in a sample, and the values sum to the expected number of
+#' rows. This sum is the sample size only when the number of rows is fixed by
+#' the design. With one cluster drawn from a cluster of one unit and a
+#' cluster of four, the values sum to 2.5, and a sample has one row or four.
 #'
-#' The stage-by-stage quantities come from the same allocation and chance
-#' resolvers execution uses, so the weights of an executed sample reproduce
-#' these numbers, and each row of a unit has `.weight` equal to one over the
-#' unit's value. Agreement with weights verifies that the same targets were
-#' used.
-#' It does not establish that approximate targets are the method's actual
-#' inclusion probabilities.
+#' The values of each stage come from the same allocation and probability
+#' computations as in [execute()]. For an unadjusted single-phase sample, the
+#' weights reproduce them: each row of a unit has a `.weight` equal to one over
+#' the value of the unit. Agreement with the weights shows that the same targets
+#' were used. It does not show that approximate targets are the actual inclusion
+#' probabilities of the method.
 #'
-#' A unit whose stage chances are all positive but whose product is too
-#' small to store as a number is refused, instead of passing as a chance of
-#' zero. [execute()] refuses the weight of such a unit in the same way.
+#' A unit whose stage values are all positive, but whose product is too small
+#' to be stored as a number, stops `exante_expectation()` with an error
+#' instead of passing as a value of zero. [execute()] stops with an error on
+#' the weight of such a unit in the same way.
 #'
 #' Panels and occasions are assigned by [execute()] and are not part of a
 #' design, so the value is that of the whole selection. The weights of an
-#' occasion also carry the activation of its panels, as [panel_assignment]
-#' describes, so they need not equal one over this value.
+#' occasion also include the activation of its panels, as described in
+#' [panel_assignment], so they need not equal one over this value.
 #'
-#' A phase-1 sample given as the register is the frame of the second phase,
-#' so the value is the chance given that phase-1 sample. The weights of the
-#' second phase carry phase 1 too, so they need not equal one over this
-#' value.
+#' With a phase-1 sample as `frame`, the inclusion probabilities or expected
+#' hits are conditional on that sample. The phase-2 weights also include the
+#' phase-1 weights, so they need not equal one over this value.
 #'
-#' At a stage that sets `reserve` in [draw()], the value is the chance
-#' of the whole list, the take plus its reserve, as `.weight_k` records it.
-#' The take's share of it is `n / (n + reserve)` in a pool large enough for
-#' the whole list.
+#' At a stage with `reserve` in [draw()], the value is the probability of the
+#' whole list, the main sample and its reserve, as recorded in `.weight_k`.
+#' In a pool large enough for the whole list, the share of the main sample is
+#' `n / (n + reserve)`.
 #'
-#' [frame_summary()] answers a different question. It reports the pools and
-#' chances a design resolves, at whatever resolution the digest retained, and
-#' returns no unit rows at all where that was a quantile summary.
+#' [frame_summary()] reports the pools and the values resolved by a design,
+#' at the resolution kept in the digest, and returns no unit rows when the
+#' digest has a quantile summary.
 #'
 #' # Approximate probabilities
 #'
-#' `pps_sps` and `pps_pareto`, and custom methods declaring approximate
-#' probabilities, are refused by default. With `allow_approximate = TRUE`,
-#' their targets are returned and compounded across stages. The whole result
-#' is labeled `"approximate"` if any stage has this probability contract,
-#' including rows selected with certainty. Estimators using these targets
-#' need not be design-unbiased. Methods declaring `"unknown"` probabilities
-#' remain unsupported even with this opt-in.
+#' `pps_sps`, `pps_pareto` and registered methods that declare approximate
+#' probabilities stop with an error by default. With
+#' `allow_approximate = TRUE`, their targets are returned and multiplied
+#' across stages. The whole result is labeled `"approximate"` if any stage
+#' has approximate probabilities, including the rows selected with certainty.
+#' Estimators that use these targets need not be design-unbiased. Methods
+#' that declare `"unknown"` probabilities are not supported, even with this
+#' option.
 #'
-#' # What it refuses
+#' # Designs not supported
 #'
-#' It refuses a method whose registered probabilities are `"unknown"`, and a
-#' design given several registers, one per stage, because the compounding runs
-#' along the rows of one register and the rows of two do not correspond. A stage
-#' that sets `on_capped = "error"` in [draw()] and has a candidate pool smaller
-#' than its take cannot be executed on the frame, so it is refused, as
-#' [execute()] refuses it.
+#' `exante_expectation()` stops with an error on a method whose registered
+#' probabilities are `"unknown"`, and on a design with several registers, one
+#' per stage, because the product is computed along the rows of one register
+#' and the rows of two registers do not correspond. `allow_approximate`
+#' does not change the first case. With `on_capped = "error"` in [draw()],
+#' `exante_expectation()` stops with an error if a pool contains fewer units
+#' than the requested sample size, as [execute()] does.
 #'
 #' @param design A `sampling_design` with a complete [draw()] on every stage.
 #' @param frame The register, a data frame.
 #' @param ... Must be empty. Arguments after it are matched by exact name.
-#' @param key The column of `frame` identifying the population unit, bare
-#'   or as `.data[[v]]`, or several with `c()` that together identify it,
-#'   such as `c(region, ea_id)`. It must identify each row once, and no key
-#'   column can be named `expectation`, `expectation_kind` or
+#' @param key The column of `frame` that identifies the population unit, bare
+#'   or as `.data[[v]]`, or several columns with `c()` that identify it
+#'   together, such as `c(region, ea_id)`. It must identify each row once, and
+#'   no key column can be named `expectation`, `expectation_kind` or
 #'   `expectation_quality`.
-#' @param allow_approximate Logical, default `FALSE`. Explicitly accept
-#'   approximate probability targets, with the limitations the section
-#'   "Approximate probabilities" gives.
+#' @param allow_approximate Logical, default `FALSE`. Set to `TRUE` to accept
+#'   approximate probability targets, with the limitations given in the
+#'   section on approximate probabilities.
 #'
-#' @return A tibble with the key columns, `expectation`,
-#'   `expectation_kind` and `expectation_quality` (`"exact"` or
-#'   `"approximate"`), one row per unit in the register's own order.
-#'   `expectation_kind` is `"expected_hits"` when a stage of the design can
-#'   select a unit more than once, and `"inclusion_probability"` otherwise.
-#'   It is the same on every row. Quality reflects the weakest stage's
-#'   probability contract.
+#' @return A tibble with the key columns, `expectation`, `expectation_kind`
+#'   and `expectation_quality` (`"exact"` or `"approximate"`), one row per
+#'   unit in the order of the register. `expectation_kind` is
+#'   `"expected_hits"` when a stage of the design can select a unit more than
+#'   once, and `"inclusion_probability"` otherwise. It is the same on every
+#'   row. `expectation_quality` is the least exact `probabilities` value over
+#'   the stages, as reported for each stage by [frame_summary()].
 #'
 #' @references
 #' Lohr, S. L. (2021). Multiple-frame surveys for a multiple-data-source
 #' world. *Survey Methodology*, 47(2), 229-263.
 #'
 #' @examples
+#' ## Expected values of a single-stage PPS design
 #' register <- data.frame(
 #'   person_id = 1:40,
 #'   size = rep(c(2, 5, 3, 8), times = 10),
@@ -125,7 +130,7 @@
 #'
 #' head(exante_expectation(design, register, key = person_id))
 #'
-#' # The design's own sample carries the same numbers, as 1 / .weight.
+#' # The sample of the design has the same values, as 1 / .weight.
 #' sample <- execute(design, register, seed = 1)
 #' resolved <- exante_expectation(design, register, key = person_id)
 #' all.equal(
@@ -133,9 +138,9 @@
 #'   1 / sample$.weight
 #' )
 #'
-#' # Four blocks drawn with replacement, then two persons in each hit of a
-#' # block. A block can be hit more than once, so the values are expected
-#' # hits, and those of the large block exceed one.
+#' ## Four blocks drawn with replacement, then two persons in each hit
+#' # A block can be hit more than once, so the values are expected hits, and
+#' # those of the large block exceed one.
 #' two_stage <- sampling_design() |>
 #'   add_stage("Blocks") |>
 #'   cluster_by(block) |>
@@ -168,10 +173,10 @@ exante_expectation <- function(
     rlang::enquo(key),
     class = "samplyr_error_exante_key",
     why = c(
-      "i" = "It identifies each unit of {.arg frame} in the result, one row
-             per unit.",
+      "i" = "The key identifies each unit of {.arg frame} in the result, one
+             row per unit.",
       "i" = "Use a bare column of {.arg frame} with one value per row, or
-             {.code c()} of columns that together name each row."
+             {.code c()} of columns that identify each row together."
     )
   )
   generated <- c("expectation", "expectation_kind", "expectation_quality")
@@ -204,7 +209,7 @@ exante_expectation <- function(
 #' The compound expectation of every row of one register
 #'
 #' Returns the key values and the expectations separately, so the callers
-#' that join on the key do not have to take the column name apart again.
+#' that join on the key do not split the column name again.
 #' @noRd
 resolve_exante_expectation <- function(
   design,
@@ -240,8 +245,8 @@ resolve_exante_expectation <- function(
     expectation <- expectation * chance
     log_sum <- log_sum + log(chance)
   }
-  # A product of positive chances that leaves the normal range of a double
-  # would read as a chance of zero, or lose most of its digits.
+  # A product of positive values outside the normal range of a double would
+  # read as zero, or lose most of its digits.
   small <- which(expectation < .Machine$double.xmin & is.finite(log_sum))
   if (length(small) > 0L) {
     expectation[small] <- exp(log_sum[small])
@@ -250,10 +255,10 @@ resolve_exante_expectation <- function(
       abort_samplyr(
         c(
           "The expectations of {lost} unit{?s} cannot be stored as a number.",
-          "x" = "Every stage gives the unit a positive chance, and their
+          "x" = "The value of the unit is positive at every stage, and the
                  product is below the smallest normal double.",
-          "i" = "Check the measures of size and rates that give a unit a
-                 chance this small."
+          "i" = "Check the measures of size and the rates that give a unit such
+                 a small value."
         ),
         class = "samplyr_error_exante_unsupported",
         call = call
@@ -309,10 +314,11 @@ resolve_exante_register <- function(
   if (supplied$n_supplied > 1L) {
     abort_samplyr(
       c(
-        "{.fn exante_expectation} resolves one register.",
+        "{.fn exante_expectation} accepts one register.",
         "x" = "{supplied$n_supplied} were given, one per stage.",
-        "i" = "The expectation is compounded along the rows of a register,
-               and the rows of two registers do not correspond."
+        "i" = "The expectation is the product of the stage values along the
+               rows of a register, and the rows of two registers do not
+               correspond."
       ),
       class = "samplyr_error_exante_unsupported",
       call = call
@@ -344,7 +350,7 @@ resolve_exante_register <- function(
   schedule <- effective$schedule
   stage_frames <- effective$stage_frames
   frames_by_stage <- effective$by_stage
-  # An empty register has no pools, so the strata a take names are not read.
+  # An empty register has no pools, so the strata of a sample size are not read.
   if (nrow(register) == 0L) {
     return(list(
       design = design,
@@ -354,7 +360,7 @@ resolve_exante_register <- function(
       stages = vector("list", length(design$stages))
     ))
   }
-  # A design that refuses to execute on this frame has no expectations.
+  # A design that execute() rejects on this frame has no expectations.
   check_schedule_strata_known(schedule, stage_frames, design, call = call)
   refuse_capped_stages(
     design,
@@ -412,8 +418,10 @@ exante_expectation_quality <- function(
   if (any(quality == "approximate") && !allow_approximate) {
     abort_samplyr(
       c(
-        "The design supplies approximate targets, not exact inclusion probabilities or expected hits.",
-        "i" = "Set {.code allow_approximate = TRUE} to accept these targets explicitly. Estimates using them need not be design-unbiased."
+        "The design gives approximate targets, not exact inclusion
+         probabilities or expected hits.",
+        "i" = "Set {.code allow_approximate = TRUE} to accept these targets.
+               Estimates that use them need not be design-unbiased."
       ),
       class = "samplyr_error_exante_approximate",
       call = call
@@ -455,8 +463,8 @@ check_exante_design_complete <- function(design, call = caller_env()) {
     abort_samplyr(
       c(
         "The design has no complete {.fn draw} specification.",
-        "i" = "Expectations are resolved from the design, so every stage
-               needs a {.fn draw}."
+        "i" = "Expectations are computed from the design, so every stage
+               requires a {.fn draw}."
       ),
       class = "samplyr_error_exante_unsupported",
       call = call
@@ -506,9 +514,11 @@ check_exante_key <- function(
     abort_samplyr(
       c(
         "{.arg key} must identify a unit once.",
-        "x" = "{.field {key_col}} repeat{?s/} {sum(repeated)} value{?s}.",
-        "i" = "A register enumerates the population, so a repeated key is two
-               rows for one unit and its expectation would be ambiguous."
+        "x" = "{.field {key_col}} {?has/have} {sum(repeated)} repeated
+               value{?s}.",
+        "i" = "A register lists each unit of the population once, so a repeated
+               key gives two rows for one unit, and its expectation would be
+               ambiguous."
       ),
       class = "samplyr_error_exante_key",
       call = call
@@ -517,13 +527,12 @@ check_exante_key <- function(
   keys
 }
 
-#' One chance per register row, from the pools of one stage
+#' One value per register row, from the pools of one stage
 #'
-#' With one register every row belongs to some pool, at every stage: the
+#' With one register, every row belongs to a pool at every stage, because the
 #' parent groups of a later stage partition the register. The initial `NA` is
-#' therefore not a default for anything, it is what would surface if that ever
-#' stopped being true, and an `NA` probability is visible where a `1` would
-#' quietly claim certainty.
+#' therefore not a default. It would appear only if that property failed,
+#' and an `NA` probability is visible where a `1` would claim certainty.
 #' @noRd
 exante_stage_chances <- function(resolved, n_rows) {
   chances <- rep(NA_real_, n_rows)
@@ -533,11 +542,12 @@ exante_stage_chances <- function(resolved, n_rows) {
   chances
 }
 
-#' Which rows of a register a stage takes with certainty
+#' Which rows of a register are selected with certainty at a stage
 #'
-#' By the rule the digest applies: an inclusion probability of one is
-#' certainty, and an expected hit count of one is not, so a stage drawn with
-#' replacement takes with certainty only the units its declared rule names.
+#' By the rule of the digest: an inclusion probability of one is certainty,
+#' and an expected number of hits of one is not, so at a stage drawn with
+#' replacement only the units of the declared certainty rule are selected
+#' with certainty.
 #' @noRd
 exante_stage_certainty <- function(resolved, draw_spec, n_rows) {
   flags <- rep(FALSE, n_rows)
@@ -575,78 +585,117 @@ exante_parent_registry <- function(resolved) {
 
 ## Resolving a whole stack
 
-#' Resolve overlap probabilities from the designs, instead of stating them
+#' Compute the overlap values from the frame registers
 #'
 #' @description
-#' Builds the overlap specification [stack_frames()] takes as `overlaps`.
-#' Instead of naming columns that already hold the chance each unit had in
-#' every frame, it names the registers, and samplyr resolves the chances from
-#' each component's own design with [exante_expectation()].
+#' `exante_overlaps()` specifies the `overlaps` argument of [stack_frames()]
+#' by giving the register of each frame. `stack_frames()` then computes, from
+#' the design of each component, the inclusion probability of every sampled
+#' unit in every frame, including the frames from which the unit was not
+#' selected. The expected multiple-frame estimator requires these values,
+#' and a sample does not contain them for the other frames.
 #'
-#' This is the capability the expected multiple-frame estimator needs and that a
-#' sample alone cannot supply: the probability a unit would have had in a
-#' frame it was not selected from. Exact inclusion probabilities are required
-#' by default. With `allow_approximate = TRUE`, approximate targets may be
-#' used instead. The resulting estimator need not be design-unbiased.
-#' A component's own resolved chance must equal the reciprocal of its
-#' execution weight. This consistency check cannot establish the exactness
-#' of approximate targets. A component that is an occasion of a rotating
-#' sample fails this check when the activation of its panels changed its
-#' weights. Its chances are then stated with [declared_overlaps()].
+#' To supply the values as columns of the samples, use [declared_overlaps()].
 #'
-#' A frame drawn with replacement or with minimum replacement is resolved
-#' to expected hits, which can exceed one. The expected estimator divides
-#' each selected row by the sum of the unit's values over the frames, and
-#' that sum is the expected number of rows the unit has in the stack.
+#' @details
+#' The values are computed with [exante_expectation()], on the stages that
+#' the component has executed. For a frame drawn with replacement or with
+#' minimum replacement, the value is the expected number of hits of the unit
+#' in that frame, which can exceed 1. A member of a frame with inclusion
+#' probability 0 in that frame, such as a unit of size zero, has value 0.
 #'
-#' A component that is a partial sample is resolved on the stages it
-#' executed, the chance its weights hold. A unit listed in a register with
-#' no chance there, such as a unit of size zero, takes zero in that frame.
+#' For the units selected from a frame, the value computed in that frame
+#' must equal `1 / .weight`, or `stack_frames()` stops with an error. This
+#' check does not show that approximate targets are exact. A component that
+#' is an occasion of a rotating sample fails it when the activation of its
+#' panels changed its weights. Stack the master sample instead, for estimates
+#' of the master sample. A stack exported with
+#' [`as_svydesign()`][as_svydesign.frame_stack()] or
+#' [`as_svrepdesign()`][as_svrepdesign.frame_stack()] must contain no
+#' occasion, because an occasion is a two-phase sample, so declaring its
+#' values with [declared_overlaps()] gives a stack that cannot be exported.
 #'
-#' Resolved stacks retain two named, per-frame vectors in their `overlaps`
-#' attribute, `expectation_quality` and `expectation_kind`. Survey exports
-#' retain the first in the `samplyr_overlap_expectation_quality` attribute.
-#' Printing a stack identifies accepted approximate probabilities and names
-#' the frames resolved to expected hits.
+#' @section Checks of the registers:
+#' `stack_frames()` compares each register with the frame digest of its
+#' component.
 #'
-#' @param frames A named list of population registers, one per component of
-#'   the stack, using the same names. Every unit listed in a register must
-#'   be marked as a member of that frame, even if its chance there is zero.
-#'   Supply the original frame in its original row order for full
-#'   verification against the recorded fingerprint. A register with
-#'   reordered rows or extra columns can pass the available checks and
-#'   still raise `samplyr_warning_register_unverified`, because the digest
-#'   cannot confirm which chance belongs to each key. The same warning is
-#'   raised when no usable digest is available. The survey exports then
-#'   refuse `estimator = "expected"` on the stack
-#'   (`samplyr_error_register_unverified`), since that estimator reads the
-#'   chance of every unit, selected or not. A register whose chances read
-#'   no design column is not affected. If the checks detect a
-#'   mismatch in row count, required design columns, pool sizes or
-#'   selection chances, the register is refused.
+#' - A register identical to the frame used by [execute()], in content and
+#'   row order, is verified unit by unit.
+#' - If the row count, a design column, a selection pool or a first-order
+#'   value differs, `stack_frames()` stops with an error.
+#' - A register with reordered rows or extra columns, with the same pools
+#'   and values, gives the warning `samplyr_warning_register_unverified`,
+#'   because the digest contains no unit keys. The warning is not given when
+#'   the design of the frame uses no frame column, as with simple random
+#'   sampling without strata.
+#' - A component without a usable frame digest gives the same warning.
+#'
+#' After this warning, [`as_svydesign()`][as_svydesign.frame_stack()] and
+#' [`as_svrepdesign()`][as_svrepdesign.frame_stack()] stop with an error for
+#' `estimator = "expected"` on the stack, because that estimator uses the
+#' values of all units of the register, selected or not.
+#'
+#' @param frames A named list of population registers, one data frame per
+#'   component of the stack, with the names of the components. A register
+#'   must list every member of its frame, and every unit it lists must be
+#'   flagged as a member of that frame. Pass the frame used by [execute()],
+#'   in its original row order, so that it is verified unit by unit.
 #' @param ... Must be empty. Arguments after it are matched by exact name.
-#' @param by Named strings matching the stack's key to the columns holding
-#'   it in the registers, in the same direction as a join:
-#'   `by = c(person_id = "person_id")`, or one pair per column of a
-#'   compound key, `by = c(region = "region", ea_id = "ea")`.
-#' @param allow_approximate Logical, default `FALSE`. Allow approximate
-#'   probability targets when resolving the component designs. See
-#'   [exante_expectation()] for the statistical limitations.
+#' @param by A named character vector that maps the key columns of the stack
+#'   to the register columns, in the direction of a join:
+#'   `by = c(person_id = "person_id")`, or one element per column of a
+#'   compound key, `by = c(region = "region", ea_id = "ea")`. The register
+#'   column must identify the same unit as the key column, including the
+#'   units selected only from another frame.
+#' @param allow_approximate Logical, default `FALSE`. Set to `TRUE` to accept
+#'   approximate probability targets. The expected estimator is then not
+#'   necessarily design-unbiased. See [exante_expectation()] for the methods
+#'   concerned.
 #'
-#' @return An object of class `samplyr_exante_overlap_spec`, for
-#'   `stack_frames()`'s `overlaps` argument.
+#' @return An object of class `samplyr_exante_overlap_spec`, passed as
+#'   `overlaps` to [stack_frames()], which computes the values. The stack
+#'   records in its `overlaps` attribute two named vectors with one element
+#'   per frame, `expectation_quality` and `expectation_kind`.
+#'   [`as_svydesign()`][as_svydesign.frame_stack()] and
+#'   [`as_svrepdesign()`][as_svrepdesign.frame_stack()] store the first in the
+#'   attribute `samplyr_overlap_expectation_quality` of the survey design.
 #'
 #' @examples
-#' exante_overlaps(
-#'   frames = list(
-#'     area = data.frame(person_id = 1:10),
-#'     list = data.frame(person_id = 5:14)
-#'   ),
-#'   by = c(person_id = "person_id")
+#' ## Two registers of one population
+#' # Persons 1 to 40 are in register a, persons 21 to 60 in register b.
+#' population <- data.frame(
+#'   id = 1:60,
+#'   in_a = 1:60 <= 40,
+#'   in_b = 1:60 > 20,
+#'   y = 1:60
 #' )
+#' register_a <- population[population$in_a, ]
+#' register_b <- population[population$in_b, ]
 #'
-#' @seealso [exante_expectation()] for one register,
-#'   [declared_overlaps()] for naming columns that already hold them
+#' a <- sampling_design() |> draw(n = 10) |> execute(register_a, seed = 1)
+#' b <- sampling_design() |> draw(n = 20) |> execute(register_b, seed = 2)
+#'
+#' stack <- stack_frames(
+#'   a = a,
+#'   b = b,
+#'   membership = c(a = "in_a", b = "in_b"),
+#'   key = id,
+#'   overlaps = exante_overlaps(
+#'     frames = list(a = register_a, b = register_b),
+#'     by = c(id = "id")
+#'   )
+#' )
+#' stack
+#'
+#' # The expected estimator weights a person in both registers by
+#' # 1 / (10 / 40 + 20 / 40) = 4 / 3, in a alone by 4 and in b alone by 2.
+#' if (requireNamespace("survey", quietly = TRUE)) {
+#'   survey::svytotal(~y, as_svydesign(stack, estimator = "expected"))
+#' }
+#' sum(population$y)
+#'
+#' @seealso [exante_expectation()] for one register, [declared_overlaps()]
+#'   to supply the values as columns
 #'
 #' @family multiple frames
 #' @export
@@ -657,10 +706,10 @@ exante_overlaps <- function(frames, ..., by, allow_approximate = FALSE) {
     abort_samplyr(
       c(
         "{.arg by} must be given.",
-        "i" = "Match the stack's key to the registers' column as a join
-               does: {.code by = c(key_column = \"register_column\")}.",
-        "i" = "It is never inferred: two tables sharing a column name is not
-               evidence that the column means the same thing in both."
+        "i" = "Map each key column of the stack to a register column, as in a
+               join: {.code by = c(key_column = \"register_column\")}.",
+        "i" = "{.fn exante_overlaps} does not infer {.arg by} from column
+               names that the samples and the registers share."
       ),
       class = "samplyr_error_stack_frames_overlaps"
     )
@@ -675,7 +724,7 @@ exante_overlaps <- function(frames, ..., by, allow_approximate = FALSE) {
     abort_samplyr(
       c(
         "{.arg frames} must be a named list of registers, one per frame.",
-        "i" = "{.code frames = list(area = area_register, list =
+        "i" = "For example, {.code frames = list(area = area_register, list =
                list_register)}."
       ),
       class = "samplyr_error_stack_frames_overlaps"
@@ -685,16 +734,15 @@ exante_overlaps <- function(frames, ..., by, allow_approximate = FALSE) {
     named <- names(frames)[!is.na(names(frames))]
     abort_samplyr(
       c(
-        "{.arg frames} must name each register once.",
+        "Each register in {.arg frames} must have a different name.",
         "x" = if (anyNA(names(frames))) {
           "A register has a missing name."
         } else {
-          "{.val {unique(named[duplicated(named)])}} {?names/name} more
-           than one register."
+          "The name{?s} {.val {unique(named[duplicated(named)])}} {?is/are}
+           given to more than one register."
         },
-        "i" = "Each name is the frame whose design the register is resolved
-               against, so two registers of one name leave it unknown which
-               one the frame drew from."
+        "i" = "The name of a register identifies the frame, and the values
+               are computed from the design of the component of that frame."
       ),
       class = "samplyr_error_stack_frames_overlaps"
     )
@@ -711,10 +759,10 @@ exante_overlaps <- function(frames, ..., by, allow_approximate = FALSE) {
   ) {
     abort_samplyr(
       c(
-        "{.arg by} must be named strings, one per column of the stack's
-         key, each mapped to a register column of its own.",
-        "i" = "Match the stack's key to the registers' columns as a join
-               does: {.code by = c(key_column = \"register_column\")}, or
+        "{.arg by} must be a named character vector with one element per key
+         column of the stack, each mapped to a different register column.",
+        "i" = "Map each key column to a register column, as in a join:
+               {.code by = c(key_column = \"register_column\")}, or
                {.code by = c(region = \"region\", ea_id = \"ea\")} for a
                key of two columns."
       ),
@@ -740,11 +788,10 @@ is_exante_overlap_spec <- function(x) {
 
 #' Turn a resolution request into the matrices the estimator reads
 #'
-#' Every frame's register is resolved once, against the design of the
-#' component that drew from it, and then read for every component. So a unit
-#' selected from frame A gets its frame B chance from B's own design, which is
-#' the quantity the expected estimator wants and the one a sample of A cannot
-#' contain.
+#' The values of each register are computed once, from the design of the
+#' component of that frame, and then read for every component. A unit
+#' selected from frame A thus gets its value in frame B from the design of B,
+#' which the expected estimator requires and a sample of A does not contain.
 #' @noRd
 resolve_exante_overlaps <- function(
   samples,
@@ -759,9 +806,17 @@ resolve_exante_overlaps <- function(
   if (length(extra) > 0 || length(absent) > 0) {
     abort_samplyr(
       c(
-        "{.fn exante_overlaps} must name every frame exactly once.",
-        if (length(absent) > 0) c("x" = "No register for {.val {absent}}."),
-        if (length(extra) > 0) c("x" = "No component named {.val {extra}}.")
+        "{.arg frames} of {.fn exante_overlaps} must contain one register
+         for each component of the stack.",
+        if (length(absent) > 0) {
+          c("x" = "No register is given for {.val {absent}}.")
+        },
+        if (length(extra) > 0) {
+          c(
+            "x" = "The stack has no {cli::qty(length(extra))}component{?s}
+                   named {.val {extra}}."
+          )
+        }
       ),
       class = "samplyr_error_stack_frames_overlaps",
       call = call
@@ -769,14 +824,15 @@ resolve_exante_overlaps <- function(
   }
 
   if (!setequal(names(spec$by), key) || length(spec$by) != length(key)) {
+    mapping <- paste(deparse(stats::setNames(key, key), 500L), collapse = "")
     abort_samplyr(
       c(
-        "{.arg by} must map the columns of the stack's key.",
-        "x" = "The key is {.field {key}}, and {.arg by} maps
+        "The names of {.arg by} must be the key columns of the stack.",
+        "x" = "The key is {.field {key}}, and the names of {.arg by} are
                {.field {names(spec$by)}}.",
-        "i" = "The key identifies a unit of the population in every frame,
-               so the registers are joined on it:
-               {.code by = c({key[[1]]} = \"register_column\")}."
+        "i" = "{.fn stack_frames} joins each register to the samples on the
+               key, for example with {.code by = {mapping}} when the
+               register columns have the names of the key columns."
       ),
       class = "samplyr_error_stack_frames_overlaps",
       call = call
@@ -819,12 +875,14 @@ resolve_exante_overlaps <- function(
       if (any(unresolved)) {
         abort_samplyr(
           c(
-            "A unit of a frame is missing from that frame's register.",
-            "x" = "{sum(unresolved)} unit{?s} of {.val {nm}}
-                   {cli::qty(sum(unresolved))}belong{?s/} to {.val {q}} and
-                   {cli::qty(sum(unresolved))}{?is/are} not in its register.",
-            "i" = "The register must enumerate the frame, or the chance in
-                   it cannot be resolved."
+            "The register of a frame must list every member of that frame.",
+            "x" = "{sum(unresolved)} row{?s} of {.val {nm}}
+                   {cli::qty(sum(unresolved))}{?has a unit/have units} flagged
+                   as {?a member/members} of {.val {q}} in
+                   {.field {membership[[q]]}} and missing from the register of
+                   {.val {q}}.",
+            "i" = "{.fn stack_frames} computes the values of a frame from its
+                   register."
           ),
           class = "samplyr_error_stack_frames_overlaps",
           call = call
@@ -834,12 +892,15 @@ resolve_exante_overlaps <- function(
       if (any(listed)) {
         abort_samplyr(
           c(
-            "A unit listed in a frame's register must belong to that frame.",
-            "x" = "{sum(listed)} unit{?s} of {.val {nm}}
-                   {cli::qty(sum(listed))}{?is/are} in the register of
-                   {.val {q}} and not flagged in {.field {membership[[q]]}}.",
-            "i" = "The register must enumerate the frame, so a unit it lists
-                   is a member, even with a chance of zero there."
+            "Every unit listed in the register of a frame must be a member
+             of that frame.",
+            "x" = "{sum(listed)} row{?s} of {.val {nm}}
+                   {cli::qty(sum(listed))}{?has a unit/have units} not flagged
+                   as {?a member/members} of {.val {q}} in
+                   {.field {membership[[q]]}} and listed in the register of
+                   {.val {q}}.",
+            "i" = "A unit listed in a register is a member of the frame, even
+                   when its inclusion probability in that frame is 0."
           ),
           class = "samplyr_error_stack_frames_overlaps",
           call = call
@@ -851,26 +912,28 @@ resolve_exante_overlaps <- function(
   })
   names(matrices) <- frames
 
-  # Check resolved own-frame chances against executed design weights.
+  # Check the own-frame values against the weights of the execution.
   for (nm in frames) {
     check_exante_diagonal(samples[[nm]], matrices[[nm]][, nm], nm, call = call)
     check_overlap_totals(matrices[[nm]], nm, call = call)
   }
-  # Said once every check a register can fail has passed.
+  # Warn only after every check of the registers has passed.
   if (any(unverified)) {
     warn_samplyr(
       c(
-        "The register{?s} of {.val {frames[unverified]}} could not be checked
-         unit by unit against the frame its sample was drawn from.",
-        "x" = "{cli::qty(sum(unverified))}{?It differs/They differ} from the
-               recorded frame in columns
-               or row order, while pools and chances match. The frame digest
-               records no key, so it cannot tell a reordered or extended
-               register from one whose keys or design values moved between
-               units the sample did not select.",
-        "i" = "The expected estimator reads each unit's own chance, so the
-               survey exports refuse it on this stack. Pass the frame
-               {.fn execute} used to have it checked."
+        "{.fn stack_frames} could not check the register{?s} of
+         {.val {frames[unverified]}} unit by unit against the frame used by
+         {.fn execute}.",
+        "x" = "{cli::qty(sum(unverified))}{?The register differs/The registers
+               differ} from the recorded frame in columns or row order, and
+               the selection pools and first-order values match.",
+        "i" = "The frame digest contains no unit keys. A register with
+               reordered rows or added columns cannot be distinguished from
+               one in which keys or design values were exchanged between units
+               not selected.",
+        "i" = "{.fn as_svydesign} and {.fn as_svrepdesign} stop with an error
+               for {.code estimator = \"expected\"} on this stack. Pass the
+               frame used by {.fn execute} to check the register unit by unit."
       ),
       class = "samplyr_warning_register_unverified",
       call = call
@@ -904,8 +967,8 @@ resolve_exante_overlaps <- function(
 #' The PRN each register unit faced a random selection on
 #'
 #' A unit is drawn on a stage's PRN only when the component executed that
-#' stage and the unit faced a random selection there: a positive chance and
-#' no certainty, read by `exante_stage_certainty()`. A certainty or a unit
+#' stage and the unit faced a random selection there: a positive probability
+#' and no certainty, read by `exante_stage_certainty()`. A certainty or a unit
 #' of size zero is not drawn on it.
 #' @return A data frame of the key columns, named `key_col`, and `.prn`, or
 #'   NULL when no such unit exists.
@@ -935,20 +998,21 @@ register_stage_prns <- function(sample, resolved, register_col, key_col) {
   if (length(out) > 0L) vctrs::vec_unique(vctrs::vec_rbind(!!!out))
 }
 
-#' Refuse a register that is not the frame its component was drawn from
+#' Stop on a register that is not the frame used to execute its component
 #'
-#' A register supplies the chances of the units its component did not
-#' select, which the component's weights cannot check. The component's frame
-#' digest is the reference: its design columns, row count and role
-#' fingerprint, then, when the fingerprint differs, its pools and chances.
-#' The frame execute() used, by its exact fingerprint, is checked whole. Any
-#' other register whose pools and chances match is returned as unverified,
-#' since pools and chances compared as sets cannot tie a key to its chance.
-#' @return `"exact"` for the frame execute() used, `"unverified"` when the
-#'   register could not be checked unit by unit, `"chances"` when its chances
-#'   read no column, and `"unchecked"` without a usable digest. Only an exact
-#'   register vouches for the values of columns the chances do not read,
-#'   such as a PRN.
+#' A register contains the values of the units not selected by its component,
+#' which the weights of the component cannot check. The reference is the
+#' frame digest of the component: its design columns, row count and role
+#' fingerprint, then, when the fingerprint differs, its pools and values.
+#' The frame used by execute(), by its exact fingerprint, is checked
+#' completely. Any other register with the same pools and values is returned
+#' as unverified, because pools and values compared as sets cannot match a
+#' key to its value.
+#' @return `"exact"` for the frame used by execute(), `"unverified"` when
+#'   the register could not be checked unit by unit, `"chances"` when the
+#'   values depend on no column, and `"unchecked"` without a usable digest.
+#'   Only an exact register validates the columns that the values do not
+#'   depend on, such as a PRN.
 #' @noRd
 check_register_record <- function(component, register, frame, call) {
   digest <- get_frame_digest(component)
@@ -959,11 +1023,15 @@ check_register_record <- function(component, register, frame, call) {
   if (!usable) {
     warn_samplyr(
       c(
-        "The register of {.val {frame}} could not be checked against the
-         frame its sample was drawn from.",
-        "i" = "Only a sample executed on one frame with a frame digest
-               records it. The chances are those of the register as
-               supplied."
+        "{.fn stack_frames} could not check the register of {.val {frame}}
+         against the frame used by {.fn execute}.",
+        "x" = "The sample of {.val {frame}} has no usable frame digest.",
+        "i" = "A frame digest is usable when the sample was executed on one
+               frame, without {.code frame_digest = \"none\"}, and has not
+               been modified since.",
+        "i" = "The values are computed from the register as supplied.
+               {.fn as_svydesign} and {.fn as_svrepdesign} stop with an error
+               for {.code estimator = \"expected\"} on this stack."
       ),
       class = "samplyr_warning_register_unverified",
       call = call
@@ -973,7 +1041,7 @@ check_register_record <- function(component, register, frame, call) {
   design <- executed_design(component)
   stages <- get_stages_executed(component)
   record <- digest$frames[[1]]
-  # The frame execute() used, every column and row: keys tied to chances.
+  # The frame used by execute(), every column and row: keys tied to values.
   if (
     !is_null(record$fingerprint_exact) &&
       identical(record$fingerprint_exact, frame_content_hash(register))
@@ -997,28 +1065,27 @@ check_register_record <- function(component, register, frame, call) {
   if (!is_null(problem)) {
     abort_samplyr(
       c(
-        "The register of {.val {frame}} is not the frame its sample was
-         drawn from.",
+        "The register of {.val {frame}} must be the frame used by
+         {.fn execute} for that sample.",
         "x" = problem,
-        "i" = "The expected estimator reads the chance of every unit of the
-               register, selected or not, so a design value changed on an
-               unselected unit changes it too. Pass the frame
-               {.fn execute} used."
+        "i" = "The expected estimator is computed from the values of all
+               units of the register, selected or not, so a design value
+               changed on a unit not selected changes the estimate.",
+        "i" = "Pass the frame used by {.fn execute}."
       ),
       class = "samplyr_error_register_mismatch",
       call = call
     )
   }
-  # Pools and chances read as sets cannot tie a key to its chance. A frame
-  # whose chances read no column has nothing to tie.
+  # Pools and values compared as sets cannot tie a key to its value, unless
+  # the values depend on no column.
   if (is_null(record$fingerprint_roles)) "chances" else "unverified"
 }
 
-#' How many units of the registers no frame can select
+#' The number of register units with probability 0 in every frame
 #'
-#' A unit listed in some register whose chances sum to zero over every
-#' frame can never be sampled, so it lies outside the population the
-#' expected estimator estimates.
+#' A unit whose values sum to zero over the frames cannot be selected, so it
+#' is outside the population covered by the expected estimator.
 #' @noRd
 register_uncovered_count <- function(resolved, register_col) {
   keys <- vctrs::vec_rbind(
@@ -1034,8 +1101,8 @@ register_uncovered_count <- function(resolved, register_col) {
 
 #' The design of a sample, cut to the stages it executed
 #'
-#' A partial sample's weights hold the chance of the stages it ran, so its
-#' chances in the registers are resolved on those stages alone.
+#' The weights of a partial sample include the stages it executed only, so
+#' its values in the registers are computed on those stages.
 #' @noRd
 executed_design <- function(sample) {
   design <- get_design(sample)
@@ -1043,7 +1110,7 @@ executed_design <- function(sample) {
   design
 }
 
-#' Refuse a register whose key cannot be matched to the stack's
+#' Stop on a register whose key type is not compatible with the stack key
 #' @noRd
 check_overlap_key_types <- function(
   samples,
@@ -1070,13 +1137,17 @@ check_overlap_key_types <- function(
       }
       abort_samplyr(
         c(
-          "{.field {register_col[[i]]}} cannot match the register of
-           {.val {q}} to the stack's key.",
-          "x" = "The register holds
-                 {.cls {vctrs::vec_ptype_full(register_value)}} and the
-                 stack's {.field {key_col[[i]]}} holds
-                 {.cls {vctrs::vec_ptype_full(stack_value)}}.",
-          "i" = "Give the key the same type in both."
+          "Column {.field {register_col[[i]]}} of the register of {.val {q}}
+           must have a type compatible with the key column
+           {.field {key_col[[i]]}} of the stack.",
+          "x" = "{.field {register_col[[i]]}} is
+                 {.cls {vctrs::vec_ptype_full(register_value)}} in the
+                 register, and {.field {key_col[[i]]}} is
+                 {.cls {vctrs::vec_ptype_full(stack_value)}} in the stack.",
+          "i" = "Check that {.arg by} maps {.field {key_col[[i]]}} to the
+                 register column that contains the same identifier.",
+          "i" = "Pass the frame used by {.fn execute} for {.val {q}}, in which
+                 the key has the type of the samples."
         ),
         class = "samplyr_error_stack_frames_overlaps",
         call = call
@@ -1122,29 +1193,34 @@ check_exante_diagonal <- function(
   realized <- 1 / component[[".weight"]]
   gap <- own_frame_disagreement(resolved, realized)
   if (!is_null(gap)) {
-    # An occasion's weights carry its activation, which no register holds.
+    # The weights of an occasion include its activation, absent from a register.
     cause <- if (is_null(sample_occasion(component))) {
       c(
-        "i" = "The register given for a frame must be the population that
-               frame's design drew from."
+        "i" = "The register of a frame must be the frame used by
+               {.fn execute} for its component."
       )
     } else {
       occasion <- sample_occasion_phrase(component)
       c(
-        "i" = "{.val {frame}} realizes {occasion}. Its weights carry the
-               activation of its panels, and the registers resolve the
-               chance of the whole master.",
-        "i" = "State the chances of the occasion with
-               {.fn declared_overlaps}, or stack the master."
+        "i" = "{.val {frame}} is the occasion at {occasion} of a master
+               sample. Its weights include the activation of its panels, and
+               the values computed from the registers are those of the
+               master.",
+        "i" = "Stack the master for estimates of the master sample. A stack
+               exported with {.fn as_svydesign} or {.fn as_svrepdesign} must
+               contain no occasion, because an occasion is a two-phase
+               sample."
       )
     }
     abort_samplyr(
       c(
-        "A resolved own-frame chance must be the selection that happened.",
-        "x" = "{.val {frame}} disagrees with its own design weights on
-               {gap$n} row{?s}.",
-        "i" = "Worst: {.val {signif(gap$supplied, 6)}} resolved against
-               {.val {signif(gap$realized, 6)}} realized.",
+        "For the units selected from a frame, the values computed from the
+         register of that frame must equal {.code 1 / .weight}.",
+        "x" = "{gap$n} row{?s} of {.val {frame}}
+               {cli::qty(gap$n)}{?differs/differ}.",
+        "i" = "Row with the largest relative difference:
+               {.val {signif(gap$supplied, 6)}} computed,
+               {.val {signif(gap$realized, 6)}} from {.code 1 / .weight}.",
         cause
       ),
       class = "samplyr_error_stack_frames_overlaps",

@@ -1,6 +1,6 @@
 ## Replay of a rotation program's components
 
-# Six programs whose components the program activates on its own schedule.
+# Six programs whose components the program activates on its schedule.
 # Each case names the occasion and, per component, the expected active panels
 # and visits worked out by hand from the program's schedule below, so the
 # oracle shares no code with the activation (rung 1, closed form).
@@ -146,8 +146,8 @@ rpr_json_replay <- function(x, frame) {
   )
 }
 
-# What the component must hold, from the selection and the hand-worked
-# expectation alone. A whole selection is activated whole, unweighted.
+# What the component must contain, from the selection and the hand-worked
+# expectation alone. A census selection is activated in full, unweighted.
 rpr_expect_component <- function(x, source, expected, label) {
   data <- as.data.frame(x)
   src <- as.data.frame(source)
@@ -162,7 +162,7 @@ rpr_expect_component <- function(x, source, expected, label) {
     return(invisible())
   }
   # The premise of the weight oracle: equal panels, so r of k active panels
-  # take each unit with chance r / k.
+  # select each unit with probability r / k.
   sizes <- table(src$.panel)
   expect_length(unique(as.vector(sizes)), 1L)
   k <- length(sizes)
@@ -190,7 +190,7 @@ rpr_expect_component <- function(x, source, expected, label) {
   )
 }
 
-test_that("a program's components replay live and from their receipts", {
+test_that("a program's components replay in the session and from their receipts", {
   skip_if_slow()
   cases <- rpr_cases()
   checked <- character()
@@ -291,7 +291,7 @@ test_that("a program occasion's receipt records the program's part of it", {
   )
 })
 
-test_that("a receipt whose occasion contradicts its record is refused", {
+test_that("a receipt whose occasion contradicts its record is rejected", {
   skip_if_slow()
   frame <- rpr_frame()
   part <- rpr_occasion(rpr_cases()$own_schedule_overridden)$a
@@ -369,7 +369,7 @@ test_that("a receipt whose occasion contradicts its record is refused", {
   )
 })
 
-test_that("a design file of an earlier format is refused", {
+test_that("a design file of an earlier format is rejected", {
   part <- rpr_occasion(rpr_cases()$own_schedule_overridden)$a
   json <- design_json(part, frame = rpr_frame())
   expect_true(grepl('"format_version":6,', json, fixed = TRUE))

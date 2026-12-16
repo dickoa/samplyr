@@ -1,6 +1,6 @@
 #' The built-in sampling methods and their traits
 #'
-#' One row per method, in the order the method lists below keep. `family` is
+#' One row per method, in the order of the method lists below. `family` is
 #' `equal`, `pps`, `balanced` or `spatial`; `replacement` is `without`, `with`
 #' or `minimum`. The method dictionary JSON and `sondage::method_spec()` are
 #' checked against this table by the tests.
@@ -81,7 +81,7 @@ builtin_method_table <- data.frame(
   )
 )
 
-#' The built-in methods whose row meets `condition`, in table order
+#' The built-in methods whose row satisfies `condition`, in table order
 #' @noRd
 builtin_methods_where <- function(condition) {
   builtin_method_table$method[condition]
@@ -93,8 +93,8 @@ equal_prob_methods <- builtin_methods_where(
   builtin_method_table$family == "equal"
 )
 
-# Balanced with replacement: a unit takes the whole part of its expected
-# hits, and the hits beyond it are balanced and can exceed one.
+# Balanced with replacement: a unit has the integer part of its expected
+# number of hits, plus hits that are balanced and can exceed one.
 balanced_wr_methods <- builtin_methods_where(
   builtin_method_table$family == "balanced" &
     builtin_method_table$replacement == "with"
@@ -113,10 +113,6 @@ multi_hit_methods <- builtin_methods_where(
   builtin_method_table$replacement != "without"
 )
 
-# Hits that depend on one another, which every export but the generalized
-# replicates reads as drawn with replacement.
-dependent_hit_methods <- c(pmr_methods, balanced_wr_methods)
-
 pps_methods <- builtin_methods_where(builtin_method_table$family == "pps")
 
 pps_wor_methods <- intersect(
@@ -128,8 +124,8 @@ pps_wor_methods <- intersect(
 
 pps_wr_methods <- setdiff(pps_methods, pps_wor_methods)
 
-# One random start walks the frame order, so pairs can have zero joint
-# chance and the frame order can bias the variance approximation.
+# One random start follows the frame order, so pairs can have a joint
+# probability of zero and the frame order can bias the variance approximation.
 systematic_methods <- builtin_methods_where(builtin_method_table$systematic)
 
 prn_methods <- builtin_methods_where(builtin_method_table$prn)
@@ -153,8 +149,8 @@ jip_methods <- c(pps_methods, balanced_methods)
 # Random-size Poisson methods require the Horvitz-Thompson Poisson variance.
 rs_poisson_methods <- builtin_methods_where(!builtin_method_table$fixed_size)
 
-# The variance families a registered method may declare that this version
-# reads. sondage may know more, and a family outside this set is refused.
+# The variance families of a registered method that this version reads.
+# sondage can define more, and a family outside this set is rejected.
 known_variance_families <- c(
   "srs",
   "pps_brewer",
@@ -169,10 +165,10 @@ known_variance_families <- c(
 
 #' The traits of a stage's method, built-in or registered
 #'
-#' A registered method reads the fields its draw spec stores, a built-in one
-#' its row of `builtin_method_table`. A draw spec never holds both, since
-#' `draw()` resolves a built-in name first and `read_design()` refuses a
-#' built-in name with registered fields.
+#' For a registered method, the traits are the fields the draw spec stores,
+#' and for a built-in one its row of `builtin_method_table`. A draw spec
+#' never contains both, since `draw()` resolves a built-in name first and
+#' `read_design()` rejects a built-in name with registered fields.
 #' @noRd
 method_traits <- function(draw_spec) {
   type <- draw_spec$method_type
@@ -295,23 +291,27 @@ is_systematic_draw <- function(draw_spec) {
   method_traits(draw_spec)$systematic
 }
 
-#' Refuse a declared variance family this version of samplyr does not read
+#' Stop with an error for a variance family this version does not read
 #'
-#' A consumer that met an unknown family would fall back to inferring the
-#' variance from the method's type, which can give a wrong variance with no
-#' message. The family enters a design at `draw()` and from a design file.
+#' A function reading an unknown family would infer the variance from the
+#' type of the method, which can give a wrong variance with no message. The
+#' decoder of a design file checks the family of the file with its own advice.
 #' @noRd
 check_variance_family <- function(family, method, call = caller_env()) {
   if (is_null(family) || family %in% known_variance_families) {
     return(invisible(NULL))
   }
+  name <- sondage_method_name(method)
   abort_samplyr(
     c(
-      "Method {.val {method}} declares the variance family {.val {family}},
-       which this version of samplyr does not read.",
-      "i" = "samplyr reads {.val {known_variance_families}}. A newer
-             samplyr may read it, or register the method with one of
-             these."
+      "The variance family of method {.val {method}} must be one of
+       {.or {.val {known_variance_families}}}.",
+      "x" = "The variance family of the method is {.val {family}}, which
+             this version of samplyr does not read.",
+      "i" = "Unregister the method with
+             {.code sondage::unregister_method(\"{name}\")} if it is
+             registered, register it again with the family that matches its
+             sampler, and call {.fn draw} again."
     ),
     class = "samplyr_error_unknown_variance_family",
     call = call
@@ -348,20 +348,25 @@ method_implementation_hash <- function(spec) {
   ))
 }
 
-#' Refuse a method whose selection probabilities are unknown
+#' Stop with an error for a method whose selection probabilities are unknown
 #' @noRd
 abort_unknown_probabilities <- function(method, call = rlang::caller_env()) {
+  name <- sondage_method_name(method)
   abort_samplyr(
     c(
-      "Method {.val {method}} declares its selection probabilities
-       unknown, so design weights cannot be computed.",
-      "i" = "samplyr weights samples by the inverse of their inclusion
-             probability or expected hit count. A method whose true
-             selection expectations are unknown cannot produce them.",
-      "i" = "Declare {.code probabilities = \"exact\"} or
-             {.code \"approximate\"} at registration if the method
-             honors the {.arg pik} it receives, or draw with sondage
-             directly for an unweighted selection."
+      "The design weights of method {.val {method}} require its inclusion
+       probabilities or expected numbers of hits.",
+      "x" = "The method is registered with
+             {.code probabilities = \"unknown\"}.",
+      "i" = "The design weight of a unit is the inverse of its inclusion
+             probability or expected number of hits.",
+      "i" = "If the method selects with the inclusion probabilities or
+             expected numbers of hits it receives, unregister it with
+             {.code sondage::unregister_method(\"{name}\")} if it is
+             registered, register it again with
+             {.code probabilities = \"exact\"} or {.code \"approximate\"},
+             and call {.fn draw} again. For a selection without weights, call
+             the method with sondage directly."
     ),
     class = "samplyr_error_unknown_probabilities",
     call = call
@@ -380,7 +385,7 @@ is_multi_hit_method <- function(draw_spec) {
   method_traits(draw_spec)$replacement %in% c("with", "minimum")
 }
 
-#' Check if a method draws a random number of units
+#' Check whether a method has a random sample size
 #' @noRd
 is_random_size_method <- function(draw_spec) {
   identical(method_traits(draw_spec)$fixed_size, FALSE)
@@ -400,7 +405,7 @@ sampling_method_dictionary <- local({
       registry <- jsonlite::fromJSON(
         system.file(
           "schema",
-          "sampling-methods-v2.json",
+          "sampling-methods-v3.json",
           package = "samplyr",
           mustWork = TRUE
         ),

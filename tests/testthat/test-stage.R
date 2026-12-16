@@ -1,4 +1,4 @@
-test_that("add_stage() creates a new stage", {
+test_that("add_stage() starts a new stage", {
   d <- sampling_design() |>
     add_stage(label = "First") |>
     draw(n = 10)
@@ -21,18 +21,18 @@ test_that("add_stage() adds subsequent stages", {
   expect_equal(d$stages[[2]]$label, "Stage 2")
 })
 
-test_that("add_stage() requires previous stage to have draw()", {
+test_that("add_stage() requires draw() at the previous stage", {
   expect_error(
     sampling_design() |>
       add_stage(label = "Stage 1") |>
       cluster_by(school) |>
       add_stage(label = "Stage 2"),
-    "no.*draw",
+    "must end with `draw\\(\\)` before `add_stage\\(\\)`",
     class = "samplyr_error_stage_incomplete"
   )
 })
 
-test_that("add_stage() accepts optional label", {
+test_that("add_stage() accepts an optional label", {
   d1 <- sampling_design() |>
     add_stage() |>
     draw(n = 10)
@@ -45,7 +45,7 @@ test_that("add_stage() accepts optional label", {
   expect_equal(d2$stages[[1]]$label, "My Stage")
 })
 
-test_that("add_stage() validates label type", {
+test_that("the label must be a single character string", {
   expect_error(
     sampling_design() |> add_stage(label = 123),
     "character",
@@ -59,7 +59,7 @@ test_that("add_stage() validates label type", {
   )
 })
 
-test_that("multi-stage design works correctly", {
+test_that("a multi-stage design records each stage", {
   d <- sampling_design() |>
     add_stage(label = "Schools") |>
     stratify_by(region) |>
@@ -110,7 +110,7 @@ test_that("each stage can have its own stratification", {
 # may change them afterwards. `draw(n = plan) |> stratify_by(region)` used to
 # take a plan's total in every region.
 
-test_that("a verb after draw() on the same stage is refused", {
+test_that("a function after draw() on the same stage is rejected", {
   closed <- sampling_design() |> add_stage("EAs") |> draw(n = 10)
   expect_error(
     closed |> stratify_by(region),
@@ -119,7 +119,7 @@ test_that("a verb after draw() on the same stage is refused", {
   expect_error(closed |> cluster_by(ea), class = "samplyr_error_stage_closed")
   expect_error(closed |> draw(n = 5), class = "samplyr_error_stage_closed")
 
-  # The order is refused before the arguments are read.
+  # The order is an error before the arguments are read.
   expect_error(closed |> draw(n = -5), class = "samplyr_error_stage_closed")
   expect_error(
     closed |> stratify_by(region, alloc = "nonsense"),
@@ -127,7 +127,7 @@ test_that("a verb after draw() on the same stage is refused", {
   )
 })
 
-test_that("a design from a file or a sample is closed at its last stage", {
+test_that("the last stage of a design from a file or a sample is closed", {
   design <- sampling_design() |> draw(n = 5)
   path <- tempfile(fileext = ".json")
   write_design(design, path)

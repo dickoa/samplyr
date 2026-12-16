@@ -1,73 +1,132 @@
 #' Supply sampling frames and stage registers
 #'
-#' A frame is a data frame or a nonempty ordered list of data frames.
-#' A data frame and a one-element list containing it have the same meaning.
+#' A frame is a data frame or a nonempty ordered list of data frames. A data
+#' frame and a one-element list that contains it have the same meaning.
 #' [execute()] also accepts one data frame per stage as separate arguments
 #' in `...`.
 #'
-#' # One hierarchy or separate registers
+#' @section Frames in a call:
+#' Frames are matched by position, so a name given to a frame in `...` or in
+#' a list is a label. Arguments after `...` must be named in full, and a
+#' frame label close to one of them (`seedd`, or the singular `stage`, `rep`
+#' or `panel`) is an error. A single unnamed list of data frames cannot be
+#' combined with separate frames. Names inside the list are labels, so a
+#' misspelled argument must be written outside the list to be reported. The
+#' column names of a frame must be unique and must differ from the column
+#' names of the execution output, such as `.weight`, `.sample_id`, `.stage`,
+#' `.weight_k` or `.fpc_k` for stage `k`.
 #'
-#' A single hierarchy contains the rows needed for the requested stages,
-#' including parent identifiers. Variables describing a selected cluster,
-#' such as its MOS and stratum, must be constant within that cluster.
-#' Separate registers describe one sampling level each and map positionally
-#' to the requested stages. List names label registers in messages. They do
-#' not reorder stages or define joins. Child registers carry the parent keys
-#' needed to identify eligible descendants.
+#' @section One hierarchy or separate registers:
+#' A single hierarchy contains the rows of the requested stages, including
+#' the parent identifiers. Identifiers of a lower stage can repeat across
+#' parent units, because each unit is identified by its ancestry from the
+#' earlier stages. Variables that describe a selected cluster, such as its
+#' measure of size and its stratum, must be constant within the cluster.
 #'
-#' # Continuing fieldwork
+#' Separate registers describe one sampling level each and are matched to
+#' the requested stages by position. List names label the registers in
+#' messages, and do not reorder stages or define joins. The register of a
+#' stage contains the identifier of its units, when the stage has
+#' [cluster_by()], and the identifiers of the units of the stages above. The
+#' register of the first stage does not require the identifiers of lower
+#' stages.
 #'
-#' Use `execute(partial_sample, next_register)` to resume the same design
-#' after listing. The earlier selection and weights are retained, the
-#' columns of the selected units are carried onto the register as
-#' [execute()] describes for one register per stage, and omitting `stages`
-#' executes every remaining stage. If one supplied frame
-#' could cover either the next stage or several remaining stages, the two
-#' draw different samples, so `execute()` refuses to guess and asks for
-#' `stages` (`samplyr_error_ambiguous_continuation`). [validate_frame()]
-#' applies the same rule.
+#' @section Columns copied from one register to the next:
+#' With one register per stage, each register is given in full. [execute()]
+#' restricts it to the units selected at the stage above and copies onto it
+#' the variables of the earlier stages, so a lower register does not need to
+#' be filtered or to repeat the stratification columns of the stages above.
+#' A stratification column of an earlier stage can be absent from a
+#' register, but a copy of it in the register with different values is an
+#' error. The measure of size of each earlier stage is copied too, so the
+#' sample contains the values from which the inclusion probabilities of
+#' every stage were computed.
 #'
-#' A listing derived from the partial sample, for example with
-#' [dplyr::reframe()] or [tidyr::uncount()], may carry its generated columns
-#' (`.weight`, `.fpc_1`, ...). A continuation strips them before sampling,
-#' except `.draw_k`. A unit drawn more than once by a with-replacement
-#' method has one row per draw in the sample, so a listing derived from
-#' those rows lists the unit once per draw. Its `.draw_k` columns tell each
-#' draw which rows are its own. A listing without them lists each unit
-#' once, and every draw of the unit samples those rows. Build such a
-#' listing from the unique selected units, and keep `.draw_k` whenever a
-#' listing expands the sample's rows. A listing that keeps `.draw_k` but
-#' leaves out a draw of a unit it lists, or names a draw that was not made,
-#' is refused (`samplyr_error_frame_draws`).
-#' Passing the original design as `.data` instead starts a new execution at
-#' stage 1 and treats a `tbl_sample` frame as a previous phase. When that
-#' frame is a strict partial result of the same design, `execute()` warns
-#' but proceeds, since a new phase is a valid operation. A plain listing that
-#' still carries sampling attributes or generated columns is refused as the
-#' frame of a fresh design execution. To use such rows as an unrelated
-#' frame, remove both.
+#' Every other column with one value per unit of its register, such as a
+#' coordinate or an area name, is copied as well, so the sample has the
+#' columns of one merged frame. The whole register is read, so the columns
+#' copied do not depend on the units selected. A column that varies within a
+#' unit is not copied. A column added to a sample between two calls exists
+#' on its rows only, and is copied when it has one value per unit there.
+#' When a register has a column of the same name, the column of the register
+#' is kept, and a variable of that name used at the stage of the register
+#' must be a column of the register.
+#'
+#' Before any stage is drawn, every later stage is checked on all the units
+#' it could reach, as [validate_frame()] checks them, so a defect in a unit
+#' not selected with the given seed is still an error. [execute()] applies
+#' the same transition between stages with one frame for every stage, with
+#' one register per stage, and in a continuation. With one random number
+#' stream shared by the calls, with `stages` given at every intermediate
+#' call, and with the candidate units of each pool in the same order, the
+#' three forms select the same sample.
+#'
+#' @section Continuing fieldwork:
+#' Use `execute(partial_sample, next_register)` to continue the same design
+#' after listing. The earlier selection and weights are kept, the columns of
+#' the selected units are copied onto the register as described in "Columns
+#' copied from one register to the next", and without `stages` every
+#' remaining stage is executed. When one frame could be the register of the
+#' next stage or a frame of several remaining stages, the two give
+#' different samples, so `execute()` and [validate_frame()] require
+#' `stages` and stop with an error without it.
+#'
+#' A listing built from the partial sample, for example with
+#' [dplyr::reframe()] or [tidyr::uncount()], can contain its generated
+#' columns (`.weight`, `.fpc_1`, ...). A continuation removes them before
+#' selection, except `.draw_k`. A unit selected more than once by a method
+#' with replacement has one row per selection in the sample, so a listing
+#' built from those rows lists the unit once per selection, and its
+#' `.draw_k` values identify the rows of each selection. A listing without
+#' `.draw_k` lists each unit once, and the rows of the unit are sampled for
+#' every selection. Build such a listing from the unique selected units, and
+#' keep `.draw_k` whenever a listing expands the rows of the sample. A
+#' listing that keeps `.draw_k` must list every selection of the units it
+#' contains, and no other.
+#'
+#' Passing the original design as `.data` starts a new execution at stage 1
+#' and treats a `tbl_sample` frame as a previous phase. When that frame is a
+#' partial result of the same design, `execute()` gives a warning and draws
+#' the new phase. A data frame that still contains sampling attributes or
+#' generated columns cannot be the frame of a new execution of a design. To
+#' use such rows as an unrelated frame, remove both.
 #'
 #' Use `execute(new_design, previous_sample)` to select a new phase from an
-#' earlier sample. This records an additional probability-sampling operation.
-#' It is distinct from continuing the unfinished stages of a design.
+#' earlier sample. This records an additional probability sampling
+#' operation, distinct from continuing the unfinished stages of a design.
 #'
-#' Frame checks apply before selection: column names must be unambiguous,
+#' Frame checks apply before selection. Column names must be unambiguous,
 #' design variables must be present, and keys and cluster-level variables
-#' must satisfy the design's identity rules. A frame fingerprint in a saved
-#' design records the supplied data. It does not certify executability.
+#' must satisfy the identity rules of the design. A frame fingerprint in a
+#' saved design records the data given, and does not certify that the
+#' design can be executed on it.
 #'
-#' # Other data frame classes
+#' @section Size of a sample from a large frame:
+#' After a partial execution on one frame, the sample contains every row
+#' under the selected units, because the next stage is drawn from those
+#' rows. On a frame of persons, the stage-1 sample of a two-stage design
+#' contains every person of the selected EAs. With stage 1 drawn from a
+#' register of EAs, one row per EA, the partial sample has one row per
+#' selected EA, and the person frame is passed when the design continues, as
+#' in `execute(partial, persons)`. The design is the same.
 #'
-#' A frame of a class that extends `data.frame`, other than a tibble, is read
-#' by its columns. Every column is kept with its own class, and the frame
-#' class's own methods (for example a subsetting rule that always keeps a
-#' column) are not used, so the sample is the one the same columns in a plain
-#' data frame give. The sample is a tibble whatever the frame's class.
+#' A factor column keeps all its levels in the sample, as any subset of a
+#' factor in R, so an identifier stored as a factor with many levels uses
+#' about as much memory in the sample as in the frame. `droplevels()` on the
+#' sample removes the unused levels, and identifiers stored as character
+#' have no levels.
+#'
+#' @section Other data frame classes:
+#' A frame of a class that extends `data.frame`, other than a tibble, is
+#' read by its columns. Every column keeps its class, and the methods of the
+#' frame class (for example a subsetting rule that always keeps a column)
+#' are not used, so the sample is the one that the same columns in a plain
+#' data frame give. The sample is a tibble for every frame class.
 #'
 #' The grouping of a grouped or rowwise frame is ignored, and the result is
-#' not grouped. Grouping does not stratify a design: strata are declared with
-#' [stratify_by()]. The first time this happens in a session a message says
-#' so.
+#' not grouped. Grouping does not stratify a design. Strata are declared
+#' with [stratify_by()]. The first time a grouped frame is passed in a
+#' session, a message states that its grouping is ignored.
 #'
 #' @seealso [execute()], [validate_frame()], [frame_summary()],
 #'   [write_design()], `vignette("introduction")`
@@ -75,20 +134,19 @@
 #' @name frame_input_grammar
 NULL
 
-#' Bring one supplied frame to the form every consumer reads
+#' Bring one supplied frame to the form every function reads
 #'
 #' samplyr subsets, groups and joins frames as plain data frames. A class
-#' that extends `data.frame` can change what those operations do: a `[`
-#' method that keeps a column whatever columns are asked for made every row
-#' its own stratum key, and a stratified draw returned the whole frame at
-#' weight one. So a frame whose class samplyr does not know is read by its
-#' columns alone, with base `.subset2()`, into a tibble. The columns and their
-#' own classes are kept, the frame class's methods are not.
+#' that extends `data.frame` can change what those operations do, for
+#' example with a `[` method that keeps a column regardless of the columns
+#' requested. So a frame whose class samplyr does not know is read by its
+#' columns alone, with base `.subset2()`, into a tibble. The columns and
+#' their classes are kept, and the methods of the frame class are not.
 #'
-#' Plain data frames, tibbles and samplyr's own samples are left as they are.
-#' Grouped and rowwise frames are not among them, so they are rebuilt too,
-#' which drops the grouping: a leftover `group_by()` had leaked into the
-#' joins between stages and into the output. A grouped sample keeps its
+#' Plain data frames, tibbles and samplyr's samples are left unchanged.
+#' Grouped and rowwise frames are not among them, so they are rebuilt too.
+#' This drops the grouping, so that a `group_by()` does not reach the joins
+#' between stages or the output. A grouped sample keeps its
 #' class, which two-phase sampling needs, and its grouping is not read. The
 #' user is told once per session, since grouping can be a mistaken attempt
 #' to stratify.
@@ -202,11 +260,11 @@ normalize_frame_input <- function(
 
 #' Apply the rules execute() enforces before it samples
 #'
-#' A preflight that approves a frame execution refuses is worse than no
-#' preflight, so these are called on the same primitives from both.
+#' A preflight that accepts a frame that execution rejects is worse than no
+#' preflight, so both call the same checks.
 #'
-#' @param allow_generated Passed through: a continuation frame legitimately
-#'   carries the generated columns of the stages already run.
+#' @param allow_generated Passed through: a continuation frame has the
+#'   generated columns of the stages already run.
 #' @param allow_stripped `TRUE` where the caller is not starting a fresh
 #'   execution, so a sample whose class was dropped cannot silently rerun
 #'   stage 1.
@@ -253,11 +311,13 @@ sentence_frame_token <- function(frame_index, frame_label = NULL) {
   token
 }
 
-#' Refuse a sample whose class was dropped as the frame of a fresh execution
+#' Stop with an error for a sample whose class was dropped, as the frame of
+#' a new execution
 #'
-#' A class-dropping operation such as `tidyr::uncount()` can leave both the
-#' sample attributes and every generated design column on an apparently plain
-#' frame. Starting a design from it would rerun stage 1 silently.
+#' An operation that drops the class, such as `tidyr::uncount()`, can leave
+#' both the sample attributes and every generated design column on a frame
+#' that looks plain. Starting a design from it would run stage 1 again
+#' without a message.
 #' @noRd
 check_stripped_sample_frame <- function(
   frame,
@@ -301,10 +361,10 @@ check_stripped_sample_frame <- function(
 #' How many frames a design or an executed sample can be serialized with
 #'
 #' Fingerprints record which frames a design was written against. A count the
-#' design could not have been executed with, or one contradicting the receipt
-#' of a sample that already was, describes a call that never happened. Refusing
-#' it at the write side means the contradictory artifact is never created,
-#' rather than being diagnosed on read.
+#' design could not have been executed with, or one that contradicts the
+#' receipt of an executed sample, describes a call that never happened.
+#' Rejecting it when the file is written means that the contradictory file is
+#' never created, rather than diagnosed when it is read.
 #' @noRd
 check_serialization_frame_count <- function(
   x,
@@ -327,7 +387,7 @@ check_serialization_frame_count <- function(
                the same call."
       ),
       class = c(
-        "samplyr_error_serialization_frame_count",
+        "samplyr_error_serialize_frame_count",
         "samplyr_error_frame_count"
       ),
       call = call
@@ -346,7 +406,7 @@ check_serialization_frame_count <- function(
              ({n_stages})."
     ),
     class = c(
-      "samplyr_error_serialization_frame_count",
+      "samplyr_error_serialize_frame_count",
       "samplyr_error_frame_count"
     ),
     call = call

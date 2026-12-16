@@ -1,9 +1,9 @@
 ## Certainty units in stages that can hit a unit more than once
 ##
-## A unit at or above `certainty_size`, or whose share reaches
-## `certainty_prop`, is taken once with weight 1. The rest of the take is
-## drawn by the method over the remaining sizes, so a remaining unit can
-## still be hit more than once.
+## A unit at or above `certainty_size`, or whose share reaches `certainty_prop`,
+## is selected once with weight 1. The rest of the sample size is drawn by the
+## method over the remaining sizes, so a remaining unit can still be hit more
+## than once.
 
 wr_cert_methods <- c("pps_multinomial", "pps_chromy", "pps_systematic_mr")
 
@@ -66,7 +66,7 @@ with_certainty_moments <- function(n_cert, rest) {
 test_that("certainty units are taken once, count in n, and weigh 1", {
   skip_if_slow()
   frame <- wr_cert_frame()
-  # Unit 1 holds 100 / 200, unit 2 then 40 / 100.
+  # Unit 1 has 100 / 200, unit 2 then 40 / 100.
   rules <- list(
     size = list(certainty_size = 60),
     prop = list(certainty_prop = 0.45)
@@ -94,7 +94,7 @@ test_that("certainty units are taken once, count in n, and weigh 1", {
   )
 })
 
-test_that("a remaining unit expecting whole hits is not certain", {
+test_that("a remaining unit with integer expected hits is not certain", {
   # Unit 2 expects exactly 2 of the 4 remaining hits, units 3 and 4 one each.
   frame <- data.frame(psu = 1:4, mos = c(100, 50, 25, 25))
   checked <- character(0)
@@ -111,7 +111,7 @@ test_that("a remaining unit expecting whole hits is not certain", {
     expect_identical(s$psu[s$.certainty_1], 1L)
     expect_false(any(s$.certainty_1[s$psu != 1L]))
     if (method != "pps_multinomial") {
-      # Minimum replacement fixes whole expected hits.
+      # Minimum replacement fixes integer expected hits.
       expect_identical(sum(s$psu == 2L), 2L)
     }
     checked <- c(checked, method)
@@ -132,7 +132,7 @@ test_that("certainty_prop is applied again to the remaining shares", {
   }
 })
 
-test_that("certainty rules refuse what they refuse without replacement", {
+test_that("certainty rules stop with an error where they do without replacement", {
   frame <- wr_cert_frame()
   frame$mos[2] <- 90
   every <- data.frame(psu = 1:2, mos = c(70, 90))
@@ -146,7 +146,7 @@ test_that("certainty rules refuse what they refuse without replacement", {
     )
   }
   for (method in wr_cert_methods) {
-    # Two certainty units take the whole target, leaving nothing to draw.
+    # Two certainty units use the whole target, leaving nothing to draw.
     expect_error(
       draw_with(method, 2, frame),
       class = "samplyr_error_certainty_zero_probability"
@@ -183,7 +183,7 @@ test_that("a threshold per stratum applies in each stratum", {
   expect_equal(unique(s$.weight[s$psu == 7L]), 200 / (5 * 100))
 })
 
-test_that("a registered with-replacement method takes certainty units too", {
+test_that("a registered with-replacement method accepts certainty units too", {
   toy_wr <- function(hits, n = NULL, prn = NULL, ...) {
     sample.int(length(hits), size = n, replace = TRUE, prob = hits)
   }
@@ -205,7 +205,7 @@ test_that("a registered with-replacement method takes certainty units too", {
   expect_equal(rest$.weight, 100 / (4 * rest$mos))
 })
 
-## Chances before and after the draw
+## First-order values before and after the draw
 
 test_that("frame_summary() counts certainty units before and after the draw", {
   frame <- wr_cert_frame()
@@ -227,8 +227,8 @@ test_that("frame_summary() counts certainty units before and after the draw", {
 })
 
 test_that("the summary digest counts certainty units from the sample's flags", {
-  # Pools of 150 keep their chances in quantile bins, without the units
-  # that name the certainty ones. Each stratum has one unit of size 400.
+  # Pools of 150 keep their first-order values in quantile bins, without the
+  # units that name the certainty ones. Each stratum has one unit of size 400.
   frame <- data.frame(
     id = 1:300,
     st = rep(c("a", "b"), each = 150),
@@ -276,7 +276,7 @@ test_that("the systematic oracle reproduces cases known in closed form", {
   two <- systematic_mr_moments(c(1, 1), 3)
   expect_equal(two$e, c(1.5, 1.5))
   expect_equal(two$j, matrix(c(2.5, 2, 2, 2.5), 2))
-  # Whole expected hits are fixed, so the second moments are products.
+  # Integer expected hits are fixed, so the second moments are products.
   whole <- systematic_mr_moments(c(2, 1, 1), 4)
   expect_equal(whole$j, outer(c(2, 1, 1), c(2, 1, 1)))
 })
@@ -387,7 +387,7 @@ test_that("joint matrices with certainty units are valid second moments", {
 
 ## Export
 
-test_that("the export takes certainty units whole and draws the rest with replacement", {
+test_that("certainty units are exported as a census and the rest as drawn with replacement", {
   skip_if_not_installed("survey")
   frame <- wr_cert_frame()
   design <- sampling_design() |>

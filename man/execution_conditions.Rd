@@ -4,206 +4,242 @@
 \alias{execution_conditions}
 \title{Conditions raised during execution}
 \description{
-\code{\link[=execute]{execute()}} signals five conditions when a \emph{selection} cannot be realized
-as written, because a pool held fewer units than the stage asked for. Each
-is a classed condition carrying a \code{payload}, so it can be caught and
-inspected rather than only read. They are reported once per stage per
-distinct finding, not once per capped pool and not once per replicate.
+\code{\link[=execute]{execute()}} signals five conditions when a selection cannot be realized
+as written, because a pool has fewer units than its sample size. Each is
+a classed condition with a \code{payload}, so it can be caught and inspected
+as well as read. Each is reported once per stage and distinct finding,
+not once per capped pool or once per replicate.
 }
-\details{
-A pool holding fewer units than the stage asks for is selected whole, which
-makes the design non-self-weighting. \code{execute()} reports this once per
-stage for each distinct finding, however many pools capped, however many
-parent pools the stage ran inside, and however many replicates ran. Which
-condition you get depends on what happened, not on which part of the
-package noticed:
+\section{Pools smaller than their sample size}{
+A pool with fewer units than its sample size is selected in full, so the
+design is no longer self-weighting. \code{\link[=execute]{execute()}} reports this once per
+stage and distinct finding, however many pools are capped, however many
+parent units the stage is drawn in, and however many replicates are
+drawn. The condition depends on the event:
 
 \describe{
-\item{\code{samplyr_warning_size_capped}}{Some pools ran short. The stage left
-units behind in the pools it did not exhaust. A stage that sets
-\code{on_capped = "error"} in \code{\link[=draw]{draw()}} refuses instead, before anything is
-drawn, with \code{samplyr_error_size_capped} and the same \code{stage} and
-\code{payload} fields, counted over the candidate pools.}
-\item{\code{samplyr_warning_census}}{The stage selected every unit available
-in the pools it executed, so it contributes no sampling variance. This
-is a claim about the stage: above the first stage those pools are the
-ones a sampled ancestor supplied, and the design as a whole is a census
-only if every stage is. It is raised when a take exceeded a pool, and
-also when none did but every pool was taken whole anyway: a fraction
-below 1 that rounding or \code{min_n} raised to every pool's size, or a
-stage below the first whose pools each hold one unit, as when units an
-earlier stage selected are subsampled as a new stage instead of a
-second phase. Its payload then carries \code{cause}, one of \code{"frac"},
-\code{"min_n"} or \code{"single_unit"}. A take equal to every pool's size, or
-\code{frac = 1}, asks for the census and is not reported.}
-\item{\code{samplyr_warning_nominal_cap}}{A random-size method asked for more
-units than the pool holds. Clamping every chance at one caps the target
-the stage aims at. It does not select that many units, and the realized
-size usually lands below the cap.}
-\item{\code{samplyr_warning_poisson_shortfall}}{A \code{pps_poisson} pool resolved
-to an expectation more than 5\% below what it could have reached,
-because dominant units saturated at probability 1. Measured against the
-reachable target, so a pool whose target the population already reduced
-is charged only for the further reduction saturation caused. See
+\item{\code{samplyr_warning_size_capped}}{Some pools are smaller than their
+sample size, and units of the other pools are not selected. At a
+stage that sets \code{on_capped = "error"} in \code{\link[=draw]{draw()}}, \code{\link[=execute]{execute()}} stops
+with \code{samplyr_error_size_capped} before any unit is selected, with the
+same \code{stage} and \code{payload} fields, counted over the candidate pools.}
+\item{\code{samplyr_warning_census}}{Every unit of the pools executed at the
+stage is selected, so the stage contributes no sampling variance. The
+warning concerns the stage: below the first stage, the pools are those
+of the selected parent units, and the design is a census only if
+every stage is. It is given when a sample size exceeds a pool, and
+also when every pool is selected in full for another reason: a
+fraction below 1 raised to the size of every pool by rounding or by
+\code{min_n}, or a stage below the first whose pools each have one unit,
+as when units selected at an earlier stage are subsampled as a new
+stage instead of a second phase. The payload then has \code{cause}, one of
+\code{"frac"}, \code{"min_n"} or \code{"single_unit"}. A sample size equal to the
+size of every pool, or \code{frac = 1}, requests the census and is not
+reported.}
+\item{\code{samplyr_warning_nominal_cap}}{A method of random size requests
+more units than the pool has. Capping every probability at one caps
+the target of the stage. The stage does not select that many units,
+and the realized size is usually below the cap.}
+\item{\code{samplyr_warning_poisson_shortfall}}{The expected size of a
+\code{pps_poisson} pool is more than 5\% below the size it could reach,
+because dominant units have probability 1. The difference is measured
+against the reachable target, so for a pool whose target is already
+reduced by its population, only the further reduction is counted. See
 \code{\link[=draw]{draw()}}.}
-\item{\code{samplyr_message_allocation_capped}}{A feasible allocation was
-redistributed past a saturated stratum. A message, not a warning:
-nothing went wrong, and simulation loops can silence it with
+\item{\code{samplyr_message_allocation_capped}}{A feasible allocation is
+redistributed from a stratum selected in full to other strata. The
+condition is a message, because the allocation total is still
+reached, and it can be silenced in simulations with
 \code{suppressMessages()}.}
 }
 
-The \code{on_capped = "error"} check covers every pool the stage would draw from
-if its parent were selected, so whether a design runs does not depend on the
-seed. An allocation total above the population of the stage counts as capped.
-A stratum an allocation method fills to its population and whose surplus goes
-to other strata does not, because the total is delivered, and neither does a
-\code{min_n} above the population with \code{frac}, which makes that stratum a census.
-\code{\link[=execute]{execute()}} checks a stage when it receives that stage's frame, so in staged
-execution a later stage is checked by the call that lists it.
-\code{\link[=validate_frame]{validate_frame()}} and \code{\link[=exante_expectation]{exante_expectation()}} refuse the same designs,
-while \code{\link[=frame_summary]{frame_summary()}} still reports their short pools.
-
-Six more are reported the same way, once per stage with a \code{payload},
-although nothing was capped. \code{samplyr_message_singleton_pool} names the
-strata of a fixed-size design without replacement that draw a single unit
-outside certainty. Such a stratum gives no variance estimate of its own:
-survey stops on it, and the export warns
-again. It is a message because one unit per stratum is sometimes the
-design. Its payload carries \code{pool_keys} and \code{n_singleton}, the number of
-such strata, each counted once in every parent it appears in. When the
-sizes come from \code{stratify_by(alloc = )}, \code{n} is a total shared across the
-strata, so a small stratum can receive one unit, and the message names
-the method. Without \code{alloc}, \code{n} is taken in each stratum. \code{min_n} bounds
-a stratum's whole take, certainty units included, and
-\code{stratify_by(variance_strata = )} groups such strata for the variance.
-
-\code{samplyr_message_certainty_selected} names the pools where a fixed-size
-PPS draw without replacement took units with certainty because their
-share of the pool's size is above \code{1 / n} (see the certainty section of
-\code{\link[=draw]{draw()}}). It is a message, since such units are part of the design. A
-stage that declares \code{certainty_size} or \code{certainty_prop} states its rule
-and is not reported, and neither is a pool taken whole. Its payload
-carries \code{pool_keys}, \code{n_certain}, the number of such units, and
-\code{n_pools}.
-
-\code{samplyr_message_panel_certainty} comes from a panel count, \code{panels = k},
-that keeps certainty units in a pool of their own. Such units are active
-at every occasion once a schedule rotates the panels, and the panel sizes of
-their stratum can differ by two. The message points to \code{\link[=subrounds]{subrounds()}} for a
-partition visited once, such as fieldwork months. A schedule states
-rotation and is not reported. Its payload carries \code{pool_keys},
-\code{n_certainty} and \code{n_pools}.
-
-\code{samplyr_message_absent_strata} names the strata that an explicit \code{n} (a
-named vector or a data frame) gives a positive take but a selected parent
-does not hold, such as a province with no urban EA under \code{n = data.frame(urban_rural = c("Urban", "Rural"), n = c(2, 2))}. That parent's
-take falls short of the table's total. It is a message, because a parent can
-lack a category by design. Its payload carries \code{pool_keys}, each a parent and
-the stratum it lacks, and \code{n_absent}, the number of such pairs. A stratum
-missing from the whole stage is refused instead
-(\code{samplyr_error_alloc_unknown_strata}).
-
-\code{samplyr_message_allocation} comes from \code{\link[=validate_frame]{validate_frame()}} when
-\code{stratify_by(alloc = )} shares a total \code{n}. It gives the take of each
-stratum, or their range when the stage has several parents, and says
-when strata with equal remainders were served by larger target, then in
-the order of their labels, which the \code{tied} column of
-\code{frame_summary(design, frame, detail = "pool")} marks. Without \code{alloc},
-\code{n} would be taken in each stratum. Its payload carries \code{alloc}, \code{n},
-\code{n_parents}, \code{n_tied}, \code{pool_keys} and \code{sizes}.
-
-\code{samplyr_message_prn_repeated_parent} says that a stage draws on
-permanent random numbers below a stage that can select a unit more than
-once. A stage can when a pool takes two draws or more beyond its
-certainty units, and under minimum replacement only when a unit is also
-expected more than once. Every hit of such a unit then draws the same
-subsample. The weights hold, but the hits are dependent, so the variance
-exports and \code{\link[=joint_expectation]{joint_expectation()}} refuse the sample
-(\code{samplyr_error_prn_repeated_parent}), and the sample of a later phase
-drawn from it. A later phase drawn on permanent random numbers is
-refused the same way when the rows of two hits share their numbers. A
-stage that takes every unit is not reported, and neither is a frame that
-carries the hit number \code{.draw_k} of each such stage with numbers of each
-hit's own. Its payload carries \code{stage}.
-
-A selected unit that has no rows in the next stage's frame is reported the
-same way under that stage's \code{on_empty = "warn"} in \code{\link[=draw]{draw()}}:
-\code{samplyr_warning_empty_parent}, with \code{pool_keys} and \code{n_empty}. Under
-\code{"warn"} or \code{"silent"} the unit stays in the design with nothing selected
-under it and contributes zero to every total. It is recorded in the
-sample, counted by \code{\link[=summary]{summary()}}, exempt from the incomplete-register checks
-of \code{\link[=validate_frame]{validate_frame()}} and \code{\link[=execute]{execute()}}, and, under \code{"warn"}, named at export
-by \code{\link[=as_svydesign]{as_svydesign()}}. A primary unit left with no row is exported as zero
-rows, which keep it in the variance, as \link{variance_estimation} describes.
-Under \code{"error"} it is refused (\code{samplyr_error_frame_missing_parent}).
-
-A replicated execution with empty replicates cannot feed a later
-\code{\link[=execute]{execute()}} call (a new phase or a stage continuation). It raises
-\code{samplyr_error_empty_phase_replicate} rather than skip them and condition
-downstream results on nonempty realizations. Handle them explicitly, for
-example by executing each nonempty replicate separately and accounting
-for the empty ones in the analysis.
-
-These are not every condition \code{execute()} raises. Panel assignment has one
-of its own, \code{samplyr_warning_panel_small_pool}, documented with
-\code{small_pool}: it is about a pool too small to \emph{rotate} rather than too
-small to draw from, fires once for the assignment rather than per stage,
-and carries no \code{payload}.
-
-Every condition carries \code{stage}, an \code{operation} naming the detected event,
-and a \code{payload} of aggregated detail. Payload fields mean the same thing
-wherever the event was detected:
-
-\describe{
-\item{\code{pool_keys}}{The pools affected, qualified by their parent, so a
-stratum capping inside three clusters reports three pools rather than
-one.}
-\item{\code{n_capped}, \code{n_pools}}{Pools affected, out of pools executed.}
-\item{\code{n_requested}}{Units the stage asked for.}
-\item{\code{n_actual}}{Units selected.}
-\item{\code{n_available}}{Units the stage could have reached.}
-\item{\code{n_reachable}}{The target after any population bound, which is what
-a \code{pps_poisson} shortfall is measured against.}
-\item{\code{n_expected}}{The resolved expectation of a random-size stage.}
-\item{\code{n_clipped}}{Units whose computed chance exceeded one. Units taken
-by an explicit \code{certainty_size}/\code{certainty_prop} rule sit at one by
-instruction and are not counted here.}
-\item{\code{n_moved}}{Units redistributed by an allocation method.}
-\item{\code{n_absent}}{Parent and stratum pairs an explicit \code{n} names that
-the frame does not hold.}
-\item{\code{n_replicates}, \code{varied}}{How many replicates reported this finding,
-and whether they reported it identically. When \code{varied} is \code{TRUE} the
-pool list is the union across those replicates while the counts describe
-one of them, and the printed message says so.}
+The check of \code{on_capped = "error"} covers every pool from which the stage
+would select if its parent unit were selected, so whether a design runs
+does not depend on the seed. An allocation total above the population of
+the stage counts as capped. A stratum that an allocation method selects
+in full, with its surplus given to other strata, does not count, because
+the total is reached, and neither does a \code{min_n} above the population
+with \code{frac}, which makes that stratum a census. \code{\link[=execute]{execute()}} checks a
+stage when it receives the frame of that stage, so in an execution by
+stages, a later stage is checked by the call that executes it.
+\code{\link[=validate_frame]{validate_frame()}} and \code{\link[=exante_expectation]{exante_expectation()}} stop with the same error,
+and \code{\link[=frame_summary]{frame_summary()}} still reports the capped pools.
 }
 
-Replicates are classified before they are merged, so a replicated execution
-whose replicates reach genuinely different outcomes reports each one. A
-design that exhausts its clusters in some replicates and merely runs short
-in others emits both \code{samplyr_warning_census} and
-\code{samplyr_warning_size_capped}, each naming only the pools that produced it.
-The count of conditions tracks distinct findings, not replicate count.
+\section{Other conditions with a payload}{
+Six more conditions are reported in the same way, once per stage with a
+\code{payload}, although no pool is capped.
 
-A field the event does not record is \code{NA}, never zero.
+\describe{
+\item{\code{samplyr_message_singleton_pool}}{Names the strata of a
+fixed-size design without replacement in which one unit is selected
+outside certainty. One unit selected outside certainty provides no
+within-stratum variance estimate: survey stops with an error on such
+a stratum, and the export gives a warning. The condition is a message because one unit per stratum can
+be the design. The payload has \code{pool_keys} and \code{n_singleton}, the
+number of such strata, each counted once in every parent unit that
+contains it. When the sizes come from \code{stratify_by(alloc = )}, \code{n} is
+a total shared by the strata, so a small stratum can receive one unit,
+and the message names the method. Without \code{alloc}, \code{n} is the sample
+size of each stratum. \code{min_n} bounds the whole sample size of a
+stratum, certainty units included, and
+\code{stratify_by(variance_strata = )} collapses such strata for the
+variance.}
+\item{\code{samplyr_message_certainty_selected}}{Names the pools in which a
+fixed-size PPS draw without replacement selects units with certainty,
+because their share of the size of the pool is above \code{1 / n}, as
+described in \code{\link[=draw]{draw()}}. The condition is a message, because such
+units are part of the design. A stage that declares \code{certainty_size}
+or \code{certainty_prop} states its rule and is not reported, and neither
+is a pool selected in full. The payload has \code{pool_keys}, \code{n_certain},
+the number of such units, and \code{n_pools}.}
+\item{\code{samplyr_message_panel_certainty}}{Given for a number of panels,
+\code{panels = k}, that keeps certainty units in a separate pool. Such
+units are active at every occasion once a schedule rotates the panels,
+and the panel sizes of their stratum can differ by two. The message
+refers to \code{\link[=subrounds]{subrounds()}} for a division visited once, such as fieldwork
+months. A schedule states the rotation and is not reported. The
+payload has \code{pool_keys}, \code{n_certainty} and \code{n_pools}.}
+\item{\code{samplyr_message_absent_strata}}{Names the strata to which an
+explicit \code{n}, a named vector or a data frame, gives a positive sample
+size but that a selected parent unit does not contain, such as a
+province with no urban EA under
+\code{n = data.frame(urban_rural = c("Urban", "Rural"), n = c(2, 2))}. The
+sample size of that parent unit is then below the total of the
+table. The condition is a message, because a parent unit can lack a
+category by design. The payload has \code{pool_keys}, each a parent unit
+and the stratum it lacks, and \code{n_absent}, the number of such pairs. A
+stratum absent from the whole stage is an error
+(\code{samplyr_error_alloc_unknown_strata}).}
+\item{\code{samplyr_message_allocation}}{Given by \code{\link[=validate_frame]{validate_frame()}} when
+\code{stratify_by(alloc = )} divides a total \code{n}. It gives the sample size
+of each stratum, or their range when the stage has several parent
+units, and reports strata with equal remainders, which receive the
+extra units by larger target, then in the order of their labels. The
+\code{tied} column of \code{frame_summary(design, frame, detail = "pool")}
+marks them. Without \code{alloc}, \code{n} would be the sample size of each
+stratum. The condition has \code{stage} and a payload with \code{alloc}, \code{n},
+\code{n_parents}, \code{n_tied}, \code{pool_keys} and \code{sizes}, and no \code{operation}.}
+\item{\code{samplyr_message_prn_repeated_parent}}{Reports a stage drawn on
+permanent random numbers below a stage that can select a unit more
+than once. A stage can do so when a pool has two draws or more beyond
+its certainty units, and under minimum replacement only when a unit is
+also expected more than once. Every hit of such a unit then gives the
+same subsample. The weights are valid, but the hits are dependent, so
+the variance exports and \code{\link[=joint_expectation]{joint_expectation()}} stop with an error on
+the sample (\code{samplyr_error_prn_repeated_parent}), and on the sample of
+a later phase drawn from it. A later phase drawn on permanent random
+numbers stops with the same error when the rows of two hits have the
+same numbers. A stage that selects every unit is not reported, and
+neither is a frame that contains the hit number \code{.draw_k} of each such
+stage with different numbers for each hit. The condition has \code{stage}
+and \code{operation}, and no payload.}
+}
+}
 
-\code{frame_digest} defaults to \code{"summary"}, so the ordinary way to read capping
-is the \code{capped} column of \code{frame_summary(sample, detail = "pool")}. It
-compares the executable target with the pool population, so a random-size
-method realizing below its target is never reported as capped. Reading a
-digest against a design that does not record the stage leaves \code{capped} as
-\code{NA} where a shortfall appears, because which of the two it is cannot be
-told without the design.
+\section{Empty units, replicates and seeds}{
+A selected unit with no rows in the frame of the next stage is reported
+in the same way under \code{on_empty = "warn"} in the \code{\link[=draw]{draw()}} of that stage,
+with \code{samplyr_warning_empty_parent} and the payload fields \code{pool_keys}
+and \code{n_empty}. Under \code{"warn"} or \code{"silent"}, the unit stays in the design
+with no unit selected under it, and contributes zero to every total. It
+is recorded in the sample, counted by \link[=summary.tbl_sample]{summary()},
+exempt from the checks
+of incomplete registers in \code{\link[=validate_frame]{validate_frame()}} and \code{\link[=execute]{execute()}}, and,
+under \code{"warn"}, named by \code{\link[=as_svydesign]{as_svydesign()}} at export. A primary unit left
+without rows is exported as zero rows, which keep it in the variance, as
+described in \link{variance_estimation}. Under \code{"error"}, \code{\link[=execute]{execute()}} stops
+with \code{samplyr_error_frame_missing_parent}. \code{on_empty} is part of the
+design, so for a unit found empty after the earlier stages are drawn,
+declare the design again with \code{on_empty}. When the earlier stages are
+executed again with the same seed, the same units are selected.
 
-\code{capped} marks pools that could not supply the target they were given, so
-it agrees with \code{samplyr_warning_size_capped} pool for pool. It does not
-mark a stratum whose target an allocation method had already reduced to
-the stratum population: the digest records the post-cap target, and the
-two are equal by the time the pool is written. Read the conditions for
-allocation capping and for a stage census. The column reports what
-selection could not deliver.
+A replicated execution with empty replicates cannot be the input of a
+later call of \code{\link[=execute]{execute()}}, a new phase or a continuation of stages. The
+call stops with \code{samplyr_error_empty_phase_replicate}, so that later
+results are not conditioned on the nonempty replicates. Handle the empty
+replicates explicitly, for example by executing each nonempty replicate
+separately and accounting for the empty ones in the analysis.
 
-Under \code{frame_digest = "none"} there is no digest to read and the condition
-is the only record. Capturing it needs a calling handler, because
+When a continuation or a new phase is executed with a seed used by an
+earlier call of its sample, the random number stream restarts, so the two
+selections are not independent. A replicated call uses the replicate seeds
+drawn from its \code{seed}, and a replicate extracted from a stack uses its
+replicate seed. \code{\link[=execute]{execute()}} stops with \code{samplyr_error_stage_seed_reused}
+when both calls use one seed and each has at least one stage that uses the
+random number stream of the session, which excludes a stage on permanent
+random numbers. Panel assignment is not counted as a draw, and the seeds
+of occasion draws are not compared.
+
+The conditions on this page are not all the conditions of \code{\link[=execute]{execute()}}.
+Panel assignment has its own warning, \code{samplyr_warning_panel_small_pool},
+described with \code{small_pool} in \link{panel_assignment}. It concerns a pool too
+small to rotate rather than too small to select from, is given once for
+the assignment rather than per stage, and has no \code{payload}.
+}
+
+\section{Payload fields}{
+The conditions of aggregated selection findings, from capping to
+\code{samplyr_warning_empty_parent}, have \code{stage}, an \code{operation} that names
+the event, and a \code{payload} of aggregated detail. The allocation, PRN and
+panel-certainty messages differ, as their entries above state. A payload
+field has the same meaning for every event:
+
+\describe{
+\item{\code{pool_keys}}{The pools affected, qualified by their parent unit,
+so a stratum capped in three clusters gives three pools, not one.}
+\item{\code{n_capped}, \code{n_pools}}{The number of pools affected, and of pools
+executed.}
+\item{\code{n_requested}}{The number of units requested by the stage.}
+\item{\code{n_actual}}{The number of units selected.}
+\item{\code{n_available}}{The number of units that the stage could reach.}
+\item{\code{n_reachable}}{The target after any bound by the population,
+against which a \code{pps_poisson} shortfall is measured.}
+\item{\code{n_expected}}{The resolved expected size of a stage of random
+size.}
+\item{\code{n_clipped}}{The number of units whose computed probability
+exceeded one. Units selected by a \code{certainty_size} or
+\code{certainty_prop} rule have probability one by that rule and are not
+counted.}
+\item{\code{n_moved}}{The number of units redistributed by an allocation
+method.}
+\item{\code{n_singleton}, \code{n_certain}, \code{n_empty}, \code{n_absent}, \code{alloc},
+\code{cause}}{The fields of the conditions described above.}
+\item{\code{n_replicates}, \code{varied}, \code{n_keyed}}{The number of replicates
+that reported the finding, and whether they reported it identically.
+When \code{varied} is \code{TRUE}, \code{pool_keys} is the union over those
+replicates, the counts describe the first replicate that reported the
+finding, \code{n_keyed} is the number of pool keys affected in that
+replicate, and the printed message states it.}
+}
+
+Replicates are classified before they are combined, so a replicated
+execution whose replicates have different outcomes reports each one. A
+design that selects every cluster in some replicates and has capped pools
+in others gives both \code{samplyr_warning_census} and
+\code{samplyr_warning_size_capped}, each with only its own pools. The number
+of conditions counts distinct findings, not replicates.
+
+A field that the event does not record is \code{NA}, never zero.
+}
+
+\section{Reading capping after execution}{
+\code{frame_digest} defaults to \code{"summary"}, so capping is usually read in the
+\code{capped} column of \code{frame_summary(sample, detail = "pool")}. The column
+compares the target of each pool with its population, so a method of
+random size whose realized size is below its target is never reported as
+capped. A digest read with a design that does not record the stage has
+\code{capped} equal to \code{NA} where the realized size is below the target,
+because the two cases cannot be distinguished without the design.
+
+\code{capped} marks the pools that could not supply their target, so it
+agrees pool by pool with \code{samplyr_warning_size_capped}. It does not mark a
+stratum whose target an allocation method already reduced to its
+population, because the digest records the target after that reduction.
+The conditions report allocation capping and a census of the stage.
+
+Under \code{frame_digest = "none"}, there is no digest, and the condition is
+the only record. To capture it, use a calling handler, because
 \code{tryCatch()} unwinds and loses the sample, \code{suppressWarnings()} loses the
 payload, and \code{rlang::catch_cnd()} loses the sample:
 
@@ -217,143 +253,341 @@ sample <- withCallingHandlers(
 )
 }\if{html}{\out{</div>}}
 }
+
 \section{Error classes}{
-Every refusal carries a class, and all of them inherit
-\code{samplyr_error}, so \code{tryCatch(..., samplyr_error = )} catches any of them.
-Warnings and messages likewise inherit \code{samplyr_warning} and
-\code{samplyr_message}.
-The function pages describe each refusal in words. The tables below give
-the classes a script is most likely to catch, with the functions that
-raise each and the condition. For a refusal that is not listed, \code{class()}
-of the caught condition gives its class.
+Every error of the package has a class that inherits \code{samplyr_error}, so
+\code{tryCatch(..., samplyr_error = )} catches any of them. Warnings and
+messages inherit \code{samplyr_warning} and \code{samplyr_message} in the same way.
+The help pages of the functions describe each error in words. The lists
+below give the classes that a script is most likely to catch, with the
+functions that raise them and the condition. For an error not listed,
+\code{class()} of the caught condition gives its class.
+\subsection{Designs and frames}{
 
-Designs and frames:\tabular{lll}{
-   Class \tab Raised by \tab When \cr
-   \code{samplyr_error_stage_closed} \tab \code{\link[=stratify_by]{stratify_by()}}, \code{\link[=cluster_by]{cluster_by()}}, \code{\link[=draw]{draw()}} \tab A \code{stratify_by()}, \code{cluster_by()} or second \code{draw()} on a stage that already has its \code{draw()} \cr
-   \code{samplyr_error_draw_string_column} \tab \code{\link[=draw]{draw()}} \tab A column argument given as a quoted string \cr
-   \code{samplyr_error_draw_argument} \tab \code{\link[=draw]{draw()}}, \code{\link[=execute]{execute()}}, \code{\link[=validate_frame]{validate_frame()}} \tab An argument of \code{draw()} that cannot hold, such as a reserve take below 2 in a pool larger than its take \cr
-   \code{samplyr_error_frame_count} \tab \code{\link[=execute]{execute()}}, \code{\link[=joint_expectation]{joint_expectation()}} \tab A number of frames that is neither one nor one per stage \cr
-   \code{samplyr_error_frame_invalid} \tab \code{\link[=validate_frame]{validate_frame()}}, \code{\link[=execute]{execute()}} \tab Missing, \code{NA} or mistyped values in a column a stage reads, on any unit it could reach \cr
-   \code{samplyr_error_frame_incomplete_register} \tab \code{\link[=validate_frame]{validate_frame()}} \tab A unit reachable at one stage with no rows in the register of the next \cr
-   \code{samplyr_error_frame_missing_parent} \tab \code{\link[=execute]{execute()}} \tab A selected unit with no rows in the next frame under \code{on_empty = "error"} \cr
-   \code{samplyr_error_stage_seed_reused} \tab \code{\link[=execute]{execute()}} \tab A continuation or new phase run with the seed of an earlier call of its sample \cr
-   \code{samplyr_error_phase_key_ambiguous} \tab \code{\link[=execute]{execute()}}, \code{\link[=as_svydesign]{as_svydesign()}} \tab Phase identifiers that are not constant within a phase-2 unit \cr
-   \code{samplyr_error_stage_parent_id} \tab \code{\link[=execute]{execute()}}, \code{\link[=frame_summary]{frame_summary()}} \tab A stage that selects elements with stages below it \cr
-   \code{samplyr_error_prn_repeated_parent} \tab \code{\link[=as_svydesign]{as_svydesign()}}, \code{\link[=as_svrepdesign]{as_svrepdesign()}}, \code{\link[=joint_expectation]{joint_expectation()}} \tab A stage drawn on PRNs below a stage that can select a unit more than once, in its phase or an earlier one, where the hits of a unit share their PRNs \cr
-   \code{samplyr_error_panel_stage_reserve} \tab \code{\link[=execute]{execute()}} \tab Panels assigned at the stage that sets \code{reserve} \cr
-   \code{samplyr_error_modified_sample} \tab \code{\link[=as_svydesign]{as_svydesign()}} and the other exports \tab A sample whose rows or design columns changed after execution, or a stage drawn from one \cr
-   \code{samplyr_error_joint_frame_mismatch} \tab \code{\link[=joint_expectation]{joint_expectation()}} \tab A frame that differs from the one the sample was drawn from \cr
-   \code{samplyr_error_joint_method_unsupported} \tab \code{\link[=joint_expectation]{joint_expectation()}} \tab A stage with no joint probabilities, such as one PSU per zone or \code{cube_wr} \cr
-   \code{samplyr_error_exante_unsupported} \tab \code{\link[=exante_digest]{exante_digest()}}, \code{\link[=frame_summary]{frame_summary()}} \tab A design whose pools depend on the realization, such as a stage below one drawn with replacement \cr
-   \code{samplyr_error_size_capped} \tab \code{\link[=execute]{execute()}}, \code{\link[=validate_frame]{validate_frame()}}, \code{\link[=exante_expectation]{exante_expectation()}} \tab A pool smaller than its take at a stage that sets \code{on_capped = "error"} \cr
+\describe{
+\item{\code{samplyr_error_stage_closed}}{\code{\link[=stratify_by]{stratify_by()}}, \code{\link[=cluster_by]{cluster_by()}} and
+\code{\link[=draw]{draw()}} stop with this error on a \code{stratify_by()}, \code{cluster_by()} or
+second \code{draw()} on a stage that already has its \code{draw()}.}
+\item{\code{samplyr_error_draw_string_column}}{\code{\link[=draw]{draw()}} stops with this error on
+a column argument given as a quoted string.}
+\item{\code{samplyr_error_draw_argument}}{\code{\link[=draw]{draw()}}, \code{\link[=execute]{execute()}} and
+\code{\link[=validate_frame]{validate_frame()}} stop with this error on an argument of \code{draw()} that
+cannot be satisfied, such as a main sample size below 2 with a reserve in
+a pool larger than the main sample.}
+\item{\code{samplyr_error_frame_count}}{\code{\link[=execute]{execute()}} and \code{\link[=joint_expectation]{joint_expectation()}}
+stop with this error on a number of frames that is neither one nor one
+per stage.}
+\item{\code{samplyr_error_frame_invalid}}{\code{\link[=validate_frame]{validate_frame()}} and \code{\link[=execute]{execute()}}
+stop with this error on missing, \code{NA} or mistyped values in a column used
+by a stage, on any unit that the stage can reach.}
+\item{\code{samplyr_error_frame_incomplete_register}}{\code{\link[=validate_frame]{validate_frame()}} stops
+with this error on a unit that a stage can reach with no rows in the
+register of the next stage, under \code{on_empty = "error"}.}
+\item{\code{samplyr_error_frame_missing_parent}}{\code{\link[=execute]{execute()}} stops with this
+error on a selected unit with no rows in the next frame, under \code{on_empty = "error"}.}
+\item{\code{samplyr_error_stage_seed_reused}}{\code{\link[=execute]{execute()}} stops with this error
+on a continuation or new phase executed with the seed of an earlier call
+of its sample.}
+\item{\code{samplyr_error_phase_key_ambiguous}}{\code{\link[=execute]{execute()}} and \code{\link[=as_svydesign]{as_svydesign()}}
+stop with this error on phase identifiers that are not constant within a
+phase-2 unit.}
+\item{\code{samplyr_error_stage_parent_id}}{\code{\link[=execute]{execute()}} and \code{\link[=frame_summary]{frame_summary()}}
+stop with this error on a stage that selects elements, with stages below
+it.}
+\item{\code{samplyr_error_prn_repeated_parent}}{\code{\link[=as_svydesign]{as_svydesign()}},
+\code{\link[=as_svrepdesign]{as_svrepdesign()}} and \code{\link[=joint_expectation]{joint_expectation()}} stop with this error on a
+stage drawn on PRNs below a stage that can select a unit more than once,
+in its phase or an earlier one, where the hits of a unit have the same
+PRNs.}
+\item{\code{samplyr_error_prn_shared}}{\code{\link[=execute]{execute()}} stops with this error on a
+stage whose permanent random numbers equal, on a row, the value on
+which its unit was selected at a stage above.}
+\item{\code{samplyr_error_panel_stage_reserve}}{\code{\link[=execute]{execute()}} stops with this
+error on panels assigned at the stage that sets \code{reserve}.}
+\item{\code{samplyr_error_modified_sample}}{\code{\link[=as_svydesign]{as_svydesign()}} and the other
+exports stop with this error on a sample whose rows or design columns
+were changed after execution, or a stage drawn from such a sample.}
+\item{\code{samplyr_error_joint_frame_mismatch}}{\code{\link[=joint_expectation]{joint_expectation()}} stops
+with this error on a frame that differs from the frame from which the
+sample was drawn.}
+\item{\code{samplyr_error_joint_method_unsupported}}{\code{\link[=joint_expectation]{joint_expectation()}} stops
+with this error on a stage without joint probabilities, such as one PSU
+per zone or \code{cube_wr}.}
+\item{\code{samplyr_error_exante_unsupported}}{\code{\link[=exante_digest]{exante_digest()}} and
+\code{\link[=frame_summary]{frame_summary()}} stop with this error on a design whose pools depend on
+the realization, such as a stage below a stage drawn with replacement.}
+\item{\code{samplyr_error_size_capped}}{\code{\link[=execute]{execute()}}, \code{\link[=validate_frame]{validate_frame()}} and
+\code{\link[=exante_expectation]{exante_expectation()}} stop with this error on a pool smaller than its
+sample size at a stage that sets \code{on_capped = "error"}.}
+}
 }
 
+\subsection{Allocation and selection}{
 
-Allocation and selection:\tabular{lll}{
-   Class \tab Raised by \tab When \cr
-   \code{samplyr_error_alloc_unused_aux} \tab \code{\link[=stratify_by]{stratify_by()}} \tab An allocation input the method does not read \cr
-   \code{samplyr_error_alloc_min_infeasible} \tab \code{\link[=execute]{execute()}} \tab A \code{min_n} that the allocation total cannot meet \cr
-   \code{samplyr_error_alloc_max_infeasible} \tab \code{\link[=execute]{execute()}} \tab A \code{max_n} that leaves the allocation total out of reach \cr
-   \code{samplyr_error_alloc_unknown_strata} \tab \code{\link[=execute]{execute()}}, \code{\link[=validate_frame]{validate_frame()}} \tab A size in \code{n} or \code{frac} for a stratum no reachable unit belongs to \cr
-   \code{samplyr_error_alloc_named_n_with_alloc} \tab \code{\link[=draw]{draw()}} \tab A named or data-frame \code{n} beside \code{alloc} \cr
-   \code{samplyr_error_svyplan_total_per_stratum} \tab \code{\link[=draw]{draw()}} \tab A svyplan size giving one total for a stage stratified without \code{alloc} \cr
-   \code{samplyr_error_svyplan_multivariable_strata} \tab \code{\link[=draw]{draw()}} \tab A svyplan plan without the columns of a stage stratified by several variables \cr
-   \code{samplyr_error_chance_rounding} \tab \code{\link[=execute]{execute()}} \tab A balanced draw whose pool cannot keep its take after chances near 1 are rounded \cr
-   \code{samplyr_error_mos_zero_sum} \tab \code{\link[=execute]{execute()}}, \code{\link[=validate_frame]{validate_frame()}} \tab A pool drawn by size with no positive measure of size \cr
-   \code{samplyr_error_mos_positive_short} \tab \code{\link[=execute]{execute()}}, \code{\link[=validate_frame]{validate_frame()}} \tab Fewer units of positive size than the take, in a draw by size without replacement \cr
-   \code{samplyr_error_variance_strata_mapping} \tab \code{\link[=execute]{execute()}}, \code{\link[=validate_frame]{validate_frame()}}, \code{\link[=variance_estimators]{variance_estimators()}} \tab Declared variance strata missing where a stratum draws units outside certainty \cr
-   \code{samplyr_error_variance_strata_split} \tab \code{\link[=execute]{execute()}}, \code{\link[=validate_frame]{validate_frame()}}, \code{\link[=variance_estimators]{variance_estimators()}} \tab Declared variance strata that vary within a design stratum \cr
-   \code{samplyr_error_variance_strata_singleton} \tab \code{\link[=execute]{execute()}}, \code{\link[=validate_frame]{validate_frame()}}, \code{\link[=variance_estimators]{variance_estimators()}} \tab A variance stratum with fewer than two units drawn outside certainty \cr
-   \code{samplyr_error_variance_strata_unsupported} \tab \code{\link[=stratify_by]{stratify_by()}} and the exports \tab Variance strata with a method or route that does not read them \cr
+\describe{
+\item{\code{samplyr_error_alloc_unused_aux}}{\code{\link[=stratify_by]{stratify_by()}} stops with this
+error on an allocation input that the method does not use.}
+\item{\code{samplyr_error_alloc_min_infeasible}}{\code{\link[=execute]{execute()}} stops with this
+error on a \code{min_n} that the allocation total cannot satisfy.}
+\item{\code{samplyr_error_alloc_max_infeasible}}{\code{\link[=execute]{execute()}} stops with this
+error on a \code{max_n} with which the allocation total cannot be reached.}
+\item{\code{samplyr_error_alloc_unknown_strata}}{\code{\link[=execute]{execute()}} and
+\code{\link[=validate_frame]{validate_frame()}} stop with this error on a size in \code{n} or \code{frac} for a
+stratum to which no reachable unit belongs.}
+\item{\code{samplyr_error_alloc_named_n_with_alloc}}{\code{\link[=draw]{draw()}} stops with this
+error on a named or data-frame \code{n} together with \code{alloc}.}
+\item{\code{samplyr_error_svyplan_total_per_stratum}}{\code{\link[=draw]{draw()}} stops with this
+error on a svyplan size that gives one total for a stage stratified
+without \code{alloc}.}
+\item{\code{samplyr_error_svyplan_multivariable_strata}}{\code{\link[=draw]{draw()}} stops with
+this error on a svyplan plan without the columns of a stage stratified by
+several variables.}
+\item{\code{samplyr_error_chance_rounding}}{\code{\link[=execute]{execute()}} stops with this error on
+a balanced draw whose pool cannot keep its sample size after inclusion
+probabilities near 1 are rounded.}
+\item{\code{samplyr_error_mos_zero_sum}}{\code{\link[=execute]{execute()}} and \code{\link[=validate_frame]{validate_frame()}} stop
+with this error on a pool drawn by size with no positive measure of
+size.}
+\item{\code{samplyr_error_mos_too_few_positive}}{\code{\link[=execute]{execute()}} and
+\code{\link[=validate_frame]{validate_frame()}} stop with this error on fewer units of positive size
+than the sample size, in a draw by size without replacement.}
+\item{\code{samplyr_error_variance_strata_mapping}}{\code{\link[=execute]{execute()}},
+\code{\link[=validate_frame]{validate_frame()}} and \code{\link[=variance_estimators]{variance_estimators()}} stop with this error on
+variance strata missing where a stratum has units selected outside
+certainty.}
+\item{\code{samplyr_error_variance_strata_split}}{\code{\link[=execute]{execute()}},
+\code{\link[=validate_frame]{validate_frame()}} and \code{\link[=variance_estimators]{variance_estimators()}} stop with this error on
+variance strata that vary within a design stratum.}
+\item{\code{samplyr_error_variance_strata_singleton}}{\code{\link[=execute]{execute()}},
+\code{\link[=validate_frame]{validate_frame()}} and \code{\link[=variance_estimators]{variance_estimators()}} stop with this error on a
+variance stratum with units selected outside certainty but fewer than
+two such units.}
+\item{\code{samplyr_error_variance_strata_unsupported}}{\code{\link[=stratify_by]{stratify_by()}} and the
+exports stop with this error on variance strata with a method or an
+export that does not use them.}
+}
 }
 
+\subsection{Linearized exports}{
 
-Linearized exports:\tabular{lll}{
-   Class \tab Raised by \tab When \cr
-   \code{samplyr_error_survey_argument} \tab \code{\link[=as_svydesign]{as_svydesign()}}, \code{\link[=as_svrepdesign]{as_svrepdesign()}} \tab An argument the sample's export does not take, such as \code{pps} for an occasion or \code{stages} for a two-phase sample \cr
-   \code{samplyr_error_survey_empty_sample} \tab \code{\link[=as_svydesign]{as_svydesign()}}, \code{\link[=as_svrepdesign]{as_svrepdesign()}}, \code{\link[=design_effect]{design_effect()}}, \code{\link[=effective_n]{effective_n()}}, \code{\link[=varcomp]{varcomp()}} \tab A sample with no rows \cr
-   \code{samplyr_error_export_one_unit} \tab \code{\link[=as_svydesign]{as_svydesign()}} \tab A first stage holding a single unit not taken with certainty, outside any stratum, or a random-size first stage that selected one unit \cr
-   \code{samplyr_error_lonely_psu} \tab \code{\link[=as_svydesign]{as_svydesign()}} \tab A phase-1 stratum of one unit under \code{method = "full"} \cr
-   \code{samplyr_error_pps_argument} \tab \code{\link[=as_svydesign]{as_svydesign()}} \tab A \code{pps} value the export does not take \cr
-   \code{samplyr_error_pps_rows_per_psu} \tab \code{\link[=as_svydesign]{as_svydesign()}} \tab A \code{pps} matrix with a sample holding several rows per stage-1 unit \cr
-   \code{samplyr_error_custom_random_wor_export} \tab \code{\link[=as_svydesign]{as_svydesign()}} \tab A registered method of random size that is not declared as Poisson sampling \cr
-   \code{samplyr_error_twophase_bridge} \tab \code{\link[=as_svydesign]{as_svydesign()}} \tab Phase identifiers that do not identify the phase-1 rows phase 2 reaches \cr
-   \code{samplyr_error_phase_cluster_spans_psu} \tab \code{\link[=as_svydesign]{as_svydesign()}} \tab A phase-2 unit that spans several phase-1 primary units \cr
-   \code{samplyr_error_twophase_phase1_pps} \tab \code{\link[=as_svydesign]{as_svydesign()}} \tab A two-phase sample whose phase 1 was drawn with unequal probabilities without replacement \cr
-   \code{samplyr_error_twophase_phase2_pps} \tab \code{\link[=as_svydesign]{as_svydesign()}} \tab \code{pps} on a two-phase sample, or a phase 2 drawn by a method it cannot carry \cr
-   \code{samplyr_error_twophase_phase2_wr} \tab \code{\link[=as_svydesign]{as_svydesign()}} \tab A phase 2 drawn with replacement \cr
-   \code{samplyr_error_twophase_stage_probs} \tab \code{\link[=as_svydesign]{as_svydesign()}} \tab \code{method = "full"} on a phase 1 drawn with replacement above a later stage \cr
-   \code{samplyr_error_twophase_wr_subsample} \tab \code{\link[=as_svydesign]{as_svydesign()}} \tab \code{method = "full"} on a phase 2 subsampling clusters drawn with replacement \cr
-   \code{samplyr_error_occasion_phase1_pps} \tab \code{\link[=as_svydesign]{as_svydesign()}} \tab An occasion exported with \code{method} whose master was drawn with unequal probabilities without replacement \cr
-   \code{samplyr_error_occasion_provisional} \tab \code{\link[=as_svydesign]{as_svydesign()}} \tab The two-phase export of an occasion whose later stages are not all drawn \cr
-   \code{samplyr_error_occasion_one_unit} \tab \code{\link[=as_svydesign]{as_svydesign()}} \tab An occasion holding a single primary unit \cr
-   \code{samplyr_error_reserve_unsettled} \tab \code{\link[=as_svydesign]{as_svydesign()}} and the other exports \tab A sample whose reserve is not settled \cr
-   \code{samplyr_error_sample_incomplete} \tab \code{\link[=design_effect]{design_effect()}}, \code{\link[=effective_n]{effective_n()}} \tab A sample with stages still to draw \cr
-   \code{samplyr_error_srvyr_unsupported} \tab \code{\link[srvyr:as_survey_design]{as_survey_design()}} \tab A frame stack, whose multiple-frame design srvyr does not convert \cr
+\describe{
+\item{\code{samplyr_error_survey_argument}}{\code{\link[=as_svydesign]{as_svydesign()}} and
+\code{\link[=as_svrepdesign]{as_svrepdesign()}} stop with this error on an argument that the export of
+the sample does not accept, such as \code{pps} for an occasion or \code{stages} for
+a two-phase sample.}
+\item{\code{samplyr_error_survey_empty_sample}}{\code{\link[=as_svydesign]{as_svydesign()}},
+\code{\link[=as_svrepdesign]{as_svrepdesign()}}, \code{\link[=design_effect]{design_effect()}}, \code{\link[=effective_n]{effective_n()}} and \code{\link[=varcomp]{varcomp()}}
+stop with this error on a sample with no rows.}
+\item{\code{samplyr_error_export_one_unit}}{\code{\link[=as_svydesign]{as_svydesign()}} stops with this
+error on a first stage with a single unit not selected with certainty,
+outside any stratum, or a first stage of random size that selected one
+unit.}
+\item{\code{samplyr_error_lonely_psu}}{\code{\link[=as_svydesign]{as_svydesign()}} stops with this error on
+a phase-1 stratum of one unit under \code{method = "full"}.}
+\item{\code{samplyr_error_pps_argument}}{\code{\link[=as_svydesign]{as_svydesign()}} stops with this error
+on a \code{pps} value that the export does not accept.}
+\item{\code{samplyr_error_pps_rows_per_psu}}{\code{\link[=as_svydesign]{as_svydesign()}} stops with this
+error on a \code{pps} matrix with a sample that has several rows per stage-1
+unit.}
+\item{\code{samplyr_error_custom_random_wor_export}}{\code{\link[=as_svydesign]{as_svydesign()}} stops with
+this error on a registered method of random size that is not declared as
+Poisson sampling.}
+\item{\code{samplyr_error_twophase_bridge}}{\code{\link[=as_svydesign]{as_svydesign()}} stops with this
+error on phase identifiers that do not identify the phase-1 rows reached
+by phase 2.}
+\item{\code{samplyr_error_phase_cluster_spans_psu}}{\code{\link[=as_svydesign]{as_svydesign()}} stops with
+this error on a phase-2 unit that spans several phase-1 primary units.}
+\item{\code{samplyr_error_twophase_phase1_pps}}{\code{\link[=as_svydesign]{as_svydesign()}} stops with this
+error on a two-phase sample whose phase 1 was drawn with unequal
+probabilities without replacement.}
+\item{\code{samplyr_error_twophase_phase2_pps}}{\code{\link[=as_svydesign]{as_svydesign()}} stops with this
+error on a two-phase sample given \code{pps}, or a phase 2 drawn by a method
+that the export does not support.}
+\item{\code{samplyr_error_twophase_phase2_wr}}{\code{\link[=as_svydesign]{as_svydesign()}} stops with this
+error on a phase 2 drawn with replacement.}
+\item{\code{samplyr_error_twophase_stage_probs}}{\code{\link[=as_svydesign]{as_svydesign()}} stops with
+this error on a phase 1 drawn with replacement above a later stage, under
+\code{method = "full"}.}
+\item{\code{samplyr_error_twophase_wr_subsample}}{\code{\link[=as_svydesign]{as_svydesign()}} stops with
+this error on a phase 2 that subsamples clusters drawn with replacement,
+under \code{method = "full"}.}
+\item{\code{samplyr_error_occasion_phase1_pps}}{\code{\link[=as_svydesign]{as_svydesign()}} stops with this
+error on an occasion exported with \code{method} whose master was not drawn
+with equal probabilities and a fixed sample size at every stage.}
+\item{\code{samplyr_error_occasion_provisional}}{\code{\link[=as_svydesign]{as_svydesign()}} stops with
+this error on the two-phase export of an occasion whose later stages are
+not all drawn.}
+\item{\code{samplyr_error_occasion_one_unit}}{\code{\link[=as_svydesign]{as_svydesign()}} stops with this
+error on an occasion with a single primary unit.}
+\item{\code{samplyr_error_reserve_unsettled}}{\code{\link[=as_svydesign]{as_svydesign()}} and the other
+exports stop with this error on a sample whose reserve is not finalized.}
+\item{\code{samplyr_error_sample_incomplete}}{\code{\link[=design_effect]{design_effect()}} and
+\code{\link[=effective_n]{effective_n()}} stop with this error on a sample with stages still to be
+drawn.}
+\item{\code{samplyr_error_srvyr_unsupported}}{\code{\link[srvyr:as_survey_design]{srvyr::as_survey_design()}} stops
+with this error on a frame stack, whose multiple-frame design srvyr does
+not convert.}
+}
 }
 
+\subsection{Replicate exports}{
 
-Replicate exports:\tabular{lll}{
-   Class \tab Raised by \tab When \cr
-   \code{samplyr_error_svrep_conversion_failed} \tab \code{\link[=as_svrepdesign]{as_svrepdesign()}} \tab A design the chosen replicate type cannot convert \cr
-   \code{samplyr_error_genrep_unsupported} \tab \code{\link[=as_svrepdesign]{as_svrepdesign()}} \tab A design or argument \code{"gen_boot"} and \code{"fay_gen_rep"} do not take \cr
-   \code{samplyr_error_svrep_twophase_unsupported} \tab \code{\link[=as_svrepdesign]{as_svrepdesign()}} \tab A two-phase sample of a shape no replicate type takes \cr
-   \code{samplyr_error_occasion_replicate_type} \tab \code{\link[=as_svrepdesign]{as_svrepdesign()}} \tab \code{"rwyb"} for an occasion, or \code{"mrbbootstrap"} for one replicated by ultimate clusters \cr
-   \code{samplyr_error_rwyb_singleton} \tab \code{\link[=as_svrepdesign]{as_svrepdesign()}} \tab A noncertainty stratum of one unit whose variance RWYB needs \cr
-   \code{samplyr_error_rwyb_missing_parents} \tab \code{\link[=as_svrepdesign]{as_svrepdesign()}} \tab A sample that does not record the pools its later stages left empty \cr
-   \code{samplyr_error_random_groups_input} \tab \code{\link[=as_svrepdesign]{as_svrepdesign()}} \tab Random groups on a sample that does not hold every replicate of its execution \cr
-   \code{samplyr_error_random_groups_shared} \tab \code{\link[=as_svrepdesign]{as_svrepdesign()}} \tab Random groups over a selection the replicates share \cr
-   \code{samplyr_error_variance_options} \tab \code{\link[=as_svrepdesign]{as_svrepdesign()}} \tab A \code{variance_options} entry the type does not take \cr
-   \code{samplyr_error_variance_indefinite} \tab \code{\link[=as_svrepdesign]{as_svrepdesign()}} \tab A variance form that is not positive semidefinite under \code{psd = "refuse"} \cr
-   \code{samplyr_error_variance_rank_limit} \tab \code{\link[=as_svrepdesign]{as_svrepdesign()}} \tab An estimator rank above \code{max_rank} \cr
-   \code{samplyr_error_variance_pool_too_large} \tab \code{\link[=as_svrepdesign]{as_svrepdesign()}} \tab A two-phase component above \code{max_pool} \cr
-   \code{samplyr_error_variance_sort_unavailable} \tab \code{\link[=as_svrepdesign]{as_svrepdesign()}} \tab Successive differences on a sample without a frame digest \cr
-   \code{samplyr_error_variance_columns_missing} \tab \code{\link[=as_svrepdesign]{as_svrepdesign()}} \tab \code{balanced = "deville_tille"} without the balancing columns \cr
-   \code{samplyr_error_variance_balanced_rank} \tab \code{\link[=as_svrepdesign]{as_svrepdesign()}} \tab No more units than balancing constraints \cr
-   \code{samplyr_error_variance_method_unsupported} \tab \code{\link[=as_svydesign]{as_svydesign()}}, \code{\link[=as_svrepdesign]{as_svrepdesign()}} \tab A stage whose selection method or declared constraints have no variance form under the chosen export, such as \code{scps} or \code{lpm2} under linearization, or \code{balanced = "landing"} outside a \code{cube} \cr
-   \code{samplyr_error_variance_frame_mismatch} \tab \code{\link[=as_svrepdesign]{as_svrepdesign()}} \tab A frame in \code{variance_options} that differs from the one recorded \cr
-   \code{samplyr_error_variance_joint_unavailable} \tab \code{\link[=as_svrepdesign]{as_svrepdesign()}} \tab \code{pps_brewer = "syg"} or \code{minimum_replacement = "syg"} without the joint probabilities in the record \cr
-   \code{samplyr_error_variance_singleton} \tab \code{\link[=as_svrepdesign]{as_svrepdesign()}} \tab \code{minimum_replacement = "syg"} on a stratum holding a single extra hit \cr
+\describe{
+\item{\code{samplyr_error_svrep_conversion_failed}}{\code{\link[=as_svrepdesign]{as_svrepdesign()}} stops
+with this error on a design that the chosen replicate type cannot
+convert.}
+\item{\code{samplyr_error_genrep_unsupported}}{\code{\link[=as_svrepdesign]{as_svrepdesign()}} stops with
+this error on a design or argument that \code{"gen_boot"} and \code{"fay_gen_rep"}
+do not accept.}
+\item{\code{samplyr_error_svrep_twophase_unsupported}}{\code{\link[=as_svrepdesign]{as_svrepdesign()}} stops
+with this error on a two-phase sample of a form that no replicate type
+accepts.}
+\item{\code{samplyr_error_occasion_replicate_type}}{\code{\link[=as_svrepdesign]{as_svrepdesign()}} stops
+with this error on an occasion with \code{"rwyb"}, or an occasion replicated
+by ultimate clusters with \code{"mrbbootstrap"}.}
+\item{\code{samplyr_error_rwyb_singleton}}{\code{\link[=as_svrepdesign]{as_svrepdesign()}} stops with this
+error on a stratum of one unit outside certainty, whose variance RWYB
+requires.}
+\item{\code{samplyr_error_rwyb_missing_parents}}{\code{\link[=as_svrepdesign]{as_svrepdesign()}} stops with
+this error on a sample that does not record the pools left empty by its
+later stages.}
+\item{\code{samplyr_error_random_groups_input}}{\code{\link[=as_svrepdesign]{as_svrepdesign()}} stops with
+this error on random groups on a sample that does not contain every
+replicate of its execution.}
+\item{\code{samplyr_error_random_groups_shared}}{\code{\link[=as_svrepdesign]{as_svrepdesign()}} stops with
+this error on random groups over a selection shared by the replicates.}
+\item{\code{samplyr_error_variance_options}}{\code{\link[=as_svrepdesign]{as_svrepdesign()}} stops with this
+error on a \code{variance_options} entry that the type does not accept.}
+\item{\code{samplyr_error_variance_indefinite}}{\code{\link[=as_svrepdesign]{as_svrepdesign()}} stops with
+this error on a variance form that is not positive semidefinite under
+\code{psd = "no_projection"}.}
+\item{\code{samplyr_error_variance_rank_limit}}{\code{\link[=as_svrepdesign]{as_svrepdesign()}} stops with
+this error on an estimator rank above \code{max_rank}.}
+\item{\code{samplyr_error_variance_block_too_large}}{\code{\link[=as_svrepdesign]{as_svrepdesign()}} stops
+with this error on a two-phase component above \code{max_block}.}
+\item{\code{samplyr_error_variance_sort_unavailable}}{\code{\link[=as_svrepdesign]{as_svrepdesign()}} stops
+with this error on a sample without a frame digest under successive
+differences.}
+\item{\code{samplyr_error_variance_columns_missing}}{\code{\link[=as_svrepdesign]{as_svrepdesign()}} stops
+with this error on a sample without the balancing columns under \code{balanced = "deville_tille"}.}
+\item{\code{samplyr_error_variance_balanced_rank}}{\code{\link[=as_svrepdesign]{as_svrepdesign()}} stops with
+this error on a stage with no more units than balancing constraints.}
+\item{\code{samplyr_error_variance_method_unsupported}}{\code{\link[=as_svydesign]{as_svydesign()}} and
+\code{\link[=as_svrepdesign]{as_svrepdesign()}} stop with this error on a stage whose selection method
+or declared constraints have no variance form for the chosen export, such
+as \code{scps} or \code{lpm2} under linearization, or \code{balanced = "landing"}
+outside a \code{cube} stage.}
+\item{\code{samplyr_error_variance_frame_mismatch}}{\code{\link[=as_svrepdesign]{as_svrepdesign()}} stops
+with this error on a frame in \code{variance_options} that differs from the
+recorded frame.}
+\item{\code{samplyr_error_variance_joint_unavailable}}{\code{\link[=as_svrepdesign]{as_svrepdesign()}} stops
+with this error on a record without the joint probabilities under
+\code{pps_brewer = "syg"} or \code{minimum_replacement = "syg"}.}
+\item{\code{samplyr_error_variance_singleton}}{\code{\link[=as_svrepdesign]{as_svrepdesign()}} stops with
+this error on a stratum with a single extra hit under
+\code{minimum_replacement = "syg"}.}
+}
 }
 
+\subsection{Multiple frames, panels and files}{
 
-Multiple frames, panels and files:\tabular{lll}{
-   Class \tab Raised by \tab When \cr
-   \code{samplyr_error_stack_frames_membership_conflict} \tab \code{\link[=stack_frames]{stack_frames()}} \tab A unit with different memberships in two components \cr
-   \code{samplyr_error_stack_frames_membership_missing} \tab \code{\link[=as_svrepdesign]{as_svrepdesign()}} \tab A settled reserve list without its membership columns \cr
-   \code{samplyr_error_frame_stack_coupled} \tab \code{\link[=as_svydesign]{as_svydesign()}}, \code{\link[=as_svrepdesign]{as_svrepdesign()}} \tab A stack whose frames were drawn on the same permanent random numbers \cr
-   \code{samplyr_error_survey_multiframe_sizes} \tab \code{\link[=as_svrepdesign]{as_svrepdesign()}} \tab A component without the frame size a multiple-frame export needs \cr
-   \code{samplyr_error_survey_multiframe_stages} \tab \code{\link[=as_svydesign]{as_svydesign()}} \tab A component drawn in several stages \cr
-   \code{samplyr_error_survey_multiframe_unsupported} \tab \code{\link[=as_svydesign]{as_svydesign()}} \tab A component exported as drawn with replacement \cr
-   \code{samplyr_error_register_mismatch} \tab \code{\link[=exante_overlaps]{exante_overlaps()}} \tab A register that differs from the frame its component recorded \cr
-   \code{samplyr_error_share_weights_keys} \tab \code{\link[=share_weights]{share_weights()}} \tab Keys that do not identify the rows of their side \cr
-   \code{samplyr_error_occasion_master_mismatch} \tab \code{\link[=stack_periods]{stack_periods()}} \tab Elements drawn from different masters or different draws of one cohort \cr
-   \code{samplyr_error_program_plan_panels} \tab \code{\link[=rotation_program]{rotation_program()}} \tab A plan meant to be drawn by panels, drawn whole \cr
-   \code{samplyr_error_disposition_stage} \tab \code{\link[=execute]{execute()}} \tab \code{response_status} on a stage it cannot record: the last stage, a stage already recorded, a second phase or a sample drawn in panels \cr
-   \code{samplyr_error_disposition_codes} \tab \code{\link[=execute]{execute()}} \tab Codes or sizes a record cannot use \cr
-   \code{samplyr_error_disposition_export} \tab \code{\link[=as_svydesign]{as_svydesign()}}, \code{\link[=as_svrepdesign]{as_svrepdesign()}}, \code{\link[=share_weights]{share_weights()}}, \code{\link[=stack_frames]{stack_frames()}}, \code{\link[=varcomp]{varcomp()}} \tab A route that would build the stages of units recorded as not fielded \cr
-   \code{samplyr_error_program_cohort_schedule} \tab \code{\link[=rotation_program]{rotation_program()}} \tab A master whose panels open several cohorts, entering after period 1 or scheduled otherwise than by its own schedule \cr
-   \code{samplyr_error_serialize_unsupported} \tab \code{\link[=write_design]{write_design()}}, \code{\link[=design_json]{design_json()}}, \code{\link[=read_design]{read_design()}} \tab A value a design file cannot hold exactly: identifiers beyond the exact integer range, a control expression other than bare columns with \code{desc()} or \code{serp()}, a value of another class, overlaps from \code{\link[=exante_overlaps]{exante_overlaps()}}, or a weight-share record of another version \cr
-   \code{samplyr_error_receipt_chained} \tab \code{\link[=replay_design]{replay_design()}} \tab A chained receipt that does not record its earlier calls \cr
-   \code{samplyr_error_receipt_no_seed} \tab \code{\link[=replay_design]{replay_design()}} \tab A call run without a seed that read the random stream \cr
-   \code{samplyr_error_replay_frame_count} \tab \code{\link[=replay_design]{replay_design()}} \tab A wrong number of frames \cr
-   \code{samplyr_error_replay_occasion} \tab \code{\link[=replay_design]{replay_design()}} \tab A record whose panels and pools contradict each other \cr
-   \code{samplyr_error_replay_phase_frame} \tab \code{\link[=replay_design]{replay_design()}}, \code{\link[=design_json]{design_json()}}, \code{\link[=write_design]{write_design()}} \tab A first recorded call given the wrong input: a frame for a phase drawn from a modified sample, or a sample for a call that drew from a frame \cr
-   \code{samplyr_error_replay_replicate} \tab \code{\link[=replay_design]{replay_design()}} \tab A recorded replicate that the call did not draw \cr
-   \code{samplyr_error_panel_record_unsupported} \tab \code{\link[=replay_design]{replay_design()}} \tab A panel record of an algorithm or version this samplyr does not know \cr
-   \code{samplyr_error_panel_record_malformed} \tab \code{\link[=replay_design]{replay_design()}} \tab A panel record that lacks what its version requires \cr
+\describe{
+\item{\code{samplyr_error_stack_frames_membership_conflict}}{\code{\link[=stack_frames]{stack_frames()}}
+stops with this error on a unit with different memberships in two
+components.}
+\item{\code{samplyr_error_stack_frames_membership_missing}}{\code{\link[=stack_frames]{stack_frames()}}
+stops with this error on a sampled unit whose membership in a frame is
+unknown, and \code{\link[=as_svrepdesign]{as_svrepdesign()}} on a finalized reserve list without its
+membership columns.}
+\item{\code{samplyr_error_frame_stack_coupled}}{\code{\link[=as_svydesign]{as_svydesign()}} and
+\code{\link[=as_svrepdesign]{as_svrepdesign()}} stop with this error on a stack whose frames were
+drawn on the same permanent random numbers.}
+\item{\code{samplyr_error_survey_multiframe_sizes}}{\code{\link[=as_svrepdesign]{as_svrepdesign()}} stops
+with this error on a component without the frame size that a
+multiple-frame export requires.}
+\item{\code{samplyr_error_survey_multiframe_stages}}{\code{\link[=as_svydesign]{as_svydesign()}} stops with
+this error on a component drawn in several stages.}
+\item{\code{samplyr_error_survey_multiframe_unsupported}}{\code{\link[=as_svydesign]{as_svydesign()}} stops
+with this error on a component exported as drawn with replacement.}
+\item{\code{samplyr_error_register_mismatch}}{\code{\link[=stack_frames]{stack_frames()}} stops with
+this error on a register given with \code{\link[=exante_overlaps]{exante_overlaps()}} whose row
+count, design columns, selection pools or first-order values differ
+from those of the frame recorded by its component.}
+\item{\code{samplyr_error_share_weights_keys}}{\code{\link[=share_weights]{share_weights()}} stops with this
+error on keys that do not identify the rows of their table.}
+\item{\code{samplyr_error_weight_contract}}{\code{\link[=joint_expectation]{joint_expectation()}}, \code{\link[=varcomp]{varcomp()}},
+\code{\link[=execute]{execute()}} and the panel verbs stop with an error of this class on a
+sample with shared weights, whose weights are estimation weights and
+not design weights.}
+\item{\code{samplyr_error_occasion_master_mismatch}}{\code{\link[=stack_periods]{stack_periods()}} stops
+with this error on elements drawn from different masters or from
+different draws of one cohort.}
+\item{\code{samplyr_error_program_plan_panels}}{\code{\link[=rotation_program]{rotation_program()}} stops with
+this error on a plan intended to be drawn by panels, drawn in full.}
+\item{\code{samplyr_error_disposition_stage}}{\code{\link[=execute]{execute()}} stops with this error
+on a stage that cannot be recorded with \code{response_status}: the last
+stage, a stage already recorded, a second phase or a sample drawn in
+panels.}
+\item{\code{samplyr_error_disposition_codes}}{\code{\link[=execute]{execute()}} stops with this error
+on codes or sizes that a record cannot use.}
+\item{\code{samplyr_error_disposition_export}}{\code{\link[=as_svydesign]{as_svydesign()}},
+\code{\link[=as_svrepdesign]{as_svrepdesign()}}, \code{\link[=share_weights]{share_weights()}}, \code{\link[=stack_frames]{stack_frames()}} and \code{\link[=varcomp]{varcomp()}}
+stop with this error on a function that would build the stages of units
+recorded as not fielded.}
+\item{\code{samplyr_error_program_cohort_schedule}}{\code{\link[=rotation_program]{rotation_program()}} stops
+with this error on a master whose panels have several cohorts, that
+enters after period 1 or is scheduled by another schedule than its own.}
+\item{\code{samplyr_error_serialize_unsupported}}{\code{\link[=write_design]{write_design()}},
+\code{\link[=design_json]{design_json()}} and \code{\link[=read_design]{read_design()}} stop with this error on a value that
+a design file cannot store exactly: identifiers outside the exact integer
+range, a control expression other than bare columns with \code{desc()} or
+\code{serp()}, a value of another class, overlaps from \code{\link[=exante_overlaps]{exante_overlaps()}}, or
+a weight-share record of another version.}
+\item{\code{samplyr_error_receipt_chained}}{\code{\link[=replay_design]{replay_design()}} stops with this
+error on a chained receipt that does not record its earlier calls.}
+\item{\code{samplyr_error_receipt_no_seed}}{\code{\link[=replay_design]{replay_design()}} stops with this
+error on a call executed without a seed that used random numbers.}
+\item{\code{samplyr_error_replay_frame_count}}{\code{\link[=replay_design]{replay_design()}} stops with this
+error on a wrong number of frames.}
+\item{\code{samplyr_error_replay_occasion}}{\code{\link[=replay_design]{replay_design()}} stops with this
+error on a record whose panels and pools contradict each other.}
+\item{\code{samplyr_error_replay_phase_frame}}{\code{\link[=replay_design]{replay_design()}},
+\code{\link[=design_json]{design_json()}} and \code{\link[=write_design]{write_design()}} stop with this error on a first
+recorded call given the wrong input: a frame for a phase drawn from a
+modified sample, or a sample for a call that was drawn from a frame.}
+\item{\code{samplyr_error_replay_replicate}}{\code{\link[=replay_design]{replay_design()}} stops with this
+error on a recorded replicate that the call did not draw.}
+\item{\code{samplyr_error_panel_record_unsupported}}{\code{\link[=replay_design]{replay_design()}} stops
+with this error on a panel record of an algorithm or version unknown to
+this version of samplyr.}
+\item{\code{samplyr_error_panel_record_malformed}}{\code{\link[=replay_design]{replay_design()}} stops with
+this error on a panel record without a field required by its version.}
 }
 
+A stack whose frames have the same permanent random number for some of
+their common units, fewer than most, is accepted. Its exports give the
+warning \code{samplyr_warning_frame_stack_prn_shared}, as described in
+\code{\link[=stack_frames]{stack_frames()}}.
 
-A stack whose frames share a permanent random number for some of their
-common units, fewer than most, is not refused. Its exports warn with
-\code{samplyr_warning_frame_stack_prn_shared} (see \code{\link[=stack_frames]{stack_frames()}}).
+\code{\link[=stack_frames]{stack_frames()}} gives the warning \code{samplyr_warning_register_unverified}
+on a register given with \code{\link[=exante_overlaps]{exante_overlaps()}} that it cannot check unit
+by unit against the frame used by \code{\link[=execute]{execute()}}: a register with reordered
+rows or extra columns, because the frame digest records no unit keys, or
+a component whose sample has no usable frame digest.
+
+\code{\link[=as_svydesign]{as_svydesign()}} gives the warning \code{samplyr_warning_lonely_psu}, with the
+fields \code{stage}, \code{n_strata} and, in phase 2, \code{phase}, for a stratum with a
+single sampled unit not selected with certainty, the case that the option
+\code{survey.lonely.psu} controls. Under the default \code{"fail"} of that option,
+survey stops with an error when a standard error is requested.
+\code{\link[=variance_estimators]{variance_estimators()}} reports the same class for these strata.
+}
 }
 
 \seealso{
-\code{\link[=execute]{execute()}} which raises them, \code{\link[=frame_summary]{frame_summary()}} whose \code{capped}
-column is the ordinary way to read capping, \code{\link[=validate_frame]{validate_frame()}} to catch
-frame problems before executing
+\code{\link[=execute]{execute()}}, which raises them, \code{\link[=frame_summary]{frame_summary()}}, whose
+\code{capped} column reports capping, \code{\link[=validate_frame]{validate_frame()}} to detect problems
+of a frame before execution.
 
 Other execution:
 \code{\link[=execute]{execute()}},

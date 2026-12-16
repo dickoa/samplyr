@@ -1,11 +1,12 @@
 #' Argument names the survey package accepts on the export paths
 #'
-#' The export verbs forward `...` to survey, so a name survey accepts must
-#' pass and everything else must be refused by name rather than silently
-#' forwarded. Each set is the formals of the function named, plus the formals
-#' of the helpers that function forwards its own `...` to, minus the ones
-#' samplyr supplies itself (the `derived_args` sets below). Taken from survey
-#' 4.5. `test-survey-arguments.R` checks them against the installed version.
+#' The export verbs forward `...` to survey, so a name survey accepts must be
+#' passed, and any other name must stop with an error that identifies it instead
+#' of being forwarded without a warning. Each set is the formals of the function
+#' named, plus the formals of the helpers that function forwards its own `...`
+#' to, minus the ones samplyr supplies itself (the `derived_args` sets below).
+#' Taken from survey 4.5. `test-survey-arguments.R` checks them against the
+#' installed version.
 #' @noRd
 svydesign_accepted_args <- c(
   # survey::svydesign() and its default method
@@ -46,14 +47,13 @@ svrepdesign_accepted_args <- c(
 
 #' Argument names samplyr computes and supplies to survey itself
 #'
-#' Accepting these forwarded the user's value into a `do.call()` whose named
-#' arguments were already fixed, so survey raised "formal argument matched by
-#' multiple actual arguments" from inside a verb the user never called. They
-#' are refused by name instead, before their values are forced.
+#' A user value for one of these would be forwarded into a `do.call()` whose
+#' named arguments are already set, and survey would stop with "formal
+#' argument matched by multiple actual arguments". They stop with an error
+#' that identifies them instead, before their values are forced.
 #'
-#' `probs` is derived on both paths for the same reason with a different
-#' symptom: `weights = ~.weight` is always supplied, and survey refuses a
-#' design that carries both.
+#' `probs` is in the set on both paths because `weights = ~.weight` is always
+#' supplied, and survey rejects a design that has both.
 #'
 #' `pps` is not here. It is extracted from `...` before the `do.call()` on
 #' both paths and is the documented route to an exact PPS variance.
@@ -83,21 +83,22 @@ svrepdesign_derived_args <- "design"
 
 #' Restate a census correction that survey cannot read
 #'
-#' survey 4.5 stops on a correction whose entries are all one, which is what
-#' a census at every stage gives as sampling fractions, or as population
-#' counts when each stratum holds one unit. Such a design has no sampling
-#' variance. Its correction is restated as counts equal to the units
-#' sampled in each stratum and stage, which survey reads as a census. When
-#' every stratum holds one unit, as when each certainty unit is its own
-#' stratum, the strata are dropped and the units keep survey's nested
-#' labels, since strata change neither the estimates of a census nor their
-#' zero variance. A single primary unit keeps its stratum, which survey
-#' needs to accept it. When its counts are all one too, as for a census of
-#' one element, no correction can state it, and `certain` asks the caller
-#' to mark the unit as taken with certainty. Any other correction is left
-#' as it is, so the export stays right once survey reads all-one values.
-#' @param rows The rows survey builds this design on.
-#' @return `NULL` when `fpc` needs no change, else a list of `data`, `fpc`
+#' survey 4.5 stops with an error on a correction whose entries are all one,
+#' which is the case for the sampling fractions of a census at every stage,
+#' and for the population counts when each stratum contains one unit. Such a
+#' design has no sampling variance. Its correction is restated as counts
+#' equal to the units sampled in each stratum and stage, which survey reads
+#' as a census. When every stratum contains one unit, as when each certainty
+#' unit is a separate stratum, the strata are dropped and the units keep
+#' survey's nested labels, because strata change neither the estimates of a
+#' census nor their zero variance. A single primary unit keeps its stratum,
+#' which survey requires to accept it. When its counts are all one too, as
+#' for a census of one element, no correction can state the census, and
+#' `certain` indicates that the caller must mark the unit as selected with
+#' certainty. Any other correction is unchanged, so the export remains valid
+#' when survey reads all-one values.
+#' @param rows The rows on which survey builds this design.
+#' @return `NULL` when `fpc` requires no change, else a list of `data`, `fpc`
 #'   (`NULL` when `certain`), `ids` (`NULL` when unchanged), `strata` and
 #'   `certain`.
 #' @noRd
@@ -125,7 +126,7 @@ census_fpc_restated <- function(
   if (!isTRUE(all(values == 1))) {
     return(NULL)
   }
-  # survey refuses one unstratified primary unit before reading its FPC.
+  # survey rejects one unstratified primary unit before reading its FPC.
   one_psu <- count_survey_psus(ids, strata, used) < 2L
   if (one_psu && is_null(strata)) {
     return(NULL)
@@ -201,13 +202,13 @@ count_survey_psus <- function(ids, strata, data) {
   nrow(unique(data[c(first_strata, all.vars(ids)[1])]))
 }
 
-#' Let survey accept a single primary unit taken with certainty
+#' Let survey accept a single primary unit selected with certainty
 #'
-#' survey refuses a design with one primary unit unless that unit is nested
-#' in a stratum. When the unit is the whole first stage, its correction is
-#' one, and survey then reads its stratum as taken with certainty: no
-#' first-stage variance, and the later stages' variance within it. One
-#' unit drawn from several stays refused by survey.
+#' survey rejects a design with one primary unit unless that unit is nested
+#' in a stratum. When the unit is the entire first stage, its correction is
+#' one, and survey then reads its stratum as selected with certainty, with
+#' no first-stage variance and the later stages' variance within it. survey
+#' still rejects one unit drawn from several.
 #' @noRd
 single_certain_psu <- function(args) {
   if (!inherits(args$fpc, "formula")) {
@@ -258,8 +259,8 @@ survey_svydesign <- function(args, call = caller_env()) {
     args$pps <- FALSE
     args$variance <- NULL
   }
-  # survey refuses one primary unit unless it sits in a nested stratum, so
-  # the refusal carries a class and its alternative.
+  # survey rejects one primary unit outside a nested stratum, so samplyr
+  # raises a classed error that states the alternative.
   if (
     !survey_nests_strata(args) &&
       count_survey_psus(args$ids, NULL, args$data) == 1L
@@ -282,12 +283,13 @@ survey_svydesign <- function(args, call = caller_env()) {
 #' survey pastes the stratum, and the units above, onto each identifier and
 #' sorts the labels as text. Its variance then pairs each unit's correction,
 #' taken in order of first appearance, with the unit totals taken in that
-#' sorted order. The two orders differ once a group holds ten units or its
-#' rows are not in identifier order, and under Brewer's approximation the
-#' corrections differ within a group, so a total met another unit's
-#' correction. Zero-padded labels numbered by first appearance make the two
-#' orders agree and leave the partition unchanged. A design with no label
-#' to paste keeps its identifiers, and only the copy survey reads changes.
+#' sorted order. The two orders differ when a group contains ten units or
+#' more, or when its rows are not in identifier order. Under Brewer's
+#' approximation the corrections differ within a group, so a unit total
+#' would be paired with the correction of another unit. Zero-padded labels
+#' numbered by first appearance make the two orders agree and do not change
+#' the partition. A design with no label to paste keeps its identifiers, and
+#' only the copy passed to survey changes.
 #' @noRd
 survey_sortable_ids <- function(args) {
   vars <- all.vars(args$ids)
@@ -311,7 +313,7 @@ survey_sortable_ids <- function(args) {
 
 #' Does survey read the strata as nested when it counts primary units?
 #'
-#' `svydesign()` refuses a single primary unit unless `nest` is true and the
+#' `svydesign()` rejects a single primary unit unless `nest` is true and the
 #' design has strata. A `pps` object or `"overton"` sends the call through
 #' survey's `pps_design()`, which calls `svydesign()` again without `nest`.
 #' @noRd
@@ -325,43 +327,43 @@ survey_nests_strata <- function(args) {
   !is_null(args$strata) && isTRUE(args$nest) && !via_pps_design
 }
 
-#' Refuse a design with a single primary unit
+#' Stop with an error for a design with a single primary unit
 #'
-#' survey refuses a design with one primary unit outside a stratum, with an
-#' unclassed error. One phase passes it a census of that unit as a
-#' certainty stratum, so only a unit not taken with certainty is refused
-#' there, a single hit of a draw with replacement included.
-#' survey's two-phase design refuses a phase 1 of one unit even when that
-#' unit is taken with certainty (`certain`).
+#' survey rejects a design with one primary unit outside a stratum, with an
+#' unclassed error. In the one-phase export, a census of that unit is passed as
+#' a certainty stratum, so there only a unit not selected with certainty stops
+#' with an error, a single hit of a draw with replacement included. survey's
+#' two-phase design rejects a phase 1 of one unit even when that unit is
+#' selected with certainty (`certain`).
 #' @noRd
 abort_one_primary_unit <- function(what, certain = FALSE, call = caller_env()) {
   message <- if (certain) {
     c(
-      "{what} holds a single primary unit, taken with certainty.",
-      "x" = "{.pkg survey}'s two-phase design needs at least two phase-1
-             primary units, and refuses one even when it is taken with
-             certainty.",
-      "i" = "The weights in {.field .weight} are exact. For a variance,
+      "{what} has a single primary unit, selected with certainty.",
+      "x" = "{.fn survey::twophase} requires at least two phase-1 primary
+             units, even when the single unit is selected with certainty.",
+      "i" = "The weights in {.field .weight} are unchanged. For a variance,
              draw phase 2 within each final-stage pool of phase 1, which is
-             exported as one phase, or replicate the whole design with
-             {.code execute(reps = )} and use
-             {.code as_svrepdesign(type = \"random_groups\")}."
+             exported as one phase, or replicate the whole design with {.code
+             execute(reps = )} and use {.code as_svrepdesign(type =
+             \"random_groups\")}."
     )
   } else {
     c(
-      "{what} holds a single primary unit, not taken with certainty.",
-      "x" = "A variance compares primary units, and {.pkg survey} refuses a
-             design with only one primary sampling unit.",
-      "i" = "The weights in {.field .weight} are exact. For a variance, draw
-             at least two first-stage units, or replicate the whole design
-             with {.code execute(reps = )} and use
-             {.code as_svrepdesign(type = \"random_groups\")}."
+      "{what} has a single primary unit, not selected with certainty.",
+      "x" = "The {.pkg survey} designs require at least two primary units to
+             estimate a variance.",
+      "i" = "The weights in {.field .weight} are unchanged. For a variance,
+             draw at least two first-stage units, or replicate the whole design
+             with {.code execute(reps = )} and use {.code as_svrepdesign(type =
+             \"random_groups\")}."
     )
   }
   abort_samplyr(message, class = "samplyr_error_export_one_unit", call = call)
 }
 
-#' Refuse a phase 2 that survey's two-phase design cannot build
+#' Stop with an error for a phase 2 that survey's two-phase design cannot
+#' build
 #'
 #' A phase 2 of a single primary unit (`within_one = FALSE`), or one whose
 #' rows all fall in a single phase-1 primary unit (`within_one = TRUE`),
@@ -370,37 +372,37 @@ abort_one_primary_unit <- function(what, certain = FALSE, call = caller_env()) {
 abort_twophase_phase2_one_unit <- function(within_one, call = caller_env()) {
   message <- if (within_one) {
     c(
-      "Phase 2's rows all fall in a single phase-1 primary unit.",
-      "x" = "{.pkg survey}'s two-phase design reads phase 1's design on
-             phase 2's rows, and refuses it with only one primary sampling
-             unit.",
-      "i" = "The weights in {.field .weight} are exact. For a variance,
-             draw phase 2 within each phase-1 unit, with {.fn stratify_by}
-             on its identifier, which is exported as one phase, or
-             replicate the whole design with {.code execute(reps = )} and
-             use {.code as_svrepdesign(type = \"random_groups\")}."
+      "All rows of phase 2 are in a single phase-1 primary unit.",
+      "x" = "{.fn survey::twophase} computes the phase-1 design on the rows of
+             phase 2, and requires at least two primary units there.",
+      "i" = "The weights in {.field .weight} are unchanged. For a variance,
+             draw phase 2 within each phase-1 unit, with {.fn stratify_by} on
+             its identifier, which is exported as one phase, or replicate the
+             whole design with {.code execute(reps = )} and use {.code
+             as_svrepdesign(type = \"random_groups\")}."
     )
   } else {
     c(
-      "Phase 2 holds a single primary unit.",
-      "x" = "{.pkg survey}'s two-phase design refuses a phase 2 with only one
-             primary sampling unit outside a stratum.",
-      "i" = "The weights in {.field .weight} are exact. For a variance,
+      "Phase 2 has a single primary unit.",
+      "x" = "{.fn survey::twophase} requires at least two phase-2 primary units
+             outside a stratum.",
+      "i" = "The weights in {.field .weight} are unchanged. For a variance,
              draw at least two phase-2 units, or replicate the whole design
-             with {.code execute(reps = )} and use
-             {.code as_svrepdesign(type = \"random_groups\")}."
+             with {.code execute(reps = )} and use {.code as_svrepdesign(type =
+             \"random_groups\")}."
     )
   }
   abort_samplyr(message, class = "samplyr_error_export_one_unit", call = call)
 }
 
-#' Refuse a full two-phase export with a phase-1 stratum of one unit
+#' Stop with an error for a full two-phase export with a phase-1 stratum of
+#' one unit
 #'
 #' survey's full two-phase variance reads each phase-1 stratum through its
 #' check matrix, which centers a unit's total on the other units of its
-#' stratum. A stratum of one unit not taken with certainty has none, so its
-#' squared total enters the variance in place of a variance, whatever
-#' `survey.lonely.psu` says.
+#' stratum. A stratum of one unit not selected with certainty has no other
+#' unit, so its squared total enters the variance in place of a variance,
+#' regardless of the value of `survey.lonely.psu`.
 #' @param lonely From `spec_singletons()`, the lone strata per stage.
 #' @noRd
 abort_twophase_phase1_lonely <- function(lonely, design1, call = caller_env()) {
@@ -409,14 +411,14 @@ abort_twophase_phase1_lonely <- function(lonely, design1, call = caller_env()) {
   token <- stage_token(design1, stage_idx)
   abort_samplyr(
     c(
-      "In phase 1, {n_lonely} strat{?um/a} of {token} hold{?s/} a single
-       sampled unit not taken with certainty.",
-      "x" = "{.pkg survey}'s full two-phase variance would add that unit's
-             squared total in place of a variance, and it does not read
-             {.code survey.lonely.psu}.",
-      "i" = "Use {.code method = \"approx\"}, which follows
-             {.code survey.lonely.psu}, or allocate at least two units
-             outside certainty to each phase-1 stratum."
+      "In phase 1, {n_lonely} strat{?um/a} of {token} ha{?s/ve} a single
+       sampled unit not selected with certainty.",
+      "x" = "With {.code method = \"full\"}, {.pkg survey} would add the
+             squared total of that unit in place of a variance, and {.code
+             survey.lonely.psu} has no effect.",
+      "i" = "Use {.code method = \"approx\"}, for which {.code
+             survey.lonely.psu} applies, or allocate at least two units outside
+             certainty to each phase-1 stratum."
     ),
     class = "samplyr_error_lonely_psu",
     call = call
@@ -440,15 +442,15 @@ warn_twophase_phase1_lonely <- function(lonely, design1, call = caller_env()) {
   n_lonely <- lonely[[as.character(stage_idx)]]
   token <- stage_token(design1, stage_idx)
   bullets <- c(
-    "In phase 1, phase 2 reaches {n_lonely} strat{?um/a} of {token} in a
-     single unit.",
-    "i" = "The approximate methods read phase 1's design on the phase-2
-           rows, so {.pkg survey} cannot estimate that stratum's phase-1
-           variance. Under its default {.code survey.lonely.psu =
-           \"fail\"} it stops when a standard error is requested.",
-    "i" = "Set {.code options(survey.lonely.psu = \"adjust\")} for the
-           conservative treatment, export with {.code method = \"full\"},
-           or draw phase 2 within the phase-1 strata, two units or more in
+    "Phase 2 has a single unit in {n_lonely} phase-1 strat{?um/a} of {token}.",
+    "i" = "Under the approximate methods, the phase-1 design is computed on the
+           phase-2 rows, so {.pkg survey} cannot estimate the phase-1 variance
+           of such a stratum. Under its default {.code survey.lonely.psu =
+           \"fail\"}, it stops with an error when a standard error is
+           requested.",
+    "i" = "Set {.code options(survey.lonely.psu = \"adjust\")} to center such
+           strata at the grand mean, export with {.code method = \"full\"}, or
+           draw phase 2 within the phase-1 strata, with at least two units in
            each."
   )
   warn_samplyr(
@@ -462,7 +464,7 @@ warn_twophase_phase1_lonely <- function(lonely, design1, call = caller_env()) {
 
 #' Phase-1 strata of one unit not taken with certainty, per stage
 #'
-#' Counted on the rows the two-phase export reads, empty units included.
+#' Counted on the rows read for the two-phase export, empty units included.
 #' @noRd
 phase1_lonely_strata <- function(
   phase1,
@@ -487,7 +489,8 @@ phase1_lonely_strata <- function(
 
 #' Call survey::twophase(), restating each phase's census correction first
 #'
-#' What survey cannot build around a phase-1 zero row is refused first.
+#' A design that survey cannot build around a phase-1 zero row stops with an
+#' error first.
 #' @noRd
 survey_twophase <- function(args, call = caller_env()) {
   restated <- survey_twophase_args(args, call = call)
@@ -512,7 +515,7 @@ survey_twophase <- function(args, call = caller_env()) {
     )
   }
   # survey builds the phase-2 design, and phase 1's design on phase 2's
-  # rows, and refuses either with one primary unit outside a stratum.
+  # rows, and rejects either with one primary unit outside a stratum.
   rows2 <- args$data[restated$subset, , drop = FALSE]
   if (
     is_null(args$strata[[2]]) &&
@@ -562,17 +565,19 @@ survey_twophase_args <- function(args, call = caller_env()) {
   list(args = args, subset = subset %in% TRUE)
 }
 
-#' Refuse what survey::twophase() cannot build around a phase-1 zero row
+#' Stop with an error for what survey::twophase() cannot build around a
+#' phase-1 zero row
 #'
 #' The zero row of an empty unit keeps its zero total in the phase-1
-#' variance, and phase 2 could never draw it. survey reads every phase-1 row
-#' as a unit phase 2 might have drawn, and stops in three places, which are
-#' checked here in its order and only where the zero rows cause them. It
-#' builds phase 1 again on the phase-2 rows, so a phase 2 inside one primary
-#' unit whose only other unit is empty has a single one. It reads a phase-2
-#' census beside the joint probabilities as an all-one correction it cannot
-#' parse. And it needs every phase-2 stratum value of a phase-1 row to have a
-#' phase-2 row, where the zero row has a value of its own or none. The
+#' variance, and that unit can never be selected in phase 2. survey reads
+#' every phase-1 row as a unit that phase 2 can select, and stops with an
+#' error in three places, which are checked here in survey's order and only
+#' where the zero rows cause them. survey builds phase 1 again on the
+#' phase-2 rows, so a phase 2 inside one primary unit whose only other unit
+#' is empty has a single primary unit. survey reads a phase-2 census with
+#' the joint probabilities as an all-one correction that it cannot parse.
+#' survey also requires every phase-2 stratum value of a phase-1 row to
+#' have a phase-2 row, and the zero row has a different value or none. The
 #' selection is valid in each case, and the export does not represent it
 #' yet.
 #' @param subset Which rows of `args$data` are in phase 2.
@@ -591,13 +596,13 @@ check_twophase_zero_rows <- function(args, subset, call = caller_env()) {
   refuse <- function(why) {
     abort_samplyr(
       c(
-        "survey's two-phase design cannot represent the empty unit this
-         phase 1 recorded.",
+        "{.fn survey::twophase} cannot represent the empty unit recorded in
+         phase 1.",
         "x" = why,
-        "i" = "The empty unit is a zero row of phase 1, which keeps its
-               zero total in the phase-1 variance. The sample is valid.",
-        "i" = "Totals and means from {.field .weight} are right. This
-               export does not represent this configuration yet."
+        "i" = "In phase 1, the empty unit is a zero row, so its zero total
+               enters the phase-1 variance. The sample is valid.",
+        "i" = "The weights in {.field .weight} are unchanged. An empty unit in
+               phase 1 is not supported in this export."
       ),
       class = "samplyr_error_twophase_empty_unit",
       call = call
@@ -610,9 +615,9 @@ check_twophase_zero_rows <- function(args, subset, call = caller_env()) {
       length(unique(psu[!zero])) == 1L
   ) {
     refuse(
-      "Phase 2 lies in one primary unit, and every other one phase 1
-            selected is empty. survey builds phase 1 again on the phase-2
-            rows and stops on a single primary unit."
+      "Phase 2 is in one primary unit, and every other primary unit selected in
+       phase 1 is empty. survey computes phase 1 again on the phase-2 rows and
+       stops on a single primary unit."
     )
   }
   prob2 <- first_var(args$probs[[2]])
@@ -622,9 +627,9 @@ check_twophase_zero_rows <- function(args, subset, call = caller_env()) {
       all(is_certainty_probability(prob2[subset]))
   ) {
     refuse(
-      "Phase 2 took every unit it could draw, but not the zero row,
-            and survey cannot read that census beside the phase-2 joint
-            probabilities."
+      "Phase 2 has every unit that could be drawn, but not the zero row, and
+       survey cannot represent that census with the phase-2 joint
+       probabilities."
     )
   }
   stratum <- first_var(args$strata[[2]])
@@ -632,9 +637,8 @@ check_twophase_zero_rows <- function(args, subset, call = caller_env()) {
     lost <- setdiff(unique(stratum), unique(stratum[subset]))
     if (length(lost) > 0L && all(zero[stratum %in% lost])) {
       refuse(
-        "The zero row's phase-2 stratum holds no unit phase 2 could
-              draw, and survey stops on a phase-2 stratum with no phase-2
-              row."
+        "The phase-2 stratum of the zero row has no unit that could be drawn in
+         phase 2, and survey stops on a phase-2 stratum without a phase-2 row."
       )
     }
   }
@@ -646,7 +650,7 @@ check_twophase_zero_rows <- function(args, subset, call = caller_env()) {
 #' survey 4.5 counts the units of each phase-1 stratum over every phase-1
 #' row but reads those counts by position among the phase-2 rows. Once
 #' phase 2 drops units unevenly, later strata take a neighbor's count, the
-#' matrix stops cancelling a constant, and the variance of a total depends
+#' matrix stops canceling a constant, and the variance of a total depends
 #' on the outcome's level. It can then be negative in every sample. The
 #' phase-1 matrix is rebuilt here by survey's own formula with the counts
 #' aligned, and the full matrix recombined from it as survey combines them.
@@ -654,8 +658,8 @@ check_twophase_zero_rows <- function(args, subset, call = caller_env()) {
 #' export stays right once survey corrects this.
 #'
 #' A stage drawn with replacement has no finite population correction, and
-#' its units pair as in a stratum drawn with probability zero, as the
-#' one-phase export reads it. survey would instead read its expected hits as
+#' its units pair as in a stratum drawn with probability zero, as in the
+#' one-phase export. survey would instead read its expected hits as
 #' a probability, which is no probability once a unit can be hit twice.
 #' @noRd
 twophase_phase1_aligned <- function(result) {
@@ -712,9 +716,9 @@ twophase_phase1_aligned <- function(result) {
 #' The call survey keeps, as a caller would have typed it
 #'
 #' survey stores the call on the design and prints it. Through `do.call()`
-#' every argument arrives as its value, so a two-phase export printed its
-#' data frame in full, over a thousand lines. The data, and any other object
-#' passed as a value (a `ppsmat`, say), become a name. Formulas, lists of
+#' every argument is passed as its value, which would print the data frame in
+#' full. The data, and any other object passed as a value (a `ppsmat`, for
+#' example), are replaced by a name. Formulas, lists of
 #' formulas and single settings stay as given, so the call still states the
 #' design it built, and evaluating it with those names bound rebuilds it.
 #' @noRd

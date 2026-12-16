@@ -7,7 +7,7 @@
 ## Fixtures and shared checks
 
 # Households repeat their labels across PSUs on purpose: a household is only
-# identified once the PSU it sits in is known, and the local label alone would
+# identified once its PSU is known, and the local label alone would
 # merge six populations into one.
 pp_frame <- function() {
   frame <- expand.grid(
@@ -51,7 +51,7 @@ pp_group <- function(df, vars) {
   do.call(paste, c(unname(as.data.frame(df)[vars]), sep = "\r"))
 }
 
-# The distinct panels each group carries, one element per group.
+# The distinct panels of each group, one element per group.
 pp_panels_by <- function(sample, vars) {
   df <- as.data.frame(sample)
   unname(lapply(
@@ -60,9 +60,9 @@ pp_panels_by <- function(sample, vars) {
   ))
 }
 
-# The three propagation invariants that hold in every fixture, whatever the
-# assignment stage: every occurrence carries one label, every row carries a
-# label, and no occurrence spans two parent pools.
+# The three propagation invariants that hold in every fixture, for every
+# assignment stage: every occurrence has one label, every row has a label, and
+# no occurrence spans two parent pools.
 expect_propagates <- function(sample, key_vars, pool_vars) {
   df <- as.data.frame(sample)
   key <- pp_group(df, key_vars)
@@ -115,10 +115,10 @@ test_that("a household's panel reaches every person in it", {
   expect_propagates(master, c("psu", "hh"), "psu")
   expect_pools_partition(master, record, c("psu", "hh"), "psu")
 
-  # Two people per household: twelve assignment units carry twenty-four rows.
+  # Two people per household: twelve assignment units have twenty-four rows.
   expect_identical(nrow(master), 24L)
   expect_identical(sum(!duplicated(pp_group(master, c("psu", "hh")))), 12L)
-  # Each PSU holds every panel once, which stage-1 assignment cannot do.
+  # Each PSU contains every panel once, which stage-1 assignment cannot do.
   expect_identical(pp_panels_by(master, "psu"), rep(list(1:4), 3))
 })
 
@@ -261,7 +261,7 @@ test_that("a multi-hit assignment stage assigns its occurrences", {
   expect_identical(length(unique(households)), 4L)
 })
 
-test_that("one household selected twice may carry two panels", {
+test_that("one household selected twice may have two panels", {
   master <- pp_wr_assignment()
   labels <- unique(as.data.frame(master)[c("psu", "hh", ".draw_2", ".panel")])
   labels <- labels[order(labels$psu, labels$hh, labels$.draw_2), ]
@@ -278,7 +278,7 @@ test_that("one household selected twice may carry two panels", {
 
 # An ancestor occurrence and the stage's own occurrence qualify different
 # labels, so the key composes both. A key with either alone merges units the
-# design kept apart.
+# design kept separate.
 
 test_that("an ancestor occurrence and an own occurrence both qualify a key", {
   design <- sampling_design() |>
@@ -393,7 +393,7 @@ test_that("the ancestor path accumulates rather than keeping the latest", {
 
 ## Descendants further down
 
-# Two stages sit below the assignment stage, and inheritance is transitive.
+# Two stages are below the assignment stage, and inheritance is transitive.
 
 test_that("inheritance passes through an intermediate stage", {
   frame <- expand.grid(
@@ -536,7 +536,7 @@ test_that("an ancestor selected with certainty leaves its units rotating", {
   )
   expect_propagates(master, c("psu", "hh"), "psu")
 
-  # The certainty PSU's households carry both panels, not one permanent label.
+  # The certainty PSU's households have both panels, not one permanent label.
   certain <- as.data.frame(master)[master$.certainty_1, , drop = FALSE]
   expect_identical(sort(unique(certain$.panel)), 1:2)
 })
@@ -584,7 +584,7 @@ test_that("certainty at the assignment stage is permanent and takes no quota", {
 })
 
 test_that("certainty below the assignment stage leaves the unit rotating", {
-  # Person 1 carries forty times the measure, so a take of two reaches one.
+  # Person 1 has forty times the measure, so a sample size of two reaches one.
   frame <- expand.grid(
     person = 1:3,
     hh = 1:6,
@@ -618,7 +618,7 @@ test_that("certainty below the assignment stage leaves the unit rotating", {
   )
   record <- pp_record(master)
 
-  # The stage-3 certainties sit inside households that still rotate.
+  # The stage-3 certainties are inside households that still rotate.
   expect_identical(sum(master$.certainty_3), 12L)
   expect_identical(
     vapply(record$pools, function(p) p$class, character(1)),
@@ -650,7 +650,7 @@ test_that("certainty below the assignment stage leaves the unit rotating", {
     sort(person_of(master))
   )
 
-  # An occasion's weight is the master weight over the activation chance,
+  # An occasion's weight is the master weight over the activation probability,
   # certainties included.
   certain <- as.data.frame(occasion1)[occasion1$.certainty_3, , drop = FALSE]
   master_certain <- as.data.frame(master)[master$.certainty_3, , drop = FALSE]
@@ -693,9 +693,9 @@ test_that("a first-stage assignment propagates to everything below it", {
   expect_identical(record$pool_vars, character(0))
   expect_propagates(master, "psu", "psu")
 
-  # A whole PSU is one unit, so its households cannot rotate inside it.
+  # A complete PSU is one unit, so its households cannot rotate inside it.
   expect_identical(lengths(pp_panels_by(master, "psu")), rep(1L, 3))
-  # One global pool holding the three PSUs.
+  # One global pool with the three PSUs.
   expect_identical(length(record$pools), 1L)
   expect_identical(record$pools[[1]]$size, 3L)
 })
@@ -703,9 +703,10 @@ test_that("a first-stage assignment propagates to everything below it", {
 ## An incomplete ancestry key
 
 # Unreachable: every key column is a cluster or stratification variable, and
-# selection refuses a missing value in either before any assignment unit exists.
+# selection stops with an error on a missing value in either before any
+# assignment unit exists.
 
-test_that("a missing ancestor cluster value is refused before assignment", {
+test_that("a missing ancestor cluster value is an error before assignment", {
   frame <- pp_frame()
   frame$psu[frame$psu == "P2"] <- NA
 
@@ -716,7 +717,7 @@ test_that("a missing ancestor cluster value is refused before assignment", {
   )
 })
 
-test_that("a missing stratum value is refused before assignment", {
+test_that("a missing stratum value is an error before assignment", {
   frame <- pp_frame()
   frame$hh_stratum[frame$hh_stratum == "small"] <- NA
   design <- sampling_design() |>

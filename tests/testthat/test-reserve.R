@@ -24,7 +24,7 @@ test_that("draw() stores a reserve as an integer and prints it", {
   )
 })
 
-test_that("draw() refuses a reserve that is not a whole number of at least 1", {
+test_that("draw() rejects a reserve that is not a whole number of at least 1", {
   for (bad in list(0, 1.5, -1, NA_real_, c(1, 2), "2", -Inf, NaN, 3e9)) {
     expect_error(
       sampling_design() |> draw(n = 4, reserve = bad),
@@ -33,7 +33,7 @@ test_that("draw() refuses a reserve that is not a whole number of at least 1", {
   }
 })
 
-test_that("draw() refuses a reserve under a method other than srswor or systematic", {
+test_that("draw() rejects a reserve under a method other than srswor or systematic", {
   expect_error(
     sampling_design() |> draw(n = 4, reserve = 2, method = "bernoulli"),
     class = "samplyr_error_reserve_method"
@@ -45,7 +45,7 @@ test_that("draw() refuses a reserve under a method other than srswor or systemat
   )
 })
 
-test_that("draw() refuses a reserve with a take below 2", {
+test_that("draw() rejects a reserve with a main sample size below 2", {
   expect_error(
     sampling_design() |> draw(n = 1, reserve = 2),
     "at least 2",
@@ -58,11 +58,11 @@ test_that("draw() refuses a reserve with a take below 2", {
     "at least 2",
     class = "samplyr_error_draw_argument"
   )
-  # A rate gives the take only at execution.
+  # A rate gives the sample size only at execution.
   expect_no_error(sampling_design() |> draw(frac = 0.1, reserve = 2))
 })
 
-test_that("a take below 2 from a rate or an allocation is refused before a draw", {
+test_that("a main sample size below 2 from a rate or an allocation is rejected before selection", {
   frame <- data.frame(st = rep(c("A", "B"), c(5, 20)), id = 1:25)
   by_rate <- sampling_design() |>
     stratify_by(st) |>
@@ -74,7 +74,7 @@ test_that("a take below 2 from a rate or an allocation is refused before a draw"
     for (run in list(validate_frame, execute, frame_summary)) {
       expect_error(
         run(design, frame),
-        "the take is below 2 in 1 of 2 candidate pools",
+        "it is below 2 in 1 of 2 candidate pools",
         class = "samplyr_error_draw_argument"
       )
     }
@@ -101,7 +101,7 @@ test_that("a take below 2 from a rate or an allocation is refused before a draw"
   }
 })
 
-test_that("only one stage of a design can carry a reserve", {
+test_that("only one stage of a design can have a reserve", {
   expect_error(
     sampling_design() |>
       add_stage(label = "EA") |>
@@ -114,7 +114,7 @@ test_that("only one stage of a design can carry a reserve", {
   )
 })
 
-test_that("a plan inflated for losses the reserve covers warns", {
+test_that("draw() warns for a plan inflated for losses covered by the reserve", {
   plan_message <- function(design) {
     w <- expect_warning(design, class = "samplyr_warning_reserve_plan_rates")
     gsub("\\s+", " ", cli::ansi_strip(conditionMessage(w)))
@@ -129,13 +129,13 @@ test_that("a plan inflated for losses the reserve covers warns", {
   expect_match(msg, "with a rate below 1", fixed = TRUE)
   expect_match(
     msg,
-    "The reserve also covers nonresponse at this stage, so",
+    "The reserve units also cover nonresponse at this stage, so",
     fixed = TRUE
   )
   expect_no_match(msg, "ineligible", fixed = TRUE)
   expect_match(
     msg,
-    "Keep `resp_rate` if it covers nonresponse within responding units.$"
+    "Keep `resp_rate` if it accounts for nonresponse within responding units.$"
   )
   expect_no_match(msg, "eligibility_rate", fixed = TRUE)
 
@@ -145,7 +145,7 @@ test_that("a plan inflated for losses the reserve covers warns", {
   expect_match(msg, "eligibility_rate = 0.9", fixed = TRUE)
   expect_match(
     msg,
-    "The reserve also replaces ineligible units, so",
+    "The reserve units also replace ineligible units, so",
     fixed = TRUE
   )
   expect_no_match(msg, "resp_rate|persons|nonresponse")
@@ -160,17 +160,17 @@ test_that("a plan inflated for losses the reserve covers warns", {
   expect_match(msg, "with rates below 1", fixed = TRUE)
   expect_match(
     msg,
-    "eligibility_rate = 0.9` and `resp_rate = 0.8`. The reserve also replaces ineligible units and covers nonresponse at this stage, so",
+    "eligibility_rate = 0.9` and `resp_rate = 0.8`. The reserve units also replace ineligible units and cover nonresponse at this stage, so",
     fixed = TRUE
   )
-  expect_match(msg, "these rates at 1", fixed = TRUE)
+  expect_match(msg, "Set these rates to 1", fixed = TRUE)
   expect_match(
     msg,
-    "within responding units. The advice still holds for `eligibility_rate`.$"
+    "within responding units. Set `eligibility_rate` to 1 in either case.$"
   )
 
-  # A take of PSUs is inflated by the PSU rate only. n_cluster() keeps one
-  # rate per stage.
+  # A sample size of PSUs is inflated by the PSU rate only. n_cluster() keeps
+  # one rate per stage.
   cluster <- svyplan::n_cluster(
     stage_cost = c(500, 50),
     icc = 0.05,
@@ -197,7 +197,7 @@ test_that("a plan inflated for losses the reserve covers warns", {
       draw(n = cluster, reserve = 3)
   )
   expect_match(msg, "resp_rate = 0.8", fixed = TRUE)
-  expect_match(msg, "covers nonresponse within responding units.$")
+  expect_match(msg, "accounts for nonresponse within responding units.$")
   expect_no_match(msg, "resp_rate_1", fixed = TRUE)
 
   # Custom stage names do not change the rate names, as for an allocation.
@@ -216,7 +216,7 @@ test_that("a plan inflated for losses the reserve covers warns", {
   )
   expect_match(msg, "resp_rate_1 = 0.9", fixed = TRUE)
 
-  # A rate of 1 at the stage at hand is no inflation, whatever the others.
+  # A rate of 1 at the stage at hand is no inflation, for any other rates.
   early <- svyplan::n_cluster(
     stage_cost = c(500, 50),
     icc = 0.05,
@@ -346,7 +346,7 @@ test_that("an allocation's rates are read per stratum and per stage", {
   )
 })
 
-test_that("a register plan's take stage reads the plan's final rate", {
+test_that("the final rate of a register plan is read at the stage with the reserve", {
   plan <- svyplan::n_alloc_joint(
     data.frame(stratum = c("A", "B"), N = c(2000, 1600), take_2 = 10),
     data.frame(
@@ -405,7 +405,7 @@ test_that("a reserve survives a write and a read", {
   expect_identical(restored$stages[[2]]$draw_spec$reserve, 5L)
   expect_null(restored$stages[[1]]$draw_spec$reserve)
 
-  # JSON has no infinity, so the file holds the token R prints.
+  # JSON has no infinity, so the file contains the token R prints.
   whole <- two_stage_reserve(reserve = Inf)
   expect_identical(whole$stages[[2]]$draw_spec$reserve, Inf)
   expect_output(print(whole), "reserve = Inf", fixed = TRUE)
@@ -441,7 +441,7 @@ test_that("execute() checks the reserve of a design read from file", {
   )
 })
 
-test_that("execute() refuses a design whose reserve sits on two stages", {
+test_that("execute() rejects a design with a reserve on two stages", {
   design <- two_stage_reserve()
   design$stages[[1]]$draw_spec$reserve <- 1L
   expect_error(
@@ -466,7 +466,7 @@ test_that("compare_designs() lists the reserve only when a stage has one", {
 
 ## Executing a reserve
 
-test_that("each pool lists its take and reserve, with list weights", {
+test_that("the list of each pool contains its main sample and reserve, with list weights", {
   sample <- sampling_design() |>
     stratify_by(region) |>
     draw(n = 4, reserve = 3) |>
@@ -481,7 +481,7 @@ test_that("each pool lists its take and reserve, with list weights", {
   }
 })
 
-test_that("an infinite reserve lists every unit of each pool", {
+test_that("with reserve = Inf, every unit of each pool is listed", {
   whole <- sampling_design() |>
     stratify_by(region) |>
     draw(n = 4, reserve = Inf) |>
@@ -501,7 +501,7 @@ test_that("an infinite reserve lists every unit of each pool", {
   )
 })
 
-test_that("a systematic list carries the same reserve ranks and weights", {
+test_that("a systematic list has the same reserve ranks and weights", {
   sample <- sampling_design() |>
     stratify_by(region) |>
     draw(n = 3, reserve = 2, method = "systematic") |>
@@ -515,7 +515,7 @@ test_that("a systematic list carries the same reserve ranks and weights", {
   }
 })
 
-test_that("a pool too small for the whole list lists what it has", {
+test_that("all units of a pool smaller than the complete list are listed", {
   frame <- data.frame(
     id = 1:18,
     g = rep(c("a", "b", "c"), times = c(10, 5, 3))
@@ -533,14 +533,14 @@ test_that("a pool too small for the whole list lists what it has", {
     c(0L, 0L, 0L, 0L, 1L, 2L, 3L)
   )
   expect_identical(sort(df$.reserve_1[df$g == "b"]), c(0L, 0L, 0L, 0L, 1L))
-  # A pool its take covers is listed whole, with no reserve.
+  # A pool covered by its sample size is listed in full, with no reserve.
   expect_identical(df$.reserve_1[df$g == "c"], c(0L, 0L, 0L))
   expect_equal(unique(df$.weight_1[df$g == "a"]), 10 / 7)
   expect_equal(unique(df$.weight_1[df$g == "b"]), 1)
   expect_equal(unique(df$.weight_1[df$g == "c"]), 1)
 })
 
-test_that("a reserve at the second stage lists within each selected cluster", {
+test_that("a reserve at the second stage is listed within each selected cluster", {
   sample <- sampling_design() |>
     add_stage() |>
     stratify_by(region) |>
@@ -561,7 +561,7 @@ test_that("a reserve at the second stage lists within each selected cluster", {
   expect_equal(df$.weight, df$.weight_1 * df$.weight_2)
 })
 
-test_that("a first-stage reserve lists clusters and carries to their rows", {
+test_that("a first-stage reserve is a list of clusters, copied to their rows", {
   sample <- sampling_design() |>
     add_stage() |>
     stratify_by(region) |>
@@ -584,7 +584,7 @@ test_that("a first-stage reserve lists clusters and carries to their rows", {
     expect_identical(sum(listed$.reserve_1 == 0L), as.integer(min(2, L)))
     expect_equal(unique(listed$.weight_1), n_prov[[r]] / L)
   }
-  # Every row of a cluster carries its cluster's rank.
+  # Every row of a cluster has its cluster's rank.
   ranks <- lengths(lapply(
     split(df$.reserve_1, as.character(df$province)),
     unique
@@ -592,7 +592,7 @@ test_that("a first-stage reserve lists clusters and carries to their rows", {
   expect_true(all(ranks == 1L))
 })
 
-test_that("execute() refuses a take below 2 that a rate gives a pool", {
+test_that("execute() rejects a main sample size below 2 given by a rate in a pool", {
   expect_error(
     sampling_design() |>
       stratify_by(region) |>
@@ -603,7 +603,7 @@ test_that("execute() refuses a take below 2 that a rate gives a pool", {
   )
 })
 
-test_that("panels cannot be assigned at the stage that holds the reserve", {
+test_that("panels cannot be assigned at the stage with the reserve", {
   reserve_first <- sampling_design() |>
     add_stage() |>
     cluster_by(province) |>
@@ -630,7 +630,7 @@ test_that("panels cannot be assigned at the stage that holds the reserve", {
   expect_identical(as.vector(table(df$.reserve_2)), c(12L, 4L))
 })
 
-test_that("a continuation and replicates draw the reserve stage", {
+test_that("the reserve stage can be drawn in a continuation and with replicates", {
   design <- sampling_design() |>
     add_stage() |>
     cluster_by(province) |>
@@ -649,7 +649,7 @@ test_that("a continuation and replicates draw the reserve stage", {
   )
 })
 
-test_that("every survey export refuses a list whose reserve is not settled", {
+test_that("every survey export function rejects a list whose reserve is not finalized", {
   skip_if_not_installed("survey")
   skip_if_not_installed("srvyr")
   sample <- sampling_design() |>
@@ -670,7 +670,7 @@ test_that("every survey export refuses a list whose reserve is not settled", {
   )
 })
 
-test_that("exante_expectation() gives the chance of the whole list", {
+test_that("exante_expectation() gives the inclusion probability of the complete list", {
   design <- sampling_design() |>
     stratify_by(region) |>
     draw(n = 4, reserve = 3)
@@ -697,7 +697,7 @@ test_that("summary() and the frame digest report the reserve per pool", {
     ) %in%
       txt
   )
-  # One pool printed its take and reserve without the frame size.
+  # One pool printed its sample size and reserve without the frame size.
   single <- sampling_design() |>
     draw(n = 10, reserve = 5) |>
     execute(data.frame(id = 1:100), seed = 1)
@@ -718,7 +718,7 @@ test_that("summary() and the frame digest report the reserve per pool", {
   expect_false("n_reserve" %in% names(frame_summary(plain, detail = "pool")))
 })
 
-test_that("a design without a reserve draws the same units as before", {
+test_that("a design without a reserve selects the same units as before", {
   # Hashes recorded before execution learned to list a reserve. The ids,
   # their order and the panel or replicate columns must not move.
   q <- function(expr) {
@@ -803,7 +803,7 @@ test_that("a design without a reserve draws the same units as before", {
   )
 })
 
-## Settling a reserve
+## Finalizing a reserve
 
 # Every ordered list of b + r units from a pool of the given categories.
 ordered_lists <- function(B, m) {
@@ -845,7 +845,7 @@ expected_eligible <- function(type, b, r, ...) {
   mean(est)
 }
 
-test_that("the settled eligible count is exact over every release order", {
+test_that("the finalized eligible count is exact over every release order", {
   skip_if_slow()
   # Categories: 1 interview, 2 eligible non-interview, 4 not eligible.
   type <- c(4L, 1L, 1L, 1L, 2L, 2L, 1L)
@@ -855,10 +855,10 @@ test_that("the settled eligible count is exact over every release order", {
   expect_equal(expected_eligible(type, b = 2, r = 3), 8 * 5 / 7)
 })
 
-test_that("truncation keeps a pool worked past its stop exact", {
+test_that("a pool worked past its stop is truncated and its count stays exact", {
   type <- c(4L, 1L, 1L, 1L, 2L, 2L, 1L)
   expect_equal(expected_eligible(type, b = 2, r = 3, extra = 1L), 6)
-  # A cap that does not depend on the outcomes leaves it exact too.
+  # A cap that does not depend on the outcomes keeps it exact too.
   expect_equal(expected_eligible(type, b = 2, r = 3, cap = 1L), 6)
 })
 
@@ -881,7 +881,7 @@ settle_design <- function() {
     draw(n = 3, reserve = 3)
 }
 
-# Codes the take in .sample_id order and the reserve in release order.
+# Codes the main sample in .sample_id order and the reserve in release order.
 set_codes <- function(sample, codes) {
   rank <- sample$.reserve_2
   out <- rep(NA, nrow(sample))
@@ -909,12 +909,12 @@ settle_codes <- function(unknown) {
     # No respondent: the list runs out and the pool has no rows.
     "3" = list(main = c(2, 4, 3), reserve = c(2, 4, 3)),
     "4" = list(main = c(1, unknown, 4.6), reserve = c(1, 2.1, 1)),
-    # Covered: the take lists every unit of the pool.
+    # Covered: the main sample lists every unit of the pool.
     "5" = list(main = c(1, 1, 3))
   )
 }
 
-test_that("a settled sample keeps the respondents at their exact weights", {
+test_that("a finalized sample has the respondents at their exact weights", {
   listed <- listed_sample()
   expect_identical(as.vector(table(listed$ea_id)), c(6L, 6L, 6L, 6L, 3L))
   listed$code <- set_codes(listed, settle_codes(3))
@@ -937,7 +937,7 @@ test_that("a settled sample keeps the respondents at their exact weights", {
   expect_identical(pools$dropped, c(0L, 1L, 0L, 0L, 0L))
   expect_identical(pools$under_released, c(TRUE, FALSE, FALSE, FALSE, FALSE))
   expect_identical(pools$over_released, c(FALSE, TRUE, FALSE, FALSE, FALSE))
-  # The covered pool worked every unit without reaching its take.
+  # The covered pool worked every unit without reaching its sample size.
   expect_identical(pools$ran_out, c(FALSE, FALSE, TRUE, FALSE, TRUE))
   # Pool 3 has no respondent: 2 eligible among 4 resolved units of 10.
   expect_identical(pools$no_respondent, c(FALSE, FALSE, TRUE, FALSE, FALSE))
@@ -954,7 +954,7 @@ test_that("a settled sample keeps the respondents at their exact weights", {
     ) %in%
       printed
   ))
-  # One pool reads in the singular.
+  # One pool is reported in the singular.
   one <- record
   one$pools <- one$pools[1, , drop = FALSE]
   one_lines <- format_settlement(summary_settlement(one, 2L), 80L)
@@ -1027,7 +1027,7 @@ test_that("a settled sample keeps the respondents at their exact weights", {
   expect_identical(reserve_realized_rates(alike)[["completes_sd"]], 0)
 })
 
-test_that("the code of an unknown sets its eligibility", {
+test_that("the code of an unknown determines its eligibility", {
   weight_4 <- function(unknown, as_factor = FALSE) {
     listed <- listed_sample()
     listed$code <- set_codes(listed, settle_codes(unknown))
@@ -1043,7 +1043,7 @@ test_that("the code of an unknown sets its eligibility", {
   expect_equal(weight_4("unknown", as_factor = TRUE), 10 * 3 / 4 / 3)
 })
 
-test_that("outcomes that break the release protocol are refused by pool", {
+test_that("outcomes that break the release protocol are rejected by pool", {
   codes <- settle_codes(3)
   listed <- listed_sample()
   listed$code <- set_codes(listed, codes)
@@ -1069,7 +1069,7 @@ test_that("outcomes that break the release protocol are refused by pool", {
   )
 })
 
-test_that("settling is refused once settled, without a reserve, or with other input", {
+test_that("finalizing is rejected once finalized, without a reserve, or with other input", {
   listed <- listed_sample()
   listed$code <- set_codes(listed, settle_codes(3))
   settled <- execute(listed, response_status = code)
@@ -1087,14 +1087,14 @@ test_that("settling is refused once settled, without a reserve, or with other in
   )
   plain <- sampling_design() |> draw(n = 3) |> execute(settle_frame(), seed = 1)
   plain$code <- 1
-  # Without a reserve the codes are recorded, which a last stage refuses.
+  # Without a reserve the codes are recorded, which is an error at a last stage.
   expect_error(
     execute(plain, response_status = code),
     class = "samplyr_error_disposition_stage"
   )
 })
 
-test_that("a stage below a first-stage reserve waits for its settlement", {
+test_that("a stage below a first-stage reserve requires its finalization", {
   skip_if_not_installed("survey")
   design <- sampling_design() |>
     add_stage() |>
@@ -1119,7 +1119,7 @@ test_that("a stage below a first-stage reserve waits for its settlement", {
   listed$access <- ifelse(listed$.reserve_1 == 0L, 1, NA)
   listed$access[listed$ea_id == min(north_take)] <- 2.3
   listed$access[listed$region == "north" & listed$.reserve_1 == 1L] <- 1
-  # Every household row of an EA carries the EA's code.
+  # Every household row of an EA has the EA's code.
   mixed <- listed
   mixed$access[which(mixed$ea_id == min(north_take))[1]] <- 1
   expect_error(
@@ -1135,7 +1135,7 @@ test_that("a stage below a first-stage reserve waits for its settlement", {
   full <- execute(settled, frame, seed = 2)
   expect_identical(sort(unique(full$ea_id)), sort(unique(settled$ea_id)))
   expect_equal(full$.weight, full$.weight_1 * full$.weight_2)
-  # The settlement carries over, so the continued sample is settled.
+  # The finalization is kept, so the continued sample is finalized.
   expect_identical(
     attr(full, "metadata")$reserve_settlement$codes,
     attr(settled, "metadata")$reserve_settlement$codes
@@ -1148,7 +1148,7 @@ test_that("a stage below a first-stage reserve waits for its settlement", {
   expect_equal(replayed$.weight, full$.weight)
 })
 
-test_that("a frame column named like a hit column leaves a first-stage reserve's pools alone", {
+test_that("a frame column named like a hit column does not change the pools of a first-stage reserve", {
   # A stage-1 pool has no earlier hit, so a column `.draw_` cannot split it.
   frame <- data.frame(cl = rep(1:8, each = 3), id = 1:24, y = 1:24)
   labelled <- frame
@@ -1168,7 +1168,7 @@ test_that("a frame column named like a hit column leaves a first-stage reserve's
   expect_equal(with_column$.weight, plain$.weight)
 })
 
-test_that("a settlement replays from its receipt", {
+test_that("a finalization replays from its receipt", {
   listed <- listed_sample()
   listed$code <- set_codes(listed, settle_codes(3))
   settled <- execute(listed, response_status = code)
@@ -1182,7 +1182,7 @@ test_that("a settlement replays from its receipt", {
     attr(settled, "metadata")$reserve_settlement$codes
   )
 
-  # A receipt whose outcomes do not fit the list is refused.
+  # A receipt whose outcomes do not fit the list is an error.
   text <- paste(readLines(path), collapse = "\n")
   writeLines(sub('"codes": \\[', '"codes": [9, ', text), path)
   expect_error(
@@ -1192,7 +1192,7 @@ test_that("a settlement replays from its receipt", {
 })
 
 
-test_that("a settlement records the attempted units its sample drops", {
+test_that("a finalization records the attempted units dropped from its sample", {
   listed <- listed_sample()
   # EA 2's reserve released after its stop is ineligible here, so the walk
   # decides whether it is kept.
@@ -1201,9 +1201,8 @@ test_that("a settlement records the attempted units its sample drops", {
   listed$code <- set_codes(listed, codes)
   settled <- execute(listed, response_status = code)
   units <- attr(settled, "metadata")$reserve_settlement$units
-  # By hand: each pool's take, then its reserve in rank order while it has
-  # fewer than three respondents. The kept units coded 2 to 4 are the ones
-  # the sample drops.
+  # By hand: each pool's main sample, then its reserve in rank order below three
+  # respondents. The sample drops the kept units coded 2 to 4.
   digit <- floor(listed$code)
   expected <- integer(0)
   for (ea in unique(listed$ea_id)) {
@@ -1237,9 +1236,8 @@ test_that("a settlement records the attempted units its sample drops", {
   expect_true(samplyr:::sample_realization_status(settled)$ok)
 
   expect_null(attributes(units$rows)$metadata)
-  # A replay from the receipt rebuilds the same units, with the columns of
-  # the frame and the draw, and the response status rebuilt from their
-  # categories.
+  # A replay from the receipt rebuilds the same units, the columns of the frame
+  # and the draw, and the response status from its categories.
   path <- withr::local_tempfile(fileext = ".json")
   write_design(settled, path, frame = settle_frame())
   replayed <- replay_design(read_design(path), settle_frame())
@@ -1253,7 +1251,7 @@ test_that("a settlement records the attempted units its sample drops", {
   expect_identical(again$rows[others], units$rows[others])
   expect_identical(again$rows$code, floor(units$rows$code))
 
-  # A stage-1 settlement keeps them through the continuation.
+  # A stage-1 finalization keeps them through the continuation.
   design <- sampling_design() |>
     add_stage() |>
     cluster_by(ea_id) |>
@@ -1282,7 +1280,7 @@ test_that("a settlement records the attempted units its sample drops", {
   expect_identical(record$units, held)
 })
 
-## Exporting a settled reserve
+## Exporting a finalized reserve
 
 export_codes <- function(pool_3) {
   codes <- settle_codes(3)
@@ -1290,10 +1288,10 @@ export_codes <- function(pool_3) {
   codes
 }
 
-# The settlement frame with one EA more in each region, so that stage 1 is
+# The finalization frame with one EA more in each region, so that stage 1 is
 # a sample and its EAs are sampled parents. Seed 15 draws EAs 1 to 5 again,
-# at stage-1 weights of 4 / 3 in the north and 3 / 2 in the south. A parent
-# taken whole is tested on its own fixtures.
+# at stage-1 weights of 4 / 3 in the north and 3 / 2 in the south. A take-all
+# parent is tested on separate fixtures.
 export_frame <- function() {
   frame <- settle_frame()
   extra <- data.frame(
@@ -1318,7 +1316,7 @@ element_frame <- function() {
   data.frame(region = rep(c("a", "b"), c(40, 30)), id = 1:70, y = 1:70)
 }
 
-# Codes the take, then the reserve in release order, in each stratum.
+# Codes the main sample, then the reserve in release order, in each stratum.
 element_settled <- function(as = identity) {
   listed <- sampling_design() |>
     stratify_by(region) |>
@@ -1337,7 +1335,7 @@ element_settled <- function(as = identity) {
   execute(listed, response_status = code)
 }
 
-test_that("a settled reserve below stage 1 exports by ultimate clusters", {
+test_that("a finalized reserve below stage 1 is exported by ultimate clusters", {
   skip_if_not_installed("survey")
   settled <- settled_sample()
   expect_identical(sort(unique(settled$ea_id)), 1:5)
@@ -1347,8 +1345,7 @@ test_that("a settled reserve below stage 1 exports by ultimate clusters", {
   respondent <- !is.na(data$.sample_id)
   expect_equal(unname(weights(svy))[respondent], settled$.weight)
   # One row per ineligible household, at the stage-1 weight times N over the
-  # units the estimate counts: EA 1 resolved 4, EA 3 and EA 4 resolved 3
-  # and 4 once the unit that stopped the list and an unknown are left out.
+  # resolved units counted: 4 in EA 1, and 3 and 4 in EA 3 and EA 4.
   expect_identical(data$ea_id[!respondent], c(1L, 3L, 4L))
   expect_identical(data$code[!respondent], c(4, 4, 4))
   expect_equal(
@@ -1360,9 +1357,8 @@ test_that("a settled reserve below stage 1 exports by ultimate clusters", {
     as.vector(tapply(data$.weight, data$ea_id, sum)),
     c(4 / 3 * c(10, 10, 10), 3 / 2 * c(10, 3))
   )
-  # The added rows sit in their EAs and hold NA, so an analysis total and
-  # its variance are the ultimate-cluster ones of the respondents: with
-  # replacement, over each region's EA totals.
+  # The added rows are in their EAs with NA, so the total and its variance are
+  # the respondents' ultimate-cluster ones, over each region's EA totals.
   z <- tapply(settled$.weight * settled$hh_id, settled$ea_id, sum)
   region <- tapply(settled$region, settled$ea_id, unique)
   by_hand <- sum(tapply(z, region, function(t) {
@@ -1379,7 +1375,7 @@ test_that("a settled reserve below stage 1 exports by ultimate clusters", {
   expect_equal(unname(weights(rep, type = "sampling")), unname(weights(svy)))
 })
 
-test_that("the weighting-loss verbs and varcomp() wait for the settlement", {
+test_that("the weighting-loss functions and varcomp() require the finalization", {
   listed <- export_listed()
   expect_error(design_effect(listed), class = "samplyr_error_reserve_unsettled")
   expect_error(effective_n(listed), class = "samplyr_error_reserve_unsettled")
@@ -1388,14 +1384,14 @@ test_that("the weighting-loss verbs and varcomp() wait for the settlement", {
     class = "samplyr_error_reserve_unsettled"
   )
 
-  # A stage 1 whose reserve stage is still to be drawn holds no list, and
-  # its weights wait for that stage.
+  # A stage 1 whose reserve stage is still to be drawn has no list, and
+  # its weights are computed at that stage.
   stage1 <- execute(settle_design(), export_frame(), stages = 1, seed = 15) |>
     suppressWarnings()
   expect_identical(unsettled_reserve_stages(stage1), integer(0))
   expect_error(effective_n(stage1), class = "samplyr_error_sample_incomplete")
 
-  # Settled, Kish's effective size is read from the respondents' weights.
+  # Once finalized, Kish's effective size uses the respondents' weights.
   settled <- settled_sample()
   w <- settled$.weight
   expect_equal(effective_n(settled), sum(w)^2 / sum(w^2))
@@ -1406,7 +1402,7 @@ test_that("the weighting-loss verbs and varcomp() wait for the settlement", {
   expect_s3_class(varcomp(settled, ~hh_id), "svyplan_varcomp")
 })
 
-test_that("the full and two-phase routes refuse a settled reserve", {
+test_that("the full and two-phase routes reject a finalized reserve", {
   skip_if_not_installed("survey")
   settled <- settled_sample()
   for (type in c("mrbbootstrap", "rwyb")) {
@@ -1448,7 +1444,7 @@ alternating <- function(cohorts) {
   schedule
 }
 
-test_that("a schedule with several cohorts per panel takes no reserve", {
+test_that("a schedule with several cohorts per panel accepts no reserve", {
   below <- sampling_design() |>
     add_stage() |>
     cluster_by(ea) |>
@@ -1464,10 +1460,10 @@ test_that("a schedule with several cohorts per panel takes no reserve", {
       panels = alternating(TRUE),
       seed = 1
     ),
-    "Stage 2 draws a `reserve`",
+    "Stage 2 has a `reserve`",
     class = "samplyr_error_cohort_stages"
   )
-  # Settled above the panels, the master is still never complete.
+  # Finalized above the panels, the master is still never complete.
   regions <- data.frame(region = 1:6)
   eas <- data.frame(region = rep(1:6, each = 2), ea = 1:12)
   above <- sampling_design() |>
@@ -1494,7 +1490,7 @@ test_that("a schedule with several cohorts per panel takes no reserve", {
     ),
     class = "samplyr_error_cohort_stages"
   )
-  # One cohort per panel completes, so the master settles.
+  # One cohort per panel completes, so the master is finalized.
   master <- execute(
     below,
     panel_eas(),
@@ -1508,7 +1504,7 @@ test_that("a schedule with several cohorts per panel takes no reserve", {
   expect_identical(get_stages_executed(master), 1:2)
 })
 
-test_that("an occasion of a master with a reserve is refused, settled or not", {
+test_that("an occasion of a master with a reserve is rejected, finalized or not", {
   skip_if_not_installed("survey")
   skip_if_not_installed("srvyr")
   design <- sampling_design() |>
@@ -1532,7 +1528,7 @@ test_that("an occasion of a master with a reserve is refused, settled or not", {
     occasion <- execute(source, period = 1)
     expect_error(
       as_svydesign(occasion),
-      "Stage 2 lists a take and a reserve",
+      "Stage 2 has a main sample and a reserve",
       class = "samplyr_error_reserve_full_export"
     )
     expect_error(
@@ -1561,9 +1557,8 @@ test_that("a pool with no respondent is exported as its eligible nonrespondents"
   )
   data <- svy$variables
   held <- which(is.na(data$.sample_id) & data$code == 2)
-  # One row for each of its 2 eligible non-interviews, at the stage-1
-  # weight of 4 / 3 times 10 over its 4 resolved units, which together
-  # carry its estimated eligible count.
+  # One row for each of its 2 eligible non-interviews, at 4 / 3 times 10 over
+  # its 4 resolved units, which together give its estimated eligible count.
   expect_identical(data$ea_id[held], c(3L, 3L))
   expect_identical(data$region[held], c("north", "north"))
   expect_equal(data$.weight[held], rep(4 / 3 * 10 / 4, 2))
@@ -1584,7 +1579,7 @@ test_that("a pool with no respondent is exported as its eligible nonrespondents"
   expect_identical(nrow(rep$variables), nrow(data))
 })
 
-test_that("the added rows carry their codes in the column's type", {
+test_that("the added rows have their codes in the column's type", {
   skip_if_not_installed("survey")
   placeholder_code <- function(as) {
     listed <- export_listed()
@@ -1613,7 +1608,7 @@ test_that("the added rows carry their codes in the column's type", {
   expect_identical(levels(added), c("interview", "ineligible", "noninterview"))
 })
 
-test_that("a pool of unknowns takes the resolved rate of its strata", {
+test_that("a pool of unknowns has the resolved rate of its strata", {
   settled <- settled_sample(list(main = c(3, 3, 3), reserve = c(3, 3, 3)))
   pools <- attr(settled, "metadata")$reserve_settlement$pools
   expect_identical(
@@ -1636,7 +1631,7 @@ test_that("a pool of unknowns takes the resolved rate of its strata", {
   expect_false(any(grepl("Assumed eligible", clean, fixed = TRUE)))
 })
 
-test_that("a pool of unknowns counts every unit when its strata resolved none", {
+test_that("every unit of a pool of unknowns counts when its strata resolved none", {
   pools <- tibble::tibble(
     region = c("a", "a", "b"),
     N = c(10, 8, 6),
@@ -1651,16 +1646,16 @@ test_that("a pool of unknowns counts every unit when its strata resolved none", 
   expect_equal(out$eligible, c(10, 8, 4.5))
 })
 
-test_that("a pool of unknowns shares its estimate among its units", {
+# EA 3 worked six households of unknown eligibility, and the north
+# resolved 5 eligible of 6, so it has 10 * 5 / 6 eligible units, shared
+# among the six as eligible non-interviews, and 10 / 6 ineligible ones,
+# given to one row with no recorded household.
+test_that("the estimate of a pool of unknowns is shared among its units", {
   skip_if_not_installed("survey")
   pool_3 <- function(svy) {
     data <- svy$variables
     data[is.na(data$.sample_id) & data$ea_id == 3L, ]
   }
-  # EA 3 worked six households of unknown eligibility, and the north
-  # resolved 5 eligible of 6, so it holds 10 * 5 / 6 eligible units, shared
-  # among the six as eligible non-interviews, and 10 / 6 ineligible ones,
-  # which one row with no recorded household carries.
   settled <- settled_sample(list(main = c(3, 3, 3), reserve = c(3, 3, 3)))
   svy <- suppressWarnings(
     as_svydesign(settled),
@@ -1696,7 +1691,65 @@ test_that("a pool of unknowns shares its estimate among its units", {
   expect_equal(rows$.weight, rep(4 / 3 * 10 / 6, 6))
 })
 
-test_that("a pool with no respondent is refused once a later stage is drawn", {
+# With units of several rows, the ineligible row of a pool of unknowns was
+# chosen with a unit-length vector recycled to the rows, and the export
+# stopped on missing weights.
+test_that("a pool of unknowns is exported when its units are clusters", {
+  skip_if_not_installed("survey")
+  sizes <- c(10, 10, 10, 10, 3, 10, 3)
+  eas <- data.frame(
+    region = rep(c("n", "n", "n", "s", "s", "n", "s"), sizes),
+    ea_id = rep(1:7, sizes)
+  )
+  eas$seg <- paste(eas$ea_id, sequence(sizes), sep = "-")
+  frame <- eas[rep(seq_len(nrow(eas)), each = 2), ]
+  frame$hh <- seq_len(nrow(frame))
+  # fmt: skip
+  design <- sampling_design() |>
+    add_stage() |>
+      stratify_by(region) |>
+      cluster_by(ea_id) |>
+      draw(n = c(n = 3, s = 2)) |>
+    add_stage() |>
+      cluster_by(seg) |>
+      draw(n = 3, reserve = 3)
+  listed <- suppressWarnings(execute(design, frame, seed = 15))
+  north <- sort(unique(listed$ea_id[listed$region == "n"]))
+  # The first north EA works all six segments with no eligibility resolved.
+  # The other north EAs resolve 2 eligible segments of 3, the south 3 of 3.
+  main <- listed$.reserve_2 == 0L
+  listed$code <- ifelse(main, 1, NA)
+  listed$code[listed$ea_id == north[1]] <- 3
+  for (ea in north[-1]) {
+    segs <- unique(listed$seg[main & listed$ea_id == ea])
+    listed$code[listed$seg == segs[2]] <- 4
+  }
+  settled <- execute(listed, response_status = code)
+  pools <- attr(settled, "metadata")$reserve_settlement$pools
+  pool <- which(pools$n_unknown == pools$n_attempted)
+  expect_identical(pools$n_attempted[pool], 6L)
+  expect_identical(pools$eligible_rule[pool], "strata")
+  expect_equal(pools$eligible[pool], 10 * 4 / 6)
+  svy <- suppressWarnings(
+    as_svydesign(settled),
+    classes = "samplyr_warning_reserve_no_respondent"
+  )
+  data <- svy$variables
+  rows <- data[is.na(data$.sample_id) & data$ea_id == north[1], ]
+  upper <- pools$upper_weight[pool]
+  expect_identical(rows$code, c(rep(2, 6), 4))
+  expect_equal(
+    rows$.weight,
+    c(rep(upper * 10 * 4 / 6 / 6, 6), upper * 10 * 2 / 6)
+  )
+  # Counted once per segment, each pool's weights sum to its upper weight
+  # times its N.
+  once <- data[is.na(data$seg) | !duplicated(data$seg), ]
+  sums <- tapply(once$.weight, once$ea_id, sum)
+  expect_equal(as.vector(sums), pools$upper_weight * pools$N)
+})
+
+test_that("a pool with no respondent is rejected once a later stage is drawn", {
   skip_if_not_installed("survey")
   design <- sampling_design() |>
     add_stage() |>
@@ -1816,7 +1869,7 @@ test_that("respondents calibrate through indicators that are 0 on the added rows
   rep <- as_svrepdesign(settled, type = "JKn")
   calibrates(with_parity(rep), totals)
 
-  # A placeholder keeps its weight, or the 0 svrep leaves it.
+  # A placeholder keeps its weight, or the 0 that svrep assigns.
   settled <- settled_sample(no_respondent_codes)
   totals <- c(even = 30, odd = 25)
   svy <- suppressWarnings(
@@ -1838,7 +1891,7 @@ test_that("respondents calibrate through indicators that are 0 on the added rows
   expect_false(anyNA(coef(survey::svytotal(~hh_id, cal, na.rm = TRUE))))
 })
 
-test_that("a primary unit found wholly ineligible stays as a zero total", {
+test_that("a primary unit found wholly ineligible is kept as a zero total", {
   skip_if_not_installed("survey")
   settled <- settled_sample(list(main = c(4, 4, 4), reserve = c(4, 4, 4)))
   expect_false(3L %in% settled$ea_id)
@@ -1853,7 +1906,7 @@ test_that("a primary unit found wholly ineligible stays as a zero total", {
   expect_identical(nrow(data), nrow(settled) + 8L)
 })
 
-test_that("a pool estimated to hold no eligible unit is exported as ineligible", {
+test_that("a pool estimated to contain no eligible unit is exported as ineligible", {
   skip_if_not_installed("survey")
   # EA 3 resolved only ineligible households, and the rest are unknown.
   settled <- settled_sample(list(main = c(3, 4, 4), reserve = c(3, 4, 3)))
@@ -1863,12 +1916,12 @@ test_that("a pool estimated to hold no eligible unit is exported as ineligible",
   expect_no_warning(svy <- as_svydesign(settled))
   data <- svy$variables
   zero <- data[is.na(data$.sample_id) & data$ea_id == 3L, ]
-  # Its 3 resolved households, all ineligible, carry its 10 households.
+  # Its 3 resolved households, all ineligible, represent its 10 households.
   expect_identical(zero$code, rep(4, 3))
   expect_equal(zero$.weight, rep(4 / 3 * 10 / 3, 3))
 
-  # At stage 1, the ineligible units carry the pool, and a stage drawn after
-  # the settlement exports.
+  # At stage 1, the ineligible units represent the pool, and a stage drawn
+  # after the finalization is exported.
   design <- sampling_design() |>
     add_stage() |>
     stratify_by(region) |>
@@ -1880,7 +1933,7 @@ test_that("a pool estimated to hold no eligible unit is exported as ineligible",
   listed <- execute(design, frame, stages = 1, seed = 1)
   b <- listed$region == "b"
   listed$code <- ifelse(listed$.reserve_1 == 0L, 1, NA)
-  # In b, the take is of unknown eligibility and both reserves ineligible.
+  # In b, the main sample has unknown eligibility, both reserves ineligible.
   listed$code[b] <- ifelse(listed$.reserve_1[b] == 0L, 3, 4)
   settled <- execute(listed, response_status = code)
   expect_no_warning(svy <- as_svydesign(settled))
@@ -1895,7 +1948,7 @@ test_that("a pool estimated to hold no eligible unit is exported as ineligible",
   expect_s3_class(as_svydesign(full), "survey.design")
 })
 
-test_that("a first-stage reserve exports its ineligible units as zero rows", {
+test_that("the ineligible units of a first-stage reserve are exported as zero rows", {
   skip_if_not_installed("survey")
   skip_if_not_installed("srvyr")
   settled <- element_settled()
@@ -1942,7 +1995,7 @@ test_that("a first-stage reserve exports its ineligible units as zero rows", {
   expect_s3_class(srvyr::as_survey_rep(settled), "tbl_svy")
 })
 
-test_that("the zero rows carry the ineligible code in the column's type", {
+test_that("the zero rows have the ineligible code in the column's type", {
   skip_if_not_installed("survey")
   words <- c("1" = "interview", "2" = "noninterview", "4" = "ineligible")
   as_words <- function(code) unname(words[as.character(code)])
@@ -1954,7 +2007,7 @@ test_that("the zero rows carry the ineligible code in the column's type", {
   expect_true("ineligible" %in% levels(data$code))
 })
 
-test_that("a primary unit taken with certainty settles as a stratum of its own", {
+test_that("a primary unit selected with certainty is finalized as a separate stratum", {
   skip_if_not_installed("survey")
   withr::local_options(survey.lonely.psu = "fail")
   # EA 1 is taken with certainty, and its households are the reserve stage.
@@ -1988,9 +2041,8 @@ test_that("a primary unit taken with certainty settles as a stratum of its own",
     listed$code <- code
     execute(listed, response_status = code)
   }
-  # The households are its clusters, the ones found ineligible included, as
-  # at a first-stage reserve. Every other EA is a cluster of the stratum,
-  # its ineligible households included.
+  # Its households are its clusters, as at a first-stage reserve, and every
+  # other EA is a cluster of the stratum, ineligible households included.
   reference <- function(svy) {
     df <- svy$variables
     added <- is.na(df$.sample_id)
@@ -2040,13 +2092,13 @@ test_that("a primary unit taken with certainty settles as a stratum of its own",
   expect_same_variance(svy)
 })
 
-## A settled reserve under a zoned certainty plan. svyplan cuts each
-## stratum's remainder into zones, and with one PSU per zone pairs the zones
-## into variance groups. Those are the first stage's variance strata.
+## A finalized reserve under a zoned certainty plan. svyplan cuts each
+## stratum's remainder into zones, and with one PSU per zone groups the zones
+## in pairs or triples, which form the variance strata of the first stage.
 
-# Every PSU works its take with one ineligible unit and releases one reserve
-# unit. The first PSU drawn at random refuses throughout, so it is left with
-# added rows only.
+# Every PSU works its main sample with one ineligible unit and releases one
+# reserve unit. The first PSU drawn at random refuses throughout, so it is left
+# with added rows only.
 zoned_settled <- function(m) {
   plan <- certainty_zone_fixture(m = m)
   frame <- certainty_element_frame(certainty_zone_register())
@@ -2083,20 +2135,20 @@ zoned_settled <- function(m) {
 }
 
 # The expected variance stratum of each PSU, read from the plan's register:
-# its zone within its stratum, or its variance group, and a certainty PSU
+# its zone within its stratum, or its variance stratum, and a certainty PSU
 # alone.
 zoned_strata <- function(plan, m) {
   psu <- plan$psu
   key <- if (m == 1) {
-    paste("group", psu$.variance_group)
+    paste("group", psu$.variance_stratum)
   } else {
     paste(psu$stratum, "zone", psu$.zone)
   }
-  key[psu$certainty] <- paste("sure", psu$psu_id[psu$certainty])
+  key[psu$.certainty] <- paste("sure", psu$psu_id[psu$.certainty])
   stats::setNames(key, psu$psu_id)
 }
 
-test_that("a settled reserve keeps the zones and variance groups of stage 1", {
+test_that("the zones and variance strata of stage 1 are kept in a finalized reserve", {
   skip_if_slow()
   skip_if_not_installed("survey")
   withr::local_options(survey.lonely.psu = "fail")
@@ -2115,7 +2167,7 @@ test_that("a settled reserve keeps the zones and variance groups of stage 1", {
     expect_true(all(is.na(data$y[added])))
 
     # The export's strata are the plan's, as a partition of the PSUs, with
-    # the added rows in the stratum of their own PSU.
+    # the added rows in the stratum of their PSU.
     expected <- zoned_strata(case$plan, m)[data$psu_id]
     got <- as.character(svy$strata[[1]])
     expect_identical(
@@ -2127,9 +2179,8 @@ test_that("a settled reserve keeps the zones and variance groups of stage 1", {
       length(unique(got))
     )
 
-    # Oracle: the ultimate-cluster variance computed by hand. A PSU drawn
-    # at random is a cluster of its zone or group. A certainty PSU is a
-    # stratum whose clusters are its rows, each added row one of them.
+    # Oracle: ultimate clusters by hand. A random PSU is a cluster of its zone
+    # or group, and a certainty PSU a stratum of its rows, added rows included.
     sure <- data$.certainty_1
     cluster <- ifelse(sure, paste("row", seq_len(nrow(data))), data$psu_id)
     z <- tapply(data$.weight * ifelse(added, 0, data$y), cluster, sum)
@@ -2195,7 +2246,7 @@ test_that("a settled reserve keeps the zones and variance groups of stage 1", {
   expect_setequal(reached, c("m1", "m2"))
 })
 
-test_that("a first-stage reserve exports after its later stage is drawn", {
+test_that("a first-stage reserve is exported after its later stage is drawn", {
   skip_if_not_installed("survey")
   design <- sampling_design() |>
     add_stage() |>
@@ -2214,7 +2265,7 @@ test_that("a first-stage reserve exports after its later stage is drawn", {
   data <- as_svydesign(full)$variables
   zero <- is.na(data$.sample_id)
   # Three EAs listed in the north, stopped at the third, one out of scope:
-  # its row carries the list weight 3 / (3 - 1).
+  # its row has the list weight 3 / (3 - 1).
   expect_identical(data$region[zero], "north")
   expect_equal(data$.weight[zero], 1.5)
   stage_1 <- tapply(full$.weight_1, full$ea_id, unique)
@@ -2222,7 +2273,7 @@ test_that("a first-stage reserve exports after its later stage is drawn", {
   expect_equal(sum(stage_1[as.character(north)]) + 1.5, 3)
 })
 
-test_that("frame columns named like pool statistics keep their values", {
+test_that("the values of frame columns named like pool statistics are kept", {
   skip_if_not_installed("survey")
   # A two-stage export with the stratum and EA renamed after statistics.
   renamed <- function(codes) {
@@ -2272,7 +2323,7 @@ test_that("frame columns named like pool statistics keep their values", {
     class = "samplyr_warning_reserve_no_respondent"
   )
 
-  # A first-stage reserve, whose zero rows carry the stratum.
+  # A first-stage reserve, whose zero rows have the stratum.
   frame <- element_frame()
   names(frame)[1] <- "N"
   listed <- sampling_design() |>
@@ -2293,8 +2344,8 @@ test_that("frame columns named like pool statistics keep their values", {
 
 ## A parent drawn more than once
 
-# Codes each draw of the parent: its first unit of the take fails, the rest
-# respond, and its first reserve unit replaces the failed one.
+# Codes each draw of the parent: its first unit of the main sample fails, the
+# rest respond, and its first reserve unit replaces the failed one.
 code_each_draw <- function(listed, pool_vars) {
   code <- ifelse(listed$.reserve_2 == 0L, 1, NA)
   pools <- split(seq_len(nrow(listed)), listed[pool_vars], drop = TRUE)
@@ -2308,7 +2359,7 @@ code_each_draw <- function(listed, pool_vars) {
   code
 }
 
-test_that("each draw of a parent drawn with replacement settles its own list", {
+test_that("the list of each hit of a parent drawn with replacement is finalized separately", {
   skip_if_not_installed("survey")
   frame <- data.frame(ea = rep(1:2, each = 10), hh = 1:20, y = 1)
   listed <- sampling_design() |>
@@ -2333,7 +2384,7 @@ test_that("each draw of a parent drawn with replacement settles its own list", {
   expect_equal(unname(coef(survey::svytotal(~y, svy))), 20)
 })
 
-test_that("a household listed under two draws of its EA takes two codes", {
+test_that("a household listed under two hits of its EA has two codes", {
   frame <- data.frame(
     ea = rep(1:2, each = 8),
     hh = rep(1:8, each = 2),
@@ -2347,7 +2398,7 @@ test_that("a household listed under two draws of its EA takes two codes", {
     cluster_by(hh) |>
     draw(n = 2, reserve = 2) |>
     execute(frame, seed = 1)
-  # Each draw lists all four households of its EA, in its own order.
+  # Each draw lists all four households of its EA, in a separate order.
   expect_true(any(duplicated(listed$ea[!duplicated(listed$.draw_1)])))
   listed$code <- code_each_draw(listed, ".draw_1")
   twice <- tapply(listed$code, listed$hh, function(x) length(unique(x)))
@@ -2363,7 +2414,7 @@ test_that("a household listed under two draws of its EA takes two codes", {
   ))
 })
 
-test_that("a draw of a parent found wholly ineligible stays as a zero total", {
+test_that("a hit of a parent found wholly ineligible is kept as a zero total", {
   skip_if_not_installed("survey")
   frame <- data.frame(ea = rep(1:2, each = 10), hh = 1:20, y = 1)
   listed <- sampling_design() |>
@@ -2388,10 +2439,10 @@ test_that("a draw of a parent found wholly ineligible stays as a zero total", {
   expect_identical(length(unique(svy$cluster[[1]])), 4L)
 })
 
-test_that("a draw with no respondent is a unit apart from the other draws", {
+test_that("a hit with no respondent is a separate unit from the other hits", {
   skip_if_not_installed("survey")
   withr::local_options(survey.lonely.psu = "fail")
-  # One EA, so both draws take it.
+  # One EA, so both draws select it.
   frame <- data.frame(ea = 1L, hh = 1:10, y = 1)
   listed <- sampling_design() |>
     add_stage() |>
@@ -2406,7 +2457,7 @@ test_that("a draw with no respondent is a unit apart from the other draws", {
   second <- listed$.draw_1 == 2L
   listed$code[second] <- 2
   settled <- execute(listed, response_status = code)
-  # The pool warns, and the stratum is not lonely: it holds two draws.
+  # The pool warns, and the stratum is not lonely: it has two draws.
   warned <- character(0)
   svy <- withCallingHandlers(
     as_svydesign(settled),
@@ -2425,7 +2476,8 @@ test_that("a draw with no respondent is a unit apart from the other draws", {
 
 ## Release ranks belong to the design
 
-# Ten units, a take of 3 and a reserve of 2. The take holds two interviews
+# Ten units, a sample size of 3 and a reserve of 2. The main sample has two
+# interviews
 # and an eligible non-interview, rank 1 is ineligible and rank 2 an
 # interview, so the pool stops at rank 2. Swapping ranks 1 and 2 would stop
 # it at rank 1 instead, with weight 10 / 3.
@@ -2445,13 +2497,13 @@ swap_ranks <- function(rank) {
   ifelse(rank %in% 1:2, 3L - rank, rank)
 }
 
-test_that("a clean list settles at the weight of its stop", {
+test_that("a clean list is finalized at the weight of its stop", {
   settled <- execute(ranked_list(), response_status = code)
   expect_identical(nrow(settled), 3L)
   expect_equal(settled$.weight, rep(2.5, 3))
 })
 
-test_that("an edited release rank is refused at settlement", {
+test_that("an edited release rank is rejected at finalization", {
   listed <- ranked_list()
   swapped <- dplyr::mutate(listed, .reserve_1 = swap_ranks(.reserve_1))
   expect_error(
@@ -2466,7 +2518,7 @@ test_that("an edited release rank is refused at settlement", {
   )
 })
 
-test_that("a dropped or renamed release rank is refused at settlement", {
+test_that("a dropped or renamed release rank is rejected at finalization", {
   listed <- ranked_list()
   dropped <- listed
   dropped$.reserve_1 <- NULL
@@ -2483,7 +2535,7 @@ test_that("a dropped or renamed release rank is refused at settlement", {
   }
 })
 
-test_that("codes and row order stay free to change before settlement", {
+test_that("codes and row order can change before finalization", {
   listed <- ranked_list()
   recoded <- dplyr::mutate(listed, code = ifelse(code == 4.7, 4.1, code))
   reordered <- recoded[rev(seq_len(nrow(recoded))), ]
@@ -2495,7 +2547,7 @@ test_that("codes and row order stay free to change before settlement", {
   }
 })
 
-test_that("a release rank edited after settlement blocks the export", {
+test_that("the export stops with an error on a release rank edited after finalization", {
   skip_if_not_installed("survey")
   settled <- execute(ranked_list(), response_status = code)
   expect_no_error(as_svydesign(settled))
@@ -2503,9 +2555,9 @@ test_that("a release rank edited after settlement blocks the export", {
   expect_error(as_svydesign(settled), class = "samplyr_error_modified_sample")
 })
 
-## A list is used only once settled
+## A list is used only once finalized
 
-test_that("a new phase, shared weights and frame stacks wait for settlement", {
+test_that("a new phase and a frame stack require finalization, and shared weights reject a reserve", {
   listed <- ranked_list()
   expect_error(
     sampling_design() |> draw(n = 2) |> execute(listed, seed = 2),
@@ -2542,17 +2594,18 @@ test_that("a new phase, shared weights and frame stacks wait for settlement", {
     execute(frame_a, seed = 1)
   expect_error(stack(list_a), class = "samplyr_error_reserve_unsettled")
 
-  # Once settled, each route takes the sample.
+  # Once finalized, a new phase and a frame stack accept the sample, and
+  # share_weights() rejects it, because its exports cannot build that stage.
   settled <- execute(listed, response_status = code)
   phase <- sampling_design() |> draw(n = 2) |> execute(settled, seed = 2)
   expect_identical(nrow(phase), 2L)
   expect_true(all(phase$id %in% settled$id))
-  expect_s3_class(share(settled), "tbl_sample")
+  expect_error(share(settled), class = "samplyr_error_reserve_full_export")
   list_a$code <- ifelse(list_a$.reserve_1 == 0L, 1, NA)
   expect_s3_class(stack(execute(list_a, response_status = code)), "frame_stack")
 })
 
-test_that("a replicated list settles one replicate at a time", {
+test_that("a replicated list is finalized one replicate at a time", {
   listed <- sampling_design() |>
     draw(n = 3, reserve = 2) |>
     execute(data.frame(id = 1:10), seed = 1, reps = 2)
@@ -2572,9 +2625,9 @@ test_that("a replicated list settles one replicate at a time", {
   }
 })
 
-## Parents taken whole by a census
+## Take-all parents of a census
 
-# Every main unit responds, so the settled list adds no rows.
+# Every main unit responds, so the finalized list adds no rows.
 settle_take <- function(sample, k = 2L) {
   sample$code <- ifelse(sample[[paste0(".reserve_", k)]] == 0L, 1, NA)
   execute(sample, response_status = code)
@@ -2603,7 +2656,7 @@ svy_total <- function(svy) {
   c(total = unname(stats::coef(est)), se = unname(survey::SE(est)))
 }
 
-test_that("a parent taken by an SRS census represents itself in a settled reserve", {
+test_that("a parent selected by an SRS census represents itself in a finalized reserve", {
   skip_if_not_installed("survey")
   withr::local_options(survey.lonely.psu = "fail")
   # Each EA is the same in every sample, so a constant outcome has no variance.
@@ -2622,7 +2675,7 @@ test_that("a parent taken by an SRS census represents itself in a settled reserv
     )
   }
 
-  # Its households are the clusters of a stratum of its own.
+  # Its households are the clusters of a separate stratum.
   for (method in c("srswor", "pps_brewer")) {
     settled <- census_parents(method, 3L)
     reference <- survey::svydesign(
@@ -2640,7 +2693,7 @@ test_that("a parent taken by an SRS census represents itself in a settled reserv
   }
 })
 
-test_that("only the census stratum of a settled reserve represents itself", {
+test_that("only the census stratum of a finalized reserve represents itself", {
   skip_if_not_installed("survey")
   withr::local_options(survey.lonely.psu = "fail")
   frame <- expand.grid(hh = 1:10, ea = 1:6)
@@ -2713,7 +2766,7 @@ test_that("added rows under a census parent join its stratum", {
   }
 })
 
-test_that("expected hits and settled weights of 1 are no census", {
+test_that("expected hits and finalized weights of 1 are no census", {
   skip_if_not_installed("survey")
   withr::local_options(survey.lonely.psu = "fail")
   # A with-replacement stage 1 whose every EA expects one hit.
@@ -2733,8 +2786,8 @@ test_that("expected hits and settled weights of 1 are no census", {
     c(total = 156.666666666667, se = 29.0593262903)
   )
 
-  # A stage-1 reserve whose list covers the frame and whose settled weight
-  # is 1. One EA of the take is ineligible, and every other EA responds.
+  # A stage-1 reserve whose list covers the frame and whose finalized weight
+  # is 1. One EA of the main sample is ineligible, and every other EA responds.
   frame <- expand.grid(hh = 1:6, ea = 1:4)
   frame$y <- (frame$hh * 7 + frame$ea * 3) %% 11
   first <- sampling_design() |>
@@ -2755,14 +2808,14 @@ test_that("expected hits and settled weights of 1 are no census", {
   )
 })
 
-test_that("a replay rebuilds the response status its export codes", {
+# The receipt held the categories alone. The response status column is
+# not in the frame, so a replay finalized without it and its export left
+# the added rows uncoded: an ineligible unit could not be told from an
+# eligible nonrespondent, and the adjustment below could not be run.
+test_that("a replay rebuilds the response status coded by its export", {
   skip_if_slow()
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
-  # The receipt held the categories alone. The response status column is
-  # not in the frame, so a replay settled without it and its export left
-  # the added rows uncoded: an ineligible unit could not be told from an
-  # eligible nonrespondent, and the adjustment below could not be run.
   as_kind <- list(
     double = identity,
     integer = function(code) as.integer(floor(code)),
@@ -2831,11 +2884,11 @@ test_that("a replay rebuilds the response status its export codes", {
   expect_setequal(checked, names(as_kind))
 })
 
+# The export numbered each added row's recorded unit in `.reserve_unit`
+# and then removed that column. A user column of that name was lost, or
+# failed to bind when it was not an integer.
 test_that("a user column named after the added rows' unit column is kept", {
   skip_if_not_installed("survey")
-  # The export numbered each added row's recorded unit in `.reserve_unit`
-  # and then removed that column. A user column of that name was lost, or
-  # failed to bind when it was not an integer.
   settle <- function(extra, drop) {
     frame <- data.frame(id = 1:12, y = 1:12)
     for (nm in names(extra)) {
@@ -2905,13 +2958,13 @@ test_that("a user column named after the added rows' unit column is kept", {
   )
 })
 
-test_that("the reserve note reads the rates each plan used", {
+test_that("the reserve note is computed from the rates of each plan", {
   plan_message <- function(design) {
     w <- expect_warning(design, class = "samplyr_warning_reserve_plan_rates")
     cli::ansi_strip(conditionMessage(w))
   }
 
-  # n_cluster() with indicator rows: each row carries its own stage rates.
+  # n_cluster() with indicator rows: each row has its stage rates.
   indicators <- data.frame(
     name = c("early_nonresponse", "final_nonresponse"),
     p = c(0.35, 0.45),
@@ -3042,14 +3095,14 @@ test_that("the reserve note reads the rates each plan used", {
     "resp_rate_1 = 0.9` in stratum A for indicator coverage",
     fixed = TRUE
   )
-  # The note leaves the fielded counts as the plan gives them.
+  # The note keeps the fielded counts as the plan gives them.
   expect_identical(
     with_reserve(2)$stages[[1]]$draw_spec$n,
     with_reserve(NULL)$stages[[1]]$draw_spec$n
   )
 })
 
-test_that("a slack indicator with a low rate warns", {
+test_that("draw() warns for a slack indicator with a low rate", {
   skip_if_slow()
   plan_message <- function(design) {
     w <- expect_warning(design, class = "samplyr_warning_reserve_plan_rates")
@@ -3107,7 +3160,7 @@ test_that("a slack indicator with a low rate warns", {
   expect_false(rates_warn(strata |> draw(n = untargeted, reserve = 2)))
 
   # A target of y binds in N and has slack in S, and the floor sets B.
-  # The South rate leaves the counts as they are and is still read.
+  # The South rate leaves the counts unchanged and is still used.
   zoned <- data.frame(
     stratum = c("A", "B"),
     region = c("N", "S"),
@@ -3138,7 +3191,7 @@ test_that("a slack indicator with a low rate warns", {
     min_n_stratum = 30
   )
   expect_identical(split$constraints$.binding, c(TRUE, FALSE))
-  expect_identical(split$detail$n_int, neutral$detail$n_int)
+  expect_identical(split$integer$detail$.n, neutral$integer$detail$.n)
   msg <- plan_message(strata |> draw(n = split, reserve = 2))
   expect_match(
     msg,
@@ -3203,7 +3256,7 @@ test_that("a slack indicator with a low rate warns", {
   msg <- plan_message(stage_two |> draw(n = unnamed, reserve = 2))
   expect_match(msg, "resp_rate = 0.3` for indicator 2.", fixed = TRUE)
 
-  # n_multi(): a row below the largest requirement cannot change the take.
+  # n_multi(): a row below the largest requirement cannot change the size.
   multi <- svyplan::n_multi(data.frame(
     p = c(0.1, 0.5),
     moe = 0.06,
@@ -3213,7 +3266,7 @@ test_that("a slack indicator with a low rate warns", {
   expect_false(rates_warn(sampling_design() |> draw(n = multi, reserve = 2)))
 })
 
-test_that("the reserve note reads the indicators that set an n_multi() take", {
+test_that("the reserve note is computed from the indicators that set the main sample size of n_multi()", {
   plan_message <- function(design) {
     w <- expect_warning(design, class = "samplyr_warning_reserve_plan_rates")
     cli::ansi_strip(conditionMessage(w))
@@ -3250,7 +3303,7 @@ test_that("the reserve note reads the indicators that set an n_multi() take", {
   expect_match(msg, "eligibility_rate = 0.5` for indicator b", fixed = TRUE)
   expect_no_match(msg, "resp_rate")
 
-  # Indicator a needs 192 at its rate and b sets the take of 267 alone.
+  # Indicator a needs 192 at its rate and b alone sets the sample size of 267.
   loose <- data.frame(
     name = c("a", "b"),
     p = c(0.1, 0.5),
@@ -3350,7 +3403,7 @@ test_that("a status factor with an empty level is written and read back", {
   expect_s3_class(read_design(json), "sampling_design")
 })
 
-test_that("a stack refuses the ineligible row of a pool of unknowns", {
+test_that("as_svrepdesign() rejects the ineligible row of a pool of unknowns in a frame stack", {
   skip_if_not_installed("survey")
   # EA 3's estimated ineligible households have no record, so their
   # membership in frame B is unknown.

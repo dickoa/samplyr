@@ -55,7 +55,7 @@ ep_design <- function(on_empty = "silent", ...) {
     draw(..., on_empty = on_empty)
 }
 
-test_that("the default still refuses, and names on_empty", {
+test_that("the default is still an error, and names on_empty", {
   # The candidate-gap warning comes first under "error".
   err <- tryCatch(
     suppressWarnings(
@@ -72,7 +72,7 @@ test_that("the default still refuses, and names on_empty", {
   expect_match(conditionMessage(err), "on_empty", fixed = TRUE)
 })
 
-test_that("a refused continuation names execute() in its header", {
+test_that("the error of a continuation names execute() in its header", {
   design <- ep_design("error", frac = 1)
   frames <- list(ep_eas(), ep_households())
   two <- execute(design, frames, stages = 1:2, seed = 4)
@@ -103,7 +103,7 @@ test_that("a unit found empty after the earlier stages is taken by redrawing the
   )
   expect_match(
     conditionMessage(err),
-    "execute the earlier stages with the seed they were drawn with",
+    "execute the earlier stages with their seed",
     fixed = TRUE
   )
 
@@ -154,7 +154,7 @@ test_that("empty households contribute zero and are recorded exactly", {
   expect_identical(nrow(three), sum(hand$pid))
 })
 
-test_that("warn reports once per stage, silent says nothing", {
+test_that("warn reports once per stage, silent reports nothing", {
   frames <- list(ep_eas(), ep_households(), ep_persons())
   caught <- list()
   s <- withCallingHandlers(
@@ -170,7 +170,7 @@ test_that("warn reports once per stage, silent says nothing", {
   # Zero is unbiased only for a unit with nothing to sample.
   expect_match(
     cli::ansi_strip(conditionMessage(caught[[1]])),
-    "A unit that could not be listed or reached is nonresponse",
+    "A unit that could not be listed or reached is a nonresponse",
     fixed = TRUE
   )
   expect_identical(
@@ -192,7 +192,7 @@ test_that("registers with empty parents are not incomplete at that stage", {
   expect_no_warning(execute(ep_design("silent", n = 1), frames, seed = 4))
 })
 
-test_that("the linearized export says what the empty parents change", {
+test_that("the linearized export reports what the empty parents change", {
   skip_if_not_installed("survey")
   frames <- list(ep_eas(), ep_households(), ep_persons())
   caught <- function(s) {
@@ -216,7 +216,7 @@ test_that("the linearized export says what the empty parents change", {
   expect_identical(w$stage, 3L)
   expect_identical(w$n_empty, attr(s, "metadata")$empty_parents[[1]]$n)
 
-  # "silent" holds at export too, and keeps the same units.
+  # "silent" applies at export too, and keeps the same units.
   quiet <- execute(ep_design("silent", frac = 1), frames, seed = 4)
   expect_identical(
     attr(quiet, "metadata")$empty_parents,
@@ -224,7 +224,7 @@ test_that("the linearized export says what the empty parents change", {
   )
   expect_null(caught(quiet))
 
-  # Replicates resample whole units, whose totals already hold the zeros.
+  # Replicates resample whole units, whose totals already include the zeros.
   classes <- character()
   withCallingHandlers(
     as_svrepdesign(s, type = "bootstrap", replicates = 5),
@@ -333,7 +333,7 @@ test_that("the person total stays unbiased with empty households", {
   expect_lt(abs(mean(totals) - nrow(ep_persons())), 3 * se)
 })
 
-test_that("records from earlier calls are carried once, not per replicate", {
+test_that("records from earlier calls are kept once, not per replicate", {
   # EA 6 lists no households, so stage 2 finds it empty whenever it is drawn.
   households <- ep_households()
   households <- households[households$ea != 6, ]
@@ -379,7 +379,7 @@ test_that("records from earlier calls are carried once, not per replicate", {
   )
   n_input <- length(attr(two_reps, "metadata")$empty_parents)
   expect_identical(n_input, 2L)
-  continued <- execute(two_reps, ep_persons(), seed = 1)
+  continued <- execute(two_reps, ep_persons(), seed = 2)
   records <- attr(continued, "metadata")$empty_parents
   stages <- vapply(records, function(r) r$stage, 1L)
   expect_identical(sum(stages == 2L), n_input)
@@ -521,7 +521,7 @@ test_that("a window keeps an empty hit whose unit has another hit with rows", {
   rows <- attr(window, "metadata")$empty_parents[[1]]$rows
   expect_identical(rows$ea, 1L)
   expect_identical(rows$.draw_1, min(hits$.draw_1))
-  # The export keeps the empty hit as a row of its own.
+  # The empty hit is kept as a separate row in the export.
   v <- suppressWarnings(as_svydesign(window))$variables
   empty <- is.na(v$hh)
   expect_identical(v$ea[empty], 1L)
@@ -539,12 +539,12 @@ test_that("a continuation whose parents are all empty is a sample of no rows", {
     stages = 1:2,
     seed = 4
   )
-  # A roster holding only households the sample did not select.
+  # A roster with only households the sample did not select.
   persons <- ep_persons()
   persons <- persons[!persons$hh %in% two$hh, ]
   persons$y <- seq_len(nrow(persons))
   expect_gt(nrow(persons), 0L)
-  # The digest holds pools, and this stage has none.
+  # The digest contains pools, and this stage has none.
   expect_warning(
     three <- execute(two, persons, seed = 5),
     "no selection pools",
@@ -569,7 +569,7 @@ test_that("a continuation whose parents are all empty is a sample of no rows", {
   expect_identical(nrow(none), 0L)
   expect_identical(attr(none, "metadata")$empty_parents[[1]]$n, nrow(two))
 
-  # A cluster stage whose EAs all hold no household ends the selection.
+  # A cluster stage whose EAs all contain no household ends the selection.
   design <- sampling_design() |>
     add_stage() |>
     cluster_by(ea) |>
@@ -590,7 +590,7 @@ test_that("a continuation whose parents are all empty is a sample of no rows", {
   expect_identical(attr(two_empty, "metadata")$empty_parents[[1]]$n, 3L)
   expect_true(all(c("ea", "hh", ".weight") %in% names(two_empty)))
 
-  # Under the default on_empty the empty register is still refused.
+  # Under the default on_empty the empty register is still an error.
   strict <- execute(
     ep_design(frac = 1, on_empty = "error"),
     list(ep_eas(), ep_households()),
@@ -603,7 +603,7 @@ test_that("a continuation whose parents are all empty is a sample of no rows", {
   )
 })
 
-test_that("the summary of a sample of no rows reads the stages above it", {
+test_that("the summary of a sample of no rows describes the stages above it", {
   two <- execute(
     ep_design(frac = 1),
     list(ep_eas(), ep_households()),
@@ -629,7 +629,7 @@ test_that("the summary of a sample of no rows reads the stages above it", {
   expect_false(any(grepl("column of this stage is missing", lines)))
 })
 
-test_that("a sample emptied in one call reads the stages above the empty one", {
+test_that("the summary of a sample emptied in one call describes the stages above the empty one", {
   areas <- data.frame(ea = 1:6)
   listing <- data.frame(ea = rep(1:6, each = 5L), hh = 1:30)
   persons <- data.frame(ea = listing$ea, hh = listing$hh, pid = listing$hh)
@@ -651,7 +651,7 @@ test_that("a sample emptied in one call reads the stages above the empty one", {
     lines[start:(start + 3L)]
   }
 
-  # A stage with no pools leaves no digest, which each call says once.
+  # A stage with no pools has no digest, which each call reports once.
   digest_warned <- function(expr) {
     warned <- 0L
     value <- withCallingHandlers(
@@ -740,8 +740,8 @@ test_that("a partly empty stage does not hide the stage that emptied the sample"
   )
 })
 
-test_that("the summary counts empty parents whatever the other columns hold", {
-  # The area frame and the listing both carry `source_code`, with
+test_that("the summary counts empty parents for any values of the other columns", {
+  # The area frame and the listing both have `source_code`, with
   # different types, which the sample keeps from the listing.
   areas <- data.frame(ea = 1:6, source_code = letters[1:6])
   listing <- data.frame(
@@ -771,7 +771,7 @@ test_that("the summary counts empty parents whatever the other columns hold", {
   }
 })
 
-test_that("an empty replicate at any position leaves the other replicates whole", {
+test_that("an empty replicate at any position leaves the other replicates complete", {
   areas <- data.frame(ea = 1:9)
   listing <- data.frame(ea = rep(1:9, each = 3), hh = 1:27)
   design <- sampling_design() |>
@@ -781,7 +781,7 @@ test_that("an empty replicate at any position leaves the other replicates whole"
     add_stage() |>
     cluster_by(hh) |>
     draw(n = 2, on_empty = "silent")
-  # Seed 2 gives each replicate an area of its own.
+  # Seed 2 gives each replicate a separate area.
   picked <- execute(design, areas, stages = 1, seed = 2, reps = 3)
   expect_identical(anyDuplicated(picked$ea), 0L)
   for (r in 1:3) {
@@ -814,7 +814,7 @@ test_that("an empty replicate at any position leaves the other replicates whole"
     expect_identical(s$.replicate, plain$.replicate)
     expect_identical(s$hh, plain$hh)
   }
-  # Each of the three empty replicates says its digest is unavailable.
+  # Each of the three empty replicates reports that its digest is unavailable.
   warned <- 0L
   none <- withCallingHandlers(
     execute(design, list(areas, listing[0, ]), seed = 2, reps = 3),

@@ -1,5 +1,5 @@
 # A weight-share sample built from the internal primitives, with one-to-one
-# links so the target weights equal the source weights. It carries everything
+# links so the target weights equal the source weights. It has everything
 # a real share_weights() result has, so a gate that passes it passes a real one.
 
 shared_weight_source <- function(seed = 1) {
@@ -58,7 +58,7 @@ shared_weight_sample <- function(source = shared_weight_source()) {
 
 # A real master and one of its occasions, for the tests that need an object
 # the longitudinal gates accept. Two panels over two occasions, one active at
-# a time, which is the smallest schedule that materializes.
+# a time, which is the smallest schedule that gives an occasion.
 occasion_share_master <- function(seed = 1) {
   sampling_design() |>
     draw(n = 12) |>

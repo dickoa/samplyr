@@ -51,6 +51,6 @@
         n_expected  12
       
       Weights
-        not computed for stacked replicates, filter to one with
-        filter(.replicate == 1)
+        not computed for stacked replicates, select one with
+        dplyr::filter(x, .replicate == 1)
 

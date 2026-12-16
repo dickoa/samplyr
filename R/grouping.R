@@ -1,11 +1,11 @@
 #' Text of one key column's values, independent of getOption("scipen")
 #'
-#' A whole double up to 2^53 is written in plain digits, as the integer and
-#' 64-bit integer of the same value are, so 100000 is "100000" whatever its
-#' storage. Other doubles keep 15 significant digits. A value its class
-#' declares missing, such as a code of haven's labelled_spss, is missing,
-#' and NaN stays a value apart from NA, as vctrs keeps it. Keys built in two
-#' calls, or from two frames, then agree. A date-time is written as
+#' A double with an integer value up to 2^53 is written in plain digits, as the
+#' integer and 64-bit integer of the same value are, so 100000 is "100000"
+#' regardless of its storage. Other doubles keep 15 significant digits. A value
+#' declared missing by its class, such as a code of haven's labelled_spss, is
+#' missing, and NaN remains a value distinct from NA, as in vctrs. Keys built in
+#' two calls, or from two frames, then agree. A date-time is written as
 #' `as.character()` writes it from R 4.3, with the date alone at midnight.
 #' @noRd
 key_value_text <- function(x) {
@@ -33,7 +33,7 @@ key_value_text <- function(x) {
 #'
 #' The date, then the time unless it is midnight, with seconds rounded to six
 #' decimals and written without trailing zeros. This is the per-element form
-#' of `as.character()` from R 4.3, which earlier versions apply to the whole
+#' of `as.character()` from R 4.3, which earlier versions apply to the entire
 #' vector only. A value with no date, `Inf`, `-Inf` or `NaN`, is written
 #' as `as.character()` writes it, and `NA` stays missing.
 #' @noRd
@@ -64,31 +64,32 @@ datetime_key_text <- function(x) {
   out
 }
 
-#' The strata each label of a numeric stratum column can name
+#' The strata that each label of a numeric stratum column can match
 #'
 #' A label written for a numeric stratum, by a user or by svyplan, comes from
 #' `as.character()`, which writes 100000 as "1e+05" or "100000" depending on
-#' `scipen`. A label equal to a stratum's key text names that stratum. Any
-#' other label is read as one of the two spellings R can write, and names
-#' every stratum written that way. The scientific form keeps 15 significant
-#' digits, so it can name several strata: 1000000000000001 and
+#' `scipen`. A label equal to a stratum's key text matches that stratum. Any
+#' other label is read as one of the two forms that R can write, and matches
+#' every stratum written in that form. The scientific form keeps 15
+#' significant digits, so it can match several strata: 1000000000000001 and
 #' 1000000000000002 are both written "1e+15".
 #'
-#' A label that names one stratum becomes its key text. A label that names
-#' none is returned unchanged, so a misspelled label is still reported as
-#' one, and so is every label of a non-numeric or 64-bit integer column.
+#' A label that matches one stratum becomes its key text. A label that
+#' matches none is returned unchanged, so a misspelled label is still
+#' reported, and so is every label of a non-numeric or 64-bit integer column.
 #' @param labels The labels, as character or factor.
-#' @param values The stratum column the labels name.
-#' A key text can also be the spelling R writes for another stratum, as
+#' @param values The stratum column the labels refer to.
+#' A key text can also be the form R writes for another stratum, as
 #' "9.00719925474099e+15" is both the key of 2^53 + 2 and the scientific form
-#' of 2^53 - 1. It names its own stratum, and `contested` keeps the others,
-#' so a reader that sees only some of the strata, such as one parent's, can
-#' read the label there.
-#' @return A list with `labels`, the labels resolved where they name one
-#'   stratum, `ambiguous`, one element per label holding the key texts of
-#'   the strata it names when they are several, and `NULL` otherwise, and
-#'   `contested`, one element per label resolved to its own key holding
-#'   that key and the other strata it spells, and `NULL` otherwise.
+#' of 2^53 - 1. It matches its own stratum, and `contested` keeps the others,
+#' so a function that reads only some of the strata, such as one parent's,
+#' can resolve the label there.
+#' @return A list with `labels`, the labels resolved where they match one
+#'   stratum, `ambiguous`, one element per label with the key texts of the
+#'   strata it matches when they are several, and `NULL` otherwise, and
+#'   `contested`, one element per label resolved to its own key with that
+#'   key and the other strata written in the same form, and `NULL`
+#'   otherwise.
 #' @noRd
 stratum_label_candidates <- function(labels, values) {
   unresolved <- list(
@@ -116,7 +117,7 @@ stratum_label_candidates <- function(labels, values) {
   fixed <- withr::with_options(list(scipen = 9999), as.character(num))
   sci <- withr::with_options(list(scipen = -9), as.character(num))
 
-  # A key text names its own stratum, whatever another stratum is written as.
+  # A key text matches its own stratum, regardless of how others are written.
   exact <- match(labels, key)
   resolved <- labels
   resolved[!is.na(exact)] <- key[exact[!is.na(exact)]]
@@ -147,12 +148,12 @@ stratum_label_candidates <- function(labels, values) {
   list(labels = resolved, ambiguous = ambiguous, contested = contested)
 }
 
-#' Whether each label names the stratum of each key
+#' Whether each label matches the stratum of each key
 #'
 #' The labels are read as `stratum_label_candidates()` reads them against
-#' the stratum column `values`, so "1e+05" names the stratum 100000 whatever
-#' `scipen` is now, and compared with `keys`, the key text of the stratum
-#' each label should name.
+#' the stratum column `values`, so "1e+05" matches the stratum 100000
+#' regardless of the current `scipen`, and compared with `keys`, the key text
+#' of the stratum that each label should match.
 #' @noRd
 labels_name_strata <- function(labels, values, keys = key_value_text(values)) {
   resolved <- stratum_label_candidates(labels, values)$labels
@@ -161,9 +162,9 @@ labels_name_strata <- function(labels, values, keys = key_value_text(values)) {
 
 #' A label of a numeric stratum, written as that stratum's key text
 #'
-#' Resolves the labels as `stratum_label_candidates()` does, and refuses a
-#' label that names several strata rather than choosing one.
-#' @param var The stratum column, for the refusal.
+#' Resolves the labels as `stratum_label_candidates()` does, and stops with
+#' an error for a label that matches several strata instead of choosing one.
+#' @param var The stratum column, for the error.
 #' @noRd
 resolve_stratum_labels <- function(
   labels,
@@ -188,21 +189,20 @@ resolve_stratum_labels <- function(
 #' The stratum columns of a table, resolved against the frame's columns
 #'
 #' Each column is resolved as `resolve_stratum_labels()` does. A label that
-#' names several strata of its column is read with the rest of its row: the
-#' row is kept when exactly one stratum of the frame has those values in
-#' every column, and refused when several have. A row that names no stratum
-#' of the frame is left as written, for the caller's rules on unknown strata
-#' or on rows of a parent the stage did not select.
+#' matches several strata of its column is read with the rest of its row:
+#' the row is kept when exactly one stratum of the frame has those values in
+#' every column, and stops with an error when several have. A row that
+#' matches no stratum of the frame is unchanged, for the caller's rules on
+#' unknown strata or on rows of an unselected parent.
 #' @param scope The parent of each row of `frame`, or NULL for one scope. A
-#'   later stage draws within each parent, so a row whose strata lie in
-#'   different parents, at most one in each, names one stratum wherever it is
-#'   read. Such a row is left as written, and marked in the `"per_scope"`
+#'   later stage is drawn within each parent, so a row whose strata lie in
+#'   different parents, at most one in each, matches one stratum in each
+#'   parent. Such a row is unchanged, and marked in the `"per_scope"`
 #'   attribute of the result.
 #' @param by_column `TRUE` to keep the column-wise resolution of a row that
-#'   names no stratum of the frame, as the preflight does to tell which
-#'   parent such a row is for. By default the row is left as written, since
-#'   a column resolved alone can make a row of another parent look like a
-#'   row of a stratum here.
+#'   matches no stratum of the frame, as the preflight does to determine the
+#'   parent of such a row. By default the row is unchanged, because a column
+#'   resolved alone can make a row of another parent match a stratum here.
 #' @noRd
 resolve_stratum_columns <- function(
   table,
@@ -235,7 +235,7 @@ resolve_stratum_columns <- function(
     })
   )
   if (length(vars) > 1L && !by_column) {
-    # A row names a stratum only by its whole tuple.
+    # A row matches a stratum only by its complete tuple.
     keys <- function(df) {
       make_group_key(as.data.frame(lapply(df[vars], key_value_text)), vars)
     }
@@ -256,7 +256,7 @@ resolve_stratum_columns <- function(
     stringsAsFactors = FALSE
   )
   strata <- vctrs::vec_unique(texts)
-  # Each parent with the strata its rows hold, once.
+  # Each parent with the strata of its rows, once.
   held <- if (is_null(scope)) {
     data.frame(scope = 1L, stratum = seq_len(nrow(strata)))
   } else {
@@ -273,8 +273,8 @@ resolve_stratum_columns <- function(
         key_value_text(table[[v]][r])
       in_row <- in_row & strata[[v]] %in% allowed
     }
-    # Within a parent a key text names its own stratum, else the one it spells.
-    # The stratum named exactly in more columns wins, whatever their order.
+    # In a parent a key text matches its stratum, else the one it is written as.
+    # The stratum matched exactly in more columns is chosen, in any order.
     own <- Filter(function(v) length(resolved[[v]]$contested[[r]]) > 0L, vars)
     prefer <- function(idx) {
       if (length(own) == 0L || length(idx) < 2L) {
@@ -358,10 +358,10 @@ resolve_stratum_columns <- function(
   done()
 }
 
-#' Does each row of a table name at least one stratum of a frame?
+#' Does each row of a table match at least one stratum of a frame?
 #'
-#' Read as `resolve_stratum_columns()` reads a row, without refusing a row
-#' that names several.
+#' Read as `resolve_stratum_columns()` reads a row, without an error for a
+#' row that matches several.
 #' @noRd
 stratum_rows_named <- function(table, frame, vars) {
   if (nrow(table) == 0L) {
@@ -391,13 +391,13 @@ stratum_rows_named <- function(table, frame, vars) {
 
 #' The rows of a stage's stratum tables each parent can read
 #'
-#' A later stage reads its size, threshold and allocation tables within each
-#' parent. A table keyed by the parent's identifier holds rows for every
-#' parent, and reading it whole in each one costs the number of parents times
-#' the number of rows. The parent columns are resolved once over the stage's
-#' frame, and a parent then reads the rows that can name it: those whose
-#' parent labels name it, name several parents, or are missing, which the
-#' reader still refuses.
+#' The size, threshold and allocation tables of a later stage are read within
+#' each parent. A table keyed by the parent's identifier contains rows for every
+#' parent, and reading the entire table in each parent costs the number of
+#' parents times the number of rows. The parent columns are resolved once over
+#' the stage's frame, and for each parent only the rows that can match it are
+#' read: those whose parent labels match it, match several parents, or are
+#' missing, which the reader still rejects.
 #' @param ancestors The parent columns of the stage.
 #' @return A function of a parent's rows that returns `draw` and `strata`,
 #'   the specs with their tables narrowed.
@@ -452,7 +452,7 @@ parent_table_reader <- function(draw_spec, strata_spec, frame, ancestors) {
   }
 }
 
-#' Refuse a label that names several strata
+#' Stop with an error for a label that matches several strata
 #' @noRd
 abort_ambiguous_stratum_label <- function(
   label,
@@ -477,12 +477,13 @@ abort_ambiguous_stratum_label <- function(
   )
 }
 
-#' Refuse a row of several stratum columns that names several strata
+#' Stop with an error for a row of several stratum columns that matches
+#' several strata
 #'
 #' @param label The row's values as written, joined by "/".
-#' @param candidates The whole keys of the strata it names.
-#' @param contested `TRUE` when a value is one stratum's key text and another
-#'   stratum's spelling, which no text can write more fully.
+#' @param candidates The complete keys of the strata it matches.
+#' @param contested `TRUE` when a value is one stratum's key text and the
+#'   written form of another stratum, which no text can write more fully.
 #' @noRd
 abort_ambiguous_stratum_key <- function(
   label,
@@ -521,7 +522,7 @@ make_group_key <- function(df, vars, call = caller_env()) {
 
   encode_component <- function(x) {
     value <- key_value_text(x)
-    # NaN is a value apart from NA, as in a single-column key.
+    # NaN is a value distinct from NA, as in a single-column key.
     missing <- is.na(value)
     # Numbers and logicals print in ASCII. Anything else may not.
     if (!is.numeric(x) && !is.logical(x)) {
@@ -723,7 +724,8 @@ key_precision_clash <- function(x, loc = NULL) {
   sprintf("%.17g", vctrs::vec_data(merged)[1:2])
 }
 
-#' Refuse a numeric grouping column whose distinct values print alike
+#' Stop with an error for a numeric grouping column whose distinct values
+#' print alike
 #' @noRd
 check_key_precision <- function(x, var, call = caller_env(), loc = NULL) {
   shown <- key_precision_clash(x, loc)
@@ -747,12 +749,12 @@ check_key_precision <- function(x, var, call = caller_env(), loc = NULL) {
 #' First-row locations of key columns, shared within one execution
 #'
 #' Execution deduplicates the same strata and cluster columns of a frame in
-#' several checks, each over every row. `local_key_loc_cache()` keeps, for
-#' the rest of the calling frame, the locations each column set was found
-#' at, keyed by the column vectors themselves. A narrowed frame that shares
-#' them shares the entry, and the entry holds the vectors, so their memory
-#' cannot be reused while it lives. A subset of cached columns is read from
-#' the cached rows: its first appearances are among them, in the same order.
+#' several checks, each over every row. `local_key_loc_cache()` keeps, for the
+#' rest of the calling frame, the locations each column set was found at, keyed
+#' by the column vectors themselves. A narrowed frame that shares them shares
+#' the entry, and the entry contains the vectors, so their memory cannot be
+#' reused while the entry exists. A subset of cached columns is read from the
+#' cached rows: its first appearances are among them, in the same order.
 #' Inactive, every call deduplicates the frame.
 #' @noRd
 key_loc_cache <- new.env(parent = emptyenv())
@@ -812,7 +814,7 @@ remember_key_loc <- function(cols, n, loc) {
 
 #' Values a message lists, at most `n` of them, as text
 #'
-#' cli takes a numeric value as the quantity of the plural marker beside it,
+#' cli reads a numeric value as the quantity of the plural marker next to it,
 #' and fails on a numeric vector, so a message lists ids as text and states
 #' the quantity with `cli::qty()`. Numbers are written in full, never as
 #' `1e+05`, a classed number such as haven's labelled by its stored value,
@@ -824,9 +826,9 @@ shown_values <- function(x, n = 5L) {
 
 #' A column's values as text for a message
 #'
-#' A number is written as its key text, so never as `1e+05` whatever
-#' `scipen`, and a classed number by its stored value, so a code haven
-#' declares missing still shows. Anything else is written by
+#' A number is written as its key text, so never as `1e+05` regardless of
+#' `scipen`, and a classed number by its stored value, so a code declared
+#' missing by haven is still shown. Anything else is written by
 #' `as.character()`.
 #' @noRd
 value_text <- function(x) {
@@ -867,7 +869,7 @@ format_key_labels <- function(df, vars) {
 #' A parent path as the user's values, one level per stage
 #'
 #' Levels join with " > ", variables within a level with "/". A variable in
-#' no `levels` entry, such as a draw index, is a level of its own.
+#' no `levels` entry, such as a draw index, is a separate level.
 #' @noRd
 path_labels <- function(df, vars, levels = list()) {
   if (nrow(df) == 0) {

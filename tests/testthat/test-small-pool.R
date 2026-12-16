@@ -1,9 +1,9 @@
-## Small-pool positivity: refusal by default, promotion on request
+## Small-pool positivity: an error by default, promotion on request
 
 # A pool of `m` units selects nothing in an occasion activating `r` of `k`
 # panels exactly when `m <= k - r`, which biases the estimator. The default
-# refuses, and `small_pool = "permanent"` activates the pool at every
-# occasion.
+# stops with an error, and `small_pool = "permanent"` activates the pool at
+# every occasion.
 
 small_pool_frame <- function() {
   data.frame(
@@ -26,7 +26,7 @@ small_pool_schedule <- function() {
   )
 }
 
-# One PSU per stratum: every pool holds a single assignment unit.
+# One PSU per stratum: every pool has a single assignment unit.
 small_pool_design <- function() {
   sampling_design() |>
     add_stage("psu") |>
@@ -37,9 +37,9 @@ small_pool_design <- function() {
     draw(n = 5)
 }
 
-## The default refuses, and refuses before any panel is drawn
+## The default stops with an error before any panel is drawn
 
-test_that("a schedule that would strand a pool is refused", {
+test_that("a schedule that would leave a pool with no active unit is rejected", {
   expect_error(
     execute(
       small_pool_design(),
@@ -51,7 +51,7 @@ test_that("a schedule that would strand a pool is refused", {
   )
 })
 
-test_that("the refusal names every affected pool and the remedies", {
+test_that("the error names every affected pool and the remedies", {
   err <- tryCatch(
     execute(
       small_pool_design(),
@@ -72,7 +72,7 @@ test_that("the refusal names every affected pool and the remedies", {
   expect_match(message, "small_pool")
 })
 
-test_that("the refusal is anchored on execute(), not an internal helper", {
+test_that("the error is raised from execute(), not from an internal helper", {
   err <- tryCatch(
     execute(
       small_pool_design(),
@@ -85,8 +85,8 @@ test_that("the refusal is anchored on execute(), not an internal helper", {
   expect_identical(deparse(conditionCall(err)[[1]]), "execute")
 })
 
-test_that("refusal does not depend on the assignment draw", {
-  # The check reads realized pool sizes before any panel label is drawn.
+test_that("the error does not depend on the assignment draw", {
+  # The check uses realized pool sizes before any panel label is drawn.
   for (seed in c(1L, 2L, 3L, 99L)) {
     expect_error(
       execute(
@@ -100,7 +100,7 @@ test_that("refusal does not depend on the assignment draw", {
   }
 })
 
-test_that("a pool above the threshold is not refused", {
+test_that("a pool above the threshold is not rejected", {
   # Three PSUs is the first safe size, and it is below the block size B = 4.
   design <- sampling_design() |>
     add_stage("psu") |>
@@ -124,7 +124,7 @@ test_that("a pool above the threshold is not refused", {
 
 ## Promotion, when it is asked for
 
-test_that("small_pool = 'permanent' promotes the pool and says so", {
+test_that("small_pool = 'permanent' promotes the pool and reports it", {
   expect_warning(
     master <- execute(
       small_pool_design(),
@@ -195,7 +195,7 @@ test_that("promotion does not make a pool selection-certain", {
 
 ## Where the policy does and does not apply
 
-test_that("small_pool needs a schedule to be meaningful", {
+test_that("small_pool requires a schedule", {
   expect_error(
     execute(
       small_pool_design(),
@@ -264,7 +264,7 @@ test_that("a misspelled small_pool is named rather than read as a frame", {
 
 ## The policy survives serialization and replay
 
-test_that("replay reproduces a promoted master rather than refusing it", {
+test_that("replay reproduces a master with permanent pools instead of rejecting it", {
   suppressWarnings(
     master <- execute(
       small_pool_design(),
@@ -328,7 +328,7 @@ test_that("an all-permanent occasion exports as the single-phase design it is", 
 
 test_that("an occasion activating every panel also reduces to single phase", {
   skip_if_not_installed("survey")
-  # No pool is permanent, but the occasion takes every panel.
+  # No pool is permanent, but the occasion activates every panel.
   frame <- small_pool_frame()
   frame <- frame[frame$reg != "C", , drop = FALSE]
   schedule <- data.frame(

@@ -147,7 +147,7 @@ test_that("Neyman and optimal allocations round their closed forms", {
 
 ## 3 Brewer PPS within regions, with certainty units
 
-test_that("Brewer PPS with certainty matches capped chances and Brewer's form", {
+test_that("Brewer PPS with certainty matches capped probabilities and Brewer's form", {
   skip_if_not_installed("survey")
   frame <- droplevels(
     bfa_eas[bfa_eas$region %in% levels(bfa_eas$region)[1:3], ]
@@ -361,7 +361,7 @@ test_that("an occasion doubles the master weight and a window averages", {
 
 ## 9 Design files of scenarios 4 and 8
 
-test_that("design files replay scenarios 4 and 8 and refuse a changed frame", {
+test_that("design files replay scenarios 4 and 8 and stop with an error on a changed frame", {
   areas <- scenario_areas()
   listing <- scenario_listing(areas)
   staged <- execute(

@@ -1,6 +1,6 @@
 # Frame-free joint_expectation: the digest path must reproduce the
-# frame path exactly wherever the digest keeps exact chances, and fail
-# explicitly when exact chances are unavailable.
+# frame path exactly wherever the digest keeps exact first-order values,
+# and fail explicitly when exact values are unavailable.
 
 expect_jip_paths_equal <- function(s, frame, stages = NULL) {
   from_digest <- joint_expectation(s, stages = stages)
@@ -9,7 +9,7 @@ expect_jip_paths_equal <- function(s, frame, stages = NULL) {
   invisible(from_digest)
 }
 
-test_that("digest and frame paths agree for constant-chance stages", {
+test_that("digest and frame paths agree for constant-probability stages", {
   s <- sampling_design() |>
     stratify_by(stratum) |>
     draw(n = 5, method = "pps_brewer", mos = mos) |>
@@ -87,7 +87,7 @@ test_that("multi-hit WR matrices use distinct units in first appearance order", 
   expect_equal(from_digest, from_frame, tolerance = 1e-10)
 })
 
-test_that("both paths give per-parent conditional stage-2 chances", {
+test_that("both paths give per-parent conditional stage-2 probabilities", {
   frame_jip <- expand.grid(
     district = c("A", "B"),
     ea = 1:5,
@@ -104,7 +104,7 @@ test_that("both paths give per-parent conditional stage-2 chances", {
     execute(frame_jip, seed = 42)
 
   jip <- expect_jip_paths_equal(s, frame_jip, stages = 2)
-  # Stage-2 chances are conditional per parent district, not pooled.
+  # Stage-2 probabilities are conditional on the parent district.
   sel <- dplyr::distinct(as.data.frame(s), district, ea, .weight_2)
   expect_equal(sort(diag(jip[[2]])), sort(1 / sel$.weight_2), tolerance = 1e-10)
   # Cross-district pairs are independent: pi_ij = pi_i * pi_j.
@@ -482,7 +482,7 @@ test_that("twelve non-WR design shapes retain frame-digest parity", {
   }
 })
 
-test_that("summarized chances refuse instead of approximating", {
+test_that("summarized first-order values give an error, not an approximation", {
   s <- sampling_design() |>
     draw(n = 10, method = "pps_brewer", mos = mos) |>
     execute(test_frame, seed = 18)
@@ -494,7 +494,7 @@ test_that("summarized chances refuse instead of approximating", {
   expect_true(is.matrix(jip[[1]]))
 })
 
-test_that("missing or invalidated digests refuse the frame-free path", {
+test_that("missing or invalidated digests make the frame-free path an error", {
   s_none <- sampling_design() |>
     draw(n = 10, method = "pps_brewer", mos = mos) |>
     execute(test_frame, seed = 19, frame_digest = "none")
@@ -578,7 +578,7 @@ test_that("Brewer's joint probabilities are exact with two draws per stratum", {
       mos = stats::runif(24, 1, 3)
     )
   })
-  # No unit reaches half its stratum's size, so none is taken for sure.
+  # No unit reaches half its stratum's size, so none is selected with certainty.
   s <- expect_no_message(
     sampling_design() |>
       stratify_by(stratum) |>
@@ -586,9 +586,8 @@ test_that("Brewer's joint probabilities are exact with two draws per stratum", {
       execute(frame, seed = 3, frame_digest = "full")
   )
   expect_identical(nrow(s), 6L)
-  # Brewer (1975): the first draw takes k with chance proportional to
-  # pi_k (2 - pi_k) / (1 - pi_k), the second l with chance
-  # pi_l / (2 - pi_k).
+  # Brewer (1975): the first draw selects k with probability proportional to
+  # pi_k (2 - pi_k) / (1 - pi_k), and the second l with pi_l / (2 - pi_k).
   by_hand <- vapply(
     split(as.data.frame(s), s$stratum),
     function(rows) {
@@ -618,10 +617,8 @@ test_that("Brewer's joint probabilities are exact with two draws per stratum", {
 })
 
 test_that("the two-draw rule is read on the units left after samplyr's certainty units", {
-  # sondage states the rule on the vector it is given, with units at
-  # exactly 1 removed. samplyr removes its own certainty units first, a
-  # unit within rounding of 1 included, so the rule is read on the rest
-  # and the two packages cannot disagree on a pool.
+  # sondage applies the rule without units at exactly 1, and samplyr without its
+  # certainty units, so the two packages agree on every pool.
   rest <- c(0.7, 0.5, 0.45, 0.35)
   exact <- rest[1] *
     rest[3] *
@@ -635,10 +632,8 @@ test_that("the two-draw rule is read on the units left after samplyr's certainty
     expect_equal(joint[2, 3], exact)
     expect_equal(joint[1, 2:3], rest[c(1, 3)])
   }
-  # A unit further from 1 is a draw for both, so three draws remain. On a
-  # small pool sondage enumerates them, and the result is within rounding
-  # of the two-draw value. On a pool too large to enumerate, here 348
-  # units, the matrix is the approximation, which differs from it.
+  # Three draws remain: enumerated on a small pool, within rounding of the
+  # two-draw value, and approximated on a pool of 348 units, which differs.
   near <- 1 - 1e-13
   expect_false(is_certainty_probability(near))
   rest <- c(rest[1:3], rep((2 - sum(rest[1:3])) / 344, 344))

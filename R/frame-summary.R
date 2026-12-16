@@ -1,200 +1,230 @@
 #' Summarize the population structure recorded with a sample
 #'
-#' An executed sample can carry a frame digest, a compact record of the
-#' frames, selection pools, resolved selection chances, and allocation
-#' that each stage encountered at execution time. `frame_summary()`
-#' turns that record into tibbles, so the structure of the selection
-#' stays readable after the original frame has gone away.
+#' @description
+#' `frame_summary()` reports the frame digest of an executed sample, the
+#' record of the frames, selection pools, allocation and first-order values
+#' of each stage at execution. The report remains available after the frame is no
+#' longer at hand. With `frame`, it previews the same report for a design
+#' before any unit is selected.
 #'
-#' @param x A `tbl_sample` produced by [execute()] that carries a
-#'   frame digest, or a `sampling_design` restored by [read_design()]
-#'   from a file written from an executed sample. That file's execution
-#'   receipt carries the digest, so it supports next-round planning
-#'   without the frame or the sample. With `frame`, any complete
-#'   `sampling_design` will do.
-#' @param frame Optional frame on which to preview what the design
-#'   *would* do, in a form [execute()] accepts: one data frame for a
-#'   shared hierarchy, or an ordered list of stage registers. No
-#'   sampling is performed, no random numbers are drawn, and
-#'   `.Random.seed` is left as it was. See "Previewing a design" below.
+#' The first-order value of a unit is its inclusion probability at a stage
+#' drawn without replacement, and its expected number of hits at a stage
+#' drawn with replacement or with minimum replacement. Both are expected
+#' numbers of selections, the term used below for either. The column
+#' `chance` contains this value.
+#'
+#' @param x A `tbl_sample` returned by [execute()] with a frame digest, or a
+#'   `sampling_design` restored by [read_design()] from a file written from
+#'   an executed sample. The execution receipt in that file contains the
+#'   digest, so the next round can be planned without the frame or the
+#'   sample. With `frame`, `x` can also be a `sampling_design` whose stages
+#'   all end with [draw()], and a sample is previewed from its design.
+#' @param frame Optional. A frame on which to preview the design, in a form
+#'   that [execute()] accepts: one data frame for all stages, or a list of
+#'   stage registers in stage order. No unit is selected, no random number
+#'   is used, and `.Random.seed` is unchanged. See the section "Previewing a
+#'   design".
 #' @param ... Must be empty. Arguments after it are matched by exact name.
-#' @param stages An integer vector of stage numbers to report, or
-#'   `NULL` (default) for all recorded stages. With `frame`, only the
-#'   stages up to the last one named are resolved, so the frame needs the
-#'   variables of those stages only, as [execute()] does with `stages`.
-#' @param scope Denominator basis for population sizes and take rates.
-#'   `"eligible"` (default) counts the units eligible for the recorded
-#'   execution. `"universe"` reports denominators only where the digest
-#'   covers the full population hierarchy. A denominator the recorded
-#'   scope cannot support is `NA`, never invented.
-#' @param detail Resolution of the report: `"stage"` (one row per
-#'   stage), `"pool"` (one row per selection pool and realization), or
-#'   `"unit"` (one row per population unit, only for stages that
-#'   retained a unit-level representation).
+#' @param stages An integer vector of stage numbers to report, or `NULL`,
+#'   the default, for every recorded stage. With `frame`, only the stages up
+#'   to the last one named are resolved, so the frame requires the variables
+#'   of those stages only, as with `stages` in [execute()].
+#' @param scope The population counted in `N` and in the realized sampling
+#'   rates. With `"eligible"`, the default, the units eligible at the
+#'   recorded execution. With `"universe"`, the whole population of the
+#'   stage, where the digest covers it. A size that the digest cannot give
+#'   is `NA`.
+#' @param detail The level of the report: `"stage"` for one row per stage,
+#'   `"pool"` for one row per selection pool and replicate, or `"unit"` for
+#'   one row per population unit of the stages whose digest stores units.
 #'
-#' @return A tibble. Its `scope` column states how complete the
-#'   underlying representation is (`"eligible"`, `"universe"`,
-#'   `"conditional"`, `"partial"`, or `"unknown"`).
+#' @return A tibble, with the columns given in the sections "Stage detail",
+#'   "Pool detail" and "Unit detail". Its `scope` column is `"universe"`
+#'   when the record covers the whole population of the stage, and
+#'   `"eligible"` when it covers the units eligible at execution.
 #'
-#'   For `detail = "stage"`, one row per stage with `stage`, `unit_level`,
-#'   `scope`, `chance_kind`, `probabilities`, `storage`, `n_pools`, `n_capped`,
-#'   `N`, `n_target`, `n_expected`, `n_certainty`, `n_moved`, `n_tied`,
-#'   `n_realized`, and `take_rate`. `n_capped` counts the stage's pools whose
-#'   `capped` is `TRUE` at `detail = "pool"`, and is `NA` when any of them is
-#'   `NA`. Like `n_pools`, it counts pools without weighting, so in a preview it
-#'   counts candidate pools. `n_moved` is the number of units an allocation
-#'   method moved away from strata it saturated, which `n_target` no longer
-#'   shows. A preview reports it, rolled up like `n_target`. It is `NA` for a
-#'   stage without an allocation method and on a recorded digest, which does not
-#'   keep it. `n_tied` counts the pools marked `tied` at `detail = "pool"`,
-#'   without weighting, and is `NA` in the same cases. `n_certainty` adds up the
-#'   pools' `n_certainty`, rolled up like `n_target`. A design that sets
-#'   `reserve` in [draw()] adds `n_reserve`, the reserve units its pools list
-#'   after their take, rolled up like `n_target`. `n_expected` and `n_realized`
-#'   then count the whole list, take and reserve. A design that sets
-#'   `variance_strata` in [stratify_by()] adds `n_variance_strata`, the variance
-#'   strata holding units drawn outside certainty, read from the frame in a
-#'   preview and from the sample's rows otherwise. It is `NA` for a stage that
-#'   declares none, for a design restored with a receipt, which holds no rows,
-#'   and when the grouping does not fit the frame.
+#' @section Sample sizes:
+#' Three columns give the size of a pool or a stage.
 #'
-#'   For `detail = "pool"`, one row per selection pool and realization
-#'   with `stage`, `pool_id`, `replicate`, `parent_unit`, `pool_key`, any
-#'   stratum label columns, `N`, `n_target`, `n_expected`, `n_certainty`,
-#'   `n_realized`, `scope`, `chance_status`, `chance` (the constant per-unit
-#'   chance where one applies, `NA` otherwise), `take_rate`, `capped`, and
-#'   `tied`, and `n_reserve` when the design sets `reserve`.
-#'   `replicate` is `1` for an ordinary execution. `parent_unit` is the
-#'   number of the unit of the stage above that holds the pool, with that
-#'   stage's units numbered pool by pool, and `NA` on a first-stage pool.
-#'   Pools with the same `parent_unit` lie in the same unit. `pool_key` names the
-#'   pool in the frame's values, its parent path then its stratum, as the
-#'   `pool_keys` field of a condition from [execute()] does. Only a
-#'   preview can name pools, so it is `NA` on a recorded digest, and on a
-#'   first-stage pool without strata. In a replicated execution, `pool_id`
-#'   identifies the shared structural pool and the key is `stage`,
-#'   `pool_id`, and `replicate`. Stratum columns are `NA` for stages that
-#'   do not use them.
+#' - `n_target` is the size requested by the design, before the limits of
+#'   the population, the capping of probabilities or the overflow of
+#'   certainty units. With `frac`, it is `N * frac` and can be fractional.
+#'   It is `NA` when the design gives no nominal size.
+#' - `n_expected` is the sum of the expected numbers of selections, after
+#'   capping. Capping can make it
+#'   smaller than `n_target`.
+#' - `n_realized` is the number of units selected, or of hits at a stage
+#'   drawn with replacement.
 #'
-#'   `capped` marks a pool that could not supply the executable target
-#'   it was given. It is always `FALSE` on a random-size stage, and `NA`
-#'   for a shortfall when no design is available to record which kind of
-#'   stage it is. A stratum that an allocation method had already
-#'   reduced to its population is `FALSE`, because `n_target` records
-#'   the post-redistribution target. `execute()` reports that event as
-#'   `samplyr_message_allocation_capped` or, when the stage takes
-#'   everything within reach, `samplyr_warning_census` (see
-#'   [execution_conditions]).
+#' The three are often equal for a fixed-size design. Under Bernoulli and
+#' Poisson sampling, `n_realized` varies around `n_expected`.
+#' `realized_sampling_rate` is `n_realized / N`. It is not an inclusion
+#' probability, and the two differ under unequal probabilities.
 #'
-#'   `n_certainty` counts the units of a pool whose chance is 1, so a
-#'   pool taken whole counts all of its units. Before the draw it shows
-#'   which pools a fixed-size PPS stage will take units from with
-#'   certainty (see the certainty section of [draw()]). After the draw it
-#'   comes from the stored chances or from the sample's `.certainty_k`
-#'   column, and it is `NA` when neither is available. A stage drawn with
-#'   replacement or minimum replacement has expected hits for chances, so
-#'   it counts the units its certainty rule took, and is `NA` without a
-#'   rule.
+#' @section Stage detail:
+#' One row per stage, with these columns.
 #'
-#'   `tied` marks a pool whose allocated take was decided by a tie in the
-#'   rounding: its remainder equals that of a stratum on the other side of
-#'   the cut, and the rule in [stratify_by()] chose which got the extra
-#'   unit. A preview reports it under an allocation method, and it is `NA`
-#'   otherwise and on a recorded digest.
+#' \describe{
+#'   \item{`stage`, `unit_level`}{The stage number, and whether its units
+#'     are elements or clusters.}
+#'   \item{`scope`}{The population covered by the record of the stage.}
+#'   \item{`chance_kind`}{`"inclusion_probability"` or `"expected_hits"`.}
+#'   \item{`probabilities`}{`"exact"` when the recorded values are the
+#'     first-order values of the design, `"approximate"` when the method
+#'     reaches them only approximately, as described in [sample_columns],
+#'     and `NA` when the tier is not recorded.}
+#'   \item{`storage`}{How the digest stores the values: `"constant"`, one
+#'     value per pool, `"units"`, one value per unit, or `"quantiles"`, a
+#'     distribution.}
+#'   \item{`n_pools`, `n_capped`, `n_tied`}{The number of pools, of pools
+#'     whose `capped` is `TRUE`, and of pools whose `tied` is `TRUE`, at
+#'     `detail = "pool"`. In a preview they count candidate pools.
+#'     `n_capped` is `NA` when `capped` is `NA` for a pool. `n_tied` is `NA`
+#'     without an allocation method and on a recorded digest.}
+#'   \item{`N`, `n_target`, `n_expected`, `n_realized`,
+#'     `realized_sampling_rate`}{The sizes described in the section "Sample
+#'     sizes".}
+#'   \item{`n_certainty`}{The total of the pools' `n_certainty`.}
+#'   \item{`n_moved`}{The number of units that an allocation method moved
+#'     from the strata it allocated in full to other strata. It is `NA`
+#'     without an allocation method and on a recorded digest.}
+#'   \item{`n_reserve`}{With `reserve` in [draw()], the number of reserve
+#'     units. `n_expected` and `n_realized` then count the main sample and
+#'     the reserve together.}
+#'   \item{`n_variance_strata`}{With `variance_strata` in [stratify_by()],
+#'     the number of variance strata that contain units selected outside
+#'     certainty, counted on the frame in a preview and on the rows of the
+#'     sample otherwise. It is `NA` at a stage without variance strata, when
+#'     it is read from the stored digest of a design restored from a file,
+#'     and when the grouping does not match the frame.}
+#' }
 #'
-#'   For `detail = "unit"`, one row per population unit of each stage
-#'   that stored units, with `stage`, `pool_id`, `unit_id`,
-#'   `unit_order`, `chance`, `is_certainty`, `n_descendants`,
-#'   `is_selected`, and `n_hits`. Stages that stored only a constant or a
-#'   chance distribution contribute no rows, and requesting such a stage
-#'   explicitly is an error.
+#' Below the first stage, the sizes of a preview are the totals over the
+#' candidate pools weighted by the probability that their parent unit is
+#' selected, which gives the expected size of the stage.
 #'
-#' @details
-#' `take_rate` is `n_realized / N`, not an inclusion probability, and
-#' the two differ for unequal-probability designs. `chance_kind` states
-#' what the recorded chances mean: first-order inclusion probabilities
-#' for without-replacement stages, expected hits for with-replacement
-#' stages. `probabilities` is the stage's probability tier (see
-#' [sample_columns]): `"exact"` when the recorded chances equal the
-#' design's true first-order chances, `"approximate"` when the method
-#' achieves them only to a documented approximation, and `NA` for
-#' digests recorded before the field existed.
+#' @section Pool detail:
+#' One row per selection pool and replicate, with these columns.
 #'
-#' The allocation columns distinguish three quantities:
+#' \describe{
+#'   \item{`stage`, `pool_id`, `replicate`}{The key of the row.
+#'     `replicate` is 1 without replicates.}
+#'   \item{`parent_unit`}{The number of the unit of the stage above that
+#'     contains the pool, with the units of that stage numbered pool by
+#'     pool. It is `NA` at the first stage.}
+#'   \item{`pool_key`}{The pool named by the values of the frame, its
+#'     parent units, then its stratum, as in the `pool_keys` field of a
+#'     condition raised by [execute()]. It is given in a preview only, and
+#'     is `NA` for a first-stage pool without strata.}
+#'   \item{Stratum columns}{The stratum of the pool, `NA` at a stage
+#'     without strata.}
+#'   \item{`N`, `n_target`, `n_expected`, `n_realized`,
+#'     `realized_sampling_rate`}{The sizes described in the section "Sample
+#'     sizes".}
+#'   \item{`n_certainty`}{At a stage drawn without replacement, the number
+#'     of units of the pool with inclusion probability 1, so a pool selected
+#'     in full counts all its units. In a preview, it
+#'     shows the pools in which a fixed-size PPS stage selects units with
+#'     certainty, as described in [draw()]. After the draw, it is read from
+#'     the stored values or from the `.certainty_k` column, and is `NA`
+#'     when neither is available. At a stage drawn with replacement or with
+#'     minimum replacement, it counts the units selected with certainty
+#'     under the rule of the stage, and is `NA` without a rule.}
+#'   \item{`scope`, `chance_status`}{The population covered, and the
+#'     source of the values: `"executed"` for a pool of the realization,
+#'     `"design_resolved"` for a pool not reached by the realization whose
+#'     values were computed from the design.}
+#'   \item{`chance`}{The expected number of selections of every unit of the
+#'     pool when they share one, and `NA` otherwise.}
+#'   \item{`capped`}{`TRUE` for a pool smaller than the sample size it was
+#'     given. It is `FALSE` at a stage of random size, and `NA` when the
+#'     digest does not record the kind of stage. It is also `FALSE` for a
+#'     stratum that an allocation method already reduced to its population,
+#'     because `n_target` is then the size after reallocation. [execute()]
+#'     reports that case with a message, or with a warning when every unit
+#'     within reach is selected, as described in [execution_conditions].}
+#'   \item{`tied`}{`TRUE` for a pool whose allocated size was decided by a
+#'     tie in the rounding: its remainder equals that of a stratum on the
+#'     other side of the cut, and the rule described in [stratify_by()]
+#'     chose the stratum that receives the extra unit. It is given in a
+#'     preview with an allocation method, and is `NA` otherwise.}
+#'   \item{`n_reserve`}{With `reserve` in [draw()], the number of reserve
+#'     units of the pool.}
+#' }
 #'
-#' - `n_target` is the nominal count requested by the design, before
-#'   execution-time population limits, probability capping, or
-#'   certainty overflow. For a random-size design specified with
-#'   `frac`, it is `N * frac` and may be fractional.
-#' - `n_expected` is the sum of the final resolved inclusion
-#'   probabilities or expected hits. Probability capping or other
-#'   feasibility adjustments can make it differ from `n_target`.
-#' - `n_realized` is the number of selected units or occurrences.
+#' @section Unit detail:
+#' One row per population unit of each stage whose digest stores units,
+#' with `stage`, `pool_id`, `unit_id`, `unit_order`, `chance`,
+#' `is_certainty`, `n_descendants`, `is_selected` and `n_hits`. With
+#' `frame_digest = "full"` in [execute()], a stage whose values differ
+#' within a pool stores units. A stage stored as a constant or as a
+#' distribution adds no row, and naming it in `stages` is an error.
 #'
-#' The three often coincide for a feasible fixed-size design. Under
-#' Bernoulli and Poisson sampling, `n_realized` varies around
-#' `n_expected` and `n_target` keeps the nominal expectation.
-#' `n_target` is `NA` only when no nominal count can be recovered, as
-#' from an older digest or a method with unspecified target semantics.
+#' @section Replicates:
+#' At `detail = "stage"`, `n_realized` and `realized_sampling_rate` are
+#' given when every replicate has the same realized sizes, and are `NA`
+#' otherwise. At `detail = "pool"`, each pool has one row per replicate,
+#' with the population and design columns repeated, so keep one replicate
+#' before using the table as a frame for the next round. At
+#' `detail = "unit"`, `is_selected` is `TRUE` for a unit selected in at
+#' least one replicate, and `n_hits` counts its selections over all
+#' replicates, so it can exceed 1 at a stage without replacement. With
+#' several stages, the digest records only the stages that every replicate
+#' shares, because the pools of a later stage depend on the units selected
+#' in each replicate, and `frame_summary()` gives a message.
 #'
-#' In a replicated execution, stage detail reports the realized
-#' allocation when every replicate shares it, and `NA` for `n_realized`
-#' and `take_rate` otherwise. Pool detail has one row per pool and
-#' replicate even when the replicates agree, with population and design
-#' columns repeated, so select one replicate before using it as a
-#' next-round planning frame. Unit detail spans the stacked replicates:
-#' `is_selected` marks units selected in at least one and `n_hits`
-#' counts occurrences across all, so a without-replacement unit can show
-#' `n_hits > 1`. The per-replicate trace is the `replicate` column of
-#' the digest's selected units. A replicated multi-stage execution
-#' records only the stage prefix every replicate shares, because
-#' later-stage pools hang off each replicate's own selected parents, and
-#' `frame_summary()` says so.
+#' @section Digests of later stages and occasions:
+#' When one frame is used for every stage, the digest of a later stage also
+#' contains the pools not reached by the realization, with
+#' `chance_status = "design_resolved"`, so the sizes for
+#' `scope = "universe"` are complete without the frame. When a sample is
+#' continued, the digest of the input sample is extended, and no digest is
+#' recorded when the input has no valid digest. No digest is recorded for a
+#' replicated execution of several phases or a replicated continuation.
 #'
-#' A materialized occasion carries the digest of the realization it was
-#' activated from: its master's, or, while the master's later stages are
-#' drawn one occasion at a time, the master's stages and the pools of the
-#' cohorts or periods it takes. A master whose panels hold several cohorts
-#' records every cohort drawn so far, its pools keyed by the occasion the
-#' cohort opened at. Stage detail then has a `cohort` column and one row
-#' per cohort of a stage drawn by cohort, and pool detail a `cohort`
-#' column. Both also have `n_excluded`, the units of the listing that the
-#' cohort left out because earlier cohorts drew them (see
-#' [panel_assignment]). These columns are absent otherwise.
+#' An occasion returned from a master contains the digest of the master.
+#' When the later stages of the master are drawn one occasion at a time, it
+#' contains the stages of the master and the pools of its cohorts or
+#' periods. A master whose panels have several cohorts records every cohort
+#' drawn so far. Stage and pool detail then have a `cohort` column, with one
+#' stage row per cohort at a stage drawn by cohort, and an `n_excluded`
+#' column, the number of units of the listing excluded because an earlier
+#' cohort selected them, as described in [panel_assignment].
 #'
-#' A digest whose sample was modified after execution (rows, weights,
-#' or design columns changed) is reported as invalidated and refused.
+#' The digest of a sample modified after execution, in its rows, weights or
+#' design columns, is invalidated, and `frame_summary()` stops with an
+#' error.
 #'
 #' @section Previewing a design:
-#' With `frame`, every selection pool is enumerated and every chance
-#' resolved, but nothing is selected. An allocation can be inspected
-#' before it is committed to, and a design restored from a file can be
-#' checked against next occasion's frame. `n_realized` and `take_rate` are
-#' `NA`, as are `is_selected` and `n_hits` at `detail = "unit"`. Every
-#' other column, and the shape of the table, matches a recorded digest,
-#' so the two are directly comparable.
+#' With `frame`, every selection pool is listed and every first-order value
+#' is computed, but no unit is selected, so an allocation can be checked before
+#' the draw, and a design restored from a file can be checked against the
+#' frame of the next occasion. `n_realized`, `realized_sampling_rate`,
+#' `is_selected` and `n_hits` are `NA`. The other columns are those of a
+#' recorded digest, so the two tables can be compared directly.
 #'
-#' A frame of primary units can be previewed before the frames below it
-#' exist. `frame_summary(design, frame, stages = 1)` checks the chances of
-#' the first stage, certainty included, on a frame that lacks the cluster
-#' or size variables of later stages.
+#' A frame of primary units can be previewed before the frames of later
+#' stages exist. `frame_summary(design, frame, stages = 1)` computes the
+#' first-order values of the first stage, certainty units included, on a frame without
+#' the cluster or size variables of later stages.
 #'
-#' At `detail = "pool"`, a stage below a clustered stage reports one pool
-#' per *candidate* parent, and its `n_target` is what that stage would
-#' take **given that parent is selected**, such as how many households
-#' to list in a selected cluster. At `detail = "stage"`, those pools are
-#' rolled up weighted by the probability each parent is selected, so the
-#' row reports the **expected** stage size rather than the total over
-#' every candidate. A design taking 10 of 100 clusters and 5 units in
-#' each reports `n_target = 50` at stage 2, not 500. With fixed stage
-#' sizes this is also the exact size. Where per-parent takes vary (`frac`
-#' over unequal clusters, for instance) the realized size varies around
-#' it.
+#' At `detail = "pool"`, the pools of a stage below a clustered stage are
+#' formed within each candidate parent unit, one per stratum of the stage.
+#' The `n_target` of a pool is its size if the parent unit is selected,
+#' such as the number of households to list in a selected cluster. At
+#' `detail = "stage"`, these sizes are weighted by the probabilities of the
+#' parent units. A design that selects 10 of 100 clusters and 5 units in
+#' each has `n_target = 50` at stage 2, not 500. This is the realized size
+#' when the stage above selects a fixed number of parent units and every
+#' pool has the same fixed size and can supply it. Otherwise, as when the
+#' sizes differ between parent units, with `frac` over clusters of unequal
+#' sizes, or below a stage of random size, the realized size depends on the
+#' parent units selected and varies around it.
 #'
-#' Not every design can be previewed. A stage below a with-replacement
-#' stage is refused, because the number of times each parent is hit is
-#' random, and so is a design whose non-final stage selects elements,
-#' which cannot be executed either.
+#' A preview requires every stage above the last stage reported to be drawn
+#' without replacement, because the number of hits of a parent unit at a
+#' stage drawn with replacement or with minimum replacement is random. Every stage above the last one
+#' must also select clusters, as for [execute()].
 #'
 #' @examples
 #' frame <- data.frame(
@@ -202,7 +232,7 @@
 #'   stratum = rep(c("A", "B"), each = 10)
 #' )
 #'
-#' # Fixed-size allocation: target, expectation, and realization agree.
+#' ## Fixed-size allocation: the three sizes are equal
 #' fixed <- sampling_design() |>
 #'   stratify_by(stratum) |>
 #'   draw(n = 3) |>
@@ -210,14 +240,12 @@
 #' frame_summary(fixed)
 #' allocation_columns <- c(
 #'   "stage", "pool_id", "replicate", "stratum", "N",
-#'   "n_target", "n_expected", "n_realized", "take_rate"
+#'   "n_target", "n_expected", "n_realized", "realized_sampling_rate"
 #' )
 #' fixed_pools <- frame_summary(fixed, detail = "pool")
 #' print(fixed_pools[allocation_columns], width = Inf)
 #'
-#' # The same report before anything is drawn: pass the frame instead.
-#' # Nothing is selected and no random numbers are used, so an allocation
-#' # can be checked before it is committed to.
+#' ## The same report before the draw, with the frame
 #' planned <- sampling_design() |>
 #'   stratify_by(stratum) |>
 #'   draw(n = 3)
@@ -227,8 +255,8 @@
 #'   width = Inf
 #' )
 #'
-#' # A short pool before drawing: one of three villages holds fewer
-#' # households than the take of 4, and the preview names it.
+#' ## A pool smaller than its sample size
+#' # Village v2 has 3 households, and the design selects 4 in each village.
 #' villages <- data.frame(
 #'   village = rep(c("v1", "v2", "v3"), c(6, 3, 8)),
 #'   household = 1:17
@@ -243,7 +271,7 @@
 #' short <- frame_summary(two_stage, villages, detail = "pool")
 #' short[short$capped, c("stage", "pool_key", "N", "n_target")]
 #'
-#' # Random-size allocation: one scalar row per pool and replicate.
+#' ## Random-size allocation: one row per pool and replicate
 #' random_sample <- sampling_design() |>
 #'   stratify_by(stratum) |>
 #'   draw(frac = 0.3, method = "bernoulli", on_empty = "silent") |>
@@ -251,8 +279,7 @@
 #' random_pools <- frame_summary(random_sample, detail = "pool")
 #' print(random_pools[allocation_columns], width = Inf)
 #'
-#' # Probability capping can make the resolved expectation smaller
-#' # than the nominal target.
+#' ## Capping makes the expected size smaller than the target
 #' pps_frame <- data.frame(id = 1:20, mos = c(100, rep(1, 19)))
 #' capped <- sampling_design() |>
 #'   draw(n = 5, method = "pps_poisson", mos = mos, on_empty = "silent") |>
@@ -263,15 +290,15 @@
 #'   width = Inf
 #' )
 #'
-#' # Full digests support anonymous unit-level inspection.
+#' ## Unit detail from a full digest
 #' full <- sampling_design() |>
 #'   draw(n = 5, method = "pps_brewer", mos = id) |>
 #'   execute(frame, seed = 42, frame_digest = "full")
 #' head(frame_summary(full, detail = "unit"))
 #'
-#' # Before drawing, the pools a PPS stage will take units from with
-#' # certainty. Poura's largest urban EA holds more than 1/12 of its
-#' # households, so 12 EAs drawn by size include it for sure.
+#' ## Certainty units of a PPS stage before the draw
+#' # The largest urban EA of Poura has more than 1/12 of the households,
+#' # so a sample of 12 EAs drawn by size selects it with certainty.
 #' poura <- subset(bfa_eas, commune == "Poura" & urban_rural == "Urban")
 #' by_size <- sampling_design() |>
 #'   draw(n = 12, method = "pps_systematic", mos = households)
@@ -345,7 +372,7 @@ frame_summary <- function(
   }
 
   if (is_tbl_sample(x)) {
-    # One replicate filtered from a stack is reported as a sample of its own.
+    # One replicate filtered from a stack is reported as a separate sample.
     x <- normalize_extracted_replicate(x)
     digest <- get_frame_digest(x)
     occasion <- sample_occasion(x)
@@ -353,11 +380,9 @@ frame_summary <- function(
       abort_samplyr(
         c(
           "No frame digest is recorded on this sample.",
-          "i" = "The master it was materialized from records none, which a
-                 master executed with {.code frame_digest = \"none\"} does
-                 not.",
-          "i" = "Pass {.arg frame} to report what the design would do
-                 instead of what it did."
+          "i" = "It was returned from a master that has no frame digest.",
+          "i" = "To preview the design instead, pass the frame as
+                 {.arg frame}."
         ),
         class = "samplyr_error_no_digest"
       )
@@ -367,24 +392,23 @@ frame_summary <- function(
         c(
           "No frame digest is recorded on this sample.",
           "i" = "It was executed with {.code frame_digest = \"none\"}.",
-          "i" = "Pass {.arg frame} to report what the design would do
-                 instead of what it did."
+          "i" = "To preview the design instead, pass the frame as
+                 {.arg frame}."
         ),
         class = "samplyr_error_no_digest"
       )
     }
   } else if (is_sampling_design(x)) {
-    # Restored designs may carry the receipt digest for next-round planning.
+    # Restored designs may have the receipt digest for next-round planning.
     digest <- attr(x, "execution")$frame_digest
     if (is_null(digest)) {
       abort_samplyr(
         c(
-          "This design carries no execution receipt with a frame
-           digest.",
-          "i" = "Only designs restored by {.fn read_design} from a
-                 file written from an executed sample carry one.",
-          "i" = "Pass {.arg frame} to report what this design would do
-                 against it, without executing."
+          "This design has no execution receipt with a frame digest.",
+          "i" = "A design restored by {.fn read_design} from a file written
+                 from an executed sample contains one.",
+          "i" = "To preview the design instead, pass the frame as
+                 {.arg frame}."
         ),
         class = "samplyr_error_no_digest"
       )
@@ -400,10 +424,11 @@ frame_summary <- function(
   if (identical(digest$status, "invalidated")) {
     abort_samplyr(
       c(
-        "The frame digest on this sample is invalidated.",
-        "x" = "The sample no longer matches its executed realization,
-               so the digest no longer describes it.",
-        "i" = "Re-run {.fn execute} to obtain a sample with a valid
+        "The frame digest of this sample is invalidated.",
+        "x" = "The rows, weights or design columns of the sample were
+               modified after execution, so the digest no longer describes
+               it.",
+        "i" = "Execute the design again to obtain a sample with a valid
                digest."
       ),
       class = "samplyr_error_digest_invalidated"
@@ -415,7 +440,7 @@ frame_summary <- function(
   rows <- is_tbl_sample(x) && length(sample_modifications(x)) == 0L
   frame_summary_variance_strata(out, design, detail, function(k) {
     counts <- if (rows) summary_variance_strata(x, design, k)
-    if (is_null(counts)) NA_integer_ else counts$n_groups
+    if (is_null(counts)) NA_integer_ else counts$n_variance_strata
   })
 }
 
@@ -468,7 +493,7 @@ frame_summary_report <- function(
   } else {
     attr(x, "execution")
   }
-  # A receipt of one replicate records the stack's reps beside it.
+  # A receipt of one replicate also records the number of replicates.
   n_reps <- execution$reps %||% 1L
   if (!is_null(execution[["replicate"]])) {
     n_reps <- 1L
@@ -489,10 +514,10 @@ frame_summary_report <- function(
        {.val {stage_ids}} of the {length(get_stages_executed(x))}
        executed.",
         "i" = if (replicated) {
-          "Later stages are replicate-specific, execute with
-         {.code reps = 1} for a full-depth digest."
+          "The pools of later stages differ between replicates. For a
+           digest of every stage, execute without {.arg reps}."
         } else {
-          "The remaining stages are not part of this manifest."
+          "The digest does not record the other stages."
         }
       ),
       class = "samplyr_message_digest_partial"
@@ -508,8 +533,8 @@ frame_summary_report <- function(
            {.val {unknown}}, which {?is/are} not recorded in the frame
            digest.",
           "i" = "Recorded stages: {.val {stage_ids}}.",
-          "i" = "Later stages are replicate-specific, execute with
-                 {.code reps = 1} for a full-depth digest."
+          "i" = "The pools of later stages differ between replicates. For a
+                 digest of every stage, execute without {.arg reps}."
         ),
         class = "samplyr_error_stage_selector"
       )
@@ -522,7 +547,7 @@ frame_summary_report <- function(
     stage_records <- stage_records[stage_ids %in% stages]
   }
 
-  # An unmodified sample still holds the rows its digest points at.
+  # An unmodified sample still contains the rows its digest refers to.
   recorded_sample <- if (
     !exante && is_tbl_sample(x) && length(sample_modifications(x)) == 0L
   ) {
@@ -560,7 +585,7 @@ frame_summary_report <- function(
   )
 }
 
-#' Sum that refuses to invent a total from incomplete parts
+#' Sum that returns NA rather than a total from incomplete parts
 #' @noRd
 sum_or_na <- function(values) {
   if (anyNA(values)) {
@@ -581,22 +606,23 @@ digest_scope_supports <- function(recorded, basis) {
 
 #' Probability that each pool of each stage is reached
 #'
-#' An ex-ante digest enumerates a pool for every candidate parent, because no
-#' selection has happened. Summing allocation quantities over all of them
-#' answers a question nobody asked: with 10 of 100 clusters taking 5 each, the
-#' unweighted total is 500, while the design draws 50. Weighting each pool by
-#' the probability its parent is selected gives 50, which is what a stage roll
-#' -up means ex ante.
+#' An ex-ante digest has a pool for every candidate parent, because no selection
+#' has taken place. A sum of allocation quantities over all of them is not the
+#' expected sample size: with 10 of 100 clusters selected and 5 units in each,
+#' the unweighted total is 500, whereas 50 units are selected under the design.
+#' Weighting each pool by the probability that its parent is selected gives 50,
+#' the expected total of the stage ex ante.
 #'
-#' This is the faithful extension of the post-hoc rule rather than a new one.
-#' There, allocation quantities sum over the pools the execution reached.
-#' Here, over the pools it is expected to reach.
+#' This extends the rule after execution, where allocation quantities are
+#' summed over the pools that the execution reached. Here they are summed
+#' over the pools it is expected to reach.
 #'
-#' The chain is a join, not a re-derivation: stage k's `units` table carries
-#' the conditional chance of each unit, and stage k+1's `pools$parent_unit`
-#' names the unit it hangs from. Every parent stage is a cluster stage (an
-#' element parent is refused when the digest is built) and cluster stages
-#' always retain their units, so the chain is always available.
+#' The chain is a join, not a second computation: the `units` table of stage
+#' k has the conditional inclusion probability of each unit, and
+#' `pools$parent_unit` of stage k+1 names its parent unit. Every parent stage
+#' is a cluster stage (an element parent is rejected when the digest is
+#' built), and the units of a cluster stage are always kept, so the chain is
+#' always available.
 #'
 #' @return One numeric vector per stage, aligned with that stage's pools.
 #' @noRd
@@ -615,7 +641,7 @@ exante_pool_weights <- function(stages) {
     }
     weights[[k]] <- w
 
-    # Carry each unit chance times its pool chance.
+    # Multiply each unit's probability by that of its pool.
     parent_pi <- if (is_null(s$units)) {
       NULL
     } else {
@@ -649,14 +675,14 @@ frame_summary_stage <- function(
     )
     pool_moved <- if (is_null(moved)) NA_real_ else moved[[s$stage_id]]
     pool_tied <- if (is_null(tied)) NA else tied[[s$stage_id]]
-    # Weight ex-ante pools by parent selection chance.
+    # Weight ex-ante pools by the selection probability of their parent.
     w <- if (is_null(pool_weights)) {
       as.numeric(pools$chance_status != "design_resolved")
     } else {
       pool_weights[[stage_pos]]
     }
     certainty <- pool_certainty_counts(s, certain, sample)
-    # A stage drawn by cohort reports each cohort on its own row.
+    # For a stage drawn by cohort, each cohort is reported on a separate row.
     groups <- if ("cohort" %in% names(pools)) {
       split(seq_len(nrow(pools)), pools$cohort)
     } else {
@@ -675,7 +701,7 @@ frame_summary_stage <- function(
       }
       # A preview has no realization to report or to divide by.
       n_realized <- if (exante) NA_real_ else sum_or_na(p$n_realized * wi)
-      take_rate <- if (!is.na(N) && N > 0 && !is.na(n_realized)) {
+      realized_sampling_rate <- if (!is.na(N) && N > 0 && !is.na(n_realized)) {
         n_realized / N
       } else {
         NA_real_
@@ -710,7 +736,7 @@ frame_summary_stage <- function(
         # Counted like n_capped, without weighting.
         n_tied = if (all(is.na(tied_i))) NA_integer_ else sum(tied_i),
         n_realized = n_realized,
-        take_rate = take_rate
+        realized_sampling_rate = realized_sampling_rate
       )
     })
     do.call(rbind, parts)
@@ -727,17 +753,17 @@ frame_summary_stage <- function(
   as_tibble(out)
 }
 
-#' Which stages draw a random number of units
+#' Which stages have a random number of units
 #'
-#' `capped` compares the executable target with the population, and on a
-#' random-size stage that comparison means something else entirely: a Poisson
-#' pool reading `n_target = 40`, `n_expected = 21.3` has not run out of units,
-#' it realizes around its target by construction. The design is the only place
-#' that records which it is.
+#' `capped` compares the executable target with the population, and at a
+#' random-size stage that comparison has another meaning: a Poisson pool with
+#' `n_target = 40` and `n_expected = 21.3` is not short of units, since its
+#' realized size varies around the target by construction. Only the design
+#' records which kind a stage is.
 #'
-#' A digest travels on its own and can be attached to a sample whose design is
-#' shallower than the stages it records, so a stage the design does not reach
-#' is unknown rather than an error.
+#' A digest is stored separately and can be attached to a sample whose design
+#' has fewer stages than it records, so a stage the design does not reach is
+#' unknown rather than an error.
 #' @noRd
 stage_random_size <- function(x, stages) {
   design <- if (is_tbl_sample(x)) {
@@ -797,7 +823,7 @@ frame_summary_pool <- function(
     pool_rows <- rep(seq_len(nrow(pools)), each = n_reps)
     row_reps <- rep(replicate_ids, times = nrow(pools))
 
-    # Materialize stage by pool by replicate from one shared registry.
+    # Build the stage by pool by replicate table from one shared registry.
     selected <- s$selected
     if (exante) {
       # Use NA when nothing has been selected yet.
@@ -817,11 +843,11 @@ frame_summary_pool <- function(
 
     supported <- digest_scope_supports(pools$scope, scope)
     if (identical(scope, "eligible")) {
-      # An ineligible resolved pool has no take rate.
+      # An ineligible resolved pool has no realized sampling rate.
       supported <- supported & pools$chance_status != "design_resolved"
     }
     supported <- supported[pool_rows]
-    take_rate <- ifelse(
+    realized_sampling_rate <- ifelse(
       supported &
         !is.na(n_realized) &
         !is.na(pools$N[pool_rows]) &
@@ -865,7 +891,7 @@ frame_summary_pool <- function(
       scope = pools$scope[pool_rows],
       chance_status = pools$chance_status[pool_rows],
       chance = chance[pool_rows],
-      take_rate = take_rate,
+      realized_sampling_rate = realized_sampling_rate,
       # Derive capping from the post-cap expected count.
       capped = capped_from_shortfall(
         as.double(pools$n_expected[pool_rows]),
@@ -891,24 +917,24 @@ frame_summary_pool <- function(
   as_tibble(out)
 }
 
-#' Read a target shortfall as a population cap, given what is known about the
-#' stage's size
-#'
-#' On a fixed-size stage a target the design could not honor is a cap. On a
-#' random-size stage the same shortfall is the design's own arithmetic. When
-#' the design is not available to say which, only the absence of a shortfall
-#' is determinable, so a shortfall reports `NA` rather than guessing.
 #' Scale-aware tolerance for comparing two allocation quantities
 #'
-#' Relative to the target, because a stratum taking 40,000 units carries more
-#' floating-point noise than one taking 4. Floored so a zero target still has
-#' a usable tolerance.
+#' Relative to the target, because a stratum with 40,000 units has more
+#' rounding error than one with 4. Floored so that a zero target still has a
+#' usable tolerance.
 #' @noRd
 shortfall_tolerance <- function(n_target) {
   eps <- sqrt(.Machine$double.eps)
   eps * pmax(1, abs(n_target))
 }
 
+#' Read a target shortfall as a population cap, given what is known about the
+#' stage's size
+#'
+#' At a fixed-size stage, a target that cannot be reached is a cap. At a
+#' random-size stage, the same shortfall follows from the design. When the
+#' design does not indicate the kind of stage, only the absence of a
+#' shortfall can be determined, so a shortfall gives `NA`.
 #' @noRd
 capped_from_shortfall <- function(n_expected, n_target, random_size) {
   # Allow floating-point differences between execution and preview.
@@ -938,10 +964,15 @@ frame_summary_unit <- function(stages, explicit, exante = FALSE) {
     )
     abort_samplyr(
       c(
-        "{cli::qty(length(no_units))}Stage{?s} {.val {no_units}} did not
-         retain a unit-level representation.",
-        "i" = "Their storage is a constant or a chance distribution;
-               unit detail is unavailable, not inferred."
+        "{cli::qty(length(no_units))}The digest of stage{?s}
+         {.val {no_units}} {cli::qty(length(no_units))}{?does/do} not store
+         units.",
+        "i" = "{cli::qty(length(no_units))}{?It stores/They store} one value
+               per pool or the quantiles of the first-order values.",
+        "i" = "With {.code frame_digest = \"full\"} in {.fn execute}, a
+               stage whose first-order values differ within a pool stores the
+               value of every unit. A stage with one value per pool is
+               reported at {.code detail = \"pool\"}."
       ),
       class = "samplyr_error_digest_no_units"
     )

@@ -53,7 +53,7 @@ test_that("scps with prn selects what sondage selects on the same pool", {
     draw(n = 6, method = "scps", mos = size, spread = c(x, y), prn = prn) |>
     execute(frame, seed = 1)
   expect_setequal(s$id, scps_direct(frame, 6, c("x", "y"), "prn", "stratum"))
-  # The weights are those of the planned probabilities, whatever the PRNs.
+  # The weights are those of the planned probabilities, for every set of PRNs.
   pik <- stats::ave(frame$size, frame$stratum, FUN = function(m) {
     sondage::inclusion_prob(m, 6)
   })
@@ -139,7 +139,7 @@ test_that("scps executes on probabilities that do not sum exactly", {
   )
 })
 
-test_that("prn is refused with balanced methods that cannot use it", {
+test_that("prn is an error with balanced methods that cannot use it", {
   frame <- scps_frame()
   for (method in c("lpm2", "cube")) {
     args <- list(n = 10, method = method, mos = quote(size), prn = quote(prn))
@@ -189,7 +189,7 @@ test_that("a registered balanced method declaring prn support receives it", {
   )
 })
 
-test_that("a clustered scps stage takes a prn constant within clusters", {
+test_that("a clustered scps stage accepts a prn constant within clusters", {
   frame <- scps_frame()
   frame$cl <- (seq_len(nrow(frame)) - 1L) %/% 4L + 1L
   frame$cx <- frame$cl / 15

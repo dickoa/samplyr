@@ -25,10 +25,10 @@ recorded_fingerprints <- function(frame_info) {
 
 #' Compare supplied frames against what a design file recorded
 #'
-#' The single comparator behind validation and replay. A count that does not
-#' match is itself the difference: a file recording three registers cannot say
-#' anything about one frame, and silently skipping the comparison would let a
-#' replay certify a sample it never checked.
+#' The single comparator for validation and replay. A count that does not
+#' match is itself the difference: a file that records three registers gives
+#' no information on one frame, and skipping the comparison without a message
+#' would let a replay accept a sample that was never checked.
 #'
 #' @return Character vector of differences. It is empty when everything
 #'   matches.
@@ -50,7 +50,7 @@ fingerprint_diffs <- function(frame_info, frames) {
     if (length(one) == 0) {
       next
     }
-    # A single frame needs no position label.
+    # No position label is used for a single frame.
     diffs <- c(
       diffs,
       if (length(recorded) == 1L) {
@@ -64,8 +64,8 @@ fingerprint_diffs <- function(frame_info, frames) {
 }
 
 #' Portable structural fingerprint. Content hashes and native column classes
-#' live in the tool namespace because their canonicalization is implementation
-#' dependent.
+#' are kept in the tool namespace because their canonicalization depends on
+#' the implementation.
 #' @noRd
 portable_frame_fingerprint <- function(frame) {
   fingerprint <- list()
@@ -142,7 +142,7 @@ samplyr_frame_fingerprint <- function(frame, frame_label) {
 #' different units.
 #'
 #' `columns` restricts the hash to a subset of columns. The frame
-#' digest uses this for the role-scoped fingerprint, which must not be
+#' digest has this for the role-scoped fingerprint, which must not be
 #' invalidated by analysis columns added later.
 #' @noRd
 frame_content_hash <- function(frame, columns = NULL) {

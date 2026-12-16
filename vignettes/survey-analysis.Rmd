@@ -51,7 +51,7 @@ sample <- sampling_design(title = "Burkina Faso EA survey") |>
 
 `variance_estimators()` reports, from the design and the frame and before
 anything is drawn, which variance estimators the design supports, which only
-approximately, and which the export would refuse, with the condition each
+approximately, and which the export does not support, with the condition each
 would raise. A stratified first stage rules out survey's JK1, for instance.
 
 ```{r}
@@ -93,9 +93,9 @@ data can contain repeated visits, roster members, or duplicate submissions.
 Keep every issued row and record each unit's disposition next to its
 outcomes. Missing outcomes do not change the selection weights, and neither
 dropping nonrespondents before export nor `na.rm = TRUE` is a nonresponse
-adjustment. The adjustment and any calibration belong to the analysis. Applied
-to the exported design, they leave `.weight` holding the base weights while
-the adjusted weights live in the design object.
+adjustment. The adjustment and any calibration belong to the analysis. When
+they are applied to the exported design, `.weight` keeps the base weights
+while the adjusted weights are stored in the design object.
 
 ```{r nonresponse, eval = has_suggests && requireNamespace("svrep", quietly = TRUE)}
 set.seed(3)
@@ -125,7 +125,7 @@ respondents <- subset(adjusted, disposition == "respondent")
 
 The adjustment moves each nonrespondent's weight to the respondents of its
 region, in every replicate as well as in the full-sample weights, so the
-replicate variance carries it. A replicate that leaves out every respondent
+replicate variance includes it. A replicate that leaves out every respondent
 of a region would lose that region's weight, so the check before the
 adjustment stops on such a region. It assumes that response is unrelated to the
 outcome within a region, which the analyst has to justify. `survey` warns
@@ -142,10 +142,10 @@ svymean(~consumption_per_capita, calibrated)
 ```
 
 `weights(calibrated)` returns the adjusted and calibrated weights, while
-`issued$.weight` keeps the base weights, so the two stay apart for reporting.
+`issued$.weight` keeps the base weights, so the two stay distinct for reporting.
 
 A unit found out of scope in the field, such as a vacant dwelling or a closed
-business, keeps its row and its weight with a disposition of its own. The
+business, keeps its row and its weight with a separate disposition. The
 adjustment neither reduces nor increases it, so the design still estimates
 the part of the frame that is out of scope. An estimate for the target
 population is then a domain estimate over the units in scope, as the section
@@ -153,7 +153,7 @@ on domains below describes, and dropping those rows before export would
 understate the variance.
 
 An EA that the field could not reach has no households to keep. It is
-recorded before the households are drawn, and the export then holds it as a
+recorded before the households are drawn, and the export then keeps it as a
 row with its weight, which the same adjustment moves to the fielded EAs of
 its class (`?units_not_fielded`).
 
@@ -195,7 +195,7 @@ that provide them.
 
 Systematic sampling uses an SRS-style variance approximation, systematic PPS
 uses Brewer's, and systematic PPS with minimum replacement is treated as drawn
-with replacement. None of them sees the frame order, so the direction of the
+with replacement. None of them uses the frame order, so the direction of the
 error depends on it. `as_svydesign()` warns unless the caller explicitly accepts or
 refuses the approximation through `systematic_variance`.
 
@@ -204,7 +204,7 @@ were drawn with replacement within their strata, the ultimate-cluster
 variance. It is the one to reproduce when a new round is compared with a
 published one, and `as_svydesign(stages = 1)` builds it, keeping empty
 primary units and units taken with certainty as `?as_svydesign` describes.
-The example below sets it beside the default export for a systematic PPS
+The example below compares it with the default export for a systematic PPS
 sample sorted by region and province.
 
 ```{r ultimate-cluster}
@@ -229,13 +229,13 @@ svytotal(~population, svy_uc)
 With sampling fractions this small the two nearly agree. They part when a
 stratum takes a large share of its clusters, where the ultimate-cluster
 variance leaves out the first-stage correction and overstates, and neither
-sees the sort.
+uses the sort.
 
 ### Strata with one sampled unit
 
 A stratum that ends up with one sampled unit outside certainty, because its
 allocation was one or because certainty units took the rest, has no
-within-stratum variance estimate. `execute()` says so when it selects such a
+within-stratum variance estimate. `execute()` reports it when it selects such a
 stratum, and `as_svydesign()` warns again at export
 (`samplyr_warning_lonely_psu`) while `survey` is left at its default
 `survey.lonely.psu = "fail"`, under which estimation would stop. Setting the
@@ -254,7 +254,7 @@ options(old)
 
 `"adjust"` centers a lonely unit at the population mean, which is
 conservative. Allocating at least two units outside certainty to every
-stratum avoids the problem at the source. RWYB replicates refuse a
+stratum avoids the problem at the source. RWYB replicates do not support a
 singleton whose variance is needed, except under Poisson sampling and, with
 `lonely.psu = "certainty"`, at the final stage. `?variance_estimation`
 gives the certainty case.
@@ -339,7 +339,7 @@ applies only when the estimate is positive. It helps where the sampling
 distribution of a positive total is skewed, as for a small domain, and
 matters little for a full-population total. For a skewed ratio, neither a
 log-ratio nor a Fieller interval is uniformly reliable, and the ratio
-estimator itself can carry material finite-sample bias.
+estimator itself can have material finite-sample bias.
 
 ## Replicate weights and PPS variance
 
@@ -358,13 +358,14 @@ svymean(~households, replicate_design)
 Replicate methods are not automatic proofs of exactness. Generic PPS
 bootstraps do not recreate spatial selection, hard cube constraints, or a
 random Poisson sample size. `as_svydesign()` and `as_svrepdesign()` report or
-refuse combinations that cannot be represented under their documented
+stop with an error on combinations that cannot be represented under their documented
 contracts. `?variance_estimation` gives how each selection method's variance
 is estimated and how exact it is.
 
 For independent Poisson selection, including clustered and multi-stage
-designs, the generic replicate types, `"auto"` included, refuse the sample,
-so request Rao-Wu-Yue-Beaumont replicates explicitly:
+designs, the other replicate types, `"auto"` included, do not support the sample.
+Request `"rwyb"`, `"gen_boot"` or `"fay_gen_rep"` explicitly. The example uses
+Rao-Wu-Yue-Beaumont replicates:
 
 ```{r, eval = has_suggests && requireNamespace("svrep", quietly = TRUE)}
 poisson_sample <- sampling_design() |>
@@ -387,10 +388,10 @@ estimates. No new sampling verbs are needed.
 ### Replicates from the variance form
 
 The generalized types give each stage the variance form of its method. A
-stage drawn with `pps_sampford` or `pps_cps` takes the Sen-Yates-Grundy
+stage drawn with `pps_sampford` or `pps_cps` uses the Sen-Yates-Grundy
 form, which needs the exact joint inclusion probabilities, and those need
-every unit's chance. The default frame digest summarizes the chances, so
-such a sample is executed with `frame_digest = "full"`.
+every unit's inclusion probability. The default frame digest summarizes these
+probabilities, so such a sample is executed with `frame_digest = "full"`.
 
 ```{r}
 pps_design <- sampling_design() |>
@@ -399,10 +400,10 @@ pps_design <- sampling_design() |>
 pps_sample <- execute(pps_design, bfa_eas, seed = 3, frame_digest = "full")
 ```
 
-Given an executed sample, `variance_estimators()` also reads what the
-sample itself settles. With the full digest the two generalized types are
-supported. The same design executed with the default digest is refused,
-and `decided_by` says that the sample decides it.
+Given an executed sample, `variance_estimators()` also reports what the
+sample itself determines. With the full digest the two generalized types are
+supported. The same design executed with the default digest is unsupported,
+and `determined_by` reports that the sample determines it.
 
 ```{r}
 generalized <- c("Generalized bootstrap", "Fay's generalized replication")
@@ -412,7 +413,7 @@ report[report$estimator %in% generalized, c("estimator", "status")]
 summarized <- variance_estimators(execute(pps_design, bfa_eas, seed = 3))
 summarized[
   summarized$estimator %in% generalized,
-  c("estimator", "status", "decided_by")
+  c("estimator", "status", "determined_by")
 ]
 ```
 
@@ -429,13 +430,13 @@ svytotal(~population, fay)
 attr(fay, "samplyr_replication")[c("method", "rank", "exact")]
 ```
 
-`exact` says that the replicates reproduce the chosen variance form for a
-total. It says nothing about the form. Sen-Yates-Grundy is design-unbiased
+`exact` means that the replicates reproduce the chosen variance form for a
+total. It does not assess the form. Sen-Yates-Grundy is design-unbiased
 here, whereas the form of another method can be an approximation, such as
 Brewer's for `pps_brewer`, and its replicates then reproduce that
 approximation exactly. The `variance_options` entries of `?as_svrepdesign`
 select the form where a method has several, and `?variance_estimation`
-says what each one assumes.
+gives the assumptions of each one.
 
 ### Two phases and occasions
 
@@ -448,25 +449,30 @@ same seed, matched columns where
 `attr(design, "samplyr_replication")$phase1_aligned` is `TRUE`.
 `?as_svrepdesign` gives the conditions. `type = "rwyb"` replicates a
 two-phase sample whose second phase is one Bernoulli, Poisson or SRSWOR
-stage: its first phase by RWYB, and the second phase by a draw of the
-covariance the two-phase form leaves to it.
+stage: its first phase by RWYB, and the second phase by a draw of its
+covariance term in the two-phase form. The first phase must be one that can
+be replicated by RWYB, each second-phase unit must be a first-phase unit, and
+the part of the variance left to the second phase must be positive
+semidefinite.
 
 The other types, RWYB aside, replicate two shapes of two-phase sample,
-because they are one design: a second phase drawn by simple random or systematic
-sampling within phase 1's final-stage pools, which exports as phase 1's
-design with a smaller final take, and a second phase of a phase 1 fixed in
-one primary unit (every stage taken for sure, which can be a census of its
-elements). Random groups replicate a two-phase design executed whole with
-`reps`, one whose phase 1 is refused included. A materialized occasion is
-replicated by ultimate clusters, as `as_svydesign()` exports it, and takes
-the generalized types as a second phase of its master. Multi-stage
-RWYB export keeps every selected unit. A unit in which a later Poisson stage
-selected nothing is a row of weight 0, from the record execution keeps of
-such pools, whatever `frame_digest` is, so estimates need `na.rm = TRUE`. A
-noncertainty singleton is refused when its variance is not estimable, while
-a singleton Poisson sample can contribute a valid variance estimate.
+because they are one design: a second phase drawn by simple random or
+systematic sampling within phase 1's final-stage pools, which is exported as
+phase 1's design with a smaller final-stage sample size, and a second phase
+of a phase 1 fixed in one primary unit (every stage selected with certainty,
+which can be a census of its elements). Random groups replicate a two-phase
+design executed in full with `reps`, even one whose phase 1 is rejected
+under the other types. An occasion returned by `execute(master, period = )`
+is replicated by ultimate clusters, as in `as_svydesign()`, and as a second
+phase of its master under the generalized types. In a multi-stage RWYB
+export, every selected unit is kept. A unit in which a later Poisson stage
+selected nothing is a row of weight 0, from the record of such pools kept at
+execution, for every value of `frame_digest`, so estimates require
+`na.rm = TRUE`. A noncertainty singleton is rejected when its variance is
+not estimable, while a singleton Poisson sample can contribute a valid
+variance estimate.
 
-When exporting a second-phase sample, or a materialized occasion as two phases,
+When exporting a second-phase sample, or an occasion as two phases,
 with `as_svydesign()`, current analysis columns take precedence over same-named
 columns in the retained first-phase sample. Missing current measurements
 remain missing. Keep earlier measurements under separate names if you need
@@ -475,7 +481,7 @@ both. Identifiers and sampling metadata retain their design meanings.
 ## Other designs
 
 The same export functions handle designs this article does not work through,
-and each help page carries a runnable example.
+and each help page has a runnable example.
 
 | Design | Where it is documented |
 |:--|:--|

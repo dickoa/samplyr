@@ -13,174 +13,169 @@ validate_frame(
 )
 }
 \arguments{
-\item{design}{A \code{sampling_design} object, or a \code{tbl_sample}. A fully
-executed sample validates its stored design and compares its frame
-digest (when present) against \code{frame}. A partial sample validates
-the frame that would continue it, against the units it selected.}
+\item{design}{A \code{sampling_design}, or a \code{tbl_sample}. For a sample whose
+stages are all executed, \code{validate_frame()} validates its design and
+compares its frame digest, if any, with \code{frame}. For a partial sample,
+it validates the frame that would continue it, against the units it
+selected.}
 
-\item{frame}{A data frame to validate, or an ordered list of stage
-frames: one per stage, in the order \code{\link[=execute]{execute()}} would receive them.
-Each entry may itself be hierarchical. A data frame and a
-one-element list are the same input, as they are in \code{\link[=execute]{execute()}},
-and every check here is one \code{\link[=execute]{execute()}} runs before it samples: a
-frame this accepts is a frame execution accepts.}
+\item{frame}{A data frame, or a list of stage frames in the order that
+\code{\link[=execute]{execute()}} receives them. Each entry can contain several stages. A
+data frame and a list of one data frame are the same input, as in
+\code{\link[=execute]{execute()}}.}
 
 \item{...}{Must be empty. Arguments after it are matched by exact name.}
 
-\item{stages}{Which stage(s) to validate against. Defaults to all
-stages, and for a partial \code{tbl_sample} to every remaining stage,
-matching \code{\link[=execute]{execute()}}. Where one frame cannot say whether it is the
-next stage's register or a hierarchy covering the rest, \code{stages} is
-required, again as in \code{\link[=execute]{execute()}}.}
+\item{stages}{The stages to validate. By default, every stage, and for a
+partial \code{tbl_sample}, every remaining stage, as in \code{\link[=execute]{execute()}}. When one
+frame could be the register of the next stage or contain all remaining
+stages, \code{stages} is required, as in \code{\link[=execute]{execute()}}.}
 
-\item{fingerprint}{How to report differences between \code{frame} and
-what was recorded earlier: the frame fingerprint stored in a
-design file (designs restored with \code{\link[=read_design]{read_design()}} when saved
-with \verb{frame =}) and the frame digest recorded at execution (when
-\code{design} is a \code{tbl_sample}, or a restored design whose receipt
-carries one). One of \code{"inform"} (default, emits a message),
-\code{"warn"}, or \code{"ignore"}. Both comparisons are informational and
-never fail validation, because a design remains executable on any
-frame that passes the variable checks.}
+\item{fingerprint}{How differences between \code{frame} and the earlier
+records are reported: \code{"inform"}, the default, gives a message,
+\code{"warn"} a warning, and \code{"ignore"} nothing. The records are the frame
+fingerprint of a design restored with \code{\link[=read_design]{read_design()}} from a file
+written with \code{frame}, and the frame digest of an executed sample or of a
+restored design whose receipt contains one. A difference never stops
+the validation, because a design can be executed on any frame that
+passes the other checks.}
 }
 \value{
-Invisibly returns \code{TRUE} if validation passes.
-Throws an informative error if validation fails.
+\code{TRUE}, invisibly, when the frame passes. Otherwise
+\code{validate_frame()} stops with an error.
 }
 \description{
-Checks if a data frame contains all required variables for a sampling
-design and reports any issues.
+\code{validate_frame()} checks that \code{\link[=execute]{execute()}} accepts a frame for a design,
+without selecting any unit. It stops with an error that names the
+problem, and gives messages for the conditions that \code{\link[=execute]{execute()}} reports
+without stopping.
 
-It is one of five checks that run before anything is drawn, each for
-its own question:\tabular{ll}{
-   Function \tab Question it answers \cr
-   \code{validate_frame()} \tab Would \code{\link[=execute]{execute()}} accept this frame for this design? \cr
-   \code{\link[=frame_summary]{frame_summary()}} \tab Which pools, takes and chances does the design resolve on the frame? \cr
-   \code{\link[=exante_expectation]{exante_expectation()}} \tab What chance, or expected number of hits, does each unit of a register have? \cr
-   \code{\link[=compare_designs]{compare_designs()}} \tab Do two designs give the same allocation or the same chances on one frame? \cr
-   \code{\link[=variance_estimators]{variance_estimators()}} \tab Which variance estimators can the design's sample be exported to? \cr
+Four other functions check a design before the draw:
+\itemize{
+\item \code{\link[=frame_summary]{frame_summary()}} gives the pools, sample sizes and first-order values
+(inclusion probabilities or expected numbers of hits) of the design on
+the frame.
+\item \code{\link[=exante_expectation]{exante_expectation()}} gives the inclusion probability, or the
+expected number of hits, of each unit of a register.
+\item \code{\link[=compare_designs]{compare_designs()}} compares the allocations or the first-order values
+of two designs on one frame.
+\item \code{\link[=variance_estimators]{variance_estimators()}} lists the variance estimators available for
+the sample of the design.
 }
 }
 \details{
-Validation checks include:
+\code{validate_frame()} runs the checks that \code{\link[=execute]{execute()}} runs before it
+selects units:
 \itemize{
-\item Presence of required stratification variables
-\item Presence of required clustering variables
-\item Presence of measure of size (MOS) variables for PPS sampling
-\item Non-empty frame
-\item Finite, non-negative values for MOS variables
-\item In every candidate pool of a stage drawn by size, after any certainty
-selection, a positive total measure of size, and for a draw without
-replacement other than \code{pps_poisson}, whose probabilities sum to the take,
-at least as many units of positive size as the take
-\item At a stage with a \code{reserve}, a take of at least 2 in every candidate
-pool that holds more units than its take, whether the take comes from
-\code{n}, \code{frac} or an allocation
+\item The frame is not empty and contains the stratification, cluster and
+size variables of each stage.
+\item The measures of size are finite and nonnegative.
+\item In every candidate pool of a stage drawn by size, after the certainty
+units are set aside, the total measure of size is positive, and for a
+method without replacement other than \code{pps_poisson}, the number of
+units with a positive size is at least the sample size.
+\item At a stage with a \code{reserve}, the main sample size is at least 2 in
+every candidate pool that it does not select in full, whether the size
+comes from \code{n}, \code{frac} or an allocation.
 }
 
-A fixed-size stage drawn without replacement whose take exceeds the
-population of a candidate pool is not an error by default, because
-\code{\link[=execute]{execute()}} takes every unit of that pool and warns. A stage that sets
-\code{on_capped = "error"} in \code{\link[=draw]{draw()}} is refused here, as \code{\link[=execute]{execute()}} refuses it.
-Otherwise \code{validate_frame()} names such pools in a message of class
-\code{samplyr_message_capped_pools}, with the \code{stage} and a \code{payload} holding
-\code{pool_keys}, \code{n_capped} and \code{n_pools}. A candidate pool is one the stage
-would draw from if its parent were selected, so the message does not depend
-on the seed. The labels are the \code{pool_key} column of \code{frame_summary(design, frame, detail = "pool")}.
+A candidate pool is a pool that the stage would sample if its parent unit
+were selected, so the result does not depend on the seed. A fixed-size
+stage without replacement whose sample size exceeds the population of a
+candidate pool stops with an error when the stage sets
+\code{on_capped = "error"} in \code{\link[=draw]{draw()}}. Otherwise \code{\link[=execute]{execute()}} selects every
+unit of the pool, and \code{validate_frame()} gives a message that names the
+pools with the labels of the \code{pool_key} column of
+\code{frame_summary(design, frame, detail = "pool")}. A candidate parent unit
+without a stratum named in \code{n} also gives a message, the same as
+\code{\link[=execute]{execute()}} gives for a selected parent unit. Both messages are described
+in \link{execution_conditions}.
 
-In the same way, a candidate parent that lacks a stratum an explicit \code{n}
-names is reported with \code{samplyr_message_absent_strata}, the message
-\code{\link[=execute]{execute()}} raises for a selected parent (see \link{execution_conditions}).
-
-For designs restored with \code{\link[=read_design]{read_design()}}, if the design file carries a
-frame fingerprint, \code{validate_frame()} also compares it against \code{frame}
-and reports what changed (rows, columns, column types, or content).
-
-When a frame digest is available (an executed \code{tbl_sample}, or a
-design file written from one), the structural comparison goes
-further: the role-scoped fingerprint (analysis columns added later
-do not trigger it), the frame size, and per-pool population sizes
-recomputed from \code{frame} at every stage the digest can anchor
-(stage 1 over the universe and later stages under the recorded
-parents). The report says where the frame drifted, not merely that
-it did.
+For a design restored with \code{\link[=read_design]{read_design()}} from a file that contains a
+frame fingerprint, \code{validate_frame()} reports the changes of the frame:
+rows, columns, column types or content. With a frame digest, from an
+executed sample or a file written from one, it also compares the
+fingerprint of the columns used by the design, so analysis columns added
+later are ignored, the size of the frame, and the population of each pool
+that the digest records: at stage 1 over the whole frame, and at later
+stages under the recorded parent units. The report names the stages and
+pools that changed.
 }
-\section{Ordered stage frames}{
-A data frame means one hierarchy. A list means separately supplied
-stage frames, and \code{validate_frame()} then checks everything
-\code{\link[=execute]{execute()}} checks before it draws: the frame count, the columns
-each stage selects on, cluster-level variables that must be constant
-within a unit, ancestry types that must be joinable, and ancestry
-values that name no parent.
+\section{Stage frames}{
+With a list of stage frames, \code{validate_frame()} also checks the number of
+frames, the columns that each stage uses, the cluster-level variables
+that must be constant within a unit, the types of the identifiers that
+link a stage to the stage above, and identifier values that match no
+parent unit.
 
-Values are judged on every unit a stage could reach, not on the parents a
-draw happens to select. Missing, \code{NA} or mistyped strata, clusters,
-measures of size and the other columns a stage reads are refused.
-\code{\link[=execute]{execute()}} runs the
-same check on every later stage before it draws, so whether a frame is
-accepted never depends on the seed. Both also refuse a size in \code{n} or \code{frac}
-for a stratum no reachable unit belongs to, which would otherwise be dropped
-without a word. Tables that only describe strata, such as \code{variance}, may
-hold extra rows, and so may a take table keyed by a parent's identifier, for
-the parents a continuation did not select.
+The values are checked on every unit that a stage can reach, not only on
+the parent units of one draw. Missing, \code{NA} or mistyped strata, cluster
+identifiers, measures of size and other columns used by a stage are
+rejected. \code{\link[=execute]{execute()}} runs the same check at every later stage before
+the draw, so whether a frame is accepted does not depend on the seed.
+Both functions also reject a size in \code{n} or \code{frac} for a stratum that no
+reachable unit belongs to. A table that describes strata only, such as
+\code{variance}, can have extra rows, and so can a table of sample sizes keyed
+by the identifier of a parent unit, for the parent units not selected.
 
-It also checks candidate coverage, and is stricter there than
-execution: a unit reachable at one stage with no rows in the
-register the next stage samples from is refused. \code{\link[=execute]{execute()}} only warns,
-because the sample it happens to draw may never need that unit. The
-two agree on realized parents, which fail in both.
+With the default \code{on_empty = "error"} in the \code{\link[=draw]{draw()}} of the next stage,
+a unit that a stage can reach and that has no rows in the register of
+the next stage is an error in \code{validate_frame()}. \code{\link[=execute]{execute()}} gives a
+warning instead, and stops with an error only when a selected unit has
+no rows in the next register. With \code{on_empty = "warn"} or \code{"silent"},
+both functions accept such a unit, and a selected unit without rows
+gives an empty selection.
 }
 
 \section{Continuing a partial sample}{
-When \code{design} is a \code{tbl_sample} with stages left to run,
-\code{validate_frame()} checks the supplied frames against the units that
-sample actually selected, through the same transition the
-continuation would use: complete ancestry, joinable key types, no
-missing parent identifiers, and a row for every selected parent. It
-accepts the same shapes \code{\link[=execute]{execute()}} does, so one register per
-remaining stage works here as it does there. The recorded fingerprint
-and frame digest are not compared, because they describe the frame
-the executed stages drew from rather than the register the next stage
-needs.
+When \code{design} is a \code{tbl_sample} with stages left to execute,
+\code{validate_frame()} checks the frames against the units the sample
+selected, with the checks of the continuation: complete identifiers of
+the stages above, compatible key types, no missing identifier of a
+parent unit, and, under \code{on_empty = "error"}, rows for every selected
+parent unit. It accepts the
+same frames as \code{\link[=execute]{execute()}}, such as one register for each remaining
+stage. The fingerprint and the frame digest are not compared, because
+they describe the frame of the executed stages, not the register of the
+next stage.
 }
 
 \section{Preparing a second phase}{
-When \code{frame} is itself a \code{tbl_sample} (that is, the design is being
-prepared as phase 2 of a two-phase sample), \code{validate_frame()} also
-pre-flights the two-phase export requirements. It warns when the
-phase-1 sample was modified after execution, since both exports then
-refuse the second phase. Rows drawn from the phase-1 sample link to it
-by position, so they need no identifier. When a later stage of phase 2
-draws from a register of its own, the link is the compound of every
-identifier either phase declares with \code{\link[=cluster_by]{cluster_by()}} that both samples
-carry, which is the bridge \code{\link[=as_svydesign]{as_svydesign()}} builds, and it warns when
-neither phase declares an identifier the phase-1 sample carries and when
-the identifiers together do not uniquely identify phase-1 rows. Problems
-are reported as warnings rather than errors, because selection and
-weighting work without linkage. Only the export needs it.
+When \code{frame} is a \code{tbl_sample}, the design is a second phase, and
+\code{validate_frame()} also checks the requirements of the two-phase export.
+It gives a warning when the first-phase sample was modified after
+execution, because both exports then stop with an error on the second
+phase. Rows selected from the first-phase sample are linked to it by
+position, and require no identifier. When a later stage of the second
+phase uses a separate register, the link is the combination of the
+identifiers declared with \code{\link[=cluster_by]{cluster_by()}} in either phase and present in
+both samples, as in \code{\link[=as_svydesign]{as_svydesign()}}. \code{validate_frame()} gives a warning
+when no declared identifier is present in the first-phase sample, and
+when the identifiers do not identify the first-phase rows. These are
+warnings, because selection and weighting do not use the link, and only
+the export requires it.
 
-A previous-phase sample also carries identifiers that later stages
-must keep. One that varies inside a sampling unit cannot be carried,
-and is refused here for the same reason \code{\link[=execute]{execute()}} refuses it: a
-clustered stage keeps one representative row, so by the time anything
-downstream looks, the disagreement is gone.
+An identifier of the first-phase sample that varies within a sampling
+unit of the second phase is rejected, as in \code{\link[=execute]{execute()}}, because a
+clustered stage keeps one row per unit and the other values would be
+lost.
 }
 
 \examples{
-# A design stratified by region, with PPS on household counts
+## A stratified PPS design
 design <- sampling_design() |>
   stratify_by(region) |>
   cluster_by(ea_id) |>
   draw(n = 10, method = "pps_brewer", mos = households)
 
-# Validate against bfa_eas (should pass)
+## A frame that passes
 validate_frame(design, bfa_eas)
 
-# Create a frame missing required variables (will fail)
+## A frame without the variables of the design
 bad_frame <- data.frame(id = 1:100, value = rnorm(100))
 try(validate_frame(design, bad_frame))
 
-# Validate only specific stages of a multi-stage design
+## Some stages of a two-stage design
 zwe_frame <- zwe_eas |>
   dplyr::mutate(district_hh = sum(households), .by = district)
 
@@ -191,27 +186,26 @@ multi_design <- sampling_design() |>
   add_stage(label = "EAs") |>
     draw(n = 10)
 
-# Validate stage 1 only
 validate_frame(multi_design, zwe_frame, stages = 1)
 
-# One register per stage: a list, in the order execute() receives them
+## One register per stage, as a list in stage order
 districts <- zwe_frame |>
   dplyr::distinct(district, district_hh)
 validate_frame(multi_design, list(districts, zwe_eas))
 
-# A partial sample validates the register that would continue it
+## The register that continues a partial sample
 stage1 <- execute(multi_design, districts, stages = 1, seed = 5)
 validate_frame(stage1, zwe_eas)
 
-# Designs restored from a file also check the stored frame fingerprint
+## The frame fingerprint of a restored design
 path <- tempfile(fileext = ".json")
 write_design(design, path, frame = bfa_eas)
 restored <- read_design(path)
 
-# Same frame, no message
+# The same frame gives no message.
 validate_frame(restored, bfa_eas)
 
-# A modified frame passes validation with an informational message
+# A modified frame passes, with a message.
 validate_frame(restored, bfa_eas[-1, ])
 unlink(path)
 

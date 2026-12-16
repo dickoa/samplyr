@@ -401,7 +401,7 @@ test_that("cluster stages store the anonymous unit registry", {
   expect_identical(st2$pools$scope[!executed], rep("universe", 16))
 })
 
-test_that("the unit registry chances reconcile with sample weights", {
+test_that("the values of the unit registry agree with the sample weights", {
   s <- sampling_design() |>
     add_stage() |>
     stratify_by(stratum) |>
@@ -420,7 +420,7 @@ test_that("the unit registry chances reconcile with sample weights", {
       as.data.frame(s)[, c("cluster", ".weight_1")]
     )$.weight_1
   expect_equal(sort(sel_chance), sort(weight_chance), tolerance = 1e-10)
-  # Unselected units keep their resolved chances.
+  # Unselected units keep their resolved first-order values.
   expect_identical(nrow(st1$units), 24L)
   expect_equal(
     sum(st1$units$chance[st1$units$pool_id == 1]),
@@ -428,7 +428,7 @@ test_that("the unit registry chances reconcile with sample weights", {
   )
 })
 
-test_that("full mode keeps exact unit chances for element PPS stages", {
+test_that("full mode keeps the exact inclusion probabilities of units for element PPS stages", {
   s <- sampling_design() |>
     draw(n = 10, method = "pps_brewer", mos = mos) |>
     execute(test_frame, seed = 10, frame_digest = "full")
@@ -444,7 +444,7 @@ test_that("full mode keeps exact unit chances for element PPS stages", {
 })
 
 test_that("an element stage cannot be a parent stage", {
-  # An element stage leaves a following stage no parent unit.
+  # After an element stage, a following stage has no parent unit.
   frame <- data.frame(
     id = 1:200,
     region = rep(c("North", "South"), each = 100),
@@ -465,7 +465,7 @@ test_that("an element stage cannot be a parent stage", {
 
 ## Fixture 8: on_empty designs (empty pools stay present)
 
-test_that("a zero-selection realization keeps its pool in the digest", {
+test_that("the pool of a zero-selection realization is kept in the digest", {
   frame <- data.frame(id = 1:4, y = 1)
   s <- withr::with_seed(
     30,
@@ -484,7 +484,7 @@ test_that("a zero-selection realization keeps its pool in the digest", {
   expect_equal(fs$n_realized, 0)
 })
 
-test_that("stages never reached are absent from the digest", {
+test_that("stages not executed are absent from the digest", {
   # Stage 2 never executes, so it is absent rather than zero-filled.
   s <- sampling_design() |>
     add_stage() |>
@@ -654,9 +654,9 @@ test_that("a second phase records the phase-1 sample as its universe", {
 
 ## Fixture 10: registered custom methods
 
-test_that("custom WOR methods pass their resolved chances through", {
+test_that("the resolved inclusion probabilities of custom WOR methods are recorded", {
   on.exit(sondage::unregister_method("digest_wor"), add = TRUE)
-  # Deterministic: always takes the n largest-chance units.
+  # Deterministic: always selects the n units with the largest values.
   sondage::register_method(
     "digest_wor",
     "wor",
@@ -672,7 +672,8 @@ test_that("custom WOR methods pass their resolved chances through", {
   st <- d$stages[[1]]
   expect_identical(st$chance_kind, "inclusion_probability")
   expect_identical(st$storage, "units")
-  # The recorded chances are exactly those handed to the registered method.
+  # The recorded first-order values are exactly those passed to the registered
+  # method.
   expect_equal(
     st$units$chance,
     sondage::inclusion_prob(test_frame$mos, 10),
@@ -726,7 +727,7 @@ test_that("custom random-size methods retain their nominal target", {
   expect_identical(p$n_realized, nrow(s))
 })
 
-test_that("custom balanced methods record chances and diagnostics", {
+test_that("the inclusion probabilities and diagnostics of custom balanced methods are recorded", {
   on.exit(sondage::unregister_method("digest_bal"), add = TRUE)
   # Delegates to the cube landing so it behaves like a real method.
   sondage::register_method(
@@ -771,7 +772,7 @@ test_that("custom cluster selection keeps registry and linkage", {
   st1 <- d$stages[[1]]
   expect_identical(st1$storage, "units")
   expect_identical(nrow(st1$units), 24L)
-  # samplyr computes the chances of unreached pools for registered methods.
+  # For registered methods, samplyr computes the values of unreached pools.
   p2 <- d$stages[[2]]$pools
   expect_setequal(
     p2$parent_unit[p2$chance_status != "design_resolved"],
@@ -858,7 +859,7 @@ test_that("resolved expansion is observational", {
 
 ## sample_row locator and parent_occurrence
 
-test_that("the final-stage trace carries a verified sample_row", {
+test_that("the final-stage trace records a verified sample_row", {
   s <- sampling_design() |>
     add_stage() |>
     stratify_by(stratum) |>
@@ -889,7 +890,7 @@ test_that("the final-stage trace carries a verified sample_row", {
   expect_identical(sel1$sample_row, seq_len(nrow(s1)))
 })
 
-test_that("cluster-final stages carry no sample_row", {
+test_that("no sample_row is recorded for cluster-final stages", {
   s <- sampling_design() |>
     cluster_by(cluster) |>
     draw(n = 6) |>
@@ -1018,7 +1019,7 @@ test_that("spatial stages record coordinate metadata, not coordinates", {
 
 test_that("the synthetic three-stage design yields the expected scope chain", {
   frame <- synth_three_stage_frame()
-  # One stage-3 village holds fewer units than the take, capping a pool.
+  # One stage-3 village has fewer units than the sample size, which caps a pool.
   s <- suppressWarnings(
     synth_three_stage_design() |> execute(frame, seed = 7),
     classes = "samplyr_warning_size_capped"
@@ -1053,7 +1054,7 @@ test_that("the synthetic three-stage design yields the expected scope chain", {
 
 ## Fixture 10b: probabilities declarations (sondage >= 0.8.7)
 
-test_that("an unknown-probabilities method is refused at draw", {
+test_that("an unknown-probabilities method is rejected by draw()", {
   on.exit(sondage::unregister_method("weight_only"), add = TRUE)
   # Treats pik as a selection weight, so 1/pik design weights are biased.
   sondage::register_method(
@@ -1064,11 +1065,68 @@ test_that("an unknown-probabilities method is refused at draw", {
     },
     probabilities = "unknown"
   )
-  expect_error(
+  cnd <- expect_error(
     sampling_design() |>
       draw(n = 10, method = "pps_weight_only", mos = mos),
     class = "samplyr_error_unknown_probabilities"
   )
+  expect_match(
+    conditionMessage(cnd),
+    "sondage::unregister_method(\"weight_only\")",
+    fixed = TRUE
+  )
+
+  # The recovery in the message gives a design that draw() accepts.
+  sondage::unregister_method("weight_only")
+  sondage::register_method(
+    "weight_only",
+    "wor",
+    sample_fn = function(pik, n = NULL, prn = NULL, ...) {
+      sample.int(length(pik), size = n, prob = pik)
+    },
+    probabilities = "approximate"
+  )
+  expect_s3_class(
+    sampling_design() |> draw(n = 10, method = "pps_weight_only", mos = mos),
+    "sampling_design"
+  )
+})
+
+test_that("the recovery of an unknown-probabilities WR method works", {
+  on.exit(sondage::unregister_method("weight_only_wr"), add = TRUE)
+  # A with-replacement sampler receives the expected hits, not pik.
+  sampler <- function(hits, n = NULL, prn = NULL, ...) {
+    sample.int(length(hits), size = n, replace = TRUE, prob = hits)
+  }
+  sondage::register_method(
+    "weight_only_wr",
+    "wr",
+    sample_fn = sampler,
+    probabilities = "unknown"
+  )
+  build <- function() {
+    sampling_design() |>
+      draw(n = 5, method = "pps_weight_only_wr", mos = size)
+  }
+  cnd <- expect_error(build(), class = "samplyr_error_unknown_probabilities")
+  msg <- cli::ansi_strip(conditionMessage(cnd))
+  expect_match(msg, "expected numbers of hits it receives", fixed = TRUE)
+  expect_no_match(msg, "`pik`", fixed = TRUE)
+  expect_match(
+    msg,
+    "sondage::unregister_method(\"weight_only_wr\")",
+    fixed = TRUE
+  )
+
+  sondage::unregister_method("weight_only_wr")
+  sondage::register_method(
+    "weight_only_wr",
+    "wr",
+    sample_fn = sampler,
+    probabilities = "exact"
+  )
+  s <- execute(build(), data.frame(id = 1:6, size = 1:6), seed = 12)
+  expect_identical(nrow(s), 5L)
 })
 
 test_that("a declared exact tier records pik", {
@@ -1118,7 +1176,7 @@ test_that("rows group by value, and values that print alike share a group", {
   expect_identical(grouped$rows, list(c(1L, 5L), c(2L, 4L, 6L), 3L))
 })
 
-test_that("a certainty-plan take stage keeps its digest without a warning", {
+test_that("the digest of a stage sampled within PSUs under a certainty plan is kept without a warning", {
   plan <- certainty_plan_fixture()
   design <- sampling_design() |>
     add_stage() |>
@@ -1135,7 +1193,7 @@ test_that("a certainty-plan take stage keeps its digest without a warning", {
   expect_identical(digest$stages[[2]]$scope, "eligible")
 })
 
-test_that("unreached cluster pools of unequal size resolve each unit's chance", {
+test_that("the inclusion probability of each unit is computed in unselected cluster pools of unequal size", {
   households <- c(3L, 5L, 4L, 6L, 3L, 5L)
   frame <- data.frame(psu = rep(seq_along(households), households * 2))
   frame$hh <- unlist(lapply(households, function(h) rep(seq_len(h), each = 2)))
@@ -1169,7 +1227,7 @@ test_that("unreached cluster pools of unequal size resolve each unit's chance", 
 ## the integer of the same value prints as 100000, so keys built with
 ## as.character() depended on the storage and on getOption("scipen").
 
-test_that("key text is plain digits whatever the storage and scipen", {
+test_that("key text is plain digits regardless of the storage and scipen", {
   for (scipen in c(0, 100, -9)) {
     withr::local_options(scipen = scipen)
     expect_identical(
@@ -1187,7 +1245,7 @@ test_that("key text is plain digits whatever the storage and scipen", {
       c("0.3", "123.456", "9.00719925474099e+15", "1e+20"),
       label = scipen
     )
-    # NaN stays a value apart from NA, and Inf keeps its sign.
+    # NaN stays a value distinct from NA, and Inf keeps its sign.
     expect_identical(
       key_value_text(c(NA, NaN, Inf, -Inf)),
       c(NA, "NaN", "Inf", "-Inf"),
@@ -1260,7 +1318,7 @@ test_that("whole doubles up to 2^53 are distinct keys at every digit", {
   expect_identical(length(unique(s$cl)), 2L)
   expect_identical(vctrs::vec_count(s$cl)$count, c(2L, 2L))
   expect_false(is.null(get_frame_digest(s)))
-  # Beyond 2^53, values equal to 15 digits are still refused.
+  # Beyond 2^53, values equal to 15 digits are still an error.
   frame$cl <- rep(1e16 + 2 * (1:4), each = 5)
   expect_error(
     execute(design, frame, seed = 1),
@@ -1268,7 +1326,7 @@ test_that("whole doubles up to 2^53 are distinct keys at every digit", {
   )
 })
 
-test_that("an occasion is drawn alike whatever scipen the master had", {
+test_that("an occasion is drawn identically regardless of the scipen of the master", {
   psu <- data.frame(
     psu_id = 1e5 * (1:12),
     size = rep(c(10, 12, 9), 4),

@@ -1,6 +1,7 @@
 ## Certainty-plan bridge. draw(n = plan) at a clustered, stratified stage 1
 ## fields the plan's certainty PSUs with probability one, draws the rest at
-## exactly n_psu_draw, and refuses what it cannot field before any RNG.
+## exactly n_psu_draw, and stops with an error, before any random number is
+## drawn, on a frame it cannot field.
 
 test_that("a certainty plan is fielded exactly at a clustered stage 1", {
   plan <- certainty_plan_fixture()
@@ -16,22 +17,22 @@ test_that("a certainty plan is fielded exactly at a clustered stage 1", {
   psu <- unique(s[, c("psu_id", "stratum", "N", ".weight_1", ".certainty_1")])
 
   got <- table(psu$stratum)
-  want <- plan$detail$n_psu_certain + plan$detail$n_psu_draw
+  want <- plan$integer$detail$.n_psu_certain + plan$integer$detail$.n_psu_draw
   expect_equal(as.integer(got[plan$detail$stratum]), as.integer(want))
 
   expect_setequal(
     psu$psu_id[psu$.certainty_1],
-    plan$psu$psu_id[plan$psu$certainty]
+    plan$psu$psu_id[plan$psu$.certainty]
   )
   expect_equal(unique(psu$.weight_1[psu$.certainty_1]), 1)
 
-  # Drawn PSUs carry pik = n_psu_draw * N_i / sum(N_rest).
+  # Drawn PSUs have pik = n_psu_draw * N_i / sum(N_rest).
   register <- certainty_plan_register()
   for (h in c("A", "B")) {
-    cert_ids <- plan$psu$psu_id[plan$psu$certainty & plan$psu$stratum == h]
+    cert_ids <- plan$psu$psu_id[plan$psu$.certainty & plan$psu$stratum == h]
     rest <- register[register$stratum == h & !register$psu_id %in% cert_ids, ]
     drawn <- psu[psu$stratum == h & !psu$.certainty_1, ]
-    n_draw <- plan$detail$n_psu_draw[plan$detail$stratum == h]
+    n_draw <- plan$integer$detail$.n_psu_draw[plan$integer$detail$stratum == h]
     expect_equal(drawn$.weight_1, sum(rest$N) / (n_draw * drawn$N))
   }
 
@@ -39,7 +40,7 @@ test_that("a certainty plan is fielded exactly at a clustered stage 1", {
   expect_equal(nrow(s), sum(psu$N))
 })
 
-test_that("the bridge fields a PSU-level frame the same way", {
+test_that("the PSUs selected under a certainty plan are the same from a frame of PSUs", {
   plan <- certainty_plan_fixture()
   register <- certainty_plan_register()
 
@@ -52,12 +53,14 @@ test_that("the bridge fields a PSU-level frame the same way", {
 
   expect_equal(
     as.integer(table(s$stratum)[plan$detail$stratum]),
-    as.integer(plan$detail$n_psu_certain + plan$detail$n_psu_draw)
+    as.integer(
+      plan$integer$detail$.n_psu_certain + plan$integer$detail$.n_psu_draw
+    )
   )
-  expect_true(all(plan$psu$psu_id[plan$psu$certainty] %in% s$psu_id))
+  expect_true(all(plan$psu$psu_id[plan$psu$.certainty] %in% s$psu_id))
 })
 
-test_that("every replicate holds the certainty PSUs", {
+test_that("every replicate contains the certainty PSUs", {
   plan <- certainty_plan_fixture()
   register <- certainty_plan_register()
 
@@ -71,11 +74,11 @@ test_that("every replicate holds the certainty PSUs", {
   by_rep <- split(s$psu_id, s$.replicate)
   expect_length(by_rep, 2L)
   for (ids in by_rep) {
-    expect_true(all(plan$psu$psu_id[plan$psu$certainty] %in% ids))
+    expect_true(all(plan$psu$psu_id[plan$psu$.certainty] %in% ids))
   }
 })
 
-test_that("a manual scalar stage 2 still runs under a bridge stage 1", {
+test_that("a single size at stage 2 runs below a stage 1 with a certainty plan", {
   plan <- certainty_plan_fixture()
   frame <- certainty_element_frame()
 
@@ -88,13 +91,15 @@ test_that("a manual scalar stage 2 still runs under a bridge stage 1", {
     draw(n = 10) |>
     execute(frame, seed = 7)
 
-  n_psu <- sum(plan$detail$n_psu_certain + plan$detail$n_psu_draw)
+  n_psu <- sum(
+    plan$integer$detail$.n_psu_certain + plan$integer$detail$.n_psu_draw
+  )
   expect_equal(nrow(s), n_psu * 10L)
 })
 
 ## Draw-time contract
 
-test_that("the bridge requires an exact-pik fixed-size PPS method", {
+test_that("a certainty plan requires a fixed-size PPS method that reaches the probabilities exactly", {
   plan <- certainty_plan_fixture()
   for (m in c("pps_poisson", "srswor", "pps_pareto", "systematic")) {
     expect_error(
@@ -108,7 +113,7 @@ test_that("the bridge requires an exact-pik fixed-size PPS method", {
   }
 })
 
-test_that("arguments the plan already owns are refused alongside it", {
+test_that("arguments that the plan determines are rejected with it", {
   plan <- certainty_plan_fixture()
   base <- function() {
     sampling_design() |>
@@ -144,7 +149,7 @@ test_that("arguments the plan already owns are refused alongside it", {
   )
 })
 
-test_that("the bridge requires one stratum variable and one cluster variable", {
+test_that("a certainty plan requires one stratum variable and one cluster variable", {
   plan <- certainty_plan_fixture()
   expect_error(
     sampling_design() |>
@@ -164,7 +169,7 @@ test_that("the bridge requires one stratum variable and one cluster variable", {
   expect_s3_class(err, "samplyr_error_svyplan_certainty_plan")
   expect_match(
     conditionMessage(err),
-    "names its strata in one column",
+    "requires a stage stratified by one variable",
     fixed = TRUE
   )
   expect_error(
@@ -177,7 +182,7 @@ test_that("the bridge requires one stratum variable and one cluster variable", {
   )
 })
 
-test_that("a plan without psu_id or without take_2 is refused", {
+test_that("a plan without psu_id or without take_2 is rejected", {
   register <- certainty_plan_register()
   register$psu_id <- NULL
   anonymous <- certainty_plan_fixture(psu = register)
@@ -191,7 +196,7 @@ test_that("a plan without psu_id or without take_2 is refused", {
   )
 
   old <- certainty_plan_fixture()
-  old$psu$take_2 <- NULL
+  old$psu$.take_2 <- NULL
   expect_error(
     sampling_design() |>
       add_stage() |>
@@ -204,7 +209,7 @@ test_that("a plan without psu_id or without take_2 is refused", {
 
 ## Disagreement between the plan and the executable rule
 
-test_that("a plan whose remainder would cap a PSU refuses before any RNG", {
+test_that("a plan whose remainder would cap a PSU is rejected before any random number is used", {
   bad <- certainty_disagreement_fixture()
   set.seed(101)
   state <- .Random.seed
@@ -243,7 +248,7 @@ test_that("the execute gate re-runs the disagreement check on the stored spec", 
 
 ## Frame and register reconciliation at execute
 
-test_that("a frame that disagrees with the register is refused before RNG", {
+test_that("a frame that does not match the register is rejected before any random number is used", {
   skip_if_slow()
   plan <- certainty_plan_fixture()
   frame <- certainty_element_frame()
@@ -281,7 +286,7 @@ test_that("a frame that disagrees with the register is refused before RNG", {
   refused(two_sizes)
 })
 
-test_that("validation refuses a register the plan was not solved on", {
+test_that("validation rejects a register for which the plan was not computed", {
   skip_if_slow()
   plan <- certainty_plan_fixture()
   frame <- certainty_element_frame()
@@ -331,6 +336,18 @@ test_that("validation refuses a register the plan was not solved on", {
     }
   }
   expect_length(unique(checked), 15L)
+  # A missing size is reported as such on every route, not as a mismatch.
+  for (psu in c("A01", "B04")) {
+    missing <- transform(frame, N = ifelse(psu_id == psu, NA, N))
+    for (route in names(routes)) {
+      expect_error(
+        routes[[route]](missing),
+        "contains NA values",
+        class = "samplyr_error_frame_invalid",
+        info = paste(psu, route)
+      )
+    }
+  }
   err <- expect_error(
     validate_frame(d, edits[["changed size"]]),
     class = "samplyr_error_certainty_register_mismatch"
@@ -346,8 +363,8 @@ test_that("validation refuses a register the plan was not solved on", {
     class = "samplyr_error_certainty_register_mismatch"
   )
 
-  # A continued take stage reads the selected PSUs only, and refuses one the
-  # register does not list.
+  # In a continuation of stage 2, only the selected PSUs are read, and one
+  # that the register does not list is an error.
   s1 <- execute(d, frame, stages = 1, seed = 7)
   selected <- frame[frame$psu_id %in% s1$psu_id, ]
   expect_true(validate_frame(s1, selected, stages = 2))
@@ -439,7 +456,7 @@ certainty_tampered_file <- function(path, f) {
   out
 }
 
-test_that("bridge and plain designs both write format 6", {
+test_that("designs with and without a certainty plan both write format 6", {
   d <- certainty_bridge_design()
   path <- withr::local_tempfile(fileext = ".json")
   write_design(d, path)
@@ -459,7 +476,8 @@ test_that("bridge and plain designs both write format 6", {
     6L
   )
 
-  # A format 3 file named the take `n_per_psu`. Only the current format reads.
+  # A format 3 file named the PSU sample size `n_per_psu`. Only the current
+  # format is read.
   old <- certainty_tampered_file(path, function(doc) {
     doc$format_version <- 3L
     for (k in 1:2) {
@@ -475,7 +493,7 @@ test_that("bridge and plain designs both write format 6", {
   )
 })
 
-test_that("a bridge design round-trips and executes identically", {
+test_that("a design with a certainty plan is the same after a write and a read, and executes identically", {
   plan <- certainty_plan_fixture()
   frame <- certainty_element_frame()
   d <- certainty_bridge_design(plan)
@@ -494,7 +512,7 @@ test_that("a bridge design round-trips and executes identically", {
   }
 })
 
-test_that("a design file with a plan role out of place is refused when read", {
+test_that("a design file with a plan role at the wrong stage is rejected when read", {
   d <- certainty_bridge_design()
   path <- withr::local_tempfile(fileext = ".json")
   write_design(d, path)
@@ -514,7 +532,7 @@ test_that("a design file with a plan role out of place is refused when read", {
   }
 })
 
-test_that("an executed bridge sample writes, reads, and replays", {
+test_that("an executed sample with a certainty plan is written, read and replayed", {
   plan <- certainty_plan_fixture()
   frame <- certainty_element_frame()
   s <- execute(certainty_bridge_design(plan), frame, seed = 7)
@@ -531,7 +549,7 @@ test_that("an executed bridge sample writes, reads, and replays", {
   }
 })
 
-test_that("malformed certainty blocks are refused by the reader", {
+test_that("malformed certainty blocks are rejected by the reader", {
   d <- certainty_bridge_design()
   path <- withr::local_tempfile(fileext = ".json")
   write_design(d, path)
@@ -600,7 +618,8 @@ test_that("a shape-valid but inconsistent file is caught at the execute gate", {
   path <- withr::local_tempfile(fileext = ".json")
   write_design(certainty_bridge_design(plan), path, frame = frame)
 
-  # A changed register size reads fine and is refused against the frame.
+  # A changed register size is read, and the check against the frame stops
+  # with an error.
   resized <- certainty_tampered_file(path, function(doc) {
     doc$design$stages[[1]]$draw$certainty_plan$register[[2]]$N <- 999
     doc$design$stages[[2]]$draw$certainty_plan$register[[2]]$N <- 999
@@ -621,7 +640,7 @@ test_that("a shape-valid but inconsistent file is caught at the execute gate", {
     class = "samplyr_error_svyplan_certainty_plan"
   )
 
-  # A take stage carrying a different register than stage 1 selects under.
+  # A stage 2 with a register different from the one of stage 1.
   forked <- certainty_tampered_file(path, function(doc) {
     doc$design$stages[[2]]$draw$certainty_plan$register[[3]]$N <- 777
     doc
@@ -634,7 +653,7 @@ test_that("a shape-valid but inconsistent file is caught at the execute gate", {
 
 ## Stage 2: the plan's per-PSU takes
 
-test_that("the take stage reproduces the operational design exactly", {
+test_that("the stage within PSUs reproduces the operational design exactly", {
   plan <- certainty_plan_fixture()
   frame <- certainty_element_frame()
 
@@ -647,13 +666,13 @@ test_that("the take stage reproduces the operational design exactly", {
     draw(n = plan) |>
     execute(frame, seed = 7)
 
-  # Each PSU contributes exactly its take, so stratum totals equal n_int.
-  expect_equal(nrow(s), sum(plan$detail$n_int))
+  # Each PSU contributes exactly its sample size, so stratum totals equal n_int.
+  expect_equal(nrow(s), sum(plan$integer$detail$.n))
   expect_equal(
     as.integer(table(s$stratum)[plan$detail$stratum]),
-    as.integer(plan$detail$n_int)
+    as.integer(plan$integer$detail$.n)
   )
-  takes <- stats::setNames(plan$psu$take_2, plan$psu$psu_id)
+  takes <- stats::setNames(plan$psu$.take_2, plan$psu$psu_id)
   per_psu <- table(s$psu_id)
   expect_equal(
     as.integer(per_psu),
@@ -665,7 +684,7 @@ test_that("the take stage reproduces the operational design exactly", {
   expect_equal(w$.weight, w$.weight_1 * w$.weight_2)
 })
 
-test_that("a stratified take stage splits each take with alloc, preserving it", {
+test_that("a stratified stage within PSUs allocates the number of units of each PSU with alloc and keeps the total", {
   plan <- certainty_plan_fixture()
   frame <- certainty_element_frame()
 
@@ -679,9 +698,10 @@ test_that("a stratified take stage splits each take with alloc, preserving it", 
     draw(n = plan) |>
     execute(frame, seed = 7)
 
-  # The allocation runs within each pool and must hand back the take whole.
-  expect_equal(nrow(s), sum(plan$detail$n_int))
-  takes <- stats::setNames(plan$psu$take_2, plan$psu$psu_id)
+  # The allocation runs within each pool and must return the full PSU sample
+  # size.
+  expect_equal(nrow(s), sum(plan$integer$detail$.n))
+  takes <- stats::setNames(plan$psu$.take_2, plan$psu$psu_id)
   per_psu <- table(s$psu_id)
   expect_equal(
     as.integer(per_psu),
@@ -693,7 +713,7 @@ test_that("a stratified take stage splits each take with alloc, preserving it", 
   expect_gt(sum(cells[, "f"] != cells[, "m"]), 0)
 })
 
-test_that("a continuation applies the takes to the stage-1 result", {
+test_that("a continuation applies the numbers of units per PSU to the result of stage 1", {
   plan <- certainty_plan_fixture()
   frame <- certainty_element_frame()
   d <- sampling_design() |>
@@ -706,8 +726,8 @@ test_that("a continuation applies the takes to the stage-1 result", {
 
   s1 <- execute(d, frame, stages = 1, seed = 7)
   s2 <- execute(s1, frame, seed = 8)
-  expect_equal(nrow(s2), sum(plan$detail$n_int))
-  takes <- stats::setNames(plan$psu$take_2, plan$psu$psu_id)
+  expect_equal(nrow(s2), sum(plan$integer$detail$.n))
+  takes <- stats::setNames(plan$psu$.take_2, plan$psu$psu_id)
   per_psu <- table(s2$psu_id)
   expect_equal(
     as.integer(per_psu),
@@ -715,7 +735,7 @@ test_that("a continuation applies the takes to the stage-1 result", {
   )
 })
 
-test_that("the two-stage bridge exports with certainty intact", {
+test_that("a two-stage design with a certainty plan is exported with its certainty PSUs", {
   skip_if_not_installed("survey")
   plan <- certainty_plan_fixture()
   frame <- certainty_element_frame()
@@ -736,7 +756,7 @@ test_that("the two-stage bridge exports with certainty intact", {
   expect_equal(unname(stats::weights(e)), s$.weight)
 })
 
-test_that("take-stage contexts the bridge does not serve are refused", {
+test_that("designs within PSUs that a certainty plan does not support are rejected", {
   plan <- certainty_plan_fixture()
   stage2 <- function() {
     sampling_design() |>
@@ -747,7 +767,8 @@ test_that("take-stage contexts the bridge does not serve are refused", {
       add_stage()
   }
 
-  # Bare stratification would draw the take per cell, so alloc states the split.
+  # Stratification alone would draw the PSU sample size in each cell, so alloc
+  # gives the split.
   expect_error(
     stage2() |> stratify_by(sex) |> draw(n = plan),
     class = "samplyr_error_svyplan_certainty_plan"
@@ -773,7 +794,7 @@ test_that("take-stage contexts the bridge does not serve are refused", {
     stage2() |> draw(n = certainty_plan_fixture(certainty_altered_register())),
     class = "samplyr_error_svyplan_certainty_plan"
   )
-  # Without a bridged stage 1 the takes have no selection to sit inside.
+  # Without a bridged stage 1, the PSU sample sizes apply to no selection.
   expect_error(
     sampling_design() |>
       add_stage() |>
@@ -815,15 +836,15 @@ segment_design <- function(plan, per_psu = 1) {
     add_stage()
 }
 
-test_that("one segment per PSU takes the plan's take inside it", {
+test_that("with one segment per PSU, the plan's number of units is selected within the segment", {
   plan <- certainty_plan_fixture()
   s <- segment_design(plan) |>
     draw(n = plan) |>
     execute(segment_frame(), seed = 1)
   per_psu <- table(s$psu_id)
-  takes <- stats::setNames(plan$psu$take_2, plan$psu$psu_id)
+  takes <- stats::setNames(plan$psu$.take_2, plan$psu$psu_id)
   expect_identical(as.integer(per_psu), as.integer(takes[names(per_psu)]))
-  # One segment of each PSU, and its take drawn with equal chances in it.
+  # One segment of each PSU, and an equal-probability draw within it.
   expect_true(all(
     tapply(s$segment, s$psu_id, function(x) {
       length(unique(x))
@@ -836,7 +857,39 @@ test_that("one segment per PSU takes the plan's take inside it", {
   )
 })
 
-test_that("below a stage that keeps more than one unit the refusal names the take table", {
+# A stage of n = 1 by a random-size method was taken as one unit per PSU,
+# so PSUs that selected two or three segments drew the plan's number of
+# units in each of them.
+test_that("a random-size stage of one expected unit per PSU does not take the plan", {
+  plan <- certainty_plan_fixture()
+  # fmt: skip
+  upper <- sampling_design() |>
+    add_stage() |>
+      stratify_by(stratum) |>
+      cluster_by(psu_id) |>
+      draw(n = plan, method = "pps_systematic", mos = N) |>
+    add_stage() |>
+      cluster_by(segment)
+  segments <- list(
+    draw(upper, n = 1, method = "bernoulli", on_empty = "silent"),
+    draw(
+      upper,
+      n = 1,
+      method = "pps_poisson",
+      mos = segment_size,
+      on_empty = "silent"
+    )
+  )
+  for (d in segments) {
+    expect_error(
+      d |> add_stage() |> draw(n = plan),
+      "exactly one unit per PSU",
+      class = "samplyr_error_svyplan_certainty_plan"
+    )
+  }
+})
+
+test_that("below a stage that keeps more than one unit, the error names the table of sizes", {
   plan <- certainty_plan_fixture()
   segments <- segment_design(plan, per_psu = 2)
   err <- expect_error(
@@ -853,7 +906,7 @@ test_that("below a stage that keeps more than one unit the refusal names the tak
   # The route it names fields each PSU's take, split over its two segments.
   takes <- data.frame(
     psu_id = plan$psu$psu_id,
-    n = ceiling(plan$psu$take_2 / 2)
+    n = ceiling(plan$psu$.take_2 / 2)
   )
   s <- segments |>
     stratify_by(psu_id) |>
@@ -877,7 +930,7 @@ test_that("below a stage that keeps more than one unit the refusal names the tak
 
 ## The printed design shows the plan's sizes
 
-test_that("the print shows a certainty plan's classification and takes", {
+test_that("the print shows the certainty classification and the numbers of units per PSU", {
   plan <- certainty_plan_fixture()
   d <- sampling_design() |>
     add_stage() |>
@@ -888,15 +941,15 @@ test_that("the print shows a certainty plan's classification and takes", {
     draw(n = plan)
   printed <- cli::ansi_strip(utils::capture.output(print(d)))
 
-  n_certain <- sum(plan$psu$certainty)
-  n_drawn <- sum(plan$detail$n_psu_draw)
+  n_certain <- sum(plan$psu$.certainty)
+  n_drawn <- sum(plan$integer$detail$.n_psu_draw)
   expect_equal(c(n_certain, n_drawn), c(9, 4))
   expect_true(any(grepl(
     "n = <svyplan plan, 9 certainty, 4 drawn, per stratum>",
     printed,
     fixed = TRUE
   )))
-  takes <- range(plan$psu$take_2)
+  takes <- range(plan$psu$.take_2)
   expect_equal(takes, c(9, 26))
   expect_true(any(grepl(
     "n = <svyplan plan, 9 to 26 per psu_id>",
@@ -924,8 +977,8 @@ test_that("the print shows the zone size of a zoned plan", {
 
   expected <- sprintf(
     "n = <svyplan plan, %d certainty, %d drawn, 2 per zone, per stratum>",
-    sum(plan$psu$certainty),
-    sum(plan$detail$n_psu_draw)
+    sum(plan$psu$.certainty),
+    sum(plan$integer$detail$.n_psu_draw)
   )
   expect_true(any(grepl(expected, printed, fixed = TRUE)))
 })
@@ -949,7 +1002,7 @@ test_that("joint expectations give certainty PSUs probability one", {
   expect_equal(d[!psu$.certainty_1], 1 / psu$.weight_1[!psu$.certainty_1])
 })
 
-test_that("the disagreement gate uses the tolerance selection uses", {
+test_that("the disagreement check applies the tolerance of selection", {
   # The sizes sum exactly on every platform, so 3 / sum falls 1e-15 short of one.
   register <- data.frame(
     psu_id = c("a", "b", "c", "d"),
@@ -968,7 +1021,7 @@ test_that("the disagreement gate uses the tolerance selection uses", {
   expect_match(conditionMessage(err), "\"b\"", fixed = TRUE)
 })
 
-test_that("an unzoned plan selects the same sample as before zones existed", {
+test_that("the sample under an unzoned plan is the sample without zones", {
   plan <- certainty_plan_fixture()
   frame <- certainty_element_frame()
   pins <- c(
@@ -996,11 +1049,11 @@ test_that("an unzoned plan selects the same sample as before zones existed", {
 ## Zoned plans. svyplan's n_psu_per_zone = 2 cuts each stratum's remainder
 ## into zones, and stage 1 draws two PSUs from every zone.
 
-test_that("a zoned plan draws two PSUs from every zone at the planned chances", {
+test_that("two PSUs are selected from every zone of a zoned plan with the planned probabilities", {
   plan <- certainty_zone_fixture()
   frame <- certainty_element_frame(certainty_zone_register())
   pik <- certainty_zone_pik(plan)
-  zoned <- !plan$psu$certainty
+  zoned <- !plan$psu$.certainty
   for (method in certainty_bridge_methods) {
     s <- execute(certainty_zone_design(plan, method), frame, seed = 5)
     psu <- unique(as.data.frame(s)[,
@@ -1010,7 +1063,7 @@ test_that("a zoned plan draws two PSUs from every zone at the planned chances", 
 
     expect_setequal(
       psu$psu_id[psu$.certainty_1],
-      plan$psu$psu_id[plan$psu$certainty]
+      plan$psu$psu_id[plan$psu$.certainty]
     )
     expect_identical(psu$.zone_1, plan$psu$.zone[at], label = method)
     drawn <- psu[!psu$.certainty_1, ]
@@ -1026,12 +1079,12 @@ test_that("a zoned plan draws two PSUs from every zone at the planned chances", 
     expect_equal(1 / psu$.weight_1, pik[at], tolerance = 1e-12)
     expect_identical(
       as.vector(table(s$stratum)[plan$detail$stratum]),
-      as.integer(plan$detail$n_int)
+      as.integer(plan$integer$detail$.n)
     )
   }
 })
 
-test_that("zones are drawn in a fixed order, so a seed fixes the sample", {
+test_that("zones are selected in a fixed order, so a seed fixes the sample", {
   plan <- certainty_zone_fixture()
   frame <- certainty_element_frame(certainty_zone_register())
   pins <- c(
@@ -1091,7 +1144,7 @@ test_that("a zoned sample does not depend on the frame digest mode", {
   expect_identical(key(none), key(full))
 })
 
-test_that("the digest gives a zoned pool the chances selection uses", {
+test_that("the digest records the selection probabilities of a zoned pool", {
   plan <- certainty_zone_fixture()
   register <- certainty_zone_register()
   frame <- certainty_element_frame(register)
@@ -1108,7 +1161,7 @@ test_that("the digest gives a zoned pool the chances selection uses", {
   expect_equal(ed$chance, pik, tolerance = 1e-12)
 })
 
-test_that("a zoned sample exports one variance stratum per zone", {
+test_that("a zoned sample is exported with one variance stratum per zone", {
   skip_if_not_installed("survey")
   plan <- certainty_zone_fixture()
   frame <- certainty_element_frame(certainty_zone_register())
@@ -1137,7 +1190,7 @@ test_that("a zoned sample exports one variance stratum per zone", {
   expect_no_warning(survey::svymean(~y, e))
 })
 
-test_that("a zoned stage's joint expectations need the frame", {
+test_that("the joint expectations of a zoned stage require the frame", {
   plan <- certainty_zone_fixture()
   frame <- certainty_element_frame(certainty_zone_register())
   s <- execute(certainty_zone_design(plan), frame, seed = 4)
@@ -1153,7 +1206,8 @@ test_that("a zoned stage's joint expectations need the frame", {
 
 ## The exact joint inclusion probabilities of systematic PPS: a unit is
 ## taken when one of the points u, u + 1, ... falls in its stretch of the
-## cumulated chances, so pi_ij is the measure of the starts u that take both.
+## cumulated probabilities, so pi_ij is the measure of the starts u that select
+## both.
 systematic_jip <- function(pik) {
   ends <- cumsum(pik)
   starts <- ends - pik
@@ -1186,7 +1240,7 @@ test_that("a two-per-zone systematic stage has the exact joint probabilities", {
   expected <- outer(pik[at], pik[at])
   diag(expected) <- pik[at]
   # Each zone in register order, which is the frame's order.
-  for (key in unique(paste(reg$stratum, reg$.zone)[!reg$certainty])) {
+  for (key in unique(paste(reg$stratum, reg$.zone)[!reg$.certainty])) {
     members <- which(paste(reg$stratum, reg$.zone) == key)
     zone_jip <- systematic_jip(pik[members])
     pos <- which(at %in% members)
@@ -1199,7 +1253,7 @@ test_that("a two-per-zone systematic stage has the exact joint probabilities", {
   expect_equal(jip, expected, tolerance = 1e-12)
 })
 
-test_that("a zoned pool's joint matrix keeps the fixed-size identity", {
+test_that("the joint matrix of a zoned pool satisfies the fixed-size identity", {
   plan <- certainty_zone_fixture()
   a <- plan$psu$stratum == "A"
   pik <- certainty_zone_pik(plan)[a]
@@ -1218,10 +1272,10 @@ test_that("a zoned pool's joint matrix keeps the fixed-size identity", {
   }
 })
 
-test_that("zoned joint probabilities agree with repeated zoned draws", {
+test_that("zoned joint probabilities agree with repeated zoned selections", {
   skip_if_slow()
   plan <- certainty_zone_fixture()
-  rest <- plan$psu$stratum == "A" & !plan$psu$certainty
+  rest <- plan$psu$stratum == "A" & !plan$psu$.certainty
   mos <- plan$psu$N[rest]
   zone <- plan$psu$.zone[rest]
   pik <- 2 * mos / ave(mos, zone, FUN = sum)
@@ -1251,7 +1305,7 @@ test_that("zoned joint probabilities agree with repeated zoned draws", {
   }
 })
 
-test_that("a plan whose zones break the design is refused at draw()", {
+test_that("a plan whose zones do not form a valid design is rejected by draw()", {
   plan <- certainty_zone_fixture()
   refused <- function(p) {
     expect_error(
@@ -1294,7 +1348,7 @@ test_that("a plan whose zones break the design is refused at draw()", {
   refused(p)
   # The detail's zone count disagrees with the draw.
   p <- plan
-  p$detail$n_zone[p$detail$stratum == "A"] <- 3
+  p$integer$detail$.n_zone[p$integer$detail$stratum == "A"] <- 3
   refused(p)
 })
 
@@ -1309,8 +1363,8 @@ test_that("the zone checks run again at the execute gate, before RNG", {
     expect_identical(state, .Random.seed)
   }
 
-  # Both stages carry the register, and the take stage checks it is the
-  # select stage's, so each edit goes to both to reach the zone checks.
+  # Both stages have the register, and the one of stage 2 is checked against
+  # stage 1, so each edit goes to both to reach the zone checks.
   tamper <- function(d, edit) {
     for (k in 1:2) {
       d$stages[[k]]$draw_spec$certainty_plan <-
@@ -1406,7 +1460,7 @@ test_that("a zoned design writes, reads, executes and replays identically", {
   }
 })
 
-test_that("the reader refuses zones and their count recorded apart", {
+test_that("the reader rejects zones recorded without their number per zone", {
   d <- certainty_zone_design()
   path <- withr::local_tempfile(fileext = ".json")
   write_design(d, path)
@@ -1467,11 +1521,11 @@ pair_design_frame <- function() {
   certainty_element_frame(certainty_pair_register())
 }
 
-test_that("a one-per-zone plan draws one PSU from every zone at the planned chances", {
+test_that("one PSU is selected from every zone of a one-per-zone plan with the planned probabilities", {
   plan <- certainty_pair_fixture()
   frame <- pair_design_frame()
   pik <- certainty_zone_pik(plan)
-  cells <- unique(paste(plan$psu$stratum, plan$psu$.zone)[!plan$psu$certainty])
+  cells <- unique(paste(plan$psu$stratum, plan$psu$.zone)[!plan$psu$.certainty])
   for (method in certainty_bridge_methods) {
     expect_no_warning(
       s <- execute(certainty_zone_design(plan, method), frame, seed = 5)
@@ -1483,19 +1537,19 @@ test_that("a one-per-zone plan draws one PSU from every zone at the planned chan
         ".weight_1",
         ".certainty_1",
         ".zone_1",
-        ".variance_group_1"
+        ".variance_stratum_1"
       )
     ])
     at <- match(psu$psu_id, plan$psu$psu_id)
 
     expect_setequal(
       psu$psu_id[psu$.certainty_1],
-      plan$psu$psu_id[plan$psu$certainty]
+      plan$psu$psu_id[plan$psu$.certainty]
     )
     expect_identical(psu$.zone_1, plan$psu$.zone[at], label = method)
     expect_identical(
-      psu$.variance_group_1,
-      plan$psu$.variance_group[at],
+      psu$.variance_stratum_1,
+      plan$psu$.variance_stratum[at],
       label = method
     )
     drawn <- psu[!psu$.certainty_1, ]
@@ -1504,21 +1558,21 @@ test_that("a one-per-zone plan draws one PSU from every zone at the planned chan
     expect_equal(1 / psu$.weight_1, pik[at], tolerance = 1e-12)
     expect_identical(
       as.vector(table(s$stratum)[plan$detail$stratum]),
-      as.integer(plan$detail$n_int)
+      as.integer(plan$integer$detail$.n)
     )
   }
 })
 
-test_that("a one-per-zone sample is fixed by its seed, whatever the digest mode", {
+test_that("a one-per-zone sample is fixed by its seed with every digest mode", {
   plan <- certainty_pair_fixture()
   frame <- pair_design_frame()
-  # At one draw, sondage's systematic, Brewer and Sampford draws read the
+  # At one draw, sondage's systematic, Brewer and Sampford methods use the
   # same uniform the same way, so they select the same PSUs.
   pins <- c(
-    pps_systematic = "fb0c200636c30b34d588bcd74360a3bf",
-    pps_brewer = "fb0c200636c30b34d588bcd74360a3bf",
-    pps_cps = "972a8ad0b5ef30f7f850fbc5968f0fd1",
-    pps_sampford = "fb0c200636c30b34d588bcd74360a3bf"
+    pps_systematic = "809201db68834a20daab35bdecae6220",
+    pps_brewer = "809201db68834a20daab35bdecae6220",
+    pps_cps = "3e2df51423c672a79a6d6e5451d3c319",
+    pps_sampford = "809201db68834a20daab35bdecae6220"
   )
   for (method in certainty_bridge_methods) {
     d <- certainty_zone_design(plan, method)
@@ -1529,7 +1583,7 @@ test_that("a one-per-zone sample is fixed by its seed, whatever the digest mode"
   }
 })
 
-test_that("the digest gives a one-per-zone pool the chances selection uses", {
+test_that("the digest records the selection probabilities of a one-per-zone pool", {
   plan <- certainty_pair_fixture()
   register <- certainty_pair_register()
   frame <- certainty_element_frame(register)
@@ -1545,7 +1599,7 @@ test_that("the digest gives a one-per-zone pool the chances selection uses", {
   expect_equal(ed$chance, pik, tolerance = 1e-12)
 })
 
-test_that("a one-per-zone plan counts single selections per variance group", {
+test_that("a one-per-zone plan counts single selections per variance stratum", {
   plan <- certainty_pair_fixture()
   frame <- pair_design_frame()
   s <- expect_no_message(
@@ -1563,7 +1617,7 @@ test_that("a one-per-zone plan counts single selections per variance group", {
   )
 })
 
-test_that("a plan whose variance groups break the design is refused at draw()", {
+test_that("a plan whose variance strata do not form a valid design is rejected by draw()", {
   plan <- certainty_pair_fixture()
   refused <- function(p, pattern) {
     expect_error(
@@ -1580,41 +1634,41 @@ test_that("a plan whose variance groups break the design is refused at draw()", 
   in_zone <- function(p, h, z) p$psu$stratum == h & p$psu$.zone %in% z
 
   p <- plan
-  p$psu$.variance_group <- NULL
-  refused(p, "records no variance groups")
+  p$psu$.variance_stratum <- NULL
+  refused(p, "must record the variance stratum of each zone")
 
   p <- certainty_zone_fixture()
-  p$psu$.variance_group <- ifelse(is.na(p$psu$.zone), NA_integer_, 1L)
-  refused(p, "only a plan drawing one PSU per zone")
+  p$psu$.variance_stratum <- ifelse(is.na(p$psu$.zone), NA_integer_, 1L)
+  refused(p, "only a plan that selects one PSU per zone")
 
   p <- plan
-  p$psu$.variance_group[p$psu$psu_id == "A01"] <- 1L
-  refused(p, "a group without a zone")
+  p$psu$.variance_stratum[p$psu$psu_id == "A01"] <- 1L
+  refused(p, "a variance stratum without a zone")
 
   p <- plan
-  p$psu$.variance_group[which(in_zone(p, "A", 1))[1]] <- 2L
-  refused(p, "is split across variance groups")
+  p$psu$.variance_stratum[which(in_zone(p, "A", 1))[1]] <- 2L
+  refused(p, "is split between variance strata")
 
   p <- plan
-  p$psu$.variance_group[p$psu$.variance_group %in% 4] <- 5L
+  p$psu$.variance_stratum[p$psu$.variance_stratum %in% 4] <- 5L
   refused(p, "numbered from 1 without gaps")
 
   # Zone A2 joins group 2, so group 1 is left with one zone.
   p <- plan
-  p$psu$.variance_group[in_zone(p, "A", 2)] <- 2L
-  refused(p, "group 1 holds 1 zone")
+  p$psu$.variance_stratum[in_zone(p, "A", 2)] <- 2L
+  refused(p, "Variance stratum 1 has 1 zone")
 
   # Groups 3 and 4 merged, A's last two zones with the triple of B and C.
   p <- plan
-  p$psu$.variance_group[p$psu$.variance_group %in% 4] <- 3L
-  refused(p, "group 3 holds 5 zones")
+  p$psu$.variance_stratum[p$psu$.variance_stratum %in% 4] <- 3L
+  refused(p, "Variance stratum 3 has 5 zones")
 
   p <- plan
-  p$psu$.variance_group[in_zone(p, "C", 1)] <- 4.5
-  refused(p, "not positive whole numbers")
+  p$psu$.variance_stratum[in_zone(p, "C", 1)] <- 4.5
+  refused(p, "must be positive whole numbers")
 })
 
-test_that("the variance-group checks run again at the execute gate, before RNG", {
+test_that("the variance-stratum checks run again at the execute gate, before RNG", {
   plan <- certainty_pair_fixture()
   frame <- pair_design_frame()
   d <- certainty_zone_design(plan)
@@ -1623,13 +1677,13 @@ test_that("the variance-group checks run again at the execute gate, before RNG",
     state <- .Random.seed
     expect_error(
       execute(d, frame, seed = 1),
-      "ariance group",
+      "ariance stratum",
       class = "samplyr_error_svyplan_certainty_plan"
     )
     expect_identical(state, .Random.seed)
   }
-  # The take stage checks its register is the select stage's, so each edit
-  # goes to both stages to reach the group checks.
+  # The register of stage 2 is checked against the one of stage 1, so each
+  # edit goes to both stages to reach the group checks.
   tamper <- function(d, edit) {
     for (k in 1:2) {
       spec <- d$stages[[k]]$draw_spec$certainty_plan
@@ -1639,17 +1693,17 @@ test_that("the variance-group checks run again at the execute gate, before RNG",
     d
   }
   gate(tamper(d, function(reg) {
-    reg$variance_group[reg$variance_group %in% 4] <- 3L
+    reg$variance_stratum[reg$variance_stratum %in% 4] <- 3L
     reg
   }))
   gate(tamper(d, function(reg) {
-    reg$variance_group <- NULL
+    reg$variance_stratum <- NULL
     reg
   }))
 })
 
-test_that("the variance-group columns are reserved in a frame", {
-  for (col in c(".variance_group", ".variance_group_1")) {
+test_that("the variance-stratum columns are reserved in a frame", {
+  for (col in c(".variance_stratum", ".variance_stratum_1")) {
     frame <- data.frame(id = seq_len(20))
     frame[[col]] <- 1L
     expect_error(
@@ -1662,12 +1716,12 @@ test_that("the variance-group columns are reserved in a frame", {
   }
   expect_identical(
     samplyr_reserved_names(c(
-      ".variance_group",
-      ".variance_group_2",
-      ".variance_groups",
-      ".variance_group_x"
+      ".variance_stratum",
+      ".variance_stratum_2",
+      ".variance_strata",
+      ".variance_stratum_x"
     )),
-    c(".variance_group", ".variance_group_2")
+    c(".variance_stratum", ".variance_stratum_2")
   )
 })
 
@@ -1681,7 +1735,7 @@ pair_sample <- function(method = "pps_brewer", seed = 4) {
   )
 }
 
-test_that("a one-per-zone sample exports its variance groups as strata", {
+test_that("a one-per-zone sample is exported with its variance strata", {
   skip_if_not_installed("survey")
   s <- pair_sample()
   spec <- export_stage_spec(
@@ -1690,24 +1744,24 @@ test_that("a one-per-zone sample exports its variance groups as strata", {
     get_stages_executed(s)
   )
   strata <- spec$stage[["1"]]$strata
-  expect_identical(strata$user, ".variance_group_1")
+  expect_identical(strata$user, ".variance_stratum_1")
   units <- unique(data.frame(
     id = strata$id,
     psu = s$psu_id,
     cert = s$.certainty_1,
-    variance_group = s$.variance_group_1
+    variance_stratum = s$.variance_stratum_1
   ))
   drawn <- units[!units$cert, ]
-  # One stratum per group, holding its two or three zones' PSUs.
+  # One stratum per group, with the PSUs of its two or three zones.
   expect_identical(
-    as.vector(table(drawn$variance_group)[as.character(1:4)]),
+    as.vector(table(drawn$variance_stratum)[as.character(1:4)]),
     c(2L, 2L, 2L, 3L)
   )
-  expect_identical(nrow(unique(drawn[c("id", "variance_group")])), 4L)
+  expect_identical(nrow(unique(drawn[c("id", "variance_stratum")])), 4L)
   expect_length(unique(drawn$id), 4L)
   expect_length(intersect(units$id[units$cert], drawn$id), 0L)
   # The group of B's third zone and C's only zone crosses strata.
-  expect_setequal(unique(s$stratum[s$.variance_group_1 %in% 4]), c("B", "C"))
+  expect_setequal(unique(s$stratum[s$.variance_stratum_1 %in% 4]), c("B", "C"))
 
   expect_no_warning(e <- as_svydesign(s))
   expect_identical(length(unique(e$strata[, 1])), 5L)
@@ -1724,7 +1778,7 @@ test_that("a one-per-zone stage is exported with the with-replacement variance",
   # within each group. Certainty PSUs: their own stage-2 variance.
   rem <- d[!d$.certainty_1, ]
   t_psu <- tapply(rem$y * rem$.weight, rem$psu_id, sum)
-  grp <- tapply(rem$.variance_group_1, rem$psu_id, unique)
+  grp <- tapply(rem$.variance_stratum_1, rem$psu_id, unique)
   v_rem <- sum(vapply(
     split(t_psu, grp),
     function(t) {
@@ -1749,7 +1803,7 @@ test_that("a one-per-zone stage is exported with the with-replacement variance",
   )
 })
 
-test_that("replicate routes treat a one-per-zone remainder as drawn with replacement", {
+test_that("a one-per-zone remainder is replicated as selected with replacement", {
   skip_if_slow()
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
@@ -1775,8 +1829,8 @@ test_that("replicate routes treat a one-per-zone remainder as drawn with replace
     as_svrepdesign(s, type = "mrbbootstrap", replicates = 20),
     class = "samplyr_error_svrep_conversion_failed"
   )
-  # RWYB resamples the zones as drawn with replacement, says so, and does
-  # not warn of an approximation it does not make.
+  # RWYB resamples the zones as drawn with replacement, reports it, and gives
+  # no warning of an approximation it does not make.
   expect_no_warning(r <- as_svrepdesign(s, type = "rwyb", replicates = 20))
   record <- attr(r, "samplyr_replication")
   expect_identical(record$methods, c("PPSWR", "SRSWOR"))
@@ -1788,13 +1842,13 @@ test_that("replicate routes treat a one-per-zone remainder as drawn with replace
 })
 
 # Oracle rung 1, as in the linearization test above: the with-replacement
-# variance of the estimated PSU totals within each variance group, plus the
+# variance of the estimated PSU totals within each variance stratum, plus the
 # stage-2 variance of each certainty PSU.
 pair_hand_variance <- function(s) {
   d <- as.data.frame(s)
   rem <- d[!d$.certainty_1, ]
   t_psu <- tapply(rem$y * rem$.weight, rem$psu_id, sum)
-  grp <- tapply(rem$.variance_group_1, rem$psu_id, unique)
+  grp <- tapply(rem$.variance_stratum_1, rem$psu_id, unique)
   v_rem <- sum(vapply(
     split(t_psu, grp),
     function(t) length(t) / (length(t) - 1) * sum((t - mean(t))^2),
@@ -1813,7 +1867,7 @@ pair_hand_variance <- function(s) {
   v_rem + v_cer
 }
 
-test_that("generalized replicates give a one-per-zone stage its collapsed variance", {
+test_that("a one-per-zone stage has its collapsed variance under generalized replicates", {
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
   reached <- character(0)
@@ -1841,10 +1895,10 @@ test_that("generalized replicates give a one-per-zone stage its collapsed varian
       expect_identical(record$target, "collapsed")
       reached <- c(reached, paste(method, type))
     }
-    # Every type that exports reads the stage as approximate, and the
-    # preflight agrees with each export.
+    # Under every type with an export, the stage is reported as approximate,
+    # and the preflight report matches each export.
     report <- variance_estimators(s)
-    exported <- !report$status %in% c("refused", "not applicable") &
+    exported <- !report$status %in% c("unsupported", "not_applicable") &
       report$estimator != "Random groups"
     expect_true(all(report$status[exported] == "approximate"))
     for (type in c(
@@ -1871,7 +1925,7 @@ test_that("generalized replicates give a one-per-zone stage its collapsed varian
       )
       expect_identical(
         out == "ok",
-        status != "refused",
+        status != "unsupported",
         label = paste(method, type, status, out)
       )
       checked <- c(checked, paste(method, type))
@@ -1881,7 +1935,7 @@ test_that("generalized replicates give a one-per-zone stage its collapsed varian
   expect_length(unique(checked), 40L)
 })
 
-test_that("a two-phase generalized export records phase 1's collapsed strata", {
+test_that("phase 1's collapsed strata are recorded in a two-phase generalized export", {
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
   phase1 <- pair_sample()
@@ -1896,7 +1950,7 @@ test_that("a two-phase generalized export records phase 1's collapsed strata", {
   }
 })
 
-test_that("a lone zone is refused by the generalized replicates too", {
+test_that("a single zone is also rejected by the generalized replicates", {
   skip_if_not_installed("survey")
   register <- data.frame(
     psu_id = sprintf("A%02d", 1:6),
@@ -1925,12 +1979,12 @@ test_that("a lone zone is refused by the generalized replicates too", {
   }
 })
 
-test_that("a plan of a single zone refuses replicates before the frame is read", {
+test_that("replicates of a plan of a single zone are rejected before the frame is read", {
   skip_if_slow()
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
   # One certain PSU and one zone of five: the zone's one draw is a variance
-  # group alone, which the plan fixes whatever the frame.
+  # group alone, as fixed in the plan for every frame.
   register <- data.frame(
     psu_id = sprintf("A%02d", 1:6),
     stratum = "A",
@@ -1944,7 +1998,7 @@ test_that("a plan of a single zone refuses replicates before the frame is read",
     psu = register,
     n_psu_per_zone = 1
   )
-  expect_identical(unique(stats::na.omit(plan$psu$.variance_group)), 1L)
+  expect_identical(unique(stats::na.omit(plan$psu$.variance_stratum)), 1L)
   expect_length(unique(stats::na.omit(plan$psu$.zone)), 1L)
   design <- certainty_zone_design(plan)
   frame <- certainty_element_frame(register)
@@ -1955,7 +2009,7 @@ test_that("a plan of a single zone refuses replicates before the frame is read",
   for (est in replicates) {
     expect_identical(
       ahead$status[ahead$estimator == est],
-      "refused",
+      "unsupported",
       label = est
     )
     expect_identical(
@@ -1978,7 +2032,7 @@ test_that("a plan of a single zone refuses replicates before the frame is read",
   )
 })
 
-test_that("variance_estimators() refuses half-samples when a group is a triple", {
+test_that("variance_estimators() rejects half-samples when a variance stratum has three zones", {
   skip_if_not_installed("survey")
   s <- pair_sample()
   v <- variance_estimators(s)
@@ -1987,7 +2041,7 @@ test_that("variance_estimators() refuses half-samples when a group is a triple",
     "Fay's balanced repeated replication"
   )) {
     row <- v[v$estimator == est, ]
-    expect_identical(row$status, "refused", label = est)
+    expect_identical(row$status, "unsupported", label = est)
     expect_identical(
       row$class,
       "samplyr_error_svrep_conversion_failed",
@@ -1999,13 +2053,13 @@ test_that("variance_estimators() refuses half-samples when a group is a triple",
     class = "samplyr_error_svrep_conversion_failed"
   )
   # At a cv of 0.13 every group of the zone fixture is a pair, so the
-  # groups do not refuse.
+  # groups raise no error.
   plan <- certainty_zone_fixture(m = 1, cv = 0.13)
   groups <- unique(plan$psu[
-    !is.na(plan$psu$.variance_group),
-    c("stratum", ".zone", ".variance_group")
+    !is.na(plan$psu$.variance_stratum),
+    c("stratum", ".zone", ".variance_stratum")
   ])
-  expect_true(all(table(groups$.variance_group) == 2L))
+  expect_true(all(table(groups$.variance_stratum) == 2L))
   frame <- certainty_element_frame(certainty_zone_register())
   v <- variance_estimators(execute(
     certainty_zone_design(plan),
@@ -2014,7 +2068,7 @@ test_that("variance_estimators() refuses half-samples when a group is a triple",
   ))
   expect_false(identical(
     v$status[v$estimator == "Balanced repeated replication"],
-    "refused"
+    "unsupported"
   ))
 })
 
@@ -2025,11 +2079,11 @@ test_that("a one-per-zone systematic stage is not reported as systematic", {
   v <- variance_estimators(s)
   expect_false(any(v$class %in% "samplyr_warning_systematic_variance"))
   taylor <- v$note[v$estimator == "Taylor linearization"]
-  expect_match(taylor, "a variance group stands in", fixed = TRUE)
+  expect_match(taylor, "a variance stratum is used in place of", fixed = TRUE)
   expect_no_match(taylor, "stage 2", fixed = TRUE)
 })
 
-test_that("a one-per-zone stage refuses joint expectations, with the reason", {
+test_that("joint expectations of a one-per-zone stage are rejected, with the reason", {
   s <- pair_sample()
   expect_error(
     joint_expectation(s, frame = pair_design_frame(), stages = 1),
@@ -2054,22 +2108,22 @@ test_that("a one-per-zone design writes, reads, executes and replays identically
   pairs <- vapply(
     block$register,
     function(r) {
-      if (is.null(r$variance_group)) {
+      if (is.null(r$variance_stratum)) {
         NA_integer_
       } else {
-        as.integer(r$variance_group)
+        as.integer(r$variance_stratum)
       }
     },
     integer(1)
   )
-  expect_identical(pairs, as.integer(plan$psu$.variance_group))
+  expect_identical(pairs, as.integer(plan$psu$.variance_stratum))
 
   rd <- read_design(path)
   spec <- rd$stages[[1]]$draw_spec$certainty_plan
   expect_identical(spec$n_psu_per_zone, 1L)
   expect_identical(
-    spec$register$variance_group,
-    as.integer(plan$psu$.variance_group)
+    spec$register$variance_stratum,
+    as.integer(plan$psu$.variance_stratum)
   )
 
   s0 <- execute(d, frame, seed = 7)
@@ -2098,7 +2152,7 @@ test_that("a one-per-zone design writes, reads, executes and replays identically
   }
 })
 
-test_that("the reader refuses variance groups recorded apart from one PSU per zone", {
+test_that("the reader rejects variance strata recorded without one PSU per zone", {
   skip_if_slow()
   path <- withr::local_tempfile(fileext = ".json")
   write_design(certainty_zone_design(certainty_pair_fixture()), path)
@@ -2123,7 +2177,7 @@ test_that("the reader refuses variance groups recorded apart from one PSU per zo
   }
   drop_pairs <- function(b) {
     b$register <- lapply(b$register, function(r) {
-      r$variance_group <- NULL
+      r$variance_stratum <- NULL
       r
     })
     b
@@ -2139,17 +2193,18 @@ test_that("the reader refuses variance groups recorded apart from one PSU per zo
     b
   })
   refused(function(b) {
-    b$register[[2]]$variance_group <- 0
+    b$register[[2]]$variance_stratum <- 0
     b
   })
 })
 
-## PSUs smaller than the take. svyplan refuses them in a register, and
+## PSUs smaller than the PSU sample size. svyplan does not accept them in a
+## register, and
 ## svyplan::merge_psus() merges them before the register is built. The
 ## bridge must then field the merged frame, and only that one.
 
-test_that("a frame merged by svyplan::merge_psus() fields its plan", {
-  # Ten PSUs per stratum, three of them smaller than the take of 8.
+test_that("a frame merged by svyplan::merge_psus() is selected with its plan", {
+  # Ten PSUs per stratum, three of them smaller than the PSU sample size of 8.
   sizes <- c(60, 5, 4, 70, 55, 3, 65, 80, 50, 45)
   register <- data.frame(
     psu_id = c(sprintf("A%02d", 1:10), sprintf("B%02d", 1:10)),
@@ -2197,12 +2252,12 @@ test_that("a frame merged by svyplan::merge_psus() fields its plan", {
   s <- execute(design, merged, seed = 1)
   expect_identical(
     as.vector(table(s$stratum)[plan$detail$stratum]),
-    as.integer(plan$detail$n_int)
+    as.integer(plan$integer$detail$.n)
   )
   expect_true(all(s$psu_id %in% merged_register$psu_id))
 
   # The unmerged frame is not the population the plan was solved for, and
-  # is refused before any random number is drawn.
+  # is an error before any random number is drawn.
   set.seed(101)
   state <- .Random.seed
   expect_error(
@@ -2214,8 +2269,8 @@ test_that("a frame merged by svyplan::merge_psus() fields its plan", {
 
 ## Register fits of svyplan 0.26.0
 
-# A take solved by svyplan, between 8 and 30 per PSU. Stratum A holds all
-# its PSUs certain, B holds B01 and draws 3 of the rest.
+# A PSU sample size solved by svyplan, between 8 and 30. Every PSU of stratum
+# A is certain, B01 is certain in B, and 3 of the other PSUs of B are drawn.
 certainty_free_take_fixture <- function() {
   svyplan::n_alloc_joint(
     data.frame(
@@ -2237,18 +2292,21 @@ certainty_free_take_fixture <- function() {
   )
 }
 
-# Each sampled row's stage-1 chance under the register's split, and its
-# stage-2 chance within its PSU.
+# Each sampled row's stage-1 probability under the register's split, and its
+# stage-2 probability within its PSU.
 certainty_planned_chances <- function(plan, s) {
   psu <- plan$psu
-  draw <- stats::setNames(plan$detail$n_psu_draw, plan$detail$stratum)
-  rest <- ave(ifelse(psu$certainty, 0, psu$N), psu$stratum, FUN = sum)
-  pik <- ifelse(psu$certainty, 1, draw[psu$stratum] * psu$N / rest)
+  draw <- stats::setNames(
+    plan$integer$detail$.n_psu_draw,
+    plan$integer$detail$stratum
+  )
+  rest <- ave(ifelse(psu$.certainty, 0, psu$N), psu$stratum, FUN = sum)
+  pik <- ifelse(psu$.certainty, 1, draw[psu$stratum] * psu$N / rest)
   at <- match(s$psu_id, psu$psu_id)
-  list(stage_1 = unname(pik[at]), stage_2 = psu$take_2[at] / psu$N[at])
+  list(stage_1 = unname(pik[at]), stage_2 = psu$.take_2[at] / psu$N[at])
 }
 
-test_that("a register fit reports two stages and the bridge fields them", {
+test_that("a register fit reports two stages, and both are selected with the certainty plan", {
   skip_if_slow()
   for (plan in list(certainty_plan_fixture(), certainty_free_take_fixture())) {
     expect_identical(plan$stages, 2L)
@@ -2260,12 +2318,14 @@ test_that("a register fit reports two stages and the bridge fields them", {
     )
     d <- as.data.frame(s)
     psus <- unique(d[c("psu_id", "stratum")])
-    certain <- plan$psu$psu_id[plan$psu$certainty]
+    certain <- plan$psu$psu_id[plan$psu$.certainty]
     expect_true(all(certain %in% psus$psu_id))
     expect_identical(
       c(table(factor(psus$stratum, c("A", "B")))),
       stats::setNames(
-        as.integer(plan$detail$n_psu_certain + plan$detail$n_psu_draw),
+        as.integer(
+          plan$integer$detail$.n_psu_certain + plan$integer$detail$.n_psu_draw
+        ),
         plan$detail$stratum
       )
     )
@@ -2273,7 +2333,7 @@ test_that("a register fit reports two stages and the bridge fields them", {
     per_psu <- c(table(d$psu_id))
     expect_identical(
       unname(per_psu),
-      as.integer(plan$psu$take_2[match(names(per_psu), plan$psu$psu_id)])
+      as.integer(plan$psu$.take_2[match(names(per_psu), plan$psu$psu_id)])
     )
     chance <- certainty_planned_chances(plan, d)
     expect_equal(d$.weight_1, 1 / chance$stage_1, tolerance = 1e-12)
@@ -2282,7 +2342,7 @@ test_that("a register fit reports two stages and the bridge fields them", {
   }
 })
 
-test_that("the spec records the nominal take a register fit was given or solved", {
+test_that("the spec records the nominal number of units per PSU given to or computed by a register fit", {
   skip_if_slow()
   fixed <- certainty_bridge_design()$stages[[1]]$draw_spec$certainty_plan
   expect_identical(fixed$take_2, c(A = 10, B = 10))
@@ -2290,17 +2350,20 @@ test_that("the spec records the nominal take a register fit was given or solved"
   solved <- certainty_bridge_design(plan)$stages[[1]]$draw_spec$certainty_plan
   expect_identical(
     solved$take_2,
-    stats::setNames(as.numeric(plan$detail$take_2_int), plan$detail$stratum)
+    stats::setNames(
+      as.numeric(plan$integer$detail$.take_2),
+      plan$integer$detail$stratum
+    )
   )
-  # A plan that records no take keeps NA, and the take stage still fields
-  # each PSU's take_2.
+  # A plan that records no PSU sample size keeps NA, and each PSU's take_2 is
+  # still fielded at stage 2.
   untaken <- plan
-  untaken$detail$take_2_int <- NULL
+  untaken$integer$detail$.take_2 <- NULL
   spec <- certainty_bridge_design(untaken)$stages[[1]]$draw_spec$certainty_plan
   expect_identical(spec$take_2, c(A = NA_real_, B = NA_real_))
 })
 
-test_that("a free-take register design writes, reads and replays", {
+test_that("a register design with computed numbers of units per PSU is written, read and replayed", {
   skip_if_slow()
   plan <- certainty_free_take_fixture()
   frame <- certainty_element_frame()
@@ -2321,13 +2384,13 @@ test_that("a free-take register design writes, reads and replays", {
   )
 })
 
-test_that("a register fit rebuilt from its assessment fields the same sample", {
+test_that("a register fit rebuilt from its assessment selects the same sample", {
   plan <- certainty_plan_fixture()
   rebuilt <- svyplan::n_alloc_joint(svyplan::prec_alloc_joint(plan))
   expect_identical(rebuilt$psu, plan$psu)
   expect_identical(
-    rebuilt$detail[c("n_psu_certain", "n_psu_draw")],
-    plan$detail[c("n_psu_certain", "n_psu_draw")]
+    rebuilt$integer$detail[c(".n_psu_certain", ".n_psu_draw")],
+    plan$integer$detail[c(".n_psu_certain", ".n_psu_draw")]
   )
   frame <- certainty_element_frame()
   expect_identical(
@@ -2353,9 +2416,9 @@ test_that("a one-per-zone plan with every PSU certain writes, reads and replays"
     psu = psus,
     n_psu_per_zone = 1
   )
-  # No remainder is drawn, so the plan has no zones and no variance groups.
-  expect_identical(plan$detail$n_psu_draw, 0)
-  expect_true(all(is.na(plan$psu$.variance_group)))
+  # No remainder is drawn, so the plan has no zones and no variance strata.
+  expect_identical(plan$integer$detail$.n_psu_draw, 0)
+  expect_true(all(is.na(plan$psu$.variance_stratum)))
   frame <- psus[rep(seq_len(nrow(psus)), times = psus$N), ]
   frame$id <- seq_len(nrow(frame))
   design <- sampling_design() |>
@@ -2373,7 +2436,7 @@ test_that("a one-per-zone plan with every PSU certain writes, reads and replays"
     d
   }
   d <- rows(sample)
-  take <- plan$psu$take_2[match(d$psu_id, plan$psu$psu_id)]
+  take <- plan$psu$.take_2[match(d$psu_id, plan$psu$psu_id)]
   expect_equal(d$.weight_1, rep(1, nrow(d)))
   expect_equal(d$.weight_2, 100 / take)
 
@@ -2384,24 +2447,26 @@ test_that("a one-per-zone plan with every PSU certain writes, reads and replays"
     for (k in 1:2) {
       spec <- restored$stages[[k]]$draw_spec$certainty_plan
       expect_identical(spec$n_psu_per_zone, 1L)
-      expect_identical(spec$register$variance_group, rep(NA_integer_, 6L))
+      expect_identical(spec$register$variance_stratum, rep(NA_integer_, 6L))
     }
     expect_identical(rows(execute(restored, frame, seed = 7)), d)
   }
 })
 
-test_that("an all-null variance group column keeps the populated checks", {
+test_that("an all-null variance stratum column keeps the populated checks", {
   plan <- certainty_pair_fixture()
   path <- withr::local_tempfile(fileext = ".json")
   write_design(certainty_zone_design(plan), path)
-  # A fractional group is refused, while a null one is read.
+  # A fractional group is an error, while a null one is read.
   for (bad in list(1.5, 0)) {
     tampered <- certainty_tampered_file(path, function(doc) {
       reg <- doc$design$stages[[1]]$draw$certainty_plan$register
-      at <- which(!vapply(reg, function(r) is.null(r$variance_group), TRUE))[1]
+      at <- which(!vapply(reg, function(r) is.null(r$variance_stratum), TRUE))[
+        1
+      ]
       doc$design$stages[[1]]$draw$certainty_plan$register[[
         at
-      ]]$variance_group <- bad
+      ]]$variance_stratum <- bad
       doc
     })
     expect_error(
@@ -2411,7 +2476,7 @@ test_that("an all-null variance group column keeps the populated checks", {
   }
 })
 
-## Refusals that list PSU ids. cli reads a number beside a plural marker as
+## Errors that list PSU ids. cli reads a number next to a plural marker as
 ## the marker's quantity and fails on a numeric vector, so a message lists
 ## the ids as text and states the quantity.
 
@@ -2434,16 +2499,16 @@ test_that("register problems list numeric PSU ids with the verb of their count",
     N = 10,
     certainty = FALSE,
     zone = rep(1:3, each = 2L),
-    variance_group = c(1L, 1L, 1L, 1L, 2L, 2L)
+    variance_stratum = c(1L, 1L, 1L, 1L, 2L, 2L)
   )
   two <- base
-  two$variance_group[3:4] <- NA
+  two$variance_stratum[3:4] <- NA
   expect_identical(
     certainty_pair_problem(two, 1L),
-    "PSU \"100002\" and \"100003\" have a zone without a variance group, or a group without a zone."
+    "PSU \"100002\" and \"100003\" have a zone without a variance stratum, or a variance stratum without a zone."
   )
   one <- base
-  one$variance_group[3] <- NA
+  one$variance_stratum[3] <- NA
   one$zone[4] <- NA
   expect_match(
     certainty_pair_problem(one, 1L),
@@ -2474,19 +2539,19 @@ test_that("register problems list numeric PSU ids with the verb of their count",
   small$zone <- c(1L, 1L, 2L, 2L)
   expect_match(
     certainty_zone_problem(small, c(A = 4), 2L),
-    "2 zones (1 and 2) hold 2 or fewer PSUs",
+    "2 zones (1 and 2) have 2 or fewer PSUs",
     fixed = TRUE
   )
   small <- base[1:5, ]
   small$zone <- c(1L, 1L, 1L, 2L, 2L)
   expect_match(
     certainty_zone_problem(small, c(A = 4), 2L),
-    "1 zone (2) holds 2 or fewer PSUs",
+    "1 zone (2) has 2 or fewer PSUs",
     fixed = TRUE
   )
 })
 
-test_that("the disagreement check lists numeric PSU ids", {
+test_that("the message of the disagreement check lists numeric PSU ids", {
   register <- data.frame(
     psu_id = 100000L + 0:5,
     stratum = "A",
@@ -2499,18 +2564,22 @@ test_that("the disagreement check lists numeric PSU ids", {
   )
   expect_s3_class(err, "samplyr_error_certainty_plan_disagreement")
   msg <- flat_message(err)
-  expect_match(msg, "PSU \"100000\" and \"100001\" an inclusion", fixed = TRUE)
-  expect_match(msg, "holds them noncertainty", fixed = TRUE)
+  expect_match(
+    msg,
+    "PSU \"100000\" and \"100001\" have an inclusion",
+    fixed = TRUE
+  )
+  expect_match(msg, "classifies them as noncertainty", fixed = TRUE)
   register$N[2] <- 2
   msg <- flat_message(tryCatch(
     check_certainty_plan_disagreement(register, c(A = 2), "pps_brewer"),
     error = identity
   ))
-  expect_match(msg, "PSU \"100000\" an inclusion", fixed = TRUE)
-  expect_match(msg, "holds it noncertainty", fixed = TRUE)
+  expect_match(msg, "PSU \"100000\" has an inclusion", fixed = TRUE)
+  expect_match(msg, "classifies it as noncertainty", fixed = TRUE)
 })
 
-test_that("a frame that disagrees with a numeric register lists its PSU ids", {
+test_that("the error for a frame that disagrees with a numeric register lists its PSU ids", {
   register <- numeric_id_register()
   plan <- certainty_plan_fixture(psu = register)
   frame <- certainty_element_frame(register)
@@ -2564,12 +2633,12 @@ test_that("a frame that disagrees with a numeric register lists its PSU ids", {
   msg <- refusal(execute(design, doubled, seed = 1))
   expect_match(
     msg,
-    "PSU \"100001\" and \"100002\" carry more than one",
+    "PSU \"100001\" and \"100002\" have more than one",
     fixed = TRUE
   )
   reached <- c(reached, "doubled")
 
-  # The take stage, against the PSUs of a listing frame.
+  # Stage 2, against the PSUs of a listing frame.
   stage1 <- execute(design, frame, stages = 1, seed = 1)
   msg <- refusal(execute(stage1, rbind(frame, extra), seed = 2))
   expect_match(
@@ -2589,11 +2658,11 @@ test_that("a frame that disagrees with a numeric register lists its PSU ids", {
   expect_setequal(reached, c("absent", "extra", "moved", "doubled", "take"))
 })
 
-## A stage-1 design read back from file, then given the live plan at its
-## take stage. The file reads whole numbers back as integers and factors as
-## labels, which must not make the two registers differ.
+## A stage-1 design read back from file, then given the current plan at its
+## stage 2. Whole numbers are read back from the file as integers and factors
+## as labels, which must not make the two registers differ.
 
-test_that("a design read back takes the live plan at its take stage", {
+test_that("the current plan is accepted at stage 2 of a design read back", {
   skip_if_slow()
   id_types <- list(
     character = function(x) x,
@@ -2645,7 +2714,7 @@ test_that("a design read back takes the live plan at its take stage", {
   )
 })
 
-test_that("the register comparison still tells two plans apart", {
+test_that("the register comparison still distinguishes two plans", {
   plan <- certainty_plan_fixture()
   stage1 <- sampling_design() |>
     add_stage() |>
@@ -2655,11 +2724,11 @@ test_that("the register comparison still tells two plans apart", {
   path <- withr::local_tempfile(fileext = ".json")
   write_design(stage1, path)
   other <- plan
-  other$psu$take_2[2] <- other$psu$take_2[2] + 1
+  other$psu$.take_2[2] <- other$psu$.take_2[2] + 1
   for (design in list(stage1, read_design(path))) {
     expect_error(
       design |> add_stage() |> draw(n = other),
-      "not the plan stage 1 was built from",
+      "must be the plan of stage 1",
       class = "samplyr_error_svyplan_certainty_plan"
     )
   }
@@ -2677,17 +2746,17 @@ test_that("the register comparison still tells two plans apart", {
   expect_false(same_certainty_register(register, changed))
 })
 
-test_that("a different plan below a segment stage names the take's stage", {
+test_that("a different plan below a segment stage names the stage within PSUs", {
   plan <- certainty_plan_fixture()
   other <- plan
-  other$psu$take_2[2] <- other$psu$take_2[2] + 1
+  other$psu$.take_2[2] <- other$psu$.take_2[2] + 1
   err <- expect_error(
     segment_design(plan) |> draw(n = other),
     class = "samplyr_error_svyplan_certainty_plan"
   )
   expect_match(
     conditionMessage(err),
-    "The plan at stage 3 is not",
+    "The plan at stage 3 must be",
     fixed = TRUE
   )
   stage1 <- sampling_design() |>
@@ -2701,7 +2770,7 @@ test_that("a different plan below a segment stage names the take's stage", {
   )
   expect_match(
     conditionMessage(err),
-    "The plan at stage 2 is not",
+    "The plan at stage 2 must be",
     fixed = TRUE
   )
   expect_no_error(segment_design(plan) |> draw(n = plan))
@@ -2733,7 +2802,7 @@ test_that("PSU ids match the register by value at every entry point", {
   }
   reached <- character(0)
 
-  # Numbers against numbers, whatever their storage, as with labels.
+  # Numbers against numbers, for every storage type, as with labels.
   for (types in list(
     c("I", "I", "D"),
     c("D", "D", "I"),
@@ -2759,19 +2828,19 @@ test_that("PSU ids match the register by value at every entry point", {
     expect_false(anyNA(position))
     expect_equal(
       as.vector(table(position)),
-      case$plan$psu$take_2[sort(unique(position))],
+      case$plan$psu$.take_2[sort(unique(position))],
       label = label
     )
     # Continuing from stage 1.
     stage1 <- execute(case$design, case$frames[[1]], stages = 1, seed = 1)
     expect_no_error(execute(stage1, case$frames[[2]], seed = 2))
-    # The frame digest resolves each take pool again.
+    # The frame digest resolves each pool of stage 2 again.
     full <- execute(case$design, case$frames, seed = 1, frame_digest = "full")
     expect_identical(full$.sample_id, s$.sample_id, label = label)
     reached <- c(reached, label)
   }
 
-  # Numbers on one side and labels on the other are refused, small or
+  # Numbers on one side and labels on the other are an error, small or
   # large, before any draw.
   for (types in list(
     c("C", "D", "D"),
@@ -2785,7 +2854,11 @@ test_that("PSU ids match the register by value at every entry point", {
       execute(case$design, case$frames, seed = 1),
       class = "samplyr_error_certainty_register_mismatch"
     )
-    expect_match(conditionMessage(err), "of different types", fixed = TRUE)
+    expect_match(
+      conditionMessage(err),
+      "must be of the same type",
+      fixed = TRUE
+    )
     reached <- c(reached, label)
   }
   small <- setup(c("C", "D", "D"))
@@ -2806,9 +2879,9 @@ test_that("PSU ids match the register by value at every entry point", {
   )
 })
 
-## 64-bit integer PSU ids (bit64). A double holds every integer only up to
-## 2^53, so narrowing such ids to doubles merges neighbors. The ids are
-## built from decimal strings or by arithmetic on integer64, since a double
+## 64-bit integer PSU ids (bit64). A double represents every integer exactly
+## only up to 2^53, so narrowing such ids to doubles merges neighbors. The ids
+## are built from decimal strings or by arithmetic on integer64, since a double
 ## literal would round the difference away before the code saw it.
 
 i64 <- function(x) bit64::as.integer64(x)
@@ -2822,7 +2895,7 @@ large_id_register <- function(
   register
 }
 
-test_that("64-bit PSU ids above 2^53 draw what their text labels draw", {
+test_that("64-bit PSU ids above 2^53 select what their text labels select", {
   skip_if_slow()
   skip_if_not_installed("bit64")
   register <- large_id_register()
@@ -2875,9 +2948,9 @@ test_that("64-bit PSU ids above 2^53 draw what their text labels draw", {
   takes <- table(as.character(wide$one_call$psu_id))
   expect_equal(
     as.vector(takes),
-    plan$psu$take_2[match(names(takes), as.character(plan$psu$psu_id))]
+    plan$psu$.take_2[match(names(takes), as.character(plan$psu$psu_id))]
   )
-  # A design saved as RDS keeps the type and takes the live plan again.
+  # A design saved as RDS keeps the type and accepts the current plan again.
   path <- withr::local_tempfile(fileext = ".rds")
   stage1 <- sampling_design() |>
     add_stage() |>
@@ -2897,15 +2970,15 @@ test_that("zoned 64-bit PSU ids keep their certainty, zone and group", {
   units <- as.data.frame(s)[!duplicated(as.character(s$psu_id)), ]
   at <- match(as.character(units$psu_id), as.character(plan$psu$psu_id))
   expect_false(anyNA(at))
-  expect_identical(units$.certainty_1, plan$psu$certainty[at])
+  expect_identical(units$.certainty_1, plan$psu$.certainty[at])
   expect_identical(units$.zone_1, as.integer(plan$psu$.zone[at]))
   expect_identical(
-    units$.variance_group_1,
-    as.integer(plan$psu$.variance_group[at])
+    units$.variance_stratum_1,
+    as.integer(plan$psu$.variance_stratum[at])
   )
 })
 
-test_that("a take plan differing in one 64-bit id is refused", {
+test_that("a plan at the stage within PSUs that differs in one 64-bit id is rejected", {
   skip_if_not_installed("bit64")
   # Odd ids from 2^53 + 1, so 2^53 itself is free to be swapped in. As
   # doubles, 2^53 + 1 and 2^53 are the same number.
@@ -2921,7 +2994,7 @@ test_that("a take plan differing in one 64-bit id is refused", {
     draw(n = plan, method = "pps_brewer", mos = N)
   expect_error(
     stage1 |> add_stage() |> draw(n = other),
-    "not the plan stage 1 was built from",
+    "must be the plan of stage 1",
     class = "samplyr_error_svyplan_certainty_plan"
   )
   expect_no_error(stage1 |> add_stage() |> draw(n = plan))
@@ -2973,7 +3046,7 @@ test_that("64-bit ids are matched by value against every numeric type", {
     c(5L, 1L)
   )
   # Above 2^53, a double equal to an id matches it, and none of its
-  # neighbors, which no double can hold.
+  # neighbors, which no double can represent.
   big <- i64("9007199254740992") + 0:2
   expect_identical(position(2^53, big), 1L)
   expect_identical(position(2^53 + 2, big), 3L)
@@ -2989,7 +3062,7 @@ test_that("64-bit ids are matched by value against every numeric type", {
   )
   expect_identical(position(i64(integer(0)), wide), integer(0))
 
-  # Numbers against labels are refused, as for every numeric type.
+  # Numbers against labels are an error, as for every numeric type.
   expect_error(
     position(wide, as.character(99998:100002)),
     class = "samplyr_error_certainty_register_mismatch"
@@ -3052,7 +3125,7 @@ test_that("classed numeric ids match a 64-bit register by their values", {
   takes <- table(as.numeric(control$one_call$psu_id))
   expect_equal(
     as.vector(takes),
-    plan$psu$take_2[match(
+    plan$psu$.take_2[match(
       as.numeric(names(takes)),
       as.numeric(plan$psu$psu_id)
     )]
@@ -3098,12 +3171,11 @@ test_that("classed numeric ids match a 64-bit register by their values", {
   expect_true(same_certainty_register(reg(c(NA, 2)), reg(i64(c(NA, 2L)))))
 })
 
-test_that("a stage 2 listing whose PSU id is declared missing is refused", {
+test_that("a stage 2 listing whose PSU id is declared missing is rejected", {
   skip_if_slow()
   skip_if_not_installed("haven")
-  # PSU 100000 is certain, so stage 1 selects it, and the listing declares
-  # its id missing. haven's labelled_spss keeps the value it declares
-  # missing, so a match on stored values alone would draw its rows.
+  # PSU 100000 is certain and declared missing in the listing. haven keeps the
+  # value, so a match on stored values alone would draw its rows.
   ids <- 100000 + 0:15
   types <- list(
     double = function(x) x,
@@ -3124,7 +3196,7 @@ test_that("a stage 2 listing whose PSU id is declared missing is refused", {
     register <- certainty_plan_register()
     register$psu_id <- types[[type]](ids)
     plan <- certainty_plan_fixture(psu = register)
-    expect_true(plan$psu$certainty[1], label = type)
+    expect_true(plan$psu$.certainty[1], label = type)
     design <- certainty_bridge_design(plan)
     psu <- register
     psu$psu_id <- if (type == "label") register$psu_id else as.numeric(ids)
@@ -3142,7 +3214,8 @@ test_that("a stage 2 listing whose PSU id is declared missing is refused", {
         }
       )
     }
-    # Without a declared code, the labelled listing draws the PSU's rows.
+    # Without a declared code, the PSU's rows are drawn from the labelled
+    # listing.
     control <- listing
     control$psu_id <- haven::labelled_spss(stored)
     for (route in routes(control)) {
@@ -3208,7 +3281,7 @@ test_that("a stage 2 listing whose PSU id is declared missing is refused", {
   )
 })
 
-test_that("a design file refuses 64-bit ids it could not read back", {
+test_that("a design file rejects 64-bit ids that it could not read back", {
   skip_if_slow()
   skip_if_not_installed("bit64")
   stage1_of <- function(register) {
@@ -3223,8 +3296,8 @@ test_that("a design file refuses 64-bit ids it could not read back", {
     )
   }
   path <- withr::local_tempfile(fileext = ".json")
-  # Beyond the range on either side, including ids a double holds exactly,
-  # such as 2^53 + 2, the register is refused and no file is written.
+  # Beyond the range on either side, including ids a double represents exactly,
+  # such as 2^53 + 2, the register is an error and no file is written.
   beyond <- list(
     rounding = large_id_register(),
     exact = large_id_register(from = "9007199254740994", step = 2L),
@@ -3238,7 +3311,7 @@ test_that("a design file refuses 64-bit ids it could not read back", {
     )
     msg <- cli::ansi_strip(conditionMessage(err))
     expect_match(msg, "only from -2^53 to 2^53", fixed = TRUE, label = kind)
-    expect_match(msg, "character labels", fixed = TRUE, label = kind)
+    expect_match(msg, "character values", fixed = TRUE, label = kind)
     expect_match(msg, "saveRDS()", fixed = TRUE, label = kind)
     expect_false(file.exists(path), label = kind)
   }
@@ -3274,7 +3347,7 @@ test_that("a design file refuses 64-bit ids it could not read back", {
   expect_identical(replayed$psu_id, live$psu_id)
   expect_equal(replayed$.weight, live$.weight)
   unlink(path)
-  # Below 2^53 the ids read back as integers, which the live plan matches.
+  # Below 2^53 the ids are read back as integers, which match the current plan.
   small <- stage1_of(large_id_register(from = "100000"))
   write_design(small$design, path)
   read <- read_design(path)
@@ -3295,9 +3368,8 @@ test_that("a design file refuses 64-bit ids it could not read back", {
 })
 
 test_that("a numeric stratum matches the register under any scipen", {
-  # svyplan writes the register's numeric strata as text under the session's
-  # scipen, so a design written under one setting reads "1e+05" where the
-  # frame holds 100000.
+  # svyplan writes numeric strata as text under the session's scipen, so a
+  # design written under one setting has "1e+05" for the frame's 100000.
   register <- certainty_plan_register()
   register$stratum <- ifelse(register$stratum == "A", 1e5, 2e5)
   plan <- withr::with_options(
@@ -3341,7 +3413,7 @@ test_that("a numeric stratum matches the register under any scipen", {
   }
 })
 
-test_that("a design file refuses a take stage that draw() refuses", {
+test_that("a design file rejects a stage within PSUs that draw() rejects", {
   plan <- certainty_plan_fixture()
   design <- sampling_design() |>
     add_stage() |>
@@ -3367,7 +3439,7 @@ test_that("a design file refuses a take stage that draw() refuses", {
       s$clusters <- clusters
       s
     }),
-    "equal-probability" = edit(function(s) {
+    "equal probabilities" = edit(function(s) {
       s$draw_spec$method <- "srswr"
       s
     }),

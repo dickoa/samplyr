@@ -18,7 +18,7 @@ digest_frame_120 <- function() {
 }
 
 # Single-stage stratified equal-probability selection: 4 strata of 30
-# units, 10 selected in each, constant chance 1/3.
+# units, 10 selected in each, constant probability 1/3.
 digest_fixture_constant <- function() {
   pools <- data.frame(
     pool_id = 1:4,
@@ -54,7 +54,7 @@ digest_fixture_constant <- function() {
 }
 
 # Two-stage cluster design: stage 1 selects 2 of 6 clusters per
-# stratum by PPS (units storage, varying chances, descendants), stage
+# stratum by PPS (units storage, varying probabilities, descendants), stage
 # 2 selects 3 of 5 elements in each selected cluster (constant).
 digest_fixture_units <- function(stage2_scope = "eligible") {
   pools1 <- data.frame(
@@ -130,8 +130,8 @@ digest_fixture_units <- function(stage2_scope = "eligible") {
   )
 }
 
-# Single-stage row-level PPS on a large frame, compressed to a chance
-# quantile function (101 points, one pool).
+# Single-stage row-level PPS on a large frame, compressed to a quantile
+# function of `chance` (101 points, one pool).
 digest_fixture_quantiles <- function() {
   q <- seq(0, 1, length.out = 101)
   chance <- 0.02 + 0.13 * q
@@ -166,7 +166,7 @@ digest_fixture_quantiles <- function() {
   samplyr:::new_frame_digest(list(digest_frame_120()), list(stage))
 }
 
-# Single-stage with-replacement selection: chances are expected hits,
+# Single-stage with-replacement selection: `chance` is expected hits,
 # two units selected twice (occurrence 2 in the trace).
 digest_fixture_wr <- function() {
   pools <- data.frame(

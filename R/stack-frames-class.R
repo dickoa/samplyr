@@ -16,8 +16,8 @@ is_frame_stack_design <- function(x) {
 #' key, and any declared overlaps. [replay_design()] executes each component
 #' against its register and stacks the results.
 #'
-#' A named list rather than a tibble, for the reason `frame_stack` is one:
-#' the component boundaries and their separate receipts have to survive.
+#' A named list and not a tibble, for the reason `frame_stack` is one: the
+#' boundaries of the components and their separate receipts are kept.
 #' @noRd
 new_frame_stack_design <- function(designs, membership, key, overlaps = NULL) {
   structure(
@@ -38,13 +38,12 @@ frame_key_expr <- function(key) {
   rlang::call2("c", !!!rlang::syms(key))
 }
 
-#' A declared overlap scale and the columns carrying it
+#' A declared overlap scale and the columns that contain it
 #'
-#' A value rather than an expression marker, unlike `complete_links()` on the
-#' other feature. That marker names a column of a data frame and has to be
-#' evaluated in its mask, whereas this one carries strings and a scale, so
-#' making it a value keeps it composable in the same way the `membership`
-#' argument beside it already is.
+#' A value and not an expression marker, unlike `complete_links()` in
+#' `share_weights()`. That marker names a column of a data frame and is
+#' evaluated in its mask, whereas this one contains strings and a scale, so
+#' as a value it composes in the same way as the `membership` argument.
 #' @noRd
 new_overlap_spec <- function(scale, args, call = caller_env()) {
   nms <- names(args) %||% rep("", length(args))
@@ -52,9 +51,10 @@ new_overlap_spec <- function(scale, args, call = caller_env()) {
   if (length(args) == 0L || !all(nzchar(nms)) || !all(ok)) {
     abort_samplyr(
       c(
-        "Every frame's overlap column must be named and given as a string.",
-        "i" = "{.code declared_overlaps(frame = \"column\", ...,
-               scale = \"{scale}\")}, one entry per frame."
+        "Each argument in {.arg ...} must be named by its frame and give one
+         column name as a string.",
+        "i" = "For example, {.code declared_overlaps(frame = \"column\", ...,
+               scale = \"{scale}\")}, with one argument per frame."
       ),
       class = "samplyr_error_stack_frames_overlaps",
       call = call
@@ -63,8 +63,9 @@ new_overlap_spec <- function(scale, args, call = caller_env()) {
   if (anyDuplicated(nms) > 0) {
     abort_samplyr(
       c(
-        "Each frame may be named once.",
-        "x" = "Repeated: {.val {unique(nms[duplicated(nms)])}}."
+        "Each frame must be named once.",
+        "x" = "{.val {unique(nms[duplicated(nms)])}} {?is/are} named more than
+               once."
       ),
       class = "samplyr_error_stack_frames_overlaps",
       call = call
@@ -74,11 +75,11 @@ new_overlap_spec <- function(scale, args, call = caller_env()) {
   cols <- vapply(args, identity, character(1))
   names(cols) <- nms
   if (anyDuplicated(unname(cols)) > 0) {
+    repeated <- unique(cols[duplicated(unname(cols))])
     abort_samplyr(
       c(
-        "Each frame needs its own overlap column.",
-        "x" = "{.field {unique(cols[duplicated(unname(cols))])}} is given for
-               more than one frame."
+        "Each frame must have a different overlap column.",
+        "x" = "{.field {repeated}} {?is/are} given for more than one frame."
       ),
       class = "samplyr_error_stack_frames_overlaps",
       call = call

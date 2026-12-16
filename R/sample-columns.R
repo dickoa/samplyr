@@ -9,7 +9,7 @@ stage_column_roles <- c(
   "certainty",
   "reserve",
   "zone",
-  "variance_group"
+  "variance_stratum"
 )
 
 #' The name of stage `k`'s column of `role`
@@ -22,7 +22,7 @@ stage_column <- function(role, k) {
 #'
 #' A unit or pool of stage `k` is qualified by the hits of stages 1 to
 #' `k - 1`, and a first stage has none. `stage_column()` would name `.draw_`
-#' for no stage, a column a frame may hold.
+#' for no stage, a column a frame may contain.
 #' @noRd
 draw_columns <- function(k) {
   if (length(k) == 0L) {
@@ -49,7 +49,7 @@ stage_column_stage <- function(cols, role) {
   as.integer(sub(paste0("^\\.", role, "_"), "", cols))
 }
 
-#' Is each name a column that a sample carries from execution?
+#' Is each name a column added to a sample at execution?
 #'
 #' Exact names, not prefixes: `.weight_adj` is the user's. These columns
 #' are protected in a sample and stripped when it is reused as a frame.
@@ -85,29 +85,30 @@ sample_phase_index <- function(x) {
 
 #' The column of a later phase that numbers the rows of this sample
 #'
-#' A sample reused as a frame gives each of its rows its position, in a
-#' column named after its phase, so that a later phase's rows link back to
-#' it without any identifier the design declares.
+#' When a sample is reused as a frame, each of its rows has its position, in
+#' a column named after its phase, so that a later phase's rows link back to
+#' it without any identifier declared in the design.
 #' @noRd
 phase_row_column <- function(x) {
   paste0(".phase", sample_phase_index(x), "_row")
 }
 
-#' The columns telling apart the hits of one unit
+#' The columns that distinguish the hits of one unit
 #'
-#' `.draw_k` of this phase's stages, and `.phase<j>_draw_k` carried from an
+#' `.draw_k` of this phase's stages, and `.phase<j>_draw_k` copied from an
 #' earlier phase.
 #' @noRd
 hit_columns <- function(nms) {
   grep("^\\.(phase[0-9]+_)?draw_[0-9]+$", nms, value = TRUE)
 }
 
-#' The hit numbers of a sample, under the names a later phase reads them by
+#' The hit numbers of a sample, under the names used in a later phase
 #'
-#' `.draw_k` numbers the hits of a stage that can take a unit more than
-#' once. A later phase drawn from the sample carries it as `.phase<j>_draw_k`,
-#' so its design can stratify within each hit.
-#' @return Named character vector, the carried names by the sample's own.
+#' `.draw_k` numbers the hits of a stage that can select a unit more than
+#' once. In a later phase drawn from the sample, it is copied as
+#' `.phase<j>_draw_k`, so its design can stratify within each hit.
+#' @return Named character vector, the copied names, named by the sample's
+#'   own.
 #' @noRd
 phase_draw_columns <- function(x) {
   own <- stage_columns(names(x), "draw")
@@ -131,7 +132,7 @@ with_phase_carried_columns <- function(frame) {
   with_phase_draw_columns(df, frame)
 }
 
-#' A sample's rows with its hit numbers under their carried names
+#' A sample's rows with its hit numbers under their copied names
 #' @noRd
 with_phase_draw_columns <- function(df, x) {
   carried <- phase_draw_columns(x)
@@ -141,12 +142,12 @@ with_phase_draw_columns <- function(df, x) {
   df
 }
 
-#' The column names execution writes, which an input may not hold
+#' The column names written at execution, which an input must not contain
 #'
-#' The columns a sample carries, and the ones execution uses on the way
-#' before naming them by stage or dropping them. The latter never reach a
-#' sample, and `._prev_phase_weight` must survive the stripping of a
-#' reused frame.
+#' The columns of a sample, and the temporary columns used during execution
+#' before they are renamed by stage or dropped. The temporary columns are
+#' never in a sample, and `._prev_phase_weight` must be kept when a reused
+#' frame is stripped.
 #' @return The members of `nms` that are reserved.
 #' @noRd
 samplyr_reserved_names <- function(nms) {
@@ -157,7 +158,7 @@ samplyr_reserved_names <- function(nms) {
     ".certainty",
     ".reserve",
     ".zone",
-    ".variance_group",
+    ".variance_stratum",
     "._prev_phase_weight"
   )
   unique(nms[is_samplyr_column(nms) | nms %in% working])

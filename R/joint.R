@@ -1,148 +1,152 @@
 #' Compute pairwise joint expectations from a sample
 #'
-#' Reconstructs the second-order design quantities for PPS stages. For
-#' without-replacement (WOR) stages, this produces the joint
-#' inclusion probabilities \eqn{\pi_{kl}}{pi_kl}. For with-replacement
-#' (WR) and PMR stages, this produces the joint expected hits
-#' \eqn{E(n_k \cdot n_l)}{E(n_k * n_l)}.
+#' `joint_expectation()` computes the second-order design quantities of the
+#' PPS stages of a sample: the joint inclusion probabilities
+#' \eqn{\pi_{kl}}{pi_kl} of a stage drawn without replacement, and the joint
+#' expected hits \eqn{E(n_k \cdot n_l)}{E(n_k * n_l)} of a stage drawn with
+#' replacement or minimum replacement. With `period`, it computes how two
+#' occasions of a scheduled master overlap.
 #'
 #' Without `frame`, the computation uses the frame digest recorded at
-#' execution, so a sample that traveled without its (possibly
-#' confidential) frame still yields joint expectations at the method's
-#' stated quality. This needs each pool's exact chances, which the
-#' digest always holds for cluster stages and constant-chance element
-#' stages, but for element stages with varying chances only under
-#' `execute(frame_digest = "full")`. A summarized digest refuses rather
-#' than approximates, so pass the frame instead. An exact record of
-#' approximate targets does not make their probabilities exact. A
-#' supplied frame must keep the pools the sample was drawn from, as `frame`
-#' describes, and its units must be uniquely identifiable within each
-#' stratum/cluster group by their column values.
+#' execution, so the frame is not required, for example when it is
+#' confidential. The digest must contain the complete first-order values of
+#' each pool, inclusion probabilities or expected hits. It contains them for
+#' cluster stages and for element stages with a constant value, and for
+#' element stages with varying values only with
+#' `execute(frame_digest = "full")`. When the digest contains only a
+#' summarized distribution, `joint_expectation()` stops with an error and
+#' does not approximate. Pass the frame instead. A complete record of
+#' approximate targets does not make these targets exact.
 #'
-#' A sample drawn from separately supplied stage registers needs either
-#' its intact digest or all of those registers, in the order they were
-#' supplied. One frame is refused,
-#' because a lower-stage register holds no rows for the population an
-#' upper stage selected from.
+#' A sample drawn from separate stage registers requires its digest or all of
+#' the registers, in the order they were passed to [execute()]. A single frame
+#' is not accepted, because a lower-stage register has no rows for the
+#' population selected at an upper stage.
 #'
 #' @inheritParams as_svydesign
-#' @param frame The frame originally passed to [execute()]. A data
-#'   frame is the one shared frame. An ordered list of data frames is
-#'   the stage registers, one per executed stage, in the order they
-#'   were supplied to [execute()]. Either way each frame must contain
-#'   the columns its stage sampled on (strata variables, cluster
-#'   variables, measure of size). When `NULL` (the default), the
-#'   computation uses the frame digest recorded on the sample instead.
+#' @param frame The frame passed to [execute()]: one data frame, or a list of
+#'   the stage registers, one per executed stage, in the order passed to
+#'   [execute()]. Each frame must contain the columns used by its stage
+#'   (strata variables, cluster variables, measure of size), and its units
+#'   must be identifiable within each stratum and cluster by their column
+#'   values. `NULL`, the default, uses the frame digest recorded on the
+#'   sample.
 #'
-#'   The frame is checked against the digest recorded at execution.
-#'   Other columns, another row order or other column types are accepted
-#'   when every pool keeps the size and selection chances the sample was
-#'   drawn with. Rows added or removed, a changed design value or a
-#'   missing design column are refused, and so is any difference at all
-#'   for a stage whose method depends on row order (`systematic`,
-#'   `pps_systematic`, `pps_systematic_mr`, `pps_chromy`, registered
-#'   methods), whose matrix is
-#'   that of the order. The chances the frame gives each sampled unit must
-#'   also be those it was drawn with, its certainty and the whole part of
-#'   its expected hits exactly, which another version of samplyr or sondage
-#'   can change on the same frame. Under `frame_digest = "none"` the frame
-#'   itself cannot be compared, and a warning says so.
+#'   The frame is checked against the digest. Other columns, another row
+#'   order or other column types are accepted when every pool keeps the size
+#'   and the first-order values of the draw. Added or removed rows, a changed
+#'   design value or a missing design column stop with an error.
+#'
+#'   For a stage whose method depends on row order (`systematic`,
+#'   `pps_systematic`, `pps_systematic_mr`, `pps_chromy`, registered methods),
+#'   any difference stops with an error, because the matrix depends on the
+#'   order. The first-order value of each sampled unit must also be that of
+#'   the draw, with its certainty and the integer part of its expected hits
+#'   exactly equal. Another version of samplyr or sondage can change these
+#'   values on the same frame.
+#'
+#'   A sample executed with `frame_digest = "none"` has no digest to check
+#'   the frame against, and `joint_expectation()` warns.
 #' @param ... Must be empty. Arguments after it are matched by exact name.
-#' @param stages An integer vector of stage numbers to compute, or
-#'   `NULL` (default) to compute all PPS stages.
-#'   Non-PPS stages produce `NULL` entries in the returned list.
+#' @param stages Stage numbers to compute, or `NULL` (the default) for every
+#'   PPS stage. The other stages have a `NULL` element in the list.
 #' @param period,subround Two occasions of a scheduled master, which select
-#'   activation mode. The result then describes how those two occasions of
-#'   the rotation overlap rather than how the master was selected. They are
-#'   matched as pairs, as in [execute()], and must name exactly two occasions,
-#'   such as `period = c(2, 3)` on a schedule without subrounds, or
+#'   the activation mode. The result then describes how the two occasions of
+#'   the rotation overlap, not how the master was selected. They are matched
+#'   as pairs, as in [execute()], and must name exactly two occasions, such as
+#'   `period = c(2, 3)` on a schedule without subrounds, or
 #'   `period = c(1, 2), subround = c(2, 1)` for month 2 of quarter 1 and
-#'   month 1 of quarter 2. Give the same occasion twice for the joint
-#'   expectation within one occasion. `NULL` (default) keeps the stage
-#'   behavior. Mutually exclusive with `stages`, `frame`, `nsim` and
-#'   `seed`, none of which activation mode uses.
-#' @param nsim Positive integer number of simulations (default 10000),
-#'   forwarded to registered WR `joint_fn`s that explicitly declare an
-#'   `nsim` formal. Every built-in method computes its matrix exactly and
-#'   ignores it.
-#' @param seed Single integer seeding a registered method's simulation
-#'   (default 1), which the built-in methods ignore. The session's random
-#'   stream is restored afterwards, so the result is an exact function of
-#'   the sample, `nsim` and `seed`, and calling this never moves a later
-#'   [execute()].
+#'   month 1 of quarter 2. The same occasion twice gives the joint expectation
+#'   within one occasion. `NULL`, the default, computes the stage matrices.
+#'   `period` and `subround` cannot be combined with `stages`, `frame`, `nsim`
+#'   or `seed`, which the activation mode does not use.
+#' @param nsim Number of simulations (default 10000), passed to the
+#'   `joint_fn` of a registered method drawn with replacement when that
+#'   function has an `nsim` argument. Built-in methods ignore `nsim`. The
+#'   section on exact and approximate computation gives the accuracy of each
+#'   method.
+#' @param seed Seed of the simulation of a registered method (default 1),
+#'   ignored by the built-in methods. The random stream of the session is
+#'   restored afterwards, so the result depends only on the sample, `nsim`
+#'   and `seed`, and a later [execute()] is not affected.
 #'
 #' @return With `period`, a tibble with one row per block of the frozen
-#'   assignment, described in the "Activation mode" section. Otherwise a
-#'   named list of length equal to the number of executed stages. Each
-#'   element is either:
-#'   - For PPS WOR stages: a square matrix of joint inclusion
-#'     probabilities \eqn{\pi_{kl}}{pi_kl}, usable with
-#'     [survey::ppsmat()].
-#'   - For PPS WR/PMR stages (`pps_multinomial`, `pps_chromy`,
-#'     `pps_systematic_mr`): a square matrix of joint expected hits
+#'   assignment, described in the section on the activation mode. Otherwise,
+#'   a named list with one element per executed stage.
+#'   - For a PPS stage drawn without replacement, the element is a square
+#'     matrix of joint inclusion probabilities \eqn{\pi_{kl}}{pi_kl}, for
+#'     use with [survey::ppsmat()].
+#'   - For a PPS stage drawn with replacement or minimum replacement
+#'     (`pps_multinomial`, `pps_chromy`, `pps_systematic_mr`), the element is
+#'     a square matrix of joint expected hits
 #'     \eqn{E(n_k \cdot n_l)}{E(n_k * n_l)}.
-#'   - `NULL` for non-PPS stages (SRS, systematic) or stages not
-#'     requested via the `stages` argument.
+#'   - For a stage without unequal probabilities (SRS, systematic), or a
+#'     stage not in `stages`, the element is `NULL`.
 #'
-#'   Rows and columns are the stage's sampled units in the order they first
-#'   appear in the rows [as_svydesign()] exports. These are the sample's
-#'   rows, followed by a zero row for each selected primary unit whose
-#'   later stages selected nothing. For a sample with one row per stage-1
-#'   unit, the stage-1 matrix therefore follows the exported rows, which is
-#'   how [survey::ppsmat()] uses it. At a WR stage, repeated hits of the same
-#'   population unit appear once, so dimensions match the number of
-#'   distinct sampled units (or clusters). At a later stage below a WR
-#'   parent, each parent draw occurrence defines a separate conditional
-#'   block, so the same child population identity can appear in more
-#'   than one block.
+#'   Rows and columns are the sampled units of the stage in the order of
+#'   their first appearance in the rows exported by [as_svydesign()]. These
+#'   are the rows of the sample, followed by a zero row for each selected
+#'   primary unit with no unit selected at the later stages. For a sample with
+#'   one row per stage-1 unit, the stage-1 matrix therefore follows the
+#'   exported rows, as [survey::ppsmat()] requires. At a stage drawn with
+#'   replacement, the repeated hits of a unit appear once, so the dimension is
+#'   the number of distinct sampled units or clusters. At a later stage below
+#'   a parent drawn with replacement, each hit of the parent defines a
+#'   separate conditional block, so the same unit can appear in more than one
+#'   block.
 #'
-#'   Each matrix is dense and covers every sampled unit of the stage,
-#'   across pools as well as within them, so `m` sampled units take
-#'   \eqn{8 m^2}{8 m^2} bytes: about 80 MB at 3,200 units, 0.8 GB at 10,000
-#'   and 12.8 GB at 40,000. For a large stage, request only the stages
-#'   needed with `stages`.
+#'   Each matrix is dense and covers every sampled unit of the stage, across
+#'   pools as well as within them, so `m` sampled units take
+#'   \eqn{8 m^2}{8 m^2} bytes, for example 0.8 GB for 10,000 units. For a
+#'   large stage, request only the stages needed with `stages`.
 #'
 #' @details
-#' Each PPS stage's full-population first-order quantities are rebuilt
-#' from its method and measure of size, with per-stratum targets (n_h)
-#' replayed from the allocation [execute()] used (proportional, Neyman,
-#' optimal, etc.), so they match those at sampling time. The matching
-#' sondage joint function then gives the submatrix of sampled units.
+#' For each PPS stage, `joint_expectation()` recomputes the first-order
+#' quantities of the whole population from the method and the measure of
+#' size, with the stratum sample sizes of the allocation used by [execute()]
+#' (proportional, Neyman, optimal and others), so they are those of the draw.
+#' The joint function of sondage for the method then gives the submatrix of
+#' the sampled units.
 #'
-#' For stratified or conditional (within-cluster) stages, joint
-#' quantities are computed independently within each group, and
-#' cross-group entries are products of the marginal chances. The rows are
-#' then put in the order the units first appear in the sample, so the units
-#' of one group need not be contiguous. Below a WR
-#' parent, pair the matrix with stage-specific identities in this order,
-#' not blindly with every sample row when descendants duplicate a
-#' selected unit.
+#' In a stratified stage, or a stage drawn within clusters, the joint
+#' quantities are computed within each group, and the entry of two units of
+#' different groups is the product of their marginal values. The rows are
+#' then ordered by the first appearance of each unit in the sample, so the
+#' units of one group need not be contiguous. Below a parent drawn with
+#' replacement, match the matrix to the stage identities in this order, not
+#' to every row of the sample, because the rows below a unit selected more
+#' than once are repeated.
 #'
-#' With certainty selections (\eqn{\pi_i = 1}{pi_i = 1}) in a WOR design,
-#' the joint probabilities of the non-certainty units are computed from
-#' the reduced \eqn{\pi}{pi} vector, and the full matrix is reassembled
-#' with \eqn{\pi_{ij} = 1}{pi_ij = 1} for certainty pairs and
-#' \eqn{\pi_{ij} = \pi_j}{pi_ij = pi_j} for certainty x non-certainty
-#' pairs. A certainty rule at a WR or PMR stage takes each certainty unit
-#' once, so its hit count is 1 whatever the draw:
+#' With certainty selections (\eqn{\pi_i = 1}{pi_i = 1}) at a stage drawn
+#' without replacement, the joint probabilities of the other units are
+#' computed from their reduced \eqn{\pi}{pi} vector, and the full matrix has
+#' \eqn{\pi_{ij} = 1}{pi_ij = 1} for two certainty units and
+#' \eqn{\pi_{ij} = \pi_j}{pi_ij = pi_j} for a certainty unit \eqn{i}{i} and
+#' another unit \eqn{j}{j}.
+#'
+#' With a certainty rule at a stage drawn with replacement or minimum
+#' replacement, each certainty unit is selected once, and its number of hits
+#' is 1 in every sample:
 #' \eqn{E(n_i n_j) = 1}{E(n_i * n_j) = 1} for two certainty units, the
 #' diagonal included, and \eqn{E(n_i n_j) = E(n_j)}{E(n_i * n_j) = E(n_j)}
-#' when only \eqn{i}{i} is one. The other units are drawn with the
-#' remaining hits over their own sizes.
+#' when only \eqn{i}{i} is a certainty unit. The other units are drawn with
+#' the remaining hits, in proportion to their sizes.
 #'
-#' A second phase drawn within each final-stage pool of phase 1, by equal
-#' probabilities, is exported by [as_svydesign()] as phase 1's design with a
-#' smaller final take. Its matrices are that design's: each stage above the
-#' last is phase 1's, computed from phase 1's digest or from `frame`, which
-#' is then phase 1's frame, in the order of the rows it exports, and
-#' `stages` numbers the stages of that design. The last stage draws by equal
-#' probabilities and has no matrix.
+#' A second phase drawn with equal probabilities within each final-stage pool
+#' of phase 1 is exported by [as_svydesign()] as the design of phase 1 with a
+#' smaller final sample size. Its matrices are those of that design. Each
+#' stage above the last is a stage of phase 1, computed from the digest of
+#' phase 1 or from `frame`, which is then the frame of phase 1, in the order
+#' of the exported rows, and `stages` numbers the stages of that design. The
+#' last stage is drawn with equal probabilities and has no matrix.
 #'
 #' # Exact vs. approximate computation
 #'
-#' The accuracy of the returned matrix depends on the sampling method, as
-#' the two tables below show. [variance_estimation] covers how a matrix
-#' enters a variance estimate.
+#' The accuracy of the matrix depends on the selection method, as the two
+#' tables below show. [variance_estimation] describes how a matrix enters a
+#' variance estimate. For a fixed-size PPS stage drawn without replacement,
+#' the default linearized export does not use these matrices and uses
+#' Brewer's approximation instead (Berger 2004).
 #'
 #' # Joint inclusion probabilities of methods without replacement
 #'
@@ -163,48 +167,54 @@
 #' | registered       | From the method's `joint_fn`                  |
 #'
 #' Poisson draws are independent, so
-#' \eqn{\pi_{kl} = \pi_k \pi_l}{pi_kl = pi_k * pi_l}. Unconstrained cube
-#' uses the high-entropy approximation too.
+#' \eqn{\pi_{kl} = \pi_k \pi_l}{pi_kl = pi_k * pi_l} for
+#' \eqn{k \neq l}{k != l}, and the diagonal contains the first-order
+#' probabilities \eqn{\pi_k}{pi_k}. Unconstrained cube also uses the
+#' high-entropy approximation.
 #'
-#' Systematic PPS commonly has zero pair probabilities. Its exact matrix
-#' describes the design, but a zero pair probability rules out a
-#' design-unbiased variance estimator, and near-zero pairs make it unstable.
+#' Under systematic PPS, some pairs often have a joint probability of zero.
+#' The exact matrix describes the design, but a zero joint probability rules
+#' out a design-unbiased variance estimator, and joint probabilities near
+#' zero make it unstable.
 #'
-#' \eqn{^*} With two draws left in a selection pool after its certainty units,
-#' Brewer's method has joint probabilities in closed form, which are those of
-#' Sampford's method (Brewer 1975). With more draws their cost grows
+#' \eqn{^*}With two draws left in a selection pool after its certainty units,
+#' the joint probabilities of Brewer's method have a closed form, those of
+#' Sampford's method (Brewer 1975). With more draws, their computation grows
 #' combinatorially with the sample size (Brewer 1975, sec. 3), so sondage
-#' computes them exactly on a pool small enough to enumerate: any take among 20
-#' units or fewer, and up to five draws among about 55. [sondage::method_spec()]
-#' states the rule. A larger pool takes the high-entropy approximation, which is
-#' \eqn{O(N^2)}{O(N^2)}. It assumes the design is close to the maximum-entropy
-#' design with the same marginal \eqn{\pi_i}{pi_i} (\enc{Hájek}{Hajek} 1964;
-#' Brewer and Donadio 2003), which strong ordering, balancing or extreme
-#' probabilities can break, so validate variance and interval coverage for the
-#' intended design and population. SPS and Pareto also enter it with approximate
-#' first-order targets. Under a fixed size a unit's joint probabilities with the
-#' others sum to \eqn{(n - 1)\pi_k}{(n - 1) pi_k}. Where the approximate matrix
-#' of a selection pool misses that beyond sondage's tolerance, the stage is
-#' reported in one warning (`samplyr_warning_joint_approximation`). The check
-#' uses row sums, so a matrix that passes it can still be far off for some
-#' pairs. The approximation can give two units of large chance a joint
-#' probability above \eqn{\pi_k \pi_l}{pi_k pi_l}, so a Sen-Yates-Grundy
-#' variance built on it can be negative.
+#' computes them exactly on a pool small enough to enumerate, as
+#' `sondage::method_spec()` states. A larger pool uses the high-entropy
+#' approximation, whose cost is \eqn{O(N^2)}{O(N^2)}. The approximation
+#' assumes a design close to the maximum-entropy design with the same
+#' \eqn{\pi_i}{pi_i} (\enc{Hájek}{Hajek} 1964; Brewer and Donadio 2003).
+#' Strong ordering, balancing or extreme probabilities can break that
+#' assumption, so check the variance and the interval coverage for the
+#' intended design and population. SPS and Pareto also use the
+#' approximation, with approximate first-order targets.
 #'
-#' Bounded cube, LPM2, and SCPS designs are refused, because count
-#' constraints and spatial spreading alter pairwise selection beyond the
+#' Under a fixed sample size, the joint probabilities of a unit with the
+#' others sum to \eqn{(n - 1) \pi_k}{(n - 1) pi_k}. When the approximate
+#' matrix of a selection pool departs from that sum beyond the tolerance of
+#' sondage, `joint_expectation()` reports the stage in one warning. The check
+#' uses row sums, so a matrix that passes it can still be far from the exact
+#' values for some pairs. The approximation can give two units with large
+#' probabilities a joint probability above \eqn{\pi_k \pi_l}{pi_k pi_l}, so a
+#' Sen-Yates-Grundy variance computed from it can be negative.
+#'
+#' Bounded cube, LPM2 and SCPS designs stop with an error, because count
+#' constraints and spatial spreading change the joint selection beyond the
 #' approximation. [variance_estimation] gives their replicate variance.
 #'
 #' A method registered with `sondage::register_method()` has the joint
-#' probabilities its `joint_fn` returns, and their accuracy is that of the
-#' function. A method registered without `joint_fn` is refused, and so is a
-#' registered method drawn with `spread`.
+#' probabilities returned by its `joint_fn`, with the accuracy of that
+#' function. A method registered without `joint_fn`, or a registered method
+#' drawn with `spread`, stops with an error.
 #'
-#' A stage that draws a certainty plan's zones treats each zone as a draw of its
-#' own, so PSUs of different zones have the product of their chances. It needs
-#' `frame`, since the digest does not record the zone mates of a selected PSU. A
-#' plan drawing one PSU per zone is refused. Two PSUs of one zone are never
-#' drawn together, so no unbiased variance estimator can use its matrix.
+#' At a stage drawn on the zones of a certainty plan, each zone is a separate
+#' draw, so PSUs of different zones have the product of their inclusion
+#' probabilities. The computation requires `frame`, because the digest does
+#' not record the other PSUs of the zone of a selected PSU. A plan with one
+#' PSU per zone stops with an error: two PSUs of one zone are never selected
+#' together, so no unbiased variance estimator can use its matrix.
 #'
 #' # Joint expected hits of methods with replacement or minimum replacement
 #'
@@ -215,82 +225,86 @@
 #' | `pps_multinomial`   | **Exact**, analytic                           |
 #' | `pps_systematic_mr` | **Exact**, analytic, zero pairs possible      |
 #' | `pps_chromy`        | **Exact**, closed form                        |
-#' | `cube_wr`           | Refused, no known joint expected hits         |
+#' | `cube_wr`           | Unavailable, no known joint expected hits     |
 #' | registered          | From the method's `joint_fn`                  |
 #'
 #' For `pps_multinomial`, \eqn{E(n_k \cdot n_l) = n(n-1) p_k p_l + n p_k
 #' \mathbf{1}_{k=l}}{E(n_k * n_l) = n(n-1) p_k p_l + n p_k 1(k=l)}. For
-#' `pps_chromy`, sondage takes the whole part of each unit's expected hits with
-#' certainty and runs Chromy's procedure on the fractional parts from a random
-#' start of the circular list, the randomized procedure whose joint
-#' probabilities Chauvet (2021) gives in closed form, so the matrix is exact.
+#' `pps_chromy`, sondage assigns the integer part of the expected hits of each
+#' unit deterministically and applies Chromy's procedure to the fractional parts
+#' from a random start in the circular list. Chauvet (2021) gives the joint
+#' probabilities of this randomized procedure in closed form, so the matrix
+#' is exact.
 #'
 #' `pps_systematic_mr` uses one random start, so its matrix follows from the
-#' overlap of the units' intervals on the cumulated sizes, in the order of
-#' the pool. Two units whose intervals are never covered by one random start
-#' have \eqn{E(n_k \cdot n_l) = 0}{E(n_k * n_l) = 0}. Such a pair is never
-#' in one sample, so the matrix of the sampled units does not show the zero.
-#' It still rules out a design-unbiased variance estimator from one sample,
-#' which is why the export treats the stage as drawn with replacement
+#' overlap of the intervals of the units on the cumulated sizes, in the order
+#' of the pool. Two units whose intervals are never covered by one random
+#' start have \eqn{E(n_k n_l) = 0}{E(n_k * n_l) = 0}. Such a pair is never in
+#' one sample, so the matrix of the sampled units does not show the zero. The
+#' zero still rules out a design-unbiased variance estimator from one sample,
+#' so the export treats the stage as drawn with replacement
 #' ([variance_estimation]).
 #'
 #' # Activation mode
 #'
-#' A scheduled master assigned every unit to a panel at its draw and froze
-#' the block-by-panel quotas, so how two occasions of the rotation overlap
-#' is already determined. `joint_expectation(master, period = , subround =
-#' )` reads it from the record for two occasions, `t` first and `u` second,
-#' with neither the frame nor a simulation.
+#' A scheduled master assigns every unit to a panel at the draw and freezes
+#' the quotas of each block by panel, so the overlap of two occasions of the
+#' rotation is already determined. `joint_expectation(master, period = ,
+#' subround = )` computes it from the record for two occasions, `t` first
+#' and `u` second, without the frame or a simulation.
 #'
-#' Conditional on the frozen quotas, the panels inside a block of `m` assignment
-#' units are an arrangement of that block's labels. Writing \eqn{a_t}{a_t} and
-#' \eqn{a_u}{a_u} for the units the panels active at each occasion take from the
-#' block, and \eqn{a_{tu}}{a_tu} for those active at both:
+#' Conditional on the frozen quotas, the panels inside a block of `m`
+#' assignment units are a random arrangement of the labels of that block. Let
+#' \eqn{a_t}{a_t} and \eqn{a_u}{a_u} be the numbers of units of the block in
+#' the panels active at each occasion, and \eqn{a_{tu}}{a_tu} the number in
+#' panels active at both. Then
 #'
-#' \deqn{P(i \in W_t) = a_t / m}{P(i in W_t) = a_t / m}
-#' \deqn{P(i \in W_t, i \in W_u) = a_{tu} / m}{P(i in W_t and W_u) = a_tu / m}
-#' \deqn{P(i \in W_t, j \in W_u) = \frac{a_t a_u - a_{tu}}{m (m - 1)}}{P(i in W_t, j in W_u) = (a_t a_u - a_tu) / (m (m - 1))}
+#' \deqn{P(i \in W_t) = a_t / m}{P(i in W_t) = a_t / m} \deqn{P(i \in W_t, i \in
+#' W_u) = a_{tu} / m}{P(i in W_t and W_u) = a_tu / m} \deqn{P(i \in W_t, j \in
+#' W_u) = \frac{a_t a_u - a_{tu}}{m (m - 1)}}{P(i in W_t, j in W_u) = (a_t a_u -
+#' a_tu) / (m (m - 1))}
 #'
 #' for units \eqn{i \neq j}{i != j} of one block, and the product of the
 #' marginals for units of different blocks, whose arrangements are drawn
-#' independently. The within-occasion case is the third expression at `t == u`.
+#' independently. The joint expectation within one occasion is the third
+#' expression with `t == u`.
 #'
-#' The result has one row per block and stays small at any sample size,
-#' yet every entry of the full matrix is recoverable from it, since within
-#' a block the joints take only two values. The conditional covariance
-#' kernel is block-diagonal, and the joint-probability matrix is not,
-#' because across blocks the joint is \eqn{p_i p_j}{p_i p_j}, generally not
-#' zero, while the covariance is zero.
+#' The result has one row per block and stays small at any sample size.
+#' Every entry of the full matrix can be recovered from it, because within a
+#' block the joint expectations take two values only. The conditional
+#' covariance matrix is block-diagonal, but the matrix of joint probabilities
+#' is not, because across blocks the joint probability is
+#' \eqn{p_i p_j}{p_i p_j}, which is generally not zero, whereas the
+#' covariance is zero.
 #'
 #' `pool`, `stratum`, `class` and `block` identify the block, and
-#' `period_t`, `subround_t`, `period_u` and `subround_u` the two occasions,
-#' in the order given. `units` is \eqn{m}{m}. `take_t` and `take_u` are
+#' `period_t`, `subround_t`, `period_u` and `subround_u` the two occasions, in
+#' the order given. `units` is \eqn{m}{m}. `take_t` and `take_u` are
 #' \eqn{a_t}{a_t} and \eqn{a_u}{a_u}, and `shared` is \eqn{a_{tu}}{a_tu}.
 #' `prob_t` and `prob_u` are the marginals. `joint_same` and `joint_distinct`
-#' are the two joint expectations, the conditional counterparts of what
-#' \enc{Tillé}{Tille} (2020, sec. 8.2.2) calls the longitudinal and the
-#' joint longitudinal inclusion probabilities. `has_pair` is `FALSE` for a
-#' block of one unit, where no distinct pair exists and `joint_distinct` is
-#' `NA` rather than zero.
+#' are the two joint expectations, the conditional counterparts of the
+#' longitudinal and the joint longitudinal inclusion probabilities of
+#' \enc{Tillé}{Tille} (2020, sec. 8.2.2). `has_pair` is `FALSE` for a block of
+#' one unit, which has no pair of distinct units, and `joint_distinct` is
+#' then `NA`, not zero.
 #'
-#' Quotas are frequently unequal, because a pool that is not a multiple of
-#' the block size gives one block an extra unit, so they are read from the
-#' record rather than derived from the panel count. A certainty block is
-#' permanent and takes every unit at every occasion, which makes
-#' `joint_distinct` exactly one.
+#' Quotas are often unequal, because a pool that is not a multiple of the
+#' block size gives one block an extra unit, so they are read from the record
+#' and not derived from the number of panels. A certainty block is permanent
+#' and active at every occasion, so its `joint_distinct` is exactly one.
 #'
-#' These are joint expectations of the activation indicators, conditional
-#' on the phase-1 units and the frozen quotas, not the unconditional joint
-#' inclusion probabilities of the two-phase design, which also carry the
-#' master's own pairwise term. How the two combine for a variance of change
-#' is not settled here. [as_svydesign()] exports an occasion for ordinary
-#' totals.
+#' These are joint expectations of the activation indicators, conditional on
+#' the phase-1 units and the frozen quotas. They are not the unconditional
+#' joint inclusion probabilities of the two-phase design, which also include
+#' the pairwise term of the master, and `joint_expectation()` does not
+#' combine the two for the variance of a change. [as_svydesign()] exports an
+#' occasion for ordinary totals.
 #'
-#' Activation mode takes a master, not a materialized occasion, so neither of
-#' the two occasions needs to have been materialized.
+#' The activation mode requires the master, with the occasions in `period` and
+#' `subround`, so no occasion is executed first.
 #'
 #' @examplesIf requireNamespace("survey", quietly = TRUE)
-#' # A single-stage stratified Sampford sample, whose joint matrix is exact
+#' ## A single-stage stratified Sampford sample, whose joint matrix is exact
 #' sample <- sampling_design() |>
 #'   stratify_by(region) |>
 #'   draw(n = 5, method = "pps_sampford", mos = households) |>
@@ -298,13 +312,18 @@
 #'
 #' jip <- joint_expectation(sample, bfa_eas)
 #'
-#' # survey matches the matrix by row, one row per sampled unit, and YG selects
-#' # the Sen-Yates-Grundy form for fixed-size sampling without replacement
-#' svy <- as_svydesign(sample, pps = survey::ppsmat(jip[[1]]), variance = "YG")
+#' # The matrix has one row per sampled unit, in the order of the exported
+#' # rows, and "YG" gives the Sen-Yates-Grundy form of the variance
+#' svy <- as_svydesign(
+#'   sample,
+#'   pps = survey::ppsmat(jip[[1]], tolerance = 0),
+#'   variance = "YG"
+#' )
 #' survey::svytotal(~population, svy)
 #'
-#' # A CPS sample, also with an exact joint matrix, drawn from one register
-#' # per stage passes the registers as a list
+#' ## A sample drawn from one register per stage
+#' # Pass the registers as a list. The CPS stage also has an exact joint
+#' # matrix.
 #' regions <- dplyr::distinct(bfa_eas, region, .keep_all = TRUE)
 #' registers <- sampling_design() |>
 #'   add_stage("Regions") |>
@@ -317,8 +336,9 @@
 #' jip_registers <- joint_expectation(registers, list(regions, bfa_eas))
 #'
 #' @examples
-#' # Activation mode: how far two occasions of a rotation overlap. Four
-#' # panels rotate two at a time, so each is live for two consecutive occasions.
+#' ## Activation mode: the overlap of two occasions of a rotation
+#' # Four panels rotate two at a time, so each is active at two consecutive
+#' # occasions.
 #' rotation <- data.frame(
 #'   panel = rep(1:4, times = 4),
 #'   period = rep(1:4, each = 4),
@@ -369,7 +389,7 @@
 #' \enc{Tillé}{Tille}, Y. (2020). \emph{Sampling and Estimation from Finite
 #' Populations}. Wiley, sec. 8.2.
 #'
-#' The variance estimator these underlie:
+#' Brewer's approximation of the default export:
 #' Berger, Y. G. (2004). A simple variance estimator for unequal probability
 #' sampling without replacement. \emph{Journal of Applied Statistics},
 #' 31(3), 305-315.
@@ -404,7 +424,7 @@ joint_expectation <- function(
   check_prn_repeated_parent(x, "joint_expectation")
   check_weight_contract_joint(x, "joint_expectation")
   check_no_materialized_occasion(x, "joint_expectation")
-  # A phase 2 within phase 1's final pools exports as phase 1's design, so
+  # A phase 2 within phase 1's final pools is exported as phase 1's design, so
   # its matrices come from phase 1's frame or digest, in export row order.
   drawn_from <- x
   composed <- composed_within_pool(x)
@@ -459,11 +479,8 @@ joint_expectation <- function(
     if (is_null(digest)) {
       abort_samplyr(
         c(
-          "No {.arg frame} was supplied and this sample carries no
-           frame digest to compute from.",
-          "i" = "Pass the original frame, or re-execute with
-                 {.code frame_digest = \"summary\"} (the default) to
-                 record one."
+          "No {.arg frame} was given, and the sample has no frame digest.",
+          "i" = "Pass the frame used by {.fn execute}, or execute the design again with {.code frame_digest = \"full\"}."
         ),
         class = "samplyr_error_no_digest"
       )
@@ -471,10 +488,9 @@ joint_expectation <- function(
     if (identical(digest$status, "invalidated")) {
       abort_samplyr(
         c(
-          "The frame digest on this sample is invalidated, so the
-           frame-free computation would describe a sample that no
-           longer exists.",
-          "i" = "Pass the original frame instead."
+          "The frame digest of this sample is invalidated, so a computation
+           from the digest would describe the sample before it was modified.",
+          "i" = "Pass the frame used by {.fn execute} instead."
         ),
         class = "samplyr_error_digest_invalidated"
       )
@@ -495,11 +511,11 @@ joint_expectation <- function(
     normalize_stage_selector(stages, stages_executed, what = "executed stages")
   }
 
-  # Refuse a frame other than the executed one before any matrix.
+  # Reject a frame other than the executed one before any matrix.
   if (!is_null(frames)) {
     check_joint_frame(x, frames, design, stages_executed, stages_requested)
   }
-  # The rows the export gives survey, with the zero row of each primary unit
+  # The rows passed to survey at export, with the zero row of each primary unit
   # left empty, so the matrices line up with them.
   rows <- export_rows(x, design, stages_executed, notify = FALSE)
 
@@ -528,9 +544,11 @@ joint_expectation <- function(
       if (!is_null(draw_spec$certainty_plan$n_psu_per_zone) && is_null(frame)) {
         abort_samplyr(
           c(
-            "The frame digest cannot give the joint probabilities of a stage that draws a certainty plan's zones.",
-            "i" = "It identifies the selected PSUs only, and a zone's joint probabilities depend on all of its PSUs.",
-            "i" = "Pass the original {.arg frame}."
+            "The joint probabilities of a stage drawn on the zones of a
+             certainty plan cannot be computed from the frame digest.",
+            "i" = "The digest identifies the selected PSUs only, and the joint
+                   probabilities of a zone depend on all of its PSUs.",
+            "i" = "Pass the {.arg frame} used by {.fn execute}."
           ),
           class = "samplyr_error_digest_unavailable"
         )
@@ -539,7 +557,7 @@ joint_expectation <- function(
       if (stage_spec$draw_spec$method %in% balanced_wr_methods) {
         abort_samplyr(
           c(
-            "Joint expected hits are unavailable for method
+            "Joint expected hits are not available for the selection method
              {.val {stage_spec$draw_spec$method}}.",
             "i" = "The balanced draw with replacement has no known joint
                    expected hits."
@@ -613,21 +631,24 @@ warn_joint_approximation <- function(
   }
   warn_samplyr(
     c(
-      "The joint inclusion probabilities of stage {stage}, drawn with
-       {.val {method}}, are a poor approximation in {length(defects)} of
-       its selection pools.",
-      "x" = "The high-entropy approximation misses the identity of a fixed
-             size, in which a unit's joint probabilities with the others
-             sum to (n - 1) times its own. {worst}",
-      "i" = "It degrades as inclusion probabilities grow. {.val pps_cps}
-             and {.val pps_sampford} have exact joint probabilities."
+      "The approximate joint inclusion probabilities of stage {stage}, drawn
+       with {.val {method}}, depart from the fixed-size identity in
+       {length(defects)} of its selection pools.",
+      "x" = "Under a fixed sample size, the joint probabilities of a unit with
+             the others sum to (n - 1) times its inclusion probability, and the
+             high-entropy approximation does not meet that identity there.
+             {worst}",
+      "i" = "The approximation is less accurate for large inclusion
+             probabilities. {.val pps_cps} and {.val pps_sampford} have exact
+             joint probabilities."
     ),
     class = "samplyr_warning_joint_approximation",
     call = call
   )
 }
 
-#' Refuse a registered method that cannot supply its joint probabilities
+#' Stop with an error for a registered method that cannot supply its joint
+#' probabilities
 #'
 #' sondage computes them only through the method's `joint_fn`, and stops with
 #' an untyped error for a method registered without one or not registered in
@@ -642,7 +663,7 @@ check_registered_joint <- function(draw_spec, call = caller_env()) {
   if (is_null(spec)) {
     abort_samplyr(
       c(
-        "Method {.val {method}} is not registered in this session.",
+        "The method {.val {method}} is not registered in this session.",
         "i" = "Register it with {.fn sondage::register_method} to compute its joint probabilities."
       ),
       class = "samplyr_error_unknown_method",
@@ -666,8 +687,10 @@ joint_constraints_problem <- function(draw_spec, stage = 1L) {
   problem(
     "samplyr_error_joint_method_unsupported",
     c(
-      "Joint inclusion probabilities are unavailable for method {.val {method}} with its declared constraints.",
-      "i" = "Controlled count bounds and spatial spreading alter pairwise selection behavior beyond the available approximation."
+      "Joint inclusion probabilities are not available for the method {.val
+       {method}} with its declared constraints.",
+      "i" = "Count bounds and spatial spreading change the joint selection
+             beyond the available approximation."
     ),
     paste0(
       "No joint inclusion probabilities for ",
@@ -697,8 +720,9 @@ joint_registered_problem <- function(draw_spec, stage = 1L) {
   problem(
     "samplyr_error_joint_method_unsupported",
     c(
-      "{quantity} unavailable for method {.val {method}}.",
-      "i" = "It was registered without {.arg joint_fn}. Register it again with one to supply them."
+      "{quantity} not available for the method {.val {method}}.",
+      "i" = "The method was registered without {.arg joint_fn}. Register it
+             again with a {.arg joint_fn}."
     ),
     paste0(
       method,
@@ -718,30 +742,35 @@ joint_zone_problem <- function(draw_spec, stage = 1L) {
   problem(
     "samplyr_error_joint_method_unsupported",
     c(
-      "Joint inclusion probabilities are not computed for a stage that draws one PSU per zone.",
-      "i" = "Two PSUs of one zone are never drawn together, so no unbiased variance estimator can use the matrix. The Sen-Yates-Grundy form is zero for the remainder.",
-      "i" = "The default {.fn as_svydesign} export collapses the zones in the plan's variance groups instead."
+      "Joint inclusion probabilities are not computed for a stage with one PSU
+       per zone.",
+      "i" = "Two PSUs of one zone are never selected together, so no unbiased
+             variance estimator can use the matrix. The Sen-Yates-Grundy form
+             is zero for the other pairs.",
+      "i" = "The default {.fn as_svydesign} export collapses the zones into the
+             variance strata of the plan instead."
     ),
-    "Joint inclusion probabilities are not computed for a stage that draws
-       one PSU per zone",
+    "Joint inclusion probabilities are not computed for a stage with one PSU
+     per zone",
     stage = stage
   )
 }
 
-#' Refuse a frame that is not the one the sample was drawn from
+#' Stop with an error for a frame that is not the frame of the draw
 #'
-#' The frame path recomputes every pool from the frame it is given, so a
-#' different frame gives the joint probabilities of a selection that did not
-#' happen. The digest recorded at execution is the reference.
+#' The frame path recomputes every pool from the frame it receives, so a
+#' with a different frame the joint probabilities are those of a selection
+#' that did not happen. The digest recorded at execution is the reference.
 #'
-#' Its fingerprint is taken over the design's columns in row order, so it
-#' also changes when rows are reordered or a column changes type, as after a
-#' round trip through a file or a database. When it differs, the frame is
-#' accepted if every pool keeps its size and its selection chances, which is
-#' what an order-free method's matrix depends on. An order-dependent method
-#' is refused on any difference: its matrix is that of the order, which
-#' neither record can confirm. Without a digest there is nothing to compare
-#' against, which is said and not refused.
+#' Its fingerprint is computed over the columns of the design in row order,
+#' so it also changes when rows are reordered or a column changes type, as
+#' after a round trip through a file or a database. When it differs, the
+#' frame is accepted if every pool keeps its size and its inclusion
+#' probabilities or expected hits, on which the matrix of an order-free
+#' method depends. An order-dependent method is rejected on any difference,
+#' because its matrix is that of the order, which neither record can
+#' confirm. Without a digest there is nothing to compare against, and a
+#' warning is raised instead of an error.
 #' @noRd
 check_joint_frame <- function(
   x,
@@ -757,9 +786,9 @@ check_joint_frame <- function(
       c(
         "The frame could not be checked against the one the sample was
          drawn from.",
-        "i" = "The sample carries no frame digest
-               ({.code frame_digest = \"none\"}). The joint probabilities
-               are those of the frame as supplied."
+        "i" = "The sample has no frame digest ({.code frame_digest =
+               \"none\"}). The joint probabilities are computed on the frame as
+               given."
       ),
       class = "samplyr_warning_joint_frame_unverified",
       call = call
@@ -784,10 +813,10 @@ check_joint_frame <- function(
         c(
           "This frame is not the one the sample was drawn from.",
           "x" = problem,
-          "i" = "Pass the frame {.fn execute} used, in its original row
+          "i" = "Pass the frame used by {.fn execute}, in its original row
                  order, or omit {.arg frame} to use the digest. To preview
-                 chances on another frame, use
-                 {.fn exante_expectation} or {.fn frame_summary}."
+                 inclusion probabilities on another frame, use {.fn
+                 exante_expectation} or {.fn frame_summary}."
         ),
         class = "samplyr_error_joint_frame_mismatch",
         call = call
@@ -799,11 +828,11 @@ check_joint_frame <- function(
 
 #' Resolve the frame each executed stage was drawn from
 #'
-#' A data frame is the shared frame every stage used. A list is the ordered
-#' registers, matched to stages the way `execute()` matched them. The frame
-#' mode the sample recorded is what makes a wrong shape reportable: a single
-#' lower register offered for a multi-register sample holds no rows for the
-#' population an upper stage selected from, and would otherwise produce a
+#' A data frame is the shared frame that every stage used. A list is the
+#' ordered registers, matched to stages as `execute()` matched them. The
+#' frame mode recorded by the sample makes a wrong shape detectable: a
+#' single lower register given for a multi-register sample contains no rows
+#' for the population of an upper stage, and would otherwise produce a
 #' plausible matrix computed from the wrong pool.
 #' @noRd
 normalize_joint_frames <- function(
@@ -823,12 +852,13 @@ normalize_joint_frames <- function(
     if (identical(record$mode, "separate_frames")) {
       abort_samplyr(
         c(
-          "This sample was drawn from {record$n_supplied} separately supplied
-           frames, so one frame cannot describe it.",
-          "x" = "A register for one stage holds no rows for the population an
-                 earlier stage selected from.",
-          "i" = "Pass the ordered list of the original frames, or omit
-                 {.arg frame} to use the recorded frame digest."
+          "This sample was drawn from {record$n_supplied} separate registers,
+           so one frame does not cover it.",
+          "x" = "The register of one stage has no rows for the population
+                 selected at an earlier stage.",
+          "i" = "Pass the list of the registers in the order given to {.fn
+                 execute}, or omit {.arg frame} to use the recorded frame
+                 digest."
         ),
         class = "samplyr_error_frame_count",
         call = call
@@ -840,10 +870,10 @@ normalize_joint_frames <- function(
   if (length(frame) != n_stages) {
     abort_samplyr(
       c(
-        "This sample executed {n_stages} stage{?s} but {length(frame)}
-         frame{?s} {?was/were} supplied.",
-        "i" = "Supply one frame covering every stage, or the frames originally
-               given to {.fn execute}, in the same order."
+        "The sample has {n_stages} executed stage{?s}, but {length(frame)}
+         frame{?s} {?was/were} given.",
+        "i" = "Pass one frame that covers every stage, or the frames given to
+               {.fn execute}, in the same order."
       ),
       class = "samplyr_error_frame_count",
       call = call
@@ -852,23 +882,24 @@ normalize_joint_frames <- function(
   frame
 }
 
-#' Compute one stage's sampled joint matrix from the frame digest
+#' Compute the sampled joint matrix of one stage from the frame digest
 #'
-#' The digest records, per selection pool, the exact resolved chance
-#' vector and the selected positions, which is everything the joint
-#' computation needs: no frame access, no allocation replay. Pools are
+#' The digest records, per selection pool, the exact resolved vector of
+#' inclusion probabilities or expected hits and the selected positions,
+#' which is all the joint computation requires: no frame access, no
+#' allocation replay. Pools are
 #' independent selections, so cross-pool entries of the stage matrix are
 #' products of the marginals. The covariance is block-diagonal over pools.
 #' The joint matrix itself is not.
 #'
 #' Row order matches first appearance in the sample. The sample rows
-#' themselves say where each selection appears (the verified
+#' show where each selection appears (the verified
 #' sample_row locator for element stages, the selected ancestry keys
 #' matched against the sample columns for cluster stages). Blocks are
 #' assembled pool by pool, then rows are ordered by that sample rank.
 #'
-#' Refuses summarized chance representations rather than turning them
-#' into apparently exact joint probabilities.
+#' Summarized representations of the first-order values are rejected and
+#' not converted into apparently exact joint probabilities.
 #' @noRd
 compute_stage_jip_digest <- function(
   digest,
@@ -881,7 +912,7 @@ compute_stage_jip_digest <- function(
   rlang::local_error_call(caller_env())
   stage_ids <- vapply(digest$stages, function(s) s$stage_id, integer(1))
   pos <- match(stage_idx, stage_ids)
-  # A sample's digest covers every stage it executed.
+  # A sample's digest has every stage executed for the sample.
   if (is.na(pos)) {
     abort_internal(
       "Internal error: the frame digest does not cover stage {stage_idx}."
@@ -891,16 +922,19 @@ compute_stage_jip_digest <- function(
   draw_spec <- design$stages[[stage_idx]]$draw_spec
 
   if (!st$storage %in% c("units", "constant")) {
+    hits <- identical(st$chance_kind, "expected_hits")
+    values <- if (hits) "expected hits" else "inclusion probabilities"
+    value <- if (hits) "expected hits" else "inclusion probability"
     abort_samplyr(
       c(
-        "Stage {stage_idx}'s chances were stored as a summarized
-         distribution, which cannot yield exact joint
-         expectations.",
-        "i" = "Re-execute with {.code frame_digest = \"full\"} to keep
-               exact per-unit chances, or pass the original
-               {.arg frame}."
+        "The {values} of stage {stage_idx} were recorded as a summarized
+         distribution, which does not give exact joint expectations.",
+        "i" = "Execute the design again with {.code frame_digest = \"full\"} to
+               record the {value} of every unit, or pass the {.arg frame} used
+               by {.fn execute}."
       ),
-      class = "samplyr_error_digest_summarized"
+      class = "samplyr_error_digest_summarized",
+      chance_kind = st$chance_kind
     )
   }
 
@@ -967,8 +1001,8 @@ compute_stage_jip_digest <- function(
       available_groups <- rep(TRUE, length(sample_groups))
       matched_pool <- FALSE
       rows_by_pool <- split(seq_len(nrow(sel)), sel$pool_id)
-      # The groups holding each key, ascending, so the groups holding all
-      # of a pool's keys are their intersection.
+      # The sorted groups that contain each key, so the groups that contain
+      # every key of a pool are their intersection.
       row_group <- rep(seq_along(sample_groups), lengths(sample_groups))
       groups_by_key <- lapply(
         split(row_group, sample_keys[unlist(sample_groups)]),
@@ -1037,9 +1071,10 @@ compute_stage_jip_digest <- function(
   if (any(unavailable)) {
     abort_samplyr(
       c(
-        "Stage {stage_idx} has pools whose chances are recorded as
-         unavailable.",
-        "i" = "Pass the original {.arg frame} to compute this stage."
+        "Stage {stage_idx} has pools whose inclusion probabilities are recorded
+         as unavailable.",
+        "i" = "Pass the {.arg frame} used by {.fn execute} to compute this
+               stage."
       ),
       class = "samplyr_error_digest_unavailable"
     )
@@ -1246,21 +1281,22 @@ compute_stage_jip <- function(
   order_by_joint_rank(joint)
 }
 
-#' The columns holding the chance a stage drew each unit with
+#' The columns of the stage weight and the certainty flag of each unit
 #' @noRd
 recorded_chance_cols <- function(stage_idx) {
   paste0(c(".weight_", ".certainty_"), stage_idx)
 }
 
-#' Refuse a frame whose chances differ from those the sample was drawn with
+#' Stop with an error for a frame whose probabilities differ from the draw
 #'
-#' The frame matches the recorded one, but the chances computed from it can
-#' still differ from the draw's when another version of samplyr or sondage drew
-#' the sample, as when a chance within rounding of one became one. A tolerance
-#' cannot see such a change, so each sampled unit's certainty, and for expected
-#' hits its whole part, must agree, as must its chance within a relative 1e-9.
-#' `joint` holds one row per sampled unit with its `rank`, the unit's first row
-#' of `sample_df`.
+#' The frame matches the recorded one, but the inclusion probabilities or
+#' expected hits computed from it can still differ from those of the draw
+#' when another version of samplyr or sondage drew the sample, as when a
+#' value within rounding of one became one. A tolerance cannot detect such a
+#' change, so the certainty of each sampled unit, and for expected hits its
+#' integer part, must agree, as must its value within a relative 1e-9.
+#' `joint` contains one row per sampled unit with its `rank`, the first row
+#' of the unit in `sample_df`.
 #' @noRd
 check_frame_chances <- function(
   joint,
@@ -1290,13 +1326,13 @@ check_frame_chances <- function(
   }
   abort_samplyr(
     c(
-      "The frame gives stage {stage_idx} chances other than those the
-       sample was drawn with.",
-      "x" = "{sum(differs)} sampled unit{?s} would take another chance, or
-             another certainty or whole part, as when another version of
-             samplyr or sondage drew the sample.",
-      "i" = "Omit {.arg frame} to use the chances the frame digest recorded,
-             or execute the design again with this version."
+      "On this frame, the inclusion probabilities of stage {stage_idx} differ
+       from those of the draw.",
+      "x" = "{sum(differs)} sampled unit{?s} would have another inclusion
+             probability, certainty or integer part of expected hits, as when
+             the sample was drawn by another version of samplyr or sondage.",
+      "i" = "Omit {.arg frame} to use the inclusion probabilities recorded in
+             the frame digest, or execute the design again with this version."
     ),
     class = "samplyr_error_joint_frame_mismatch",
     call = call
@@ -1464,11 +1500,12 @@ resolve_unstratified_n <- function(frame, draw_spec) {
 #' Prepare the effective frame for a given stage
 #'
 #' Stage 1: the frame as supplied.
-#' Stage k: that stage's frame restricted to the units its parent selected,
-#' through the same transition `execute()` used. A read-only reconstruction:
-#' the linkage is recomputed from the realized sample, nothing is drawn. Going
-#' through `link_stage_frame()` is what lets a normalized register work here,
-#' since it also carries forward the upper-stage strata the register omits.
+#' Stage k: the frame of that stage restricted to the units its parent
+#' selected, through the same transition that `execute()` used. A read-only
+#' reconstruction: the linkage is recomputed from the realized sample, and
+#' nothing is drawn. Going through `link_stage_frame()` makes a normalized
+#' register work here, since it also adds the upper-stage strata that the
+#' register omits.
 #' @noRd
 prepare_stage_frame <- function(
   x,
@@ -1557,7 +1594,7 @@ compute_joint_matrix <- function(
   mos_var <- draw_spec$mos
   N <- nrow(frame)
 
-  # A pool taken whole holds every pair, whatever its sizes.
+  # A take-all pool contains every pair, regardless of its sizes.
   if (pool_takes_all(draw_spec)) {
     return(compute_jip_from_pik(
       rep(1, N),
@@ -1572,8 +1609,9 @@ compute_joint_matrix <- function(
     if (sum(mos_vals) <= 0) {
       abort_samplyr(
         c(
-          "Cannot compute joint expectations: sum of MOS variable {.var {mos_var}} is zero.",
-          "i" = "At least one unit must have a positive measure of size."
+          "Joint expectations by size require a pool with at least one unit
+           of positive measure of size.",
+          "x" = "The measure of size {.var {mos_var}} sums to zero in a pool."
         ),
         call = NULL,
         class = "samplyr_error_mos_zero_sum"
@@ -1627,11 +1665,11 @@ compute_joint_matrix <- function(
       pool$forced_idx,
       pool$zone
     )$chance,
-    # Both refusals fire before a sample can exist.
+    # Both errors are raised before a sample can exist.
     error = function(e) {
       abort_internal(
         c(
-          "Internal error: the stage's chances could not be resolved.",
+          "Internal error: the inclusion probabilities or expected hits of the stage could not be resolved.",
           "x" = conditionMessage(e)
         )
       )
@@ -1702,7 +1740,7 @@ compute_jip_from_pik <- function(
 
 #' Joint inclusion probabilities of the sampled units, in their order
 #'
-#' A Brewer matrix carries `exact`, one flag per row, for the variance code.
+#' A Brewer matrix has `exact`, one flag per row, for the variance code.
 #' @noRd
 compute_jip_by_method <- function(pik, method, sampled_idx) {
   jip <- unname(sondage::joint_inclusion_prob(
@@ -1733,7 +1771,7 @@ brewer_joint_is_exact <- function(pik) {
 #' Whether stage matrices keep the `exact` flags of their rows
 #'
 #' The variance code sets it while it reads a stage's matrix, through
-#' `local_joint_exact_flags()`. A user's matrix never carries the flags.
+#' `local_joint_exact_flags()`. A user's matrix never has the flags.
 #' @noRd
 joint_flags <- new.env(parent = emptyenv())
 joint_flags$keep_exact <- FALSE
@@ -1751,7 +1789,8 @@ local_joint_exact_flags <- function(frame = caller_env()) {
 #' order
 #'
 #' The draw normalizes by sum(pik), and systematic_mr splits n * prob into
-#' whole and fractional hits, so the matrix must see the draw's vector.
+#' integer and fractional hits, so the matrix must use the vector of the
+#' draw.
 #' @noRd
 compute_jeh_by_method <- function(pik, n, method, sampled_idx, nsim = 10000L) {
   sampled_distinct <- unique(as.integer(sampled_idx))
@@ -1765,19 +1804,20 @@ compute_jeh_by_method <- function(pik, n, method, sampled_idx, nsim = 10000L) {
     args$nsim <- nsim
   }
   jeh <- unname(do.call(sondage::joint_expected_hits, args))
-  # The diagonal holds E(n_i^2), so the blocks of other pools need E(n_i).
+  # The diagonal contains E(n_i^2), so other pools require E(n_i).
   attr(jeh, "expected") <- hits[sampled_distinct]
   jeh
 }
 
 #' Assemble joint expected hits separating certainty from drawn units
 #'
-#' A certainty unit is taken once, so its hit count is 1 whatever the draw:
+#' A certainty unit is selected once, so its hit count is 1 regardless of
+#' the draw:
 #'   E(n_i n_j) = 1        if both i and j are certainty
 #'   E(n_i n_j) = E(n_j)   if only i is certainty
-#' The other units are drawn with `n_rest` hits over their own sizes, which
-#' give the remaining block. `pik` holds 1 for certainty units and the
-#' remaining units' expected hits, in pool order.
+#' The other units are drawn with `n_rest` hits over their sizes, which
+#' give the remaining block. `pik` contains 1 for certainty units and the
+#' expected hits of the remaining units, in pool order.
 #' @noRd
 assemble_jeh_with_certainty <- function(
   pik,
@@ -1883,10 +1923,11 @@ assemble_jip_with_certainty <- function(
 
 #' Assemble the sampled joint matrix of a pool drawn zone by zone
 #'
-#' Each zone is a draw of its own, independent of the others. Two units of
-#' one zone take the method's joint probability computed on that zone alone,
-#' units of different zones the product of their chances, and a certainty
-#' unit the other unit's chance. `zone` is NA for certainty units.
+#' Each zone is a separate draw, independent of the others. Two units of
+#' one zone have the joint probability of the method computed on that zone
+#' alone, units of different zones the product of their inclusion
+#' probabilities, and a certainty unit the inclusion probability of the
+#' other unit. `zone` is NA for certainty units.
 #' @noRd
 assemble_jip_zoned <- function(
   pik,
@@ -1964,7 +2005,8 @@ match_sampled_units <- function(
         c(
           "Frame rows are not uniquely identified by columns {.val {match_vars}}.",
           "i" = "Found {nrow(group_frame)} rows but only {n_unique} unique key combinations.",
-          "i" = "Ensure the frame has a column (or combination) that uniquely identifies each unit."
+          "i" = "The frame must have a column, or a combination of columns,
+                 that identifies each unit uniquely."
         ),
         call = NULL,
         class = "samplyr_error_joint_frame_key"
@@ -1994,7 +2036,8 @@ match_sampled_units <- function(
       c(
         "Frame rows are not uniquely identified by columns {.val {match_vars}}.",
         "i" = "Found {nrow(group_frame)} rows but only {n_unique} unique key combinations.",
-        "i" = "Ensure the frame has a column (or combination) that uniquely identifies each unit."
+        "i" = "The frame must have a column, or a combination of columns, that
+               identifies each unit uniquely."
       ),
       call = NULL,
       class = "samplyr_error_joint_frame_key"
@@ -2030,7 +2073,7 @@ match_sampled_units <- function(
     select(all_of(c(match_vars, rank_col))) |>
     distinct(across(all_of(match_vars)), .keep_all = TRUE)
 
-  # Row counters under names no key column uses.
+  # Row counters under names that no key column has.
   sample_row <- free_name(c(match_vars, rank_col), ".sample_row")
   frame_row <- free_name(c(match_vars, rank_col, sample_row), ".frame_row")
   sample_keys[[sample_row]] <- seq_len(nrow(sample_keys))
@@ -2042,9 +2085,9 @@ match_sampled_units <- function(
   structure(matched[[frame_row]], rank = matched[[rank_col]])
 }
 
-#' Refuse sampled units that no frame row matches
+#' Stop with an error for sampled units that no frame row matches
 #'
-#' Dropping them would shrink the matrix without a word.
+#' Dropping them would shrink the matrix with no message.
 #' @noRd
 refuse_unmatched_units <- function(n_unmatched, match_vars) {
   if (n_unmatched == 0L) {
@@ -2052,11 +2095,11 @@ refuse_unmatched_units <- function(n_unmatched, match_vars) {
   }
   abort_samplyr(
     c(
-      "{n_unmatched} sampled unit{?s} match{?es/} no row of the frame.",
-      "i" = "Units are matched on {.val {match_vars}}, the columns the
-             sample still holds as execution drew them.",
-      "i" = "The frame's values differ there from the sampled rows'. Pass
-             the frame the sample was drawn from, or drop the differing
+      "{n_unmatched} sampled unit{?s} {?has/have} no matching row in the frame.",
+      "i" = "Units are matched on {.val {match_vars}}, the columns of the
+             sample with the values of the draw.",
+      "i" = "The values of the frame differ from those of the sampled rows.
+             Pass the frame the sample was drawn from, or remove the differing
              columns from the sample."
     ),
     call = NULL,
@@ -2071,7 +2114,7 @@ refuse_unmatched_units <- function(n_unmatched, match_vars) {
 #' Groups are drawn independently, so units in different groups have
 #' `E(n_k n_l) = E(n_k) E(n_l)`, which is `pi_k pi_l` without replacement.
 #' A without-replacement block's diagonal is its first moment. A WR or PMR
-#' block's diagonal is `E(n_k^2)`, so it carries its first moments in the
+#' block's diagonal is `E(n_k^2)`, so it stores its first moments in the
 #' `"expected"` attribute, and the assembled matrix keeps them for the next
 #' level of nesting.
 #' @noRd
@@ -2107,7 +2150,7 @@ assemble_block_diagonal <- function(matrices) {
     attr(result, "rank") <- unlist(ranks)
   } else if (any(ranked)) {
     abort_internal(
-      "Joint blocks disagree on whether their rows carry a sample rank.",
+      "Joint blocks disagree on whether their rows have a sample rank.",
       call = current_env()
     )
   }
@@ -2166,10 +2209,10 @@ order_by_joint_rank <- function(mat) {
   mat
 }
 
-#' The export's rows that hold a unit selected at stage `k`
+#' The rows of the export that contain a unit selected at stage `k`
 #'
-#' A zero row stands for a selected unit at the stages above its record's
-#' stage only. From that stage on it is a placeholder.
+#' A zero row represents a selected unit only at the stages above the stage
+#' of its record. From that stage on it is a placeholder.
 #' @noRd
 stage_unit_rows <- function(rows, k) {
   zero_from <- attr(rows, "zero_from")
@@ -2179,9 +2222,10 @@ stage_unit_rows <- function(rows, k) {
   vctrs::vec_slice(rows, is.na(zero_from) | zero_from > k)
 }
 
-#' Drop the first moments a WR or PMR joint matrix carried through assembly
+#' Drop the first moments that a WR or PMR joint matrix kept through
+#' assembly
 #'
-#' The `exact` flags go too, unless the variance code keeps them.
+#' The `exact` flags are dropped too, unless the variance code keeps them.
 #' @noRd
 drop_joint_first_moments <- function(mat) {
   if (!is_null(mat)) {
@@ -2193,7 +2237,7 @@ drop_joint_first_moments <- function(mat) {
   mat
 }
 
-#' The composed design a within-pool second phase exports as, if any
+#' The composed design used to export a within-pool second phase, if any
 #'
 #' The export tries this composition before the fixed-phase-1 route, as
 #' `composed_subsample()` does, so the matrices describe the design it
@@ -2210,7 +2254,7 @@ composed_within_pool <- function(x) {
 #' Whether a method's joint expected hits read nsim
 #'
 #' Only a registered method whose joint_fn declares `nsim`. No built-in
-#' matrix is simulated, and sondage refuses an nsim nothing reads.
+#' matrix is simulated, and sondage rejects an nsim that nothing reads.
 #' @noRd
 joint_reads_nsim <- function(method) {
   name <- sondage_method_name(method)

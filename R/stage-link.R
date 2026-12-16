@@ -27,12 +27,11 @@ check_parent_vars_present <- function(
     abort_samplyr(
       c(
         "{frame_token(frame_index, frame_label)}, used for
-         {stage_token(design, stage_idx)}, is missing
+         {stage_token(design, stage_idx)}, must contain
          {.field {missing_frame}}.",
-        "x" = "Linking a stage to the units its parent selected needs the
-               complete ancestry: {.field {parent_vars}}.",
-        "i" = "Add the missing ancestry to the frame, or supply a frame that
-               already carries the parent identifiers."
+        "x" = "A stage is linked to the units selected above it by the
+               identifiers of every stage above: {.field {parent_vars}}.",
+        "i" = "Add the missing identifiers to the frame."
       ),
       class = "samplyr_error_frame_missing_ancestry",
       call = call
@@ -43,10 +42,9 @@ check_parent_vars_present <- function(
   if (length(missing_sample) > 0) {
     abort_samplyr(
       c(
-        "The sample being continued is missing {.field {missing_sample}}.",
-        "x" = "{stage_token(design, stage_idx)} links through
-               {.field {parent_vars}}, which the previous stages should have
-               carried.",
+        "{.field {missing_sample}} {?is/are} missing from the sample.",
+        "x" = "{stage_token(design, stage_idx)} is linked to the selected units
+               by {.field {parent_vars}}, which every executed sample contains.",
         "i" = "This usually means the sample was modified after execution."
       ),
       class = "samplyr_error_frame_missing_ancestry",
@@ -56,7 +54,8 @@ check_parent_vars_present <- function(
   invisible(NULL)
 }
 
-#' Refuse ancestry that cannot be joined without a lossy conversion
+#' Stop with an error for ancestry that cannot be joined without a lossy
+#' conversion
 #' @noRd
 check_parent_key_types <- function(
   frame,
@@ -83,10 +82,10 @@ check_parent_key_types <- function(
     sample_type <- vctrs::vec_ptype_full(previous_sample[[var]])
     abort_samplyr(
       c(
-        "{.field {var}} cannot link {frame_token(frame_index, frame_label)}
-         to the selected units.",
-        "x" = "The frame holds {.cls {frame_type}} and the sample holds
-               {.cls {sample_type}}.",
+        "{.field {var}} has different types in {frame_token(frame_index,
+         frame_label)} and in the sample.",
+        "x" = "It is {.cls {frame_type}} in the frame and {.cls {sample_type}}
+               in the sample.",
         "i" = "Give the parent identifier the same type in both tables."
       ),
       class = "samplyr_error_frame_key_type",
@@ -96,12 +95,12 @@ check_parent_key_types <- function(
   invisible(NULL)
 }
 
-#' Refuse ancestry two registers cannot be joined on
+#' Stop with an error for ancestry on which two registers cannot be joined
 #'
 #' The preflight counterpart of `check_parent_key_types()`. No sample exists
 #' yet, so each ancestry column is compared against the nearest earlier
-#' register that supplies it, which is the register the linkage will match
-#' against once the earlier stage has drawn.
+#' register that supplies it, which is the register the linkage matches
+#' against after the earlier stage is drawn.
 #' @noRd
 check_register_key_types <- function(design, schedule, call = caller_env()) {
   entries <- schedule$entries
@@ -141,11 +140,11 @@ check_register_key_types <- function(design, schedule, call = caller_env()) {
       donor_type <- vctrs::vec_ptype_full(donor$frame[[var]])
       abort_samplyr(
         c(
-          "{.field {var}} cannot link
-           {frame_token(child$frame_index, child$frame_label)} to
+          "{.field {var}} has different types in
+           {frame_token(child$frame_index, child$frame_label)} and
            {frame_token(donor$frame_index, donor$frame_label)}.",
-          "x" = "One holds {.cls {child_type}} and the other holds
-                 {.cls {donor_type}}.",
+          "x" = "It is {.cls {child_type}} in the first and {.cls {donor_type}}
+                 in the second.",
           "i" = "Give the parent identifier the same type in both tables."
         ),
         class = "samplyr_error_frame_key_type",
@@ -156,16 +155,16 @@ check_register_key_types <- function(design, schedule, call = caller_env()) {
   invisible(NULL)
 }
 
-#' Report ancestry that names no parent
+#' Report ancestry that identifies no parent
 #'
 #' Not an execution rule. A row with a missing parent key cannot match a
-#' complete selected key, so execution filters it out like any other unrelated
-#' row. If it was the only row representing a selected parent, the coverage
-#' check reports that instead. Supplying several frames says nothing about the
-#' granularity of their rows, so it cannot be grounds for rejecting them.
+#' complete selected key, so `execute()` filters it out like any other
+#' unrelated row. If it was the only row representing a selected parent, the
+#' coverage check reports that instead. Several frames do not determine the
+#' granularity of their rows, so this cannot be a reason to reject them.
 #'
-#' This is the primitive behind the strict `validate_frame()` preflight, where
-#' the user has asked for the frames to be checked rather than sampled.
+#' This is the primitive of the strict `validate_frame()` preflight, where
+#' the user requests a check of the frames instead of a sample.
 #' @noRd
 check_parent_key_na <- function(
   frame,
@@ -224,8 +223,8 @@ slice_complete_keys <- function(frame, vars) {
 
 #' For each row of `frame`, the first row of `previous_sample` with its key
 #'
-#' Only complete keys on both sides take part, so a row whose parent id is
-#' missing matches no parent, whatever value it stores.
+#' Only complete keys on both sides are matched, so a row whose parent id is
+#' missing matches no parent, regardless of its other values.
 #' @noRd
 match_complete_parents <- function(frame, previous_sample, parent_vars) {
   frame_ok <- complete_key_rows(frame, parent_vars)
@@ -312,28 +311,27 @@ check_realized_parent_coverage <- function(
         "{nrow(missing)} unit{?s} selected at the previous stage
          {?has/have} no rows in {frame_name}."
       } else {
-        "{nrow(missing)} unit{?s} the previous stage can select
+        "{nrow(missing)} unit{?s} that can be selected at the previous stage
          {?has/have} no rows in {frame_name}."
       },
-      "x" = "{stage_token(design, stage_idx)} cannot sample within
+      "x" = "No rows to sample at {stage_token(design, stage_idx)} within
              {format_pool_sample(preview)}.",
       "i" = "Keyed on {.field {parent_vars}}.",
       "i" = if (drawn) {
-        "Every selected unit needs an eligible population in the next
-         frame. Extra rows for unselected units are allowed and are
-         filtered out."
+        "Every selected unit must have rows in the next frame. Rows of units
+         not selected are allowed and are removed."
       } else {
-        "Nothing is drawn yet, so every unit the previous stage can select
-         needs an eligible population in the next frame."
+        "No unit is selected yet, so every unit that can be selected at the
+         previous stage must have rows in the next frame."
       },
-      "i" = "If a unit can have no eligible members, such as a
-             household with no eligible person, set {.code on_empty =
-             \"warn\"} or {.code \"silent\"} in this stage's {.fn draw}.
-             The unit then contributes zero.",
+      "i" = "If a unit can have no eligible members, such as a household with
+             no eligible person, set {.code on_empty = \"warn\"} or {.code
+             \"silent\"} in this stage's {.fn draw}. The unit then has a total
+             of zero.",
       "i" = if (drawn) {
-        "To continue a sample an earlier call drew, declare the design
-         again with that setting and execute the earlier stages with the
-         seed they were drawn with, which selects the same units."
+        "To continue a sample drawn by an earlier call, declare the design
+         again with that setting, and execute the earlier stages with their
+         seed, so the same units are selected."
       },
       "i" = if (drawn) {
         "If a unit was not fielded, such as an EA that could not be
@@ -349,11 +347,11 @@ check_realized_parent_coverage <- function(
 
 #' Measures of size of completed stages, kept on a continued sample
 #'
-#' A one-frame execution keeps every frame column, so its sample carries what
-#' each stage's inclusion probabilities were computed from. A continuation
-#' carries these too. Unlike strata, they are not exempt from the frame
-#' preflight, so an earlier stage's measure never stands in for a variable
-#' this stage selects on.
+#' A one-frame execution keeps every frame column, so its sample contains the
+#' variables from which each stage's inclusion probabilities were computed. A
+#' continuation keeps them too. Unlike strata, they are not exempt from the
+#' frame preflight, so an earlier stage's measure never replaces a variable
+#' on which the selection of this stage is made.
 #' @noRd
 prior_stage_mos_vars <- function(design, stage_idx) {
   if (stage_idx <= 1L) {
@@ -366,13 +364,13 @@ prior_stage_mos_vars <- function(design, stage_idx) {
   setdiff(unique(vars), prior_design_carry_vars(design, stage_idx))
 }
 
-#' Columns of a register that hold one value per unit
+#' Columns of a register that have one value per unit
 #'
-#' Judged on every row of the register, so the columns carried below a
+#' Checked on every row of the register, so the columns copied below a
 #' stage depend on the design and the frames, not on the units drawn. The
 #' units are grouped once and each column is compared with its value on the
-#' first row of its unit. A register with one row per unit carries every
-#' column. Generated columns, starting with a dot, and the columns in
+#' first row of its unit. For a register with one row per unit, every column
+#' is copied. Generated columns, starting with a dot, and the columns in
 #' `skip` are left out.
 #' @noRd
 register_unit_columns <- function(register, unit_vars, skip = character(0)) {
@@ -438,12 +436,13 @@ schedule_unit_columns <- function(schedule, design) {
   schedule
 }
 
-#' The unit columns a sample can carry onto the register of its next stage
+#' The unit columns of a sample that can be copied to the register of its
+#' next stage
 #'
-#' The register columns are those judged when the sample was drawn. A column
-#' added to the sample since then exists on its rows alone, so it is judged
-#' on every row of the sample, within `by` as well when given. A sample made
-#' before the judgment was recorded carries nothing.
+#' The register columns are those checked when the sample was drawn. A
+#' column added to the sample since then exists on its rows only, so it is
+#' checked on every row of the sample, within `by` as well when given. For a
+#' sample made before the check was recorded, no column is copied.
 #' @noRd
 sample_unit_columns <- function(sample, design, stage, by = character(0)) {
   record <- attr(sample, "metadata")$unit_columns
@@ -491,19 +490,20 @@ values_agree <- function(x, y) {
   )
 }
 
-#' Carry variables forward onto a linked frame by the resolved parent key
+#' Copy variables to a linked frame by the resolved parent key
 #'
-#' The shared primitive behind two different carries: design variables of
-#' completed stages, and identifiers of a previous phase. Both must be
-#' functionally determined by the parent unit, both are joined by the exact
-#' parent key rather than by whatever the two tables share, and in both a copy
-#' already present in the lower frame is kept if it agrees and refused if it
-#' does not, so no `.x`/`.y` pair can hide a disagreement.
+#' The shared primitive of two copies: design variables of completed stages,
+#' and identifiers of a previous phase. Both must be functionally determined
+#' by the parent unit, both are joined by the exact parent key instead of by
+#' the columns the two tables have in common, and in both a copy already
+#' present in the lower frame is kept if it agrees and stops with an error if
+#' it does not, so no `.x`/`.y` pair can hide a disagreement.
 #'
-#' @param carry_vars Names to carry. What they mean is the caller's business.
-#' @param keep_present `TRUE` leaves a name the lower frame already holds to
-#'   that frame, unchecked, for a variable that may mean something else there.
-#' @param same_rows `TRUE` when `frame` holds the rows of `previous_sample`.
+#' @param carry_vars Names to copy. Their meaning is defined by the caller.
+#' @param keep_present `TRUE` keeps the lower frame's value of a name it
+#'   already has, unchecked, for a variable that may mean something else
+#'   there.
+#' @param same_rows `TRUE` when `frame` contains the rows of `previous_sample`.
 #'   Every variable is then present and agrees with its parent's once it is
 #'   constant within the parent, so only that is checked.
 #' @param parent_row For each row of `frame`, the first row of
@@ -531,7 +531,7 @@ carry_vars_by_parent <- function(
   if (length(carry_vars) == 0) {
     return(frame)
   }
-  # An empty frame still takes the carried columns, with their types.
+  # An empty frame still receives the copied columns, with their types.
   if (nrow(frame) == 0) {
     empty <- vctrs::vec_slice(previous_sample[carry_vars], integer(0))
     return(vctrs::vec_cbind(frame, empty))
@@ -551,8 +551,8 @@ carry_vars_by_parent <- function(
     abort_samplyr(
       c(
         "{.field {carry_vars}} does not have one value per selected unit.",
-        "x" = "{stage_token(design, stage_idx)} would carry it forward by
-               {.field {parent_vars}}, which needs one value per unit.",
+        "x" = "The column is copied to {stage_token(design, stage_idx)} by
+               {.field {parent_vars}}, which requires one value per unit.",
         "i" = "Units with more than one value: {format_pool_sample(format_key_preview(offenders))}."
       ),
       class = "samplyr_error_frame_parent_conflict",
@@ -581,12 +581,12 @@ carry_vars_by_parent <- function(
       offenders <- unique(frame[disagree, parent_vars, drop = FALSE])
       abort_samplyr(
         c(
-          "{.field {var}} in {frame_token(frame_index, frame_label)}
-           disagrees with the value carried from the selected unit.",
-          "x" = "One variable cannot hold two values for the same unit.",
+          "{.field {var}} in {frame_token(frame_index, frame_label)} has values
+           different from those copied from the selected units.",
+          "x" = "A variable must have one value per unit.",
           "i" = "Units that disagree: {format_pool_sample(format_key_preview(offenders))}.",
-          "i" = "Drop the column from this frame to use the value the earlier
-                 stage selected on."
+          "i" = "Remove the column from this frame to use the values of the
+                 earlier stage."
         ),
         class = "samplyr_error_frame_parent_conflict",
         call = call
@@ -616,9 +616,9 @@ carry_vars_by_parent <- function(
 #' Identifiers of the previous phase that later stages must keep
 #'
 #' Derived once from the phase this execution descends from. These are the
-#' units phase 1 declared, which is what a two-phase export needs to match
+#' units phase 1 declared, which a two-phase export requires to match
 #' phase-2 rows back into the phase-1 table. They belong to no stage of the
-#' current design, so they are carried separately from its own variables.
+#' current design, so they are copied separately from its variables.
 #' @noRd
 phase_link_vars_of <- function(prev_phase) {
   if (is_null(prev_phase) || is_null(prev_phase$design)) {
@@ -637,12 +637,12 @@ phase_link_vars_of <- function(prev_phase) {
 
 #' Require a previous phase's identifier to be constant within each unit
 #'
-#' Carrying the phase key by parent unit only makes sense if each unit belongs
-#' to one phase-1 unit. This cannot be left to the carry itself: a clustered
-#' stage that is not the last of its execution keeps one representative row per
-#' cluster, so a key varying inside a cluster is already gone by the time a
-#' later transition looks at the sample, and would be silently resolved to
-#' whichever descendant row came first.
+#' Copying the phase key by parent unit is valid only if each unit belongs to
+#' one phase-1 unit. The copy cannot check this: a clustered stage that is not
+#' the last of its execution keeps one representative row per cluster, so a
+#' key varying inside a cluster is already lost when a later transition reads
+#' the sample, and would be resolved without a warning to the first
+#' descendant row.
 #' @noRd
 check_phase_key_invariance <- function(
   schedule,
@@ -655,16 +655,17 @@ check_phase_key_invariance <- function(
     return(invisible(NULL))
   }
 
-  # Refuse missing declared phase keys at the transition.
+  # Reject missing declared phase keys at the transition.
   if (!is_null(prev_phase) && !is_null(prev_phase$sample)) {
     absent <- setdiff(phase_link_vars, names(prev_phase$sample))
     if (length(absent) > 0) {
       abort_samplyr(
         c(
-          "The previous phase no longer carries {.field {absent}}.",
-          "x" = "Its design declared {.field {phase_link_vars}} as the units
-                 it sampled, so the phases cannot be linked without it.",
-          "i" = "This usually means the phase-1 sample was modified after
+          "{.field {absent}} {?is/are} missing from the previous-phase sample.",
+          "x" = "The sampling units declared in its design are identified by
+                 {.field {phase_link_vars}}, so the phases cannot be linked
+                 without {?it/them}.",
+          "i" = "This usually means that the phase-1 sample was modified after
                  execution."
         ),
         class = "samplyr_error_phase_link_missing",
@@ -675,7 +676,7 @@ check_phase_key_invariance <- function(
 
   for (entry in schedule$entries) {
     spec <- design$stages[[entry$stage]]
-    # A previous phase's sample, as the new phase reads it.
+    # A previous phase's sample, as read in the new phase.
     frame <- with_phase_carried_columns(entry$frame)
     if (is_null(spec$clusters) || !is.data.frame(frame)) {
       next
@@ -700,7 +701,7 @@ check_phase_key_invariance <- function(
         next
       }
       if (stage_reads_phase1(frame, prev_phase)) {
-        # The rows carry their own keys and positions, so a unit holding
+        # The rows have their keys and positions, so a unit that spans
         # several phase-1 units links. It must lie within one primary unit.
         check_phase2_unit_within_psu(
           frame,
@@ -716,12 +717,11 @@ check_phase_key_invariance <- function(
         c(
           "{.field {var}} is not constant within
            {.field {unit_vars}} at {stage_token(design, entry$stage)}.",
-          "x" = "It identifies the previous phase, so a unit that spans more
-                 than one of its values cannot be linked back to one
-                 phase-1 unit.",
-          "i" = "This usually means the frame's hierarchy is broken, or that
-                 the previous phase sampled units that cut across this
-                 stage's."
+          "x" = "It identifies the previous-phase unit, so a unit with more
+                 than one of its values cannot be linked to one phase-1 unit.",
+          "i" = "This usually means that the hierarchy of the frame is not
+                 nested, or that the units of this stage are not nested in the
+                 units sampled in the previous phase."
         ),
         class = "samplyr_error_phase_key_ambiguous",
         call = call
@@ -731,11 +731,11 @@ check_phase_key_invariance <- function(
   invisible(NULL)
 }
 
-#' Does a stage read the previous phase's sample itself?
+#' Is a stage drawn from the previous phase's sample itself?
 #'
-#' Its rows are then the previous phase's rows, which carry their own
-#' identifiers and the row positions that link the phases. A register of the
-#' stage's own does not. The frame is the sample as supplied, or as
+#' Its rows are then the previous phase's rows, which have their
+#' identifiers and the row positions that link the phases. A separate
+#' register of the stage does not. The frame is the sample as supplied, or as
 #' prepared for the new phase with its row positions.
 #' @noRd
 stage_reads_phase1 <- function(frame, prev_phase) {
@@ -755,11 +755,12 @@ stage_reads_phase1 <- function(frame, prev_phase) {
     )
 }
 
-#' Refuse a phase-2 unit that spans primary units of the previous phase
+#' Stop with an error for a phase-2 unit that spans primary units of the
+#' previous phase
 #'
 #' Phase 2 subsamples the previous phase's primary units, so a phase-2 unit
-#' holds rows of one of them. Under a stage that can repeat a unit, each hit
-#' is a primary unit of its own.
+#' contains rows of one of them. Under a stage that can repeat a unit, each
+#' hit is a separate primary unit.
 #' @noRd
 check_phase2_unit_within_psu <- function(
   frame,
@@ -774,7 +775,7 @@ check_phase2_unit_within_psu <- function(
   own_hit <- stage_column("draw", first1)
   carried_hit <- phase_draw_columns(prev_phase$sample)[own_hit]
   units1 <- intersect(design1$stages[[first1]]$clusters$vars, names(frame))
-  # The prepared frame carries the hit number, the supplied sample its own.
+  # The prepared frame has the copied hit number, the supplied sample its own.
   hit <- intersect(stats::na.omit(c(carried_hit, own_hit)), names(frame))[1]
   psu_vars <- c(units1, stats::na.omit(hit))
   if (length(psu_vars) == 0L) {
@@ -791,11 +792,11 @@ check_phase2_unit_within_psu <- function(
   advice <- c(units1, if (!is.na(hit)) unname(carried_hit))
   abort_samplyr(
     c(
-      "A unit of {stage_token(design, stage_idx)} spans more than one
+      "A unit of {stage_token(design, stage_idx)} has rows in more than one
        primary unit of the previous phase.",
-      "x" = "{.field {unit_vars}} holds rows of several of the previous
-             phase's {.field {psu_vars}} units, while a phase subsamples the
-             primary units the previous phase selected.",
+      "x" = "In a new phase, the primary units selected in the previous phase
+             are subsampled, so each unit of {.field {unit_vars}} must be
+             within one {.field {psu_vars}} unit.",
       "i" = "Stratify by {.field {advice}} to draw within each of them."
     ),
     class = "samplyr_error_phase_cluster_spans_psu",
@@ -803,11 +804,10 @@ check_phase2_unit_within_psu <- function(
   )
 }
 
-#' Link a stage's frame to the units its parent stage selected
+#' Link a stage's frame to the units selected at its parent stage
 #'
-#' Replaces the earlier `subset_frame_to_sample()`, which intersected the
-#' required ancestry with whatever columns the two tables shared and could
-#' reach a join with an empty key.
+#' The join uses the required ancestry only, never the other columns that
+#' the two tables have in common, and never an empty key.
 #'
 #' @return The frame restricted to selected parents, plus the resolved
 #'   ancestry.
@@ -826,8 +826,8 @@ link_stage_frame <- function(
   call = caller_env()
 ) {
   parent_vars <- collect_ancestor_cluster_vars(design, stage_idx)
-  # Rows of the previous phase's sample carry their own phase keys, with the
-  # row positions that link the phases, so nothing is carried by parent.
+  # Rows of the previous phase's sample have their phase keys, with the row
+  # positions that link the phases, so no column is copied by parent.
   if (any(grepl("^\\.phase[0-9]+_row$", names(frame)))) {
     phase_link_vars <- character(0)
   }
@@ -836,10 +836,10 @@ link_stage_frame <- function(
     abort_samplyr(
       c(
         "{stage_token(design, stage_idx)} has no parent identifier to link to.",
-        "x" = "No earlier stage declared its sampling units with
-               {.fn cluster_by}.",
-        "i" = "Multi-stage designs link through the units an earlier stage
-               selected."
+        "x" = "No earlier stage has sampling units declared with {.fn
+               cluster_by}.",
+        "i" = "In a multi-stage design, a stage is linked to the units selected
+               at an earlier stage."
       ),
       class = "samplyr_error_frame_missing_ancestry",
       call = call
@@ -924,7 +924,7 @@ link_stage_frame <- function(
     call = call
   )
 
-  # Other columns of the selected units, where this frame has none of its own.
+  # Other columns of the selected units, where this frame has no such column.
   linked <- carry_vars_by_parent(
     linked,
     previous_sample,
@@ -955,7 +955,7 @@ link_stage_frame <- function(
     call = call
   )
 
-  # The selected rows of the empty parents, which an export stands in for.
+  # The selected rows of the empty parents, which an export represents.
   empty_rows <- if (!is_null(empty_parents) && nrow(empty_parents) > 0L) {
     at <- vctrs::vec_in(
       previous_sample[parent_vars],
@@ -977,17 +977,17 @@ link_stage_frame <- function(
 #' One stage's entry in the record of the PRNs a design drew on
 #'
 #' A stage drawn on PRNs with a stage below it has an entry: the key of its
-#' units, its PRN column, and the value each unit was selected on. The key
-#' holds the hit of each stage drawn with replacement where the rows carry
-#' it, since each hit of a unit is listed and drawn on its own. An executed
-#' stage leaves out the units it took with certainty, which were taken
-#' whatever their PRN. A stage not yet drawn keeps every candidate unit, and
-#' its frame, from which `prn_walk_chances()` reads its certainty units when
-#' a later stage shares a value.
+#' units, its PRN column, and the value on which each unit was selected. The
+#' key includes the hit of each stage drawn with replacement where the rows
+#' have it, because each hit of a unit is listed and drawn separately. The
+#' entry of an executed stage excludes its certainty units, which were
+#' selected regardless of their PRN. A stage not yet drawn keeps every
+#' candidate unit, and its frame, from which `prn_walk_chances()` reads its
+#' certainty units when a later stage shares a value.
 #'
 #' The last stage of a design has an entry once executed, for a later phase
-#' drawn from the sample. It is keyed by `.sample_id`, holds every row, and
-#' gives `NA` to the rows taken with certainty.
+#' drawn from the sample. It is keyed by `.sample_id`, contains every row,
+#' and gives `NA` to the certainty rows.
 #' @noRd
 prn_record_entry <- function(
   design,
@@ -1064,7 +1064,7 @@ prn_record_rows <- function(design, stage_idx, rows, executed, prn) {
 #' Which rows of an executed stage it took with certainty
 #'
 #' An inclusion probability of one is certainty. An expected hit count of
-#' one is not, so under replacement only the units a certainty rule took
+#' one is not, so under replacement only the units a certainty rule selected
 #' count, as `.certainty_k` marks them.
 #' @noRd
 executed_certainty <- function(design, stage_idx, rows) {
@@ -1094,14 +1094,15 @@ multi_hit_stages <- function(design, stages) {
   )]
 }
 
-#' Can a stage select one unit more than once?
+#' Can one unit be selected more than once at a stage?
 #'
-#' Only a multi-hit method can, and only in a pool whose take beyond its
-#' certainty units is two draws or more. A minimum-replacement stage gives a
-#' unit the whole part of its expected hits or one more, so it also needs a
-#' unit expected more than once. `record` is the stage's frame digest,
-#' recorded at execution or resolved ex ante. Without it the design decides
-#' where it can, and `NA` leaves the answer to the frame.
+#' Only a multi-hit method can, and only in a pool whose sample size beyond
+#' its certainty units is two draws or more. At a minimum-replacement stage a
+#' unit is given the integer part of its expected hits or one more, so it also
+#' requires a unit expected more than once. `record` is the stage's frame
+#' digest, recorded at execution or resolved ex ante. Without it the answer
+#' is read from the design where possible, and `NA` indicates that only the
+#' frame can determine it.
 #' @noRd
 stage_can_repeat <- function(design, stage_idx, record = NULL) {
   draw <- design$stages[[stage_idx]]$draw_spec
@@ -1130,7 +1131,7 @@ stage_can_repeat <- function(design, stage_idx, record = NULL) {
   TRUE
 }
 
-#' Does the design give each pool of a stage one draw at most?
+#' Does each pool of a stage have one draw at most in the design?
 #' @noRd
 design_draws_once <- function(draw) {
   n <- draw$n
@@ -1166,7 +1167,8 @@ design_draws_twice <- function(stage) {
 
 #' The largest expected hits of a unit outside certainty in a digest stage
 #'
-#' `NA` when the digest summarized the chances into bins of several units.
+#' `NA` when the digest summarized the expected hits into bins of several
+#' units.
 #' @noRd
 digest_top_hits <- function(record) {
   units <- record$units
@@ -1184,10 +1186,10 @@ digest_top_hits <- function(record) {
   NA_real_
 }
 
-#' Does a stage take every unit of every pool?
+#' Is every unit of every pool of a stage selected?
 #'
-#' Its subsamples are then the same under any draw, so PRNs shared across
-#' the hits of a parent change nothing.
+#' The subsamples of the stage are then the same under any draw, so PRNs shared
+#' across the hits of a parent change nothing.
 #' @noRd
 stage_takes_all_units <- function(design, stage_idx, record = NULL) {
   draw <- design$stages[[stage_idx]]$draw_spec
@@ -1244,14 +1246,15 @@ hit_unit_vars <- function(design, j, rows) {
   )
 }
 
-#' Which repeated parents does a stage's frame list hit by hit?
+#' Which repeated parents have one frame row set per hit?
 #'
 #' One flag per stage above drawn by a multi-hit method, named by its
-#' number. The frame lists the hits of stage `j` apart when it carries
+#' number. The frame has separate rows for the hits of stage `j` when it has
 #' `.draw_j` and no two hits of a unit share a PRN. A stage drawn from an
-#' earlier phase's sample gets the flag `phase`: at the first stage, whose
-#' rows are that sample's rows, the same test runs on them for every
-#' multi-hit stage of the earlier phase; a later stage lists no hit apart.
+#' earlier phase's sample gets the flag `phase`. At the first stage, whose
+#' rows are that sample's rows, the same test is applied to them for every
+#' multi-hit stage of every earlier phase. A later stage has no separate rows
+#' per hit.
 #' `NULL` for a stage drawn on no PRNs.
 #' @noRd
 stage_frame_lists_hits <- function(
@@ -1273,19 +1276,32 @@ stage_frame_lists_hits <- function(
   flags <- vapply(above, lists_apart, logical(1), design = design, rows = frame)
   names(flags) <- as.character(above)
   if (is_tbl_sample(prev_sample)) {
-    design1 <- get_design(prev_sample)
     rows <- as.data.frame(prev_sample)
-    earlier <- multi_hit_stages(design1, get_stages_executed(prev_sample))
-    flags[["phase"]] <- stage_idx == 1L &&
+    chain <- sample_phase_chain(prev_sample)
+    phase_listed <- function(p) {
+      design1 <- get_design(chain[[p]])
+      view <- if (p == length(chain)) rows else phase_hit_view(rows, p)
+      earlier <- multi_hit_stages(design1, get_stages_executed(chain[[p]]))
       all(vapply(
         earlier,
         lists_apart,
         logical(1),
         design = design1,
-        rows = rows
+        rows = view
       ))
+    }
+    flags[["phase"]] <- stage_idx == 1L &&
+      all(vapply(seq_along(chain), phase_listed, logical(1)))
   }
   flags
+}
+
+#' The rows of a later phase with the hit numbers of phase `p` as `.draw_k`
+#' @noRd
+phase_hit_view <- function(rows, p) {
+  rows <- rows[!grepl("^\\.draw_[0-9]+$", names(rows))]
+  names(rows) <- sub(paste0("^\\.phase", p, "_draw_"), ".draw_", names(rows))
+  rows
 }
 
 #' The per-hit listing flags of an executed sample's PRN record, by stage
@@ -1298,14 +1314,14 @@ sample_prn_hits_listed <- function(sample) {
 
 #' The first stage drawn on PRNs below a parent that can repeat a unit
 #'
-#' Each hit of a parent draws its own subsample. On the same PRNs those
-#' subsamples are copies of one another, while every variance route reads
-#' the hits as independent. `record(k)` gives stage `k`'s digest or `NULL`,
-#' `listed` the flags of `stage_frame_lists_hits()` by stage, and `earlier`
-#' the first repeating stage of an earlier phase, a parent of every stage of
-#' this one. A stage is exempt when it takes every unit, or when its frame
-#' listed the hits of each repeating parent apart. `repeats` is `TRUE` for
-#' a refusal and `NA` when only the frame can tell.
+#' A separate subsample is drawn in each hit of a parent. On the same PRNs those
+#' subsamples are copies of one another, whereas every variance route reads the
+#' hits as independent. `record(k)` gives stage `k`'s digest or `NULL`, `listed`
+#' the flags of `stage_frame_lists_hits()` by stage, and `earlier` the first
+#' repeating stage of an earlier phase, a parent of every stage of this one. A
+#' stage is exempt when every unit is selected, or when its frame has separate
+#' rows for the hits of each repeating parent. `repeats` is `TRUE` for an error
+#' and `NA` when only the frame can determine it.
 #' @noRd
 prn_repeated_stage_problem <- function(
   design,
@@ -1332,7 +1348,7 @@ prn_repeated_stage_problem <- function(
           parent = j,
           parent_phase = NULL,
           repeats = repeats,
-          decided_by = if (isTRUE(stage_can_repeat(design, j))) {
+          determined_by = if (isTRUE(stage_can_repeat(design, j))) {
             "design"
           } else {
             "frame"
@@ -1348,7 +1364,7 @@ prn_repeated_stage_problem <- function(
         parent = earlier$stage,
         parent_phase = earlier$phase,
         repeats = TRUE,
-        decided_by = "sample"
+        determined_by = "sample"
       ))
     }
   }
@@ -1393,7 +1409,7 @@ sample_phase_chain <- function(x) {
 #' The first PRN stage of any phase of `x` drawn under a repeating parent
 #'
 #' Phases are read from the first, so a problem of phase 1 is named on a
-#' phase-2 sample too. A later phase draws from the rows of every earlier
+#' phase-2 sample too. A later phase is drawn from the rows of every earlier
 #' one, so their stages that can repeat a unit are parents of each of its
 #' stages.
 #' @noRd
@@ -1410,10 +1426,10 @@ prn_repeated_parent_problem <- function(x) {
       earlier
     )
     if (!is_null(found)) {
-      # Every export refuses what the sample cannot clear.
+      # Every export rejects what the sample cannot resolve.
       found$repeats <- TRUE
-      if (!identical(found$decided_by, "design")) {
-        found$decided_by <- "sample"
+      if (!identical(found$determined_by, "design")) {
+        found$determined_by <- "sample"
       }
       found$phase <- if (length(chain) > 1L) p
       return(found)
@@ -1433,7 +1449,7 @@ prn_stage_where <- function(design, stage, phase) {
   if (is_null(phase)) where else paste0(where, " of phase ", phase)
 }
 
-#' The explanation shared by the refusal, the message and the report
+#' The explanation shared by the error, the message and the report
 #' @noRd
 prn_repeated_parent_lines <- function(found) {
   parent_phase <- found$parent_phase %||% found$phase
@@ -1447,7 +1463,8 @@ prn_repeated_parent_lines <- function(found) {
   )
 }
 
-#' Refuse a variance or joint computation over PRNs reused across hits
+#' Stop with an error for a variance or joint computation over PRNs reused
+#' across hits
 #' @noRd
 check_prn_repeated_parent <- function(x, fn_name, call = caller_env()) {
   if (!is_tbl_sample(x)) {
@@ -1459,23 +1476,22 @@ check_prn_repeated_parent <- function(x, fn_name, call = caller_env()) {
   }
   at <- prn_repeated_parent_lines(found)
   remedy <- if (is_null(at$listing)) {
-    "The weights hold. For a variance, draw that stage without {.arg prn},
-     or give each hit of the earlier phase permanent random numbers of its
-     own."
+    "The weights are valid. For a variance, draw that stage without {.arg prn},
+     or give each hit of the earlier phase its own permanent random numbers."
   } else {
-    "The weights hold. For a variance, draw that stage without {.arg prn},
-     or list each hit with rows and permanent random numbers of its own (a
-     frame that carries {.field {at$listing}})."
+    "The weights are valid. For a variance, draw that stage without {.arg prn},
+     or list each hit with its own rows and permanent random numbers (a frame
+     with the column {.field {at$listing}})."
   }
   abort_samplyr(
     c(
       "{.fn {fn_name}} cannot treat the hits of a repeated unit as
        independent at {at$stage}.",
-      "x" = "{at$stage} selects on the permanent random numbers
-             {.field {at$prn}}, and {at$parent} can select a unit more than
-             once. Every hit of that unit draws on the same numbers, so its
-             subsamples are copies, and the variance would read them as
-             independent draws.",
+      "x" = "{at$stage} is drawn on the permanent random numbers {.field
+             {at$prn}}, and {at$parent} can select a unit more than once. The
+             same numbers are used for every hit of that unit, so its
+             subsamples are copies, and the variance would treat them as
+             independent.",
       "i" = remedy
     ),
     class = "samplyr_error_prn_repeated_parent",
@@ -1483,10 +1499,10 @@ check_prn_repeated_parent <- function(x, fn_name, call = caller_env()) {
   )
 }
 
-#' Say once at execution that the hits of a repeated unit share PRNs
+#' Report once at execution that the hits of a repeated unit share PRNs
 #'
-#' Only for a stage of the phase just drawn, since an earlier phase said it
-#' when it was drawn.
+#' Only for a stage of the phase just drawn, because the message of an
+#' earlier phase was issued when that phase was drawn.
 #' @noRd
 inform_prn_repeated_parent <- function(sample) {
   found <- prn_repeated_parent_problem(sample)
@@ -1499,13 +1515,14 @@ inform_prn_repeated_parent <- function(sample) {
   at <- prn_repeated_parent_lines(found)
   inform_samplyr(
     c(
-      "{at$stage} draws every hit of a repeated unit on the same permanent
-       random numbers.",
-      "i" = "The weights hold, but the hits are dependent, and the variance
-             exports and {.fn joint_expectation} refuse the sample.",
+      "At {at$stage}, every hit of a unit selected more than once is drawn on
+       the same permanent random numbers.",
+      "i" = "The weights are valid, but the hits are dependent, and the
+             variance exports and {.fn joint_expectation} stop with an error on
+             this sample.",
       "i" = if (!is_null(at$listing)) {
-        "A frame that carries {.field {at$listing}} and permanent random
-         numbers of each hit's own lists the hits apart."
+        "To draw the hits independently, give the frame a {.field {at$listing}}
+         column and separate permanent random numbers for each hit."
       }
     ),
     class = "samplyr_message_prn_repeated_parent",
@@ -1520,18 +1537,18 @@ add_prn_record <- function(record, entry) {
   if (is_null(entry)) record else c(record, list(entry))
 }
 
-#' The PRN record an executed sample carries, or `NULL`
+#' The PRN record of an executed sample, or `NULL`
 #' @noRd
 sample_prn_record <- function(sample) {
   if (is_tbl_sample(sample)) attr(sample, "metadata")$prn_record
 }
 
-#' The PRN record of a sample whose next stages draw on PRNs
+#' The PRN record of a sample whose next stages are drawn on PRNs
 #'
-#' Every executed PRN stage with a stage below leaves an entry. A sample
-#' without one, made by an earlier version or stripped of its metadata,
-#' cannot show which values a later stage's PRNs must differ from, so a
-#' stage drawing on PRNs is refused rather than checked against nothing.
+#' Every executed PRN stage with a stage below has an entry. A sample without
+#' one, made by an earlier version or stripped of its metadata, does not show
+#' the values from which a later stage's PRNs must differ, so a stage drawn
+#' on PRNs stops with an error instead of being checked against no record.
 #' @noRd
 continued_prn_record <- function(sample, design, stages, call = caller_env()) {
   record <- sample_prn_record(sample)
@@ -1554,11 +1571,11 @@ continued_prn_record <- function(sample, design, stages, call = caller_env()) {
   first <- Find(has_prn, stages)
   abort_samplyr(
     c(
-      "{stage_token(design, first)} cannot be checked against the permanent
-       random numbers {stage_token(design, missing[[1]])} drew on.",
-      "x" = "The sample carries no record of them.",
-      "i" = "It was made by an earlier version of samplyr, or lost its
-             metadata. Execute the design again from its frames."
+      "The permanent random numbers of {stage_token(design, first)} cannot be
+       compared with those used at {stage_token(design, missing[[1]])}.",
+      "x" = "The sample has no record of them.",
+      "i" = "The sample was created by an earlier version of samplyr, or its
+             metadata were removed. Execute the design again from its frames."
     ),
     class = "samplyr_error_prn_record_missing",
     call = call
@@ -1567,9 +1584,9 @@ continued_prn_record <- function(sample, design, stages, call = caller_env()) {
 
 #' The PRNs the phases a sample was drawn from selected its rows on
 #'
-#' A later phase draws from the rows of the sample, which it numbers by
-#' position, so each entry is keyed by that position. The entries cover the
-#' sample's own stages and those of every phase before it. Rows taken with
+#' A later phase is drawn from the rows of the sample, numbered by position,
+#' so each entry is keyed by that position. The entries cover the sample's
+#' own stages and those of every phase before it. Rows selected with
 #' certainty are left out, as in the record.
 #' @noRd
 phase_prn_record <- function(source, design, stages, call = caller_env()) {
@@ -1603,9 +1620,10 @@ phase_prn_record <- function(source, design, stages, call = caller_env()) {
 
 #' A phase entry keyed by the cluster ids a listing shares with the phase
 #'
-#' A register listed apart from the phase's sample carries no row number of
-#' it, but the ids of the clusters its rows belong to. The values of the
-#' phase rows of each cluster then stand for the rows listed under it.
+#' A register listed separately from the phase's sample has no row number of
+#' that sample, but has the ids of the clusters its rows belong to. The values
+#' of the phase rows of each cluster are then used for the rows listed under
+#' it.
 #' Returns `NULL` when the two share no cluster id.
 #' @noRd
 phase_entry_by_cluster <- function(entry, frame, design, stage_idx) {
@@ -1650,8 +1668,8 @@ phase_entry_by_cluster <- function(entry, frame, design, stage_idx) {
 #' One entry per executed PRN stage of the sample and of the phases before
 #' it. `value` follows the rows of the sample when `by_row` is true. A phase
 #' whose rows the sample no longer numbers gives its values without rows,
-#' and any of them then counts for every row. A stage that left no record
-#' of its values is refused.
+#' and any of them then counts for every row. A stage with no record of its
+#' values stops with an error.
 #' @noRd
 phase_prn_values <- function(sample, first, depth = 0L, call = caller_env()) {
   phase <- get_design(sample)
@@ -1676,11 +1694,12 @@ phase_prn_values <- function(sample, first, depth = 0L, call = caller_env()) {
     if (is_null(at) || (identical(entry$key, ".sample_id") && anyNA(at))) {
       abort_samplyr(
         c(
-          "{first} cannot be checked against the permanent random numbers
-           {label} drew on.",
-          "x" = "The sample it draws from carries no record of them.",
-          "i" = "It was made by an earlier version of samplyr, or lost its
-                 metadata. Execute its design again from its frames."
+          "The permanent random numbers of {first} cannot be compared with
+           those used at {label}.",
+          "x" = "The sample used as its frame has no record of them.",
+          "i" = "That sample was created by an earlier version of samplyr, or
+                 its metadata were removed. Execute its design again from its
+                 frames."
         ),
         class = "samplyr_error_prn_record_missing",
         call = call
@@ -1716,18 +1735,18 @@ phase_prn_values <- function(sample, first, depth = 0L, call = caller_env()) {
   c(out, inherited)
 }
 
-#' Refuse a stage that draws on the PRNs a stage above drew on
+#' Stop with an error for a stage drawn on the PRNs of a stage above
 #'
-#' The chance of a unit is the product of its stage chances, which holds only
-#' when each stage draws independently of the stages above it. A row of this
-#' stage whose PRN equals the value its unit at a stage above was selected
-#' on repeats that draw, whatever the two columns are called. PRNs are
-#' continuous uniforms, so a tie is a copy. Matching goes through the record
-#' of the values each stage drew on, never through a column of the same name
-#' in the frame above, which may hold other values. A unit taken with
-#' certainty draws nothing on its PRN, so a tie is exempt where either stage
-#' takes its unit for certain, as in a census. So is a tie on a row no
-#' selection can reach, which `unreachable()` names when called.
+#' The inclusion probability of a unit is the product of its stage probabilities
+#' when each stage is drawn independently of the stages above it. For a row of
+#' this stage whose PRN equals the value on which its unit at a stage above was
+#' selected, that draw is repeated, regardless of the column names. PRNs are
+#' continuous uniforms, so a tie is a copy. The match uses the record of the
+#' values on which each stage was drawn, never a column of the same name in the
+#' frame above, which may contain other values. The PRN of a certainty unit is
+#' not used, so a tie is exempt where the unit is selected with certainty at
+#' either stage, as in a census. So is a tie on a row that no selection can
+#' reach, which `unreachable()` identifies when called.
 #' @noRd
 check_stage_prn_record <- function(
   frame,
@@ -1794,16 +1813,16 @@ check_stage_prn_record <- function(
     above <- entry$label %||% stage_token(design, entry$stage)
     abort_samplyr(
       c(
-        "{stage_token(design, stage_idx)} selects on the permanent random
-         numbers {above} drew on.",
-        "x" = "{.field {prn}} holds, on {length(tied)} row{?s}, the value of
-               {.field {entry$prn}} the row's unit was selected on at
-               {above}.",
-        "i" = "The two selections are then dependent, so their chances do
-               not multiply and the weights would be wrong.",
-        "i" = "Permanent random numbers are continuous uniforms, so a tie is
-               a copy. Give each stage its own, drawn independently of those
-               of the stages above it."
+        "The permanent random numbers of {stage_token(design, stage_idx)}
+         repeat those used at {above}.",
+        "x" = "On {length(tied)} row{?s}, {.field {prn}} has the value of
+               {.field {entry$prn}} on which the unit of the row was selected
+               at {above}.",
+        "i" = "Reusing these numbers makes the two selections dependent and
+               can invalidate the combined weights.",
+        "i" = "Permanent random numbers are continuous uniform values, so an
+               equal value is a copy. Give each stage its own permanent random
+               numbers, drawn independently of those of the stages above."
       ),
       class = "samplyr_error_prn_shared",
       call = call
@@ -1812,13 +1831,14 @@ check_stage_prn_record <- function(
   invisible(NULL)
 }
 
-#' Which rows of a stage not yet drawn it takes for certain, or cannot take
+#' Rows of a stage not yet drawn that are certain, or cannot be selected
 #'
-#' The chances are those `exante_expectation()` resolves, pool by pool. An
-#' inclusion probability of one is certainty, and under replacement only the
-#' units a certainty rule takes. A chance of zero cannot be selected. A
-#' stage whose chances cannot be resolved without drawing names no row
-#' either way.
+#' The inclusion probabilities or expected hits are those that
+#' `exante_expectation()` resolves, pool by pool. An inclusion probability of
+#' one is certainty, and with replacement only the units selected by a
+#' certainty rule are certain. A unit with a value of zero cannot be
+#' selected. For a stage whose values cannot be resolved without drawing,
+#' no row is marked either way.
 #' @return A list of two logical vectors over the rows, `certain` and
 #'   `excluded`.
 #' @noRd
@@ -1859,10 +1879,10 @@ prn_walk_chances <- function(design, stage_idx, frame) {
 
 #' Which rows of each walked frame no selection can reach
 #'
-#' A row is out of reach when its own stage gives it a chance of zero, or
-#' when the row of the stage above it is out of reach. Returns a function of
-#' the walk position, which resolves the stages only when asked, since the
-#' guard asks only on a tie.
+#' A row is out of reach when its inclusion probability or expected hits at
+#' its stage are zero, or when the row of the stage above it is out of
+#' reach. Returns a function of the walk position, which resolves the stages
+#' only when called, because the guard calls it only on a tie.
 #' @noRd
 prn_walk_unreachable <- function(design) {
   frames <- list()
@@ -1901,10 +1921,11 @@ prn_walk_unreachable <- function(design) {
   )
 }
 
-#' Whether a stage drawn on PRNs selects every unit whatever their values
+#' Whether a stage drawn on PRNs selects every unit regardless of their
+#' values
 #'
-#' A rate of one takes every unit by Bernoulli sampling, and by any method
-#' of fixed size without replacement.
+#' A rate of one selects every unit with Bernoulli sampling, and with any
+#' method of fixed size without replacement.
 #' @noRd
 prn_stage_takes_all <- function(draw) {
   frac <- draw$frac
@@ -1952,10 +1973,10 @@ sliced_row_names <- function(frame) {
 
 #' Selected units a later stage found empty, per stage and replicate
 #'
-#' Kept in the sample's metadata rather than its digest, which
-#' `frame_digest = "none"` omits, because export has to say when a stage
-#' ran with empty parents. `rows` holds their rows in the sample of the
-#' stage above, one per draw, which an export turns into zero rows.
+#' Kept in the sample's metadata instead of its digest, which
+#' `frame_digest = "none"` omits, because the export must report a stage
+#' executed with empty parents. `rows` contains their rows in the sample of
+#' the stage above, one per draw, which an export turns into zero rows.
 #' @noRd
 add_empty_parents <- function(
   records,
@@ -1981,13 +2002,14 @@ add_empty_parents <- function(
 
 #' The pools of a random-size stage in which the draw selected nothing
 #'
-#' A fixed-size stage takes at least one unit in every pool, since execution
-#' refuses a take of zero, but a random-size draw can take none from a pool
-#' that has units. That pool then leaves no row, and when it is the only
-#' pool of its parent, the parent leaves none either. A pool is a stratum of
-#' the stage within one parent (its ancestry and hit), read off the stage's
-#' linked frame, and `N` counts its units: rows, or clusters at a clustered
-#' stage. Whatever the frame digest, this is kept.
+#' At a fixed-size stage at least one unit is selected in every pool,
+#' because `execute()` rejects a sample size of zero, but a random-size draw
+#' can select no unit from a pool that has units. That pool then has no row
+#' in the sample, and when it is the only pool of its parent, the parent has
+#' none either. A pool is a stratum of the stage within one parent (its
+#' ancestry and hit), read from the stage's linked frame, and `N` counts its
+#' units: rows, or clusters at a clustered stage. This record is kept
+#' regardless of the frame digest.
 #' @return `NULL` when the stage is of fixed size or no pool is empty, else
 #'   a list of `keys` (one row per empty pool), `N` and `parent_vars`.
 #' @noRd
@@ -2068,7 +2090,7 @@ add_empty_pools <- function(records, stage, found, previous_sample) {
   )
 }
 
-#' Add a replicate's new empty pools to the carried record
+#' Add a replicate's new empty pools to the inherited record
 #'
 #' A record that is unknown on either side, `NULL`, stays unknown.
 #' @param inherited The records the replicate's run started from.
@@ -2092,22 +2114,21 @@ tag_empty_parents <- function(records, replicate) {
   })
 }
 
-#' Find candidate parents no later register can serve
+#' Find candidate parents with no rows in any later register
 #'
-#' Only an all-at-once view can see the candidate population of every stage at
-#' the same time, so only it can report a gap before sampling. The traversal is
-#' shared by the two callers that disagree about severity: `execute()` warns
-#' because a realization may still be complete, `validate_frame()` aborts
-#' because the caller asked for the registers to be judged rather than sampled.
+#' Only a traversal of all stages at once reads the candidate population of
+#' every stage, so only it can report a gap before sampling. The traversal is
+#' shared by two callers with different severity: `execute()` warns because a
+#' realization may still be complete, and `validate_frame()` stops with an
+#' error because the user requests a check of the registers, not a sample.
 #'
 #' @param previous_sample The realized sample a continuation extends. Its
-#'   selected units, not the whole first register, bound what is reachable:
-#'   a continuation can never descend into a unit an earlier call did not
-#'   select, so reporting those as gaps is noise about work that will not
-#'   happen.
-#' @return A list of gap records, empty when the registers cover every
-#'   candidate. `NULL` means the traversal declined to judge, leaving the
-#'   message to the transition's own error.
+#'   selected units, not the entire first register, bound what is reachable.
+#'   A continuation never descends into a unit not selected by an earlier
+#'   call, so such units are not reported as gaps.
+#' @return A list of gap records, empty when every candidate is in the
+#'   registers. `NULL` means the traversal did not check the registers, and
+#'   the transition's error reports the problem.
 #' @noRd
 scan_incomplete_registers <- function(
   schedule,
@@ -2196,7 +2217,7 @@ scan_incomplete_registers <- function(
   gaps
 }
 
-#' One bullet per uncovered register, safe to hand to cli
+#' One bullet per uncovered register, safe to pass to cli
 #' @noRd
 format_register_gaps <- function(design, gaps) {
   detail <- vapply(
@@ -2245,11 +2266,11 @@ warn_incomplete_registers <- function(
 
   warn_samplyr(
     c(
-      "The supplied registers do not cover every candidate unit.",
+      "Some candidate units have no rows in the register of the next stage.",
       format_register_gaps(design, gaps),
-      "i" = "This realization may still be complete. Execution fails only if a
-             unit that is actually selected has no rows in the next register.",
-      "i" = "Use {.fn validate_frame} to reject incomplete registers outright."
+      "i" = "{.fn execute} stops with an error only if a selected unit has no
+             rows in the next register.",
+      "i" = "{.fn validate_frame} stops with an error on any such unit."
     ),
     class = "samplyr_warning_frame_incomplete_register",
     call = call
@@ -2257,11 +2278,12 @@ warn_incomplete_registers <- function(
   invisible(NULL)
 }
 
-#' Refuse candidate parents no later register can serve
+#' Stop with an error for candidate parents with no rows in any later
+#' register
 #'
-#' The strict counterpart of `warn_incomplete_registers()`. Explicit validation
-#' judges the registers themselves, so a gap is a defect even when the seed
-#' that would be used never realizes it.
+#' The strict counterpart of `warn_incomplete_registers()`. Explicit
+#' validation checks the registers themselves, so a gap is a defect even when
+#' the seed that would be used never selects the parent.
 #' @noRd
 abort_incomplete_registers <- function(
   schedule,
@@ -2276,12 +2298,12 @@ abort_incomplete_registers <- function(
 
   abort_samplyr(
     c(
-      "The supplied registers do not cover every candidate unit.",
+      "Some candidate units have no rows in the register of the next stage.",
       format_register_gaps(design, gaps),
-      "i" = "A unit reachable at one stage must have rows in the register the
-             next stage samples from.",
-      "i" = "{.fn execute} warns instead and fails only on a unit it actually
-             selects."
+      "i" = "A unit that can be selected at one stage must have rows in the
+             register of the next stage.",
+      "i" = "{.fn execute} gives a warning instead, and stops with an error
+             only when a selected unit has no rows."
     ),
     class = "samplyr_error_frame_incomplete_register",
     call = call
@@ -2293,13 +2315,13 @@ abort_incomplete_registers <- function(
 #' Units of a stratified clustered stage are always nested in their stratum.
 #' When the declared ids repeat across strata of the rows the stage can
 #' reach, the strata join the cluster key and are recorded in `within`. When
-#' they do not, the declared key already names the same units, so the stage
-#' is left as declared and frames that lack the strata still link by it.
+#' they do not, the declared key already identifies the same units, so the
+#' stage is unchanged and frames without the strata still link by it.
 #'
 #' The rows a stage can reach are its frame linked to the stage above, as
 #' `effective_register_frames()` builds them, with the keys resolved so far.
 #' Rows under a parent the stage above cannot select never change a key, and
-#' `nest = FALSE` is refused on exactly the frames that would gain strata.
+#' `nest = FALSE` is rejected on exactly the frames that would gain strata.
 #' A linkage failure stops resolution and is reported by validation. Only
 #' scheduled stages are resolved, so a continuation keeps the key its earlier
 #' stages selected by.
@@ -2307,7 +2329,7 @@ abort_incomplete_registers <- function(
 resolve_cluster_nesting <- function(design, entries, previous_sample = NULL) {
   parent <- previous_sample
   for (entry in entries) {
-    # A previous phase's sample, as the new phase reads it.
+    # A previous phase's sample, as read in the new phase.
     frame <- with_phase_carried_columns(entry$frame)
     if (!is_null(parent)) {
       frame <- tryCatch(

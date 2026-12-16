@@ -2,13 +2,13 @@
 
 # The machinery's own guarantees, without share_weights(): the sparse map's
 # arithmetic, the record's version discipline, integrity of a transformed
-# sample, and the contract that tells consumers what .weight holds.
+# sample, and the contract that tells consumers what .weight contains.
 
 ## Helpers
 
 # A three-source, four-target map, and the target table it produces. Targets 3
 # and 4 are one cluster and take the same weight, which is the case a weight
-# assigned at unit level would get wrong: target 4 has no link of its own.
+# assigned at unit level would get wrong: target 4 has no separate link.
 demo_operator <- function() {
   new_share_operator(
     target_row = c(1L, 1L, 2L, 3L, 4L),
@@ -97,7 +97,7 @@ test_that("the operator reproduces a hand-computed weight vector", {
   expect_identical(apply_share_operator(op, w), c(15, 20, 10, 10))
 })
 
-test_that("a target row no entry names receives zero, not a missing value", {
+test_that("a target row with no entry has weight 0, not a missing value", {
   op <- sparse_operator()
   out <- apply_share_operator(op, c(10, 20, 40))
 
@@ -145,7 +145,7 @@ test_that("a missing source weight propagates rather than aggregating to zero", 
   expect_identical(is.na(out), c(TRUE, TRUE, FALSE, FALSE))
 })
 
-test_that("the scatter lands by target index, not by aggregation order", {
+test_that("the weights are placed by target index, not by aggregation order", {
   # Deliberately not canonicalized, so a positional scatter would fail here.
   op <- list(
     target_row = c(4L, 1L, 4L, 2L),
@@ -162,7 +162,7 @@ test_that("the scatter lands by target index, not by aggregation order", {
   )
 })
 
-test_that("an empty operator maps to zeros over its declared target rows", {
+test_that("an empty operator returns 0 for each declared target row", {
   op <- new_share_operator(
     target_row = integer(0),
     source_row = integer(0),
@@ -175,7 +175,7 @@ test_that("an empty operator maps to zeros over its declared target rows", {
   expect_identical(share_operator_unreached(op), 1:3)
 })
 
-test_that("weights of the wrong length are refused rather than recycled", {
+test_that("weights of the wrong length are rejected rather than recycled", {
   op <- demo_operator()
 
   expect_error(
@@ -206,7 +206,7 @@ test_that("triplets are canonicalized so build order does not change the record"
   expect_identical(forward$source_row, c(1L, 2L, 2L, 3L, 3L))
 })
 
-test_that("a repeated target-source pair is refused, not summed silently", {
+test_that("a repeated target-source pair is rejected, not summed", {
   expect_error(
     new_share_operator(
       target_row = c(1L, 1L),
@@ -231,7 +231,7 @@ test_that("distinct sources for one target are not mistaken for duplicates", {
   expect_identical(apply_share_operator(op, c(4, 6)), 5)
 })
 
-test_that("malformed coefficients and out-of-range indices are refused", {
+test_that("malformed coefficients and out-of-range indices are rejected", {
   expect_error(
     new_share_operator(1L, 1L, NA_real_, 1L, 1L),
     class = "samplyr_error_share_operator_malformed"
@@ -262,7 +262,7 @@ test_that("malformed coefficients and out-of-range indices are refused", {
   )
 })
 
-test_that("n_target is taken as declared, not inferred from the entries", {
+test_that("n_target is used as declared, not inferred from the entries", {
   op <- new_share_operator(1L, 1L, 1, n_target = 5L, n_source = 1L)
 
   expect_identical(op$n_target, 5L)
@@ -286,7 +286,7 @@ test_that("a complete attached record round-trips through the reader", {
   expect_null(prepare_weight_share_record(NULL, "A test"))
 })
 
-test_that("a record that never reached its result is refused by the reader", {
+test_that("the reader rejects a record not attached to its result", {
   unattached <- demo_record(demo_target(), demo_source())
 
   expect_null(unattached$result_integrity)
@@ -297,7 +297,7 @@ test_that("a record that never reached its result is refused by the reader", {
   )
 })
 
-test_that("a record naming another algorithm or version is refused", {
+test_that("a record of another algorithm or version is rejected", {
   record <- demo_attached()
 
   record$algorithm <- "cluster_elimination"
@@ -324,7 +324,7 @@ test_that("a record naming another algorithm or version is refused", {
   )
 })
 
-test_that("a bare value where the record belongs is refused before any field is read", {
+test_that("a bare value in place of the record is rejected before any field is read", {
   expect_error(
     prepare_weight_share_record("generalized_weight_share", "A test"),
     class = "samplyr_error_weight_share_record_malformed"
@@ -366,7 +366,7 @@ test_that("target_cluster is required by name but may be NULL for singletons", {
   expect_identical(prepare_weight_share_record(record, "A test"), record)
 })
 
-test_that("record modes are checked against the sets this build reads", {
+test_that("record modes are checked against the sets read by this version of samplyr", {
   base <- demo_attached()
 
   bad_within <- base
@@ -398,7 +398,7 @@ test_that("record modes are checked against the sets this build reads", {
   )
 })
 
-test_that("a record carrying no usable operator is refused", {
+test_that("a record with no usable operator is rejected", {
   record <- demo_attached()
   record$operator <- list(target_row = 1L, source_row = 1L)
 
@@ -430,7 +430,7 @@ test_that("the three modes and both scales are all readable", {
 
 ## Coverage record
 
-test_that("an unasked coverage question is distinguishable from a negative answer", {
+test_that("orphan clusters not checked are distinguished from an empty set of orphan clusters", {
   reached <- new_weight_share_coverage(
     target_scope = "reached",
     n_target_units = 4L,
@@ -453,7 +453,7 @@ test_that("an unasked coverage question is distinguishable from a negative answe
 
 ## Integrity of a transformed sample
 
-test_that("attaching a record mints a fresh integrity record and clears source marks", {
+test_that("attaching a record creates a new integrity record and clears the marks of the source", {
   result <- demo_target()
   attr(result, "metadata") <- list(
     integrity = list(n_rows = 3L, cols = ".weight", hash = "stale"),
@@ -525,7 +525,7 @@ test_that("altering the result, the retained source, or the span is each detecte
   )
 })
 
-test_that("reordering is reported as its own finding, not as tampering", {
+test_that("reordering is reported as a separate finding, not as a modification", {
   result <- attach_weight_share_record(
     demo_target(),
     demo_record(demo_target(), demo_source())
@@ -543,7 +543,7 @@ test_that("reordering is reported as its own finding, not as tampering", {
     "reordered"
   )
 
-  # Recovered rather than refused, as arrange() is an ordinary operation.
+  # Recovered rather than an error, as arrange() is an ordinary operation.
   expect_silent(check_weight_share_alignment(reordered, "as_svrepdesign"))
 })
 
@@ -568,7 +568,7 @@ test_that("key realignment restores the recorded row order", {
   expect_false(identical(recomputed, reordered$.weight))
 })
 
-test_that("realignment refuses a row set that is not the recorded one", {
+test_that("realignment rejects a set of rows that is not the recorded one", {
   result <- attach_weight_share_record(
     demo_target(),
     demo_record(demo_target(), demo_source())
@@ -590,7 +590,7 @@ test_that("realignment refuses a row set that is not the recorded one", {
   )
 })
 
-test_that("a target key naming two rows is refused when the record is attached", {
+test_that("a target key that identifies two rows is rejected when the record is attached", {
   ambiguous <- demo_target()
   ambiguous$tgt_id <- c("t1", "t1", "t3", "t4")
 
@@ -603,7 +603,7 @@ test_that("a target key naming two rows is refused when the record is attached",
   )
 })
 
-test_that("row keys survive a value containing the key encoder's separator", {
+test_that("row keys are preserved for a value containing the separator of the key encoder", {
   targets <- demo_target()
   targets$tgt_id <- c("a|b", "a", "b", "c")
   targets$part <- c("c", "b|c", "x", "y")
@@ -616,7 +616,7 @@ test_that("row keys survive a value containing the key encoder's separator", {
   expect_identical(anyDuplicated(keys), 0L)
 })
 
-test_that("check_weight_share_alignment passes an ordinary sample and refuses a broken one", {
+test_that("check_weight_share_alignment() accepts an ordinary sample and rejects a modified one", {
   ordinary <- demo_target()
   expect_silent(check_weight_share_alignment(ordinary, "as_svrepdesign"))
 
@@ -636,7 +636,7 @@ test_that("check_weight_share_alignment passes an ordinary sample and refuses a 
 
 ## The weight contract
 
-test_that("the contract is read from the record and nothing else", {
+test_that("the contract is read from the record only", {
   ordinary <- demo_target()
   expect_identical(sample_weight_contract(ordinary), "design")
 
@@ -651,7 +651,7 @@ test_that("an ordinary sample passes the design-weight contract", {
   expect_silent(check_weight_contract(demo_target(), "joint_expectation"))
 })
 
-test_that("a shared-weight sample is refused with its own class and the family class", {
+test_that("a shared-weight sample is rejected with a specific class and the family class", {
   shared <- attach_weight_share_record(
     demo_target(),
     demo_record(demo_target(), demo_source())
@@ -705,7 +705,7 @@ test_that("an operation defined for shared weights accepts both contracts", {
   ))
 })
 
-test_that("caller advice reaches the message", {
+test_that("the advice of the caller is included in the message", {
   shared <- attach_weight_share_record(
     demo_target(),
     demo_record(demo_target(), demo_source())
@@ -724,7 +724,7 @@ test_that("caller advice reaches the message", {
 
 ## Generated column collisions
 
-test_that("a generated name the target data already uses is refused", {
+test_that("a generated name already used in the target data is rejected", {
   targets <- tibble::tibble(person_id = 1:3, .unit_links = 1:3)
 
   expect_error(
@@ -737,7 +737,7 @@ test_that("a generated name the target data already uses is refused", {
   )
 })
 
-test_that("the refusal names every colliding column, not the first", {
+test_that("the error lists every conflicting column, not only the first", {
   targets <- tibble::tibble(
     person_id = 1:3,
     .unit_links = 1:3,
@@ -755,7 +755,7 @@ test_that("the refusal names every colliding column, not the first", {
   )
 })
 
-test_that("only the pair belonging to the mode in use can collide", {
+test_that("only the pair of the mode in use can conflict", {
   targets <- tibble::tibble(person_id = 1:3, .link_weight = 1)
 
   expect_silent(check_generated_cols(
@@ -775,7 +775,7 @@ test_that("only the pair belonging to the mode in use can collide", {
 
 ## Row keys written by an earlier rule
 
-test_that("a record whose row keys use another spelling is refused", {
+test_that("a record with row keys in another spelling is rejected", {
   skip_if_not_installed("survey")
   source <- shared_weight_source()
   n <- nrow(source)

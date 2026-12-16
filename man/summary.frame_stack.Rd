@@ -13,33 +13,43 @@
 \method{print}{summary_frame_stack}(x, ...)
 }
 \arguments{
-\item{object}{A \code{frame_stack} produced by \code{\link[=stack_frames]{stack_frames()}}.}
+\item{object}{A \code{frame_stack} returned by \code{\link[=stack_frames]{stack_frames()}}.}
 
 \item{...}{Must be empty.}
 
 \item{x}{A \code{summary_frame_stack} object.}
 }
 \value{
-A \code{summary_frame_stack} object, which prints the summary below
-and returns it invisibly. \code{format()} returns the printed lines. Its fields hold the figures the print shows: \code{n_frames}, \code{n_rows}, \code{key}
-(the key columns), \code{frames} (a tibble with one row per component, its
-\code{frame} name, \code{rows}, \code{membership} column and \code{seed}, \code{NA} when the
-component has none), \code{domains} (a tibble with the \code{rows} of each
-\code{domain} that holds some, in the printed order) and \code{coverage}. It is
-\code{NULL} unless a component shares weights, and otherwise holds the
-coverage \code{status} (\code{"known"}, \code{"incompatible"} or \code{"unknown"}) and the
-\code{orphan_clusters} that no frame reaches when it is known.
+A \code{summary_frame_stack} object with the figures of the print.
+Its \code{print()} method prints the summary and returns the object
+invisibly, and \code{format()} returns the lines as a character vector. The
+object contains:
+
+\describe{
+\item{\code{n_frames}, \code{n_rows}, \code{key}}{The number of components, the
+number of rows and the key columns.}
+\item{\code{frames}}{A tibble with one row per component: its \code{frame}
+name, \code{rows}, \code{membership} column and \code{seed}, \code{NA} when the
+component has none.}
+\item{\code{domains}}{A tibble with the \code{rows} of each \code{domain} that has
+rows, in the printed order.}
+\item{\code{coverage}}{\code{NULL} unless a component has shared weights.
+Otherwise the coverage \code{status} (\code{"known"}, \code{"incompatible"} or
+\code{"unknown"}) and, when it is known, the \code{orphan_clusters} that no
+frame reaches.}
+}
 }
 \description{
-Reports the components, their membership columns and seeds, and how the
-sampled rows fall across the domains: the frame sets units belong to. A
-domain holding no rows is not shown, because absence from a sample is not
-evidence that the domain is empty in the population.
+\code{summary()} reports the components of a frame stack, their membership
+columns and seeds, and the number of sampled rows in each domain, the set
+of frames to which a unit belongs. A domain without rows is not shown,
+because a domain absent from a sample can still have units in the
+population.
 }
 \details{
 The counts are rows, not distinct units. A unit listed in two frames and
-selected from both appears twice, once per frame that selected it, which is
-exactly the double count a composite weight has to resolve.
+selected from both is counted twice, once for each frame that selected
+it. A composite weight corrects this double count.
 }
 \examples{
 population <- data.frame(

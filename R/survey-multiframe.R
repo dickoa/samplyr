@@ -1,12 +1,12 @@
-#' Refuse a component exported as drawn with replacement
+#' Stop with an error for a component exported as drawn with replacement
 #'
-#' survey's dual-frame variance builds each component's pairwise terms from
-#' its units' selection probabilities, as for a draw without replacement,
-#' whatever correction the component carries. A component exported with no
-#' finite correction, such as a draw by `srswr`, a PPS draw with replacement
-#' or minimum replacement, or a settled reserve read by ultimate clusters,
-#' then has its variance understated, by about 7% for eight draws of thirty.
-#' The replicate export keeps each frame's own variance.
+#' The dual-frame variance of survey builds the pairwise terms of each
+#' component from the selection probabilities of its units, as for a draw
+#' without replacement, regardless of the correction of the component. A
+#' component exported with no finite correction, such as a draw by `srswr`,
+#' a PPS draw with replacement or minimum replacement, or a finalized
+#' reserve exported by ultimate clusters, then has its variance understated.
+#' The replicate export keeps the variance of each frame.
 #' @noRd
 check_multiframe_component_replacement <- function(
   designs,
@@ -34,26 +34,27 @@ check_multiframe_component_replacement <- function(
        replacement.",
       "x" = "{cli::qty(length(drawn_wr))}Frame{?s} {.val {drawn_wr}}
              {?has/have} no finite population correction.",
-      "i" = "{.fn survey::multiframe} computes each frame's variance from its
-             units' selection probabilities as for a draw without
+      "i" = "{.fn survey::multiframe} computes the variance of each frame from
+             the selection probabilities of its units as for a draw without
              replacement, which understates the variance of a draw with
              replacement.",
-      "i" = "Use {.fn as_svrepdesign} on the stack, whose replicates keep each
-             frame's own variance."
+      "i" = "Use {.fn as_svrepdesign} on the stack, whose replicates keep the
+             variance of each frame."
     ),
     class = "samplyr_error_survey_multiframe_unsupported",
     call = call
   )
 }
 
-#' Refuse a component drawn with unequal probabilities without replacement
+#' Stop with an error for a component drawn with unequal probabilities
+#' without replacement
 #'
 #' survey exports such a frame with Brewer's approximation, which
-#' `survey::multiframe()` does not carry: it builds the frame's pairwise
-#' terms as for equal-probability sampling without replacement, which gave
-#' a negative variance for a Brewer frame composited with `theta = 1`. A
-#' frame given a `pps` object of its own, such as Poisson sampling, keeps
-#' its terms, and a frame taken whole has none to misread.
+#' `survey::multiframe()` does not support. It builds the pairwise terms of
+#' the frame as for equal-probability sampling without replacement, which
+#' can give a negative variance for a Brewer frame with `theta = 1`. A frame
+#' with a separate `pps` object, such as Poisson sampling, keeps its terms,
+#' and a census of the frame has no pairwise terms.
 #' @noRd
 check_multiframe_component_unequal <- function(
   x,
@@ -89,23 +90,23 @@ check_multiframe_component_unequal <- function(
     c(
       "{.fn as_svydesign} cannot composite a frame drawn with unequal
        probabilities without replacement.",
-      "x" = "{cli::qty(length(unequal))}Frame{?s} {.val {unequal}}
-             {?is/are} exported with Brewer's approximation, which
-             {.fn survey::multiframe} does not carry: it reads the frame as
-             drawn with equal probabilities, and its variance can be
-             negative.",
-      "i" = "Use {.fn as_svrepdesign} on the stack, whose replicates keep each
-             frame's own variance."
+      "x" = "{cli::qty(length(unequal))}Frame{?s} {.val {unequal}} {?is/are}
+             exported with Brewer's approximation, which {.fn
+             survey::multiframe} does not support. The frame is treated as
+             drawn with equal probabilities, and the variance can be negative.",
+      "i" = "Use {.fn as_svrepdesign} on the stack, whose replicates keep the
+             variance of each frame."
     ),
     class = "samplyr_error_survey_multiframe_unsupported",
     call = call
   )
 }
 
-#' Refuse a component whose stages survey's dual-frame estimator cannot read
+#' Stop with an error for a component whose stages the dual-frame estimator
+#' of survey cannot read
 #'
 #' `survey::multiframe()` checks each component with one selection
-#' probability per stage, and a multi-stage export carries one for the whole
+#' probability per stage, and a multi-stage export has one for the whole
 #' design.
 #' @noRd
 check_multiframe_component_stages <- function(
@@ -122,10 +123,10 @@ check_multiframe_component_stages <- function(
       c(
         "{.fn as_svydesign} cannot composite frame {.val {frames[[q]]}},
          drawn in {NCOL(d$cluster)} stages.",
-        "x" = "{.fn survey::multiframe} reads one selection probability per
-               stage, and the export of a multi-stage sample carries one for
-               the whole design.",
-        "i" = "{.fn as_svrepdesign} replicates each frame's stages and
+        "x" = "{.fn survey::multiframe} requires one selection probability per
+               stage, and the export of a multi-stage sample has one for the
+               whole design.",
+        "i" = "{.fn as_svrepdesign} replicates the stages of each frame and
                composites the replicate weights."
       ),
       class = "samplyr_error_survey_multiframe_stages",
@@ -135,12 +136,12 @@ check_multiframe_component_stages <- function(
   invisible(NULL)
 }
 
-#' Two arguments of the per-component export that a stack cannot carry
+#' Two arguments of the export of a component that a stack does not accept
 #'
-#' Both would otherwise be forwarded to every component. `pps` describes one
-#' design's joint probabilities, so sending it to both is a wrong variance
-#' rather than an error survey would catch, and `method` belongs to the
-#' two-phase path a component may not take at all.
+#' Both would otherwise be passed to every component. `pps` describes the
+#' joint probabilities of one design, so passing it to both gives a wrong
+#' variance and no error from survey, and `method` applies to the two-phase
+#' export, which a component may not use.
 #' @noRd
 check_multiframe_dots <- function(dots, call = caller_env()) {
   nms <- names(dots) %||% rep("", length(dots))
@@ -149,12 +150,12 @@ check_multiframe_dots <- function(dots, call = caller_env()) {
     abort_samplyr(
       c(
         "{.arg pps} describes one component, not a stack.",
-        "i" = "A joint-probability matrix belongs to the design that
-               produced it, and forwarding one to every component would
-               compute a variance from the wrong probabilities.",
-        "i" = "Export the component on its own with
-               {.code as_svydesign(frames[[\"<frame name>\"]], pps = ...)} to
-               inspect it."
+        "i" = "A joint-probability matrix belongs to the design that produced
+               it, and passing it to every component would give a variance
+               computed from the wrong probabilities.",
+        "i" = "Export the component alone with {.code
+               as_svydesign(frames[[\"<frame name>\"]], pps = ...)} to inspect
+               it."
       ),
       class = "samplyr_error_survey_multiframe_argument",
       call = call
@@ -164,9 +165,8 @@ check_multiframe_dots <- function(dots, call = caller_env()) {
     abort_samplyr(
       c(
         "{.arg method} is an argument of the two-phase export.",
-        "i" = "A component of a stack is exported with
-               {.fn survey::svydesign}, and a two-phase component is refused
-               outright."
+        "i" = "A component of a stack is exported with {.fn survey::svydesign},
+               and a two-phase component is not supported."
       ),
       class = "samplyr_error_survey_multiframe_argument",
       call = call
@@ -176,7 +176,7 @@ check_multiframe_dots <- function(dots, call = caller_env()) {
   check_forwarded_args(
     dots,
     owned = c("estimator", "theta", "nest", "systematic_variance"),
-    # `nest` is consumed here and `pps` was refused above.
+    # `nest` is used here and `pps` was rejected above.
     accepted = setdiff(svydesign_accepted_args, "pps"),
     derived = svydesign_derived_args,
     forwarded_to = "survey::svydesign",
@@ -184,11 +184,11 @@ check_multiframe_dots <- function(dots, call = caller_env()) {
   )
 }
 
-#' What survey's dual-frame estimator will take
+#' The components that the dual-frame estimator of survey accepts
 #'
-#' Mirrors `survey_validate_phase_support()`: the ceiling belongs to the
-#' export, not to the design layer, so `stack_frames()` stays K-general and
-#' the refusal is stated here.
+#' As in `survey_validate_phase_support()`, the limit belongs to the export
+#' and not to the design, so `stack_frames()` accepts any number of frames
+#' and the error is raised here.
 #' @noRd
 survey_validate_multiframe_support <- function(
   x,
@@ -198,11 +198,11 @@ survey_validate_multiframe_support <- function(
   if (length(x) != 2L) {
     abort_samplyr(
       c(
-        "{.fn {fn_name}} only supports stacks of two frames.",
+        "{.fn {fn_name}} supports stacks of two frames only.",
         "i" = "This stack has {length(x)}.",
-        "i" = "{.fn survey::multiframe} composites two frames. The
-               multiplicity estimator is defined for any number, and
-               {.fn stack_frames} records any number."
+        "i" = "{.fn survey::multiframe} combines two frames. The multiplicity
+               estimator is defined for any number of frames, and {.fn
+               as_svrepdesign} exports a stack of more than two."
       ),
       class = "samplyr_error_survey_multiframe_unsupported",
       call = call
@@ -219,16 +219,15 @@ survey_validate_multiframe_support <- function(
   if (length(shared) > 0) {
     abort_samplyr(
       c(
-        "{.fn {fn_name}} does not composite a shared estimation weight.",
-        "x" = "{cli::qty(length(shared))}Frame{?s} {.val {shared}}
-               carr{?ies/y} weights shared from another population.",
-        "i" = "A shared weight linearizes as its source-target contributions,
-               and {.fn survey::multiframe} reads one selection probability
-               per row, which a contribution is not.",
-        "i" = "Export that component on its own with
-               {.code as_svydesign(frames[[\"<frame name>\"]])}, which does
-               take the contributions, or the whole stack with
-               {.fn as_svrepdesign}."
+        "{.fn {fn_name}} cannot composite a shared estimation weight.",
+        "x" = "{cli::qty(length(shared))}Frame{?s} {.val {shared}} {?has/have}
+               weights shared from another population.",
+        "i" = "A shared weight is linearized as its source-target
+               contributions, and {.fn survey::multiframe} requires one
+               selection probability per row, which a contribution is not.",
+        "i" = "Export that component alone with {.code
+               as_svydesign(frames[[\"<frame name>\"]])}, which accepts the
+               contributions, or the whole stack with {.fn as_svrepdesign}."
       ),
       class = "samplyr_error_survey_weight_contract",
       call = call
@@ -245,12 +244,12 @@ survey_validate_multiframe_support <- function(
   if (length(twophase) > 0) {
     abort_samplyr(
       c(
-        "{.fn {fn_name}} cannot take a two-phase component.",
+        "{.fn {fn_name}} cannot export a stack that contains a two-phase component.",
         "x" = "{cli::qty(length(twophase))}Frame{?s} {.val {twophase}}
                {?is/are} two-phase.",
-        "i" = "A two-phase sample is exported with {.fn survey::twophase},
-               and {.fn survey::multiframe} accepts only the designs
-               {.fn survey::svydesign} builds."
+        "i" = "A two-phase sample is exported with {.fn survey::twophase}, and
+               {.fn survey::multiframe} accepts only designs built by {.fn
+               survey::svydesign}."
       ),
       class = "samplyr_error_survey_multiframe_unsupported",
       call = call
@@ -283,8 +282,9 @@ validate_multiframe_theta <- function(theta, call = caller_env()) {
       c(
         "{.arg theta} must be a single number between 0 and 1.",
         "x" = "Got {.code {as_label(theta)}}.",
-        "i" = "It is the share of an overlapping unit's weight carried by the
-               first frame, and the second carries {.code 1 - theta}.",
+        "i" = "It is the share of the weight of an overlapping unit through the
+               first frame, and the share through the second frame is {.code 1
+               - theta}.",
         "i" = "Use {.code theta = NULL} for the multiplicity estimator."
       ),
       class = "samplyr_error_survey_multiframe_theta",
@@ -294,12 +294,12 @@ validate_multiframe_theta <- function(theta, call = caller_env()) {
   theta
 }
 
-#' What the expected estimator needs, and what it cannot be given
+#' What the expected estimator requires, and what it does not accept
 #'
-#' Every refusal here prevents a number rather than standing in for something
-#' unbuilt: the estimator has no meaning without overlaps, `theta` is silently
-#' discarded by survey under it, and neither a realized weight-share weight
-#' nor a weight adjusted at a reserve settlement is an inclusion probability.
+#' Each error prevents a wrong number: the estimator has no meaning without
+#' overlaps, survey ignores `theta` with it without a warning, and neither a
+#' shared weight nor a weight adjusted at finalization is an inverse
+#' inclusion probability.
 #' @noRd
 check_multiframe_estimator <- function(
   x,
@@ -325,17 +325,16 @@ check_multiframe_estimator <- function(
   if (length(shared) > 0) {
     abort_samplyr(
       c(
-        "{.code estimator = \"expected\"} cannot take a component whose
-         weights were shared from another population.",
-        "x" = "{cli::qty(length(shared))}Frame{?s} {.val {shared}}
-               carr{?ies/y} shared weights.",
+        "{.code estimator = \"expected\"} cannot be used with a component
+         whose weights were shared from another population.",
+        "x" = "{cli::qty(length(shared))}Frame{?s} {.val {shared}} {?has/have}
+               shared weights.",
         "i" = "The estimator combines inverse inclusion probabilities
-               harmonically. A shared weight is a realized random quantity
-               whose expectation carries the unbiasedness of a total, and
-               putting realized values through that combination has no
-               unbiasedness result behind it.",
+               harmonically. A shared weight is a random quantity whose
+               expectation gives an unbiased total, and no unbiasedness result
+               covers the harmonic combination of such realized values.",
         "i" = "Use {.code estimator = \"constant\"}, whose factors apply to
-               components that are each unbiased for their own domain."
+               components that are each unbiased for their domain."
       ),
       class = "samplyr_error_survey_weight_contract",
       call = call
@@ -352,17 +351,15 @@ check_multiframe_estimator <- function(
   if (length(settled) > 0) {
     abort_samplyr(
       c(
-        "{.code estimator = \"expected\"} cannot take a component settled from
-         a reserve list.",
+        "{.code estimator = \"expected\"} cannot be used with a component
+         finalized from a reserve.",
         "x" = "{cli::qty(length(settled))}Frame{?s} {.val {settled}}
-               carr{?ies/y} weights adjusted at settlement.",
+               {?has/have} weights adjusted at finalization.",
         "i" = "The estimator combines inverse inclusion probabilities
-               harmonically, and a settled weight is a realized random
-               quantity: in a two-frame simulation the estimate of the
-               overlap was biased even with each unit's true chance of
-               responding in the settled frame.",
+               harmonically, and a weight adjusted at finalization is a random
+               quantity, not an inverse inclusion probability.",
         "i" = "Use {.code estimator = \"constant\"}, whose factors apply to
-               components that are each unbiased for their own domain."
+               components that are each unbiased for their domain."
       ),
       class = "samplyr_error_survey_weight_contract",
       call = call
@@ -372,10 +369,11 @@ check_multiframe_estimator <- function(
   if (is_null(attr(x, "overlaps"))) {
     abort_samplyr(
       c(
-        "{.code estimator = \"expected\"} needs the chance each unit had in
-         every frame.",
-        "i" = "It weights a unit by {.code 1 / sum(pi)} over the frames
-               reaching it, which membership alone does not give.",
+        "{.code estimator = \"expected\"} requires the inclusion probability or
+         expected number of hits of each unit in every frame.",
+        "i" = "The weight of a unit is one over the sum of these values over
+               the frames that contain it, and membership alone does not give
+               them.",
         "i" = "Declare them on the stack:
                {.code stack_frames(..., overlaps = declared_overlaps(frame =
                \"column\", ..., scale = \"probabilities\"))}."
@@ -391,10 +389,11 @@ check_multiframe_estimator <- function(
     abort_samplyr(
       c(
         "{.arg theta} has no meaning for {.code estimator = \"expected\"}.",
-        "i" = "That estimator takes a unit's whole weight from its chances in
-               the frames reaching it, so there is no share left to split.",
-        "i" = "{.arg theta} belongs to {.code estimator = \"constant\"}.
-               survey would discard it here without saying so."
+        "i" = "That estimator computes the whole weight of a unit from its
+               inclusion probabilities in the frames that contain it, so there
+               is no share to split.",
+        "i" = "{.arg theta} applies to {.code estimator = \"constant\"}. survey
+               would ignore it here without a warning."
       ),
       class = "samplyr_error_survey_multiframe_theta",
       call = call
@@ -403,13 +402,13 @@ check_multiframe_estimator <- function(
   invisible(NULL)
 }
 
-#' Refuse expected weights read from a register not checked unit by unit
+#' Stop with an error for expected weights from a register not checked unit
+#' by unit
 #'
 #' The status of each frame is the result of `check_register_record()`,
-#' kept by `exante_overlaps()`. Only an exact register ties every key to its
-#' chance, and a register whose chances read no column has nothing to tie.
-#' Resolved overlaps without a status for a frame, as a stack built before
-#' it was kept, are refused too.
+#' stored by `exante_overlaps()`. Only an exact register matches every key
+#' to its value, and a register whose values use no column has nothing to
+#' match. Resolved overlaps without a status for a frame are rejected too.
 #' @noRd
 check_register_status <- function(overlaps, frames, call = caller_env()) {
   if (!is_resolved_overlaps(overlaps)) {
@@ -428,47 +427,49 @@ check_register_status <- function(overlaps, frames, call = caller_env()) {
   }
   abort_samplyr(
     c(
-      "{.code estimator = \"expected\"} needs registers checked unit by unit
+      "{.code estimator = \"expected\"} requires registers checked unit by unit
        against the frames the samples were drawn from.",
       if (length(unverified) > 0L) {
         c(
-          "x" = "The register{?s} of {.val {unverified}} {?is/are} not the frame
-                 {.fn execute} used, row for row and column for column."
+          "x" = "The register{?s} of {.val {unverified}} {?is/are} not the
+                 frame used by {.fn execute}, row for row and column for
+                 column."
         )
       },
       if (length(unchecked) > 0L) {
         c(
-          "x" = "{.val {unchecked}} record{?s/} no usable frame digest to check
+          "x" = "{.val {unchecked}} {?has/have} no usable frame digest to check
                  {cli::qty(length(unchecked))}{?its/their} register against."
         )
       },
       if (length(unrecorded) > 0L) {
         c(
-          "x" = "The stack holds no record of the register check for
-                 {.val {unrecorded}}."
+          "x" = "The stack has no record of the register check for {.val
+                 {unrecorded}}."
         )
       },
-      "i" = "The estimator reads the chance of every unit, selected or not.
-             Weights and chances that match as sets cannot show that two
-             unselected units did not trade chances, which changes the
-             estimate.",
+      "i" = "The estimator uses the inclusion probability of every unit,
+             selected or not. Weights and probabilities that match as sets
+             cannot show that two units not selected did not exchange
+             probabilities, which would change the estimate.",
       if (length(unverified) > 0L) {
         c(
-          "i" = "Pass the frame {.fn execute} used for {.val {unverified}} to
-                 {.fn exante_overlaps}, unchanged, and stack the components
+          "i" = "Pass the frame used by {.fn execute} for {.val {unverified}}
+                 to {.fn exante_overlaps}, unchanged, and stack the components
                  again."
         )
       },
       if (length(unchecked) > 0L) {
         c(
-          "i" = "For {.val {unchecked}}, declare the chances with
+          "i" = "For {.val {unchecked}}, add the probabilities of every frame
+                 as columns of every component and declare them together with
                  {.fn declared_overlaps}."
         )
       },
       if (length(unrecorded) > 0L) {
         c(
           "i" = "Stack the components again with {.fn exante_overlaps}, which
-                 records it."
+                 records the check."
         )
       }
     ),
@@ -477,13 +478,14 @@ check_register_status <- function(overlaps, frames, call = caller_env()) {
   )
 }
 
-#' The row of its stack component behind each row a component exports
+#' The row of the stack component for each row a component exports
 #'
-#' A component's export can add rows, such as the ineligible units of a
-#' settled reserve, which have no `.sample_id` and map to `NA`. A shared
-#' component exports its target rows, one for each, without it.
+#' The export of a component can add rows, such as the ineligible units of
+#' a finalized reserve, which have no `.sample_id` and map to `NA`. A
+#' component with shared weights exports its target rows, one for each row,
+#' without it.
 #' @param designs The exported components, named by frame, or `NULL` for
-#'   the components' own rows.
+#'   the rows of the components.
 #' @noRd
 frame_stack_rows_of <- function(x, designs = NULL) {
   stats::setNames(
@@ -500,11 +502,11 @@ frame_stack_rows_of <- function(x, designs = NULL) {
 
 #' The declared overlaps as weights, one matrix per exported component
 #'
-#' Zero still marks a frame the unit does not belong to, which is the absence
-#' survey's own formula reads and removes. A member with no chance in a frame is
-#' zero too, and adds nothing to the unit's sum either way. No exported row is
-#' added here: the only components that add rows, settled reserves, are refused
-#' under this estimator.
+#' Zero marks a frame that does not contain the unit, which the formula of
+#' survey reads as absent and removes. A member with probability zero in a
+#' frame is also zero, and adds nothing to the sum of the unit. No exported
+#' row is added here, because finalized reserves, the only components that
+#' add rows, are rejected under this estimator.
 #' @noRd
 multiframe_overlap_weights <- function(x, designs = NULL) {
   rows_of <- frame_stack_rows_of(x, designs)
@@ -524,12 +526,12 @@ multiframe_overlap_weights <- function(x, designs = NULL) {
 #' One membership matrix per exported component, in the order the frames are
 #' stacked
 #'
-#' survey reads the column belonging to the *other* frame by position in the
-#' designs list, so these columns follow the stack's order and not the order
-#' the membership mapping happened to be written in. Getting that wrong
-#' produces a number rather than an error. A row the export added stands in
-#' its own frame alone, unless it stands for a unit a settled reserve
-#' dropped, which keeps that unit's membership.
+#' survey reads the column of the *other* frame by position in the designs
+#' list, so these columns follow the order of the stack and not the order of
+#' the membership mapping. A wrong order gives a wrong number and no error.
+#' A row added by the export belongs to its frame only, unless it represents
+#' a unit excluded at the finalization of a reserve, which keeps the
+#' membership of that unit.
 #' @noRd
 multiframe_overlaps <- function(x, designs = NULL) {
   membership <- attr(x, "membership")
@@ -562,11 +564,13 @@ multiframe_overlaps <- function(x, designs = NULL) {
   )
 }
 
-#' Coverage over the union of the components that can speak about it
+#' Coverage over the union of the components with a link record
 #'
 #' A stack with no shared component has no link structure and so nothing to
-#' report. Where every component is one, the union is the clusters all of them
-#' name, and the digest decides whether their silences are comparable.
+#' report. Otherwise the orphan clusters of the components are intersected
+#' when every component records them under the same `cluster_digest`. A
+#' missing record gives `"unknown"`, and different digests give
+#' `"incompatible"`.
 #' @noRd
 stack_share_coverage <- function(x) {
   records <- lapply(x, function(component) {
@@ -579,7 +583,7 @@ stack_share_coverage <- function(x) {
   union_share_coverage(records)
 }
 
-#' The one argument of the per-component export a stack cannot carry
+#' The argument of the export of a component that a stack does not accept
 #' @noRd
 check_multiframe_rep_dots <- function(dots, call = caller_env()) {
   nms <- names(dots) %||% rep("", length(dots))
@@ -588,9 +592,8 @@ check_multiframe_rep_dots <- function(dots, call = caller_env()) {
     abort_samplyr(
       c(
         "{.arg mse} is not accepted for a stack of frames.",
-        "i" = "Each block of replicate columns is centered at the full
-               combined estimate, which is what makes the frames'
-               contributions add up.",
+        "i" = "Each block of replicate columns is centered at the full combined
+               estimate, so the contributions of the frames add up.",
         "i" = "Mean-centering would center at the mean over every column and
                mix the blocks together."
       ),
@@ -611,7 +614,7 @@ check_multiframe_rep_dots <- function(dots, call = caller_env()) {
 
 #' @noRd
 check_multiframe_rep_support <- function(x, fn_name, call = caller_env()) {
-  # Identify a two-phase component before its own export refuses it.
+  # Identify a two-phase component before its export stops with an error.
   twophase <- names(x)[vapply(
     x,
     function(component) {
@@ -622,10 +625,10 @@ check_multiframe_rep_support <- function(x, fn_name, call = caller_env()) {
   if (length(twophase) > 0) {
     abort_samplyr(
       c(
-        "{.fn {fn_name}} does not support two-phase samples.",
+        "{.fn {fn_name}} cannot export a stack that contains a two-phase component.",
         "x" = "{cli::qty(length(twophase))}Frame{?s} {.val {twophase}}
                {?is/are} two-phase.",
-        "i" = "Use {.fn as_svydesign} for two-phase linearization export."
+        "i" = "Export the two-phase component alone with {.fn as_svydesign}."
       ),
       class = "samplyr_error_svrep_twophase_unsupported",
       call = call
@@ -634,11 +637,11 @@ check_multiframe_rep_support <- function(x, fn_name, call = caller_env()) {
   invisible(NULL)
 }
 
-#' The share of each unit's weight its own frame carries
+#' The share of the weight of each unit attributed to its frame
 #'
-#' One vector per component, in stack order. The multiplicity form reads the
-#' number of frames reaching a unit straight off the membership matrix, so it
-#' needs no argument and is defined whatever the number of frames is.
+#' One vector per component, in stack order. In the multiplicity form, the
+#' number of frames that contain a unit is read from the membership matrix, so
+#' it requires no argument and is defined for any number of frames.
 #' @noRd
 multiframe_compositing_factors <- function(
   x,
@@ -673,12 +676,11 @@ multiframe_compositing_factors <- function(
   if (length(x) != 2L) {
     abort_samplyr(
       c(
-        "A single {.arg theta} composites two frames.",
+        "A single {.arg theta} applies to two frames only.",
         "x" = "This stack has {length(x)}.",
-        "i" = "Above two frames the factors are per domain rather than per
-               frame, up to {.code 2^K - 1} of them, each summing to one over
-               the frames in that domain. One number is not a partial
-               statement of that.",
+        "i" = "With more than two frames, the factors are defined per domain,
+               up to {.code 2^K - 1} of them, each summing to one over the
+               frames of its domain, and one number does not define them.",
         "i" = "Use {.code theta = NULL} for the multiplicity estimator, which
                is defined for any number of frames."
       ),
@@ -710,15 +712,16 @@ compositing_factors_of <- function(m, q, theta) {
   ifelse(rowSums(m) > 1, c(theta, 1 - theta)[[q]], 1)
 }
 
-#' The membership of the units a settled component's added rows stand for
+#' The membership of the units represented by the rows added for a
+#' finalized component
 #'
-#' A settled reserve's export adds rows for the attempted units the sample
-#' drops, and its settlement records those units with their columns. `NULL`
-#' for a component whose export added no such row. Otherwise a logical
-#' matrix with one row per exported row, `NA` on the sample's rows. A
-#' recorded unit without a membership column, which was joined to the
-#' sample after it was settled, is refused: its compositing factor would
-#' be a guess.
+#' The export of a finalized reserve adds rows for the attempted units
+#' excluded from the sample, and the finalization records those units with
+#' their columns. `NULL` for a component whose export added no such row.
+#' Otherwise a logical matrix with one row per exported row, `NA` on the
+#' rows of the sample. A recorded unit without a membership column, which
+#' was joined to the sample after finalization, is rejected, because its
+#' compositing factor is unknown.
 #' @noRd
 reserve_added_membership <- function(x, nm, component, call = caller_env()) {
   index <- attr(component, "samplyr_reserve_units")
@@ -729,13 +732,13 @@ reserve_added_membership <- function(x, nm, component, call = caller_env()) {
   if (any(index %in% 0L)) {
     abort_samplyr(
       c(
-        "Frame {.val {nm}}'s settled reserve estimates ineligible units no
-         field record names.",
-        "x" = "A pool whose attempted units were all of unknown eligibility
-               carries its estimated ineligible units in a row of their own,
-               and their membership in the other frames is unknown, so their
-               compositing factor would be a guess.",
-        "i" = "Export the component on its own, or settle the pool with the
+        "The finalized reserve of frame {.val {nm}} estimates ineligible units
+         that no field record identifies.",
+        "x" = "A pool whose attempted units all had unknown eligibility has its
+               estimated ineligible units in a separate row, and their
+               membership in the other frames is unknown, so their compositing
+               factor cannot be computed.",
+        "i" = "Export the component alone, or finalize the pool with the
                eligibility of at least one of its units."
       ),
       class = "samplyr_error_stack_frames_membership",
@@ -752,13 +755,13 @@ reserve_added_membership <- function(x, nm, component, call = caller_env()) {
     missing <- c(absent, if (!is_null(m)) colnames(m)[apply(m, 2L, anyNA)])
     abort_samplyr(
       c(
-        "Frame {.val {nm}}'s settled reserve drops units whose membership is
-         not recorded.",
-        "x" = "Its settlement kept no value of {.val {missing}} for the
-               ineligible units and nonrespondents it drops.",
-        "i" = "The export composites the row standing for each such unit
-               with that unit's membership. Add the membership columns to
-               the list before settling it."
+        "The finalized reserve of frame {.val {nm}} removes units whose
+         membership is not recorded.",
+        "x" = "No value of {.val {missing}} was recorded at finalization for
+               the removed ineligible units and nonrespondents.",
+        "i" = "The export composites the row of each such unit with the
+               membership of that unit. Add the membership columns to the list
+               before finalizing it."
       ),
       class = "samplyr_error_stack_frames_membership_missing",
       call = call
@@ -774,11 +777,11 @@ reserve_added_membership <- function(x, nm, component, call = caller_env()) {
   out
 }
 
-#' What the pseudo-maximum-likelihood estimator needs of a stack
+#' What the pseudo-maximum-likelihood estimator requires of a stack
 #'
-#' Two frames whose sizes are known, here the count of the frame's units
-#' each component's digest records, and the three domains observed: units
-#' of each frame alone and units of both, in both samples.
+#' Two frames of known size, here the number of units of the frame recorded
+#' in the digest of each component, and the three domains observed: units
+#' of each frame only and units of both, in both samples.
 #' @noRd
 check_multiframe_pml <- function(x, theta, call = caller_env()) {
   refuse <- function(
@@ -786,13 +789,13 @@ check_multiframe_pml <- function(x, theta, call = caller_env()) {
     class = "samplyr_error_survey_multiframe_unsupported"
   ) {
     abort_samplyr(
-      c("{.code estimator = \"pml\"} cannot take this stack.", "x" = why),
+      c("{.code estimator = \"pml\"} does not support this stack.", "x" = why),
       class = class,
       call = call
     )
   }
   if (length(x) != 2L) {
-    refuse("It has {length(x)} frames, and the estimator is built for two.")
+    refuse("It has {length(x)} frames, and the estimator is defined for two.")
   }
   if (!is_null(theta)) {
     validate_multiframe_theta(theta, call = call)
@@ -807,8 +810,9 @@ check_multiframe_pml <- function(x, theta, call = caller_env()) {
         paste0(
           "Frame ",
           nm,
-          " carries shared or settled weights, which
-        are not the inverse chances the estimator adjusts."
+          " has shared weights or weights adjusted at the",
+          " finalization of a reserve, which are not the inverse inclusion",
+          " probabilities that the estimator adjusts."
         ),
         "samplyr_error_survey_weight_contract"
       )
@@ -819,15 +823,15 @@ check_multiframe_pml <- function(x, theta, call = caller_env()) {
     overlap <- spec$overlap[[q]]
     if (!any(overlap) || all(overlap)) {
       refuse(paste0(
-        "Frame ",
+        "The sample of frame ",
         names(x)[[q]],
-        "'s sample holds ",
+        " has ",
         if (any(overlap)) {
           "no unit outside the other frame"
         } else {
           "no unit of the other frame"
         },
-        ", and the estimator needs both kinds in each sample."
+        ", and the estimator requires both kinds of units in each sample."
       ))
     }
   }
@@ -874,10 +878,10 @@ multiframe_frame_size <- function(component, nm, call = caller_env()) {
   if (is_null(pools) || is_null(pools$N) || anyNA(pools$N)) {
     abort_samplyr(
       c(
-        "{.code estimator = \"pml\"} needs the size of frame {.val {nm}}.",
-        "x" = "It is read from the frame digest of a sample drawn in one
+        "{.code estimator = \"pml\"} requires the size of frame {.val {nm}}.",
+        "x" = "The size is read from the frame digest of a sample drawn in one
                stage of elements, which this component does not have.",
-        "i" = "Use {.code estimator = \"constant\"}, which needs no frame
+        "i" = "Use {.code estimator = \"constant\"}, which requires no frame
                size."
       ),
       class = "samplyr_error_survey_multiframe_sizes",
@@ -918,9 +922,9 @@ multiframe_pml_weights <- function(w, frame, overlap, sizes, theta) {
 
 #' The rows of each domain and its size in each column, on ratio weights
 #'
-#' `scale` holds, for each frame, the factor of each column that brings the
-#' frame's weights to its size. A column whose frame weights total zero
-#' keeps zero sizes, which the domain check refuses.
+#' `scale` contains, for each frame, the factor of each column that brings
+#' the weights of the frame to its size. A column whose frame weights total
+#' zero keeps zero sizes, which the domain check rejects.
 #' @noRd
 multiframe_pml_counts <- function(w, frame, overlap, sizes) {
   rows <- list(
@@ -946,8 +950,8 @@ multiframe_pml_counts <- function(w, frame, overlap, sizes) {
 
 #' The rows of each domain and the factor of each column for its weights
 #'
-#' The factors apply to the weights as given, so each carries its frame's
-#' scale to the ratio weights.
+#' The factors apply to the weights as given, so each converts the scale of
+#' its frame to the ratio weights.
 #' @noRd
 multiframe_pml_factors <- function(w, frame, overlap, sizes, theta) {
   counts <- multiframe_pml_counts(w, frame, overlap, sizes)
@@ -966,11 +970,12 @@ multiframe_pml_factors <- function(w, frame, overlap, sizes, theta) {
   list(rows = counts$rows, factor = factor)
 }
 
-#' Refuse a sample whose pseudo-ML weights are not all positive
+#' Stop with an error for a sample whose pseudo-ML weights are not all
+#' positive
 #'
 #' On ratio weights the root stays below both frame sizes for theta inside
-#' (0, 1). At theta = 0 it can equal N_A, which leaves the units of frame A
-#' alone with no weight, and at theta = 1 likewise for frame B.
+#' (0, 1). At theta = 0 it can equal N_A, which gives no weight to the units
+#' of frame A only, and at theta = 1 likewise for frame B.
 #' @noRd
 check_pml_positive <- function(
   weights,
@@ -1000,7 +1005,7 @@ check_pml_positive <- function(
       "{.code estimator = \"pml\"} gives weights at or below zero on this
        sample.",
       "x" = "In {where}, the estimated overlap reaches the size of a frame,
-             which a {.arg theta} of 0 or 1 allows.",
+             which can happen with a {.arg theta} of 0 or 1.",
       "i" = "{.code estimator = \"constant\"} composites the weights without
              estimating the overlap size."
     ),
@@ -1009,11 +1014,12 @@ check_pml_positive <- function(
   )
 }
 
-#' Refuse replicates that leave a domain of the pseudo-ML estimator empty
+#' Stop with an error for replicates with an empty domain of the pseudo-ML
+#' estimator
 #'
-#' The estimator divides each domain's weights by the domain's estimated
-#' total, recomputed in every replicate, so a replicate column in which
-#' either frame alone or the overlap totals zero has no weight to give.
+#' The estimator divides the weights of each domain by its estimated total,
+#' computed again in every replicate, so a replicate column in which one
+#' frame only or the overlap totals zero gives no weight.
 #' @noRd
 check_pml_replicate_domains <- function(
   w,
@@ -1045,12 +1051,11 @@ check_pml_replicate_domains <- function(
   n_cols <- sum(Reduce(`|`, empty))
   abort_samplyr(
     c(
-      "{.code estimator = \"pml\"} cannot take these {.val {type}}
-       replicates.",
-      "x" = "{n_cols} replicate{?s} hold{?s/} no {domain}, and the estimator
-             divides by that domain's total in every replicate.",
-      "i" = "More sampled units in each domain, or samples stratified by
-             the domain, keep it in every replicate."
+      "{.code estimator = \"pml\"} cannot use these {.val {type}} replicates.",
+      "x" = "{n_cols} replicate{?s} {?has/have} no {domain}, and the estimator
+             divides by the total of that domain in every replicate.",
+      "i" = "With more sampled units in each domain, or samples stratified by
+             the domain, every replicate has units of each domain."
     ),
     class = "samplyr_error_survey_multiframe_unsupported",
     call = call
@@ -1103,17 +1108,17 @@ multiframe_pml_theta <- function(
 
 #' One replicate system per frame, combined in blocks
 #'
-#' In a column belonging to frame `q` only frame `q` varies, and every other
-#' frame sits at its full-sample composited weight. So the squared deviation a
-#' column contributes is frame `q`'s alone, and the combined variance is the
-#' sum over frames of what each would have computed by itself. That is the
-#' variance independent selection from each frame gives.
+#' In a column of frame `q` only frame `q` varies, and every other frame is
+#' set to its full-sample composited weight. The squared deviation of a
+#' column is therefore that of frame `q`, and the combined variance is the
+#' sum over frames of the variance of each frame. That is the variance of
+#' independent selections from the frames.
 #'
-#' Each component's `scale` is folded into its `rscales` and the combined
-#' design carries `scale = 1`. Both have to travel: a jackknife leaves `scale`
-#' at one and puts its factors in `rscales`, while a bootstrap does the
-#' opposite, so keeping only one of them is undetectable under one method and
-#' wrong under the other.
+#' The `scale` of each component is folded into its `rscales`, and the
+#' combined design has `scale = 1`. Both are kept: a jackknife keeps `scale`
+#' at one and puts its factors in `rscales`, whereas a bootstrap does the
+#' opposite, so keeping only one of them is correct for one method and wrong
+#' for the other.
 #' @noRd
 combine_frame_replicates <- function(
   x,
@@ -1131,8 +1136,8 @@ combine_frame_replicates <- function(
     lapply(frames, function(nm) {
       f <- factors[[nm]][rows_of[[nm]]]
       new <- is.na(rows_of[[nm]])
-      # A row for a settled reserve's dropped unit takes that unit's factor,
-      # and any other added row its own frame's.
+      # A row for a unit excluded at finalization gets the factor of that
+      # unit, and any other added row the factor of its frame.
       own <- added[[nm]][new] %||% rep(NA_real_, sum(new))
       f[new] <- ifelse(is.na(own), 1, own)
       f
@@ -1261,12 +1266,12 @@ combine_frame_replicates <- function(
   result
 }
 
-#' The stack's rows in the order its components exported them
+#' The rows of the stack in the order of the export of its components
 #'
-#' A zero row a component added belongs to its own frame alone, and keeps
-#' the columns its export gave it. A row standing for a unit a settled
-#' reserve dropped takes that unit's key, membership and declared overlaps
-#' instead.
+#' A zero row added by a component belongs to its frame only, and keeps the
+#' columns of its export. A row that represents a unit excluded at the
+#' finalization of a reserve gets the key, membership and declared overlaps
+#' of that unit instead.
 #' @noRd
 frame_stack_export_variables <- function(x, components, rows_of) {
   whole <- as.data.frame(x)
@@ -1307,8 +1312,8 @@ frame_stack_export_variables <- function(x, components, rows_of) {
       dimnames = list(NULL, names(membership))
     )
     own[, nm] <- TRUE
-    # A row for a settled reserve's dropped unit carries that unit's key,
-    # membership and declared overlaps, and no other column of it.
+    # A row for a unit excluded at finalization gets the key, membership and
+    # declared overlaps of that unit, and no other column of it.
     index <- attr(components[[nm]], "samplyr_reserve_units")[zero]
     held <- !is.na(index %||% rep(NA, sum(zero))) & !index %in% 0L
     if (any(held)) {
@@ -1348,111 +1353,118 @@ frame_stack_export_variables <- function(x, components, rows_of) {
 #' Export overlapping frames to survey's dual-frame estimator
 #'
 #' @description
-#' Exports a [stack_frames()] collection to `survey::multiframe()`, which
-#' composites the frames into one estimator. Every component is exported on
-#' its own with [as_svydesign()], so each keeps its own strata, clusters and
-#' variance treatment, and the compositing is applied on top of them.
+#' `as_svydesign()` exports a [stack_frames()] collection of two frames to
+#' `survey::multiframe()`, which combines the frames in one estimator. Each
+#' component is first exported with [as_svydesign()], so it keeps its strata,
+#' clusters and variance treatment, and the compositing factors are applied to
+#' these designs.
 #'
 #' @details
 #' # The compositing factor
 #'
-#' `theta` is Hartley's constant factor: a unit belonging to both frames
-#' contributes `theta` of its weight through the first frame and `1 - theta`
-#' through the second, so the two contributions sum to one whichever frame
-#' selected it. A unit belonging to one frame alone keeps its full weight.
+#' `theta` is the constant factor of Hartley (1962). A unit in both frames
+#' has the factor `theta` in the first frame and `1 - theta` in the second.
+#' The factors of an overlap unit sum to 1 across the two frames. For each
+#' selected unit, the factor of its frame multiplies its sampling weight. A
+#' unit in one frame only keeps its full weight. Lohr (2021)
+#' reviews these estimators.
 #'
-#' `theta` belongs to the first frame of the stack. Reversing the
-#' components and asking for the same estimator means asking for
-#' `1 - theta`. Only `theta = 0.5` is invariant to the order they were
-#' stacked in.
+#' `theta` applies to the first frame of the stack. With the components in
+#' the reverse order, the same estimator requires `1 - theta`, so only
+#' `theta = 0.5` does not depend on the order of the components.
 #'
-#' `theta = NULL` is the multiplicity estimator, which gives every frame
-#' reaching a unit an equal share and is `theta = 0.5` for two frames.
-#' samplyr resolves it and passes the value on. It never forwards `NULL`,
-#' which survey reads as the ratio of the frames' mean sampling weights: a
-#' data-dependent heuristic standing in for frame size over sample size,
-#' rather than a neutral default.
+#' `theta = NULL` gives the multiplicity estimator (Mecatti 2007). The factor of
+#' a unit is one over the number of frames that contain it, and it multiplies
+#' the sampling weight of the unit in the frame that selected it. For two frames
+#' this is `theta = 0.5`, and `as_svydesign()` passes that value to survey. The
+#' default of `survey::multiframe()` for `theta = NULL` is different: the ratio
+#' of the mean sampling weights of the frames, which depends on the sample.
 #'
-#' # What is not exported this way
+#' # Stacks and components not exported
 #'
-#' `survey::multiframe()` takes two frames. A stack of more is refused here
-#' rather than at the design layer, the same split [as_svydesign()] already
-#' runs for phases, which chain without a bound while the export stops at
-#' two.
+#' `survey::multiframe()` accepts two frames, so the export of a stack of
+#' more frames stops with an error. [stack_frames()] accepts any number of
+#' frames, and [as_svrepdesign()] exports them.
 #'
-#' A two-phase component is refused as well: `as_svydesign()` exports one with
-#' `survey::twophase()`, and `multiframe()` accepts only the objects
-#' `survey::svydesign()` builds. So is a component drawn in several stages,
-#' since `multiframe()` reads one selection probability per stage and the export
-#' carries one for the whole design. [as_svrepdesign()] replicates such a stack.
+#' The export also stops with an error on the following components.
 #'
-#' So is a frame exported as drawn with replacement, such as a draw by
-#' `srswr`, a PPS draw with replacement or minimum replacement, or a settled
-#' reserve list.
-#' `multiframe()` computes each frame's variance as for a draw without
-#' replacement, which understates it there. A frame drawn with unequal
-#' probabilities without replacement, such as `pps_brewer` or
-#' `pps_systematic`, is refused with the same class, since `multiframe()`
-#' reads it as drawn with equal probabilities, and its variance can then be
-#' negative. Poisson sampling keeps its own variance. [as_svrepdesign()]
-#' keeps each frame's own variance.
+#' - A two-phase component is not exported. [as_svydesign()] exports it with
+#'   `survey::twophase()`, and `survey::multiframe()` accepts only designs
+#'   built by `survey::svydesign()`.
+#' - A component drawn in several stages is not exported.
+#'   `survey::multiframe()` requires one selection probability per stage,
+#'   and the export has one for the whole design.
+#' - A component exported as drawn with replacement is not exported, such as
+#'   a draw by `srswr`, a PPS draw with replacement or minimum replacement,
+#'   or a finalized reserve. `survey::multiframe()` computes the variance of
+#'   each frame as for a draw without replacement, which understates it.
+#' - A component drawn with unequal probabilities without replacement, such
+#'   as `pps_brewer` or `pps_systematic`, is not exported.
+#'   `survey::multiframe()` treats it as drawn with equal probabilities, and
+#'   the variance can then be negative. A Poisson component keeps its
+#'   variance.
+#' - A component whose weights were shared from another population with
+#'   [share_weights()] is not exported. `survey::multiframe()` requires one
+#'   selection probability per row.
+#'
+#' [as_svrepdesign()] can export a stack with components drawn in several
+#' stages, with replacement, with unequal probabilities or with shared weights,
+#' when its `type` can replicate each component. Each block uses the variance
+#' treatment of the replicate design of its component. It does not export a
+#' two-phase component either.
 #'
 #' # The expected estimator
 #'
-#' `estimator = "expected"` needs the chance a unit had in every frame,
-#' including the frames it was not selected from, which is what
-#' [stack_frames()]'s `overlaps` argument declares. The composited weight is
-#' then one over the sum of those chances, and it owes nothing to the design
-#' weight, which cancels. A frame drawn with replacement, whose chances are
-#' expected hits, is refused by this export as said above, and
-#' [as_svrepdesign()] takes it.
-#' With chances resolved by [exante_overlaps()], both exports refuse it
-#' when a register could not be checked unit by unit against the frame its
-#' component was drawn from (`samplyr_error_register_unverified`).
+#' `estimator = "expected"` requires the inclusion probability of each unit in
+#' every frame, including the frames it was not selected from, as declared by
+#' the `overlaps` argument of [stack_frames()]. The composited weight is one
+#' over the sum of these probabilities and does not depend on the design
+#' weight. A frame drawn with replacement, whose values are expected hits, is
+#' not exported here, and [as_svrepdesign()] exports it. With overlaps
+#' resolved by [exante_overlaps()], both exports stop with an error when a
+#' register was not checked unit by unit against the frame of its component.
 #'
-#' The estimator of Bankier (1986), often named with this one, is another.
-#' It keeps each unit once and weights it by one over its probability of
-#' selection in at least one frame.
+#' The estimator of Bankier (1986) is a different estimator. It counts each
+#' unit once, with a weight of one over its probability of selection in at
+#' least one frame.
 #'
-#' samplyr hands survey the **weight** form of those chances, never the
-#' probabilities, whichever way they were declared. `survey::multiframe()`
-#' infers the scale from the values, reading a matrix as weights when no
-#' non-zero entry in some frame falls below one, and that is reachable
-#' whenever a frame is a census or its overlapping units are certainties.
-#' Values at or above one are unambiguous under the same rule, so there is
-#' nothing left to infer.
+#' `as_svydesign()` passes the overlaps to survey as weights, never as
+#' probabilities, whichever scale was declared. `survey::multiframe()` infers
+#' the scale from the values, and treats a matrix as weights when no non-zero
+#' entry of some frame is below one. Probabilities would be read as weights
+#' when a frame is a census or its overlapping units are selected with
+#' certainty. Weights are at least one, so they are always read correctly.
 #'
-#' It is refused for a component whose weights were shared from another
-#' population, or adjusted when a reserve list was settled: the combination
-#' is harmonic, and such a realized weight is a random variable rather than
-#' an inverse inclusion probability.
+#' The estimator combines inverse inclusion probabilities harmonically. A
+#' component whose weights were shared from another population, or adjusted
+#' when a reserve was finalized, has weights that are random variables and not
+#' inverse inclusion probabilities, so the export stops with an error.
 #'
 #' # Means of a variable with missing values
 #'
-#' In survey 4.5, `svymean(..., na.rm = TRUE)` on the returned design keeps
-#' the rows whose value is missing in its denominator, so the mean is wrong.
-#' `svytotal(..., na.rm = TRUE)` is not affected, nor is the design
-#' [as_svrepdesign()] returns.
+#' In survey 4.5, `svymean(..., na.rm = TRUE)` on the returned design keeps the
+#' rows with a missing value in the denominator, so the mean is wrong.
+#' `svytotal(..., na.rm = TRUE)` gives the correct total, and the design
+#' returned by [as_svrepdesign()] gives the correct mean.
 #'
 #' @param x A `frame_stack` from [stack_frames()].
-#' @param ... Forwarded to `survey::svydesign()` for every component. `pps`
-#'   is refused, because a joint-probability matrix describes one component
-#'   and there is no way to say which.
-#' @param estimator `"constant"`, the default, is Hartley's: a fixed share of
-#'   an overlapping unit's weight through each frame. `"expected"` is the
-#'   single-frame estimator of Kalton and Anderson (1986), which keeps a
-#'   unit once for each selection and weights it by one over the sum of its
-#'   chances across the frames reaching it, and so needs the `overlaps`
-#'   declared on the stack.
-#' @param theta The compositing factor applied to the first frame's
-#'   overlapping units, a single number in `[0, 1]`. `NULL`, the default, is
-#'   the multiplicity estimator. It belongs to `estimator = "constant"` and is
-#'   refused for the other, which would otherwise discard it.
+#' @param ... Passed to `survey::svydesign()` for every component. `pps` is
+#'   not accepted, because a joint-probability matrix describes one component.
+#' @param estimator `"constant"`, the default, is the estimator of Hartley
+#'   (1962), with a fixed share of the weight of an overlapping unit through
+#'   each frame. `"expected"` is the single-frame estimator of Kalton and
+#'   Anderson (1986). It keeps a unit once for each selection, with a weight
+#'   of one over the sum of its inclusion probabilities in the frames that
+#'   contain it, and requires the `overlaps` declared on the stack.
+#' @param theta The compositing factor of the overlapping units of the first
+#'   frame, a single number in `[0, 1]`. `NULL`, the default, gives the
+#'   multiplicity estimator. `theta` applies to `estimator = "constant"` and
+#'   must be `NULL` with `"expected"`.
 #' @param nest,systematic_variance Passed to [as_svydesign()] for every
 #'   component.
 #'
-#' @return A `dualframe` object from the survey package, which
-#'   `survey::svytotal()`, `svymean()`, `svyglm()` and their relatives accept.
+#' @return A `dualframe` object from the survey package, for use with
+#'   `survey::svytotal()`, `svymean()`, `svyglm()` and related functions.
 #'
 #' @references
 #' Bankier, M. D. (1986). Estimators based on several stratified samples
@@ -1468,7 +1480,11 @@ frame_stack_export_variables <- function(x, components, rows_of) {
 #' Lohr, S. L. (2021). Multiple-frame surveys for a multiple-data-source
 #' world. *Survey Methodology*, 47(2), 229-263.
 #'
+#' Mecatti, F. (2007). A single frame multiplicity estimator for multiple
+#' frame surveys. *Survey Methodology*, 33(2), 151-157.
+#'
 #' @examplesIf requireNamespace("survey", quietly = TRUE)
+#' set.seed(1)
 #' population <- data.frame(
 #'   person_id = 1:200,
 #'   spend = stats::rnorm(200, 100, 10),
@@ -1487,11 +1503,12 @@ frame_stack_export_variables <- function(x, components, rows_of) {
 #'   key = person_id
 #' )
 #'
-#' # The multiplicity estimator: an overlap unit counts half in each frame.
+#' ## The multiplicity estimator
+#' # An overlap unit counts half in each frame.
 #' svy <- as_svydesign(frames)
 #' survey::svytotal(~spend, svy)
 #'
-#' # Hartley's estimator with a stated factor on the landline frame.
+#' ## Hartley's estimator with a stated factor on the landline frame
 #' survey::svytotal(~spend, as_svydesign(frames, theta = 0.74))
 #'
 #' @seealso [stack_frames()] for building the collection,
@@ -1567,138 +1584,144 @@ as_svydesign.frame_stack <- function(
 #' Export overlapping frames to a combined replicate-weight design
 #'
 #' @description
-#' Exports a [stack_frames()] collection to one `svyrep.design` whose
-#' replicate columns are grouped in blocks, one block per frame. In a column
-#' belonging to frame `q` only frame `q` varies and every other frame stays at
-#' its full-sample weight, so the combined variance is the sum of the frames'
-#' own contributions, which is what independent selection from each frame
-#' gives.
+#' `as_svrepdesign()` exports a [stack_frames()] collection to one
+#' `svyrep.design` whose replicate columns form one block per frame. In a
+#' column of the block of frame `q`, only the weights of frame `q` vary, and
+#' the other frames keep their full-sample weights. The combined variance is
+#' then the sum of the contributions of the frames, as for independent
+#' selections in each frame.
 #'
-#' Unlike the linearized route this takes any number of frames, exports a
-#' component whose weights were shared from another population, and lets each
-#' frame use the replicate method that suits its own design.
+#' Compared with [as_svydesign.frame_stack()], this export accepts any number
+#' of frames, components drawn in several stages, with replacement or with
+#' unequal probabilities, and components whose weights were shared from
+#' another population. With `type = "auto"`, a replicate method is chosen for
+#' the design of each frame. A two-phase component is not exported.
 #'
-#' It also exports a component settled from a reserve list, whose export adds
-#' rows for the ineligible units and nonrespondents the settlement dropped
-#' ([reserve_lists]). Each such row carries the key and membership of the
-#' unit it stands for and composites with that unit's factor. Those values
-#' are recorded when the list is settled, so the membership columns must be
-#' on the list by then.
+#' A component finalized from a reserve ([reserve_lists]) is exported with
+#' added rows for the ineligible units and nonrespondents removed at
+#' finalization. Each added row has the key and membership of the unit it
+#' represents and the compositing factor of that unit. These values are
+#' recorded when the reserve is finalized, so the membership columns must be
+#' in the sample at that time.
 #'
 #' @details
 #' # The compositing factor
 #'
-#' `theta = NULL` is the multiplicity estimator: a unit reached by `m` frames
-#' contributes `1/m` of its weight through each of them. It is defined for any
-#' number of frames and needs nothing stated.
+#' `theta = NULL` gives the multiplicity estimator (Mecatti 2007). A unit in
+#' `m` frames contributes `1/m` of its weight through each of them. The
+#' estimator is defined for any number of frames and requires no factor.
 #'
-#' An explicit `theta` is Hartley's constant factor and applies to **two**
-#' frames only, the first frame of the stack carrying `theta` of an
-#' overlapping unit's weight. Above two frames the factors are per domain
-#' rather than per frame, up to `2^K - 1` of them each summing to one over the
-#' frames in that domain, so a single number is not a partial answer but a
-#' wrong one. It is refused rather than recycled.
+#' An explicit `theta` is the constant factor of Hartley (1962) and applies to
+#' two frames only, with `theta` of the weight of an overlapping unit through
+#' the first frame of the stack. With more frames, the factors are defined per
+#' domain, up to `2^K - 1` of them, each summing to one over the frames of its
+#' domain. A single number does not define them, so `theta` must be `NULL` for
+#' a stack of more than two frames.
 #'
-#' # Replicate methods may differ between frames
+#' # Replicate methods by frame
 #'
-#' `type = "auto"` picks a method per component, `"JKn"` for a stratified or
-#' PPS first stage and `"JK1"` otherwise, so the frames can take different
-#' jackknives. Each block keeps
-#' its own component's `scale` and `rscales`, folded together so the combined
-#' design carries `scale = 1`, and mixing methods costs nothing: the blocks do
-#' not interact.
+#' With `type = "auto"`, the method of each component is `"JKn"` for a
+#' stratified or PPS first stage and `"JK1"` otherwise, so the frames can have
+#' different jackknives. Each block keeps the `scale` and `rscales` of its
+#' component, combined so that the design has `scale = 1`. The contribution of
+#' a block depends only on its own columns, so the frames can use different
+#' methods.
 #'
 #' # Centering
 #'
-#' Every block is centered at the full combined estimate, which is what makes
-#' the block contributions add up. `mse` is therefore not accepted: with
-#' mean-centering survey would center at the mean over *all* columns and mix
-#' the blocks together.
+#' The export fixes `mse = TRUE` to center each block at the combined
+#' estimate, so the contributions of the blocks add up. `mse` is therefore
+#' not accepted as an argument. Centering at the mean would center at the
+#' mean over all columns and mix the blocks.
 #'
 #' # Pseudo-maximum likelihood
 #'
 #' `estimator = "pml"` is the estimator of Skinner and Rao (1996) for two
-#' frames of known sizes \eqn{N_A}{N_A} and \eqn{N_B}{N_B}. Each frame's
-#' weights are first scaled to sum to its size, the ratio weights
+#' frames of known sizes \eqn{N_A}{N_A} and \eqn{N_B}{N_B}. The weights of each
+#' frame are first scaled to sum to its size, the ratio weights
 #' \eqn{w_i' = N_A w_i / \sum_{s_A} w_j}{w'_i = N_A w_i / sum(w_j over s_A)}
-#' of Skinner and Rao (1996, sec. 3), which leave weights that already sum
-#' to the frame's size unchanged. With \eqn{\hat N_a}{N_a} and
-#' \eqn{\hat N_{ab}^A}{N_ab^A} the counts these weights give for the first
-#' frame's sample outside and inside the overlap, and \eqn{\hat N_b}{N_b}
-#' and \eqn{\hat N_{ab}^B}{N_ab^B} those of the second, the size of the
-#' overlap is estimated by the smaller root
-#' \eqn{\hat N_{ab}}{N_ab} of
-#' \deqn{\left(\frac{\theta}{N_B} + \frac{1 - \theta}{N_A}\right) x^2 - \left(1 + \frac{\theta \hat N_{ab}^A}{N_B} + \frac{(1 - \theta) \hat N_{ab}^B}{N_A}\right) x + \theta \hat N_{ab}^A + (1 - \theta) \hat N_{ab}^B = 0,}{(theta / N_B + (1 - theta) / N_A) x^2 - (1 + theta N_ab^A / N_B + (1 - theta) N_ab^B / N_A) x + theta N_ab^A + (1 - theta) N_ab^B = 0,}
-#' and the ratio weights of the first frame are multiplied by \eqn{(N_A - \hat N_{ab})
-#' / \hat N_a}{(N_A - N_ab) / N_a} outside the overlap and by \eqn{\theta \hat
-#' N_{ab} / (\theta \hat N_{ab}^A + (1 - \theta) \hat N_{ab}^B)}{theta N_ab /
-#' (theta N_ab^A + (1 - theta) N_ab^B)} inside it, with \eqn{N_B}{N_B},
-#' \eqn{\hat N_b}{N_b} and \eqn{1 - \theta}{1 - theta} for the second (Lohr
-#' 2009, eq. 6). For \eqn{\theta}{theta} strictly between 0 and 1 the root
-#' lies strictly between zero and the smaller frame size, so every weight
-#' outside the overlap is positive. At \eqn{\theta = 0}{theta = 0} the root
-#' is the smaller of \eqn{N_A}{N_A} and \eqn{\hat N_{ab}^B}{N_ab^B}, which
-#' gives the first frame's units outside the overlap a weight of zero when
-#' the second frame's estimate reaches \eqn{N_A}{N_A}, and likewise at
-#' \eqn{\theta = 1}{theta = 1}. A sample in that case, in full or in a
-#' replicate, is refused. One set of weights serves every
-#' variable, and the weights of each frame's units sum to that frame's size.
+#' of Skinner and Rao (1996, sec. 3). Weights that already sum to the frame
+#' size are unchanged. Let \eqn{\hat N_a}{N_a} and \eqn{\hat N_{ab}^A}{N_ab^A}
+#' be the counts these weights give for the sample of the first frame outside
+#' and inside the overlap, and \eqn{\hat N_b}{N_b} and
+#' \eqn{\hat N_{ab}^B}{N_ab^B} those of the second. The estimated size of the
+#' overlap is the smaller root \eqn{\hat N_{ab}}{N_ab} of
+#' \eqn{a x^2 - b x + c = 0}{a x^2 - b x + c = 0}, with
+#' \deqn{a = \frac{\theta}{N_B} + \frac{1 - \theta}{N_A},}{a = theta / N_B + (1 - theta) / N_A,}
+#' \deqn{b = 1 + \frac{\theta \hat N_{ab}^A}{N_B} + \frac{(1 - \theta) \hat N_{ab}^B}{N_A},}{b = 1 + theta N_ab^A / N_B + (1 - theta) N_ab^B / N_A,}
+#' \deqn{c = \theta \hat N_{ab}^A + (1 - \theta) \hat N_{ab}^B.}{c = theta N_ab^A + (1 - theta) N_ab^B.}
+#' The ratio weights of the first frame are multiplied by
+#' \eqn{(N_A - \hat N_{ab}) / \hat N_a}{(N_A - N_ab) / N_a} outside the
+#' overlap and by \eqn{\theta \hat N_{ab} / (\theta \hat N_{ab}^A +
+#' (1 - \theta) \hat N_{ab}^B)}{theta N_ab / (theta N_ab^A + (1 - theta)
+#' N_ab^B)} inside it, with \eqn{N_B}{N_B}, \eqn{\hat N_b}{N_b} and
+#' \eqn{1 - \theta}{1 - theta} for the second frame (Lohr 2009, eq. 6).
 #'
-#' Every replicate recomputes the ratio weights, the counts, the root and the
-#' weights from its own weights, so the variance carries the estimation of the
-#' overlap. With `theta =
-#' NULL` the factor is the one that minimizes the variance of the estimated
-#' overlap size, \eqn{\hat N_a N_B v_B / (\hat N_a N_B v_B + \hat N_b N_A
-#' v_A)}{N_a N_B v_B / (N_a N_B v_B + N_b N_A v_A)} for \eqn{v_A}{v_A} and
-#' \eqn{v_B}{v_B} the replicate variances of \eqn{\hat N_{ab}^A}{N_ab^A} and
-#' \eqn{\hat N_{ab}^B}{N_ab^B} (Lohr 2009, eq. 7). It is estimated once and held
-#' across the replicates, and the design records it with the frame sizes in its
-#' `"samplyr_frame_stack"` attribute.
+#' For \eqn{\theta}{theta} strictly between 0 and 1, the root lies strictly
+#' between zero and the smaller frame size, so every weight outside the
+#' overlap is positive. At \eqn{\theta = 0}{theta = 0}, the root is the smaller
+#' of \eqn{N_A}{N_A} and \eqn{\hat N_{ab}^B}{N_ab^B}, which gives a weight of
+#' zero to the units of the first frame outside the overlap when the estimate
+#' of the second frame reaches \eqn{N_A}{N_A}, and likewise at
+#' \eqn{\theta = 1}{theta = 1}. The export stops with an error on such a
+#' sample, in the full sample or in a replicate. One set of weights serves
+#' every variable, and the weights of the units of each frame sum to the size
+#' of that frame.
+#'
+#' Each replicate recomputes the ratio weights, the counts, the root and the
+#' weights from its own weights, so the variance includes the estimation of
+#' the overlap size. With `theta = NULL`, the factor is the one that minimizes
+#' the variance of the estimated overlap size,
+#' \eqn{\hat N_a N_B v_B / (\hat N_a N_B v_B + \hat N_b N_A v_A)}{N_a N_B v_B /
+#' (N_a N_B v_B + N_b N_A v_A)}, where \eqn{v_A}{v_A} and \eqn{v_B}{v_B} are
+#' the replicate variances of \eqn{\hat N_{ab}^A}{N_ab^A} and
+#' \eqn{\hat N_{ab}^B}{N_ab^B} (Lohr 2009, eq. 7). The factor is estimated
+#' once and held fixed across the replicates, and it is recorded with the
+#' frame sizes in the `"samplyr_frame_stack"` attribute of the design.
 #'
 #' The estimator is design-consistent and not unbiased (Skinner and Rao
-#' 1996). Its bias falls as the samples grow, and it can be large in small
+#' 1996). Its bias decreases as the samples grow, and it can be large in small
 #' samples drawn with unequal probabilities, with or without replacement.
-#' Because one set of weights serves every variable, a variable close to
+#' Because one set of weights serves every variable, a variable nearly
 #' proportional to the size measure of a frame drawn with unequal
-#' probabilities can be estimated more precisely with `estimator =
-#' "constant"`, which keeps that frame's inverse-probability weights within
-#' each domain.
+#' probabilities can be estimated more precisely with
+#' `estimator = "constant"`, which keeps the inverse-probability weights of
+#' that frame within each domain.
 #'
-#' The frame sizes are the unit counts each component's frame digest
-#' records, so every component must be drawn in one stage of elements with
-#' a digest. Each
-#' sample must hold units inside and outside the overlap, and components
-#' with shared or settled weights are refused.
+#' The frame sizes are the unit counts recorded in the frame digest of each
+#' component, so every component must be drawn in one stage of elements and
+#' have a frame digest. Each sample must have units inside and outside the
+#' overlap, and the weights of a component must not be shared or adjusted at
+#' the finalization of a reserve.
 #'
 #' # The returned data
 #'
-#' The rows are the components' rows in stack order, with `.frame` and
-#' `.domain` from [as.data.frame.frame_stack()] in front. `.weight` holds the
-#' **composited** weight, so it agrees with the design's own. Every other
-#' generated column is the component's and describes its selection alone.
+#' The rows are the rows of the components in stack order, with `.frame` and
+#' `.domain` from [as.data.frame.frame_stack()] in front. `.weight` contains
+#' the composited weight, equal to the weight of the design. Every other
+#' generated column comes from the component and describes its selection only.
 #'
 #' @param x A `frame_stack` from [stack_frames()].
-#' @param ... Passed to [as_svrepdesign()] for every component and on to the
+#' @param ... Passed to [as_svrepdesign()] for every component and to the
 #'   replicate-weight generator, such as `replicates` or `fay.rho`. `mse` is
-#'   refused.
-#' @param estimator `"constant"`, the default, or `"expected"`, which needs
-#'   the `overlaps` declared on the stack. See [as_svydesign.frame_stack()],
-#'   which documents both. Here the expected estimator takes any number of
-#'   frames, since nothing is delegated to `survey::multiframe()`. It also
-#'   takes a frame drawn with replacement or with minimum replacement, whose
-#'   overlaps are expected hits. Each selected row of a unit is then
-#'   weighted by one over the sum of the unit's values across the frames,
-#'   which is the expected number of rows the unit has in the stack. This
-#'   is the estimator of Singh and Mecatti (2011, eq. 2) with the number of
-#'   hits as the variable observed in each frame. It is unbiased for a
-#'   total when the values are exact and their sum is positive for every
-#'   unit of the population. `"pml"`
-#'   is the pseudo-maximum-likelihood estimator for two frames of known
-#'   sizes, described below, which only this export offers.
-#' @param theta The compositing factor for the first frame's overlapping
-#'   units, a single number in `[0, 1]`, for two frames only. `NULL`, the
-#'   default, is the multiplicity estimator and works for any number. With
-#'   `estimator = "pml"` it is the factor of that estimator, and `NULL`
+#'   not accepted.
+#' @param estimator `"constant"`, the default, or `"expected"`, which requires
+#'   the `overlaps` declared on the stack. [as_svydesign.frame_stack()]
+#'   describes both. In this export, the expected estimator accepts any number
+#'   of frames, and frames drawn with replacement or minimum replacement, whose
+#'   overlaps are expected hits. Each selected row of a unit then has a weight
+#'   of one over the sum of the values of the unit across the frames, which is
+#'   the expected number of rows of the unit in the stack. This is the
+#'   estimator of Singh and Mecatti (2011, eq. 2) with the number of hits as
+#'   the variable observed in each frame. It is unbiased for a total when the
+#'   values are exact and their sum is positive for every unit of the
+#'   population. `"pml"` is the pseudo-maximum-likelihood estimator for two
+#'   frames of known sizes, described below, and is available in this export
+#'   only.
+#' @param theta The compositing factor of the overlapping units of the first
+#'   frame, a single number in `[0, 1]`, for two frames only. `NULL`, the
+#'   default, gives the multiplicity estimator for any number of frames. With
+#'   `estimator = "pml"`, `theta` is the factor of that estimator, and `NULL`
 #'   estimates it.
 #' @param type,systematic_variance Passed to [as_svrepdesign()] for every
 #'   component.
@@ -1731,6 +1754,7 @@ as_svydesign.frame_stack <- function(
 #' Association*, 91(433), 349-356.
 #'
 #' @examplesIf requireNamespace("survey", quietly = TRUE)
+#' set.seed(1)
 #' population <- data.frame(
 #'   person_id = 1:200,
 #'   spend = stats::rnorm(200, 100, 10),
@@ -1751,6 +1775,16 @@ as_svydesign.frame_stack <- function(
 #'
 #' rep_svy <- as_svrepdesign(frames, type = "bootstrap", replicates = 50)
 #' survey::svytotal(~spend, rep_svy)
+#'
+#' ## Pseudo-maximum-likelihood estimate
+#' set.seed(3)
+#' pml <- as_svrepdesign(
+#'   frames,
+#'   estimator = "pml",
+#'   type = "bootstrap",
+#'   replicates = 50
+#' )
+#' survey::svytotal(~spend, pml)
 #'
 #' @seealso [as_svydesign.frame_stack()] for the linearized route,
 #'   [stack_frames()] for building the collection
@@ -1829,7 +1863,7 @@ as_svrepdesign.frame_stack <- function(
     )
   })
   names(components) <- names(x)
-  # The rows a settled reserve adds composite with their units' membership.
+  # The rows added by a finalized reserve use the membership of their units.
   call <- current_env()
   added <- if (is_null(pml)) {
     lapply(stats::setNames(seq_along(x), names(x)), function(q) {

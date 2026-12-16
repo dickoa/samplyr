@@ -29,7 +29,7 @@ fmt_display_width <- function(x) {
 #' Escape line breaks, tabs and other control characters, so that a label
 #' supplied by the user prints literally on one line
 #'
-#' Escaping is idempotent, because the escaped form holds no control
+#' Escaping is idempotent, because the escaped form contains no control
 #' character. Braces and quotes are left as they are.
 #' @noRd
 fmt_escape_text <- function(x) {
@@ -123,7 +123,7 @@ fmt_sig3 <- function(v) {
 #'
 #' A heading that fits is returned unchanged after its `indent`. A longer
 #' one breaks between words, its continuation lines indented by `exdent`. A
-#' word wider than the line keeps a line of its own.
+#' word wider than the line is placed on a separate line.
 #' @noRd
 fmt_wrap_heading <- function(
   text,
@@ -140,7 +140,7 @@ fmt_wrap_heading <- function(
 #' Title line, with a short state in parentheses
 #'
 #' A title wider than the line wraps between words. The state follows the
-#' last title line, or moves to lines of its own when it would overflow,
+#' last title line, or moves to separate lines when it would overflow,
 #' continued inside its parenthesis.
 #' @noRd
 fmt_anchor <- function(title, meta = NULL, width = fmt_width(), exdent = 0L) {
@@ -162,7 +162,7 @@ fmt_anchor <- function(title, meta = NULL, width = fmt_width(), exdent = 0L) {
 #' Split items into lines of at most `avail` columns, never inside an item
 #'
 #' Returns a list of character vectors, one per line. An item wider than
-#' `avail` takes a line of its own.
+#' `avail` is placed on a separate line.
 #' @noRd
 fmt_pack_items <- function(items, avail, sep = ", ") {
   sep_w <- fmt_display_width(sep)
@@ -307,9 +307,9 @@ fmt_kv_block <- function(
 
 #' An aligned table without row names
 #'
-#' Columns are left-aligned unless `align` says `"right"`. When the table is
+#' Columns are left-aligned unless `align` is `"right"`. When the table is
 #' wider than `width`, each row becomes a short record: the first column on
-#' its own line, then one label line per other column. With `record_header =
+#' a separate line, then one label line per other column. With `record_header =
 #' FALSE`, for a table of figures rather than of entities, every column
 #' becomes a label line.
 #' @noRd

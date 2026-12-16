@@ -3,15 +3,15 @@
 #' Work with adjustment factors, keeping samplyr's original weights. WR
 #' stages resample distinct draw occurrences, with zero variance FPC. Their
 #' expected hit counts are not inclusion probabilities and must not be passed
-#' to svrep as such. Units a certainty rule took once have factor one and
-#' bring their lower stages in.
+#' to svrep as such. Units selected once by a certainty rule have factor one,
+#' and their lower stages are resampled.
 #'
 #' Generate independent conditional stage factors with svrep, then combine
 #' them using Beaumont and Emond (2022), section 7, as in svrep's multi-stage
 #' implementation. Generating stages separately lets certainty units have
 #' exactly factor one: svrep 0.9.1 evaluates Gamma(Inf, 0) as zero for Poisson
-#' certainties. It also lets us refuse noncertainty singletons rather than
-#' silently treating them as certainties.
+#' certainties. Noncertainty singletons then stop with an error instead of
+#' being treated as certainties without a warning.
 #' @noRd
 build_rwyb_svrepdesign <- function(
   x,
@@ -57,8 +57,8 @@ build_rwyb_svrepdesign <- function(
     abort_samplyr(
       c(
         "{.arg lonely.psu} must be {.val fail} or {.val certainty} for RWYB.",
-        "i" = "{.val certainty} treats a final-stage stratum with one
-               noncertainty unit as taken with certainty."
+        "i" = "With {.val certainty}, a final-stage stratum with one unit
+               outside certainty is treated as selected with certainty."
       ),
       class = "samplyr_error_rwyb_input"
     )
@@ -92,13 +92,13 @@ build_rwyb_svrepdesign <- function(
     fn_name = "as_svrepdesign"
   )
 
-  # RWYB resamples every stage, so every unit with nothing below it is a
+  # RWYB resamples every stage, so every unit with no rows below it is a
   # zero row.
   df <- export_rows(x, design, stages, every_level = TRUE, call = call)
   # From its record's stage on, a zero row is a placeholder, no selection.
   zero_from <- attr(df, "zero_from")
   spec <- export_stage_spec(df, design, stages)
-  # Refuse a stage the nested grammar cannot carry before creating factors.
+  # Reject a stage the nested grammar cannot represent before creating factors.
   midstage <- Filter(function(e) e$midstage_element, spec$stage)
   if (length(midstage) > 0L) {
     abort_survey_midstage_element(midstage[[1]]$stage)
@@ -113,11 +113,11 @@ build_rwyb_svrepdesign <- function(
   if (empty_pools_unrecorded(x, any(methods[-1L] == "Poisson"))) {
     abort_samplyr(
       c(
-        "This sample does not record the pools its later Poisson stages left
-       empty.",
-        "i" = "A selected unit whose pools all drew nothing has no row, and
-             without that record it cannot be told from a unit never
-             selected. Export the sample {.fn execute} returned."
+        "This sample does not record the pools left empty at its later Poisson
+         stages.",
+        "i" = "A selected unit whose pools are all empty has no row, and
+               without that record it cannot be distinguished from a unit not
+               selected. Export the sample returned by {.fn execute}."
       ),
       class = "samplyr_error_rwyb_missing_parents"
     )
@@ -147,7 +147,9 @@ build_rwyb_svrepdesign <- function(
       abort_samplyr(
         c(
           "Some selected stage-{i} units have no rows in the final sample.",
-          "i" = "RWYB export currently requires every selected parent to be represented. The missing parents cannot be discarded from variance estimation."
+          "i" = "The RWYB export requires a row for every selected unit, because
+                 a selected unit counts in the variance between units. Keep
+                 rows for selected units with no lower-stage units."
         ),
         class = "samplyr_error_rwyb_missing_parents"
       )
@@ -159,7 +161,7 @@ build_rwyb_svrepdesign <- function(
     # one is an ordinary draw. One draw per zone is read as PPSWR too.
     if (wr) {
       # A unit of probability one read in declared variance strata, as in a
-      # stratum taken whole, is certain too.
+      # take-all stratum, is certain too.
       flagged <- df[[stage_column("certainty", i)]] %||% FALSE
       declared <- entry$strata$certainty %||% FALSE
       prob[] <- as.numeric(rep_len(
@@ -174,7 +176,8 @@ build_rwyb_svrepdesign <- function(
         (!wr && any(prob == 0))
     ) {
       abort_samplyr(
-        "Invalid recorded stage-{i} probabilities for RWYB export.",
+        "The recorded probabilities of stage {i} are not valid for the RWYB
+         export.",
         class = "samplyr_error_rwyb_input"
       )
     }
@@ -182,7 +185,7 @@ build_rwyb_svrepdesign <- function(
     unit_prob <- prob[first][match(unit, unit[first])]
     if (any(prob != unit_prob)) {
       abort_samplyr(
-        "Stage-{i} probabilities vary within a sampling unit.",
+        "The probabilities of stage {i} vary within a sampling unit.",
         class = "samplyr_error_rwyb_input"
       )
     }
@@ -199,16 +202,18 @@ build_rwyb_svrepdesign <- function(
       ) {
         abort_samplyr(
           c(
-            "RWYB cannot estimate variance for a noncertainty singleton stratum at stage {i}.",
-            "i" = "At least two sampled noncertainty units per stratum are needed for this sampling method.",
+            "At stage {i}, a stratum has one sampled unit outside certainty,
+             and RWYB cannot estimate its variance.",
+            "i" = "This selection method requires at least two sampled units
+                   outside certainty in each stratum.",
             "i" = if (final) {
               "Pass {.code lonely.psu = \"certainty\"} to treat each such unit
-             as taken with certainty at this final stage, which gives it no
-             variance of its own."
+               as selected with certainty at this final stage, which gives it a
+               variance of zero."
             } else {
-              "{.code stratify_by(variance_strata = )} groups such strata.
-             Only a final-stage singleton can be treated as taken with
-             certainty."
+              "{.code stratify_by(variance_strata = )} collapses such strata.
+               Only a singleton stratum at the final stage can be treated as
+               selected with certainty."
             }
           ),
           class = "samplyr_error_rwyb_singleton"
@@ -235,7 +240,8 @@ build_rwyb_svrepdesign <- function(
     warn_samplyr(
       c(
         "RWYB uses an approximation for unequal-probability sampling without replacement.",
-        "i" = "It does not reproduce the sampler's exact joint inclusion probabilities."
+        "i" = "The exact joint inclusion probabilities of the selection are not
+               reproduced."
       ),
       class = "samplyr_warning_rwyb_pps_approximation"
     )
@@ -282,7 +288,7 @@ build_rwyb_svrepdesign <- function(
 #' Degrees of freedom of replicate factors, from their distinct rows
 #'
 #' Rank on distinct rows, since QR on the wide matrix is expensive. A zero
-#' row has weight 0 and carries nothing into an estimate, so it adds no
+#' row has weight 0 and contributes nothing to an estimate, so it adds no
 #' degree of freedom.
 #' @return The rank minus one, with the count of distinct informative rows
 #'   as attribute `distinct_rows`.
@@ -325,18 +331,19 @@ rwyb_stage_method <- function(draw, call = caller_env()) {
     abort_samplyr(
       c(
         if (is_null(draw$bounds)) {
-          "RWYB export does not support method {.val {draw$method}}."
+          "The RWYB export does not support the selection method {.val
+           {draw$method}}."
         } else {
-          "RWYB export does not support method {.val {draw$method}} with
-         bounds."
+          "The RWYB export does not support the selection method {.val
+           {draw$method}} with bounds."
         },
         "i" = if (custom) {
           "A random sample size alone does not establish independent Poisson
          sampling. Custom methods must declare a supported variance family."
         } else {
-          "It resamples srswor, srswr, systematic, bernoulli, pps_poisson,
-         pps_brewer, pps_cps, pps_sampford, pps_systematic and
-         pps_multinomial stages, without bounds."
+          "The RWYB export supports srswor, srswr, systematic, bernoulli,
+           pps_poisson, pps_brewer, pps_cps, pps_sampford, pps_systematic and
+           pps_multinomial stages, without bounds."
         }
       ),
       class = "samplyr_error_rwyb_method"
@@ -349,18 +356,18 @@ rwyb_stage_method <- function(draw, call = caller_env()) {
     rs_poisson = "Poisson",
     wr = if (is_null(draw$mos)) "SRSWR" else "PPSWR",
     abort_samplyr(
-      "This variance family is unsupported by RWYB.",
+      "RWYB does not support this variance family.",
       class = "samplyr_error_rwyb_method"
     )
   )
 }
 
-#' The RWYB method of a stage read in pooled variance strata
+#' The RWYB method of a stage read in collapsed variance strata
 #'
-#' svrep takes one method per stage. A stage whose units outside certainty
-#' are all read in pooled variance strata is drawn with replacement there.
-#' A stage that pools some strata and leaves others has two forms, which
-#' one method cannot carry.
+#' svrep accepts one method per stage. A stage whose noncertainty units are
+#' all read in collapsed variance strata is read as drawn with replacement.
+#' A stage with some strata collapsed and others not has two forms, which one
+#' method cannot represent.
 #' @noRd
 rwyb_collapsed_methods <- function(methods, spec, design, call = caller_env()) {
   for (pos in seq_along(spec$stage)) {
@@ -373,13 +380,13 @@ rwyb_collapsed_methods <- function(methods, spec, design, call = caller_env()) {
     if (any(!collapsed & !certain)) {
       abort_samplyr(
         c(
-          "{.code type = \"rwyb\"} cannot replicate
-           {stage_token(design, spec$stage[[pos]]$stage)}, which pools some
-           strata in its variance strata and leaves others.",
-          "x" = "RWYB takes one selection method per stage, and the pooled
-                 strata are read as drawn with replacement.",
-          "i" = "{.val fay_gen_rep} reads each variance stratum with its own
-                 form, and so does {.fn as_svydesign}."
+          "{.code type = \"rwyb\"} cannot replicate {stage_token(design,
+           spec$stage[[pos]]$stage)}, where some strata are collapsed into
+           variance strata and others are not.",
+          "x" = "RWYB requires one selection method per stage, and the
+                 collapsed strata are treated as drawn with replacement.",
+          "i" = "{.val fay_gen_rep} and {.fn as_svydesign} give each variance
+                 stratum its own form."
         ),
         class = "samplyr_error_variance_strata_unsupported",
         call = call
@@ -393,8 +400,8 @@ rwyb_collapsed_methods <- function(methods, spec, design, call = caller_env()) {
 #' RWYB replicate weights for a two-phase sample
 #'
 #' Phase 1 is replicated by RWYB, whose factors reproduce the phase-1 form,
-#' and phase 2 adds a generalized draw of the covariance the two-phase form
-#' leaves to it: diag((1 - q)(1 - d1)) for a Bernoulli or Poisson phase 2,
+#' and phase 2 adds a generalized draw of the remaining covariance of the
+#' two-phase form: diag((1 - q)(1 - d1)) for a Bernoulli or Poisson phase 2,
 #' and the form less the phase-1 factors' share, centered within each
 #' phase-2 stratum, for SRSWOR. The phase-1 deviations restricted to phase
 #' 2's rows plus that draw have the two-phase form as covariance. Factors
@@ -415,7 +422,7 @@ build_rwyb_twophase_svrepdesign <- function(
         "{.fn as_svrepdesign} cannot build RWYB replicates for this
          two-phase sample.",
         "x" = why,
-        "i" = "{.code type = \"gen_boot\"} or {.code \"fay_gen_rep\"} carry
+        "i" = "{.code type = \"gen_boot\"} and {.code \"fay_gen_rep\"} support
                the two-phase form of more designs."
       ),
       class = "samplyr_error_svrep_twophase_unsupported",
@@ -424,7 +431,7 @@ build_rwyb_twophase_svrepdesign <- function(
   }
   x <- sample_in_draw_order(x)
   phase1 <- sample_in_draw_order(get_prev_phase(x)$sample)
-  # Phase 1 first, as the report reads it: its own RWYB, on its rows in the
+  # Phase 1 first, as in the report: its own RWYB, on its rows in the
   # order of its draw, then the phase-1 form the second phase's part reads.
   rep1 <- build_rwyb_svrepdesign(
     phase1,
@@ -434,7 +441,7 @@ build_rwyb_twophase_svrepdesign <- function(
     compress = FALSE,
     lonely.psu = lonely.psu
   )
-  rows1 <- build_variance_input(phase1, notify = FALSE)$rows
+  rows1 <- build_variance_input(phase1, pps_joint = FALSE, notify = FALSE)$rows
   design2 <- get_design(x)
   stages2 <- get_stages_executed(x)
   if (length(stages2) != 1L) {
@@ -446,7 +453,7 @@ build_rwyb_twophase_svrepdesign <- function(
     refuse(paste0(
       "Its second phase is drawn with ",
       draw2$method,
-      ". RWYB carries a Bernoulli, Poisson or SRSWOR second phase."
+      ". RWYB requires a Bernoulli, Poisson or SRSWOR second phase."
     ))
   }
   clusters2 <- design2$stages[[stages2]]$clusters$vars
@@ -462,8 +469,8 @@ build_rwyb_twophase_svrepdesign <- function(
     ))
   ) {
     refuse(
-      "Each unit of a first-phase stage holds several second-phase units,
-       which leaves the second phase a part that is not positive
+      "Each unit of a first-phase stage contains several second-phase units, so
+       the part of the variance left to the second phase is not positive
        semidefinite."
     )
   }
@@ -479,11 +486,13 @@ build_rwyb_twophase_svrepdesign <- function(
     approximation = "srswor",
     fn_name = "as_svrepdesign"
   )
+  # Phase 1 has the form of its RWYB factors, Brewer's approximation.
   input <- build_twophase_variance_form(
     x,
-    psd = "project",
+    psd = "projection",
+    pps_joint = FALSE,
     twophase = "syg",
-    conditional_psd = "refuse",
+    conditional_psd = "no_projection",
     call = call
   )
   form <- input$form
@@ -491,7 +500,7 @@ build_rwyb_twophase_svrepdesign <- function(
   if (is_null(nested)) {
     refuse(
       "The part of its variance left to the second phase is not positive
-       semidefinite on this sample, or a second-phase unit holds whole
+       semidefinite on this sample, or a second-phase unit contains whole
        first-phase units."
     )
   }

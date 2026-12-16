@@ -26,12 +26,12 @@ test_that("a rotating panel plan keeps entrant and in-sample counts distinct", {
     class = "samplyr_error_alloc_invalid_input_type"
   )
   msg <- gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err)))
-  expect_match(msg, "operational_issue", fixed = TRUE)
+  expect_match(msg, "integer_issue", fixed = TRUE)
   expect_match(msg, "schedule$selections", fixed = TRUE)
   expect_no_match(msg, "n_cohorts", fixed = TRUE)
 })
 
-test_that("the count the refusal points to is the one the program accepts", {
+test_that("the count the error names is the one the program accepts", {
   skip_if_slow()
   units <- data.frame(id = sprintf("S%04d", 1:2000))
   program_of <- function(selection, n, schedule) {
@@ -48,9 +48,8 @@ test_that("the count the refusal points to is the one the program accepts", {
     )
   }
   reached <- character(0)
-  # A rotation with a gap issues cohorts out of sample at an immediate
-  # start, and a gradual start opens one cohort only, so neither startup
-  # is the in-sample cohorts times the intake.
+  # A rotation with a gap has cohorts out of sample at an immediate start, and
+  # a gradual start opens one, so neither is in-sample cohorts times intake.
   for (start in c("gradual", "immediate")) {
     plan <- svyplan::n_panel(
       svyplan::n_prop(p = 0.5, moe = 0.25),
@@ -67,7 +66,7 @@ test_that("the count the refusal points to is the one the program accepts", {
       refreshment = "entrant_register",
       rounding = "ceiling"
     )
-    issue <- with(schedule$selections, setNames(operational_issue, selection))
+    issue <- with(schedule$selections, setNames(integer_issue, selection))
     expect_false(
       issue[["startup"]] == plan$n_cohorts * ceiling(plan$n_entrants)
     )
@@ -106,14 +105,14 @@ test_that("the count the refusal points to is the one the program accepts", {
   )
   first <- clustered$selections[1, ]
   expect_identical(
-    as.integer(first$operational_issue),
+    as.integer(first$integer_issue),
     as.integer(first$panels * first$panel_issue)
   )
   reached <- c(reached, "clustered")
   expect_setequal(reached, c("gradual", "immediate", "clustered"))
 })
 
-test_that("a fixed panel plan is refused with the count to pass instead", {
+test_that("a fixed panel plan is an error that names the count to pass instead", {
   plan <- svyplan::n_panel(
     svyplan::n_prop(p = 0.5, moe = 0.25),
     retention = c(0.90, 0.95, 0.95),
@@ -308,7 +307,7 @@ test_that("the planning route has one source for entries and one prefix", {
   )
 })
 
-test_that("the planning route refuses permanent activation", {
+test_that("the planning route does not support permanent activation", {
   plan <- svyplan::n_panel(
     svyplan::n_prop(p = 0.5, moe = 0.25),
     retention = c(0.90, 0.95, 0.95),
@@ -446,7 +445,7 @@ test_that("a continuing plan freezes startup activity beyond a short horizon", {
   expect_identical(max(record$schedule$occasion), 4L)
 })
 
-test_that("whole-vintage refreshment does not gain a combined-weight route", {
+test_that("refreshment by complete vintages has no combined-weight route", {
   skip_if_not_installed("survey")
   plan <- svyplan::n_panel(
     svyplan::n_prop(p = 0.5, moe = 0.25),
@@ -499,9 +498,9 @@ test_that("a plan with a gap in its rotation runs with its planned overlap", {
     rounding = "ceiling"
   )
   intake_n <- schedule$selections$panel_issue[[1L]]
-  # a gapped startup holds a panel for every stage of the life, so it draws
+  # a gapped startup has a panel for every stage of the life, so it draws
   # more than the cohorts in sample
-  startup_n <- schedule$selections$operational_issue[[1L]]
+  startup_n <- schedule$selections$integer_issue[[1L]]
   expect_equal(startup_n, schedule$life_length * intake_n)
 
   selections <- list(
@@ -555,7 +554,7 @@ test_that("a plan with subrounds registers occasions by subround", {
     take = 6,
     subrounds = 3
   )
-  issue <- schedule$selections$operational_issue
+  issue <- schedule$selections$integer_issue
   expect_identical(schedule$selections$panels, c(18L, 3L, 3L, 3L))
 
   startup <- sampling_design() |>

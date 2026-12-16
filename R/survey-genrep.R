@@ -63,11 +63,11 @@ build_genrep_svrepdesign <- function(
   # With a seed, phase 2 continues phase 1's factors under the form's policy,
   # so the exports share columns. Without one, they keep the form's covariance.
   conditional_psd <- if (is_null(options$seed)) {
-    "refuse"
+    "no_projection"
   } else if ("psd" %in% names(variance_options)) {
     options$psd
   } else {
-    "project"
+    "projection"
   }
   composed <- composed_subsample(x)
   if (
@@ -84,7 +84,7 @@ build_genrep_svrepdesign <- function(
   # An exact two-phase form is often indefinite, so it is projected unless
   # the caller chose a policy.
   if (twophase && !"psd" %in% names(variance_options)) {
-    options$psd <- "project"
+    options$psd <- "projection"
   }
 
   design <- get_design(x)
@@ -131,16 +131,26 @@ build_genrep_svrepdesign <- function(
     fn_name = "as_svrepdesign"
   )
 
+  if (occasion || twophase) {
+    check_variance_frame(
+      get_prev_phase(x)$sample,
+      options,
+      get_design(get_prev_phase(x)$sample),
+      get_stages_executed(get_prev_phase(x)$sample),
+      call = call
+    )
+  }
   if (occasion) {
     input <- build_occasion_variance_form(
       x,
       psd = options$psd,
       systematic = options$systematic,
-      max_pool = options$max_pool,
+      max_block = options$max_block,
       balanced = options$balanced,
       neighbors = options$neighbors,
       minimum_replacement = options$minimum_replacement,
       pps_brewer = options$pps_brewer,
+      frame = options$frame,
       twophase = options$twophase,
       conditional_psd = conditional_psd,
       call = call
@@ -151,10 +161,11 @@ build_genrep_svrepdesign <- function(
       x,
       psd = options$psd,
       systematic = options$systematic,
-      max_pool = options$max_pool,
+      max_block = options$max_block,
       balanced = options$balanced,
       neighbors = options$neighbors,
       pps_brewer = options$pps_brewer,
+      frame = options$frame,
       twophase = options$twophase,
       conditional_psd = conditional_psd,
       call = call
@@ -221,8 +232,8 @@ build_genrep_svrepdesign <- function(
         "The variance form of this sample has rank {rank}, above the
          {.field max_rank} of {options$max_rank} that exact replicates
          accept.",
-        "i" = "Exact replicates need more replicates than the rank. A form
-               with stages below the first has a rank near its number of
+        "i" = "Exact replicates require more replicates than the rank. A form
+               with stages below the first has a rank close to its number of
                final units.",
         "i" = "Use {.code type = \"gen_boot\"} without {.field exact_vcov}, or
                raise {.field max_rank} in {.arg variance_options}."
@@ -241,7 +252,7 @@ build_genrep_svrepdesign <- function(
       call = call
     )
   }
-  # A seed gives the same columns again, and leaves the session's stream.
+  # A seed reproduces the columns and does not change the session's stream.
   rep <- if (is_null(options$seed)) {
     draw_factors()
   } else {
@@ -284,10 +295,10 @@ build_genrep_svrepdesign <- function(
   )
 }
 
-#' What the minimum-replacement stages of a sample took
+#' Variance form of the minimum-replacement stages of a sample
 #'
-#' The form asked for, and the number of strata where a single unit holds
-#' an extra hit, whose hits are all read as draws with replacement. NULL
+#' The requested form, and the number of strata where a single unit has an
+#' extra hit, whose hits are all read as draws with replacement. NULL
 #' for a sample without such a stage.
 #' @noRd
 variance_pmr_record <- function(stages, minimum_replacement) {
@@ -312,9 +323,9 @@ variance_pmr_record <- function(stages, minimum_replacement) {
   )
 }
 
-#' Which diagonal the phase-1 terms of a two-phase form took
+#' Which diagonal is used in the phase-1 terms of a two-phase form
 #'
-#' "syg" when every term took the pair form, "ht" when none did, "mixed"
+#' "syg" when every term has the pair form, "ht" when none has, "mixed"
 #' otherwise, and NULL for a form that records none, as a Poisson phase 2.
 #' @noRd
 variance_twophase_label <- function(form) {
@@ -376,7 +387,7 @@ genrep_finish <- function(
   # Whether the part added to the first phase's factors was projected, so
   # that the columns match and the variance is at or above the form's.
   attr(result, "samplyr_replication")$phase1_projected <- projected
-  # The diagonal the phase-1 terms of a two-phase form took.
+  # The diagonal used in the phase-1 terms of a two-phase form.
   attr(result, "samplyr_replication")$twophase <- twophase
   # The form of the minimum-replacement stages, and their strata read with
   # replacement for want of a second extra hit.
@@ -416,14 +427,18 @@ check_genrep_replicates <- function(replicates, call = caller_env()) {
 
 #' Whether a two-phase sample's form has factors that continue phase 1's
 #' @noRd
-genrep_continues_phase1 <- function(x, options, conditional_psd = "refuse") {
+genrep_continues_phase1 <- function(
+  x,
+  options,
+  conditional_psd = "no_projection"
+) {
   form <- tryCatch(
     suppressWarnings(
       build_twophase_variance_form(
         x,
-        psd = "project",
+        psd = "projection",
         systematic = options$systematic,
-        max_pool = options$max_pool,
+        max_block = options$max_block,
         balanced = options$balanced,
         neighbors = options$neighbors,
         pps_brewer = options$pps_brewer,
@@ -441,12 +456,12 @@ genrep_continues_phase1 <- function(x, options, conditional_psd = "refuse") {
 #' @noRd
 check_variance_options <- function(options, type, call = caller_env()) {
   defaults <- list(
-    psd = "refuse",
+    psd = "no_projection",
     exact_vcov = FALSE,
     tau = "auto",
     max_rank = 2000,
     systematic = "approximate",
-    max_pool = 2000,
+    max_block = 2000,
     balanced = "approximate",
     neighbors = 3,
     minimum_replacement = "approximate",
@@ -476,8 +491,8 @@ check_variance_options <- function(options, type, call = caller_env()) {
   unknown <- setdiff(names(options), allowed)
   if (length(unknown) > 0L) {
     refuse(
-      "{.arg variance_options} has entries {.val {type}} does not take:
-            {.field {unknown}}."
+      "{.arg variance_options} has entries that {.val {type}} does not accept:
+       {.field {unknown}}."
     )
   }
   if (anyDuplicated(names(options))) {
@@ -494,9 +509,9 @@ check_variance_options <- function(options, type, call = caller_env()) {
   if (
     !is.character(out$psd) ||
       length(out$psd) != 1L ||
-      !out$psd %in% c("refuse", "project")
+      !out$psd %in% c("no_projection", "projection")
   ) {
-    refuse("{.field psd} must be {.val refuse} or {.val project}.")
+    refuse("{.field psd} must be {.val no_projection} or {.val projection}.")
   }
   if (
     !is.logical(out$exact_vcov) ||
@@ -523,12 +538,12 @@ check_variance_options <- function(options, type, call = caller_env()) {
     refuse("{.field max_rank} must be one positive number.")
   }
   if (
-    !is.numeric(out$max_pool) ||
-      length(out$max_pool) != 1L ||
-      !is.finite(out$max_pool) ||
-      out$max_pool < 1
+    !is.numeric(out$max_block) ||
+      length(out$max_block) != 1L ||
+      !is.finite(out$max_block) ||
+      out$max_block < 1
   ) {
-    refuse("{.field max_pool} must be one positive number.")
+    refuse("{.field max_block} must be one positive number.")
   }
   if (
     !is.character(out$systematic) ||
@@ -552,8 +567,8 @@ check_variance_options <- function(options, type, call = caller_env()) {
   }
   if (identical(out$balanced, "landing") && is_null(frame)) {
     refuse(
-      "{.code balanced = \"landing\"} needs the {.field frame} the
-            sample was drawn from."
+      "{.code balanced = \"landing\"} requires the {.field frame} the sample
+       was drawn from."
     )
   }
   if (
@@ -615,7 +630,7 @@ check_variance_options <- function(options, type, call = caller_env()) {
   out
 }
 
-#' Refuse a sample the variance form does not describe yet
+#' Stop with an error for a sample the variance form does not describe yet
 #' @noRd
 check_genrep_structure <- function(x, type, stages, call = caller_env()) {
   refuse <- function(what, why, class = "samplyr_error_genrep_unsupported") {
@@ -624,8 +639,7 @@ check_genrep_structure <- function(x, type, stages, call = caller_env()) {
         "{.fn as_svrepdesign} cannot build {.val {type}} replicates for
          {what}.",
         "x" = why,
-        "i" = "The other replicate types may apply; see
-               {.topic variance_estimation}."
+        "i" = "See {.topic variance_estimation} for the other replicate types."
       ),
       class = class,
       call = call
@@ -634,15 +648,14 @@ check_genrep_structure <- function(x, type, stages, call = caller_env()) {
   if (!is_null(stages)) {
     refuse(
       "a subset of stages",
-      "{.arg stages} truncates the design, and
-      these replicates follow every stage."
+      "{.arg stages} restricts the export to the first stages, and these
+       replicates require every stage."
     )
   }
   if (holds_settled_reserve(x)) {
     refuse(
-      "a settled reserve",
-      "The settled stage's probabilities are
-      unknown."
+      "a finalized reserve",
+      "The probabilities of the finalized stage are unknown."
     )
   }
   if (holds_unfielded_units(x)) {
@@ -657,8 +670,7 @@ check_genrep_structure <- function(x, type, stages, call = caller_env()) {
   if (is_occasion_window(x)) {
     refuse(
       "a window of occasions",
-      "Several occasions together have no
-      variance form under these replicates."
+      "These replicates have no variance form for several occasions together."
     )
   }
   if (isTRUE(phase_info$has_three_phase)) {
@@ -666,7 +678,7 @@ check_genrep_structure <- function(x, type, stages, call = caller_env()) {
       c(
         "{.fn as_svrepdesign} cannot build {.val {type}} replicates for a
          sample of three or more phases.",
-        "x" = "Only two phases are given a variance form."
+        "x" = "A variance form is available for at most two phases."
       ),
       class = "samplyr_error_survey_multiphase_unsupported",
       call = call
@@ -675,15 +687,16 @@ check_genrep_structure <- function(x, type, stages, call = caller_env()) {
   invisible(NULL)
 }
 
-#' Refuse a `frame` option that is not the frame the sample was drawn from
+#' Stop with an error for a `frame` option that is not the frame the sample
+#' was drawn from
 #'
-#' The landing form draws the design again on the frame, and a balanced
-#' stage of clusters reads each cluster's sum on it, so another frame gives
-#' the variance of a selection that did not happen. The digest recorded at
-#' execution is the reference, and any difference is refused: the redraws
-#' follow the row order and every design column. A frame no stage reads is
-#' not checked. Without a digest there is nothing to compare against, which
-#' is said and not refused.
+#' For the landing form the design is drawn again on the frame, and for a
+#' balanced stage of clusters each cluster's sum is read on it, so with another
+#' frame the variance is that of a selection that did not happen. The digest
+#' recorded at execution is the reference, and any difference stops with an
+#' error, because the redraws depend on the row order and on every design
+#' column. A frame not read at any stage is not checked. Without a digest, no
+#' comparison is possible, which is reported without an error.
 #' @noRd
 check_variance_frame <- function(
   x,
@@ -701,6 +714,7 @@ check_variance_frame <- function(
     function(i) {
       stage <- design$stages[[i]]
       balanced <- identical(stage$draw_spec$method, "cube") ||
+        is_balanced_wr_draw(stage$draw_spec) ||
         identical(stage$draw_spec$method_variance, "balanced")
       balanced &&
         ((identical(options$balanced, "landing") && i == 1L) ||
@@ -736,8 +750,8 @@ check_variance_frame <- function(
       c(
         "The {.field frame} of {.arg variance_options} could not be checked
          against the one the sample was drawn from.",
-        "i" = "The sample carries no usable frame digest. The variance is
-               that of the frame as supplied."
+        "i" = "The sample has no usable frame digest. The variance is computed
+               on the frame as supplied."
       ),
       class = "samplyr_warning_variance_frame_unverified",
       call = call

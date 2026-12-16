@@ -13,7 +13,7 @@ otherwise throws an error.
 }
 \description{
 A declarative marker for \code{\link[=share_weights]{share_weights()}}'s \code{multiplicity} argument. It
-states that \code{links} holds every link in the source population, not only the
+states that \code{links} contains every link in the source population, not only the
 links of the sampled units, and so authorizes samplyr to count it.
 }
 \details{

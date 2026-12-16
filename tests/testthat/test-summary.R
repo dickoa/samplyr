@@ -31,7 +31,7 @@ test_that("summary distinguishes sample fractions from inclusion probabilities",
   expect_false(grepl("mean inclusion fraction", unequal_txt, fixed = TRUE))
 })
 
-test_that("summary uses concise with-replacement wording", {
+test_that("summary marks a method with replacement in short form", {
   frame <- data.frame(id = seq_len(20))
   sample <- sampling_design() |>
     draw(n = 5, method = "srswr") |>
@@ -43,7 +43,7 @@ test_that("summary uses concise with-replacement wording", {
   expect_false(grepl(";", txt, fixed = TRUE))
 })
 
-test_that("summary labels PMR without calling it with replacement", {
+test_that("summary marks minimum replacement without calling it with replacement", {
   frame <- data.frame(id = seq_len(20), size = seq_len(20))
   sample <- sampling_design() |>
     draw(n = 8, method = "pps_chromy", mos = size) |>
@@ -88,7 +88,7 @@ test_that("summary omits fractions when pool N is unknown", {
   expect_identical(labels, c("N_h", "n_h"))
 })
 
-test_that("WR summary omits an invalid universe denominator", {
+test_that("a summary with replacement omits a universe denominator that does not apply", {
   frame <- data.frame(id = seq_len(44570))
   sample <- sampling_design() |>
     draw(n = 60000, method = "srswr") |>
@@ -104,7 +104,7 @@ test_that("WR summary omits an invalid universe denominator", {
   )
 })
 
-test_that("WOR summary retains its universe denominator", {
+test_that("a summary without replacement keeps its universe denominator", {
   frame <- data.frame(id = seq_len(20))
   sample <- sampling_design() |>
     draw(n = 5) |>
@@ -118,7 +118,7 @@ test_that("WOR summary retains its universe denominator", {
   )
 })
 
-test_that("WR fallback counts clustered draw occurrences", {
+test_that("without a denominator, a stage with replacement counts the hits of clusters", {
   frame <- data.frame(
     cluster = rep(1:2, each = 4),
     unit = rep(1:4, 2)
@@ -154,7 +154,7 @@ test_that("WR fallback counts clustered draw occurrences", {
   expect_false(grepl("5 draws", element_txt, fixed = TRUE))
 })
 
-test_that("WR fallback qualifies restarted draw indices by ancestry", {
+test_that("without a denominator, draw numbers restarted at each parent are counted by parent", {
   frame <- expand.grid(
     unit = 1:2,
     child = 1:2,
@@ -180,7 +180,7 @@ test_that("WR fallback qualifies restarted draw indices by ancestry", {
   expect_match(summary_text(sample), "\n  6 draws (no FPC)", fixed = TRUE)
 })
 
-test_that("WOR fallback counts later stages in pools of parent units", {
+test_that("without a denominator, later stages without replacement are counted in pools of parent units", {
   skip_if_slow()
   # EA ids restart in each stratum, so a parent is a stratum and an EA.
   frame <- data.frame(
@@ -194,7 +194,7 @@ test_that("WOR fallback counts later stages in pools of parent units", {
       execute(design, frame, seed = 3, frame_digest = digest),
       classes = "samplyr_message_singleton_pool"
     )
-    # Only a digest knows the universe pools, so the counts are compared.
+    # Only a digest records the universe pools, so the counts are compared.
     lapply(summary(sample)$stages_summary, function(st) {
       r <- st$realization
       c(
@@ -254,7 +254,7 @@ test_that("WOR fallback counts later stages in pools of parent units", {
   )
 })
 
-test_that("replicated WR ranges place draws before the qualifier", {
+test_that("ranges of replicated draws with replacement give the draws before the qualifier", {
   stage <- list(
     pools = data.frame(
       pool_id = 1L,
@@ -318,7 +318,7 @@ test_that("large reached and universe pool counts use separators", {
   expect_false(grepl("1200/2000 pools", txt, fixed = TRUE))
 })
 
-test_that("missing replicate warning renders its field markup", {
+test_that("the missing-replicate warning renders its field markup", {
   sample <- sampling_design() |>
     draw(n = 5) |>
     execute(data.frame(id = seq_len(20)), seed = 9, reps = 2)
@@ -333,7 +333,7 @@ test_that("missing replicate warning renders its field markup", {
   expect_false(grepl("{.field .replicate}", txt, fixed = TRUE))
 })
 
-test_that("summary flags approximate-probabilities methods", {
+test_that("summary marks methods with approximate probabilities", {
   set.seed(7)
   frame <- data.frame(id = seq_len(40), size = runif(40, 1, 3))
 
@@ -355,7 +355,7 @@ test_that("summary flags approximate-probabilities methods", {
   expect_false(grepl("approximate probabilities", txt, fixed = TRUE))
 })
 
-## Pools of one unit taken whole
+## Take-all pools of one unit
 
 # Twelve EAs, all taken. EAs 1 to 8 are one segment, EAs 9 to 12 three
 # segments of 20, 30 and 50 households.
@@ -383,7 +383,7 @@ segment_design <- function() {
     draw(n = 2)
 }
 
-test_that("pools of one unit are counted apart from certainty selections", {
+test_that("pools of one unit are counted separately from certainty selections", {
   s <- execute(segment_design(), segmented_eas(), seed = 1)
   x <- summary(s)
 
@@ -549,8 +549,8 @@ test_that("a random-size stage counts each replicate's total", {
   expect_false(any(grepl("per replicate", format(summary(none)), fixed = TRUE)))
 })
 
-## A replicate with no selection leaves no row and no digest selection, and
-## its zero was left out of the range.
+## A replicate with no selection has no row and no digest selection, and
+## its zero was omitted from the range.
 test_that("an empty replicate counts zero in the range", {
   frame <- data.frame(id = 1:6)
   design <- sampling_design() |>
@@ -563,14 +563,14 @@ test_that("an empty replicate counts zero in the range", {
     c(1L, 2L, 5L, 0L)
   )
   expect_true("  0 to 5 units across replicates" %in% format(summary(r)))
-  # One replicate taken out of the stack counts its own rows.
+  # One replicate taken out of the stack counts its rows.
   one <- dplyr::filter(r, .replicate == 2)
   expect_true("  2/6 units" %in% format(summary(one)))
 })
 
-## A whole replicate kept with filter() is no edit. The header said so, and
-## the summary said its rows were edited.
-test_that("one whole replicate is not an edited sample in the summary", {
+## A complete replicate kept with filter() is no edit. The header reported
+## it, and the summary reported that its rows were edited.
+test_that("one complete replicate is not an edited sample in the summary", {
   frame <- data.frame(id = 1:6)
   stack <- execute(sampling_design() |> draw(n = 2), frame, seed = 3, reps = 3)
   edited <- "rows were edited after selection"
@@ -665,7 +665,7 @@ test_that("format() is what print() shows, and printing draws nothing", {
   }
 })
 
-test_that("summary() handles single-row sample without NA", {
+test_that("summary() of a sample of one row has no NA", {
   frame <- data.frame(id = 1:100)
   sample <- sampling_design() |>
     draw(n = 1) |>
@@ -703,7 +703,7 @@ test_that("summary.tbl_sample shows allocation with stratum name", {
   expect_true("  stratify  stratum (proportional)" %in% output)
 })
 
-test_that("summary.tbl_sample works for unstratified design", {
+test_that("summary.tbl_sample summarizes a design without strata", {
   output <- capture.output(summary(fix_srs))
   expect_true(any(grepl("^  [0-9]+/[0-9]+ units$", output)))
   expect_false(any(grepl("N_h", output, fixed = TRUE)))
@@ -720,7 +720,7 @@ test_that("summary.tbl_sample shows weight diagnostics", {
 
 ## Weights of a sample with stages still to draw
 
-test_that("summary() leaves out the design effect until every stage is drawn", {
+test_that("summary() omits the design effect until every stage is drawn", {
   design <- sampling_design() |>
     add_stage() |>
     stratify_by(region) |>
@@ -773,7 +773,7 @@ test_that("summary() leaves out the design effect until every stage is drawn", {
   )
 })
 
-test_that("the weighting loss of a sample with no rows is refused", {
+test_that("the weighting loss of a sample with no rows is rejected", {
   frame <- data.frame(id = 1:40)
   empty <- execute(
     sampling_design() |>
@@ -791,7 +791,7 @@ test_that("the weighting loss of a sample with no rows is refused", {
     effective_n(empty),
     class = "samplyr_error_survey_empty_sample"
   )
-  expect_match(conditionMessage(err), "needs a sample with rows")
+  expect_match(conditionMessage(err), "requires a sample with at least one row")
   err <- expect_error(
     varcomp(empty, ~id),
     class = "samplyr_error_survey_empty_sample"

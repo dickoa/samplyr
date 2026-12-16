@@ -55,7 +55,7 @@ occasions_all_samples <- function() {
 }
 
 # Targets are keyed by occasion and person, and clusters by occasion and
-# household, so one call can hold several occasions.
+# household, so one call can contain several occasions.
 occasions_follow <- function(sample, occasions) {
   rosters <- occasions_rosters()
   members <- rosters[[1]][rosters[[1]]$hh %in% sample$hh, ]
@@ -95,7 +95,7 @@ occasions_change <- function(sample) {
 
 ## The stacked call
 
-test_that("each occasion of a stacked call has the weights of its own call", {
+test_that("each occasion of a stacked call has the weights of a separate call", {
   for (smp in occasions_all_samples()) {
     stacked <- as.data.frame(occasions_follow(smp, 1:2))
     for (t in 1:2) {
@@ -113,7 +113,7 @@ test_that("a household formed from two sources shares their weight", {
   smp <- occasions_all_samples()[["H1H2"]]
   out <- as.data.frame(occasions_follow(smp, 2))
 
-  # K1 holds person 2 of H1 and person 9 of the unselected H5.
+  # K1 contains person 2 of H1 and person 9 of the unselected H5.
   expect_identical(out$.weight[out$hh_t == "2 K1"], c(1.25, 1.25))
   expect_identical(out$.cluster_links[out$hh_t == "2 K1"], c(2, 2))
   expect_identical(out$.weight[out$key == "2 11"], 2.5)

@@ -1,12 +1,12 @@
 # Selection traces: every internal wrapper returns list(sample, trace), where
-# the trace records the resolved chance vector, the selected positions in
+# the trace records the resolved probability vector, the selected positions in
 # executed order, and the partition of the frame into pools.
 
 stage_spec <- function(design) design$stages[[1]]
 
 trace_of <- function(res) res$trace
 
-test_that("unstratified srswor records a constant-chance pool", {
+test_that("unstratified srswor records a constant-probability pool", {
   d <- sampling_design() |> draw(n = 20)
   s <- stage_spec(d)
   res <- withr::with_seed(
@@ -68,7 +68,7 @@ test_that("the stratified srswor fast path records one pool per stratum", {
   }
 })
 
-test_that("stratified PPS pools carry the full resolved chance vector", {
+test_that("stratified PPS pools have the full resolved `chance` vector", {
   d <- sampling_design() |>
     stratify_by(stratum) |>
     draw(n = 4, method = "pps_brewer", mos = mos)
@@ -114,7 +114,7 @@ test_that("control ordering is recorded as a pool-local permutation", {
   expect_equal(test_frame$y[tr$perm], sort(test_frame$y, decreasing = TRUE))
 })
 
-test_that("certainty selection records chance one and the rule positions", {
+test_that("certainty selection records probability one and the rule positions", {
   # test_frame has 5 rows with mos >= 180.
   d <- sampling_design() |>
     draw(n = 12, method = "pps_brewer", mos = mos, certainty_size = 180)
@@ -131,7 +131,7 @@ test_that("certainty selection records chance one and the rule positions", {
   expect_true(all(tr$chance[tr$selected] > 0))
   expect_equal(1 / res$sample$.weight, tr$chance[tr$selected])
   expect_identical(res$sample$id, test_frame$id[tr$selected])
-  # cert_rule is rule provenance, .certainty is derived from the chance vector.
+  # cert_rule names the rule, and .certainty is derived from `chance`.
   expect_identical(
     res$sample$.certainty,
     samplyr:::is_certainty_probability(tr$chance[tr$selected])

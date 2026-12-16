@@ -1,6 +1,6 @@
 ## Largest-remainder rounding of allocated targets
 
-test_that("equal remainders go to the larger target whatever the rounding noise", {
+test_that("equal remainders go to the larger target with any rounding noise", {
   # 10, 250 and 40 of 300 at n = 100: every target has remainder 1/3 in exact
   # arithmetic, so the one unit left goes to the largest stratum.
   N <- c(10, 250, 40)

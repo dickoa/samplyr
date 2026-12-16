@@ -27,8 +27,8 @@ cube_wr_variance <- function(s, ...) {
   as.numeric(stats::vcov(survey::svytotal(~y, rep)))
 }
 
-## The hits beyond the whole part of each unit's expected hits, one value
-## of z = y / mu per hit, and the balancing columns over mu. The whole part
+## The hits beyond the integer part of each unit's expected hits, one value
+## of z = y / mu per hit, and the balancing columns over mu. The integer part
 ## of mu within rounding of a whole number is that number.
 whole_by_hand <- function(mu) floor(mu + 1e-12 * pmax(1, mu))
 
@@ -54,7 +54,7 @@ residuals_by_hand <- function(z, a) {
 
 ## T1. The draw
 
-test_that("a unit takes at least the whole part of its expected hits", {
+test_that("a unit receives at least the integer part of its expected hits", {
   frame <- cube_wr_frame()
   mu <- 40 * frame$size / sum(frame$size)
   expect_gt(max(mu), 2)
@@ -73,7 +73,7 @@ test_that("a unit takes at least the whole part of its expected hits", {
   expect_gt(above, 0L)
 })
 
-test_that("whole expected hits are taken exactly, and n can exceed the frame", {
+test_that("integer expected hits are assigned exactly, and n can exceed the frame size", {
   frame <- data.frame(
     id = 1:4,
     size = c(4, 4, 2, 2),
@@ -89,7 +89,7 @@ test_that("whole expected hits are taken exactly, and n can exceed the frame", {
   expect_equal(cube_wr_variance(s), 0)
 })
 
-test_that("strata are drawn apart and each takes its hits", {
+test_that("strata are drawn separately and each receives its hits", {
   frame <- cube_wr_frame()
   s <- sampling_design() |>
     stratify_by(g) |>
@@ -105,7 +105,7 @@ test_that("strata are drawn apart and each takes its hits", {
   }
 })
 
-## T2. What the design refuses
+## T2. What the design does not support
 
 test_that("arguments the draw does not take are refused", {
   refuse <- function(...) {
@@ -119,7 +119,7 @@ test_that("arguments the draw does not take are refused", {
   refuse(certainty_size = 5)
 })
 
-test_that("a stage below samples only when it takes every unit", {
+test_that("every unit must be selected at a stage below cube_wr", {
   frame <- data.frame(
     ea = rep(1:20, each = 3),
     hh = 1:60,
@@ -183,7 +183,7 @@ test_that("the extra hits are read as draws, or on their residuals", {
       tolerance = 0.01
     )))
   }
-  # Some unit held several hits beyond its whole part.
+  # Some unit has several hits beyond its integer part.
   expect_gt(several, 0L)
   s <- execute(cube_wr_design(), frame, seed = 1, frame_digest = "full")
   fay <- as_svrepdesign(
@@ -207,9 +207,9 @@ test_that("the extra hits are read as draws, or on their residuals", {
   )
 })
 
-## Unit 1 holds 1 - 5e-10 expected hits, so its whole part is 0 and all of
-## its hits are random. The export read it as one booked hit, which gave
-## 1.78 for 45.78 on seed 1 and refused the draws that hit it twice.
+## Unit 1 has 1 - 5e-10 expected hits, so its integer part is 0 and all of its
+## hits are random. The export read it as one booked hit, which gave 1.78 for
+## 45.78 on seed 1 and stopped with an error on the draws that hit it twice.
 test_that("a fractional part near one stays a fractional part", {
   skip_if_not_installed("survey")
   frame <- data.frame(
@@ -217,7 +217,7 @@ test_that("a fractional part near one stays a fractional part", {
     size = c(1 - 5e-10, 0.75, 0.75, 0.5 + 5e-10),
     y = c(2, 7, 1, 4)
   )
-  # The sizes sum to the take, so they are the expected hits.
+  # The sizes sum to the sample size, so they are the expected hits.
   mu <- frame$size
   expect_equal(sum(mu), 3)
   expect_identical(whole_by_hand(mu), c(0, 0, 0, 0))
@@ -253,7 +253,7 @@ test_that("a draw without balancing variables has one form", {
 test_that("a stratum with one extra hit reads every hit as a draw", {
   skip_if_not_installed("survey")
   # Stratum "a" has expected hits 1.5, 1.5, 1.5 and 0.5, so two hits beyond
-  # the whole parts. Stratum "b" has 1.25 and 0.75, so one.
+  # the integer parts. Stratum "b" has 1.25 and 0.75, so one.
   frame <- data.frame(
     id = 1:6,
     g = rep(c("a", "b"), c(4, 2)),
@@ -282,7 +282,7 @@ test_that("a stratum with one extra hit reads every hit as a draw", {
   expect_identical(attr(rep, "samplyr_replication")$single_extra_hit_strata, 1L)
 })
 
-## T4. What the exports refuse or approximate
+## T4. What the exports do not support or approximate
 
 test_that("the forms and exports that do not apply are refused", {
   skip_if_not_installed("survey")
@@ -305,7 +305,7 @@ test_that("the forms and exports that do not apply are refused", {
     as_svrepdesign(s, type = "rwyb"),
     class = "samplyr_error_rwyb_method"
   )
-  # Two extra hits cannot carry a size and a balancing constraint.
+  # Two extra hits cannot satisfy a size and a balancing constraint.
   few <- sampling_design() |>
     draw(n = 5, method = "cube_wr", mos = size, aux = x) |>
     execute(
@@ -359,11 +359,11 @@ test_that("the report agrees with what each export raises", {
       },
       samplyr_error = function(e) class(e)[1L]
     )
-    if (identical(row$status, "refused")) {
+    if (identical(row$status, "unsupported")) {
       expect_identical(outcome, row$class, label = type)
     } else {
       expect_identical(outcome, "ok", label = type)
-      # No export reads this draw without an approximation.
+      # Every export of this draw is an approximation.
       expect_identical(row$status, "approximate", label = type)
     }
     checked <- c(checked, type)
@@ -386,4 +386,25 @@ test_that("a design file and a replay keep the method and the hits", {
   replayed <- replay_design(design, frame)
   expect_identical(as.data.frame(replayed)$id, as.data.frame(s)$id)
   expect_identical(replayed$.weight, s$.weight)
+})
+
+test_that("the first-stage warning names the requested replicate type", {
+  skip_if_not_installed("survey")
+  frame <- data.frame(
+    id = 1:8,
+    size = c(30, 3, 5, 2, 6, 4, 10, 12),
+    y = 1:8
+  )
+  s <- sampling_design() |>
+    draw(n = 6, method = "cube_wr", mos = size) |>
+    execute(frame, seed = 3)
+  warned <- expect_warning(
+    as_svrepdesign(s, type = "bootstrap", replicates = 10),
+    class = "samplyr_warning_replicate_wr_first_stage"
+  )
+  expect_match(
+    gsub("\\s+", " ", conditionMessage(warned)),
+    "Under \"bootstrap\", as in `as_svydesign()`, the hits are treated",
+    fixed = TRUE
+  )
 })

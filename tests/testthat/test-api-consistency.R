@@ -92,7 +92,7 @@ test_that("frame-valued APIs share one typed grammar", {
   )
 })
 
-test_that("validate_frame() cannot approve what execute() refuses", {
+test_that("validate_frame() cannot approve what is an error in execute()", {
   frame <- data.frame(id = 1:20, x = 1:20, z = 21:40)
 
   # Parent identity: a non-final stage with nothing to link the next one to.
@@ -237,15 +237,15 @@ test_that("serialized frame counts agree with design and receipt shapes", {
 
   expect_error(
     design_json(shared, frame = list(mf_hierarchy(), mf_hierarchy())),
-    class = "samplyr_error_serialization_frame_count"
+    class = "samplyr_error_serialize_frame_count"
   )
   expect_error(
     design_json(separate, frame = mf_hierarchy()),
-    class = "samplyr_error_serialization_frame_count"
+    class = "samplyr_error_serialize_frame_count"
   )
   expect_error(
     design_json(mf_design(), frame = list(mf_schools(), mf_classes())),
-    class = "samplyr_error_serialization_frame_count"
+    class = "samplyr_error_serialize_frame_count"
   )
   # The narrow class inherits the count class execute() raises.
   expect_error(
@@ -395,7 +395,11 @@ test_that("stored designs retain the draw validation contract", {
     ),
     list(prn, "only supported", "samplyr_error_draw_method_argument"),
     list(certainty, "only available", "samplyr_error_draw_method_argument"),
-    list(spatial, "requires.*spread", "samplyr_error_draw_method_argument")
+    list(
+      spatial,
+      "`spread` coordinates are required",
+      "samplyr_error_draw_method_argument"
+    )
   )
   for (case in cases) {
     expect_error(

@@ -4,14 +4,14 @@
 \alias{selection_methods}
 \title{Selection methods}
 \description{
-The eighteen selection methods samplyr ships, what each one requires, and
-how registered methods extend the set. \code{\link[=draw]{draw()}} chooses among them with
-its \code{method} argument.
+The eighteen built-in selection methods, the inputs that each one requires,
+and the names of registered methods. The \code{method} argument of \code{\link[=draw]{draw()}}
+selects one of them.
 }
 \details{
-Eighteen methods are built in, in three families: equal probability, PPS
-(probability proportional to size, all requiring \code{mos}), and balanced.\tabular{lllll}{
-   Method \tab Replacement \tab Size \tab \code{mos} \tab Also takes \cr
+The built-in methods form three families: equal probability, PPS
+(probability proportional to size, which requires \code{mos}), and balanced.\tabular{lllll}{
+   Method \tab Replacement \tab Size \tab \code{mos} \tab Also accepts \cr
    \code{srswor} \tab Without \tab Fixed \tab - \tab \code{prn} \cr
    \code{srswr} \tab With \tab Fixed \tab - \tab - \cr
    \code{systematic} \tab Without \tab Fixed \tab - \tab - \cr
@@ -33,203 +33,179 @@ Eighteen methods are built in, in three families: equal probability, PPS
 }
 
 
-Every method takes either \code{n} or \code{frac}, except \code{pps_cps}, which requires
-\code{n}. For fixed-size methods, \code{frac} follows the \code{round} parameter (ceiling
-by default). Bernoulli and PPS Poisson use an unrounded expected target.
-\code{prn} in the last column marks the methods that accept permanent random
-numbers for coordination, and it is always optional. \code{cube} takes \code{aux}
-optionally, whereas \code{lpm2} and \code{scps} require \code{spread}.
+Every method is drawn with \code{n} or \code{frac}, except \code{pps_cps}, which requires
+\code{n}. For a fixed-size method, \code{round} controls how \code{\link[=draw]{draw()}} converts \code{frac}
+to an integer sample size (up by default), and \code{bernoulli} and \code{pps_poisson}
+use the unrounded expected size. \code{prn} is always optional. \code{aux} is optional
+for \code{cube} and \code{cube_wr}, and \code{spread} is required for \code{lpm2} and \code{scps}.
 }
 \section{What each method does}{
 \itemize{
-\item \code{srswor}, the default, is simple random sampling.
-\item \code{srswr} allows a unit to be drawn more than once.
-\item \code{systematic} selects at a fixed interval.
-\item \code{bernoulli} makes an independent trial for each unit.
-\item \code{pps_systematic} is order-sensitive, with exact first-order
-probabilities. Sorted with \code{control}, it spreads the sample over the
-sorted variables.
-\item \code{pps_brewer} is Brewer's general method for any \code{n}, with exact
-first-order probabilities, and joint probabilities that are exact for
-two draws per stratum or in a stratum small enough to enumerate, and
-approximate beyond. \code{PPS_BREWER} in SAS
-and SPSS selects two units per stratum.
-\item \code{pps_cps} has the highest entropy and exact joint probabilities.
-\item \code{pps_sampford} has exact Sampford joint probabilities. It is the
-\code{PPS_SAMPFORD} method of SAS and SPSS.
-\item \code{pps_poisson} is the PPS analog of Bernoulli sampling.
-\item \code{pps_sps} (sequential Poisson) and \code{pps_pareto} meet their probability
-targets only approximately.
-\item \code{pps_multinomial} allows any number of hits, with the Hansen-Hurwitz
-estimator.
-\item \code{pps_chromy} is sequential and order-sensitive, the method of SAS
-\code{PPS_SEQ}.
-\item \code{pps_systematic_mr} is systematic PPS without the cap at 1, the method
-of SAS \code{PPS_SYS}. \code{pps_systematic} caps each chance at 1 and takes a
-large unit once, whereas \code{pps_systematic_mr} hits it once per sampling
-interval its size spans.
-\item \code{cube} is the cube method of Deville and \enc{Tillé}{Tille} (2004),
-which balances the sample on \code{aux} so that Horvitz-Thompson estimates
-of auxiliary totals match or nearly match population totals, with
-equal or unequal (\code{mos}) inclusion probabilities. Stratified, it uses
-the stratified cube algorithm (Chauvet 2009). \code{"balanced"} is a
-compatibility alias for it, and at most two stages of a design may use
-a balanced-family method.
-\item \code{cube_wr} is the cube method with replacement of Rubin and Chauvet
-(2026), for a sample balanced on \code{aux} whose units can be hit several
-times. A unit takes the whole part of its expected hits for sure, and
-the hits beyond it are balanced. It can take more than one hit beyond
-the whole part, so the draw is not of minimum replacement. Strata are
-drawn apart. The stages below it must take every unit
-(\code{draw(frac = 1)}), and \code{spread}, \code{prn}, count bounds and certainty
-rules are not taken.
-\item \code{lpm2} and \code{scps} spread the sample in space.
+\item \code{srswor}, the default: simple random sampling without replacement.
+\item \code{srswr}: simple random sampling with replacement, so a unit can be
+drawn more than once.
+\item \code{systematic}: selection at a fixed interval from a random start.
+\item \code{bernoulli}: an independent trial for each unit, with equal
+probabilities.
+\item \code{pps_systematic}: systematic PPS, with exact inclusion probabilities. The
+selection depends on the frame order, so with a frame sorted by \code{control},
+the sample is spread across the sorted order.
+\item \code{pps_brewer}: Brewer's method for any sample size, with exact
+inclusion probabilities. The joint probabilities are exact with two
+draws per stratum or in a stratum small enough to enumerate, and
+approximate otherwise. \code{PPS_BREWER} in SAS and SPSS selects two units
+per stratum.
+\item \code{pps_cps}: conditional Poisson sampling, the design of maximum entropy,
+with exact joint probabilities.
+\item \code{pps_sampford}: Sampford's method, with exact joint probabilities. It is
+the \code{PPS_SAMPFORD} method of SAS and SPSS.
+\item \code{pps_poisson}: Poisson sampling, the PPS form of \code{bernoulli}.
+\item \code{pps_sps} (sequential Poisson) and \code{pps_pareto}: order sampling, whose
+inclusion probabilities reach their targets only approximately.
+\item \code{pps_multinomial}: PPS with replacement, with any number of hits per
+unit and the Hansen-Hurwitz estimator.
+\item \code{pps_chromy}: Chromy's sequential method, which depends on the frame
+order. It is the \code{PPS_SEQ} method of SAS.
+\item \code{pps_systematic_mr}: systematic PPS without the limit of one hit per
+unit, the \code{PPS_SYS} method of SAS. Under \code{pps_systematic}, the
+inclusion probability of a large unit is limited to 1 and the unit is
+selected once. Under \code{pps_systematic_mr}, the unit receives one hit for
+each sampling interval that its size covers.
+\item \code{cube}: the cube method of Deville and \enc{Tillé}{Tille} (2004). The
+sample is balanced on \code{aux}, so that the Horvitz-Thompson estimates of the
+auxiliary totals equal or nearly equal the population totals, with equal or
+unequal (\code{mos}) inclusion probabilities. In a stratified draw, the
+stratified cube algorithm is used (Chauvet 2009). \code{"balanced"} is an alias
+of \code{"cube"}. At most two stages of a design can use a balanced method.
+\item \code{cube_wr}: the cube method with replacement of Rubin and Chauvet
+(2026), for a sample balanced on \code{aux} in which a unit can receive
+several hits. Each unit receives the integer part of its expected hits
+deterministically, and the hits beyond it are balanced. A unit can
+receive more than one hit beyond the integer part, so the method is not
+of minimum replacement. Each stratum is drawn separately. The stages
+below a \code{cube_wr} stage must select every unit (\code{draw(frac = 1)}), and
+\code{spread}, \code{prn}, count bounds and certainty rules are not accepted.
+\item \code{lpm2} and \code{scps}: spatially balanced sampling on the \code{spread}
+coordinates.
 }
 
-\code{Minimum} in the Replacement column is probability minimum replacement.
-\code{pps_chromy} and \code{pps_systematic_mr} draw a unit either
-\eqn{\lfloor E \rfloor}{floor(E)} or \eqn{\lceil E \rceil}{ceiling(E)}
-times, where \eqn{E} is its expected number of hits, so a unit is never hit
-more often than its size warrants. When every \eqn{E} is below 1,
-\code{pps_systematic_mr} draws the units \code{pps_systematic} draws from the same
-seed.
+Minimum replacement, in the Replacement column, gives each unit either
+\code{floor(E)} or \code{ceiling(E)} hits, where \code{E} is its expected number of
+hits, so a unit never receives more hits than its size implies. When
+every \code{E} is below 1, \code{pps_systematic_mr} selects the same units as
+\code{pps_systematic} with the same seed.
 }
 
 \section{Choosing a PPS method}{
 When a protocol names the method, use that method.
 
-Otherwise a general fixed-size method is the usual choice. \code{pps_brewer},
-\code{pps_cps} and \code{pps_sampford} select any number of units, ignore the frame
-order and give every pair of units a positive joint probability, so the
-variance can be estimated from the design. The joint probabilities are
-exact for CPS and Sampford, and for Brewer with two draws per stratum or
-in a stratum small enough to enumerate, and approximate for Brewer
-beyond.
+Otherwise, a general fixed-size method is the usual choice. With
+\code{pps_brewer}, \code{pps_cps} and \code{pps_sampford}, any number of units can be
+selected and the selection does not depend on the frame order. In a pool with
+at least two units drawn outside certainty, every pair of units with positive
+inclusion probabilities has a positive joint probability, so the variance can
+be estimated from the design.
 
-\code{pps_systematic}, \code{pps_systematic_mr} and \code{pps_chromy} depend on the
-frame order. Sorted with \code{control}, they spread the sample over the
-sorted variables, which is why many household survey protocols use them.
-Both systematic methods can give some pairs of units a joint probability
-of zero, which rules out a design-unbiased variance estimator, and a
-frame whose order resonates with the sampling interval can make their
-standard errors far too small. \code{\link[=as_svydesign]{as_svydesign()}} uses Brewer's
-approximation for a \code{pps_systematic} stage, treats a \code{pps_systematic_mr}
-stage as drawn with replacement, and warns for both. A \code{pps_chromy}
-stage is treated as drawn with replacement too (\link{variance_estimation}).
+\code{pps_systematic}, \code{pps_systematic_mr} and \code{pps_chromy} depend on the frame
+order. With a frame sorted by \code{control}, the sample is spread across the
+sorted order, which is why many household survey protocols use them. Under
+the two systematic methods, some pairs of units can have a joint probability
+of zero, for which no design-unbiased variance estimator exists, and the
+standard errors can be far too small when the frame order has a period equal
+to the sampling interval. \code{\link[=as_svydesign]{as_svydesign()}} uses Brewer's approximation for a
+\code{pps_systematic} stage and reads a \code{pps_systematic_mr} or \code{pps_chromy} stage
+as drawn with replacement, as \link{variance_estimation} describes.
 
-\code{pps_poisson}, \code{pps_sps} and \code{pps_pareto} take permanent random numbers,
-for samples coordinated across occasions or surveys.
+\code{\link[=draw]{draw()}} accepts permanent random numbers (\code{prn}) with \code{pps_poisson},
+\code{pps_sps} and \code{pps_pareto}, for samples coordinated across occasions or
+surveys. In small
+pools, the inclusion probabilities of order sampling depart from the
+targets, less for \code{pps_pareto} than for \code{pps_sps}. An estimator built on
+the targets can be biased by these departures, by an amount that depends on
+the study variable, so check it on the variables of the survey. For
+coordinated samples from small pools, prefer \code{pps_pareto}.
 }
 
 \section{Spreading the sample}{
-A protocol that sorts the frame by geography wants the sample spread over
-the areas it sorts by. samplyr reaches that spread in four ways, and each
-pays for it differently.
+A sample can be spread over the areas of a frame in four ways, each with
+a different cost.
 \itemize{
-\item \code{control} with \code{pps_systematic}, \code{pps_systematic_mr} or \code{pps_chromy}
-gives implicit stratification, with the variance limits given above.
-\item Finer strata in \code{\link[=stratify_by]{stratify_by()}}, down to two units per stratum, with a
-general method. Every joint probability stays positive, at the cost of
-more strata and smaller takes in each.
-\item \code{method = "cube"} with \code{aux = c(bound(province))} fixes the count in
-each province to an integer adjacent to its expected count.
-\item \code{method = "lpm2"} or \code{"scps"} with \code{spread} spreads the sample in space.
+\item \code{control} with \code{pps_systematic}, \code{pps_systematic_mr} or \code{pps_chromy}:
+an implicit stratification, with the variance limits given above.
+\item Finer strata in \code{\link[=stratify_by]{stratify_by()}}, down to two sampled units per stratum,
+with a general method: every joint probability remains positive, with more
+strata and smaller sample sizes in each.
+\item \code{method = "cube"} with \code{aux = c(bound(province))}: the count in each
+province is fixed to an integer adjacent to its expected count.
+\item \code{method = "lpm2"} or \code{"scps"} with \code{spread}: a spatially balanced
+sample.
 }
 
-The last two keep exact first-order probabilities, but their joint
-probabilities and linearization are refused. Their variance comes from the
-generalized replicates, the generic \code{subbootstrap}, or \code{mrbbootstrap} when
-no size is given (\link{variance_estimation}). No method dominates the others,
-and the choice depends on the variance the analysis needs.
+Bounded \code{cube}, \code{lpm2} and \code{scps} keep exact inclusion probabilities, but
+have no joint probabilities and no linearization. To estimate their variance,
+use the generalized replicates, the generic \code{"subbootstrap"}, or
+\code{"mrbbootstrap"} when no size is given (\link{variance_estimation}). No method is
+best for every analysis.
 }
 
-\section{Selection and inference}{
-Every method above draws a sample when its inputs are met, but selection
-support and variance support are separate contracts. \link{variance_estimation}
-gives how each method's variance is estimated and how exact it is.
-
-SPS, Pareto and custom approximate targets require
-\code{allow_approximate = TRUE} in \code{\link[=exante_expectation]{exante_expectation()}} and
-\code{\link[=exante_overlaps]{exante_overlaps()}}. Estimates using these targets need not be
-design-unbiased. Unknown probabilities are refused. Probability and
-variance declarations by a custom-method author are contracts, not proofs.
-
-The two order-sampling methods part ways in small pools. Their realized
-inclusion probabilities depart from the targets as the take shrinks,
-and those of \code{pps_pareto} stay closer to them than those of \code{pps_sps},
-so an estimator built on the targets is less biased. For coordinated
-samples from small pools, prefer \code{pps_pareto}.
+\section{Inclusion probabilities and inference}{
+A sample can be drawn with a method that has no exact variance estimator.
+\link{variance_estimation} gives the variance estimator of each method and how
+exact it is. The targets of SPS, Pareto and registered methods with
+approximate probabilities require \code{allow_approximate = TRUE} in
+\code{\link[=exante_expectation]{exante_expectation()}} and \code{\link[=exante_overlaps]{exante_overlaps()}}, and estimates built on them
+are not design-unbiased in general. These functions stop with an error for a
+method with unknown probabilities.
 }
 
-\section{Fixed vs random sample size}{
-Where the table says \strong{Fixed}, \code{n} is the realized sample size. Where it
-says \strong{Random}, \code{n} is the \emph{expected} size. It is converted to
-\code{frac = n / N} (with \code{N} the stratum or frame size) and the realized count
+\section{Fixed and random sample size}{
+For a method of fixed size, \code{n} is the realized sample size. For \code{bernoulli}
+and \code{pps_poisson}, \code{n} is the expected size. \code{\link[=draw]{draw()}} converts it to \code{frac = n / N}, with \code{N} the size of the stratum or frame, and the realized size
 varies around it.
 
-For \code{pps_poisson}, the raw inclusion probabilities are computed as
-\eqn{\pi_i = f \cdot x_i / \bar{x}}{pi_i = f * x_i / mean(x)} where
-\eqn{f} is \code{frac} and \eqn{x_i} is the MOS value. Any \eqn{\pi_i > 1}
-is clipped to 1, so the expected sample size
-\eqn{E[n] = \sum \min(\pi_i, 1)}{E[n] = sum(min(pi_i, 1))} can be less
-than \eqn{f \cdot N}{f * N} when large units dominate the MOS
-distribution. Use \code{certainty_size} or \code{certainty_prop} to handle these
-dominant units explicitly. The excess is not given to other units, so
-\code{frac = 1} takes every unit only when the MOS is constant, as \code{n = N}
-does. \code{draw(frac = 1, method = "srswor")} without \code{mos} takes every
-unit.
+For \code{pps_poisson}, the inclusion probabilities are
+\code{pi_i = min(f * x_i / mean(x), 1)}, where \code{f} is \code{frac} and \code{x_i} the
+measure of size. The excess of a probability limited to 1 is not given
+to the other units, so the expected sample size can be below \code{f * N}
+when large units dominate the measure of size, and \code{frac = 1} selects
+every unit only when the measure of size is constant. Declare such units
+with \code{certainty_size} or \code{certainty_prop}. The probabilities of the
+remaining units are then computed again on the reduced target and the
+reduced total of the measure of size. \code{\link[=draw]{draw()}} gives the rule for \code{n}
+and \code{frac} with certainty units.
 
-Declaring certainty units does more than remove them. The remainder is
-re-resolved over the reduced target and the reduced MOS total, so the
-surviving chances can rise. The remaining expected take equals the reduced
-target only if no remaining probability needs clipping. See \code{\link[=draw]{draw()}} for the
-certainty-adjusted \code{n} and \code{frac} contract.
+\code{\link[=execute]{execute()}} warns once per stage when the expected size of a pool falls
+more than 5\% below what the pool could reach, and gives the pools and
+the number of probabilities limited to 1. The Horvitz-Thompson
+estimates remain unbiased, because the weights are the inverses of the
+probabilities used in the draw.
 
-This is not silent. \code{execute()} warns with class
-\code{samplyr_warning_poisson_shortfall} once per stage when a pool's resolved
-expectation falls more than 5\% below what that pool could reach, naming the
-pools affected and how many chances were clipped. The comparison is against
-the reachable target rather than the request, since a pool asked for more
-units than it holds has already had its target reduced by the population,
-which \code{samplyr_warning_nominal_cap} reports, and only the further
-reduction that saturation caused is charged here. A design reduced both
-ways gets both warnings.
-
-The shortfall is a gap between the nominal and realized design, not a bias.
-Horvitz-Thompson estimates from a saturated Poisson design remain unbiased,
-because the weights are the reciprocals of the resolved probabilities.
-
-When an allocation method is set in \code{\link[=stratify_by]{stratify_by()}} (\code{equal}, \code{proportional},
-\code{neyman}, \code{optimal}, \code{power}), specify total sample size via \code{n}. Combining
-\code{alloc} with \code{frac} is not supported.
+With an allocation in \code{\link[=stratify_by]{stratify_by()}} (\code{equal}, \code{proportional}, \code{neyman},
+\code{optimal}, \code{power}), give the total sample size with \code{n}. \code{alloc} cannot
+be combined with \code{frac}.
 }
 
 \section{Registered methods}{
-A method registered with \code{\link[sondage:register_method]{sondage::register_method()}} is named
-\code{"pps_<name>"} for \code{type = "wor"} or \code{type = "wr"}, and
-\code{"balanced_<name>"} for \code{type = "balanced_wor"}, where \code{mos} is
-optional. sondage still treats \code{type = "balanced"} as that type.
-\code{supports_aux = TRUE} permits ordinary balancing variables in \code{aux}, and
-\code{supports_spread = TRUE} requires coordinates in \code{spread}. To draw such
-a function without coordinates, register it again under another name,
-without \code{supports_spread = TRUE}. A method
-declaring both takes \code{aux} and \code{spread} together, for a sample that is
-balanced and well spread. Under \code{\link[=stratify_by]{stratify_by()}}, a method declaring
-\code{supports_strata = TRUE} draws all strata in one call, as \code{"cube"} does,
-and any other registered method draws each stratum on its own.
+A method registered with \code{\link[sondage:register_method]{sondage::register_method()}} is named \code{"pps_<name>"}
+for \code{type = "wor"} or \code{type = "wr"}, and \code{"balanced_<name>"} for \code{type = "balanced_wor"}, for which \code{mos} is optional. sondage also accepts \code{type = "balanced"} for that type. With \code{supports_aux = TRUE}, balancing variables
+are accepted in \code{aux}, and with \code{supports_spread = TRUE}, coordinates are
+required in \code{spread}. To draw such a method without coordinates, register it
+again under another name, without \code{supports_spread = TRUE}. A method that
+declares both is drawn with \code{aux} and \code{spread} together, for a sample that is
+balanced and spread. Under \code{\link[=stratify_by]{stratify_by()}}, a method that declares
+\code{supports_strata = TRUE} is called once for all strata, as \code{"cube"} is, and
+any other registered method is called once per stratum.
 
-Its weights are \code{1 / pik}, the inclusion expectation (target inclusion
-probabilities, or expected hits for \code{type = "wr"}) samplyr hands to the
-method. A selected unit whose \code{pik} is zero has no weight, and execution
-refuses it (\code{samplyr_error_zero_chance_selected}). The \code{probabilities} tier
-declared at registration is \code{"exact"} (the design's first-order inclusion
-probabilities, or expected hits, equal \code{pik}), \code{"approximate"} (to a
-documented approximation, as in Pareto sampling), or \code{"unknown"}, the
-default. \code{\link[=draw]{draw()}} refuses \code{"unknown"}, because \code{pik} is then a selection
-weight only and the weights would be systematically biased. The classic trap
-is \code{sample(prob = pik)}. With \code{replace = TRUE} its expected hits equal \code{pik},
-a valid \code{type = "wr"} method, but its inclusion probabilities without
-replacement do not, so a \code{type = "wor"} wrapper's tier is unknown.
+The weights are \code{1 / pik}, where \code{pik} is the vector passed to the
+method: the target inclusion probabilities, or the expected hits for
+\code{type = "wr"}. A selected unit with \code{pik} equal to zero has no weight,
+and \code{\link[=execute]{execute()}} stops with an error. The \code{probabilities} tier declared at
+registration must be \code{"exact"} or \code{"approximate"}, because the weights
+of a method with \code{"unknown"} probabilities would be biased, so \code{\link[=draw]{draw()}}
+stops with an error for \code{"unknown"}. \code{sample(prob = pik)} without
+replacement is such a method: its inclusion probabilities are not \code{pik}.
+With replacement, its expected hits are \code{pik}, so it is a valid
+\code{type = "wr"} method.
 }
 
 \references{
@@ -308,9 +284,16 @@ Methodology}, 49(2), 363-384.
 }
 \seealso{
 \code{\link[=draw]{draw()}} to set a method on a stage,
-\link{variance_estimation} for how each method's variance is estimated,
-\code{\link[=joint_expectation]{joint_expectation()}} for which methods yield exact second-order
-quantities
+\link{variance_estimation} for the variance estimator of each method,
+\code{\link[=joint_expectation]{joint_expectation()}} for the methods with exact joint quantities.
+
+In the book \emph{Survey Sampling Design with R}:
+\itemize{
+\item \href{https://www.ahmadoudicko.com/sampling-design-r-book/chapters/appendix-c-methods.html}{Selection methods}, for a comparison of
+the methods.
+\item \href{https://www.ahmadoudicko.com/sampling-design-r-book/chapters/appendix-d-custom-methods.html}{Custom selection methods}, for a
+registration with its variance family.
+}
 
 Other reference topics:
 \code{\link{frame_input_grammar}},

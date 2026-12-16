@@ -100,7 +100,7 @@ test_that("print shows certainty and empty-sample settings unless default", {
   )
 })
 
-test_that("print says when a stage has no draw", {
+test_that("print reports when a stage has no draw", {
   design <- sampling_design() |>
     add_stage(label = "Incomplete")
   expect_identical(
@@ -400,7 +400,7 @@ test_that("a truncated key list never quotes its remainder", {
   expect_false(any(grepl("\"... and", plain, fixed = TRUE)))
   expect_true(all(grepl("and [0-9]+ more", plain)))
 
-  # The formatters return every key and leave the bound to the message.
+  # The formatters return every key, and the message applies the bound.
   keys <- data.frame(st = paste0("s", 1:100), g = "x")
   expect_identical(format_key_labels(keys, "st"), keys$st)
   expect_identical(format_key_preview(keys), paste0(keys$st, "/x"))
@@ -435,7 +435,7 @@ test_that("the sample header gives the size, title, coverage, weights and stages
   expect_identical(pillar::tbl_sum(partial)[["Stages"]], "1/2")
 })
 
-test_that("the sample header counts a reserve list apart from the units", {
+test_that("the sample header counts a reserve list separately from the units", {
   frame <- data.frame(id = 1:40, h = rep(c("a", "b"), each = 20))
   listed <- sampling_design() |>
     stratify_by(h) |>
@@ -450,7 +450,7 @@ test_that("the sample header counts a reserve list apart from the units", {
   listed$status <- ifelse(listed$.reserve_1 == 0, "interview", NA)
   settled <- execute(listed, response_status = status)
   expect_identical(nrow(settled), 6L)
-  # The line describes the draw, as summary() does, once settled too.
+  # The line describes the draw, as summary() does, once finalized too.
   expect_identical(
     pillar::tbl_sum(settled)[["Sampling"]],
     "1 stage | 6/40 units and 4 reserves"
@@ -464,7 +464,7 @@ test_that("the sample header counts a reserve list apart from the units", {
   )
 })
 
-test_that("the sample header prints once, whatever verb came before", {
+test_that("the sample header prints once, after any verb", {
   verbs <- list(
     none = identity,
     select = function(s) dplyr::select(s, id, stratum, .weight),

@@ -1,36 +1,38 @@
 #' Design effect and effective sample size
 #'
-#' These are the \pkg{svyplan} generics re-exported by samplyr. Samplyr adds
-#' `tbl_sample` methods rather than defining competing generics.
+#' samplyr re-exports the \pkg{svyplan} generics `design_effect()` and
+#' `effective_n()`, and adds methods for a `tbl_sample`.
 #'
-#' The `tbl_sample` methods report the **weighting loss**: how much precision
-#' the realized weights cost relative to a self-weighting sample of the same
-#' size. This is Kish's design effect,
+#' The `tbl_sample` methods compute the weighting loss, the loss of
+#' precision due to unequal weights relative to a self-weighting sample of
+#' the same size. This is Kish's design effect,
 #' \eqn{n \sum w_i^2 / (\sum w_i)^2}{n * sum(w^2) / sum(w)^2}, computed from
-#' the `.weight` column, so it equals 1 for a self-weighting design and rises
-#' with weight variability. It is outcome-independent, which is what makes it
-#' available from the sample alone.
+#' the `.weight` column. It equals 1 for a self-weighting design and
+#' increases with the variation of the weights. It does not depend on an
+#' outcome, so it is computed from the sample alone.
 #'
-#' It is one component of a full design effect and not a substitute for one.
-#' Clustering and stratification also move precision, and neither is visible in
-#' the weights. To estimate a design effect that reflects them, fit the design
-#' and ask the estimator: `as_svydesign()` then `survey::svymean(deff = TRUE)`,
-#' which is outcome-specific by necessity. To *anticipate* the clustering
-#' component before collecting data, name the planning arguments in the same
-#' call: `design_effect(x, icc = , take = )` forwards them to
-#' [svyplan::design_effect()] and returns the weighting loss multiplied by the
-#' anticipated clustering component. Positional arguments are refused, since
-#' these methods take no outcome variable. A sample whose reserve is not settled
-#' is refused, since its weights describe the whole list, and so is a sample
-#' with stages still to draw, since its final weights depend on them.
+#' The weighting loss is one component of the design effect.
+#' Clustering and stratification also change the precision, and neither is
+#' measured by the weights. For a design effect of an outcome that includes
+#' them, export the design with [as_svydesign()] and use
+#' `survey::svymean(deff = TRUE)`. To anticipate the clustering component
+#' before data collection, name the planning arguments in the same call:
+#' `design_effect(x, icc = , take = )` passes them to
+#' [svyplan::design_effect()] and returns the weighting loss multiplied by
+#' the anticipated clustering component.
+#'
+#' Arguments after the sample must be named, since these methods have no
+#' outcome variable. A sample whose reserve is not finalized is an error,
+#' since its weights describe the whole list, and so is a sample with stages
+#' still to draw, since its final weights depend on them.
 #'
 #' @param x A `tbl_sample`, or a numeric weight vector passed to the svyplan
 #'   method.
-#' @param ... Passed to the svyplan method: the planning arguments `icc`,
-#'   `take` and `var_ratio` are the useful ones here. For a design of more
-#'   than two stages, `icc` and `take` hold one value per stage below the
-#'   first. Every argument must be named. svyplan reports any name it does
-#'   not recognize.
+#' @param ... Passed to the svyplan method. The planning arguments `icc`,
+#'   `take` and `var_ratio` apply here. For a design of more than two
+#'   stages, `icc` and `take` have one value per stage below the first.
+#'   Every argument must be named, and svyplan stops with an error on a name
+#'   it does not recognize.
 #'
 #' @return `design_effect()` returns a numeric `svyplan_deff` object. Use
 #'   [as.double()] for the value. `effective_n()` returns a numeric scalar.
@@ -43,7 +45,7 @@
 #'   income = c(rnorm(100, 50, 10), rnorm(100, 80, 15))
 #' )
 #'
-#' # A disproportionate allocation costs precision through its weights
+#' ## A disproportionate allocation gives unequal weights
 #' samp <- sampling_design() |>
 #'   stratify_by(stratum) |>
 #'   draw(n = c(A = 10, B = 40)) |>
@@ -52,7 +54,7 @@
 #' design_effect(samp)
 #' effective_n(samp)
 #'
-#' # A proportional allocation is self-weighting, so the loss is 1
+#' ## A proportional allocation is self-weighting, so the loss is 1
 #' prop_samp <- sampling_design() |>
 #'   stratify_by(stratum) |>
 #'   draw(n = c(A = 25, B = 25)) |>
@@ -60,8 +62,7 @@
 #'
 #' design_effect(prop_samp)
 #'
-#' # Anticipating the clustering component: the weighting loss above,
-#' # multiplied by the clustering component the planning arguments imply
+#' ## Weighting loss multiplied by an anticipated clustering component
 #' design_effect(samp, icc = 0.05, take = 25)
 #'
 #' @references
@@ -69,7 +70,7 @@
 #'
 #' @seealso [svyplan::design_effect()], [svyplan::effective_n()],
 #'   [svyplan::varcomp()], [svyplan::n_cluster()],
-#'   [as_svydesign()] to hand the design to \pkg{survey} for an
+#'   [as_svydesign()] to export the design to \pkg{survey} for an
 #'   outcome-specific design effect
 #'
 #' @family diagnostics
@@ -96,18 +97,18 @@ effective_n.tbl_sample <- function(x, ...) {
   effective_n(weights = sample_weights(x, "effective_n"), ...)
 }
 
-#' Refuse a positional argument to the weighting-loss verbs
+#' Stop with an error for a positional argument to the weighting-loss
+#' functions
 #'
-#' `design_effect(x, y)` is the natural first thing to try, and it reads as
-#' "the design effect for `y`". These methods take no outcome: the weighting
-#' loss is computed from `.weight` alone, which is what makes it available
-#' without one. Unguarded, the outcome is forwarded to svyplan and forced
-#' there, so the user is told `object 'y' not found`.
+#' A call `design_effect(x, y)` reads as "the design effect for `y`". These
+#' methods accept no outcome: the weighting loss is computed from `.weight`
+#' alone, so it is available without one. Without this check, the outcome
+#' is forwarded to svyplan and evaluated there, and the error is
+#' `object 'y' not found`.
 #'
-#' Only positional values are refused. Named arguments legitimately forward
-#' to svyplan's planning components, and svyplan rejects the names it does
-#' not know, so re-checking them here would duplicate a check that already
-#' exists and would have to track svyplan's releases.
+#' Only positional values are rejected. Named arguments are forwarded to
+#' svyplan's planning components, and svyplan rejects unknown names, so a
+#' second check here would duplicate it and depend on svyplan's releases.
 #'
 #' @param dots The caller's `...`, captured with `enquos()`. The names are
 #'   read without forcing the values.
@@ -120,10 +121,10 @@ check_weighting_deff_dots <- function(dots, fn, call = rlang::caller_env()) {
   }
   abort_samplyr(
     c(
-      "{.fn {fn}} takes no outcome variable.",
-      "x" = "{unnamed} argument{?s} {?was/were} passed positionally.",
-      "i" = "It reports the weighting (Kish) design effect, computed from
-             the {.field .weight} column alone.",
+      "The arguments of {.fn {fn}} after the sample must be named.",
+      "x" = "{unnamed} argument{?s} {?was/were} given by position.",
+      "i" = "This method uses the sampling weights in {.field .weight} and
+             has no outcome variable.",
       "i" = "For an outcome-specific design effect, export the sample with
              {.fn as_svydesign} and use
              {.code survey::svymean(deff = TRUE)}.",
@@ -141,7 +142,8 @@ stages_to_draw <- function(x) {
   setdiff(seq_along(get_design(x)$stages), get_stages_executed(x))
 }
 
-#' Refuse a sample with no rows before a calculation on its rows
+#' Stop with an error for a sample with no rows before a calculation on its
+#' rows
 #' @noRd
 check_sample_has_rows <- function(x, fn, call = caller_env()) {
   if (nrow(x) > 0L) {
@@ -149,7 +151,7 @@ check_sample_has_rows <- function(x, fn, call = caller_env()) {
   }
   abort_samplyr(
     c(
-      "{.fn {fn}} needs a sample with rows.",
+      "{.fn {fn}} requires a sample with at least one row.",
       "x" = "This sample has no rows, as when every unit selected above the
              last stage has none below it, or a random-size draw is empty."
     ),
@@ -184,7 +186,8 @@ sample_weights <- function(x, fn, call = caller_env()) {
     }
     abort_samplyr(
       c(
-        "{.fn {fn}} needs every stage of the design drawn.",
+        "{.fn {fn}} requires a sample in which every stage of the design is
+         drawn.",
         "x" = still,
         "i" = "Continue the sample with {.fn execute} first. {.fn summary}
                gives the coefficient of variation of the weights so far."
@@ -196,7 +199,7 @@ sample_weights <- function(x, fn, call = caller_env()) {
   w <- x[[".weight"]]
   if (is.null(w)) {
     abort_samplyr(
-      "tbl_sample has no {.field .weight} column.",
+      "A {.cls tbl_sample} must contain the {.field .weight} column.",
       class = "samplyr_error_tbl_sample_missing_attributes"
     )
   }

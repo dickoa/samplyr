@@ -18,11 +18,11 @@ drawn by several selections has one row for each, with that selection's
 weights.
 }
 \description{
-The result is a plain data frame carrying a \code{.selection} column, so it can be
+The result is a plain data frame with a \code{.selection} column, so it can be
 used as the list of units to visit. It is deliberately not a \code{tbl_sample}:
-the weights it carries are each selection's own, the row set may hold a unit
+its weights are those of each selection, the row set may contain a unit
 once per selection that drew it, and whether the selections overlap at all is
-something the program does not know. Being a plain data frame is what
+not recorded in the program. Being a plain data frame is what
 stops it reaching \code{\link[=as_svydesign]{as_svydesign()}} as though it were one sample.
 }
 \examples{

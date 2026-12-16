@@ -47,8 +47,8 @@ cohort_master <- function(schedule = cohort_schedule()) {
   )
 }
 
-# The full listing of the master's EAs. samplyr leaves out the households
-# earlier cohorts drew.
+# The full listing of the master's EAs. samplyr excludes the households
+# drawn by earlier cohorts.
 cohort_listing <- function(master) {
   hh <- cohort_households()
   hh[hh$ea %in% master$ea, ]
@@ -83,7 +83,7 @@ test_that("a schedule's visit column states where cohorts open", {
   expect_identical(first$visit[first$active], 1:4)
 })
 
-test_that("a visit column that does not number cohorts is refused", {
+test_that("a visit column that does not number cohorts is rejected", {
   schedule <- cohort_schedule()
   cases <- list(
     "starts above 1" = within(schedule, visit[active & panel == 1][1] <- 2),
@@ -173,7 +173,7 @@ test_that("a cohort column that agrees with the visits changes nothing", {
   expect_true(samplyr:::schedule_has_cohorts(spec$schedule))
 })
 
-test_that("a cohort column that disagrees with the visits is refused", {
+test_that("a cohort column that disagrees with the visits is rejected", {
   schedule <- with_cohort(cohort_schedule())
   first <- function(p, n) which(schedule$panel == p & schedule$active)[n]
   cases <- list(
@@ -207,7 +207,7 @@ test_that("a cohort column that disagrees with the visits is refused", {
 
 ## Cohorts are drawn where they open
 
-test_that("cohorts need a stage below the panels, drawn cohort by cohort", {
+test_that("cohorts require a stage below the panels, drawn cohort by cohort", {
   one_stage <- sampling_design() |> stratify_by(h) |> draw(n = 9)
   expect_error(
     execute(one_stage, cohort_eas(), seed = 1, panels = cohort_schedule()),
@@ -248,12 +248,12 @@ test_that("an occasion draws the panels whose cohort opens there", {
   expect_s3_class(err, "samplyr_error_occasion_already_drawn")
   expect_match(
     cli::ansi_strip(conditionMessage(err)),
-    "Period 4 opens no cohort",
+    "No cohort opens at period 4",
     fixed = TRUE
   )
   expect_match(
     cli::ansi_strip(conditionMessage(err)),
-    "Its units were drawn at period 1,",
+    "The units active at period 4 were drawn at period 1,",
     fixed = TRUE
   )
 
@@ -299,7 +299,7 @@ test_that("a new cohort draws new units from the full listing", {
     partial <- execute(master, trimmed, period = 7, seed = 17),
     paste(
       length(returning),
-      "units that earlier cohorts drew, in",
+      "units drawn by earlier cohorts, in",
       length(returning),
       "primary units"
     ),
@@ -329,7 +329,7 @@ test_that("a new cohort draws new units from the full listing", {
     "Draw period 8 with its listing",
     fixed = TRUE
   )
-  # The master prints its own rows, and says how to read a drawn period.
+  # The master prints its rows, and a hint on how to draw a period.
   expect_true(any(grepl(
     "These rows are the master's. Read a drawn occasion with `execute(master, period = p)`.",
     cli::ansi_strip(format(master)),
@@ -402,7 +402,7 @@ test_that("a rate or an allocation sizes each cohort on the whole listing", {
     )
     for (t in c(1, 3)) {
       master <- suppressWarnings(
-        execute(master, hh, period = t, seed = t),
+        execute(master, hh, period = t, seed = t + 10),
         classes = "samplyr_warning_census"
       )
     }
@@ -423,7 +423,7 @@ test_that("a rate or an allocation sizes each cohort on the whole listing", {
   expect_identical(rate, fixed)
   expect_identical(rate[[2]]$weight, 2)
 
-  # By type: 3 of 6 and 2 of 4 at both, so the second cohort takes every
+  # By type: 3 of 6 and 2 of 4 at both, so the second cohort selects every
   # unit left.
   by_type <- takes(function(d) {
     d |> stratify_by(type) |> cluster_by(hh) |> draw(frac = 0.5)
@@ -439,10 +439,10 @@ test_that("a rate or an allocation sizes each cohort on the whole listing", {
   expect_identical(allocated, by_type)
 })
 
-test_that("a cohort reads strata its listing leaves to the primary units", {
+test_that("a cohort uses the strata of the primary units when the listing has none", {
   skip_if_slow()
-  # Stage 2 repeats stage 1's region, which the listing may leave out: the
-  # draw carries it down from the selected EAs.
+  # Stage 2 repeats stage 1's region, which the listing may omit: the draw
+  # copies it from the selected EAs.
   eas <- data.frame(ea = 1:12, region = rep(c("A", "B"), each = 6))
   hh <- data.frame(ea = rep(1:12, each = 10), hh = 1:120, y = 1)
   schedule <- expand.grid(panel = 1:2, period = 1:4)
@@ -480,14 +480,14 @@ test_that("a cohort reads strata its listing leaves to the primary units", {
   }
 })
 
-test_that("a pool earlier cohorts drew whole is refused", {
+test_that("a pool drawn in full by earlier cohorts is rejected", {
   schedule <- data.frame(
     period = c(1, 1, 2, 2),
     panel = c(1, 2, 1, 2),
     active = TRUE,
     visit = 1L
   )
-  # Stratum S1 of each EA holds two households, both drawn at period 1.
+  # Stratum S1 of each EA has two households, both drawn at period 1.
   stratified <- rbind(
     expand.grid(hh = 1:2, s = "S1", ea = 1:2, stringsAsFactors = FALSE),
     expand.grid(hh = 3:6, s = "S2", ea = 1:2, stringsAsFactors = FALSE)
@@ -507,11 +507,11 @@ test_that("a pool earlier cohorts drew whole is refused", {
   )
   expect_error(
     execute(master, stratified, period = 2, seed = 11),
-    "2 pools of this cohort have no unit",
+    "In 2 pools of this cohort, every unit was drawn",
     class = "samplyr_error_cohort_exhausted"
   )
 
-  # EA 1 holds two households, both drawn at period 1. The draw would read
+  # EA 1 has two households, both drawn at period 1. The draw would treat
   # it as empty, even where empty units are accepted.
   small <- rbind(
     data.frame(ea = 1L, hh = 1:2),
@@ -531,7 +531,7 @@ test_that("a pool earlier cohorts drew whole is refused", {
   )
   expect_error(
     execute(master, small, period = 2, seed = 11),
-    "1 pool of this cohort has no unit",
+    "In 1 pool of this cohort, every unit was drawn",
     class = "samplyr_error_cohort_exhausted"
   )
 
@@ -565,7 +565,7 @@ test_that("a pool that will not last the schedule's cohorts warns at each draw",
   # After the first cohort EA 1 keeps 4 households for 2 cohorts of 3.
   w <- expect_warning(
     master <- execute(master, listing, period = 1, seed = 10),
-    "1 pool will not last",
+    "1 pool has too few units",
     class = "samplyr_warning_cohort_shortfall"
   )
   expect_identical(w$payload$pool_keys$ea, 1L)
@@ -573,7 +573,7 @@ test_that("a pool that will not last the schedule's cohorts warns at each draw",
   expect_identical(w$payload$n_needed, 6L)
   expect_identical(w$stage, 2L)
 
-  # EA 2 keeps exactly what its last cohort takes.
+  # EA 2 keeps exactly what its last cohort selects.
   w <- expect_warning(
     master <- execute(master, listing, period = 2, seed = 11),
     class = "samplyr_warning_cohort_shortfall"
@@ -591,7 +591,7 @@ test_that("a pool that will not last the schedule's cohorts warns at each draw",
   )
 })
 
-test_that("a cohort that takes what earlier cohorts left is no census", {
+test_that("a cohort that selects every unit left by earlier cohorts is no census", {
   schedule <- data.frame(
     period = c(1, 1, 2, 2),
     panel = c(1, 2, 1, 2),
@@ -614,12 +614,12 @@ test_that("a cohort that takes what earlier cohorts left is no census", {
   # Two households of six are left in each EA, so period 2 takes both.
   cnd <- expect_warning(
     master <- execute(master, listing, period = 2, seed = 11),
-    "every unit that earlier cohorts did not draw",
+    "every unit not drawn by earlier cohorts is selected",
     class = "samplyr_warning_census"
   )
   expect_match(
     conditionMessage(cnd),
-    "still contributes sampling variance",
+    "the stage still has sampling variance",
     fixed = TRUE
   )
   expect_no_match(
@@ -631,9 +631,9 @@ test_that("a cohort that takes what earlier cohorts left is no census", {
   expect_equal(unique(execute(master, period = 2)$.weight_2), 3)
 })
 
-test_that("a cohort keeps apart units numbered within strata", {
+test_that("a cohort distinguishes units numbered within strata", {
   # Household numbers restart in each type of every EA, so a number drawn
-  # in one type says nothing about the same number in the other.
+  # in one type does not identify the same number in the other.
   eas <- data.frame(ea = 1:12)
   hh <- expand.grid(
     ea = 1:12,
@@ -668,9 +668,8 @@ test_that("a cohort keeps apart units numbered within strata", {
       info = paste("occasion", t)
     )
   }
-  # A panel's second cohort draws none of the units of its first. With 8
-  # of 10 households left in each type of an EA, a weight of 5 means that
-  # exactly the 2 drawn there were left out.
+  # A second cohort draws none of the first's units: with 8 of 10 households
+  # left per type of an EA, a weight of 5 excludes exactly the 2 drawn.
   for (pair in list(c(1, 3), c(2, 4))) {
     expect_length(
       intersect(unit(occasions[[pair[1]]]), unit(occasions[[pair[2]]])),
@@ -711,7 +710,7 @@ test_that("a cohort counts the units of a listing, not its rows", {
   expect_equal(unique(third$.fpc_2), 10)
 })
 
-test_that("a cohort needs named units drawn with equal probabilities", {
+test_that("a cohort requires named units drawn with equal probabilities", {
   for (stage_2 in list(
     sampling_design() |> add_stage() |> draw(n = 4),
     sampling_design() |>
@@ -738,7 +737,7 @@ test_that("a cohort needs named units drawn with equal probabilities", {
   }
 })
 
-test_that("permanent units hold one cohort from the first occasion drawn", {
+test_that("permanent units have one cohort from the first occasion drawn", {
   eas <- cohort_eas()
   eas$size[c(1, 31)] <- 400
   hh <- data.frame(ea = rep(eas$ea, eas$size))
@@ -799,7 +798,7 @@ test_that("a schedule with one cohort per panel completes", {
 
 ## Export of an occasion whose master is still being drawn
 
-test_that("a drawn occasion exports by ultimate clusters from its own rows", {
+test_that("a drawn occasion is exported by ultimate clusters from its rows", {
   skip_if_slow()
   skip_if_not_installed("survey")
   master <- draw_cohorts(cohort_master(), 1:3)
@@ -830,9 +829,8 @@ test_that("a drawn occasion exports by ultimate clusters from its own rows", {
     class = "samplyr_error_serialize_occasion_provisional"
   )
 
-  # A master with cohorts is never complete, so the refusals say that rather
-  # than that some stages are not drawn yet.
-  # Periods 1 to 3 and 7 to 9 open every cohort of the schedule.
+  # A master with cohorts is never complete, which the errors state. Periods
+  # 1 to 3 and 7 to 9 open every cohort of the schedule.
   master <- draw_cohorts(cohort_master(), c(1:3, 7:9))
   first <- execute(master, period = 1)
   expect_s3_class(stack_periods(first, execute(master, period = 4)), "tbl_df")
@@ -945,7 +943,8 @@ test_that("occasions drawn into separate copies of a master do not stack", {
     pairs <- unique(as.data.frame(stacked)[c("master_id", "hh")])
     !anyDuplicated(pairs$master_id) && !anyDuplicated(pairs$hh)
   }
-  # Drawn one after another, in either order, the draws number apart.
+  # Drawn one after another, in either order, the draws are numbered
+  # separately.
   line <- draw_into(draw_into(first, 2, 12), 3, 13)
   reversed <- draw_into(draw_into(first, 3, 13), 2, 12)
   for (master in list(line, reversed)) {
@@ -985,7 +984,7 @@ test_that("occasions drawn into separate copies of a master do not stack", {
     stack_periods(execute(line, period = 2), execute(reversed, period = 3)),
     class = "samplyr_error_occasion_master_mismatch"
   )
-  # Both copies hold the draw of period 1, which periods 1 and 4 read.
+  # Both copies contain the draw of period 1, which periods 1 and 4 use.
   stacked <- stack_periods(
     execute(left, period = 1),
     execute(right, period = 4)
@@ -999,7 +998,7 @@ test_that("occasions drawn into separate copies of a master do not stack", {
 
 ## The frame digest of an occasion
 
-test_that("a drawn occasion's digest holds the cohorts it reads", {
+test_that("the digest of a drawn occasion contains the cohorts it uses", {
   master <- draw_cohorts(cohort_master(), c(1:3, 7))
   fourth <- execute(master, period = 4)
   digest <- get_frame_digest(fourth)
@@ -1026,7 +1025,7 @@ test_that("a drawn occasion's digest holds the cohorts it reads", {
   ))
 })
 
-test_that("a window over two cohorts of a unit keys their pools apart", {
+test_that("a window over two cohorts of a unit keys their pools separately", {
   master <- draw_cohorts(cohort_master(), c(1:3, 7))
   quarter <- execute(master, period = 1:3)
   expect_identical(
@@ -1055,7 +1054,7 @@ test_that("a window over two cohorts of a unit keys their pools apart", {
   none <- execute(none, cohort_listing(none), period = 1, seed = 11)
   err <- tryCatch(frame_summary(execute(none, period = 1)), error = identity)
   expect_s3_class(err, "samplyr_error_no_digest")
-  expect_match(cli::ansi_strip(conditionMessage(err)), "master it was")
+  expect_match(cli::ansi_strip(conditionMessage(err)), "returned from a master")
 })
 
 ## The frame digest of a master with cohorts
@@ -1083,8 +1082,8 @@ test_that("a master's digest records every cohort drawn so far", {
   )
   expect_true("cohort" %in% names(frame_summary(master, detail = "pool")))
 
-  # One cohort per panel needs no key, and keeps the version earlier
-  # builds read.
+  # One cohort per panel needs no key, and keeps the version of earlier
+  # builds.
   one <- cohort_master(cohort_schedule()[c("panel", "period", "active")])
   for (t in 1:3) {
     one <- execute(one, cohort_listing(one), period = t, seed = 10 + t)
@@ -1140,8 +1139,8 @@ test_that("a later cohort's digest records the units left out", {
   stage <- frame_summary(master, detail = "stage")
   expect_identical(stage$n_excluded, c(NA, 0, 0, 16, 16))
 
-  # The recorded chances are the draw's, and rescaled to the listing
-  # they are the chances the weights use.
+  # The recorded probabilities are the draw's, and rescaled to the listing
+  # they are the probabilities of the weights.
   occasion <- execute(master, period = 3)
   units <- frame_summary(occasion, detail = "unit", stages = 2)
   pool_rows <- frame_summary(occasion, detail = "pool", stages = 2)
@@ -1154,7 +1153,7 @@ test_that("a later cohort's digest records the units left out", {
   printed <- format(summary(occasion))
   expect_true("  N_h    8 of 10 listed" %in% printed)
   expect_true("  f_h    0.2500 of eligible, 0.2000 of listed" %in% printed)
-  # The digest's first stage is the master's draw, and the occasion holds two of
+  # The digest's first stage is the master's draw, and the occasion has two of
   # the four EAs of each region.
   stage_1 <- printed[which(printed == "Stage 1") + 4:7]
   expect_identical(
@@ -1219,7 +1218,7 @@ test_that("a master with cohorts replays from its design file", {
     sort(execute(master_out, period = 4)$hh)
   )
 
-  # The digest the file keeps holds the cohorts, so a replay without frame
+  # The digest in the file contains the cohorts, so a replay without frame
   # fingerprints still finds a changed cohort listing.
   expect_identical(
     attr(read_design(path), "execution")$frame_digest$version,
@@ -1308,7 +1307,7 @@ test_that("a unit missing from its last cohort warns once", {
   expect_length(third$messages, 1L)
   expect_match(
     third$messages,
-    "lacks 6 units that earlier cohorts drew, in 6",
+    "lacks 6 units drawn by earlier cohorts, in 6",
     fixed = TRUE
   )
   master <- third$value
@@ -1381,7 +1380,7 @@ test_that("each primary unit is checked against its own latest cohort", {
   )
 
   # Panels 1 and 3 open together at period 3, after cohorts drawn at
-  # different occasions. Both lose a unit of their own latest cohort.
+  # different occasions. Both lose a unit of their latest cohort.
   schedule <- expand.grid(panel = 1:3, period = 1:3)
   schedule$active <- with(
     schedule,
@@ -1429,15 +1428,14 @@ test_that("a cohort that drew no unit is still the latest", {
   listing <- hh[hh$ea != small, ]
 
   # Both households dissolved, so period 3 has none to draw. An EA whose
-  # households were drawn before and are still listed is refused instead.
+  # households were drawn before and are still listed is an error instead.
   third <- listing_warnings(execute(master, listing, period = 3, seed = 4))
   master <- third$value
   expect_false(small %in% execute(master, period = 3)$ea)
   master <- execute(master, listing, period = 4, seed = 5)
 
-  # The EA is listed again with one household of period 1 and two that moved
-  # in. Period 3 is its latest cohort, so the other household of period 1 does
-  # not warn again.
+  # The EA is listed again with one household of period 1 and two new ones.
+  # Period 3 is its latest cohort, so no second warning is given.
   back <- rbind(
     listing,
     hh[hh$hh == min(hh$hh[hh$ea == small]), ],
@@ -1449,7 +1447,7 @@ test_that("a cohort that drew no unit is still the latest", {
   expect_setequal(occasion5$hh[occasion5$ea == small], max(hh$hh) + 1:2)
 })
 
-test_that("each hit of a unit drawn with replacement leaves out its own units", {
+test_that("each hit of a unit drawn with replacement excludes its own earlier units", {
   schedule <- data.frame(
     period = c(1, 1, 2, 2),
     panel = c(1, 2, 1, 2),
@@ -1533,7 +1531,7 @@ test_that("a cohort lists only the hits of the panels it opens", {
       )
     }
   }
-  # Each panel holds 2 of 4 hits, and each hit 2 of its EA's 6 households,
+  # Each panel has 2 of 4 hits, and each hit 2 of its EA's 6 households,
   # so every occasion counts the 18 households exactly (closed form).
   for (t in 1:4) {
     expect_equal(sum(occasions[[t]]$.weight), 18, info = t)
@@ -1563,7 +1561,7 @@ alternating_schedule <- function() {
   schedule
 }
 
-test_that("the shortfall warning reads the panel of each hit", {
+test_that("the shortfall warning uses the panel of each hit", {
   # Each hit's pool is its EA's 8 households, and its panel opens two
   # cohorts of 4, so every pool lasts exactly.
   households <- data.frame(ea = rep(1:3, each = 8), hh = 1:24)
@@ -1622,8 +1620,8 @@ test_that("the shortfall warning reads the panel of each hit", {
 })
 
 test_that("the shortfall warning counts the cohorts not yet drawn", {
-  # 6 households per EA, a take of 4 and two cohorts per panel: each pool is
-  # short after its panel's first cohort, whichever period is drawn first.
+  # 6 households per EA, a sample size of 4 and two cohorts per panel: each pool
+  # is short after its panel's first cohort, whichever period is drawn first.
   households <- data.frame(ea = rep(1:3, each = 6), hh = 1:18)
   design <- sampling_design() |>
     add_stage() |>
@@ -1677,14 +1675,14 @@ test_that("a cohort's digest counts the units left out of each hit's pool", {
   expect_identical(sum(master$ea == 1), 3L)
   first <- execute(master, households, period = 1, seed = 10)
   cohort_1 <- as.data.frame(execute(first, period = 1))
-  # One household of the first cohort leaves the listing.
+  # One household of the first cohort is removed from the listing.
   listing <- households[households$hh != cohort_1$hh[1], ]
   second <- suppressWarnings(
     execute(first, listing, period = 2, seed = 11)
   )
   pools <- get_frame_digest(second)$stages[[2]]$pools
   pools <- pools[pools$cohort == 2L, ]
-  # Each hit leaves out the households of its first cohort still listed.
+  # Each hit excludes the households of its first cohort still listed.
   hand <- tapply(cohort_1$hh %in% listing$hh, cohort_1$.draw_1, sum)
   expect_identical(
     pools$n_excluded,
@@ -1693,7 +1691,7 @@ test_that("a cohort's digest counts the units left out of each hit's pool", {
   expect_identical(sort(unique(pools$n_excluded)), 1:2)
 })
 
-test_that("a later cohort sizes its takes on the primary units it draws in", {
+test_that("the sample sizes of a later cohort are computed on its primary units", {
   schedule <- data.frame(
     period = c(1, 1, 2, 2),
     panel = c(1, 2, 1, 2),

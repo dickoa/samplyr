@@ -19,41 +19,43 @@ effective_n(x = NULL, ...)
 \item{x}{A \code{tbl_sample}, or a numeric weight vector passed to the svyplan
 method.}
 
-\item{...}{Passed to the svyplan method: the planning arguments \code{icc},
-\code{take} and \code{var_ratio} are the useful ones here. For a design of more
-than two stages, \code{icc} and \code{take} hold one value per stage below the
-first. Every argument must be named. svyplan reports any name it does
-not recognize.}
+\item{...}{Passed to the svyplan method. The planning arguments \code{icc},
+\code{take} and \code{var_ratio} apply here. For a design of more than two
+stages, \code{icc} and \code{take} have one value per stage below the first.
+Every argument must be named, and svyplan stops with an error on a name
+it does not recognize.}
 }
 \value{
 \code{design_effect()} returns a numeric \code{svyplan_deff} object. Use
 \code{\link[=as.double]{as.double()}} for the value. \code{effective_n()} returns a numeric scalar.
 }
 \description{
-These are the \pkg{svyplan} generics re-exported by samplyr. Samplyr adds
-\code{tbl_sample} methods rather than defining competing generics.
+samplyr re-exports the \pkg{svyplan} generics \code{design_effect()} and
+\code{effective_n()}, and adds methods for a \code{tbl_sample}.
 }
 \details{
-The \code{tbl_sample} methods report the \strong{weighting loss}: how much precision
-the realized weights cost relative to a self-weighting sample of the same
-size. This is Kish's design effect,
+The \code{tbl_sample} methods compute the weighting loss, the loss of
+precision due to unequal weights relative to a self-weighting sample of
+the same size. This is Kish's design effect,
 \eqn{n \sum w_i^2 / (\sum w_i)^2}{n * sum(w^2) / sum(w)^2}, computed from
-the \code{.weight} column, so it equals 1 for a self-weighting design and rises
-with weight variability. It is outcome-independent, which is what makes it
-available from the sample alone.
+the \code{.weight} column. It equals 1 for a self-weighting design and
+increases with the variation of the weights. It does not depend on an
+outcome, so it is computed from the sample alone.
 
-It is one component of a full design effect and not a substitute for one.
-Clustering and stratification also move precision, and neither is visible in
-the weights. To estimate a design effect that reflects them, fit the design
-and ask the estimator: \code{as_svydesign()} then \code{survey::svymean(deff = TRUE)},
-which is outcome-specific by necessity. To \emph{anticipate} the clustering
-component before collecting data, name the planning arguments in the same
-call: \code{design_effect(x, icc = , take = )} forwards them to
-\code{\link[svyplan:design_effect]{svyplan::design_effect()}} and returns the weighting loss multiplied by the
-anticipated clustering component. Positional arguments are refused, since
-these methods take no outcome variable. A sample whose reserve is not settled
-is refused, since its weights describe the whole list, and so is a sample
-with stages still to draw, since its final weights depend on them.
+The weighting loss is one component of the design effect.
+Clustering and stratification also change the precision, and neither is
+measured by the weights. For a design effect of an outcome that includes
+them, export the design with \code{\link[=as_svydesign]{as_svydesign()}} and use
+\code{survey::svymean(deff = TRUE)}. To anticipate the clustering component
+before data collection, name the planning arguments in the same call:
+\code{design_effect(x, icc = , take = )} passes them to
+\code{\link[svyplan:design_effect]{svyplan::design_effect()}} and returns the weighting loss multiplied by
+the anticipated clustering component.
+
+Arguments after the sample must be named, since these methods have no
+outcome variable. A sample whose reserve is not finalized is an error,
+since its weights describe the whole list, and so is a sample with stages
+still to draw, since its final weights depend on them.
 }
 \examples{
 set.seed(1207)
@@ -63,7 +65,7 @@ frame <- data.frame(
   income = c(rnorm(100, 50, 10), rnorm(100, 80, 15))
 )
 
-# A disproportionate allocation costs precision through its weights
+## A disproportionate allocation gives unequal weights
 samp <- sampling_design() |>
   stratify_by(stratum) |>
   draw(n = c(A = 10, B = 40)) |>
@@ -72,7 +74,7 @@ samp <- sampling_design() |>
 design_effect(samp)
 effective_n(samp)
 
-# A proportional allocation is self-weighting, so the loss is 1
+## A proportional allocation is self-weighting, so the loss is 1
 prop_samp <- sampling_design() |>
   stratify_by(stratum) |>
   draw(n = c(A = 25, B = 25)) |>
@@ -80,8 +82,7 @@ prop_samp <- sampling_design() |>
 
 design_effect(prop_samp)
 
-# Anticipating the clustering component: the weighting loss above,
-# multiplied by the clustering component the planning arguments imply
+## Weighting loss multiplied by an anticipated clustering component
 design_effect(samp, icc = 0.05, take = 25)
 
 }
@@ -91,7 +92,7 @@ Kish, L. (1965). \emph{Survey Sampling}. Wiley.
 \seealso{
 \code{\link[svyplan:design_effect]{svyplan::design_effect()}}, \code{\link[svyplan:effective_n]{svyplan::effective_n()}},
 \code{\link[svyplan:varcomp]{svyplan::varcomp()}}, \code{\link[svyplan:n_cluster]{svyplan::n_cluster()}},
-\code{\link[=as_svydesign]{as_svydesign()}} to hand the design to \pkg{survey} for an
+\code{\link[=as_svydesign]{as_svydesign()}} to export the design to \pkg{survey} for an
 outcome-specific design effect
 
 Other diagnostics:

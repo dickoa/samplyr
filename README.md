@@ -20,11 +20,11 @@ panel rotation.
 
 ## Ecosystem positioning
 
-`samplyr` sits in the middle of a three-layer workflow:
+`samplyr` is the middle layer of a three-layer workflow:
 
 - Use `svyplan` for planning (`n`, precision, power, allocation,
   budget).
-- Use `samplyr` to specify designs, draw samples, and carry design
+- Use `samplyr` to specify designs, draw samples, and keep design
   metadata through fieldwork.
 - Use `survey`/`srvyr` after data collection for estimation and
   inference.
@@ -322,9 +322,9 @@ sample <- sampling_design() |>
     draw(n = 5) |>
   execute(zwe_frame, seed = 12345)
 #> Stage 1: 1 unit is selected with certainty.
-#> ℹ A unit whose share of its pool's size is above 1 / n has
-#>   chance 1, and the rest of the take is spread over the other
-#>   units.
+#> ℹ A unit whose share of the total size of its pool is above 1 /
+#>   n has an inclusion probability of 1, and the rest of the
+#>   sample size is allocated to the other units.
 #> ℹ Set `certainty_size` or `certainty_prop` in `draw()` to state
 #>   the rule in the design, or check before drawing with
 #>   `frame_summary()`.
@@ -359,7 +359,7 @@ sample
 Execute stages separately when fieldwork happens between stages. The
 example follows a common household survey protocol, with EAs selected by
 systematic PPS on a frame sorted by province and district, and a fixed
-take of households selected systematically from the new listing.
+number of households selected systematically from the new listing.
 
 ``` r
 design <- sampling_design() |>
@@ -449,7 +449,7 @@ frame instead denotes a new sampling phase.
 If `tidyr::uncount()` or another operation drops the listing's
 `tbl_sample` class, keep using that plain object as the second argument
 above. `execute()` recognizes its inherited sampling attributes and
-generated columns and refuses to run it as a fresh frame from `design`,
+generated columns and does not run it as a fresh frame from `design`,
 which would silently rerun stage 1. Passing the intact `selected_eas`
 back as a frame of `design` also warns: that call is supported as a new
 sampling phase, but it is not stage continuation.
@@ -636,7 +636,8 @@ sample
 Surveys that publish an estimate for every region often take a
 compromise between proportional and equal allocation (Bankier 1988).
 Power allocation with a common `cv` and the stratum size as `importance`
-gives each region a take proportional to the square root of its size.
+gives each region a sample size proportional to the square root of its
+size.
 
 ``` r
 ea_counts <- count(bfa_eas, region, name = "importance")
@@ -755,20 +756,20 @@ summary(strata_smpl)
 ```
 
 By default, each execution records a summary frame digest: a compact
-record of the selection pools and chances the design resolved.
+record of the selection pools and probabilities the design resolved.
 `frame_summary()` returns it as tibbles without needing the frame. Use
 `frame_digest = "none"` for the lowest execution overhead, or
 `frame_digest = "full"` when downstream work needs exact per-unit
-chances for unequal-probability element stages. The companion package
-samplens, in development, draws the digest as a visual sampling card.
-See `?execute` for details.
+probabilities for unequal-probability element stages. The companion
+package samplens, in development, draws the digest as a visual sampling
+card. See `?execute` for details.
 
-`execute()` also reports when the frame could not deliver what the
-design asked for. A pool holding fewer units than the stage requested is
-selected whole, which makes the design non-self-weighting, so this is a
-warning rather than a silent adjustment. The warning names the pools,
-and its payload holds every one of them. `?execution_conditions` lists
-every such condition and the payload it carries.
+`execute()` also reports when the frame could not provide what the
+design requires. A pool with fewer units than the stage requested is
+selected in full, which makes the design non-self-weighting, so this is
+a warning rather than a silent adjustment. The warning names the pools,
+and its payload contains every one of them. `?execution_conditions`
+lists every such condition and its payload.
 
 ## Checking a design before drawing
 
@@ -793,11 +794,12 @@ plan <- sampling_design() |>
     draw(n = 6)
 
 validate_frame(plan, villages)
-#> Stage 2: the take exceeds the pool population in 1 of 4
+#> Stage 2: the sample size exceeds the number of units in 1 of 4
 #> candidate pools.
-#> ℹ Short pools: "v3".
-#> ℹ `execute()` takes every unit of a short pool and warns.
-#>   Inspect with `frame_summary(design, frame, detail = "pool")`.
+#> ℹ Pools with too few units: "v3".
+#> ℹ Under `on_capped = "warn"`, `execute()` selects every unit of
+#>   such a pool, with a warning. See `frame_summary(design, frame,
+#>   detail = "pool")` for the pools.
 frame_summary(plan, villages)[c("stage", "n_pools", "n_capped", "n_target")]
 #> # A tibble: 2 × 4
 #>   stage n_pools n_capped n_target
@@ -810,7 +812,7 @@ The `pool_key` column of
 `frame_summary(plan, villages, detail = "pool")` names the short pools
 as `execute()` will. By default `execute()` takes every unit of a short
 pool and warns. With `on_capped = "error"` in the stage's `draw()`, it
-refuses before anything is drawn.
+stops with an error before anything is drawn.
 
 ``` r
 strict <- sampling_design() |>
@@ -822,22 +824,22 @@ strict <- sampling_design() |>
 
 execute(strict, villages, seed = 1)
 #> Error in `execute()`:
-#> ! Stage 2: the take exceeds the pool population in 1 of 4
-#>   candidate pools.
-#> ℹ Short pools: "v3".
-#> ℹ The stage sets `on_capped = "error"`, so nothing was drawn.
-#> ℹ Lower the take, merge the short pools in the frame, or set
-#>   `on_capped = "warn"` to take every unit of a short pool.
+#> ! Stage 2: the sample size exceeds the number of units in
+#>   1 of 4 candidate pools.
+#> ℹ Pools with too few units: "v3".
+#> ℹ The stage has `on_capped = "error"`, so no unit was selected.
+#> ℹ Reduce the sample size, merge these pools in the frame, or set
+#>   `on_capped = "warn"` to select every unit of such a pool.
 ```
 
 A requirement of the protocol, such as two villages and five households
 in each, can be written as a design with the default method and compared
-with the design to field. `compare_designs()` matches pools by the frame
-rows they hold and compares each pool's take. The selection methods and
-measures of size are listed side by side but do not enter the verdict.
-With `level = "expectations"` it compares the inclusion probability of
-every unit instead, or its expected number of hits under a design drawn
-with replacement.
+with the design to field. `compare_designs()` matches pools by their
+frame rows and compares each pool's sample size. The selection methods
+and measures of size are listed side by side but do not enter the
+verdict. With `level = "expectations"` it compares the inclusion
+probability of every unit instead, or its expected number of hits under
+a design drawn with replacement.
 
 ``` r
 requirement <- sampling_design() |>
@@ -867,8 +869,8 @@ compare_designs(requirement, plan, villages, key = household)
 #>   stage 1 mos     none    size
 ```
 
-The plan takes six households in each village where the requirement asks
-for five, and the comparison names the villages.
+Under `plan`, six households are selected in each village, and five
+under `requirement`. `compare_designs()` reports the villages concerned.
 
 ## Validation
 

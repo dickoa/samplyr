@@ -1,6 +1,7 @@
-#' The assignment record this package knows how to read
+#' The assignment algorithm readable by this package
 #'
-#' Quotas belong to this algorithm, so a record naming another is refused.
+#' Quotas are defined by this algorithm, so a record naming another is
+#' rejected.
 #' @noRd
 panel_record_algorithm <- "blocked_random_quota"
 
@@ -10,14 +11,14 @@ panel_record_algorithm <- "blocked_random_quota"
 #' @noRd
 supported_panel_record_versions <- 8L
 
-#' Read an assignment record under the law it names
+#' Read an assignment record under the algorithm it names
 #'
-#' Checks algorithm and version, then normalizes, then validates fields, and
-#' the order matters. `NULL` in is `NULL` out.
-#' @return The normalized record, which every later reader should use.
+#' Checks algorithm and version, then normalizes, then validates fields, in
+#' that order. `NULL` in is `NULL` out.
+#' @return The normalized record, to be used by every later function.
 #' @noRd
-#' @param receipt `TRUE` for the record of a receipt, whose schedule carries
-#'   no occasion index, since replay numbers the occasions again.
+#' @param receipt `TRUE` for the record of a receipt, whose schedule has no
+#'   occasion index, since the occasions are numbered again at replay.
 prepare_panel_record <- function(
   record,
   what,
@@ -44,7 +45,8 @@ prepare_panel_record <- function(
   record
 }
 
-#' @param record The assignment record, or `NULL` for a sample drawn whole.
+#' @param record The assignment record, or `NULL` for a sample drawn without
+#'   panels.
 #' @noRd
 check_panel_record_supported <- function(record, what, call = caller_env()) {
   if (is_null(record)) {
@@ -55,12 +57,12 @@ check_panel_record_supported <- function(record, what, call = caller_env()) {
     shown <- describe_record_value(record)
     abort_samplyr(
       c(
-        "{what} is computed from the panel assignment, and this sample's
-         assignment record is not a record.",
-        "x" = "The receipt carries {shown} where the assignment belongs.",
-        "i" = "An assignment record is a set of named fields. A bare value
-               states neither the algorithm it was made under nor the version
-               that fixes what its fields mean."
+        "{what} requires the panel assignment record of this sample, and
+         that record is not valid.",
+        "x" = "The receipt has {shown} in place of the assignment.",
+        "i" = "An assignment record is a set of named fields, with the
+               algorithm of the assignment and the version that defines the
+               fields."
       ),
       class = "samplyr_error_panel_record_malformed",
       call = call
@@ -71,13 +73,13 @@ check_panel_record_supported <- function(record, what, call = caller_env()) {
   if (!identical(algorithm, panel_record_algorithm)) {
     abort_samplyr(
       c(
-        "{what} is computed from the panel assignment, and this sample's
-         assignment was not made by an algorithm it can read.",
+        "{what} requires the panel assignment record of this sample, and
+         that record names an algorithm this version cannot read.",
         "x" = "The record names {.val {algorithm %||% NA_character_}}, and
-               {.val {panel_record_algorithm}} is what this version knows.",
-        "i" = "The quotas of one algorithm are not the quotas of another, so
-               reading them across would state a probability law the sample
-               was not drawn under."
+               this version reads {.val {panel_record_algorithm}}.",
+        "i" = "The quotas of one algorithm have another meaning under a
+               different algorithm, so the inclusion probabilities would be
+               wrong."
       ),
       class = "samplyr_error_panel_record_unsupported",
       call = call
@@ -95,17 +97,18 @@ check_panel_record_supported <- function(record, what, call = caller_env()) {
   ) {
     reason <- if (version == 7) {
       "The record is version 7, which writes the keys of its units by an
-       earlier rule, so they may name none of this sample's units. This build
-       reads version {supported_panel_record_versions}."
+       earlier rule, so they may identify none of the units of this sample.
+       This version of samplyr reads version
+       {supported_panel_record_versions}."
     } else {
       "The record is version {version}, which indexes its schedule by
-       occasion. This build reads version {supported_panel_record_versions},
-       indexed by period and subround."
+       occasion. This version of samplyr reads version
+       {supported_panel_record_versions}, indexed by period and subround."
     }
     abort_samplyr(
       c(
-        "{what} is computed from the panel assignment, and this sample's
-         assignment record is older than this version of samplyr reads.",
+        "{what} requires the panel assignment record of this sample, and
+         that record is older than the versions supported by samplyr.",
         "x" = reason,
         "i" = "Execute the design again to write a current record."
       ),
@@ -117,11 +120,11 @@ check_panel_record_supported <- function(record, what, call = caller_env()) {
   if (stated && version > max(supported_panel_record_versions)) {
     abort_samplyr(
       c(
-        "{what} is computed from the panel assignment, and this sample's
-         assignment record is newer than this version of samplyr.",
-        "x" = "The record is version {version}. This build reads
+        "{what} requires the panel assignment record of this sample, and
+         that record is newer than this version of samplyr.",
+        "x" = "The record is version {version}. This version of samplyr reads
                {supported_panel_record_versions}.",
-        "i" = "Install a samplyr new enough to have written it."
+        "i" = "Install the version of samplyr that wrote it, or a later one."
       ),
       class = "samplyr_error_panel_record_unsupported",
       call = call
@@ -135,22 +138,23 @@ check_panel_record_supported <- function(record, what, call = caller_env()) {
   }
   abort_samplyr(
     c(
-      "{what} is computed from the panel assignment, and this sample's
-       assignment record does not state a version this build can read.",
-      "x" = "The record states {shown}. This build reads
+      "{what} requires the panel assignment record of this sample, and
+       that record does not state a version supported by samplyr.",
+      "x" = "The record states {shown}. This version of samplyr reads
              {supported_panel_record_versions}.",
-      "i" = "The version fixes which probability law a block's quotas encode,
-             so an unrecognized one cannot be read as the current one."
+      "i" = "The version defines the meaning of the quotas of a block, so an
+             unknown version cannot be read as the current one."
     ),
     class = "samplyr_error_panel_record_unsupported",
     call = call
   )
 }
 
-#' The record a receipt states, without any pools it carries
+#' The record of a receipt, without its pools
 #'
-#' Replay draws the pools again from the design, the frames and the seed, and
-#' never reads pools a receipt lists, so they are not judged either.
+#' `replay_design()` draws the pools again from the design, the frames and
+#' the seed, and never reads the pools of a receipt, so they are not checked
+#' either.
 #' @noRd
 receipt_panel_record <- function(record) {
   if (is.list(record) && !is.data.frame(record)) {
@@ -170,19 +174,20 @@ prepare_receipt_record <- function(record, what, call = caller_env()) {
   )
 }
 
-#' The schedule of a saved record, as the assignment wrote it
+#' The schedule of a saved record, as written at assignment
 #'
-#' Activation reads the schedule by panel and occasion, so a value outside
+#' The schedule is read by panel and occasion at activation, so a value outside
 #' the record's panels, a missing activation flag or a grid with rows left
-#' out would fail inside base R or read the wrong panels. Each value is
+#' out would cause an error inside base R or the activation of the wrong
+#' panels. Each value is
 #' checked as stored before any is converted. The schedule is then rebuilt by
 #' the rules `execute()` applies to a `panels` schedule and must come out as
 #' stored: the complete grid of the record's panels by its occasions, with
-#' the `r_min` and block size the record states. A receipt's schedule is read
-#' the same way, without the occasion index, and must give the checksum the
-#' receipt records. A receipt that records a checksum carries its schedule.
-#' @return For a receipt, the schedule as a typed table, which replay reads
-#'   in place of the stored rows. For a saved sample, the schedule unchanged.
+#' the `r_min` and block size of the record. A receipt's schedule is read the
+#' same way, without the occasion index, and must match the checksum recorded
+#' in the receipt. A receipt that records a checksum has its schedule.
+#' @return For a receipt, the schedule as a typed table, read at replay in
+#'   place of the stored rows. For a saved sample, the schedule unchanged.
 #'   `NULL` without a schedule.
 #' @noRd
 check_panel_record_schedule <- function(
@@ -208,7 +213,7 @@ check_panel_record_schedule <- function(
   ) {
     if (receipt && length(checksum) > 0L) {
       refuse(
-        "must carry the schedule its {.field schedule_checksum} was computed
+        "must contain the schedule its {.field schedule_checksum} was computed
          from",
         checksum
       )
@@ -268,13 +273,13 @@ check_panel_record_schedule <- function(
     }
     cells <- function(name) lapply(schedule, function(row) row[[name]])
   } else {
-    refuse("must carry its schedule as a table of rows", schedule)
+    refuse("must contain its schedule as a table of rows", schedule)
   }
   missing <- Filter(Negate(has), fields)
   if (length(missing) > 0L) {
     refuse(
       paste0(
-        "must carry the {.field ",
+        "must contain the {.field ",
         missing[[1L]],
         "} field on every ",
         "row of its schedule"
@@ -286,8 +291,8 @@ check_panel_record_schedule <- function(
   if (!(length(k) == 1L && is_integerish_numeric(k) && k >= 1)) {
     refuse("must state its {.field panels} count", k)
   }
-  # One whole number of 1 or more per row, checked before it is converted,
-  # so "1" or 1.5 is refused rather than coerced.
+  # One integer of 1 or more per row, checked before it is converted,
+  # so "1" or 1.5 is rejected rather than coerced.
   numbered <- function(
     name,
     top = .Machine$integer.max,
@@ -392,8 +397,8 @@ check_panel_record_schedule <- function(
   if (inherits(rebuilt, "samplyr_error")) {
     abort_samplyr(
       c(
-        "{what} is computed from the panel assignment, and this sample's
-         assignment record carries a schedule no assignment writes.",
+        "{what} requires the panel assignment record of this sample, and
+         the schedule of that record is not valid.",
         "x" = "{cli::ansi_strip(conditionMessage(rebuilt))}",
         "i" = "Execute the design again to write a current record."
       ),
@@ -422,7 +427,7 @@ check_panel_record_schedule <- function(
   ) {
     refuse(
       paste0(
-        "must carry the complete grid of its ",
+        "must contain the complete grid of its ",
         k,
         " panels by its ",
         "occasions, each occasion numbered in order of period and ",
@@ -469,8 +474,8 @@ check_panel_record_schedule <- function(
     if (!identical(stated, schedule_checksum(given))) {
       abort_samplyr(
         c(
-          "{what} is computed from the panel assignment, and this design
-           file's schedule is not the one its execution recorded.",
+          "{what} requires the panel assignment record, and the schedule of
+           this design file differs from the one recorded at execution.",
           "x" = "The schedule's MD5 checksum does not match its
                  {.field schedule_checksum}, so a row was changed, added or
                  removed after the file was written.",
@@ -522,12 +527,12 @@ schedule_checksum <- function(schedule) {
 #' @noRd
 checked_schedules <- new.env(parent = emptyenv())
 
-#' The pools of a saved sample's record, as the assignment wrote them
+#' The pools of a saved sample's record, as written at assignment
 #'
-#' Readers index blocks and quotas by position, so a pool laid out another way
-#' would be read as a different probability law, or fail inside base R. A
-#' receipt carries no pools, and a record without them is left to the
-#' coverage check of its reader.
+#' Blocks and quotas are indexed by position, so a pool laid out another way
+#' would be read as a different probability distribution, or fail inside
+#' base R. A receipt has no pools, and a record without them is checked for
+#' coverage where it is read.
 #' @noRd
 check_panel_record_pools <- function(record, what, call = caller_env()) {
   pools <- record$pools
@@ -537,8 +542,8 @@ check_panel_record_pools <- function(record, what, call = caller_env()) {
   refuse <- function(problem, env = caller_env()) {
     abort_samplyr(
       c(
-        "{what} is computed from the panel assignment, and this sample's
-         assignment record lists its pools in a form no assignment writes.",
+        "{what} requires the panel assignment record of this sample, and
+         the pools of that record are not in a valid form.",
         "x" = problem,
         "i" = "Execute the design again to write a current record."
       ),
@@ -624,9 +629,9 @@ check_panel_record_pools <- function(record, what, call = caller_env()) {
   invisible(NULL)
 }
 
-#' What a record has to carry to be one
+#' The fields required in an assignment record
 #'
-#' A record missing its stage, unit or identity columns is refused, not
+#' A record missing its stage, unit or identity columns is rejected, not
 #' filled in. Of these fields only `assignment_stage` can come from a design
 #' file. Pools are not checked.
 #' @noRd
@@ -710,7 +715,7 @@ check_panel_record_fields <- function(record, what, call = caller_env()) {
   ) {
     abort_panel_record_malformed(
       "must state {.field small_pool_policy} as {.val error} unless the
-       master declared a schedule of its own",
+       master declared a schedule",
       policy,
       what = what,
       call = call
@@ -750,7 +755,7 @@ valid_record_columns <- function(x, allow_none) {
 }
 
 #' @param requirement A cli clause completing "A version-3 panel assignment".
-#' @param stated The value the record carries.
+#' @param stated The value in the record.
 #' @noRd
 abort_panel_record_malformed <- function(
   requirement,
@@ -761,17 +766,17 @@ abort_panel_record_malformed <- function(
   shown <- describe_record_value(stated)
   abort_samplyr(
     c(
-      "{what} is computed from the panel assignment, and this sample's
-       assignment record does not carry the version it states.",
+      "{what} requires the panel assignment record of this sample, and
+       that record does not match the version it states.",
       "x" = paste0(
         "A version-{supported_panel_record_versions} panel
              assignment ",
         requirement,
         ". This record states {shown}."
       ),
-      "i" = "The version fixes which fields the record carries and what they
-             mean, so a record numbered {supported_panel_record_versions} is
-             read as that version rather than repaired into it."
+      "i" = "The version defines the fields of the record and their meaning,
+             so a record numbered {supported_panel_record_versions} is read
+             as that version and is not repaired."
     ),
     class = "samplyr_error_panel_record_malformed",
     call = call

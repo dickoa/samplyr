@@ -10,7 +10,7 @@ A tibble with 107,250 rows and 12 columns:
 \item{ea_id}{Integer. Unique preEA identifier from the WorldPop source}
 \item{province}{Factor. Province name (10 provinces)}
 \item{district}{Factor. District name within province (91 districts)}
-\item{ward_pcode}{Character. Ward P-code carried by the source preEA
+\item{ward_pcode}{Character. Ward P-code given in the source preEA
 product (e.g. "ZW150104")}
 \item{urban_rural}{Factor. Modeled urban/rural classification based on
 building density and calibrated to GHS-DUC provincial shares}

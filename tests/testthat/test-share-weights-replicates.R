@@ -94,9 +94,9 @@ test_that("sharing inside the replication differs from sharing after it", {
   expect_equal(inside, 25.45372, tolerance = 1e-5)
 })
 
-## What the exported object carries
+## Contents of the exported object
 
-test_that("the export is a target-row replicate design with the source's structure", {
+test_that("as_svrepdesign() returns a replicate design over the target rows with the structure of the source design", {
   skip_if_not_installed("survey")
   source <- gwsm_rep_source()
   shared <- gwsm_rep_shared(source)
@@ -128,7 +128,7 @@ test_that("the base weights of the export are the shared weights", {
   expect_equal(sum(stats::weights(rep_design, type = "sampling")), 80)
 })
 
-test_that("the export records the transformation it came through", {
+test_that("as_svrepdesign() records the weight sharing in the design", {
   skip_if_not_installed("survey")
   shared <- gwsm_rep_shared()
   rep_design <- as_svrepdesign(shared, type = "JKn")
@@ -139,7 +139,7 @@ test_that("the export records the transformation it came through", {
   expect_identical(note$n_source_rows, 12L)
 })
 
-test_that("srvyr's replicate bridge reaches the same design", {
+test_that("the srvyr replicate conversion returns the same design", {
   skip_if_not_installed("survey")
   skip_if_not_installed("srvyr")
   shared <- gwsm_rep_shared()
@@ -154,7 +154,7 @@ test_that("srvyr's replicate bridge reaches the same design", {
 
 ## Alignment
 
-test_that("a reordered target sample exports through key realignment", {
+test_that("a reordered target sample is exported after realignment on the keys", {
   skip_if_not_installed("survey")
   shared <- gwsm_rep_shared()
   reordered <- shared[rev(seq_len(nrow(shared))), ]
@@ -179,12 +179,12 @@ test_that("a reordered target sample exports through key realignment", {
   expect_gt(length(unique(straight_w)), 1L)
 })
 
-test_that("a replicate type whose scale is not one keeps that scale", {
+test_that("the scale of a replicate type is kept when it is not 1", {
   skip_if_not_installed("survey")
   source <- gwsm_rep_source()
   shared <- gwsm_rep_shared(source)
 
-  # JKn leaves scale at 1, so only bootstrap can show a preserved scale.
+  # JKn keeps scale at 1, so only bootstrap can show a preserved scale.
   source_rep <- as_svrepdesign(source, type = "bootstrap")
   rep_design <- as_svrepdesign(shared, type = "bootstrap")
 
@@ -192,7 +192,7 @@ test_that("a replicate type whose scale is not one keeps that scale", {
   expect_identical(rep_design$scale, source_rep$scale)
 })
 
-test_that("an altered shared sample is caught by the tampering gate", {
+test_that("an altered shared sample is rejected by the integrity check", {
   skip_if_not_installed("survey")
   shared <- gwsm_rep_shared()
 
@@ -211,7 +211,7 @@ test_that("an altered shared sample is caught by the tampering gate", {
   )
 })
 
-test_that("the tampering advice does not point a shared sample at a refusal", {
+test_that("the integrity error does not recommend a call that is rejected", {
   skip_if_not_installed("survey")
   shared <- gwsm_rep_shared()
   tampered <- shared
@@ -221,12 +221,12 @@ test_that("the tampering advice does not point a shared sample at a refusal", {
     as_svrepdesign(tampered, type = "JKn"),
     condition = function(e) e
   ))
-  # A shared sample refuses a second phase, so advice must not suggest one.
+  # A second phase is rejected for a shared sample, so the hint must not suggest one.
   expect_match(msg, "share_weights")
   expect_no_match(msg, "run a second phase")
 })
 
-test_that("an altered retained source is caught by the alignment check", {
+test_that("an altered retained source is rejected by the alignment check", {
   skip_if_not_installed("survey")
   shared <- gwsm_rep_shared()
 
@@ -281,7 +281,7 @@ test_that("sharing makes no replicate method more exact", {
   expect_false(is.null(attr(quiet, "samplyr_systematic_variance")))
 })
 
-test_that("both routes take a shared sample, by different constructions", {
+test_that("both exports accept the result of share_weights(), by different constructions", {
   skip_if_not_installed("survey")
   shared <- gwsm_rep_shared()
 
@@ -335,11 +335,11 @@ test_that("RWYB Poisson factors propagate through the recorded sharing operator"
   )
 })
 
-test_that("a shared census exports with zero variance under every type", {
+# survey's jackknife gave the source census no replicate column, and the
+# shared export failed in survey's constructor with "missing value where
+# TRUE/FALSE needed".
+test_that("the result of share_weights() on a census is exported with variance 0 for every type", {
   skip_if_not_installed("survey")
-  # survey's jackknife gave the source census no replicate column, and the
-  # shared export failed in survey's constructor with "missing value where
-  # TRUE/FALSE needed".
   frame <- data.frame(id = 1:8, g = rep(c("a", "b"), 4), y = 1:8)
   source <- execute(sampling_design() |> draw(frac = 1), frame, seed = 1)
   shared <- share_weights(
@@ -373,25 +373,45 @@ test_that("a shared census exports with zero variance under every type", {
   expect_setequal(checked, c("auto", "JK1", "bootstrap", "rwyb"))
 })
 
-test_that("a shared sample with no rows is refused by the replicate route", {
+test_that("as_svrepdesign() rejects the result of share_weights() with no rows", {
   skip_if_not_installed("survey")
-  source <- sampling_design() |>
-    draw(n = 10) |>
-    execute(data.frame(s = 1:20), seed = 1)
-  # The links reach no selected source unit.
-  shared <- share_weights(
-    source,
-    targets = data.frame(t = 1:3),
-    links = data.frame(s = 30:32, t = 1:3),
-    by = c(s = "s"),
-    to = c(t = "t"),
-    within = NULL,
-    multiplicity = complete_links()
+  frame <- data.frame(s = 1:20)
+  share <- function(source, links) {
+    share_weights(
+      source,
+      targets = data.frame(t = 1:3),
+      links = links,
+      by = c(s = "s"),
+      to = c(t = "t"),
+      within = NULL,
+      multiplicity = complete_links()
+    )
+  }
+  designs <- list(
+    sampling_design() |> draw(n = 10),
+    sampling_design() |> draw(method = "bernoulli", frac = 0.5)
   )
-  expect_identical(nrow(shared), 0L)
-  expect_error(
-    as_svrepdesign(shared, type = "bootstrap", replicates = 10),
-    class = "samplyr_error_svrep_conversion_failed"
+  for (design in designs) {
+    source <- execute(design, frame, seed = 1)
+    # The links reach no selected source unit.
+    shared <- share(source, data.frame(s = 30:32, t = 1:3))
+    expect_identical(nrow(shared), 0L)
+    cnd <- expect_error(
+      as_svrepdesign(shared, type = "rwyb", replicates = 10),
+      class = "samplyr_error_svrep_conversion_failed"
+    )
+    expect_match(conditionMessage(cnd), "Check that `by`", fixed = TRUE)
+    # The recovery: links whose keys are the identifiers of the source units.
+    linked <- share(source, data.frame(s = source$s[1:3], t = 1:3))
+    expect_s3_class(
+      as_svrepdesign(linked, type = "rwyb", replicates = 10),
+      "svyrep.design"
+    )
+  }
+  # The linearized export of the SRS source keeps the source units as rows.
+  shared <- share(
+    execute(designs[[1]], frame, seed = 1),
+    data.frame(s = 30:32, t = 1:3)
   )
   expect_s3_class(
     suppressWarnings(

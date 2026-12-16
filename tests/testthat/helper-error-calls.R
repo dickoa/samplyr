@@ -22,7 +22,7 @@ record_error_call <- function(cnd) {
         ""
       )
       entry <- fns[1L]
-      # The frames that lead to the refusal, for the report.
+      # The frames that lead to the error, for the report.
       path <- paste(
         utils::tail(unique(fns[!grepl("abort", fns)]), 4L),
         collapse = " > "

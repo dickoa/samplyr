@@ -46,7 +46,7 @@ srs_design <- function(n) sampling_design() |> draw(n = n)
 
 ## T1. The seed
 
-test_that("a seed gives the same columns again and leaves the session's stream", {
+test_that("a seed gives the same columns again and leaves the session's stream unchanged", {
   skip_if_not_installed("survey")
   s <- execute(srs_design(40), aligned_frame(), seed = 1)
   export <- function(seed) {
@@ -116,9 +116,7 @@ test_that("seeded exports of the two phases have the covariance of the mapped ph
     u1 <- d1$.weight * d1$x
     u2 <- d2$.weight * d2$y
     # SRS of 60 from 300: (1 - f) n / (n - 1) (I - J / n) on u1. A phase-2
-    # stratum of fixed size meets it with its values centered, plus its
-    # mean on every phase-1 unit of the stratum, in the phase-2 fraction.
-    # The second part is zero when the stratum is the whole first phase.
+    # stratum adds its centered values and its mean, zero on the whole phase 1.
     centered1 <- u1 - mean(u1)
     hand <- if (case$center) {
       pool1 <- if (is_null(case$pool)) rep(1L, nrow(d1)) else d1[[case$pool]]
@@ -151,7 +149,7 @@ test_that("seeded exports of the two phases have the covariance of the mapped ph
 ## phase-1 row of each phase-2 row, less the mean over the phase-2 rows of
 ## its stratum, plus the mean over the phase-1 rows of that stratum.
 aligned_dense <- function(s1, s2, pool) {
-  built <- build_twophase_variance_form(s2, psd = "refuse")
+  built <- build_twophase_variance_form(s2, psd = "no_projection")
   input1 <- build_variance_input(s1)
   sigma1 <- variance_form_dense(build_variance_form(input1))
   row1 <- as.data.frame(s2)$.phase1_row
@@ -240,16 +238,20 @@ test_that("an unequal-probability first phase keeps the mapped covariance", {
     s2 <- execute(second, s1, seed = 100 + seed)
     dense <- aligned_dense(s1, s2, "g")
     semidefinite <- dense$conditional_min > -1e-10
-    # Refused, the construction exists on the samples where the difference
-    # is semidefinite, and on no other.
-    refused <- replication_record(aligned_export(s2, seed = 11, psd = "refuse"))
+    # With psd = "error", the construction exists on the samples where the
+    # difference is semidefinite, and on no other.
+    refused <- replication_record(aligned_export(
+      s2,
+      seed = 11,
+      psd = "no_projection"
+    ))
     expect_identical(
       refused$phase1_aligned,
       semidefinite,
       label = paste("seed", seed)
     )
     # Projected, as by default, it exists on every sample, and the record
-    # says where the projection changed something.
+    # shows where the projection changed something.
     rep2 <- aligned_export(s2, seed = 11)
     expect_true(replication_record(rep2)$phase1_aligned)
     expect_identical(
@@ -292,11 +294,11 @@ test_that("an unequal-probability first phase keeps the mapped covariance", {
 })
 
 ## The two-phase form less the mapped phase-1 form can be indefinite. The
-## independent part then follows `psd`: refused, the design is not aligned,
-## and projected, it is, with a variance at or above the form's. The
-## fixtures are checked to be such samples. Oracle, rung 2: the dense forms
-## and the projection written in aligned_dense().
-test_that("an indefinite part is projected or refused as psd says", {
+## independent part then follows `psd`: with an error the design is not
+## aligned, and projected it is, with a variance at or above the form's. The
+## fixtures are checked to be such samples. Oracle, rung 2: the dense forms and
+## the projection written in aligned_dense().
+test_that("an indefinite part is projected or an error, as set by psd", {
   skip_if_slow()
   skip_if_not_installed("survey")
   frame <- aligned_frame()
@@ -334,7 +336,12 @@ test_that("an indefinite part is projected or refused as psd says", {
       variance_options = list(exact_vcov = TRUE)
     ))
 
-    refused <- aligned_export(s2, replicates = 300, seed = 3, psd = "refuse")
+    refused <- aligned_export(
+      s2,
+      replicates = 300,
+      seed = 3,
+      psd = "no_projection"
+    )
     expect_false(replication_record(refused)$phase1_aligned, info = name)
     expect_null(replication_record(refused)$phase1_projected)
     expect_equal(variance(refused), form, info = name)
@@ -420,7 +427,7 @@ test_that("a seed does not change the variance of a two-phase total", {
 
 test_that("a second phase without the construction is flagged, not aligned", {
   skip_if_slow()
-  # `phase1_aligned`, and `phase1_projected` beside it.
+  # `phase1_aligned`, and `phase1_projected` with it.
   skip_if_not_installed("survey")
   frame <- aligned_frame()
   flag <- function(p1, p2, type = "gen_boot", ...) {
@@ -441,9 +448,8 @@ test_that("a second phase without the construction is flagged, not aligned", {
     draw(n = 60, method = "pps_sampford", mos = size)
   brewer <- sampling_design() |>
     draw(n = 20, method = "pps_brewer", mos = size)
-  # The Horvitz-Thompson type form is indefinite on this sample, so the
-  # form and the part added to the first phase's factors are projected.
-  # The pair form is not, and needs no projection.
+  # The HT type form is indefinite here, so it and the part added to phase 1's
+  # factors are projected. The pair form needs no projection.
   expect_identical(
     flag(sampford, srs_design(20), seed = 1, twophase = "ht"),
     c(TRUE, TRUE)
@@ -459,9 +465,8 @@ test_that("a second phase without the construction is flagged, not aligned", {
     ),
     c(TRUE, FALSE)
   )
-  # A second phase across the first phase's strata whose Horvitz-Thompson
-  # type form is indefinite on this sample is projected, and so is the
-  # part added. The pair form needs neither.
+  # Across phase 1's strata, an indefinite HT type form and the part added are
+  # projected. The pair form needs neither.
   across <- function(seed, ...) {
     s1 <- execute(
       sampling_design() |> stratify_by(g) |> draw(n = 40),
@@ -473,7 +478,7 @@ test_that("a second phase without the construction is flagged, not aligned", {
       as_svrepdesign(
         s2,
         type = "gen_boot",
-        variance_options = list(psd = "refuse", twophase = "ht")
+        variance_options = list(psd = "no_projection", twophase = "ht")
       ),
       class = "samplyr_error_variance_indefinite"
     )
@@ -615,7 +620,7 @@ test_that("svrep rebuilds the replicate design of every type", {
       stratify_by(g) |>
       draw(n = 20) |>
       execute(frame, seed = 1),
-    # Every unit taken, so the replicates have no variance.
+    # Every unit selected, so the replicates have no variance.
     census = sampling_design() |> draw(n = 400) |> execute(frame, seed = 1),
     two_stage = sampling_design() |>
       add_stage() |>
@@ -692,9 +697,8 @@ test_that("svrep rebuilds the replicate design of every type", {
 
 test_that("reordering either phase leaves the columns matched", {
   skip_if_not_installed("survey")
-  # Phase 2 is stratified by group and y marks group B, so the phase-2 total
-  # of y is the phase-1 estimate of B's count: the two totals are equal on
-  # every sample, and so are the deviations of matched columns.
+  # y marks group B, a phase-2 stratum, so both totals of y equal phase 1's
+  # count of B on every sample, and so do the deviations of matched columns.
   frame <- data.frame(
     id = 1:120,
     group = rep(c("A", "B"), each = 60),

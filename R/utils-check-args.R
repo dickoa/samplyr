@@ -65,10 +65,10 @@ stray_arg_bullets <- function(name, candidates) {
   )
 }
 
-#' Refuse anything that lands in a `...` reserved for nothing
+#' Stop with an error for any argument passed in an unused `...`
 #'
 #' @param dots The caller's `...` as quosures from `enquos()`. Forcing them
-#'   would let a stray expression fail first with its own message.
+#'   would evaluate a stray expression first, with its own error message.
 #' @param candidates The arguments that follow `...`, for suggestions.
 #' @param elsewhere Arguments of another verb, named by the argument, valued
 #'   by the verb, that a user may pass here by mistake.
@@ -94,7 +94,7 @@ check_keyword_args <- function(
       )
     }
     abort_samplyr(
-      c("This function received an unexpected argument.", bullets),
+      c("This function does not accept one of the arguments given.", bullets),
       class = "samplyr_error_unknown_argument",
       call = call
     )
@@ -112,10 +112,10 @@ check_keyword_args <- function(
   )
 }
 
-#' Refuse names that belong to nobody in a `...` that is forwarded onward
+#' Stop with an error for unknown names in a `...` that is forwarded
 #'
-#' Checks against explicit accepted names, so no downstream argument is forced
-#' just to see whether it was used.
+#' Checks against an explicit list of accepted names, so no downstream
+#' argument is forced only to test whether it was used.
 #' @noRd
 check_forwarded_args <- function(
   dots,
@@ -134,10 +134,10 @@ check_forwarded_args <- function(
   if (unnamed > 0) {
     abort_samplyr(
       c(
-        "{unnamed} argument{?s} {?was/were} passed positionally into
-         {.code ...}.",
-        "i" = "{.code ...} is forwarded to {.fn {forwarded_to}}, where a
-               positional value is matched to whichever argument is still
+        "The arguments in {.code ...} must be named.",
+        "x" = "{unnamed} argument{?s} {?was/were} given by position.",
+        "i" = "{.code ...} is passed to {.fn {forwarded_to}}, where a value
+               given by position is matched to the first argument still
                free.",
         "i" = "Give every argument after the sample by name."
       ),
@@ -155,10 +155,9 @@ check_forwarded_args <- function(
   if (stray[[1]] %in% derived) {
     abort_samplyr(
       c(
-        "{.arg {stray[[1]]}} cannot be supplied here.",
+        "{.arg {stray[[1]]}} cannot be given in {.code ...}.",
         "i" = "samplyr derives {.arg {stray[[1]]}} from the executed sample
-               and its design.",
-        "i" = "It cannot be overridden through {.code ...}."
+               and its design."
       ),
       class = "samplyr_error_derived_argument",
       call = call,
@@ -177,13 +176,13 @@ check_forwarded_args <- function(
     cli::format_inline("Did you mean {.arg {suggestion}}?")
   } else {
     cli::format_inline(
-      "{.code ...} is forwarded to {.fn {forwarded_to}}; the arguments owned
-       here are {.arg {owned}}."
+      "{.code ...} is passed to {.fn {forwarded_to}}, and the arguments of
+       this function are {.arg {owned}}."
     )
   }
   abort_samplyr(
     c(
-      "This function received an unexpected argument.",
+      "This function does not accept one of the arguments given.",
       "x" = cli_literal(cli::format_inline(
         "{.arg {stray[[1]]}} is not an argument of this function or of
          {.fn {forwarded_to}}."

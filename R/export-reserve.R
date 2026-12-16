@@ -1,8 +1,9 @@
-#' Refuse an export route that would write the settled stage's correction
+#' Stop with an error for an export route that would write the finalized
+#' stage's correction
 #'
-#' A settled reserve exports by ultimate clusters from the single phase
-#' that settled it. Two phases, an occasion, shared weights and a subsample
-#' composed with its parent each build the stages one by one.
+#' A finalized reserve is exported by ultimate clusters from the single phase
+#' that was finalized. The exports of two phases, an occasion, shared weights
+#' and a subsample composed with its parent build the stages one by one.
 #' @noRd
 check_reserve_export_route <- function(x, fn_name, call = caller_env()) {
   if (holds_unfielded_units(x)) {
@@ -12,7 +13,7 @@ check_reserve_export_route <- function(x, fn_name, call = caller_env()) {
     return(invisible(NULL))
   }
   reason <- if (is_null(sample_reserve_settlement(x))) {
-    "Its reserve was settled in an earlier phase."
+    "Its reserve was finalized in an earlier phase."
   } else if (is_tbl_sample(sample_prev_phase(x)$sample)) {
     "It is the second phase of a two-phase sample."
   } else if (!is_null(sample_occasion(x))) {
@@ -25,26 +26,28 @@ check_reserve_export_route <- function(x, fn_name, call = caller_env()) {
   }
   abort_samplyr(
     c(
-      "{.fn {fn_name}} exports a settled reserve by ultimate clusters, from
-       the sample that settled it.",
+      "{.fn {fn_name}} exports a finalized reserve by ultimate clusters only,
+       from the sample in which it was finalized.",
       "x" = reason,
-      "i" = "The settled stage's finite population correction is unknown,
-             since its respondents are a random subset of a respondent count
-             the field never observed. An export that builds the stages one
-             by one would need it."
+      "i" = "The finite population correction of the finalized stage is
+             unknown, because its respondents are a random subset of a number
+             of respondents that was not observed. An export of the stages one
+             by one requires that correction."
     ),
     class = "samplyr_error_reserve_full_export",
     call = call
   )
 }
 
-#' Refuse an export route that would build the stages of recorded units
+#' Stop with an error for an export route that would build the stages of
+#' recorded units
 #'
 #' Units recorded as not fielded are exported by ultimate clusters, from the
-#' single phase that recorded them, once its last stage is drawn. Two
-#' phases, an occasion and shared weights each build the stages one by one,
-#' and those units have no rows below their stage. Before the last stage,
-#' the fielded units weigh in their own units and the others in final units.
+#' single phase in which they were recorded, once its last stage is selected.
+#' The exports of two phases, an occasion and shared weights build the stages
+#' one by one, and those units have no rows below their stage. Before the
+#' last stage, the fielded units are weighted in units of their stage and the
+#' others in final units.
 #' @noRd
 check_disposition_export_route <- function(x, fn_name, call = caller_env()) {
   last <- length(get_design(x)$stages)
@@ -65,22 +68,22 @@ check_disposition_export_route <- function(x, fn_name, call = caller_env()) {
   }
   abort_samplyr(
     c(
-      "{.fn {fn_name}} exports units recorded as not fielded by ultimate
-       clusters, from the sample that recorded them.",
+      "{.fn {fn_name}} exports a sample with units recorded as not fielded by
+       ultimate clusters only, from the sample in which they were recorded.",
       "x" = reason,
-      "i" = "Such a unit has no rows at the stages below it, which an export
-             that builds the stages one by one would need."
+      "i" = "Such a unit has no rows at the stages below it, and an export of
+             the stages one by one requires those rows."
     ),
     class = "samplyr_error_disposition_export",
     call = call
   )
 }
 
-#' What an ultimate-cluster export of a sample holds, for messages
+#' Description of an ultimate-cluster export of a sample, for messages
 #' @noRd
 ultimate_route_label <- function(x) {
   if (holds_settled_reserve(x)) {
-    "a settled reserve"
+    "a finalized reserve"
   } else {
     "a sample with units recorded as not fielded"
   }
@@ -113,12 +116,13 @@ reserve_pool_labels <- function(keys, which) {
   )
 }
 
-#' Pools with eligible units and no respondent, warned or refused
+#' Warn or stop with an error for pools with eligible units and no respondent
 #'
-#' Their weight goes to rows for their eligible nonrespondents, which a
-#' nonresponse adjustment can move to respondents. Below the reserve stage those
-#' rows would need the weights of units the field never reached, so a sample
-#' that drew a stage after settling is refused instead.
+#' Their weight goes to rows for their eligible nonrespondents, from which a
+#' nonresponse adjustment can move it to respondents. Below the reserve stage
+#' those rows would require the weights of units never contacted in the
+#' field, so a sample with a stage selected after finalization stops with an
+#' error instead.
 #' @noRd
 check_reserve_respondents <- function(
   pools,
@@ -136,16 +140,16 @@ check_reserve_respondents <- function(
   if (!identical(as.integer(record$stage), as.integer(max(stages)))) {
     abort_samplyr(
       c(
-        "{.fn {fn_name}} cannot export a pool with no respondent once a
+        "{.fn {fn_name}} cannot export a pool without a respondent after a
          stage below its reserve is drawn.",
-        "x" = "{cli::qty(n)}{?This pool holds/These pools hold} eligible
-               units or units of unknown eligibility, and no interview.",
+        "x" = "{cli::qty(n)}{?This pool has/These pools have} eligible units or
+               units of unknown eligibility, and no interview.",
         shown,
-        "i" = "Its nonrespondents' rows would carry a count of stage
-               {record$stage} units into a design weighted in units of
-               stage {max(stages)}, which the field never reached there.",
-        "i" = "Export the settled sample before drawing the next stage, or
-               combine that stratum with a neighbor in the design."
+        "i" = "The rows of the nonrespondents would count stage {record$stage}
+               units in a design weighted in units of stage {max(stages)}, and
+               no stage {max(stages)} unit was reached in such a pool.",
+        "i" = "Export the finalized sample before drawing the next stage, or
+               merge that stratum with an adjacent stratum in the design."
       ),
       class = "samplyr_error_reserve_no_respondent",
       call = call
@@ -155,15 +159,15 @@ check_reserve_respondents <- function(
     c(
       "{n} pool{?s} ha{?s/ve} eligible units and no respondent.",
       shown,
-      "i" = "Each is exported as one row per eligible unit that did not
-             respond, coded as an eligible non-interview, which together
-             carry the pool's estimated eligible weight. Their analysis
-             variables hold {.code NA}, so estimates need
-             {.code na.rm = TRUE}.",
-      "i" = "Estimates leave that weight out until a nonresponse adjustment
-             or a calibration moves it to respondents, such as
-             {.fn svrep::redistribute_weights} on a replicate design or
-             {.fn survey::calibrate}."
+      "i" = "In each such pool, every eligible unit that did not respond is
+             exported as one row, coded as an eligible noninterview, and these
+             rows sum to the estimated eligible weight of the pool. Their
+             analysis variables are {.code NA}, so estimates require {.code
+             na.rm = TRUE}.",
+      "i" = "That weight is excluded from estimates until a nonresponse
+             adjustment or a calibration transfers it to respondents, for
+             example with {.fn svrep::redistribute_weights} on a replicate
+             design or {.fn survey::calibrate}."
     ),
     class = "samplyr_warning_reserve_no_respondent",
     call = call
@@ -171,23 +175,24 @@ check_reserve_respondents <- function(
   invisible(NULL)
 }
 
-#' Rows that stand for the attempted units a settlement drops
+#' Rows that represent the attempted units dropped at finalization
 #'
-#' Each pool adds one row per dropped unit its estimate counts, from the
-#' units the settlement records, at the weight of the stages above times
-#' `N / (k - s - u)`, so its weights sum to `N` at every stage. A pool with
-#' respondents adds its ineligible units, since its respondents carry its
-#' eligible nonrespondents. A pool with no respondent adds its ineligible
-#' units and its eligible nonrespondents, which then carry its estimated
-#' eligible count, coded as non-interviews. A pool whose attempted units are
-#' all of unknown eligibility shares its estimate among them: as eligible
-#' nonrespondents when the estimate is positive, as ineligible units when it
-#' is zero. When the estimate is positive and below `N`, one more row with no
-#' recorded unit (0 in `unit_col`) carries its estimated ineligible units, so
-#' its weights sum to `N` too. `unit_col` names the column that gives each
-#' row's recorded unit,
-#' a name free in `df`. `unit_vars` are columns constant within a unit, such
-#' as the first stage's zone, which each row takes from its recorded unit.
+#' For each pool, one row is added per dropped unit counted in its estimate,
+#' from the units recorded in the settlement, at the weight of the stages above
+#' times `N / (k - s - u)`, so the weights of the pool sum to `N` at every
+#' stage. For a pool with respondents, its ineligible units are added, because
+#' the weights of its respondents account for its eligible nonrespondents. For a
+#' pool with no respondent, its ineligible units and its eligible nonrespondents
+#' are added, and the eligible nonrespondents account for the estimated eligible
+#' count, coded as non-interviews. When all attempted units of a pool are of
+#' unknown eligibility, the estimate is divided among them: as eligible
+#' nonrespondents when the estimate is positive, as ineligible units when it is
+#' zero. When the estimate is positive and below `N`, one more row with no
+#' recorded unit (0 in `unit_col`) accounts for the estimated ineligible units,
+#' so the weights sum to `N` too. `unit_col` is the column that identifies the
+#' recorded unit of each row, a name free in `df`. `unit_vars` are columns
+#' constant within a unit, such as the first stage's zone, whose values each row
+#' copies from its recorded unit.
 #' @noRd
 reserve_unit_rows <- function(df, record, unit_col, unit_vars = character(0)) {
   pools <- record$pools
@@ -230,9 +235,9 @@ reserve_unit_rows <- function(df, record, unit_col, unit_vars = character(0)) {
     }
     out
   }
-  # The ineligible share of a pool whose units are all unknown has no unit
-  # of its own, so its row names the pool, with the zone of a unit of it.
-  shared <- unknown_only & positive & first
+  # The ineligible share of a pool whose units are all unknown has no
+  # separate unit, so its row identifies the pool and one unit's zone.
+  shared <- unknown_only & positive
   shared[shared] <- !duplicated(pool[shared])
   rest <- (pools$N - pools$eligible)[pool]
   shared <- shared & rest > 0
@@ -249,7 +254,7 @@ reserve_unit_rows <- function(df, record, unit_col, unit_vars = character(0)) {
   )
 }
 
-#' Rows that carry the keys of the given pools, with their certainty
+#' Rows that have the keys of the given pools, with their certainty
 #' @noRd
 reserve_key_rows <- function(df, record, rows) {
   out <- vctrs::vec_init(df, length(rows))
@@ -283,19 +288,19 @@ reserve_category_value <- function(x, n, code, word) {
   rep(word, n)
 }
 
-#' Export a settled reserve by ultimate clusters
+#' Export a finalized reserve by ultimate clusters
 #'
 #' The first stage's units are the clusters, its variance strata the strata
 #' (its stratification, crossed with the zones of a zoned plan or replaced by
-#' the variance groups of a plan drawing one unit per zone), with no finite
-#' population correction. Every later stage,
-#' the settled one included, is carried in the unit totals. A first-stage
-#' reserve adds its ineligible units as rows, so the eligible count it
-#' estimates enters the variance. A unit taken with certainty is a stratum
-#' of its own, as in an occasion, and a reserve at the stage below it is
-#' exported as a first-stage reserve of that stratum. A certainty unit not
-#' fielded is a census stratum, which `census_fpc = TRUE` gives a correction
-#' of one unit out of one so that survey reads no variance there.
+#' the variance strata of a plan with one unit per zone), with no finite
+#' population correction. The unit totals include every later stage, the
+#' finalized one included. For a first-stage reserve, its ineligible units
+#' are added as rows, so the estimated eligible count enters the variance. A
+#' unit selected with certainty is a separate stratum, as in an occasion, and
+#' a reserve at the stage below it is exported as a first-stage reserve of
+#' that stratum. A certainty unit not fielded is a census stratum, which
+#' `census_fpc = TRUE` gives a correction of one unit out of one so that
+#' survey computes no variance there.
 #' @noRd
 build_reserve_svydesign <- function(
   x,
@@ -330,7 +335,7 @@ build_reserve_svydesign <- function(
   # An added row keeps its primary unit's zone, read from the unit itself
   # since the unit may have no row left in the export.
   zone_vars <- intersect(
-    paste0(c(".zone_", ".variance_group_"), stages[1]),
+    paste0(c(".zone_", ".variance_stratum_"), stages[1]),
     names(df)
   )
   blocks <- list()
@@ -347,7 +352,7 @@ build_reserve_svydesign <- function(
       list(list(stage = held$stage, rows = disposition_unit_rows(df, held)))
     )
   }
-  # Each draw of a primary unit drawn with replacement is a unit apart.
+  # Each hit of a primary unit selected with replacement is a separate unit.
   unit_vars <- reserve_primary_vars(design, stages[1], df)
   first_added <- rep(FALSE, nrow(df))
   for (block in blocks) {
@@ -356,7 +361,7 @@ build_reserve_svydesign <- function(
       next
     }
     first_added <- c(first_added, rep(block$stage == stages[1], nrow(added)))
-    # At the first stage each added row is a unit of its own.
+    # At the first stage each added row is a separate unit.
     fresh <- max(c(entry$unit$id, 0L)) + seq_len(nrow(added))
     # Below the first stage an added row joins its primary unit, if exported.
     if (block$stage > stages[1] && length(unit_vars) > 0L) {
@@ -370,8 +375,8 @@ build_reserve_svydesign <- function(
     df <- vctrs::vec_rbind(df, added)
   }
   spec$n_rows <- nrow(df)
-  # The added rows carry their unit's certainty and population count. A
-  # census stratum's units are certain too, as in the ordinary export.
+  # The added rows have their unit's certainty and population count. The
+  # units of a census stratum are certain too, as in the ordinary export.
   entry$certainty <- stage1_sure_rows(
     df,
     design,
@@ -391,8 +396,8 @@ build_reserve_svydesign <- function(
   df <- sure$df
   entry <- sure$entry
   vars <- sure$vars
-  # A certainty unit not fielded, and a one-stage pool worked whole, are the
-  # same in every sample: census strata of their own.
+  # A certainty unit not fielded, and a fully worked one-stage pool, are the
+  # same in every sample and form separate census strata.
   census <- entry$certainty & first_added
   if (length(stages) == 1L && !is_null(record)) {
     census <- census | worked_whole_rows(df, record)
@@ -452,16 +457,17 @@ build_reserve_svydesign <- function(
     args$fpc <- stats::as.formula(paste0("~", fpc_col))
   }
   result <- survey_svydesign(args)
-  # Which recorded unit each added row stands for, `NA` on the sample's.
+  # Which recorded unit each added row represents, `NA` on the sample's.
   attr(result, "samplyr_reserve_units") <- reserve_units
   attr(result, "samplyr_census_rows") <- census
   result
 }
 
-#' Refuse survey's bootstrap on a drawn stratum of one ultimate cluster
+#' Stop with an error for survey's bootstrap on a sampled stratum of one
+#' ultimate cluster
 #'
-#' Census strata are left out of the resampling, so only the drawn strata
-#' are counted, as the ordinary export counts its first-stage strata.
+#' Census strata are excluded from the resampling, so only the sampled strata
+#' are counted, as for the first-stage strata of the ordinary export.
 #' @noRd
 check_bootstrap_ultimate_singletons <- function(
   svy,
@@ -487,13 +493,13 @@ check_bootstrap_ultimate_singletons <- function(
   invisible(NULL)
 }
 
-#' Replicate the ultimate clusters of a recorded sample, census strata whole
+#' Replicate the ultimate clusters of a recorded sample, census strata kept
 #'
-#' A census stratum is left out of the resampling and keeps its full weight
-#' in every replicate, as a census unit of the ordinary export does.
-#' Resampled with the others, a stratum of one unit stops JKn and the
-#' subbootstrap, and lowers the scale survey's bootstrap gives every
-#' stratum.
+#' A census stratum is excluded from the resampling and keeps its full weight
+#' in every replicate, as a census unit of the ordinary export does. If it
+#' were resampled with the others, a stratum of one unit would stop JKn and
+#' the subbootstrap with an error, and would lower the scale that survey's
+#' bootstrap applies to every stratum.
 #' @noRd
 svrep_census_kept <- function(svy, type, ...) {
   df <- svy$variables
@@ -542,10 +548,10 @@ svrep_census_kept <- function(svy, type, ...) {
   compress_replicate_weights(spliced, list(...)[["compress"]])
 }
 
-#' Rows of the pools a settled reserve worked whole
+#' Rows of the fully worked pools of a finalized reserve
 #'
-#' A pool whose every unit was attempted, with each eligible unit a
-#' respondent and none of unknown eligibility, holds the same units and
+#' A pool in which every unit was attempted, with each eligible unit a
+#' respondent and none of unknown eligibility, has the same units and
 #' weights in every sample.
 #' @noRd
 worked_whole_rows <- function(df, record) {
@@ -566,9 +572,9 @@ worked_whole_rows <- function(df, record) {
 
 #' Warn of the pools of a record where no unit was fielded
 #'
-#' Such a pool's weight sits on the rows of its units not fielded, whose
-#' analysis variables hold `NA`, and an adjustment inside the pool has no
-#' fielded unit to move it to. Ineligible units carry no eligible weight.
+#' The weight of such a pool is on the rows of its units not fielded, whose
+#' analysis variables are `NA`, and an adjustment inside the pool has no
+#' fielded unit to move it to. Ineligible units have no eligible weight.
 #' @noRd
 warn_disposition_no_fielded <- function(record, call = caller_env()) {
   counts <- record$pools$counts
@@ -583,24 +589,23 @@ warn_disposition_no_fielded <- function(record, call = caller_env()) {
       "{n} pool{?s} of stage {stage} ha{?s/ve} units not fielded and no
        fielded unit.",
       reserve_pool_labels(record$pools$keys, empty),
-      "i" = "Each unit not fielded is exported as a row at its weight, with
-             {.code NA} in the analysis variables, so estimates leave that
-             weight out until an adjustment moves it.",
-      "i" = "An adjustment inside such a pool has no fielded unit to move
-             it to. Widen the weighting class to include pools with fielded
-             units."
+      "i" = "Each unit not fielded is exported as a row with its weight and
+             {.code NA} in the analysis variables, so that weight is excluded
+             from estimates until an adjustment transfers it.",
+      "i" = "Within such a pool, no fielded unit can receive that weight. Use a
+             weighting class that includes pools with fielded units."
     ),
     class = "samplyr_warning_disposition_no_fielded",
     call = call
   )
 }
 
-#' Rows that stand for the units a stage did not field
+#' Rows that represent the units not fielded at a stage
 #'
-#' One row per unit coded 2, 3 or 4, with the columns the unit held when it
+#' One row per unit coded 2, 3 or 4, with the values the unit had when it
 #' was recorded, its code in the user's column, and a weight equal to its
 #' weight through its stage times its count of final units. The columns of
-#' later stages and of joined outcomes hold `NA`.
+#' later stages and of joined outcomes are `NA`.
 #' @noRd
 disposition_unit_rows <- function(df, record) {
   rows <- record$units$rows

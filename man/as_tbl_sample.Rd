@@ -18,11 +18,11 @@ as_tbl_sample(x, ...)
 \item{...}{Must be empty.}
 }
 \value{
-A \code{tbl_sample}, or an error if \code{x} does not carry the
+A \code{tbl_sample}, or an error if \code{x} does not have the
 required attributes.
 }
 \description{
-Restores the \code{tbl_sample} class on a data frame that carries sampling
+Restores the \code{tbl_sample} class on a data frame that has sampling
 attributes (\code{design}, \code{stages_executed}) but has lost its class, for
 example after a tidyr operation such as \code{\link[tidyr:uncount]{tidyr::uncount()}}.
 }
@@ -56,7 +56,7 @@ Use \code{as_tbl_sample()} to restore it:
 For an operational multi-stage listing, keep the unmodified partial sample
 as the first argument to \code{\link[=execute]{execute()}} and pass the expanded plain object only
 as its frame. Restoring the listing itself is not required. A plain object
-that still carries sample provenance is rejected as the frame of a fresh
+that still has sample provenance is rejected as the frame of a fresh
 design execution, because that would rerun stage 1.
 
 Other operations strip both class and attributes and are

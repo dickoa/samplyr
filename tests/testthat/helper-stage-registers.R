@@ -66,7 +66,7 @@ mf_design <- function() {
 mf_keys <- function(x) paste(x$school_id, x$class_id, x$student_no)
 
 # A class register without S4. Seed 1 selects S4 and realizes the gap, and
-# seed 2 selects S1 and S3 and leaves it a candidate-only gap.
+# seed 2 selects S1 and S3 and keeps it a candidate-only gap.
 mf_classes_without_s4 <- function() {
   classes <- mf_classes()
   classes[classes$school_id != "S4", , drop = FALSE]

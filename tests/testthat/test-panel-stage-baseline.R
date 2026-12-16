@@ -18,8 +18,8 @@ baseline_element <- function() {
 }
 
 # Stratified clusters over elements, with a 2-of-4 rotation. Four clusters
-# per stratum against four panels is exactly one block, so every panel holds
-# one cluster and every occasion takes two.
+# per stratum against four panels is exactly one block, so every panel has
+# one cluster and every occasion activates two.
 baseline_cluster_frame <- function() {
   data.frame(
     stratum = rep(c("A", "B"), each = 30),
@@ -135,7 +135,7 @@ baseline_certainty <- function() {
     execute(frame, seed = 404, panels = schedule)
 }
 
-# A stratum too small to rotate, promoted rather than refused.
+# A stratum too small to rotate, promoted rather than an error.
 baseline_promoted <- function() {
   frame <- data.frame(
     stratum = rep(c("S1", "S2"), times = c(4, 40)),
@@ -268,7 +268,7 @@ test_that("the clustered assignment record is exact", {
   }
 })
 
-test_that("a materialized occasion keeps fixed rows, factors and probabilities", {
+test_that("a drawn occasion keeps fixed rows, factors and probabilities", {
   occasion <- execute(baseline_clustered(), period = 2)
 
   expect_identical(
@@ -425,7 +425,7 @@ test_that("stratified multi-hit pools separate their occurrences", {
     lapply(record$pools, function(p) p$stratum$stratum),
     list("A", "B")
   )
-  # Cluster h03 is hit twice within stratum A and holds two keys.
+  # Cluster h03 is hit twice within stratum A and has two keys.
   expect_identical(
     record$pools[[1]]$keys,
     samplyr:::make_group_key(
@@ -457,7 +457,7 @@ test_that("a repeated element row is its own assignment unit", {
     c(23L, 36L, 37L, 28L, 30L, 10L, 1L, 32L, 19L, 23L)
   )
   expect_identical(result$.draw_1, 1:10)
-  # Unit 23 is selected twice and its two rows take different panels.
+  # Unit 23 is selected twice and its two rows have different panels.
   expect_identical(result$.panel, c(2L, 2L, 2L, 1L, 1L, 2L, 1L, 1L, 2L, 1L))
   expect_identical(result$.weight, rep(4, 10))
 })
@@ -478,7 +478,7 @@ test_that("the terminal multi-hit record keys on the sample row", {
 
 ## Certainty pools
 
-test_that("a certainty unit is a permanent pool of its own", {
+test_that("a certainty unit is a separate permanent pool", {
   result <- baseline_certainty()
 
   expect_identical(result$cluster, c("k01", "k05", "k08", "k10", "k12"))
@@ -538,7 +538,7 @@ test_that("a promoted pool is permanent without being selection-certain", {
 
 ## Serialization and replay
 
-test_that("the serialized assignment record carries fixed fields", {
+test_that("the serialized assignment record has fixed fields", {
   path <- withr::local_tempfile(fileext = ".json")
   suppressWarnings(
     write_design(baseline_clustered(), path),
@@ -584,7 +584,7 @@ test_that("the serialized assignment record carries fixed fields", {
 
   expect_null(encoded$pools)
 
-  # The record names columns and carries no frame values.
+  # The record names columns and contains no frame values.
   encoded_keys <- jsonlite::toJSON(encoded, auto_unbox = TRUE)
   expect_false(grepl("c01", encoded_keys, fixed = TRUE))
 
@@ -715,7 +715,7 @@ test_that("a program occasion keeps fixed selections, rows and weights", {
     occasion$period_2$id,
     c(221L, 215L, 206L, 258L, 232L, 208L, 217L, 229L, 254L, 212L, 241L, 211L)
   )
-  # A selection drawn whole is not a subsample of itself.
+  # A census selection is not a subsample of itself.
   expect_identical(unique(occasion$period_2$.weight), 5)
 })
 

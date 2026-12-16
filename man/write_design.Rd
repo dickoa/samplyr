@@ -10,197 +10,195 @@ write_design(x, path, frame = NULL, ..., pretty = TRUE)
 read_design(file)
 }
 \arguments{
-\item{x}{A \code{sampling_design}, a \code{tbl_sample} (the stored design is saved
-along with an execution receipt), a \code{frame_stack}, or a sample carrying
-shared weights.}
+\item{x}{A \code{sampling_design}, a \code{tbl_sample}, whose design is written with
+an execution receipt, a \code{frame_stack}, or a sample with shared weights.}
 
-\item{path}{File path to write to. Conventionally with a \code{.json}
-extension. A path ending in \code{.gz}, such as \code{design.json.gz}, is written
-gzip-compressed.}
+\item{path}{The path of the file, usually with a \code{.json} extension. A
+path that ends in \code{.gz}, such as \code{design.json.gz}, is written with gzip
+compression.}
 
-\item{frame}{Optional sampling frame, fingerprinted (name, dimensions,
-column types, content hash) so it can be verified later. A data frame is
-the one frame the design was built against. An ordered list of data
-frames is the stage registers, in the order \code{\link[=execute]{execute()}} received them,
-each fingerprinted separately. A one-element list is one frame (see
-\link{frame_input_grammar}). The number of frames must be one the design
-could be executed with, and for an executed sample the number its
-receipt records. For a sample built by several calls, one element per
-call that read frames (the first call and each continuation), in call
-order: that call's frame, or the list of its registers. One data frame
-stands for all of them when each read that same frame. For a
-\code{frame_stack}, a list \strong{named} by component, holding what each
-component was drawn from, matched by name rather than position. For a
-shared-weight sample, the register the source selection was drawn from.
-\code{vignette("serialization")} states what the hash covers. The ordinary
-frame columns are never written, but an executed sample's receipt can
-still contain selected-unit identifiers in its frame digest.}
+\item{frame}{Optional. The frame, whose fingerprint (name, dimensions,
+column types and a hash of the content) is recorded so that it can be
+checked later. A data frame is the frame of the design. A list of data
+frames gives the stage registers in the order \code{\link[=execute]{execute()}} received
+them, each with its own fingerprint. A list of one data frame is one
+frame, as described in \link{frame_input_grammar}. The number of frames must
+be one with which the design can be executed, and for an executed
+sample, the number its receipt records. For a sample built by several
+calls, give one element per call that read frames, the first call and
+each continuation, in call order: the frame of that call, or the list
+of its registers. One data frame stands for all of them when every call
+read that frame. For a \code{frame_stack}, give a list named by component,
+with the frame of each component, matched by name. For a sample with
+shared weights, give the register of the source sample.
+\code{vignette("serialization")} gives what the hash covers.}
 
 \item{...}{These dots are for future extensions and must be empty.
-\code{pretty} follows \code{...}, so it is matched exactly and must be named.}
+\code{pretty} follows \code{...}, so it is matched by exact name.}
 
-\item{pretty}{Whether to pretty-print the JSON. Defaults to \code{TRUE} for
-files and \code{FALSE} for \code{\link[=design_json]{design_json()}}.}
+\item{pretty}{Whether to indent the JSON. Defaults to \code{TRUE} for files
+and \code{FALSE} for \code{\link[=design_json]{design_json()}}.}
 
-\item{file}{A path to a local file, plain or gzip-compressed, or a JSON
-string produced by \code{\link[=design_json]{design_json()}}. URLs are refused: \code{read_design()}
-never fetches remote files. Download the file first and read the local
-copy.}
+\item{file}{The path of a local file, plain or compressed with gzip, or
+a JSON string returned by \code{\link[=design_json]{design_json()}}. \code{read_design()} does not read
+a URL. Download the file first and read the local copy.}
 }
 \value{
-\code{write_design()} returns \code{x} invisibly. \code{read_design()} returns
-a \code{sampling_design}, a \code{frame_stack_design} for a frame collection file,
-or a \code{shared_sample_design} for a shared-weight sample file. Any frame
-information and execution receipt in the file are attached as the
+\code{write_design()} returns \code{x} invisibly. \code{read_design()} returns a
+\code{sampling_design}, a \code{frame_stack_design} for a collection file, or a
+\code{shared_sample_design} for a file of a sample with shared weights. The
+frame information and the execution receipt of the file are the
 \code{"frame_info"} and \code{"execution"} attributes.
 }
 \description{
-\code{write_design()} saves a sampling design (or the design carried by an
-executed sample) to a human-readable, samplyr-native JSON file.
-\code{read_design()} reads it back into a \code{sampling_design} that executes
-identically to the original.
+\code{write_design()} writes a sampling design, or the design of an executed
+sample, to a JSON file in the samplyr format. \code{read_design()} reads it
+back as a \code{sampling_design} that executes as the original does.
 
-The file is versioned JSON, diffable in version control. It stores the
-complete design specification (stages, stratification, clustering, draw
-settings, including per-stratum vectors and data frames), never the frame
-data itself. A certainty plan from svyplan is the exception: its PSU register
-(identifiers, strata, sizes and certainty flags) is part of the design and is
-written with it. JSON reads numbers back as doubles, which hold every integer
-from -2^53 to 2^53 exactly, so a register of 64-bit integer identifiers
-(bit64) is written only within that range. Beyond it an identifier can read
-back as its neighbor, and the register is refused. Give such identifiers as
-character labels, or keep the design with \code{\link[=saveRDS]{saveRDS()}}, which preserves their
-type.
+The file is versioned JSON that can be compared in version control. It
+contains the complete design: stages, stratification, clustering and
+the arguments of \code{\link[=draw]{draw()}}, including vectors and data frames of values
+by stratum. It does not contain the frame. The register of primary units
+of a certainty plan from svyplan, with identifiers, strata, sizes and
+certainty flags, is part of the design and is written with it. JSON reads
+numbers back as doubles, which represent every integer from -2^53 to 2^53
+exactly, so a register with 64-bit integer identifiers (bit64) is written
+only within that range. Outside it, \code{write_design()} stops with an error.
+Give such identifiers as character values, or keep the design with
+\code{\link[=saveRDS]{saveRDS()}}, which keeps their type.
 
-A file written from an executed sample can also contain its frame digest.
-That digest retains selected-unit identifiers and may contain per-unit
-chance metadata. Treat an execution receipt as potentially confidential
-even though it does not contain the ordinary frame columns.
+A file written from an executed sample contains its receipt, which does
+not contain the frame: a replay requires the frame again. The receipt
+can contain identifiers of units and values taken from the frame. Its
+frame digest contains the stratum labels of the pools, the identifiers
+of the selected units, and the first-order values of the units or their
+quantiles, and the receipt of a finalized reserve contains the fieldwork
+codes. Treat such a file as confidential.
 }
 \section{Lifecycle}{
-The serialization interface and its samplyr-native file format are
-experimental. They are not a finalized cross-tool interchange standard,
-and the structure may change. \code{vignette("serialization")} walks through
-the file contents and the replay workflow.
+The serialization functions and the samplyr file format are
+experimental. They are not a standard for exchange between tools, and
+the structure can change. \code{vignette("serialization")} describes the
+content of a file and the replay workflow.
 }
 
 \section{Frame information}{
-Design files are frame-independent. Every file records the columns each
-stage needs (stratification, clustering, \code{mos}, \code{prn}, \code{aux}, \code{bounds},
-\code{spread}, and control variables), so a candidate frame can be checked with
-\code{\link[=validate_frame]{validate_frame()}}
-before execution. When \code{frame} is supplied, the file also records a
-fingerprint: portable dimensions and column types in \code{frame}, plus the R
-source label, native classes, and content hash in \code{tools.samplyr}.
+A design file does not depend on a frame. Every file records the columns
+that each stage uses (stratification, clustering, \code{mos}, \code{prn}, \code{aux},
+\code{bounds}, \code{spread} and control variables), so a frame can be checked with
+\code{\link[=validate_frame]{validate_frame()}} before execution. With \code{frame}, the file also records
+a fingerprint of the frame: its dimensions and column types in the
+\code{frame} block, and the R source label, the R classes and a hash of the
+content in \code{tools.samplyr}.
 }
 
 \section{Execution receipts}{
-When \code{x} is a \code{tbl_sample}, the file also records an execution receipt:
-every \code{\link[=execute]{execute()}} argument that affects the result (\code{seed}, executed
-stages, \code{panels}, \code{reps}, and the per-replicate seeds), the RNG
-configuration, package versions, the number of selected units, the
-execution timestamp, and how each call mapped its frames to stages. A
-receipt without that mapping is read as a one-frame call. With the same
-frame, compatible package implementations, and any recorded custom
-methods, \code{\link[=replay_design]{replay_design()}} reproduces the sample. The sampled rows
-themselves are not stored. Use a data format (CSV, parquet) for those.
+When \code{x} is a \code{tbl_sample}, the file also contains an execution receipt:
+every argument of \code{\link[=execute]{execute()}} that affects the result (\code{seed}, the
+stages executed, \code{panels}, \code{reps} and the seed of each replicate), the
+random number generator, the package versions, the number of selected
+units, the time of execution, and the frames read at each stage. A
+receipt without the frames by stage is read as one call with one frame.
+With the same frame, compatible package versions and the recorded custom
+methods, \code{\link[=replay_design]{replay_design()}} reproduces the sample. The selected rows are
+not stored. Use a data format, such as CSV or Parquet, for them.
 
-A sample built by several \code{\link[=execute]{execute()}} calls (a stage continuation, a new
-phase drawn from an earlier sample, or a materialized panel occasion) is
-flagged as \code{chained}. Its receipt records every earlier call in
-\code{earlier_calls}: seed, stages, frame mapping, panel and replicate
-arguments, RNG kind, how it used the call before it, and, for a call
-followed by a new phase, its own design.
+A sample built by several calls of \code{\link[=execute]{execute()}}, such as a continuation
+of stages, a new phase drawn from an earlier sample, or an occasion
+returned from a master with panels, is marked \code{chained}. Its receipt
+records every earlier call in \code{earlier_calls}: the seed, the stages, the
+frames by stage, the arguments for panels and replicates, the random
+number generator, the relation to the call before it, and, for a call
+followed by a new phase, its design.
 
-A component of a \code{\link[=rotation_program]{rotation_program()}} occasion is activated by the
-program's schedule, which no receipt holds. Its \code{occasion} therefore
-records the program's part of it: the selection, its entry period, the
-program's period and subround, the program's subrounds per period, and
-the visit of each active panel. The component and any phase drawn from it
-replay from the selection's frame alone.
+A sample of a \code{\link[=rotation_program]{rotation_program()}} occasion is activated by the schedule
+of the program, which no receipt contains. Its \code{occasion} therefore
+records the selection, its entry period, the period and subround of the
+program, the number of subrounds per period, and the visit of each active
+panel. The sample and any phase drawn from it are replayed from the frame
+of the selection alone.
 
 One replicate kept from a stack with \code{filter(.replicate == r)} is
-recorded as \code{replicate}, with the stack's \code{reps}, on the call whose result
-was filtered. \code{\link[=replay_design]{replay_design()}} replays the stack and keeps that
-replicate, then replays any settlement or later call.
+recorded as \code{replicate}, with the \code{reps} of the stack, on the call whose
+result was filtered. \code{\link[=replay_design]{replay_design()}} replays the stack, keeps that
+replicate, then replays a finalized reserve or a later call.
 
 A sample whose rows or design columns were modified after execution is
-flagged \code{modified}, and its receipt describes the original execution. A
+marked \code{modified}, and its receipt describes the original execution. A
 new phase drawn from a modified sample is recorded from that phase on,
 with the modified sample as its frame. Two chains cannot be recorded: a
-continuation of a modified sample, since replaying the earlier call
-rebuilds the sample as it was before the change, and a continuation made
-by a samplyr version that did not keep its parent's seed. For these
-\code{write_design()} warns with class \code{samplyr_warning_receipt_chained} and
-gives the recipe of \code{\link[=replay_design]{replay_design()}}.
+continuation of a modified sample, because the replay of the earlier
+call returns the sample before the modification, and a continuation
+made by a version of samplyr that did not keep the seed of its parent.
+For these, \code{write_design()} gives a warning with the steps of
+\code{\link[=replay_design]{replay_design()}} to follow.
 }
 
 \section{File size}{
-A receipt carries the sample's frame digest, which \code{\link[=execute]{execute()}} records
-by default (\code{frame_digest = "summary"}) with one entry per frame unit of a
-cluster stage. The file grows with the frame, by about 120 bytes per unit
-written compactly and twice that pretty-printed. A stage-1 sample of the
-107,250 EAs of \code{zwe_eas} gives 12.5 MB with \code{pretty = FALSE}. A path
-ending in \code{.gz} writes the file compressed, about 1 MB here in either
-layout, and \code{read_design()} reads it as it is. A sample executed with
-\code{frame_digest = "none"} writes a file of a few kilobytes, without the
-digest that \code{\link[=frame_summary]{frame_summary()}} and \code{\link[=replay_design]{replay_design()}} read.
+The receipt contains the frame digest of the sample, which \code{\link[=execute]{execute()}}
+records by default (\code{frame_digest = "summary"}), with one entry per unit
+of the frame at a cluster stage. The file grows with the frame, by about
+120 bytes per unit written compactly and twice that with \code{pretty = TRUE}.
+A path that ends in \code{.gz} writes the file compressed, which makes it much
+smaller, and \code{\link[=read_design]{read_design()}} reads it directly. A sample executed with
+\code{frame_digest = "none"} gives a file of a few kilobytes, without the
+digest used by \code{\link[=frame_summary]{frame_summary()}} and \code{\link[=replay_design]{replay_design()}}.
 }
 
 \section{Control expressions}{
-\code{draw(control = ...)} expressions are stored as declarative JSON terms
-(\code{"ascending"}, \code{"descending"}, or \code{"serpentine"}, with their variables),
-not R code. Only bare column names, \code{desc()} written without its package,
-and \code{\link[=serp]{serp()}} can be represented, and \code{write_design()} errors on anything
-else.
+The expressions of \code{draw(control = )} are stored as declarative JSON
+terms (\code{"ascending"}, \code{"descending"} or \code{"serpentine"}, with their
+variables), not as R code. Bare column names, \code{desc()} written without
+its package, and \code{\link[=serp]{serp()}} can be stored, and \code{write_design()} stops with
+an error on any other expression.
 }
 
 \section{Collections and shared weights}{
-A \code{frame_stack} from \code{\link[=stack_frames]{stack_frames()}} is written as \code{samplyr/frame-stack}.
-Each component entry is a complete \code{samplyr/design} document plus its name
-and membership column, and the collection's key and any overlaps declared
-with \code{\link[=declared_overlaps]{declared_overlaps()}} are recorded alongside. \code{\link[=read_design]{read_design()}} returns
-the components' designs and receipts rather than the collection, which
-needs the registers.
+A \code{frame_stack} from \code{\link[=stack_frames]{stack_frames()}} is written as
+\code{samplyr/frame-stack}. Each component is a complete \code{samplyr/design}
+document with its name and membership column, and the file also records
+the key of the collection and the overlaps declared with
+\code{\link[=declared_overlaps]{declared_overlaps()}}. \code{\link[=read_design]{read_design()}} returns the designs and receipts
+of the components, not the collection, which requires the registers.
 
-A sample carrying shared weights from \code{\link[=share_weights]{share_weights()}} is written as
-\code{samplyr/shared-sample}. It records the source selection, the
-transformation's arguments, and two integrity records, and nothing else.
-The links and the target register are supplied again to
-\code{\link[=replay_design]{replay_design()}}, the way a frame is.
+A sample with weights shared by \code{\link[=share_weights]{share_weights()}} is written as
+\code{samplyr/shared-sample}. It records the source sample, the arguments of
+the transformation and two integrity records. The links and the target
+register are given again to \code{\link[=replay_design]{replay_design()}}, as a frame is.
 
-Frame data, target data and link tables are never written. What would
-need them is refused rather than written in part: a collection whose
-overlaps come from \code{\link[=exante_overlaps]{exante_overlaps()}} (one chance per selected unit, which
-is unit-level data), and a shared-weight sample used as a component of a
-collection (no place for a link table). Serialize the sample on its own,
-or the collection without them, and rebuild afterwards. \code{saveRDS()}
-preserves any of these objects whole.
+Frames, target registers and link tables are never written. An object
+that requires them is rejected rather than written in part: a collection
+with overlaps from \code{\link[=exante_overlaps]{exante_overlaps()}}, which are values by unit, and a
+collection with a component whose weights are shared, which has no place
+for a link table. Write the sample alone, or the collection without
+them, and rebuild the object after reading. \code{\link[=saveRDS]{saveRDS()}} keeps any of
+these objects complete.
 }
 
 \section{Document validation}{
-Reads and writes check the document before reconstruction or file
-creation, with native R checks generated from the same source as the
-bundled JSON Schemas. Unknown executable fields, duplicate JSON keys,
-malformed structures and contradictory method descriptors are refused, and
-so is a nonempty \code{required_extensions} array at any level, since no
-executable extensions are currently supported. The reader accepts design
-format version 6 and version 1 of the frame-stack and shared-sample
-formats. An optional \code{execution.frame_digest} is exempt and keeps its own
-version check and warn-and-drop policy. Frame-dependent checks run in
-\code{\link[=validate_frame]{validate_frame()}} and \code{\link[=execute]{execute()}}. Validation errors name
-\code{read_design()}, also when it is called inside
+\code{\link[=read_design]{read_design()}} and \code{write_design()} check the document before the
+object is built or the file is written, with R checks generated from the
+same source as the JSON Schemas of the package. Unknown executable
+fields, duplicate JSON keys, malformed structures and contradictory
+method descriptors are rejected, and so is a nonempty
+\code{required_extensions} array at any level, because no executable
+extension is supported. The reader accepts version 6 of the design
+format and version 1 of the frame-stack and shared-sample formats. An
+optional \code{execution.frame_digest} has its own version check, and a
+digest of an unknown version is dropped with a warning. The checks that
+require a frame run in \code{\link[=validate_frame]{validate_frame()}} and \code{\link[=execute]{execute()}}. Validation
+errors name \code{\link[=read_design]{read_design()}}, even when it is called inside
 \code{replay_design(read_design(path), frame)}.
 
-The \code{design}, \code{frame}, and \code{execution} blocks are declarative JSON, with
-method vocabulary version 2. Its descriptors are not a finalized external
-method vocabulary. The \code{tools.samplyr} block holds what
-rebuilding and replaying the native object needs (exact method names, R
-classes, the R-derived frame hash, the execution environment). Unknown
-namespaces in the top-level \code{annotations} and \code{tools} objects are
-preserved when a file is written again, but cannot change selection.
-\code{system.file("schema", "README.md", package = "samplyr")} locates the
-schema and compatibility notes.
+The \code{design}, \code{frame} and \code{execution} blocks are declarative JSON, with
+version 3 of the method vocabulary. Its descriptors are not a finalized
+external vocabulary of methods. The \code{tools.samplyr} block contains what
+R requires to rebuild and replay the object: the exact method names, the
+R classes, the hash of the frame and the execution environment. Unknown
+namespaces in the top-level \code{annotations} and \code{tools} objects are kept
+when a file is written again, and do not change the selection.
+\code{system.file("schema", "README.md", package = "samplyr")} gives the
+schemas and the notes on compatibility.
 }
 
 \examples{
@@ -214,20 +212,21 @@ write_design(design, path, frame = bfa_eas)
 restored <- read_design(path)
 restored
 
-# The restored design executes identically
+## The restored design selects the same units
 s1 <- execute(design, bfa_eas, seed = 42)
 s2 <- execute(restored, bfa_eas, seed = 42)
 identical(s1$ea_id, s2$ea_id)
 
-# Saving an executed sample records a reproducibility receipt
+## A file written from a sample contains an execution receipt
 write_design(s1, path, frame = bfa_eas)
 attr(read_design(path), "execution")$seed
 
-# Replay the receipt to reproduce the sample exactly
+## The replay of the receipt reproduces the sample
 s3 <- replay_design(read_design(path), bfa_eas)
 identical(s3$ea_id, s1$ea_id)
 
 unlink(path)
+
 }
 \seealso{
 \code{\link[=replay_design]{replay_design()}} for reproducing a sample from its receipt,

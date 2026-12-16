@@ -47,13 +47,14 @@ varcomp_formula_values <- function(fml, x, what, call = caller_env()) {
   values
 }
 
-#' Refuse anything in varcomp()'s dots but the outcome formula
+#' Stop with an error for any argument in the dots of varcomp() except the
+#' outcome formula
 #'
 #' `varcomp()` inherits its `...` from the generic, where the outcome is
-#' positional, and forwards nothing. Its own `strata` and `estimator` follow the
-#' `...` and are therefore matched exactly, so `strat = ~region` lands in `...`,
-#' is ignored, and a stratified decomposition comes back unstratified with no
-#' sign that anything was dropped.
+#' positional, and forwards nothing. Its `strata` and `estimator` arguments
+#' follow the `...` and are therefore matched exactly, so `strat = ~region`
+#' is captured by `...` and ignored, and a stratified decomposition is
+#' returned unstratified with no message that anything was dropped.
 #'
 #' @param dots The caller's `...`, captured with `enquos()`. Names are read
 #'   without forcing the values.
@@ -71,13 +72,13 @@ check_varcomp_dots <- function(dots, call = rlang::caller_env()) {
       cli::format_inline("Did you mean {.arg {suggestion}}?")
     } else {
       cli::format_inline(
-        "{.fn varcomp} takes the outcome formula, then {.arg strata} and
-         {.arg estimator} by name."
+        "The arguments of {.fn varcomp} are the outcome formula, then
+         {.arg strata} and {.arg estimator}, given by name."
       )
     }
     abort_samplyr(
       c(
-        "{.fn varcomp} received an unexpected argument.",
+        "{.fn varcomp} does not accept one of the arguments given.",
         "x" = cli_literal(cli::format_inline(
           "{.arg {nms[[named[[1]]]]}} is not an argument of {.fn varcomp}."
         )),
@@ -91,8 +92,9 @@ check_varcomp_dots <- function(dots, call = rlang::caller_env()) {
   if (length(dots) > 1L) {
     abort_samplyr(
       c(
-        "{.fn varcomp} takes one outcome formula, not {length(dots)}.",
-        "i" = "To estimate components by stratum, name the argument:
+        "{.fn varcomp} requires one outcome formula.",
+        "x" = "{length(dots)} unnamed arguments were given.",
+        "i" = "Give the other arguments by name, as in
                {.code varcomp(x, ~y, strata = ~region)}."
       ),
       class = "samplyr_error_unnamed_argument",
@@ -130,11 +132,10 @@ varcomp.tbl_sample <- function(
     abort_samplyr(
       c(
         "{.fn varcomp} does not support two-phase samples.",
-        "i" = "The decomposition assumes nested stages. Phase sampling
-               is not a stage. Estimate components on each phase
-               separately."
+        "i" = "The decomposition is of nested stages, and the selection of a
+               phase is not a stage of the earlier phase."
       ),
-      class = "samplyr_error_varcomp_two_phase"
+      class = "samplyr_error_varcomp_twophase"
     )
   }
 
@@ -154,7 +155,7 @@ varcomp.tbl_sample <- function(
     error = function(e) {
       abort_samplyr(
         c(
-          "{.fn varcomp} takes the outcome as a one-sided formula:
+          "The outcome of {.fn varcomp} must be a one-sided formula, as in
            {.code varcomp(x, ~y)}.",
           "x" = "{.code {outcome_label}} could not be evaluated:
                  {conditionMessage(e)}",
@@ -170,7 +171,8 @@ varcomp.tbl_sample <- function(
   fml <- if (length(dots) >= 1) dots[[1]] else NULL
   if (!inherits(fml, "formula") || length(fml) != 2L) {
     abort_samplyr(
-      "Pass the outcome as a one-sided formula: {.code varcomp(x, ~y)}.",
+      "The outcome of {.fn varcomp} must be a one-sided formula, as in
+       {.code varcomp(x, ~y)}.",
       class = "samplyr_error_varcomp_formula"
     )
   }
@@ -195,9 +197,10 @@ varcomp.tbl_sample <- function(
   if (length(clustered) == 0) {
     abort_samplyr(
       c(
-        "{.fn varcomp} needs a clustered sample.",
-        "i" = "The decomposition estimates between- and within-cluster
-               components. This sample has no {.fn cluster_by} stage."
+        "{.fn varcomp} requires a sample with a stage declared with
+         {.fn cluster_by}.",
+        "i" = "The decomposition estimates components between and within
+               clusters."
       ),
       class = "samplyr_error_varcomp_unclustered"
     )
@@ -205,10 +208,10 @@ varcomp.tbl_sample <- function(
   if (length(clustered) > 2) {
     abort_samplyr(
       c(
-        "{.fn varcomp} decomposes at most 3 stages (2 clustered stages
-         above the elements). This sample has {length(clustered)}.",
-        "i" = "Estimate components for the top stages and fold deeper
-               stages into a design effect."
+        "{.fn varcomp} accepts at most two stages declared with
+         {.fn cluster_by}, which give components of three stages with the
+         elements.",
+        "x" = "The sample has {length(clustered)} such stages."
       ),
       class = "samplyr_error_varcomp_stages"
     )
@@ -241,9 +244,10 @@ varcomp.tbl_sample <- function(
   if (!any(duplicated(psu_key))) {
     abort_samplyr(
       c(
-        "{.fn varcomp} needs elements below the first-stage clusters.",
-        "i" = "Every row is its own cluster here, so within-cluster
-               components are undefined."
+        "{.fn varcomp} requires several elements in some first-stage
+         clusters.",
+        "x" = "Each row of the sample is a separate first-stage cluster, so
+               the components within clusters are not defined."
       ),
       class = "samplyr_error_varcomp_unclustered"
     )
@@ -260,19 +264,22 @@ varcomp.tbl_sample <- function(
   if (cert_col %in% names(x) && any(x[[cert_col]])) {
     abort_samplyr(
       c(
-        "The first stage holds certainty selections. {.fn varcomp}
-         covers probability PSUs only.",
-        "i" = "Self-representing PSUs contribute no between-PSU
-               variance and act as their own strata. Estimate the
-               components on a design without certainty selections,
-               and handle the certainty stratum separately."
+        "{.fn varcomp} requires a first stage without certainty
+         selections.",
+        "x" = "A PSU selected with certainty contributes no variance
+               between PSUs.",
+        "i" = "To estimate the components from the PSUs selected outside
+               certainty, pass their rows to {.fn svyplan::varcomp} with
+               their first-stage shares in {.arg prob} and, when elements
+               were subsampled within PSUs, the weights below stage 1 in
+               {.arg weights}."
       ),
       class = "samplyr_error_varcomp_certainty"
     )
   }
 
   # Within-PSU weights multiply stages below stage 1. Under two clustered
-  # stages, svyplan takes the second's and the element stage's apart.
+  # stages, svyplan separates the second stage from the element stage.
   later <- stages_executed[-1]
   weight_of <- function(stages) {
     if (length(stages) == 0L) {
@@ -281,7 +288,7 @@ varcomp.tbl_sample <- function(
     Reduce(`*`, lapply(stages, function(k) x[[stage_column("weight", k)]]))
   }
   w_within <- if (length(clustered) == 2L) {
-    cbind(
+    list(
       weight_of(later[later <= clustered[2]]),
       weight_of(later[later > clustered[2]])
     )
@@ -295,11 +302,10 @@ varcomp.tbl_sample <- function(
   if (!is_null(strata) && !is_null(design_strata)) {
     abort_samplyr(
       c(
-        "The first stage is stratified by
-         {.var {design_strata}}. A {.arg strata} argument would cross
-         two stratifications.",
-        "i" = "Design strata are picked up automatically. For other
-               splits, derive per-domain samples and estimate each."
+        "{.arg strata} can be given only when the first stage is not
+         stratified.",
+        "x" = "The first stage is stratified by {.var {design_strata}}, and
+               the components are estimated by design stratum."
       ),
       class = "samplyr_error_varcomp_strata"
     )
@@ -318,9 +324,18 @@ varcomp.tbl_sample <- function(
       )
     }
     strata_vec <- varcomp_formula_values(strata, x, "{.arg strata}")
+    if (any(tapply(strata_vec, psu_key, function(v) length(unique(v))) > 1L)) {
+      abort_samplyr(
+        c(
+          "{.arg strata} must be constant within each first-stage cluster.",
+          "x" = "A first-stage cluster has rows in more than one stratum."
+        ),
+        class = "samplyr_error_varcomp_strata"
+      )
+    }
   }
 
-  # A between-cluster component needs two first-stage clusters per stratum.
+  # A between-cluster component requires two first-stage clusters per stratum.
   psu_stratum_label <- if (!is_null(design_strata)) {
     key_labels(x, design_strata)
   } else if (!is_null(strata_vec)) {
@@ -333,8 +348,9 @@ varcomp.tbl_sample <- function(
   if (length(single) && is_null(strata_vec)) {
     abort_samplyr(
       c(
-        "{.fn varcomp} needs at least two first-stage clusters.",
-        "x" = "The sample holds one, which has no between-cluster variance."
+        "{.fn varcomp} requires at least two first-stage clusters.",
+        "x" = "The sample has one, and one cluster gives no variance between
+               clusters."
       ),
       class = "samplyr_error_varcomp_single_psu"
     )
@@ -342,16 +358,15 @@ varcomp.tbl_sample <- function(
   if (length(single)) {
     abort_samplyr(
       c(
-        "{.fn varcomp} needs at least two first-stage clusters in each
+        "{.fn varcomp} requires at least two first-stage clusters in each
          stratum.",
-        "x" = "{cli::qty(single)}Strat{?um/a} {.val {single}} hold{?s/}
-               one, which has no between-cluster variance.",
+        "x" = "{cli::qty(single)}Strat{?um/a} {.val {single}} {?has/have}
+               one, and one cluster gives no variance between clusters.",
         "i" = if (is_null(design_strata)) {
-          "Merge {cli::qty(single)}{?that stratum/those strata} with a
-           neighbor in {.arg strata}."
+          "In {.arg strata}, merge {cli::qty(single)}{?that stratum/those
+           strata} with a neighboring stratum."
         } else {
-          "Draw at least two clusters in each stratum, or estimate the
-           components on a design whose strata each hold two."
+          "Select at least two clusters in each stratum."
         }
       ),
       class = "samplyr_error_varcomp_single_psu"
@@ -365,8 +380,12 @@ varcomp.tbl_sample <- function(
     spread_in_psu <- tapply(pi1, psu_key, function(v) diff(range(v)))
     if (any(spread_in_psu > 1e-9 * max(pi1))) {
       abort_samplyr(
-        "Stage-1 weights vary within a first-stage cluster. The design
-         columns are inconsistent.",
+        c(
+          "The stage-1 weights must be constant within each first-stage
+           cluster.",
+          "x" = "They vary within a cluster, so the sample was modified after
+                 {.fn execute}."
+        ),
         class = "samplyr_error_modified_sample"
       )
     }

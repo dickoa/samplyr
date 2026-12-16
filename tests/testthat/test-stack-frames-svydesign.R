@@ -181,9 +181,9 @@ test_that("svydesign theta is scalar and in the unit interval", {
   expect_s3_class(as_svydesign(frames, theta = 1), "dualframe")
 })
 
-## Refusals
+## Errors
 
-test_that("more than two frames is refused at the export, not the stack", {
+test_that("more than two frames is rejected at the export, not the stack", {
   skip_if_not_installed("survey")
   population <- multiframe_population()
   population$in_c <- rep(c(TRUE, FALSE, TRUE), times = c(10, 30, 20))
@@ -204,7 +204,7 @@ test_that("more than two frames is refused at the export, not the stack", {
   )
 })
 
-test_that("a two-phase component is refused before survey sees it", {
+test_that("a two-phase component is rejected before the survey call", {
   skip_if_not_installed("survey")
   population <- multiframe_population()
   phase1 <- sampling_design() |>
@@ -228,7 +228,7 @@ test_that("a two-phase component is refused before survey sees it", {
   )
 })
 
-test_that("a shared-weight component is refused on the linearized route", {
+test_that("a shared-weight component is rejected on the linearized route", {
   skip_if_not_installed("survey")
   dwellings <- data.frame(dwelling_id = 1:12)
   source_sample <- sampling_design() |>
@@ -279,7 +279,7 @@ test_that("a shared-weight component is refused on the linearized route", {
 
 ## Forwarded arguments
 
-test_that("pps is refused, because it describes one component", {
+test_that("pps is rejected, because it describes one component", {
   skip_if_not_installed("survey")
   # One matrix for both components would give a wrong variance, not an error.
   expect_error(
@@ -288,7 +288,7 @@ test_that("pps is refused, because it describes one component", {
   )
 })
 
-test_that("method is refused, since no component may be two-phase", {
+test_that("method is rejected, because no component can be two-phase", {
   skip_if_not_installed("survey")
   expect_error(
     as_svydesign(multiframe_fixture(), method = "full"),
@@ -296,7 +296,7 @@ test_that("method is refused, since no component may be two-phase", {
   )
 })
 
-test_that("an argument neither samplyr nor survey owns is refused by name", {
+test_that("an argument of neither samplyr nor survey is rejected by name", {
   skip_if_not_installed("survey")
   expect_error(
     as_svydesign(multiframe_fixture(), nonsense = 1),
@@ -361,12 +361,12 @@ test_that("a systematic component still reports its approximation", {
   )
 })
 
-test_that("a frame drawn with unequal probabilities without replacement is refused", {
+# Frame a lists every unit, so with theta = 1 the stack is frame a's own
+# design and its variance must be frame a's export (another route, but a
+# stack read as equal-probability sampling gave a negative variance).
+test_that("a frame drawn with unequal probabilities without replacement is rejected", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  # Frame a lists every unit, so with theta = 1 the stack is frame a's own
-  # design and its variance must be frame a's export (another route, but a
-  # stack read as equal-probability sampling gave a negative variance).
   population <- data.frame(
     id = 1:40,
     size = (1:40 * 7) %% 19 + 1,
@@ -463,15 +463,15 @@ test_that("two censuses of consistent registers estimate the total exactly", {
   expect_equal(unname(stats::coef(total)), sum(population$y))
 })
 
+# The export of a finalized reserve adds its ineligible units as rows the
+# sample does not contain. The overlap matrices were built from the sample's
+# rows, so survey recycled them over the longer design: a total of 128.25 for
+# 131.625. An added row represents a unit the finalization dropped, with that
+# unit's membership. The linearized stack stops with an error on a finalized
+# component, exported with no finite correction, so the matrices are checked
+# directly.
 test_that("a component's added rows line up with its overlap matrix", {
   skip_if_not_installed("survey")
-  # A settled reserve exports its ineligible units as rows the sample does
-  # not hold. The overlap matrices were built from the sample's rows, so
-  # survey recycled them over the longer design: a total of 128.25 for
-  # 131.625. An added row stands for a unit the settlement dropped, with
-  # that unit's membership. The linearized stack refuses a settled
-  # component, which it exports with no finite correction, so the matrices
-  # are checked directly.
   units_b <- c(1, 4, 7, 10:15)
   units_a <- 1:12
   frame_b <- data.frame(
@@ -560,7 +560,7 @@ test_that("a component's added rows line up with its overlap matrix", {
     unname(coef(survey::svytotal(~counted, replicate)))[2],
     ineligible
   )
-  # The stack's rows for them carry their keys and membership.
+  # The stack's rows for them have their keys and membership.
   rows <- replicate$variables
   rows <- rows[is.na(rows$.sample_id) & rows$.frame == "A", ]
   expect_setequal(rows$unit_id, dropped$unit_id)
@@ -570,7 +570,7 @@ test_that("a component's added rows line up with its overlap matrix", {
   )
   expect_true(all(is.na(rows$y)))
 
-  # A two-stage settled component exports by ultimate clusters and adds a
+  # A two-stage finalized component is exported by ultimate clusters and adds a
   # row for a primary unit whose pool has no respondent.
   units <- data.frame(psu = rep(1:6, each = 6), id = 1:36, in_A = TRUE)
   units$in_B <- units$id > 18
@@ -630,12 +630,12 @@ test_that("a component's added rows line up with its overlap matrix", {
   )
 })
 
+# survey's dual-frame variance reads a component's units as drawn without
+# replacement for every correction. For a draw with replacement it gave
+# an SE about 7% below the components' own variances, while the methods
+# with a finite correction match them to the last digit.
 test_that("a frame drawn with replacement is not composited by linearization", {
   skip_if_not_installed("survey")
-  # survey's dual-frame variance reads a component's units as drawn without
-  # replacement whatever its correction. For a draw with replacement it gave
-  # an SE about 7% below the components' own variances, while the methods
-  # with a finite correction match them to the last digit.
   frame_a <- data.frame(
     id = 1:30,
     in_A = TRUE,
@@ -700,13 +700,13 @@ test_that("a frame drawn with replacement is not composited by linearization", {
   expect_setequal(checked, names(designs))
 })
 
-test_that("the expected estimator refuses a component settled from a reserve", {
+# The expected estimator weights a unit by one over the sum of its
+# probabilities. A weight after finalization is a realized adjusted weight, so
+# in a two-frame simulation the overlap estimate was biased, by 13 Monte Carlo
+# standard errors with frame B's nominal probabilities and by 4.7 with the true
+# ones, while the constant estimator was not.
+test_that("the expected estimator rejects a component finalized from a reserve", {
   skip_if_not_installed("survey")
-  # The expected estimator weights a unit by one over the sum of its
-  # chances. A settled weight is a realized adjusted weight, so in a
-  # two-frame simulation the overlap estimate was biased, by 13 Monte Carlo
-  # standard errors with frame B's nominal chances and by 4.7 with the true
-  # ones, while the constant estimator was not.
   units_b <- c(1, 4, 7, 10:15)
   units_a <- 1:12
   frame_b <- data.frame(
@@ -746,11 +746,11 @@ test_that("the expected estimator refuses a component settled from a reserve", {
     membership = c(A = "in_A", B = "in_B"),
     key = unit_id
   )
-  # This refusal comes before the linearized one for a settled component.
+  # This error comes before the linearized one for a finalized component.
   for (export in list(as_svydesign, as_svrepdesign)) {
     expect_error(
       export(stack, estimator = "expected"),
-      regexp = "settled from\\s+a reserve list",
+      regexp = "finalized from\\s+a reserve",
       class = "samplyr_error_survey_weight_contract"
     )
   }
@@ -758,7 +758,7 @@ test_that("the expected estimator refuses a component settled from a reserve", {
     as_svrepdesign(stack, type = "auto"),
     "svyrep.design"
   )
-  # Unsettled, the same component keeps the expected estimator.
+  # The component drawn without a reserve supports the expected estimator.
   unsettled <- execute(
     sampling_design() |> stratify_by(st) |> draw(n = 2),
     frame_a,

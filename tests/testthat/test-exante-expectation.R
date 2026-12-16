@@ -1,7 +1,7 @@
-## Expectations resolved from a design, without drawing
+## Expected values computed from a design, without drawing
 
 # The oracle is the execution engine: `.weight` is exactly 1 / pi for the
-# selected units, so unit-by-unit agreement checks allocation, chance method,
+# selected units, so unit-by-unit agreement checks allocation, the method,
 # certainty handling and multistage compounding at once.
 
 exante_register <- function(n = 60) {
@@ -18,8 +18,8 @@ exante_register <- function(n = 60) {
   )
 }
 
-# Every selected unit's resolved probability against the weight execution gave
-# it, plus the promise that the resolver returns the whole register.
+# The computed probability of every selected unit against its weight from
+# execute(), and a check that the whole register is returned.
 expect_matches_execution <- function(
   design,
   register = exante_register(),
@@ -39,7 +39,7 @@ expect_matches_execution <- function(
 
 ## Agreement with execution
 
-test_that("equal-probability designs resolve exactly", {
+test_that("exact values for equal-probability designs", {
   expect_matches_execution(sampling_design() |> draw(n = 15))
   expect_matches_execution(
     sampling_design() |> draw(n = 10, method = "systematic")
@@ -49,7 +49,7 @@ test_that("equal-probability designs resolve exactly", {
   )
 })
 
-test_that("a key of several columns names each unit by all of them", {
+test_that("a key of several columns identifies each unit by all of them", {
   # EA numbers restart in each region, so a unit is a region and an EA.
   frame <- data.frame(
     region = rep(c("N", "S"), each = 6),
@@ -80,7 +80,7 @@ test_that("a key of several columns names each unit by all of them", {
 
   expect_error(
     exante_expectation(design, frame, key = ea),
-    "repeats 6 values",
+    "has 6 repeated values",
     class = "samplyr_error_exante_key"
   )
   expect_error(
@@ -98,7 +98,7 @@ test_that("a key of several columns names each unit by all of them", {
   )
 })
 
-test_that("stratified designs resolve through their allocation", {
+test_that("values from the allocation for stratified designs", {
   proportional <- expect_matches_execution(
     sampling_design() |>
       stratify_by(st, alloc = "proportional") |>
@@ -114,8 +114,9 @@ test_that("stratified designs resolve through their allocation", {
   expect_equal(unique(named$expectation[register$st == "y"]), 5 / 30)
 })
 
-test_that("unequal-probability designs resolve exactly", {
-  # The digest stores a varying element chance as quantile bins, not a vector.
+test_that("exact values for unequal-probability designs", {
+  # The digest stores varying element probabilities as quantile bins, not a
+  # vector.
   design <- sampling_design() |>
     draw(n = 12, method = "pps_brewer", mos = size)
   register <- exante_register()
@@ -128,7 +129,7 @@ test_that("unequal-probability designs resolve exactly", {
 
   resolved <- expect_matches_execution(design)
   expect_gt(length(unique(resolved$expectation)), 1)
-  # Brewer honours the target size exactly, so the chances sum to n.
+  # Brewer keeps the target size exactly, so the probabilities sum to n.
   expect_equal(sum(resolved$expectation), 12)
 
   expect_matches_execution(
@@ -136,7 +137,7 @@ test_that("unequal-probability designs resolve exactly", {
   )
 })
 
-test_that("certainty units resolve to one", {
+test_that("certainty units have value 1", {
   resolved <- expect_matches_execution(
     sampling_design() |>
       draw(n = 12, method = "pps_brewer", mos = size, certainty_size = 7)
@@ -146,7 +147,7 @@ test_that("certainty units resolve to one", {
   expect_true(all(resolved$expectation[register$size < 7] < 1))
 })
 
-test_that("a multistage design resolves as the product of its stages", {
+test_that("the value of a multistage design is the product over its stages", {
   register <- exante_register()
   design <- sampling_design() |>
     add_stage() |>
@@ -157,7 +158,7 @@ test_that("a multistage design resolves as the product of its stages", {
 
   resolved <- expect_matches_execution(design, register)
 
-  # Stage 2 takes 2 of the 5 rows of any cluster, so each row gets pi * 0.4.
+  # Stage 2 selects 2 of the 5 rows of each cluster, so each row has pi * 0.4.
   by_cluster <- split(resolved$expectation, register$ea)
   expect_true(all(vapply(
     by_cluster,
@@ -181,7 +182,7 @@ test_that("a multistage design resolves as the product of its stages", {
   )
 })
 
-test_that("a stratified second stage resolves too", {
+test_that("a stratified second stage is computed too", {
   register <- exante_register()
   register$block <- rep(c("a", "b"), length.out = nrow(register))
   expect_matches_execution(
@@ -213,8 +214,8 @@ test_that("no random numbers are drawn", {
 ## Designs that can select a unit more than once
 
 # Dyadic sizes with a dyadic total, so that every expected value below is
-# exact on any platform. Units 6 to 8 get more than one expected hit
-# whenever the take is above four.
+# exact on any platform. Units 6 to 8 have more than one expected hit
+# whenever the sample size is above four.
 hits_frame <- function() {
   data.frame(
     id = 1:8,
@@ -257,7 +258,7 @@ test_that("the fixture sums exactly", {
 
 # Oracle: closed form (rung 1). n draws with replacement from N equal units
 # give each unit n / N expected hits.
-test_that("srswr resolves to n / N, below and above the population", {
+test_that("srswr gives n / N, with n below and above the population size", {
   frame <- hits_frame()
   for (n in c(2, 12)) {
     got <- exante_expectation(
@@ -274,7 +275,7 @@ test_that("srswr resolves to n / N, below and above the population", {
 # Oracle: closed form (rung 1). Every method here has n * size / sum(size)
 # expected hits, the multinomial by n independent draws and the others by
 # construction of the method.
-test_that("PPS methods with repeated hits resolve to n * size / total", {
+test_that("PPS methods with repeated hits give n * size / total", {
   frame <- hits_frame()
   expected <- 8 * frame$size / sum(frame$size)
   expect_gt(max(expected), 1)
@@ -294,7 +295,7 @@ test_that("PPS methods with repeated hits resolve to n * size / total", {
 
 # Oracle: closed form (rung 1), stratum by stratum. An equal allocation of 8
 # gives each stratum 4, so a unit has 4 * size / (stratum total).
-test_that("a stratified design with repeated hits resolves within strata", {
+test_that("a stratified design with repeated hits is computed within strata", {
   frame <- hits_frame()
   expected <- 4 * frame$size / ave(frame$size, frame$half, FUN = sum)
   expect_gt(max(expected[frame$half == "a"]), 1)
@@ -308,9 +309,9 @@ test_that("a stratified design with repeated hits resolves within strata", {
   }
 })
 
-# Oracle: closed form (rung 1). The three units of size 16 are taken once
-# each, and the one draw left falls on the others in proportion to size.
-test_that("a certainty rule on a design with repeated hits resolves to one", {
+# Oracle: closed form (rung 1). The three units of size 16 are selected once
+# each, and the remaining draw selects among the others in proportion to size.
+test_that("a certainty rule on a design with repeated hits gives 1", {
   frame <- hits_frame()
   rest <- frame$size < 16
   expected <- ifelse(rest, frame$size / sum(frame$size[rest]), 1)
@@ -325,7 +326,7 @@ test_that("a certainty rule on a design with repeated hits resolves to one", {
 
 # Oracle: closed form (rung 1). One block of two, then 6 draws with
 # replacement among its 4 units: 1 / 2 times 6 / 4.
-test_that("a stage with repeated hits below a stage without resolves", {
+test_that("a stage with repeated hits below a stage without replacement is computed", {
   frame <- hits_frame()
   design <- sampling_design() |>
     add_stage() |>
@@ -363,10 +364,10 @@ test_that("the block sizes of the fixture are those of its units", {
   )
 })
 
-# Oracle: closed form (rung 1). Each hit of a block gets its own draw of
-# units, so a unit's expected rows are (expected hits of its block) times
-# (its chance in one draw of the block), by linearity.
-test_that("a stage without replacement below repeated hits resolves", {
+# Oracle: closed form (rung 1). Each hit of a block has a separate draw of
+# units, so the expected rows of a unit are (expected hits of its block) times
+# (its expected hits in one draw of the block), by linearity.
+test_that("a stage without replacement below a stage with repeated hits is computed", {
   frame <- hits_frame()
   block_hits <- 4 * frame$block_size / 64
   expect_identical(unique(block_hits), c(0.5, 3.5))
@@ -453,9 +454,9 @@ test_that("three stages compound with repeated hits at any of them", {
   expect_identical(middle$expectation_kind, rep("expected_hits", 8))
 })
 
-# Oracle: Monte Carlo against the closed form (rung 3). That execute() gives
-# each hit of a block its own draw is a claim about the engine, which the
-# closed form alone does not check. Ten seeds of 100 executions, and a band
+# Oracle: Monte Carlo against the closed form (rung 3). That execute() makes
+# a separate draw for each hit of a block is a claim about the engine, which
+# the closed form alone does not check. Ten seeds of 100 executions, and a band
 # fixed in advance: the mean relative error over the 16 units stays under
 # 0.10. A stage dropped from the product, or hits sharing one draw, is off
 # by a factor on every unit.
@@ -498,10 +499,10 @@ test_that("executions realize the expectation below repeated hits", {
 
 ## Invariants over the methods and the places where stages combine
 
-# No oracle: properties that hold whatever the method. The agreement with
-# the weights of an executed sample is another route through the same
-# allocation code (rung 5), an extra check beside the closed forms above.
-test_that("resolved expectations keep their invariants on every case", {
+# No oracle: properties that hold for every method. The agreement with the
+# weights of an executed sample is another route through the same allocation
+# code (rung 5), an extra check in addition to the closed forms above.
+test_that("computed values keep their invariants on every case", {
   frame <- hits_frame()
   one_stage <- function(method) {
     if (method %in% c("srswr", "srswor")) {
@@ -581,7 +582,7 @@ test_that("resolved expectations keep their invariants on every case", {
     total = 12,
     kind = "expected_hits"
   )
-  # The value of a stage with a reserve is the chance of the whole list.
+  # The value of a stage with a reserve is the probability of the whole list.
   cases[["reserve below repeated hits"]] <- list(
     design = two_stage_hits("pps_multinomial", 4, "srswor", 2, reserve = 1),
     total = 12,
@@ -674,13 +675,13 @@ test_that("resolved expectations keep their invariants on every case", {
       "random size below repeated hits"
     )
   )
-  # The sweep reaches values above one, or it says nothing about them.
+  # The sweep must reach values above one to test them.
   expect_true(all(paste(pps_hit_methods, "one stage") %in% above_one))
 })
 
 ## Entry points
 
-test_that("a design with repeated hits resolves however it was built", {
+test_that("a design with repeated hits gives the same values regardless of how it was built", {
   frame <- hits_frame()
   built <- sampling_design() |>
     draw(n = 8, method = "pps_chromy", mos = size)
@@ -749,9 +750,9 @@ test_that("a registered method with repeated hits follows its declared tier", {
   }
 })
 
-## Refusals
+## Errors
 
-test_that("a design execute() refuses for its stages is refused here too", {
+test_that("a design rejected by execute() for its stages is rejected here too", {
   frame <- hits_frame()
   design <- two_stage_hits("cube_wr", 4, "srswor", 2)
   expect_error(
@@ -764,7 +765,7 @@ test_that("a design execute() refuses for its stages is refused here too", {
   )
 })
 
-test_that("the pool preview names exante_expectation() for unit values", {
+test_that("the pool preview points to exante_expectation() for unit values", {
   design <- two_stage_hits("pps_multinomial", 4, "srswor", 2)
   err <- expect_error(
     frame_summary(design, hits_frame()),
@@ -773,7 +774,7 @@ test_that("the pool preview names exante_expectation() for unit values", {
   expect_match(conditionMessage(err), "exante_expectation", fixed = TRUE)
 })
 
-test_that("an incomplete design is refused", {
+test_that("an incomplete design is rejected", {
   expect_error(
     exante_expectation(
       sampling_design() |> stratify_by(st),
@@ -788,7 +789,7 @@ test_that("an incomplete design is refused", {
   )
 })
 
-test_that("one register per stage is refused", {
+test_that("one register per stage is rejected", {
   # The probability compounds along the rows of a single register.
   register <- exante_register()
   design <- sampling_design() |>
@@ -873,7 +874,7 @@ exante_stack <- function(population = exante_stack_population()) {
   )
 }
 
-test_that("resolving a stack gives what stating the same numbers gives", {
+test_that("computed overlaps give the same stack as the same values declared", {
   skip_if_not_installed("survey")
   population <- exante_stack_population()
   register_a <- population[population$in_a, , drop = FALSE]
@@ -921,7 +922,7 @@ test_that("resolving a stack gives what stating the same numbers gives", {
     frame_component_overlaps(exante_stack(population), "a"),
     frame_component_overlaps(by_column, "a")
   )
-  # Frame a is drawn with pps_brewer, which the linearized stack refuses.
+  # Frame a is drawn with pps_brewer, which as_svydesign() rejects for a stack.
   replicated <- function(frames) {
     coef(survey::svytotal(
       ~y,
@@ -939,7 +940,7 @@ test_that("resolving a stack gives what stating the same numbers gives", {
   expect_equal(replicated(exante_stack(population)), replicated(by_column))
 })
 
-test_that("the resolved chances are stored, and read by both routes", {
+test_that("the computed values are stored and read by both routes", {
   skip_if_not_installed("survey")
   frames <- exante_stack()
   record <- attr(frames, "overlaps")
@@ -953,11 +954,11 @@ test_that("the resolved chances are stored, and read by both routes", {
   expect_true(all(matrix[, "a"] > 0))
   expect_identical(matrix[, "b"] == 0, !frames[["a"]]$in_b)
 
-  # A unit's own-frame chance is what its design weight says it was.
+  # The own-frame value of a unit equals 1 / .weight.
   expect_equal(matrix[, "a"], 1 / frames[["a"]]$.weight)
 
-  # A PPS frame moves the whole stack onto a type its own design supports,
-  # and the linearized stack refuses it.
+  # With a PPS frame, as_svydesign() rejects the stack, and as_svrepdesign()
+  # exports it with a replicate type that supports the design.
   expect_error(
     as_svydesign(frames, estimator = "expected"),
     class = "samplyr_error_survey_multiframe_unsupported"
@@ -981,12 +982,12 @@ test_that("the resolved chances are stored, and read by both routes", {
   )
 })
 
-test_that("a register that is not what the design drew from is caught", {
+test_that("a register that differs from the frame used by execute() is detected", {
   population <- exante_stack_population()
   register_a <- population[population$in_a, , drop = FALSE]
   register_b <- population[population$in_b, , drop = FALSE]
 
-  # Same units, different sizes: only the diagonal can catch it.
+  # Same units, different sizes: only the own-frame check detects it.
   altered <- register_a
   altered$size <- rev(altered$size)
 
@@ -1003,17 +1004,17 @@ test_that("a register that is not what the design drew from is caught", {
         by = c(person_id = "person_id")
       )
     ),
-    regexp = "selection that happened",
+    regexp = "must equal `1 / .weight`",
     class = "samplyr_error_stack_frames_overlaps"
   )
 })
 
-test_that("a member missing from another frame's register is refused", {
+test_that("a member missing from another frame's register is rejected", {
   population <- exante_stack_population()
   register_a <- population[population$in_a, , drop = FALSE]
   register_b <- population[population$in_b, , drop = FALSE]
 
-  # Drops the overlap, so frame-a units also in b have no chance there.
+  # Drops the overlap, so units of frame a also in b have no value there.
   truncated <- function(digest) {
     stack_frames(
       a = sampling_design() |>
@@ -1033,7 +1034,7 @@ test_that("a member missing from another frame's register is refused", {
       )
     )
   }
-  # The frame digest of b records its row count, which refuses first.
+  # The frame digest of b records its row count, which is checked first.
   expect_error(
     truncated("summary"),
     "It has 20 rows",
@@ -1044,18 +1045,18 @@ test_that("a member missing from another frame's register is refused", {
       truncated("none"),
       classes = "samplyr_warning_register_unverified"
     ),
-    regexp = "not in its register",
+    regexp = "must list every member of that frame",
     class = "samplyr_error_stack_frames_overlaps"
   )
   msg <- gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err)))
   expect_match(
     msg,
-    "units of \"a\" belong to \"b\" and are not in",
+    "have units flagged as members of \"b\" in in_b and missing from the register of \"b\"",
     fixed = TRUE
   )
 })
 
-# Frame b holds the same four units under ids of its own, in reverse order.
+# Frame b contains the same four units under separate ids, in reverse order.
 local_id_registers <- function() {
   a <- data.frame(
     id = 1:4,
@@ -1089,16 +1090,20 @@ test_that("the registers are joined on the stack's key and nothing else", {
     unname(attr(stack, "overlaps")$resolved$a),
     cbind(1, a_rows$size / 2)
   )
-  # Joined on a frame-local id, every unit would read another's chance.
+  # Joined on a frame-local id, every unit would get the value of another.
   err <- expect_error(
     local_id_stack(c(local = "local")),
     class = "samplyr_error_stack_frames_overlaps"
   )
   msg <- gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err)))
-  expect_match(msg, "The key is id, and `by` maps local", fixed = TRUE)
+  expect_match(
+    msg,
+    "The key is id, and the names of `by` are local",
+    fixed = TRUE
+  )
 })
 
-test_that("a register key of another type is refused by name", {
+test_that("a register key of an incompatible type is rejected with its column", {
   registers <- local_id_registers()
   registers$b$id <- as.character(registers$b$id)
   stack <- function() {
@@ -1116,7 +1121,7 @@ test_that("a register key of another type is refused by name", {
   msg <- gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err)))
   expect_match(
     msg,
-    "The register holds <character> and the stack's id holds <integer>",
+    "id is <character> in the register, and id is <integer> in the stack",
     fixed = TRUE
   )
 })
@@ -1156,7 +1161,7 @@ test_that("a unit listed in a register must be flagged a member there", {
       samplyr_warning_mos_zero = function(w) invokeRestart("muffleWarning")
     )
   }
-  # Unit 1 is in b's register, so the flag that says otherwise is refused.
+  # Unit 1 is in the register of b, so a flag FALSE for b is rejected.
   err <- expect_error(
     stack(a, registers),
     class = "samplyr_error_stack_frames_overlaps"
@@ -1164,18 +1169,18 @@ test_that("a unit listed in a register must be flagged a member there", {
   msg <- gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err)))
   expect_match(
     msg,
-    "1 unit of \"a\" is in the register of \"b\" and not flagged in in_b",
+    "1 row of \"a\" has a unit not flagged as a member of \"b\" in in_b and listed in the register of \"b\"",
     fixed = TRUE
   )
   # Oracle: closed form, 2 * size / 4 hits. A listed member of size zero has
-  # a chance of zero, and is not refused.
+  # probability zero, and is accepted.
   a$in_b <- TRUE
   registers$a$in_b <- TRUE
   resolved <- attr(stack(a, registers), "overlaps")$resolved$a
   expect_equal(unname(resolved[, "b"]), c(0, 1, 1, 2)[a$id] / 2)
 })
 
-test_that("an own-frame chance is checked relative to its size", {
+test_that("an own-frame value is checked relative to its size", {
   # Oracle: closed form, Poisson PPS gives 2 * size / sum(size).
   register_a <- data.frame(
     id = 1:3,
@@ -1213,9 +1218,8 @@ test_that("an own-frame chance is checked relative to its size", {
   )$resolved$a
   expect_equal(unname(resolved[, "a"]), chance[a$id], tolerance = 1e-12)
 
-  # A register giving the rare unit no chance would weight it by infinity.
-  # The frame digest refuses it first, and without one the own-frame check
-  # does.
+  # A zero probability would give the rare unit an infinite weight. The digest
+  # check rejects it first, and the own-frame check does without a digest.
   wrong <- transform(register_a, size = c(0, 1, 1))
   wrong_spec <- exante_overlaps(
     list(a = wrong, b = register_b),
@@ -1233,11 +1237,11 @@ test_that("an own-frame chance is checked relative to its size", {
       stack(wrong_spec, component = bare),
       classes = "samplyr_warning_register_unverified"
     ),
-    regexp = "own-frame chance must be the selection",
+    regexp = "must equal `1 / .weight`",
     class = "samplyr_error_stack_frames_overlaps"
   )
 
-  # A declared own-frame value at half the rare chance is refused too.
+  # A declared own-frame value at half the rare probability is rejected too.
   a$p_a <- chance[a$id]
   a$p_b <- as.numeric(a$in_b)
   b$p_a <- chance[b$id]
@@ -1247,12 +1251,12 @@ test_that("an own-frame chance is checked relative to its size", {
   a$p_a[a$id == 1] <- chance[[1]] / 2
   expect_error(
     stack(declared, a),
-    regexp = "own overlap value must be the selection",
+    regexp = "frame that selected it must",
     class = "samplyr_error_stack_frames_overlaps"
   )
 })
 
-test_that("the marker checks its own arguments", {
+test_that("exante_overlaps() checks its arguments", {
   register <- data.frame(person_id = 1:10)
 
   bad <- function(...) {
@@ -1278,7 +1282,7 @@ test_that("the marker checks its own arguments", {
   )
   expect_match(
     gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err))),
-    "\"a\" names more than one register",
+    "The name \"a\" is given to more than one register",
     fixed = TRUE
   )
   bad(
@@ -1294,7 +1298,7 @@ test_that("the marker checks its own arguments", {
   expect_output(print(spec), "2 registers")
 })
 
-test_that("a key of a class with its own missing value is checked by value", {
+test_that("a key of a class with a specific missing value is checked by value", {
   skip_if_not_installed("bit64")
   design <- sampling_design() |> draw(n = 2)
   missing_key <- data.frame(id = bit64::as.integer64(c(1, NA, 3, 4)))
@@ -1310,7 +1314,7 @@ test_that("a key of a class with its own missing value is checked by value", {
   repeated_key <- data.frame(id = bit64::as.integer64(c(1, 1, 3, 4)))
   expect_error(
     exante_expectation(design, repeated_key, key = id),
-    regexp = "repeats 1 value",
+    regexp = "has 1 repeated value",
     class = "samplyr_error_exante_key"
   )
   # Oracle: closed form, 2 of 4.
@@ -1321,7 +1325,7 @@ test_that("a key of a class with its own missing value is checked by value", {
   )
 })
 
-test_that("the registers must match the frames, and carry the key", {
+test_that("the registers must match the frames and contain the key", {
   population <- exante_stack_population()
   register_a <- population[population$in_a, , drop = FALSE]
   register_b <- population[population$in_b, , drop = FALSE]
@@ -1371,7 +1375,7 @@ test_that("a compound key joins the registers on every column", {
   population$person <- (population$person_id - 1L) %% 10L
   register_a <- population[population$in_a, , drop = FALSE]
   register_b <- population[population$in_b, , drop = FALSE]
-  # The registers spell the column the stack calls person differently.
+  # The registers name the column `person` of the stack differently.
   register_a$within <- register_a$person
   register_b$within <- register_b$person
   a <- sampling_design() |>
@@ -1417,7 +1421,7 @@ test_that("a compound key joins the registers on every column", {
         by = c(block = "block")
       )
     ),
-    regexp = "must map the columns of the stack's key",
+    regexp = "names of `by` must be the key columns of the stack",
     class = "samplyr_error_stack_frames_overlaps"
   )
   expect_error(
@@ -1429,12 +1433,35 @@ test_that("a compound key joins the registers on every column", {
   )
 })
 
-test_that("print says the chances were resolved rather than declared", {
-  output <- capture.output(print(exante_stack()))
-  expect_true(any(grepl("resolved from the registers", output)))
+test_that("the mapping printed for a key with a non-syntactic name is valid R", {
+  p <- data.frame(id = 1:10, ina = TRUE, inb = TRUE)
+  p[["block id"]] <- 1
+  a <- execute(draw(sampling_design(), n = 4), p, seed = 1)
+  b <- execute(draw(sampling_design(), n = 5), p, seed = 2)
+  cnd <- expect_error(
+    stack_frames(
+      a = a,
+      b = b,
+      membership = c(a = "ina", b = "inb"),
+      key = c(`block id`, id),
+      overlaps = exante_overlaps(list(a = p, b = p), by = c(id = "id"))
+    ),
+    class = "samplyr_error_stack_frames_overlaps"
+  )
+  printed <- gsub("\\s+", " ", cli::ansi_strip(conditionMessage(cnd)))
+  mapping <- regmatches(printed, regexpr("by = c\\(.*?\"\\)", printed))
+  expect_identical(
+    eval(str2lang(sub("^by = ", "", mapping))),
+    c(`block id` = "block id", id = "id")
+  )
 })
 
-test_that("a pool the design cannot resolve is refused with its stage", {
+test_that("print reports values computed from the registers, not declared", {
+  output <- capture.output(print(exante_stack()))
+  expect_true(any(grepl("computed from the registers", output)))
+})
+
+test_that("a pool without computable values is rejected with its stage", {
   frame <- data.frame(id = 1:4, size = 100)
   design <- sampling_design() |>
     draw(n = 2, method = "pps_brewer", mos = size, certainty_size = 50)
@@ -1445,13 +1472,17 @@ test_that("a pool the design cannot resolve is refused with its stage", {
     err <- tryCatch(attempt(), error = identity)
     expect_s3_class(err, "samplyr_error_exante_unsupported")
     expect_match(conditionMessage(err), "Stage 1", fixed = TRUE)
-    expect_match(conditionMessage(err), "outnumber the take", fixed = TRUE)
+    expect_match(
+      conditionMessage(err),
+      "exceeds the requested sample size",
+      fixed = TRUE
+    )
   }
 })
 
-## A frame execution refuses has no ex-ante probabilities
+## A frame rejected by execute() has no ex-ante probabilities
 
-test_that("ex-ante resolution refuses the frame values execution refuses", {
+test_that("exante_expectation() rejects the frame values that execute() rejects", {
   frame <- data.frame(
     id = 1:4,
     g = c("a", NA, "b", "a"),
@@ -1490,7 +1521,7 @@ test_that("ex-ante resolution refuses the frame values execution refuses", {
   }
 })
 
-test_that("a pool with no size to draw from is refused on every route", {
+test_that("a pool with total size zero is rejected on every route", {
   frame <- data.frame(
     id = 1:6,
     psu = rep(1:2, each = 3),
@@ -1525,7 +1556,7 @@ test_that("a pool with no size to draw from is refused on every route", {
     short_pool = list(
       design = two_stage("srswr", "pps_brewer", 2),
       frame = transform(frame, size = c(1, 1, 1, 1, 0, 0)),
-      class = "samplyr_error_mos_positive_short",
+      class = "samplyr_error_mos_too_few_positive",
       stage = 2L
     )
   )
@@ -1559,7 +1590,7 @@ test_that("a pool with no size to draw from is refused on every route", {
     class = "samplyr_error_mos_zero_sum"
   )
 
-  # Oracle: closed form, a pool with some size keeps 1 * size / 2.
+  # Oracle: closed form, a pool with a positive size has 1 * size / 2.
   partial <- transform(frame, size = c(1, 1, 1, 0, 1, 1))
   resolved <- quiet(exante_expectation(
     cases$one_stage$design,
@@ -1572,7 +1603,7 @@ test_that("a pool with no size to draw from is refused on every route", {
   )
 })
 
-test_that("a design execute() refuses for its stages is refused on every route", {
+test_that("a design rejected by execute() for its stages is rejected on every route", {
   frame <- data.frame(id = 1:8, a = rep(1:2, each = 4), b = rep(1:4, each = 2))
   two <- sampling_design() |>
     add_stage() |>
@@ -1598,7 +1629,7 @@ test_that("a design execute() refuses for its stages is refused on every route",
   )
 })
 
-test_that("no route resolves a stage below a reserve that is not settled", {
+test_that("no route computes a stage below a reserve before the sample is finalized", {
   frame <- data.frame(id = 1:16, psu = rep(1:4, each = 4))
   design <- sampling_design() |>
     add_stage() |>
@@ -1617,14 +1648,15 @@ test_that("no route resolves a stage below a reserve that is not settled", {
     result <- compare_designs(design, design, frame, key = id, level = level)
     expect_identical(result$verdict, "unresolved", info = level)
   }
-  # The listing stage alone, and a listed sample continued unsettled.
+  # The listing stage alone, and a listed sample continued before the sample
+  # is finalized.
   expect_true(validate_frame(design, frame, stages = 1))
   listed <- execute(design, frame, stages = 1, seed = 1)
   refused(validate_frame(listed, frame))
   refused(execute(listed, frame, seed = 2))
 })
 
-test_that("a later stage's missing values are refused over the whole register", {
+test_that("missing values of a later stage are rejected over the whole register", {
   frame <- data.frame(
     psu = rep(1:4, each = 3),
     id = 1:12,
@@ -1637,7 +1669,8 @@ test_that("a later stage's missing values are refused over the whole register", 
     add_stage() |>
     stratify_by(h) |>
     draw(n = 1)
-  # Every unit needs a chance, including those under PSUs a draw may skip.
+  # Every unit requires a value, including those in PSUs that a draw may not
+  # select.
   expect_error(
     exante_expectation(design, frame, key = id),
     class = "samplyr_error_frame_invalid"
@@ -1650,11 +1683,11 @@ test_that("exante_probabilities() is no longer exported", {
   expect_true("exante_expectation" %in% exports)
 })
 
-## A stack with a frame that can select a unit more than once
+## A stack with a frame in which a unit can be selected more than once
 
-# Frame a holds units 1 to 6 and takes 3 without replacement. Frame b holds
-# units 3 to 8, of total size 32, and takes 8 multinomial draws. Frame c
-# holds units 5 to 8 and takes 6 draws with replacement.
+# Frame a contains units 1 to 6, with 3 selected without replacement. Frame b
+# contains units 3 to 8, of total size 32, with 8 multinomial draws. Frame c
+# contains units 5 to 8, with 6 draws with replacement.
 hits_stack_population <- function() {
   data.frame(
     pid = 1:8,
@@ -1715,9 +1748,9 @@ test_that("the stack fixture has units above one expected hit", {
   expect_identical(max(rowSums(expected)), 4)
 })
 
-# Oracle: closed form (rung 1). The record holds, for each selected row, the
+# Oracle: closed form (rung 1). The record contains, for each selected row, the
 # value of its unit in every frame, written here from the population alone.
-test_that("a stack resolves a frame with repeated hits to expected hits", {
+test_that("a stack gives expected hits for a frame with repeated hits", {
   stack <- hits_stack()
   record <- attr(stack, "overlaps")
   expected <- hits_stack_expected()[, c("a", "b")]
@@ -1728,7 +1761,7 @@ test_that("a stack resolves a frame with repeated hits to expected hits", {
       info = nm
     )
   }
-  # The sample reaches the case: a unit hit twice, with a value above one.
+  # The sample contains the case: a unit hit twice, with a value above one.
   expect_gt(anyDuplicated(stack$b$pid), 0L)
   expect_gt(max(record$resolved$b[, "b"]), 1)
   expect_identical(
@@ -1741,11 +1774,11 @@ test_that("a stack resolves a frame with repeated hits to expected hits", {
   output <- paste(capture.output(print(stack)), collapse = "\n")
   expect_match(
     output,
-    "\nhits     b can select a unit more than once, so the overlaps are expected hits",
+    "\nhits     expected numbers of hits for b",
     fixed = TRUE
   )
   plain <- paste(capture.output(print(exante_stack())), collapse = "\n")
-  expect_no_match(plain, "expected hits", fixed = TRUE)
+  expect_no_match(plain, "expected numbers of hits", fixed = TRUE)
 })
 
 # Oracle: closed form (rung 1). Under the expected estimator a selected row
@@ -1789,8 +1822,8 @@ test_that("the expected estimator weighs rows by the summed expectations", {
 })
 
 # Oracle: enumeration from the definition (rung 2). Three units. Frame a
-# holds units 1 and 2 and takes one. Frame b holds all three and takes two
-# draws with replacement. The 2 * 9 outcomes are equally likely, and the
+# contains units 1 and 2, with one selected. Frame b contains all three, with
+# two draws with replacement. The 2 * 9 outcomes are equally likely, and the
 # estimator sums y / (e_a + e_b) over the three selected rows. Only the
 # expectations come from the package.
 test_that("the expected estimator is unbiased over every outcome", {
@@ -1818,7 +1851,7 @@ test_that("the expected estimator is unbiased over every outcome", {
   expect_equal(mean(estimates), sum(population$y), tolerance = 1e-12)
 })
 
-test_that("a frame with repeated hits must be resolved on its own register", {
+test_that("a frame with repeated hits must be computed from the register of that frame", {
   population <- hits_stack_population()
   register_a <- population[population$in_a, , drop = FALSE]
   register_b <- population[population$in_b, , drop = FALSE]
@@ -1839,17 +1872,17 @@ test_that("a frame with repeated hits must be resolved on its own register", {
     ),
     class = "samplyr_error_stack_frames_overlaps"
   )
-  # A component that is no occasion keeps the cause of the register.
+  # A component that is not an occasion gets the cause of the register.
   expect_match(
     cli::ansi_strip(conditionMessage(err)),
-    "register given for a frame",
+    "must be the frame used by `execute()` for its component",
     fixed = TRUE
   )
 })
 
 # Oracle: closed form (rung 1). Frame b draws 4 blocks of 3 with replacement
 # and one of the two units of each hit: (4 / 3) * (1 / 2).
-test_that("a multistage frame with repeated hits resolves in a stack", {
+test_that("a multistage frame with repeated hits is computed in a stack", {
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
   population <- hits_stack_population()
@@ -1892,7 +1925,7 @@ test_that("a multistage frame with repeated hits resolves in a stack", {
   expect_gt(max(table(stack$b$block)), 1L)
 })
 
-test_that("linearization still refuses a frame drawn with replacement", {
+test_that("as_svydesign() still rejects a frame drawn with replacement", {
   skip_if_not_installed("survey")
   expect_error(
     as_svydesign(hits_stack(), estimator = "expected"),
@@ -1902,9 +1935,9 @@ test_that("linearization still refuses a frame drawn with replacement", {
 
 ## Panels and occasions
 
-# Panels are assigned by execute() and are no part of a design. Oracle:
+# Panels are assigned by execute() and are not part of a design. Oracle:
 # closed form, 40 of 240 units, and half the panels active at an occasion.
-test_that("the value is the master's, and an occasion carries its activation", {
+test_that("the value is that of the master, and the weights of an occasion include its activation", {
   frame <- data.frame(id = 1:240)
   schedule <- data.frame(
     panel = rep(1:4, times = 2),
@@ -1932,14 +1965,14 @@ test_that("the value is the master's, and an occasion carries its activation", {
   }
 })
 
-test_that("an occasion in a resolved stack is refused with its cause", {
+test_that("an occasion in a stack with computed overlaps is rejected with its cause", {
   population <- data.frame(
     id = 1:240,
     in_a = rep(c(TRUE, FALSE), times = c(160, 80)),
     in_b = rep(c(FALSE, TRUE), times = c(80, 160))
   )
-  # The chances of the occasion, stated: 40 of 160 with half the panels
-  # active, and 30 of 160.
+  # The declared probabilities of the occasion: 40 of 160 with half the
+  # panels active, and 30 of 160.
   population$p_a <- ifelse(population$in_a, 20 / 160, 0)
   population$p_b <- ifelse(population$in_b, 30 / 160, 0)
   register_a <- population[population$in_a, , drop = FALSE]
@@ -1967,7 +2000,7 @@ test_that("an occasion in a resolved stack is refused with its cause", {
     by = c(id = "id")
   )
 
-  # The master resolves, since panels change no chance.
+  # The master is accepted, because panels change no probability.
   expect_s3_class(stack(master, resolve), "frame_stack")
 
   err <- expect_error(
@@ -1976,19 +2009,30 @@ test_that("an occasion in a resolved stack is refused with its cause", {
   )
   message <- cli::ansi_strip(conditionMessage(err))
   expect_match(message, "activation of its panels", fixed = TRUE)
-  expect_match(message, "declared_overlaps", fixed = TRUE)
-  expect_no_match(message, "register given for a frame", fixed = TRUE)
+  expect_match(message, "Stack the master", fixed = TRUE)
+  expect_no_match(message, "for its component", fixed = TRUE)
 
-  # The advice holds: the occasion's chances can be declared.
+  # Declared probabilities build the stack, and both exports reject the
+  # occasion, which is a two-phase sample.
   declared <- stack(
     execute(master, period = 2),
     declared_overlaps(a = "p_a", b = "p_b", scale = "probabilities")
   )
   expect_s3_class(declared, "frame_stack")
+  skip_if_not_installed("survey")
+  expect_error(
+    as_svydesign(declared, estimator = "expected"),
+    class = "samplyr_error_survey_multiframe_unsupported"
+  )
+  expect_error(
+    as_svrepdesign(declared, estimator = "expected"),
+    class = "samplyr_error_svrep_twophase_unsupported"
+  )
 })
 
-test_that("a weight or an expectation outside the range of a double is refused", {
-  # Stage chances near 1e-160 are valid, and their product is not a double.
+test_that("a weight or an expectation outside the range of a double is rejected", {
+  # Stage probabilities near 1e-160 are valid, and their product underflows a
+  # double.
   frame <- data.frame(
     psu = rep(1:3, each = 3),
     id = 1:9,
@@ -2049,7 +2093,7 @@ test_that("a weight or an expectation outside the range of a double is refused",
     exante_expectation(design, usual, key = id)$expectation,
     rep(1 / 9, 9)
   )
-  # A chance of zero stays zero and is not refused.
+  # A probability of zero stays zero and is accepted.
   none <- transform(usual, size2 = rep(c(0, 1, 1), 3))
   expect_equal(
     suppressWarnings(

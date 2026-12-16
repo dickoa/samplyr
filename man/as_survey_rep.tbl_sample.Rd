@@ -28,8 +28,10 @@ then wrapping with \code{\link[srvyr:as_survey_rep]{srvyr::as_survey_rep()}}.
 }
 \details{
 A frame stack from \code{\link[=stack_frames]{stack_frames()}} is converted through
-\code{as_svrepdesign()} like a sample. A rotation occasion is refused as
-\code{as_svrepdesign()} refuses it.
+\code{as_svrepdesign()} like a sample. An occasion of a scheduled master is
+converted when \code{as_svrepdesign()} supports its export. An occasion of a
+rotation program is rejected, and its component samples are converted
+separately.
 }
 \examples{
 \dontshow{if (requireNamespace("srvyr", quietly = TRUE)) withAutoprint(\{ # examplesIf}

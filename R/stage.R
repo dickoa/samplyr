@@ -1,43 +1,42 @@
-#' Define a new stage in multi-stage designs
+#' Label the first stage or start the next stage
 #'
-#' `add_stage()` opens a new stage context in multi-stage sampling designs.
-#' It acts as a delimiter between stages, not a wrapper. Each stage's
-#' specification follows `add_stage()` using the same verbs.
+#' `add_stage()` starts a new stage of a multi-stage design, or labels the
+#' empty first stage. It separates
+#' two stages and does not enclose one. The specification of the stage
+#' follows `add_stage()`, with the same functions as for the first stage.
 #'
 #' @param .data A `sampling_design` object.
-#' @param label Optional character string labeling the stage (e.g., "Schools",
-#'   "Classrooms", "Students"). Used for documentation and printing.
+#' @param label Optional character string labeling the stage, such as
+#'   `"Schools"` or `"Households"`. The label is printed with the design and
+#'   used in messages.
 #'
-#' @return A modified `sampling_design` object with a new stage context.
+#' @return A modified `sampling_design` object with a new stage, or with its
+#'   empty first stage labeled.
 #'
 #' @details
 #' # Multi-stage design structure
 #'
-#' In multi-stage designs, sampling proceeds hierarchically:
-#'
-#' 1. **Stage 1**: Select primary sampling units (PSUs), e.g., schools
-#' 2. **Stage 2**: Within selected PSUs, select secondary units, e.g., classrooms
-#' 3. **Stage 3+**: Continue nesting as needed
-#'
-#' Each stage can have its own:
-#' - Stratification ([stratify_by()])
-#' - Clustering ([cluster_by()])
-#' - Selection method and sample size ([draw()])
+#' In a multi-stage design, units are selected within the units selected at
+#' the stage above. Primary sampling units (PSUs), such as schools, are
+#' selected at stage 1, secondary units, such as classrooms, within the
+#' selected PSUs at stage 2, and so on. Each stage has its own
+#' stratification ([stratify_by()]), clustering ([cluster_by()]), and
+#' selection method and sample size ([draw()]).
 #'
 #' # Design patterns
 #'
-#' A single-stage design needs no `add_stage()`:
+#' Omit `add_stage()` in a single-stage design:
 #' ```r
 #' sampling_design() |>
 #'   stratify_by(...) |>
 #'   draw(...)
 #' ```
 #'
-#' A design with more than one stage opens every stage with a labeled
-#' `add_stage()`, the first included. The leading call is optional, since
-#' [sampling_design()] opens stage 1 and a design written without it selects
-#' the same units with the same weights, but it shows where the first stage
-#' starts and names it.
+#' In a design with more than one stage, start every stage with a labeled
+#' `add_stage()`, the first included. The first call is optional, because
+#' [sampling_design()] starts stage 1, and a design written without it
+#' selects the same units with the same weights. With it, the start of the
+#' first stage is visible and the stage has a name.
 #' ```r
 #' sampling_design() |>
 #'   add_stage(label = "Stage 1") |>
@@ -52,26 +51,27 @@
 #'
 #' # Validation rules
 #'
-#' - Each stage must end with [draw()] before the next `add_stage()` or [execute()]
-#' - [draw()] closes a stage. [stratify_by()], [cluster_by()], or a second
-#'   `draw()` after it are refused, so a design, including one from
-#'   [read_design()], is extended with `add_stage()`. [sampling_design()]
-#'   gives the reason.
-#' - An untouched, unlabeled initial stage is reused by `add_stage()`.
-#'   Repeated unlabeled calls there do not create empty stages. Once a stage
-#'   has a label or specification, it needs `draw()` before another is added.
-#' - The final stage doesn't need `cluster_by()` (samples individuals)
+#' - Each stage must end with [draw()] before the next `add_stage()` or
+#'   [execute()].
+#' - [draw()] closes a stage, and [stratify_by()], [cluster_by()] or a second
+#'   [draw()] cannot follow it. Extend a complete design, including one from
+#'   [read_design()] or [get_design()], with `add_stage()`. The reason is given
+#'   in [sampling_design()].
+#' - On an empty initial stage without a label, `add_stage()` uses that
+#'   stage instead of adding one, so repeated calls without a label add no
+#'   empty stage. A stage with a label or a specification must end with
+#'   [draw()] before another stage is added.
+#' - [cluster_by()] is optional at a last stage that selects elements, such
+#'   as households.
 #'
-#' @section Execution:
-#' Multi-stage designs can be executed:
-#' - All at once with a single frame (hierarchical data)
-#' - All at once with multiple frames (one per stage)
-#' - Stage by stage using `stages =` parameter in [execute()]
+#' # Execution
 #'
-#' See [execute()] for details on execution patterns.
+#' A multi-stage design can be executed with one frame that contains every
+#' stage, with one frame per stage, or one stage at a time with the `stages`
+#' argument of [execute()], whose help page gives the details.
 #'
 #' @examples
-#' # Two-stage design: districts then EAs
+#' ## Two-stage design: districts, then EAs
 #' zwe_frame <- zwe_eas |>
 #'   dplyr::mutate(district_hh = sum(households), .by = district)
 #'
@@ -83,7 +83,8 @@
 #'     draw(n = 10) |>
 #'   execute(zwe_frame, seed = 123)
 #'
-#' # Two-stage with stratification at stage 1, at least one district each
+#' ## Two-stage design with stratification at stage 1, at least one district
+#' ## per province
 #' sampling_design() |>
 #'   add_stage(label = "Districts") |>
 #'     stratify_by(province, alloc = "proportional") |>
@@ -93,9 +94,9 @@
 #'     draw(n = 5) |>
 #'   execute(zwe_frame, seed = 1234)
 #'
-#' # Two-stage stratified cluster sample, with a synthetic household listing.
-#' # EAs by systematic PPS on a frame sorted by province and commune, then
-#' # households by systematic selection from the listing.
+#' ## Two-stage stratified cluster sample with a synthetic household listing:
+#' ## EAs by systematic PPS on a frame sorted by province and commune, then
+#' ## households by systematic selection from the listing
 #' household_design <- sampling_design(title = "Household Survey") |>
 #'   add_stage(label = "Enumeration Areas") |>
 #'     stratify_by(region, urban_rural) |>
@@ -105,14 +106,14 @@
 #'   add_stage(label = "Households") |>
 #'     draw(n = 15, method = "systematic")
 #' ea_sample <- execute(household_design, bfa_eas, stages = 1, seed = 2026)
-#' # One row per selected EA, even one drawn more than once
+#' # One row per selected EA
 #' eas <- unique(as.data.frame(ea_sample)[c("ea_id", "households")])
 #' listing <- data.frame(ea_id = rep(eas$ea_id, eas$households))
 #' listing$hh_id <- ave(listing$ea_id, listing$ea_id, FUN = seq_along)
 #' household_sample <- execute(ea_sample, listing, seed = 2027)
 #' head(as.data.frame(household_sample)[c("ea_id", "hh_id", ".weight")])
 #'
-#' # Partial execution: select only stage 1
+#' ## Partial execution: stage 1 only
 #' design <- sampling_design() |>
 #'   add_stage(label = "EAs") |>
 #'     stratify_by(region) |>
@@ -121,7 +122,6 @@
 #'   add_stage(label = "Households") |>
 #'     draw(n = 12)
 #'
-#' # Execute stage 1 only
 #' selected_eas <- execute(design, bfa_eas, stages = 1, seed = 1)
 #' nrow(selected_eas)
 #'
@@ -180,8 +180,8 @@ add_stage <- function(.data, label = NULL) {
       stage_label <- current_stage$label %||% paste("Stage", current)
       abort_samplyr(
         c(
-          "Cannot start new stage: {.val {stage_label}} has no {.fn draw}",
-          "i" = "Each stage must end with {.fn draw} before starting a new stage"
+          "{.val {stage_label}} must end with {.fn draw} before {.fn add_stage}.",
+          "i" = "Add {.fn draw} to {.val {stage_label}}, then call {.fn add_stage}."
         ),
         class = "samplyr_error_stage_incomplete"
       )
@@ -195,13 +195,14 @@ add_stage <- function(.data, label = NULL) {
   .data
 }
 
-#' Refuse a specification verb on a stage that `draw()` has closed
+#' Stop with an error for a specification verb on a stage that `draw()` has
+#' closed
 #'
 #' `draw()` reads the stage's strata and clusters when it is called: whether
 #' a scalar `n` is per stratum or a total, whether a named `n` matches the
-#' strata, and how an svyplan plan is taken. A verb added afterwards would
-#' leave that reading stale. `draw(n = plan) |> stratify_by(region)` took a
-#' plan's total in every region this way. The same holds for a design from
+#' strata, and how an svyplan plan is read. A verb added afterwards would make
+#' that reading obsolete. `draw(n = plan) |> stratify_by(region)` would use a
+#' plan's total in every region. The same applies to a design from
 #' `read_design()` or `get_design()`, whose current stage is its last, drawn
 #' one.
 #' @noRd
@@ -217,7 +218,7 @@ check_stage_open <- function(.data, verb, call = caller_env()) {
   label <- stage$label %||% paste("Stage", current)
   reason <- if (identical(verb, "draw")) {
     c(
-      "x" = "A stage takes one {.fn draw}.",
+      "x" = "A stage has one {.fn draw}.",
       "i" = "Call {.fn add_stage} first to specify the next stage."
     )
   } else {

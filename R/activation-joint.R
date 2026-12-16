@@ -7,14 +7,15 @@
 #   P(i active at t, j active at s)      = (a_t a_s - a_both) / {m (m - 1)}
 #
 # Cross-block moments are marginal products. These are conditional activation
-# moments rather than full two-phase joint chances.
+# moments, not full two-phase joint inclusion probabilities.
 
 #' Arguments the activation mode does not use
 #'
-#' Everything an activation joint needs was frozen at the master's draw, so
-#' the frame, the stage selector and the simulation controls have no role.
-#' They are refused by name rather than accepted without effect, and each is
-#' named as itself so the message does not report a cause that was not given.
+#' Everything an activation joint requires was frozen at the draw of the
+#' master, so the frame, the stage selector and the simulation controls have
+#' no role. They are rejected by name instead of being accepted without
+#' effect, and the message identifies each argument as given, so it does not
+#' report a cause that was not given.
 #' @noRd
 check_activation_mode_arguments <- function(
   frame,
@@ -34,11 +35,11 @@ check_activation_mode_arguments <- function(
   }
   abort_samplyr(
     c(
-      "{.arg period} reads the assignment the master already froze, so it
-       takes no further input.",
+      "With {.arg period}, the result is computed from the frozen assignment of
+       the master, and no other input is used.",
       "x" = "Also given: {supplied}.",
-      "i" = "{.arg stages} describes the selection of the master itself:
-             ask for it in a separate call."
+      "i" = "{.arg stages} applies to the selection of the master. Use it in a
+             separate call."
     ),
     class = "samplyr_error_joint_activation_arguments",
     call = call
@@ -91,8 +92,8 @@ check_occasions_pair <- function(request, schedule, call = caller_env()) {
     if (any(several)) {
       abort_samplyr(
         c(
-          "Period {period[several][1L]} holds several subrounds, so it names
-           no single occasion.",
+          "Period {period[several][1L]} has several subrounds, so it does not
+           name a single occasion.",
           "i" = "Name the subround, {.code period = c(...), subround =
                  c(...)}."
         ),
@@ -138,14 +139,14 @@ activation_joint_expectation <- function(
   if (is_null(record) || is_null(record$schedule)) {
     abort_samplyr(
       c(
-        "This sample carries no rotation schedule.",
+        "This sample has no rotation schedule.",
         "i" = "A schedule is declared at the master draw:
                {.code execute(design, frame, panels = <data frame with
                panel, period and active>)}.",
         if (!is_null(record)) {
           c(
-            "i" = "{.code panels = {record$panels}} partitions the sample but
-                 declares no occasions."
+            "i" = "{.code panels = {record$panels}} divides the sample into
+                   panels but declares no occasions."
           )
         }
       ),
@@ -155,7 +156,7 @@ activation_joint_expectation <- function(
   }
 
   occasions <- check_occasions_pair(occasions, record$schedule, call = call)
-  # The quotas must hold the panels the master's units carry, as an
+  # The quotas must contain the panels of the units of the master, as an
   # activation checks before reading them.
   data <- as.data.frame(master)
   record_pool_rows(
@@ -210,7 +211,8 @@ activation_joint_pool <- function(pool, index, occasions, first, second, both) {
   # Distinct-pair expectation is undefined for a block of one.
   pairs <- units > 1L
   joint_distinct <- rep(NA_real_, n_blocks)
-  joint_distinct[pairs] <- (take_t[pairs] * take_u[pairs] - shared[pairs]) /
+  product <- as.double(take_t[pairs]) * take_u[pairs]
+  joint_distinct[pairs] <- (product - shared[pairs]) /
     (units[pairs] * (units[pairs] - 1))
 
   # Compute columns before `tibble()` can mask local names.

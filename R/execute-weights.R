@@ -100,9 +100,9 @@ compound_stage_weights <- function(
 
 #' A sampled unit's previous-phase weight, or NA when its rows differ
 #'
-#' A stage that is not the last keeps one row per sampled unit. A next
-#' stage drawn from the previous phase's rows reads each row's own weight
-#' again. One drawn from a separate listing has only this value to go on.
+#' A stage that is not the last keeps one row per sampled unit. At a next
+#' stage drawn from the previous phase's rows, the weight of each row is read
+#' again. A stage drawn from a separate listing has only this value.
 #' @noRd
 unit_phase_weight <- function(result, frame, unit_vars) {
   if (
@@ -120,13 +120,12 @@ unit_phase_weight <- function(result, frame, unit_vars) {
   result
 }
 
-#' Refuse a stage frame that cannot give its rows their phase weight
+#' Stop with an error for a stage frame without a phase weight for each row
 #'
-#' A stage drawn from the previous phase's sample gives each row the weight
-#' of its own phase-1 row. A separate listing has no such link, so its rows
-#' take the weight of the parent unit they were listed under. That is one
-#' value only when the previous phase gave every row of the parent the same
-#' weight.
+#' At a stage drawn from the previous phase's sample, each row has the weight
+#' of its phase-1 row. A separate listing has no such link, so its rows have
+#' the weight of their parent unit. That weight is a single value only when
+#' every row of the parent has the same weight in the previous phase.
 #' @noRd
 check_phase_weight_per_parent <- function(
   previous_sample,
@@ -147,25 +146,26 @@ check_phase_weight_per_parent <- function(
   }
   abort_samplyr(
     c(
-      "This stage's frame does not say which previous-phase row each of
-       its rows comes from.",
+      "The rows of this stage's frame cannot be linked to one previous-phase
+       weight each.",
       "x" = if (length(join_vars) > 0L) {
-        "The previous phase gave rows of the same {.field {join_vars}}
+        "In the previous phase, rows with the same {.field {join_vars}} have
          different weights, so a listed row has no single phase weight."
       } else {
-        "The previous phase gave its rows different weights, so a listed
+        "In the previous phase, the rows have different weights, so a listed
          row has no single phase weight."
       },
-      "i" = "Draw the stage from the previous phase's sample, whose rows
-             carry their own weight, or from a listing of units the previous
-             phase weighted alike."
+      "i" = "Draw the stage from the previous-phase sample, where each row has
+             its own weight, or from a listing of units with equal
+             previous-phase weights."
     ),
     class = "samplyr_error_phase_key_ambiguous",
     call = call
   )
 }
 
-#' Refuse a weight that left the numeric range when its stages multiplied
+#' Stop with an error for a weight outside the numeric range after the
+#' product over stages
 #'
 #' Each stage's weight is finite and positive, but their product across
 #' stages or phases can overflow to infinity or underflow to zero.
@@ -177,13 +177,12 @@ check_compound_weights <- function(weight, call = caller_env()) {
   }
   abort_samplyr(
     c(
-      "The weights of {sum(bad)} selected row{?s} cannot be stored as a
-       number.",
-      "x" = "The product of the row's stage and phase weights is outside
-             the range of a double.",
-      "i" = "Each stage's weight is valid on its own. Check the measures
-             of size, rates and permanent random numbers that give a unit a
-             chance this small."
+      "The weights of {sum(bad)} selected row{?s} are outside the range of a
+       double.",
+      "x" = "Each is the product of the row's stage and phase weights, and the
+             product overflows or underflows although each factor is finite.",
+      "i" = "Check the stage and phase weights of these rows for extreme
+             values."
     ),
     class = "samplyr_error_compound_weight",
     call = call

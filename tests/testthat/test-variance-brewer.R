@@ -30,9 +30,9 @@ brewer_variance <- function(s, type = "gen_boot", ...) {
   as.numeric(stats::vcov(survey::svytotal(~y, rep)))
 }
 
-## Brewer (1975): with two draws the first takes k with chance
+## Brewer (1975): with two draws the first selects k with probability
 ## proportional to pi_k (n - pi_k) / (n - 2 pi_k), the second l with
-## chance pi_l / (n - pi_k), n the sum of the probabilities below one.
+## probability pi_l / (n - pi_k), n the sum of the probabilities below one.
 brewer_pair <- function(pik, k, l) {
   n <- sum(pik[pik < 1])
   below <- pik[pik < 1]
@@ -53,9 +53,9 @@ syg_by_hand <- function(pik, joint, z) {
 }
 
 ## The variance by hand: Sen-Yates-Grundy where `exact` is asked and the
-## stratum holds at most `enumerable` units drawn by chance, with the joint
+## stratum has at most `enumerable` units drawn at random, with the joint
 ## probabilities of the enumerated design, and Brewer's approximation
-## elsewhere. A unit taken for sure is left out of both.
+## elsewhere. A unit selected with certainty is left out of both.
 brewer_by_hand <- function(s, frame, exact, enumerable = 20L) {
   sum(vapply(
     split(as.data.frame(s), s$stratum),
@@ -127,9 +127,8 @@ test_that("sondage's Brewer matrix is the enumerated design for three and four d
 
 test_that("samplyr calls exact only a Brewer matrix sondage computes exactly", {
   skip_if_slow()
-  # On a fixed size, a unit's pairs sum to (n - 1) times its chance. The
-  # exact matrix meets that and the approximation does not, at unequal
-  # chances. Both sides of each limit of sondage's rule are here.
+  # At fixed size, a unit's pairs sum to (n - 1) pi_k, met by the exact matrix
+  # only. Both sides of each limit of sondage's rule are covered.
   matrix_is_exact <- function(pik) {
     joint <- sondage::joint_inclusion_prob(pik, method = "brewer")
     live <- pik > 0 & pik < 1
@@ -166,7 +165,7 @@ test_that("samplyr calls exact only a Brewer matrix sondage computes exactly", {
       )
     )
     for (padded in c(FALSE, TRUE)) {
-      # A unit at 1 and a unit at 0 are not drawn by chance.
+      # A unit at 1 and a unit at 0 are not drawn at random.
       pik <- if (padded) c(base, 1, 0) else base
       label <- paste(grid$m[i], grid$n[i], padded)
       ours <- samplyr:::brewer_joint_is_exact(pik)
@@ -213,7 +212,7 @@ test_that("each row keeps its exact flag when the blocks are put in sample order
 
 ## T2. Strata whose joint probabilities are exact
 
-test_that("a Brewer stage of two draws takes Sen-Yates-Grundy when the record gives the chances", {
+test_that("a Brewer stage of two draws uses Sen-Yates-Grundy when the record has the first-order values", {
   skip_if_not_installed("survey")
   frame <- brewer_frame()
   design <- sampling_design() |>
@@ -225,7 +224,7 @@ test_that("a Brewer stage of two draws takes Sen-Yates-Grundy when the record gi
   expect_false(isTRUE(all.equal(exact, approximate)))
   expect_equal(brewer_variance(full), exact)
   expect_equal(brewer_variance(full, "fay_gen_rep"), exact)
-  # A digest that summarized the chances, or none, keeps the approximation.
+  # A digest that summarized the values, or none, keeps the approximation.
   for (digest in c("summary", "none")) {
     s <- execute(design, frame, seed = 3, frame_digest = digest)
     expect_equal(brewer_variance(s), approximate, info = digest)
@@ -250,7 +249,7 @@ test_that("the pps_brewer entry fixes the form either way", {
     brewer_variance(summarized, pps_brewer = "approximate"),
     approximate
   )
-  # Required, the form refuses a record without the chances.
+  # Required, the form stops with an error on a record without the values.
   expect_error(
     brewer_variance(summarized, pps_brewer = "syg"),
     class = "samplyr_error_variance_joint_unavailable"
@@ -292,12 +291,12 @@ test_that("strata of every take small enough take Sen-Yates-Grundy, without a wa
   expect_equal(brewer_variance(s, "fay_gen_rep"), got)
 })
 
+# The large stratum has one certainty unit and three draws among the
+# other 348, past sondage's rule. The small one draws three among 12,
+# within it. The large stratum's sizes are unequal, so the two forms
+# differ there.
 test_that("a stratum too large to enumerate keeps Brewer's approximation", {
   skip_if_not_installed("survey")
-  # The large stratum takes one unit for sure and three draws among the
-  # other 348, past sondage's rule. The small one takes three among 12,
-  # within it. The large stratum's sizes are unequal, so the two forms
-  # differ there.
   frame <- withr::with_seed(11, {
     f <- data.frame(
       id = 1:361,
@@ -348,10 +347,10 @@ test_that("a stratum too large to enumerate keeps Brewer's approximation", {
   expect_null(attr(joint_expectation(s)[[1]], "exact"))
 })
 
-test_that("two draws left after a unit taken for sure take Sen-Yates-Grundy", {
+test_that("two draws left after a certainty unit use Sen-Yates-Grundy", {
   skip_if_not_installed("survey")
   frame <- brewer_frame()
-  # One unit of stratum a holds more than a third of its size.
+  # One unit of stratum a has more than a third of its size.
   frame$mos[1] <- 20
   s <- suppressMessages(
     sampling_design() |>
@@ -402,7 +401,7 @@ test_that("a Brewer first stage of two primary units composes with the stage bel
       first <- (pik[taken[1]] * pik[taken[2]] - joint) /
         joint *
         (totals[1] - totals[2])^2
-      # Each EA's SRS of 3 from 6 on the weighted values, times its chance.
+      # Each EA's SRS of 3 from 6 on the weighted values, times its probability.
       within <- tapply(u, rows$ea, function(v) {
         3 / 2 * (1 - 3 / 6) * sum((v - mean(v))^2)
       })[as.character(pool$ea[taken])]

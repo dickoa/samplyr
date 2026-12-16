@@ -35,7 +35,7 @@ test_that("stages = 1 is the ultimate-cluster design of the sample", {
     as.vector(survey::SE(survey::svytotal(~y, svy))),
     as.vector(survey::SE(survey::svytotal(~y, hand)))
   )
-  # Its replicates resample the same units, and say nothing of a correction.
+  # Its replicates resample the same units, without a correction.
   expect_no_warning(rep <- as_svrepdesign(sample, type = "JKn", stages = 1))
   expect_equal(
     as.vector(survey::SE(survey::svytotal(~y, rep))),
@@ -43,10 +43,10 @@ test_that("stages = 1 is the ultimate-cluster design of the sample", {
   )
 })
 
-test_that("stages = 1 moves units taken with probability 1 down a stage", {
+test_that("with stages = 1, the units below a certainty unit are its primary units", {
   skip_if_not_installed("survey")
   frame <- ea_frame()
-  # Stratum a's five EAs are all taken.
+  # The five EAs of stratum a are all selected.
   frame <- frame[frame$h == "b" | frame$ea <= 5, ]
   sample <- execute(
     sampling_design() |>
@@ -62,8 +62,8 @@ test_that("stages = 1 moves units taken with probability 1 down a stage", {
   svy <- as_svydesign(sample, stages = 1)
   data <- svy$variables
   whole <- data$h == "a"
-  # Each EA of stratum a is a stratum of its households, and stratum b's
-  # EAs are its clusters.
+  # Each EA of stratum a is a stratum of its households, and the EAs of
+  # stratum b are its clusters.
   expect_identical(length(unique(svy$strata[whole, 1])), 5L)
   expect_identical(length(unique(svy$strata[!whole, 1])), 1L)
   expect_identical(length(unique(svy$cluster[whole, 1])), sum(whole))
@@ -89,13 +89,13 @@ test_that("stages = 1 moves units taken with probability 1 down a stage", {
     as_svrepdesign(sample, type = "JK1", stages = 1),
     class = "samplyr_error_svrep_conversion_failed"
   )
-  expect_match(conditionMessage(err), "taken with probability 1", fixed = TRUE)
+  expect_match(conditionMessage(err), "selected with certainty", fixed = TRUE)
 })
 
-test_that("a unit moved down a stage keeps its variance beside a census unit", {
+test_that("below a certainty unit, a subsample keeps its variance next to a census", {
   skip_if_not_installed("survey")
-  # EAs 1 and 2 are taken with certainty. EA 1's three households are all
-  # taken at stage 2, EA 2 draws four of its twenty.
+  # EAs 1 and 2 are selected with certainty. The three households of EA 1
+  # are all selected at stage 2, and four of the twenty of EA 2.
   sizes <- c(3, 20, rep(8, 10))
   frame <- do.call(
     rbind,
@@ -125,9 +125,8 @@ test_that("a unit moved down a stage keeps its variance beside a census unit", {
   expect_true(all(data$.certainty_1[data$ea %in% 1:2]))
   expect_identical(sum(data$ea == 1), 3L)
   svy <- as_svydesign(sample, stages = 1)
-  # The design written by hand: EA 1 adds nothing, EA 2 is a stratum of its
-  # households and the other EAs are its clusters, all read with
-  # replacement.
+  # By hand: EA 1 adds nothing, EA 2 is a stratum of households and the other
+  # EAs are clusters, all treated as drawn with replacement.
   data <- data[data$ea != 1, ]
   data$unit <- ifelse(data$ea == 2, paste("hh", data$hh), paste("ea", data$ea))
   data$stratum <- ifelse(data$ea == 2, "ea 2", "drawn")
@@ -144,7 +143,7 @@ test_that("a unit moved down a stage keeps its variance beside a census unit", {
   )
 })
 
-test_that("stages = 1:2 reads a unit moved down from stage 2 with replacement", {
+test_that("with stages = 1:2, the units below a stage-2 certainty unit are drawn with replacement", {
   skip_if_not_installed("survey")
   frame <- do.call(
     rbind,
@@ -205,9 +204,9 @@ test_that("stages = 1:2 reads a unit moved down from stage 2 with replacement", 
   )
 })
 
-test_that("stages = 1 keeps empty units and makes census units a stratum", {
+test_that("stages = 1 keeps empty units and puts census units in a stratum", {
   skip_if_not_installed("survey")
-  # PSU 1 lists nobody.
+  # PSU 1 has no listed unit.
   roster <- data.frame(psu = rep(2:4, each = 5), id = 1:15, y = 1:15)
   sample <- execute(
     sampling_design() |>
@@ -223,7 +222,7 @@ test_that("stages = 1 keeps empty units and makes census units a stratum", {
   expect_identical(sort(unique(svy$variables$psu)), c(1L, 3L, 4L))
   expect_identical(length(unique(svy$cluster[, 1])), 3L)
 
-  # A single stage: stratum "all" is taken whole and adds no variance.
+  # A single stage: stratum "all" is selected in full and has no variance.
   frame <- data.frame(h = rep(c("all", "part"), c(5, 40)), id = 1:45)
   frame$y <- frame$id %% 6
   single <- execute(
@@ -246,7 +245,7 @@ test_that("stages = 1 keeps empty units and makes census units a stratum", {
   )
 })
 
-test_that("stages = 1 reads expected hits with replacement as draws", {
+test_that("stages = 1 treats expected hits with replacement as draws", {
   skip_if_not_installed("survey")
   frame <- data.frame(id = 1:10, y = 1:10, x = rep(1:5, each = 2))
   cases <- list(
@@ -279,7 +278,7 @@ test_that("stages = 1 reads expected hits with replacement as draws", {
     )
     se <- as.vector(survey::SE(survey::svytotal(~y, hand)))
     expect_gt(se, 0)
-    # A systematic stage warns about its approximation, acknowledged here.
+    # A systematic stage is approximated, with a warning muffled here.
     svy <- as_svydesign(sample, stages = 1, systematic_variance = "approximate")
     expect_equal(
       as.vector(survey::SE(survey::svytotal(~y, svy))),
@@ -303,7 +302,7 @@ test_that("stages = 1 reads expected hits with replacement as draws", {
   }
 })
 
-test_that("stages = 1:2 carries a stage of one unit per parent", {
+test_that("stages = 1:2 includes a stage of one unit per parent in the totals", {
   skip_if_not_installed("survey")
   people <- ea_frame()[rep(1:240, each = 3), ]
   people$person <- seq_len(nrow(people))
@@ -332,10 +331,10 @@ test_that("stages = 1:2 carries a stage of one unit per parent", {
   expect_true(is.finite(se) && se > 0)
 })
 
-test_that("stages = 1:2 reads a unit taken whole by what lies below it", {
+test_that("with stages = 1:2, a unit selected in full is treated according to the sampling below it", {
   skip_if_not_installed("survey")
   withr::local_options(survey.lonely.psu = "fail")
-  # EA 1 has two households, so both are taken.
+  # EA 1 has two households, so both are selected.
   kish <- function(persons, take) {
     frame <- do.call(
       rbind,
@@ -381,7 +380,7 @@ test_that("stages = 1:2 reads a unit taken whole by what lies below it", {
     )
   }
 
-  # One person drawn in each: the households stay draws of EA 1.
+  # One person drawn in each: the households remain draws of EA 1.
   one <- kish(3, 1)
   expect_true(1 %in% one$ea)
   expect_message(
@@ -391,7 +390,7 @@ test_that("stages = 1:2 reads a unit taken whole by what lies below it", {
   expected <- by_hand(one, function(d) d$hh, function(d) "drawn")
   expect_true(is.finite(se(svy)))
   expect_equal(se(svy), se(expected))
-  # The export keeps the recorded weights.
+  # The recorded weights are kept in the export.
   expect_equal(as.vector(stats::weights(svy)), one$.weight)
 
   # Two persons drawn in each: each household is a stratum of its persons.
@@ -420,10 +419,10 @@ test_that("stages = 1:2 reads a unit taken whole by what lies below it", {
   expect_equal(se(svy), se(expected))
 })
 
-test_that("stages = 1 reads a unit taken whole by what lies below it", {
+test_that("with stages = 1, a unit selected in full is treated according to the sampling below it", {
   skip_if_not_installed("survey")
   withr::local_options(survey.lonely.psu = "fail")
-  # Stratum a's EAs are all taken, and one household is drawn in each.
+  # The EAs of stratum a are all selected, and one household in each.
   listing <- function(size_a) {
     frame <- do.call(
       rbind,
@@ -469,7 +468,7 @@ test_that("stages = 1 reads a unit taken whole by what lies below it", {
   )
   expect_equal(se(rep), se(expected))
 
-  # With one household each, stratum a is enumerated and adds nothing.
+  # With one household each, stratum a is enumerated and has no variance.
   sample <- execute(design(2), listing(1), seed = 1)
   data <- as.data.frame(sample)
   expected <- survey::svydesign(
@@ -484,7 +483,7 @@ test_that("stages = 1 reads a unit taken whole by what lies below it", {
     se(expected)
   )
 
-  # A unit taken whole and alone in its stratum still has one unit there.
+  # A unit selected in full and alone in its stratum is still one unit.
   frame <- listing(3)
   sample <- execute(design(1), frame[frame$ea != 2, ], seed = 1)
   expect_warning(
@@ -496,12 +495,13 @@ test_that("stages = 1 reads a unit taken whole by what lies below it", {
   )
 })
 
-test_that("stages = 1 checks stage support and crosses strata below certainty PSUs", {
+test_that("stages = 1 checks the stage below certainty PSUs and crosses its strata", {
   skip_if_slow()
   skip_if_not_installed("survey")
   withr::local_options(survey.lonely.psu = "fail")
 
-  # Random-size Stage 2 inside a certainty PSU is refused as in full export.
+  # A random-size stage 2 within a certainty PSU is rejected, as in the full
+  # export.
   bern_frame <- rbind(
     data.frame(psu = 1L, ssu = 1:40, mos = 1000, y = 10),
     data.frame(psu = 2L, ssu = 1:15, mos = 50, y = 2),
@@ -527,8 +527,8 @@ test_that("stages = 1 checks stage support and crosses strata below certainty PS
     class = "samplyr_error_poisson_replicates"
   )
 
-  # Unsupported spatial Stage 2 promoted into .taken_whole is refused by
-  # linearization and JKn, and relaxed by subbootstrap.
+  # A spatial stage 2 below a certainty PSU is rejected by linearization and
+  # JKn, and accepted by subbootstrap.
   bern_frame$lon <- seq_len(nrow(bern_frame))
   lpm_sample <- execute(
     sampling_design() |>
@@ -557,7 +557,7 @@ test_that("stages = 1 checks stage support and crosses strata below certainty PS
     "svyrep.design"
   )
 
-  # Systematic Stage 2 promoted into .taken_whole triggers systematic checks.
+  # A systematic stage 2 below a certainty PSU is approximated, with a warning.
   sys_sample <- execute(
     sampling_design() |>
       cluster_by(psu) |>
@@ -576,7 +576,7 @@ test_that("stages = 1 checks stage support and crosses strata below certainty PS
     class = "samplyr_error_systematic_variance"
   )
 
-  # Stratified Stage 2 inside a certainty PSU crosses PSU with Stage-2 strata.
+  # A stratified stage 2 within a certainty PSU crosses the PSU with its strata.
   strat_frame <- rbind(
     data.frame(
       psu = 1L,
@@ -635,7 +635,8 @@ test_that("stages = 1 checks stage support and crosses strata below certainty PS
   expect_equal(se_rep1, se_hand, tolerance = 1e-10)
   expect_lt(abs(se_st1 - se_full) / se_full, 0.06)
 
-  # A singleton Stage-2 stratum inside a certainty PSU triggers lonely warning.
+  # A stage-2 stratum of one unit within a certainty PSU gives the lonely
+  # warning.
   lonely_s2 <- execute(
     sampling_design() |>
       cluster_by(psu) |>
@@ -651,8 +652,8 @@ test_that("stages = 1 checks stage support and crosses strata below certainty PS
     class = "samplyr_warning_lonely_psu"
   )
 
-  # Kish stages = 1:2 when a certainty 1-adult HH sits next to a certainty
-  # multi-adult HH in the same EA.
+  # Kish selection with stages = 1:2, with a certainty household of one adult
+  # and a certainty household of several adults in the same EA.
   kish_mix_frame <- do.call(
     rbind,
     lapply(1:5, function(e) {
@@ -691,7 +692,7 @@ test_that("stages = 1 checks stage support and crosses strata below certainty PS
   expect_true(is.finite(se_kish) && se_kish > 0)
 })
 
-test_that("stages is refused where the export has no such form", {
+test_that("stages cannot be used where the sample is not exported by stage", {
   skip_if_slow()
   skip_if_not_installed("survey")
   sample <- execute(

@@ -1,110 +1,134 @@
 #' Summarize a tbl_sample
 #'
-#' Produces a plain-text summary of a sample: one section per stage of the
-#' design, with the stage's declarations and the figures of its realization,
-#' followed by weight diagnostics.
+#' `summary()` returns a plain-text summary of a sample: one section per
+#' stage of the design, with the declarations of the stage and the figures
+#' of its realization, followed by weight diagnostics.
 #'
-#' @param object A `tbl_sample` object produced by [execute()].
+#' @param object A `tbl_sample` object returned by [execute()].
 #' @param ... Must be empty.
 #'
-#' @return A `summary_tbl_sample` object, which prints the summary below
-#'   and returns it invisibly. `format()` returns the printed lines. Its
-#'   fields hold the figures the print shows: `n`, `stages`, `seed`,
-#'   `weights` (mean, minimum, maximum and coefficient of variation of
-#'   `.weight`), `design_effect` and `effective_n` (as [design_effect()] and
-#'   [effective_n()] give them, `NA` while stages are still to draw),
-#'   `certainty`, the units taken with
-#'   certainty at each executed stage, and `single_unit_pools`, the pools of
-#'   one unit each stage took whole. Such a unit is certain too, as
-#'   `.certainty_k` records, but it is counted only in `single_unit_pools`,
-#'   so a stage of unsegmented EAs does not read as large units taken for
-#'   their size. `subrounds` is `NULL` unless the sample is split into
-#'   [subrounds()]. It then holds `k` and a `pools` table with each pool's
-#'   fewest and most units per subround (`min`, `max`). `variance_strata`
-#'   is `NULL` unless a stage declares variance strata in [stratify_by()].
-#'   It then has one row per such stage, with `stage`, `columns`,
-#'   `n_groups` (the variance strata holding units drawn outside
-#'   certainty), `n_pooled` (those that pool several design strata) and
-#'   `n_strata_pooled` (the design strata they pool). `stages_summary` has
-#'   one record per stage of the design, with the counts its section
-#'   prints. Weight figures are `NULL` for an empty sample and for stacked
-#'   replicates. `sample` is the summarized sample itself.
+#' @return A `summary_tbl_sample` object with the figures of the print.
+#'   Its `print()` method prints the summary and returns the object
+#'   invisibly, and `format()` returns the lines as a character vector. The
+#'   object contains:
+#'
+#'   \describe{
+#'     \item{`n`, `stages`, `seed`}{The number of rows, the stages executed
+#'       and the seed.}
+#'     \item{`weights`}{The mean, minimum, maximum and coefficient of
+#'       variation of `.weight`.}
+#'     \item{`design_effect`, `effective_n`}{The values of [design_effect()]
+#'       and [effective_n()], `NA` until every stage is drawn.}
+#'     \item{`certainty`}{The number of units selected with certainty at
+#'       each executed stage.}
+#'     \item{`single_unit_pools`}{The number of pools of one unit at each
+#'       executed stage, which are selected in full. Such a unit is also
+#'       selected with certainty, as `.certainty_k` records, but it is
+#'       counted only here, so a stage of EAs that are not segmented is not
+#'       reported as large units selected for their size.}
+#'     \item{`subrounds`}{`NULL` unless the sample is divided into
+#'       [subrounds()]. Otherwise a list with `k`, `unit` (the label of the
+#'       pools) and a `pools` table with the fewest and most units per
+#'       subround of each pool (`min`, `max`).}
+#'     \item{`variance_strata`}{`NULL` unless a stage declares variance
+#'       strata in [stratify_by()]. Otherwise one row per such stage, with
+#'       `stage`, `columns`, `n_variance_strata` (the variance strata that
+#'       contain units selected outside certainty), `n_collapsed` (those
+#'       formed by collapsing several design strata) and
+#'       `n_strata_collapsed` (the design strata collapsed into them).}
+#'     \item{`stages_summary`}{One record per stage of the design, with the
+#'       counts that its section prints.}
+#'     \item{`sample`}{The summarized sample.}
+#'   }
+#'
+#'   The weight figures are `NULL` for an empty sample and for stacked
+#'   replicates.
 #'
 #' @details
+#' # Header
+#'
 #' The first line is the title of the design, or `Sample summary`. The
-#' second line counts the rows and gives the seed. The count is divided by
-#' the size of the frame when the frame digest records a complete
-#' denominator, the executed path has no with-replacement stage, and each
-#' row is one unit. Under `frame_digest = "none"`, for stacked replicates
-#' and for a window that visits a unit more than once, the count stands
-#' alone. The line also gives the stages executed when the execution is
-#' partial, and the number of replicates. When the later stages were drawn
-#' one occasion at a time, it gives the seeds of the draws the rows come
-#' from, such as `seeds 101 to 112` for the completed master. An occasion
-#' shows the seed of the draw that took its units, and no seed when that
-#' draw ran without one. A third line says when rows or values were edited
-#' after selection.
+#' second line gives the number of rows and the seed. The number of rows is
+#' divided by the size of the frame when the frame digest records a
+#' complete denominator, the executed stages include no stage drawn with
+#' replacement, and each row is one unit. It is given alone under
+#' `frame_digest = "none"`, for stacked replicates, and for a window that
+#' includes a unit more than once. The line also gives the stages executed
+#' when the execution is partial, and the number of replicates. When the
+#' later stages were drawn one occasion at a time, it gives the seeds of the
+#' draws from which the rows come, such as `seeds 101 to 112` for the
+#' completed master. An occasion has the seed of the draw that selected its
+#' units, and no seed when that draw had none. A third line reports rows or
+#' values edited after selection.
 #'
-#' A sample split into [subrounds()] gets a `Subrounds` block. It gives `k`,
-#' the strata that have the same number of units in every subround
-#' (`even  10/13 strata`), the units per subround when they are even, and
-#' the range of each uneven stratum (`uneven  Cascades 2 to 3`). This is the
-#' table fieldwork is planned from, and an uneven stratum shows an
-#' allocation that is not a multiple of the number of subrounds. While the
-#' later stages are drawn one subround at a time, a `drawn` line says how
-#' far they are.
+#' A sample divided into [subrounds()] has a `Subrounds` block. It gives
+#' `k`, the selection pools that have the same number of units in every
+#' subround, the number of units per subround when it is the same, and the
+#' range of each other pool. The pools are the strata when the subrounds
+#' divide the first stage (`even  10/13 strata`, `uneven  Cascades 2 to
+#' 3`), and the pools of the selected parent units below it. Fieldwork is
+#' planned from this table, and an uneven pool has a sample size that is
+#' not a multiple of the number of subrounds. While the later
+#' stages are drawn one subround at a time, a `drawn` line gives the
+#' subrounds drawn.
 #'
-#' A materialized occasion, period or window describes itself in a block
-#' that names it and counts the units its panels were assigned to
-#' (`units  26/104 master units`), each once however many of the occasions
-#' activate it. Its stage sections count the occasion's own units, with or
-#' without a frame digest, since the digest records the master's draw. A
-#' stage drawn for the occasion alone is read from the occasion's part of
-#' the digest. The master's own summary describes its draw.
+#' An occasion, period or window returned from a master has a block that
+#' names it and gives the number of units assigned to its panels
+#' (`units  26/104 master units`), each counted once, however many of the
+#' occasions activate it. Its stage sections count the units of the
+#' occasion, with or without a frame digest, because the digest records the
+#' draw of the master. A stage drawn for the occasion alone is read from the
+#' part of the digest for the occasion. The summary of the master describes
+#' its draw.
 #'
-#' Each stage section opens with the declarations of the stage, as
-#' `print()` shows them for the design, with with-replacement and
-#' approximate-probabilities qualifiers on the method. A count line
-#' follows, such as `130/44,570 clusters in 13 strata`, and then the
-#' figures of the realization:
+#' # Stage sections
+#'
+#' Each stage section starts with the declarations of the stage, as
+#' `print()` shows them for the design, with the method marked when it
+#' selects with replacement or has approximate probabilities. A count line
+#' follows, such as `130/44,570 clusters in 13 strata`, and then the figures
+#' of the realization:
 #'
 #' - `N_h`, `n_h` and `f_h`, as one value or as a range over the selection
-#'   pools. `f_h` is a realized sampling fraction, not a unit-level
-#'   inclusion probability for unequal-probability designs. A later stage
-#'   says how many of the universe pools the realization reached
-#'   (`in 8/24 pools`).
+#'   pools. `f_h` is a realized sampling fraction, which for a design with
+#'   unequal probabilities is not the inclusion probability of a unit. At a
+#'   later stage, the number of pools of the universe in which units were
+#'   selected is given (`in 8/24 pools`).
 #' - `n_reserve` for a stage drawn with a reserve list, and `n_expected`
-#'   for a random-size method.
-#' - `certainty` and `single_unit_pools`, the counts the fields of the same
-#'   name hold, `pooled` and `unpooled` for variance strata, and the scope
-#'   of a later stage.
-#' - a balance table for a balanced draw, the settlement of a reserve list
-#'   once the response status is recorded, and the share of the units a
-#'   recorded stage fielded ([units_not_fielded]).
+#'   for a method of random size.
+#' - `certainty` and `single_unit_pools`, the counts of the fields of the
+#'   same name, `collapsed` and `not_collapsed` for variance strata, and the
+#'   scope of a later stage.
+#' - A balance table for a balanced draw, the finalization of a reserve
+#'   list once the response status is recorded, and the share of units
+#'   fielded at a recorded stage ([units_not_fielded]).
 #'
-#' Per-pool detail (one row per parent-by-stratum pool and realization)
-#' lives in [frame_summary()] with `detail = "pool"`. `N_h`, `n_h` and
-#' `f_h` correspond to that table's `N`, `n_realized` and `take_rate`
-#' columns, and `take_rate` is `n_realized / N`. Here `h` indexes the
-#' displayed selection pools: strata at a first stratified stage and
-#' parent-by-stratum pools at later stages. For a replicated execution, the
-#' pool table has one row per `pool_id` and `replicate`.
+#' The detail by pool, one row per pool of parent and stratum and per
+#' realization, is given by [frame_summary()] with `detail = "pool"`.
+#' `N_h`, `n_h` and `f_h` correspond to its columns `N`, `n_realized` and
+#' `realized_sampling_rate`, where `realized_sampling_rate` is
+#' `n_realized / N`. Here `h` indexes the selection pools shown: strata at
+#' a first stratified stage, and pools of parent and stratum at later
+#' stages. For a replicated execution, the pool table has one row per
+#' `pool_id` and `replicate`.
 #'
 #' For a sample returned by [share_weights()], the rows are target units. A
-#' `Weight share` block counts the clusters the links reach, and the
-#' sections headed `Source stage k`, with the `certainty` and
-#' `single_unit_pools` fields, describe the source sample the weights were
-#' shared from. The second line and the weight figures describe the target
-#' rows.
+#' `Weight share` block gives the number of clusters reached by the links,
+#' and the sections headed `Source stage k`, with the `certainty` and
+#' `single_unit_pools` fields, describe the source sample from which the
+#' weights were shared. The second line and the weight figures describe the
+#' target rows.
+#'
+#' # Weights
 #'
 #' The `Weights` block gives the mean, minimum, maximum, coefficient of
-#' variation, Kish design effect and effective sample size, or the one
-#' value when every weight is equal. `Kish DEFF` is the weighting loss
-#' alone, as computed by [design_effect()] on the `.weight` column. Before
-#' the last stage is drawn, the block leaves out `Kish DEFF` and `n_eff`,
-#' since the final weights depend on the stages still to draw.
-#' Clustering and stratification also move precision and are invisible in
-#' the weights, so a design effect that reflects them needs
+#' variation, Kish design effect and effective sample size, or the single
+#' value when every weight is equal. `Kish DEFF` is the effect of the
+#' weighting alone, as computed by [design_effect()] on the `.weight`
+#' column. Before the last stage is drawn, `Kish DEFF` and `n_eff` are left
+#' out, because the final weights depend on the stages still to be drawn.
+#' Clustering and stratification also change the precision, and the weights
+#' do not show it, so a design effect that includes them is computed with
 #' [as_svydesign()] and `survey::svymean(deff = TRUE)`.
 #'
 #' @examples
@@ -116,8 +140,8 @@
 #' summary(sample)
 #'
 #' @seealso [tbl_sum.tbl_sample()] for the compact print method,
-#'   [frame_summary()] for per-pool allocation tables,
-#'   [as_svydesign()] for exporting to the survey package
+#'   [frame_summary()] for the tables by pool, [as_svydesign()] for the
+#'   export to the survey package.
 #'
 #' @family diagnostics
 #' @export
@@ -291,7 +315,7 @@ format_seeds <- function(seeds) {
   paste("seeds", paste(parts, collapse = ", "))
 }
 
-#' The line that says a sample was edited after selection
+#' The line that reports that a sample was edited after selection
 #' @noRd
 summary_modified_line <- function(mods, width) {
   if (length(mods) == 0L) {
@@ -367,7 +391,7 @@ span_vec <- function(lo, hi) {
   ifelse(lo == hi, as.character(lo), paste(lo, "to", hi))
 }
 
-#' The `Occasion` block of a materialized occasion
+#' The `Occasion` block of an occasion returned by `execute(master, period = )`
 #' @noRd
 format_summary_occasion <- function(occasion, progress = NULL) {
   if (is_null(occasion) && is_null(progress)) {
@@ -442,8 +466,11 @@ format_summary_weight_share <- function(ws, width) {
         label = "unlinked",
         items = paste(
           ws$n_unlinked_units,
-          if (ws$n_unlinked_units == 1L) "unit carries" else "units carry",
-          "the weight of its cluster"
+          if (ws$n_unlinked_units == 1L) {
+            "unit receives the weight of its cluster"
+          } else {
+            "units receive the weight of their clusters"
+          }
         )
       ))
     )
@@ -492,7 +519,7 @@ format_summary_stage <- function(st, design, width, edited, source) {
   )
 }
 
-#' The count line of a stage: the units taken over the units of their
+#' The count line of a stage: the units selected over the units of their
 #' pools, the unit, and the pools they fall in
 #' @noRd
 summary_count_line <- function(r, edited = FALSE) {
@@ -641,7 +668,7 @@ summary_figures <- function(r) {
   out
 }
 
-#' The facts of a stage beside its sizes: certainty, scope, variance
+#' The facts of a stage with its sizes: certainty, scope, variance
 #' strata, empty parents, count bounds and duplicate coordinates
 #' @noRd
 summary_stage_facts <- function(st) {
@@ -670,20 +697,20 @@ summary_stage_facts <- function(st) {
     },
     if (!is_null(scope)) entry("scope", scope),
     if (!is_null(vs)) {
-      alone <- vs$n_groups - vs$n_pooled
+      alone <- vs$n_variance_strata - vs$n_collapsed
       c(
-        if (vs$n_pooled > 0L) {
+        if (vs$n_collapsed > 0L) {
           entry(
-            "pooled",
+            "collapsed",
             paste(
-              counted(vs$n_strata_pooled, "stratum", "strata"),
+              counted(vs$n_strata_collapsed, "stratum", "strata"),
               "in",
-              counted(vs$n_pooled, "group")
+              counted(vs$n_collapsed, "variance stratum", "variance strata")
             )
           )
         },
         if (alone > 0L) {
-          entry("unpooled", counted(alone, "stratum", "strata"))
+          entry("not_collapsed", counted(alone, "stratum", "strata"))
         }
       )
     },
@@ -751,7 +778,7 @@ format_balance_table <- function(agg, width) {
   )
 }
 
-#' The settlement of a reserve stage: counts per pool, the pools by
+#' The finalization of a reserve stage: counts per pool, the pools by
 #' outcome, and the realized rates as svyplan names them
 #' @noRd
 format_settlement <- function(s, width) {
@@ -759,7 +786,7 @@ format_settlement <- function(s, width) {
     return(character(0))
   }
   counts <- data.frame(
-    settled = names(s$counts),
+    finalized = names(s$counts),
     min = vapply(s$counts, function(v) fmt_count(min(v, na.rm = TRUE)), ""),
     max = vapply(s$counts, function(v) fmt_count(max(v, na.rm = TRUE)), "")
   )
@@ -825,8 +852,8 @@ format_summary_weights <- function(x, width) {
     empty = "  none, the sample is empty",
     replicated = fmt_wrap_items(
       c(
-        "not computed for stacked replicates, filter to one with",
-        paste0("filter(.replicate == ", x$replicates$first, ")")
+        "not computed for stacked replicates, select one with",
+        paste0("dplyr::filter(x, .replicate == ", x$replicates$first, ")")
       ),
       width = width,
       sep = " "
@@ -877,9 +904,9 @@ weights_equal <- function(min, max) {
 
 #' Declared variance strata of the executed stages, counted on the sample
 #'
-#' One row per stage that declares them: the groups holding units drawn
-#' outside certainty, the groups that pool several design strata, and the
-#' design strata those pool. `NULL` when no stage declares any.
+#' One row per stage that declares them: the groups containing units drawn
+#' outside certainty, the groups that combine several design strata, and the
+#' design strata so combined. `NULL` when no stage declares any.
 #' @noRd
 summary_variance_strata <- function(sample, design, stages) {
   df <- as.data.frame(sample)
@@ -900,9 +927,9 @@ summary_variance_strata <- function(sample, design, stages) {
     data.frame(
       stage = k,
       columns = paste(cols, collapse = ", "),
-      n_groups = length(unique(group[drawn])),
-      n_pooled = length(unique(group[v$collapsed])),
-      n_strata_pooled = length(unique(pooled[v$collapsed]))
+      n_variance_strata = length(unique(group[drawn])),
+      n_collapsed = length(unique(group[v$collapsed])),
+      n_strata_collapsed = length(unique(pooled[v$collapsed]))
     )
   })
   rows <- Filter(Negate(is_null), rows)
@@ -935,8 +962,8 @@ summary_valid_digest <- function(object) {
 #' The units of the frame, when the digest records a complete denominator
 #' and the executed path has no with-replacement stage
 #'
-#' The summary leaves it out for stacked replicates, whose rows hold several
-#' samples of the one frame.
+#' It is left out of the summary for stacked replicates, whose rows contain
+#' several samples of the same frame.
 #' @noRd
 summary_universe <- function(object, stages) {
   digest <- summary_valid_digest(object)
@@ -981,11 +1008,12 @@ summary_weights_status <- function(object, replicated) {
   }
 }
 
-#' The occasion a materialized sample holds, and its share of the master
+#' The occasion of a sample returned by `execute(master, period = )`, and its
+#' share of the master
 #'
-#' The units are those the panels were assigned to, counted once however
-#' many of the occasions activate them. `n_active` and `n_master` are `NA`
-#' when the sample lacks the key columns.
+#' The units are those the panels were assigned to, counted once regardless of
+#' the number of occasions at which they are active. `n_active` and `n_master`
+#' are `NA` when the sample lacks the key columns.
 #' @noRd
 summary_occasion <- function(object) {
   head <- panel_header_line(object)
@@ -1042,7 +1070,7 @@ summary_weight_share <- function(share) {
 #' One record per stage of the design, in stage order
 #'
 #' A stage that was not executed has `state = "not_drawn"` and no figures.
-#' An executed stage holds its realization, read from the digest when it
+#' An executed stage has its realization, read from the digest when it
 #' records the stage and from the `.fpc_k` columns otherwise, with its
 #' variance strata, certainty counts, empty parents and reserve settlement.
 #' @noRd
@@ -1081,7 +1109,8 @@ summary_stages <- function(object, design, stages, replicated) {
   }
   # The units of empty parents have no row, but their records keep the rows.
   held <- if (!replicated && !is_occasion) summary_held_rows(stage_sample)
-  # A sample of no rows reads the stages above from the sample it emptied.
+  # For a sample of no rows, the stages above are read from the sample it
+  # emptied.
   parents <- if (!replicated) summary_parent_sample(stage_sample)
   above <- if (!is_null(parents)) {
     summary_stages(parents, design, get_stages_executed(parents), FALSE)
@@ -1236,10 +1265,10 @@ format_dispositions <- function(s, width) {
   c("", fmt_kv_block(items, width = width))
 }
 
-#' The settlement of a reserve stage, as pool counts and realized rates
+#' The finalization of a reserve stage, as pool counts and realized rates
 #'
-#' `NULL` unless `stage_idx` is the settled stage. The count vectors hold one
-#' value per pool.
+#' `NULL` unless `stage_idx` is the finalized stage. The count vectors have
+#' one value per pool.
 #' @noRd
 summary_settlement <- function(settlement, stage_idx) {
   if (is_null(settlement) || !identical(settlement$stage, stage_idx)) {
@@ -1272,20 +1301,20 @@ summary_settlement <- function(settlement, stage_idx) {
   )
 }
 
-#' The realized rates of a settlement, as svyplan names them
+#' The realized rates of a finalized reserve list, with the names of svyplan
 #'
-#' Pooled ratios of totals over the pools, which the stop rule leaves
-#' consistent. Unknowns are allocated by the share of resolved units found
-#' eligible (AAPOR's e), or counted as eligible when none resolved, as the
-#' weights do. `resp_rate` is then RR4, and the two rates multiply to the
-#' respondents per attempted unit.
+#' Pooled ratios of totals over the pools, which are consistent under the
+#' stop rule. Unknowns are allocated by the share of resolved units found
+#' eligible (AAPOR's e), or counted as eligible when none is resolved, as in
+#' the weights. `resp_rate` is then RR4, and the product of the two rates is
+#' the number of respondents per attempted unit.
 #'
-#' `completes_sd` is the spread of that share between pools, net of each
-#' pool's sampling noise. A pool's share is (r - s) / (k - s), unbiased
-#' under the stop rule, with variance estimated by p (1 - p) / (k - s - 1).
-#' The between-pool variance is their spread minus the mean of those
-#' variances, floored at 0. Pools with fewer than 2 units beyond the stop
-#' are left out.
+#' `completes_sd` is the standard deviation of that share between pools, net of
+#' the sampling variance within each pool. A pool's share is (r - s) / (k - s),
+#' unbiased under the stop rule, with variance estimated by
+#' p (1 - p) / (k - s - 1). The between-pool variance is the variance of the
+#' shares minus the mean of those variances, floored at 0. Pools with fewer
+#' than 2 units beyond the stop are left out.
 #' @noRd
 reserve_realized_rates <- function(pools) {
   attempted <- sum(pools$n_attempted)
@@ -1312,9 +1341,10 @@ reserve_realized_rates <- function(pools) {
 
 #' Units per subround in each pool of a subrounds sample
 #'
-#' `NULL` unless the sample is split into `subrounds()`, and for a
-#' materialized occasion, which holds one subround only. A pool is a stratum
-#' of the assignment stage, within its parent below the first stage.
+#' `NULL` unless the sample is split into `subrounds()`, and for an occasion
+#' returned by `execute(master, period = )`, which contains one subround only. A
+#' pool is a stratum of the assignment stage, within its parent below the first
+#' stage.
 #' @noRd
 summary_subrounds <- function(object) {
   record <- sample_panel_record(object)
@@ -1380,12 +1410,13 @@ summary_range <- function(v, fmt = function(x) format(x, trim = TRUE)) {
 
 #' The realization of one stage, read from its digest record
 #'
-#' Pools resolved by the design and never reached are counted apart, in
+#' Pools resolved by the design and never reached are counted separately, in
 #' `n_universe_pools`. Pools sharing a stratum label under different
-#' parents are never merged. `n` excludes reserve units, and holds one count
+#' parents are never merged. `n` excludes reserve units, and has one count
 #' per pool and replicate when the realized size varies between replicates,
-#' and `n_by_replicate` then holds the stage total of each replicate.
-#' `f` is the realized take `n_realized / N`, `NULL` when it is undefined.
+#' and `n_by_replicate` then has the stage total of each replicate. `f` is
+#' the realized sampling fraction `n_realized / N`, `NULL` when it is
+#' undefined.
 #' @param replicate_ids The replicate ids recorded at execution, so that a
 #'   replicate with no selection counts zero. NULL reads them from the
 #'   selections.
@@ -1430,11 +1461,11 @@ summary_digest_realization <- function(
       varies <- TRUE
     }
   }
-  # A reserve stage selects a list, its take followed by its reserve.
+  # The list of a reserve stage has the main sample followed by the reserve.
   n_reserve <- pools$n_reserve
   has_reserve <- !is_null(n_reserve) && !anyNA(n_reserve)
-  # A later cohort draws from the units its exclusion left, and its
-  # weights count the whole listing.
+  # A later cohort is drawn from the units left by its exclusion, and its
+  # weights are set on the entire listing.
   excluded <- pools$n_excluded
   listed <- if (!is_null(excluded) && !anyNA(excluded) && any(excluded > 0)) {
     pools$N + excluded
@@ -1573,12 +1604,13 @@ summary_held_rows <- function(sample) {
   )
 }
 
-#' The rows that count at stage `k`: the sample's, and those of the units
-#' that a later stage found empty
+#' The rows counted at stage `k`: the sample's, and those of the units found
+#' empty at a later stage
 #'
-#' Only the columns the fallback counts are bound, since a column that a
-#' later frame replaced can hold another type in the rows kept earlier. A
-#' key column whose types still differ leaves the sample's rows alone.
+#' Only the columns counted by the fallback are bound, since a column
+#' replaced by a later frame can have another type in the rows kept earlier.
+#' When the types of a key column still differ, the sample's rows are
+#' returned unchanged.
 #' @noRd
 summary_with_held_rows <- function(rows, held, k, design) {
   extra <- Filter(function(r) r$stage > k, held)
@@ -1606,11 +1638,12 @@ summary_with_held_rows <- function(rows, held, k, design) {
 #' The realization of one stage, read from the `.fpc_k` columns when no
 #' digest records it
 #'
-#' A with-replacement stage counts its draws or selected units. Otherwise a
-#' pool is a parent by stratum, `n` excludes reserve units and `f` is the
-#' listed take `n_list / N`. `available` is `FALSE` without an `.fpc_k`
-#' column. `replicate` names the replicate the figures come from when the
-#' rows stack several, because the columns do not tell the others apart.
+#' At a with-replacement stage the draws or selected units are counted.
+#' Otherwise a pool is a parent by stratum, `n` excludes reserve units and
+#' `f` is the listed sampling fraction `n_list / N`. `available` is `FALSE`
+#' without an `.fpc_k` column. `replicate` identifies the replicate of the
+#' figures when the rows contain several, because the columns do not
+#' distinguish them.
 #' @noRd
 summary_fallback_realization <- function(
   object_for_alloc,
@@ -1681,8 +1714,8 @@ summary_fallback_realization <- function(
     ))
   }
 
-  # A later stage draws within each unit its parent stages selected, once
-  # per hit of a with-replacement parent, so a pool is a parent by stratum.
+  # A later stage is drawn within each unit selected at its parent stages,
+  # once per hit of a with-replacement parent, so a pool is a parent by stratum.
   prior <- seq_len(stage_idx - 1L)
   multi_hit <- vapply(
     prior,
@@ -1704,7 +1737,7 @@ summary_fallback_realization <- function(
         .keep_all = TRUE
       )
   }
-  # A reserve stage lists its take followed by its reserve.
+  # The list of a reserve stage has the main sample followed by the reserve.
   reserve_col <- stage_column("reserve", stage_idx)
   has_reserve <- reserve_col %in% names(count_data)
   in_reserve <- if (has_reserve) {
@@ -1753,27 +1786,37 @@ summary_fallback_realization <- function(
 
 #' Summarize a frame stack
 #'
-#' Reports the components, their membership columns and seeds, and how the
-#' sampled rows fall across the domains: the frame sets units belong to. A
-#' domain holding no rows is not shown, because absence from a sample is not
-#' evidence that the domain is empty in the population.
+#' `summary()` reports the components of a frame stack, their membership
+#' columns and seeds, and the number of sampled rows in each domain, the set
+#' of frames to which a unit belongs. A domain without rows is not shown,
+#' because a domain absent from a sample can still have units in the
+#' population.
 #'
 #' The counts are rows, not distinct units. A unit listed in two frames and
-#' selected from both appears twice, once per frame that selected it, which is
-#' exactly the double count a composite weight has to resolve.
+#' selected from both is counted twice, once for each frame that selected
+#' it. A composite weight corrects this double count.
 #'
-#' @param object A `frame_stack` produced by [stack_frames()].
+#' @param object A `frame_stack` returned by [stack_frames()].
 #' @param ... Must be empty.
 #'
-#' @return A `summary_frame_stack` object, which prints the summary below
-#'   and returns it invisibly. `format()` returns the printed lines. Its fields hold the figures the print shows: `n_frames`, `n_rows`, `key`
-#'   (the key columns), `frames` (a tibble with one row per component, its
-#'   `frame` name, `rows`, `membership` column and `seed`, `NA` when the
-#'   component has none), `domains` (a tibble with the `rows` of each
-#'   `domain` that holds some, in the printed order) and `coverage`. It is
-#'   `NULL` unless a component shares weights, and otherwise holds the
-#'   coverage `status` (`"known"`, `"incompatible"` or `"unknown"`) and the
-#'   `orphan_clusters` that no frame reaches when it is known.
+#' @return A `summary_frame_stack` object with the figures of the print.
+#'   Its `print()` method prints the summary and returns the object
+#'   invisibly, and `format()` returns the lines as a character vector. The
+#'   object contains:
+#'
+#'   \describe{
+#'     \item{`n_frames`, `n_rows`, `key`}{The number of components, the
+#'       number of rows and the key columns.}
+#'     \item{`frames`}{A tibble with one row per component: its `frame`
+#'       name, `rows`, `membership` column and `seed`, `NA` when the
+#'       component has none.}
+#'     \item{`domains`}{A tibble with the `rows` of each `domain` that has
+#'       rows, in the printed order.}
+#'     \item{`coverage`}{`NULL` unless a component has shared weights.
+#'       Otherwise the coverage `status` (`"known"`, `"incompatible"` or
+#'       `"unknown"`) and, when it is known, the `orphan_clusters` that no
+#'       frame reaches.}
+#'   }
 #'
 #' @examples
 #' population <- data.frame(
@@ -1912,10 +1955,10 @@ print.summary_frame_stack <- function(x, ...) {
   print_formatted(x, ...)
 }
 
-#' The selected parents a stage found empty
+#' The selected parents found empty at a stage
 #'
-#' Read from the metadata record rather than the digest, so it holds under
-#' `frame_digest = "none"`. `NULL` when the stage found none.
+#' Read from the metadata record rather than the digest, so it is available
+#' under `frame_digest = "none"`. `NULL` when there is none.
 #' @noRd
 summary_empty_parent_counts <- function(records, stage_idx) {
   records <- Filter(function(r) identical(r$stage, stage_idx), records)
@@ -1930,18 +1973,16 @@ summary_empty_parent_counts <- function(records, stage_idx) {
   )
 }
 
-#' Units a stage took with certainty, counted from the sample
+#' Units selected with certainty at a stage, counted from the sample
 #'
-#' Read from `.certainty_k`, which every storage mode of the digest and no
-#' digest at all leave on the sample. Counting from the digest's unit table
-#' saw certainty only under `frame_digest = "full"`, so the default summary
-#' hid 194 certainty selections. A clustered stage counts its units, keyed
-#' by their ancestry. A stage with replacement marks only the units a
-#' declared rule took once.
+#' Read from `.certainty_k`, which is on the sample under every storage mode
+#' of the digest and without a digest. At a clustered stage the units are
+#' counted, keyed by their ancestry. At a stage with replacement, only the
+#' units selected once by a declared rule are marked.
 #'
-#' A certain unit whose pool holds only itself (`.fpc_k` of 1) is counted
-#' apart, as `single_unit`, because a reader takes "certainty" to mean a
-#' unit large enough to be taken for its size.
+#' A certainty unit alone in its pool (`.fpc_k` of 1) is counted separately,
+#' as `single_unit`, because "certainty" denotes a unit selected for its
+#' size.
 #' @noRd
 summary_certainty_count <- function(sample, design, stage_idx) {
   col <- stage_column("certainty", stage_idx)

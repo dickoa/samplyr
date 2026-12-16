@@ -1,13 +1,13 @@
-#' Partition a sample into the subrounds of one period
+#' Divide a sample into the subrounds of one period
 #'
-#' `subrounds()` is used inside `execute(panels = )` to spread the selected
+#' `subrounds()` is passed to `execute(panels = )` to spread the selected
 #' units over the `k` subrounds of one reporting period, such as the months
-#' of a yearly survey, one round of twelve subrounds in the ILO's terms.
-#' Each unit is assigned to exactly one subround, certainty units included,
-#' and each stratum's units are spread as evenly as the count allows.
+#' of a yearly survey. Each unit, certainty units included, is assigned to
+#' one subround, and the units of each stratum are spread over the
+#' subrounds as evenly as the stratum size allows.
 #' `execute(sample, period = 1, subround = s)` returns the sample of
-#' subround `s` with its weights, and `execute(sample, period = 1)` the
-#' whole period. For rotation groups, which can be active at several
+#' subround `s` with its weights, and `execute(sample, period = 1)` returns
+#' the whole period. For rotation groups, which can be active at several
 #' occasions, pass a count or a schedule to `panels` instead (see
 #' [panel_assignment]).
 #'
@@ -19,80 +19,79 @@
 #' @details
 #' # Subrounds and rotation groups
 #'
-#' `panels` takes three forms. A count, `panels = 12`, makes 12 rotation
-#' groups whose occasions a schedule or [rotation_program()] can declare
-#' later. A schedule makes rotation groups and declares their occasions. In
-#' both, a unit selected with certainty is kept apart from the rotating
-#' units and is active at every occasion. `panels = subrounds(12)` makes 12
-#' subrounds instead. A unit belongs to one subround only, whether or not it
-#' was selected with certainty, so it is visited once.
+#' With a count or a schedule, `panels` divides the sample into rotation
+#' groups, and a unit selected with certainty is active at every occasion.
+#' With `subrounds(k)`, every unit belongs to one subround, whether or not
+#' it was selected with certainty, so it is visited once. The assignment is
+#' the one described in [panel_assignment], random with fixed quotas within
+#' each stratum, in blocks that follow the `control` order, so each
+#' subround is spread over the stratum as the whole sample is. The subround
+#' of a unit is recorded in `.panel`.
 #'
-#' The assignment is the one [panel_assignment] describes, randomized with
-#' fixed quotas within each stratum along the frame order, so every
-#' subround spreads over the stratum like the whole sample. The subrounds
-#' are recorded in the `.panel` column.
+#' # Sizes of the subrounds
 #'
-#' # Equal subrounds
-#'
-#' A stratum gets the same number of units in every subround when its
-#' sample size is a multiple of `k`. Survey programs that publish estimates
-#' by month allocate in such multiples, for example 24 EAs per district over
-#' 12 months. Otherwise the counts differ by one between subrounds. A
-#' stratum with fewer than `k` units is refused, since some subround would
-#' hold none of its units and could not estimate it.
+#' The units are assigned within pools: the strata of the assignment stage,
+#' and below stage 1 the strata within each selected parent. A pool has the
+#' same number of units in every subround when its size is a multiple of
+#' `k`, for example 24 EAs per district over 12 months. Otherwise the
+#' numbers differ by one between subrounds. A pool must have at least `k`
+#' units, so that every subround has a unit of each pool.
 #'
 #' # Weights
 #'
-#' The full-sample `.weight` is valid for the combined sample, which is
-#' what `execute(sample, period = 1)` returns. A subround's own weights come
-#' from `execute(sample, period = 1, subround = s)`, which multiplies
-#' `.weight` by the exact inverse of the subround's activation chance, the
-#' block's quota for that subround over the block size. That factor is `k`
-#' when a stratum's units fill whole blocks evenly, and it differs from `k`
-#' otherwise, so multiplying by `k` by hand is not generally valid.
-#' [summary()][summary.tbl_sample] reports how evenly each stratum fills the
-#' subrounds.
+#' `.weight` is valid for the whole period, which
+#' `execute(sample, period = 1)` returns.
+#' `execute(sample, period = 1, subround = s)` multiplies `.weight` by the
+#' inverse of the activation probability of the subround, which is the
+#' quota of the subround in the block over the block size. This factor is
+#' `k` when the quota of the subround is one `k`th of its block, and
+#' differs from `k` otherwise, so multiplying the weights by `k` is not
+#' valid in general.
+#' [summary()][summary.tbl_sample] reports how evenly each stratum fills
+#' the subrounds.
 #'
-#' A subround exports to survey as one phase by ultimate clusters, whatever
-#' method drew the sample, EAs drawn by size included. [as_svydesign()]
-#' describes the design. A subround of a sample drawn with equal
-#' probabilities also has a two-phase export, the activation as its second
-#' phase, with `as_svydesign(method = "full")`.
+#' [as_svydesign()] exports a subround by ultimate clusters for every
+#' selection method, PPS included, as described in [panel_assignment]. With
+#' `as_svydesign(method = "full")`, a subround is exported as two phases,
+#' with the activation as the second phase. This requires every stage of the
+#' master to be drawn with equal probabilities and a fixed sample size, as
+#' with `"srswor"`, `"srswr"` or `"systematic"`, because [survey::twophase()]
+#' reads the inclusion probabilities of phase 1 from population counts.
 #'
 #' # Subrounds in a multi-stage design
 #'
 #' Subrounds assigned at the first stage of a multi-stage design give the
-#' field teams their work plan. `dplyr::filter(sample, .panel == s)` lists
-#' the primary units of subround `s`, which is what the listing teams need.
-#' That table is a work list, not a sample to continue. Its weights describe
-#' the whole period without the subround's activation factor, and
-#' [as_svydesign()] refuses a stage drawn from it.
+#' work plan of the field teams. `dplyr::filter(sample, .panel == s)` lists
+#' the primary units of subround `s` for the listing teams. That table is a
+#' work list, not a sample to continue. Its weights are those of the whole
+#' period, without the activation factor of the subround, and
+#' [as_svydesign()] stops with an error on a stage drawn from it.
 #'
-#' The later stages are drawn from the sample itself, either for one
-#' subround with that subround's listing,
-#' `sample <- execute(sample, listing, period = 1, subround = s)`, or for
-#' every subround at once, `execute(sample, listing)`. The section "Drawing
-#' the later stages occasion by occasion" of [panel_assignment] states the
-#' rules of the first form. `execute(sample, period = 1, subround = s)` gives a
-#' subround's sample and weights once its later stages are drawn.
+#' The later stages are drawn from the sample itself, for one subround with
+#' its listing, `sample <- execute(sample, listing, period = 1, subround = s)`,
+#' or for every subround at once, `execute(sample, listing)`. The section
+#' "Drawing the later stages occasion by occasion" of [panel_assignment]
+#' gives the rules of the first form. Once the later stages of a subround
+#' are drawn, `execute(sample, period = 1, subround = s)` returns its sample
+#' and weights.
 #'
 #' @examples
-#' # Spread 24 EAs per region over 12 months
+#' ## Spread 24 EAs per region over 12 months
 #' monthly <- sampling_design() |>
 #'   stratify_by(region) |>
 #'   draw(n = 24, method = "pps_systematic", mos = households,
 #'        control = c(province, commune)) |>
 #'   execute(bfa_eas, seed = 1, panels = subrounds(12))
 #'
-#' # Every region has two EAs in each month
+#' ## Every region has two EAs in each month
 #' table(monthly$region, monthly$.panel)[1:3, ]
 #' summary(monthly)
 #'
-#' # The sample of the third month, with its own weights
+#' ## The sample of the third month, with its weights
 #' march <- execute(monthly, period = 1, subround = 3)
 #' nrow(march)
 #'
-#' # A unit taken with certainty is assigned to one subround like any other
+#' ## A unit selected with certainty is assigned to one subround
 #' poura <- subset(bfa_eas, commune == "Poura" & urban_rural == "Urban")
 #' small <- sampling_design() |>
 #'   draw(n = 12, method = "pps_systematic", mos = households) |>
@@ -111,8 +110,8 @@ subrounds <- function(k) {
   ) {
     abort_samplyr(
       c(
-        "{.arg k} must be a single integer >= 2.",
-        "i" = "One subround is no partition, so there is nothing to spread."
+        "{.arg k} must be a single whole number of at least 2.",
+        "i" = "With one subround, the sample is not divided."
       ),
       class = "samplyr_error_panel_count",
       call = current_env()

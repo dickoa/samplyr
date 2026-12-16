@@ -110,32 +110,32 @@ test_that("nrow equals n_per_rep * reps for fixed-size methods", {
 
 ## Validation
 
-test_that("reps must be integer >= 2", {
+test_that("reps must be a whole number of at least 2", {
   design <- sampling_design() |> draw(n = 10)
 
   expect_error(
     execute(design, test_frame, reps = 1),
-    "integer >= 2",
+    "whole number of at least 2",
     class = "samplyr_error_execute_argument"
   )
   expect_error(
     execute(design, test_frame, reps = 0),
-    "integer >= 2",
+    "whole number of at least 2",
     class = "samplyr_error_execute_argument"
   )
   expect_error(
     execute(design, test_frame, reps = -1),
-    "integer >= 2",
+    "whole number of at least 2",
     class = "samplyr_error_execute_argument"
   )
   expect_error(
     execute(design, test_frame, reps = 1.5),
-    "integer >= 2",
+    "whole number of at least 2",
     class = "samplyr_error_execute_argument"
   )
   expect_error(
     execute(design, test_frame, reps = "3"),
-    "integer >= 2",
+    "whole number of at least 2",
     class = "samplyr_error_execute_argument"
   )
 })
@@ -152,7 +152,7 @@ test_that("reps + panels is an error", {
 
 test_that("reps + PRN on executed stage is an error", {
   tf <- test_frame
-  # A clustered stage needs one PRN per cluster, not per descendant row.
+  # A clustered stage requires one PRN per cluster, not per descendant row.
   clusters <- unique(tf$cluster)
   tf$prn <- runif(length(clusters))[match(tf$cluster, clusters)]
 
@@ -168,7 +168,7 @@ test_that("reps + PRN on executed stage is an error", {
 
 test_that("reps on continuation is allowed when PRN was on a prior stage", {
   tf <- test_frame
-  # A clustered stage needs one PRN per cluster, not per descendant row.
+  # A clustered stage requires one PRN per cluster, not per descendant row.
   clusters <- unique(tf$cluster)
   tf$prn <- runif(length(clusters))[match(tf$cluster, clusters)]
 
@@ -216,7 +216,7 @@ test_that("inherited replicates + PRN on an executed stage is an error", {
     class = "samplyr_error_replicated_sample_unsupported"
   )
 
-  # Without PRN, each replicate draws on its own.
+  # Without PRN, each replicate is drawn separately.
   plain <- sampling_design() |> draw(frac = 0.5, method = "bernoulli")
   expect_equal(sort(unique(execute(plain, phase1, seed = 2)$.replicate)), 1:4)
 })
@@ -315,7 +315,7 @@ test_that("continuation: cannot add reps to replicated sample", {
 
   expect_error(
     execute(stage1, test_frame, seed = 10, reps = 3),
-    "Cannot add new replicates",
+    "cannot be used with a replicated sample",
     class = "samplyr_error_replicated_sample_unsupported"
   )
 })
@@ -533,7 +533,7 @@ test_that("check_single_replicate errors on NA in .replicate", {
   )
 })
 
-test_that("execute refuses a sample with a missing replicate id", {
+test_that("execute stops with an error on a sample with a missing replicate id", {
   design <- sampling_design() |>
     add_stage() |>
     cluster_by(cl) |>
@@ -661,7 +661,7 @@ test_that("replicated multi-phase: reps on replicated frame errors", {
     sampling_design() |>
       draw(n = 5) |>
       execute(phase1, seed = 1, reps = 3),
-    "already replicated",
+    "cannot be used with a replicated frame",
     class = "samplyr_error_replicated_sample_unsupported"
   )
 })
@@ -733,7 +733,7 @@ test_that("non-replicated phase-1 with reps on phase-2 still works", {
 
 ## Stage validation comes before the PRN check
 
-test_that("reps with out-of-range stages gives clean user error", {
+test_that("reps with out-of-range stages is a user error", {
   design <- sampling_design() |> draw(n = 10)
 
   expect_error(
@@ -812,7 +812,7 @@ test_that("replicates that end at an empty first stage stack with the others", {
   expect_identical(stacked$.weight, single$.weight)
 })
 
-test_that("replicates keep a matrix column as the frame holds it", {
+test_that("replicates keep a matrix column as in the frame", {
   set.seed(8)
   frame <- data.frame(
     id = 1:80,
@@ -859,14 +859,18 @@ test_that("replicates keep a matrix column as the frame holds it", {
   expect_identical(s$xy, plain$xy[s$id, , drop = FALSE])
 })
 
-test_that("a census exports with zero variance or a classed refusal", {
+# A census total has variance zero. Under the jackknife survey gives an
+# unstratified census no replicate column, which neither sharing nor
+# calibration could read, and it now takes two columns at the full
+# weights. survey 4.5's calibrate() needs compress = FALSE on the
+# uncompressed matrix of equal weights, so it is called that way.
+#
+# BRR and Fay resampled a stratified census, which their missing
+# correction made positive, and the rescaled bootstrap warned of that
+# correction although survey left the census out.
+test_that("a census is exported with zero variance or a classed error", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  # A census total has variance zero. Under the jackknife survey gives an
-  # unstratified census no replicate column, which neither sharing nor
-  # calibration could read, and it now takes two columns at the full
-  # weights. survey 4.5's calibrate() needs compress = FALSE on the
-  # uncompressed matrix of equal weights, so it is called that way.
   frame <- data.frame(
     id = 1:16,
     st = rep(c("A", "B"), each = 8),
@@ -947,9 +951,6 @@ test_that("a census exports with zero variance or a classed refusal", {
     }
   }
   refused <- "samplyr_error_svrep_conversion_failed"
-  # BRR and Fay resampled a stratified census, which their missing
-  # correction made positive, and the rescaled bootstrap warned of that
-  # correction although survey left the census out.
   expect_setequal(
     trimws(checked),
     c(
@@ -993,15 +994,15 @@ test_that("a census exports with zero variance or a classed refusal", {
   )
 })
 
-test_that("a stratum taken whole adds no replicate variance", {
+# Closed form: a stratified SRS without replacement has variance
+# sum_h N_h^2 (1 - n_h / N_h) s_h^2 / n_h, to which a take-all stratum
+# adds nothing. survey left that stratum out of its replicate estimates,
+# so under mse = TRUE they were centered on a total that held it, and the
+# jackknife gave 165 times this. BRR, Fay and the rescaled bootstrap,
+# which have no correction, resampled it.
+test_that("a take-all stratum adds no replicate variance", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  # Closed form: a stratified SRS without replacement has variance
-  # sum_h N_h^2 (1 - n_h / N_h) s_h^2 / n_h, to which a stratum taken whole
-  # adds nothing. survey left that stratum out of its replicate estimates,
-  # so under mse = TRUE they were centered on a total that held it, and the
-  # jackknife gave 165 times this. BRR, Fay and the rescaled bootstrap,
-  # which carry no correction, resampled it.
   frame <- data.frame(id = 1:48, st = rep(c("A", "B", "C"), each = 16))
   frame$y <- (frame$id * 37) %% 23 + 5
   frame$y_whole <- ifelse(frame$st == "A", frame$y, 0)
@@ -1076,12 +1077,12 @@ test_that("a stratum taken whole adds no replicate variance", {
   }
 })
 
+# Closed form: 12 PSUs of 4 units all selected, 2 units drawn in each, so
+# the variance is sum_i 4^2 (1 - 2 / 4) s_i^2 / 2. survey marked every
+# row self-representing from the first stage alone and gave 0.
 test_that("mrbbootstrap keeps the stage below a census first stage", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  # Closed form: 12 PSUs of 4 units all taken, 2 units drawn in each, so
-  # the variance is sum_i 4^2 (1 - 2 / 4) s_i^2 / 2. survey marked every
-  # row self-representing from the first stage alone and gave 0.
   frame <- data.frame(id = 1:48, psu = rep(1:12, each = 4))
   frame$y <- (frame$id * 37) %% 23 + 5
   s <- execute(
@@ -1120,12 +1121,12 @@ test_that("mrbbootstrap keeps the stage below a census first stage", {
   }
 })
 
+# Closed form over the certainty PSUs: sum_i N_i^2 (1 - n_i / N_i) s_i^2 / n_i.
+# The replicates resampled their stage-2 units as drawn with replacement
+# and gave 1 / (1 - n_i / N_i) times that, 2 at n = 2 of 4.
 test_that("the replicates keep stage 2's correction inside a certainty PSU", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  # Closed form over the certainty PSUs: sum_i N_i^2 (1 - n_i / N_i) s_i^2 / n_i.
-  # The replicates resampled their stage-2 units as drawn with replacement
-  # and gave 1 / (1 - n_i / N_i) times that, 2 at n = 2 of 4.
   closed <- function(s, frame, units) {
     sum(vapply(
       units,
@@ -1188,7 +1189,7 @@ test_that("the replicates keep stage 2's correction inside a certainty PSU", {
   }
 
   # Strata inside each PSU, halves of 3, 4 or 6 units, with 2 units drawn
-  # from u and 3 from r, so one r cell of each size-6 PSU is taken whole.
+  # from u and 3 from r, so one r cell of each size-6 PSU is a take-all cell.
   frame <- data.frame(psu = rep(1:12, rep(c(6, 8, 12), 4)))
   frame$id <- seq_len(nrow(frame))
   frame$y <- (frame$id * 37) %% 23 + 5
@@ -1253,8 +1254,8 @@ test_that("the replicates keep stage 2's correction inside a certainty PSU", {
 })
 
 test_that("the stage-2 correction takes one factor per resampling cell", {
-  # Cell 1's units carry two fractions, so no single factor exists; cell
-  # 2's units share one; cell 3 holds a unit sampled at stage 3.
+  # Cell 1's units have two fractions, so no single factor exists. Cell 2's
+  # units share one, and cell 3 contains a unit sampled at stage 3.
   sub <- list(
     split = rep(TRUE, 6),
     cell_id = c(1, 1, 2, 2, 3, 3),
@@ -1270,12 +1271,15 @@ test_that("the stage-2 correction takes one factor per resampling cell", {
   expect_true(out$below)
 })
 
+# One stratum mixing areas with a census below and areas sampled below.
+# The children of an area are equal, so all variance is in the area
+# totals. Correcting only the census areas made every contrast cancel, and
+# each type gave zero. The stratum keeps the with-replacement reading.
 test_that("stage 2 keeps the with-replacement reading where no factor is exact", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  # With-replacement oracle over the certainty PSUs, from the weighted
-  # totals z_j of the stage-2 units: sum_i n_i / (n_i - 1) sum_j
-  # (z_j - mean_i(z))^2.
+  # With-replacement oracle over the certainty PSUs, from the weighted totals
+  # z_j of the stage-2 units: sum_i n_i / (n_i - 1) sum_j (z_j - mean_i(z))^2.
   wr_oracle <- function(s, unit) {
     z <- tapply(s$y * s$.weight, s[[unit]], sum)
     psu <- tapply(s$psu, s[[unit]], `[`, 1)
@@ -1328,10 +1332,6 @@ test_that("stage 2 keeps the with-replacement reading where no factor is exact",
       }
     }
   }
-  # One stratum mixing areas taken whole below with areas sampled below.
-  # The children of an area are equal, so all variance is in the area
-  # totals. Correcting only the whole areas made every contrast cancel, and
-  # each type gave zero. The stratum keeps the with-replacement reading.
   mixed <- do.call(
     rbind,
     lapply(1:6, function(p) {
@@ -1384,9 +1384,8 @@ test_that("stage 2 keeps the with-replacement reading where no factor is exact",
     expect_gt(total_var(design), 0)
   }
 
-  # Strata are decided one by one: PSUs 1 to 3 take their areas' units
-  # whole below and keep the correction, PSUs 4 to 6 sample below and keep
-  # the with-replacement reading.
+  # Strata are decided one by one: PSUs 1 to 3 have a census below and keep
+  # the correction, and PSUs 4 to 6 keep the with-replacement reading.
   sides <- do.call(
     rbind,
     lapply(1:6, function(p) {
@@ -1425,7 +1424,7 @@ test_that("stage 2 keeps the with-replacement reading where no factor is exact",
   )
   expect_equal(total_var(design), corrected + kept, tolerance = 1e-10)
 
-  # A stage below that takes every unit leaves the stage-2 totals exact, so
+  # A stage below with every unit selected leaves the stage-2 totals exact, so
   # the correction applies: sum_i N_i^2 (1 - n_i / N_i) s_i^2(z) / n_i.
   s <- execute(
     census |> draw(n = 2) |> add_stage() |> draw(frac = 1),
@@ -1496,12 +1495,12 @@ test_that("a census of one unit converts under JK1 with zero variance", {
   expect_false(as_svrepdesign(s, type = "JK1", mse = FALSE)$mse)
 })
 
-test_that("one unit drawn from several is refused with a class by every export", {
+# survey's own "only one primary sampling unit" error reached the user
+# unclassed, and the report called JK1, the bootstrap and the multistage
+# bootstrap supported. A census of one unit is exported, with zero variance.
+test_that("one unit drawn from several is a classed error in every single-sample export", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  # survey's own "only one primary sampling unit" error reached the user
-  # unclassed, and the report called JK1, the bootstrap and the multistage
-  # bootstrap supported. A census of one unit exports, with zero variance.
   cases <- list(
     srs = list(
       sampling_design() |> draw(n = 1),
@@ -1543,11 +1542,11 @@ test_that("one unit drawn from several is refused with a class by every export",
         info = paste(name, type)
       )
     }
-    # Every row but RWYB, which refuses the stratum of one itself, and
-    # random groups; the joint route applies to the PPS draw only.
+    # Every row but RWYB, which stops with an error on the stratum of one
+    # itself, and random groups. The joint route applies to the PPS draw only.
     refused <- report$class %in% "samplyr_error_export_one_unit"
     expect_identical(sum(refused), if (name == "pps") 9L else 8L, info = name)
-    expect_true(all(report$decided_by[refused] == "frame"), info = name)
+    expect_true(all(report$determined_by[refused] == "frame"), info = name)
   }
   # Without the frame, the pool size is unknown: a risk.
   report <- variance_estimators(sampling_design() |> draw(n = 1))
@@ -1590,12 +1589,12 @@ test_that("a census of every stage converts without survey's scale warning", {
   }
 })
 
+# A census first stage whose stratum u is a take-all stratum inside each PSU
+# keeps u's rows out of the resampling. The design put back together
+# passed a scale to survey's BRR constructor, which warned "type='BRR'
+# does not use 'scale=' argument".
 test_that("a spliced BRR or Fay design converts without survey's scale warning", {
   skip_if_not_installed("survey")
-  # A census first stage whose stratum u is taken whole inside each PSU
-  # keeps u's rows out of the resampling. The design put back together
-  # passed a scale to survey's BRR constructor, which warned "type='BRR'
-  # does not use 'scale=' argument".
   frame <- data.frame(psu = rep(1:8, each = 6))
   frame$id <- seq_len(nrow(frame))
   frame$y <- (frame$id * 37) %% 23 + 5
@@ -1631,7 +1630,7 @@ test_that("a spliced BRR or Fay design converts without survey's scale warning",
   }
 })
 
-test_that("a stratified census refusal names the types that take it", {
+test_that("the error for a stratified census names the types that accept it", {
   skip_if_not_installed("survey")
   frame <- data.frame(
     id = 1:16,
@@ -1649,7 +1648,7 @@ test_that("a stratified census refusal names the types that take it", {
       as_svrepdesign(s, type = type),
       class = "samplyr_error_svrep_conversion_failed"
     )
-    expect_match(conditionMessage(cnd), "taken whole", fixed = TRUE)
+    expect_match(conditionMessage(cnd), "selected in full", fixed = TRUE)
     expect_match(conditionMessage(cnd), "rwyb", fixed = TRUE)
   }
   # The remedies hold: each gives this census a variance of zero.
@@ -1665,7 +1664,7 @@ test_that("a stratified census refusal names the types that take it", {
       label = nm
     )
   }
-  # A PPS census is converted by samplyr, not survey, and is not refused.
+  # A PPS census is converted by samplyr, not survey, and is not an error.
   pps <- execute(
     sampling_design() |>
       stratify_by(st) |>
@@ -1698,7 +1697,7 @@ test_that("a stratified census refusal names the types that take it", {
 # survey's bootstrap resamples n of the n units of a stratum, and its
 # multistage rescaled bootstrap half of them, so a stratum of one unit keeps
 # its weight in every replicate. Its variance is lost, and when every
-# stratum holds one unit the bootstrap scale is 1 / 0. The option
+# stratum contains one unit the bootstrap scale is 1 / 0. The option
 # survey.lonely.psu does not reach either type.
 bootstrap_singleton_frame <- function() {
   data.frame(
@@ -1708,7 +1707,7 @@ bootstrap_singleton_frame <- function() {
   )
 }
 
-test_that("a refusal raised inside the conversion keeps its own message", {
+test_that("an error raised inside the conversion keeps its message", {
   skip_if_not_installed("survey")
   # The certainty EA becomes a stratum of its households, and one is drawn.
   eas <- data.frame(ea = 1:8, size = c(200, 20, 22, 25, 30, 18, 24, 27))
@@ -1724,11 +1723,11 @@ test_that("a refusal raised inside the conversion keeps its own message", {
   expect_s3_class(err, "samplyr_error_svrep_conversion_failed")
   expect_identical(err$call[[1]], quote(as_svrepdesign))
   expect_match(conditionMessage(err), "first-stage", fixed = TRUE)
-  expect_no_match(conditionMessage(err), "failed to convert", fixed = TRUE)
+  expect_no_match(conditionMessage(err), "could not convert", fixed = TRUE)
   expect_identical(names(err$body), c("i", "x", "i"))
 })
 
-test_that("a bootstrap refuses a first-stage stratum of one sampled unit", {
+test_that("a bootstrap stops with an error on a first-stage stratum of one sampled unit", {
   skip_if_not_installed("survey")
   frame <- bootstrap_singleton_frame()
   takes <- list(
@@ -1758,7 +1757,7 @@ test_that("a bootstrap refuses a first-stage stratum of one sampled unit", {
       row <- report[
         report$call == sprintf('as_svrepdesign(x, type = "%s")', type),
       ]
-      expect_identical(row$status, "refused")
+      expect_identical(row$status, "unsupported")
       expect_identical(row$class, "samplyr_error_svrep_conversion_failed")
       refused <- c(refused, paste(case, type))
     }
@@ -1788,7 +1787,7 @@ test_that("a bootstrap refuses a first-stage stratum of one sampled unit", {
   }
 })
 
-test_that("a bootstrap refuses a unit taken with certainty that keeps one unit below", {
+test_that("a bootstrap stops with an error on a unit selected with certainty that keeps one unit below", {
   skip_if_not_installed("survey")
   # PSU 1 is taken with certainty, and the bootstrap reads it as a stratum
   # of its stage-2 units.
@@ -1813,7 +1812,7 @@ test_that("a bootstrap refuses a unit taken with certainty that keeps one unit b
   report <- variance_estimators(one_below, frame)
   expect_identical(
     report$status[report$call == 'as_svrepdesign(x, type = "bootstrap")'],
-    "refused"
+    "unsupported"
   )
 
   two_below <- one_below
@@ -1832,7 +1831,7 @@ test_that("a bootstrap refuses a unit taken with certainty that keeps one unit b
   expect_true(is.finite(se) && se > 0)
 })
 
-test_that("the multistage bootstrap refuses a later stratum of one unit", {
+test_that("the multistage bootstrap stops with an error on a later stratum of one unit", {
   skip_if_not_installed("survey")
   frame <- expand.grid(hh = 1:10, psu = 1:8)
   frame$z <- ifelse(frame$hh <= 5, "u", "r")
@@ -1866,7 +1865,7 @@ test_that("the multistage bootstrap refuses a later stratum of one unit", {
   )
 })
 
-test_that("a replicated continuation carries the same added columns in every replicate", {
+test_that("a replicated continuation has the same added columns in every replicate", {
   area_block <- data.frame(ea = rep(1:6, each = 2L), block = 1:12)
   listing <- data.frame(ea = rep(1:6, each = 4L), hh = 1:24)
   design <- sampling_design() |>

@@ -10,14 +10,15 @@
 #' `Stage k: label`, with one line for each of `stratify`, `cluster` and
 #' `draw` that the stage sets. A stage with no draw yet shows
 #' `draw  (not set)`. A design read back with [read_design()] adds a
-#' `Receipt` block with the seed and the rows of its execution, and says
+#' `Receipt` block with the seed and the rows of its execution, and reports
 #' when no frame fingerprint was saved.
 #'
 #' The header of a `tbl_sample` keeps the layout of a tibble. Its `Sampling`
 #' line counts the units of the last stage, named as units, clusters or
 #' draws, over the units of the frame when the frame digest records them. A
-#' reserve list is counted apart, as in "65/44,570 units and 39 reserves",
-#' which describes the draw and stays the same once reserves are settled.
+#' reserve list is counted separately, as in "65/44,570 units and 39
+#' reserves", which describes the draw and stays the same once reserves are
+#' finalized.
 #' Its `Weights` line gives the mean and range of `.weight`, or the one
 #' value when every weight is equal. [summary.tbl_sample()] gives the
 #' figures of each stage.
@@ -86,7 +87,7 @@ design_is_blank <- function(design) {
     is_null(stage$draw_spec)
 }
 
-#' `Stage k: Label`, or `Stage k` when the stage has no label of its own
+#' `Stage k: Label`, or `Stage k` when the stage has no label
 #' @noRd
 stage_heading <- function(label, k, prefix = "Stage") {
   head <- paste(prefix, k)
@@ -122,9 +123,9 @@ stage_heading_lines <- function(
 #' The `stratify`, `cluster` and `draw` lines of one stage, as label
 #' entries for `fmt_kv_block()`
 #'
-#' With `sizes = FALSE` the draw line leaves out the requested sizes and the
-#' inputs of the allocation, and qualifies the method, as the summary of a
-#' sample shows it.
+#' With `sizes = FALSE`, the requested sizes and the inputs of the allocation
+#' are left out of the draw line and the method is qualified, as in the
+#' summary of a sample.
 #' @noRd
 design_stage_entries <- function(design, k, sizes = TRUE) {
   stage <- design$stages[[k]]
@@ -214,9 +215,10 @@ cluster_items <- function(clusters) {
 
 #' The items of a `draw` line: the method, then every argument the user set
 #'
-#' A scalar `n` or `frac` carries its scope: `(total)` under an allocation,
-#' `(per stratum)` without one, and `(per <id>)` below a clustered stage.
-#' A named vector keeps its key, or gives its length when it is long.
+#' A scalar `n` or `frac` is printed with its scope: `(total)` under an
+#' allocation, `(per stratum)` without one, and `(per <id>)` below a
+#' clustered stage. A named vector is printed with its key, or as its length
+#' when it is long.
 #' @noRd
 draw_items <- function(
   draw,
@@ -383,11 +385,11 @@ format_receipt <- function(x, width = fmt_width()) {
   c("Receipt", fmt_kv_block(entries, width = width))
 }
 
-#' The sizes a certainty-aware svyplan plan gives its stage
+#' The sizes of each stage in a certainty-aware svyplan plan
 #'
-#' Stage 1 selects by the plan's classification, so it shows the certainty
-#' and drawn PSU counts. The stage below takes each PSU's own take, named by
-#' the PSU id column.
+#' At stage 1 the units are selected by the plan's classification, so the
+#' certainty and drawn PSU counts are shown. At the stage below, each PSU has
+#' a separate sample size, labeled by the PSU id column.
 #' @noRd
 format_certainty_plan <- function(plan) {
   register <- plan$register
@@ -440,12 +442,13 @@ format_control_quos <- function(control_quos) {
   }
 }
 
-#' Whether an executed digest path contains with-replacement chances
+#' Whether an executed digest path contains expected numbers of hits
 #'
-#' `expected_hits` cannot use a population-unit count as a sample coverage
-#' denominator: draw occurrences may exceed both distinct selected units and
-#' the frame universe. Restrict the check to the stages being reported so a
-#' partial execution is described from its realized path only.
+#' A count of population units cannot be the denominator of sample coverage
+#' for `expected_hits`: draw occurrences may exceed both distinct selected
+#' units and the frame universe. The check is restricted to the stages
+#' reported, so a partial execution is described from its realized path
+#' only.
 #' @noRd
 digest_path_has_expected_hits <- function(digest, stage_ids) {
   if (is_null(digest) || length(digest$stages) == 0L) {
@@ -490,7 +493,7 @@ digest_coverage_line <- function(x) {
     reserves <- attr(realized, "reserves") %||% 0
   } else if (!anyNA(last$pools$n_realized)) {
     realized <- sum(last$pools$n_realized)
-    # A reserve list is counted apart from the units, as summary() does.
+    # A reserve list is counted separately from the units, as in summary().
     n_reserve <- last$pools$n_reserve
     if (!is_null(n_reserve) && !anyNA(n_reserve)) {
       reserves <- sum(n_reserve)
@@ -534,7 +537,8 @@ digest_coverage_line <- function(x) {
   )
 }
 
-#' The units of the last stage a materialized occasion holds
+#' The units of the last stage of an occasion returned by `execute(master,
+#' period = )`
 #'
 #' The digest of an occasion records the master's draw, so the count is read
 #' from the stage record `summary()` stores, and the header and the summary
@@ -745,13 +749,14 @@ tbl_format_footer.tbl_sample <- function(x, setup, ...) {
 
 #' The header line naming a sample's panels, subrounds or occasions
 #'
-#' A subrounds sample names its subrounds and the column that holds them. A
-#' rotation sample names its groups and whether a schedule declares their
-#' occasions. A materialized occasion or period names which one it is.
+#' For a subrounds sample, the line names its subrounds and the column that
+#' contains them. For a rotation sample, it names its groups and whether
+#' their occasions are declared in a schedule. For an occasion or period
+#' returned by `execute(master, period = )`, it names which one it is.
 #' @noRd
 panel_header_line <- function(x) {
   record <- sample_panel_record(x)
-  # A whole selection of a program has no panels, but still an occasion.
+  # A program selection drawn without panels still has an occasion.
   if (is_null(record) && !is_null(sample_occasion(x)$selection)) {
     return(c(Occasion = occasion_label(sample_occasion(x), NULL)))
   }
@@ -807,10 +812,11 @@ panel_header_line <- function(x) {
   )
 }
 
-#' The occasions of a materialized sample as its header prints them
+#' The occasions of a sample returned by `execute(master, period = )`, as
+#' printed in its header
 #'
-#' Whole periods print as periods, other occasions as their pairs, so a
-#' window read along a diagonal shows it.
+#' Entire periods are printed as periods and other occasions as their pairs,
+#' so a window read along a diagonal is shown as such.
 #' @noRd
 occasion_label <- function(occasion, schedule) {
   period <- occasion$period
@@ -872,7 +878,7 @@ format.frame_stack_design <- function(x, ...) {
   frames <- stack_frame_table(x, rows = FALSE)
   overlap <- stack_overlap_entries(attr(x, "overlaps"))
   if (length(overlap) > 0L) {
-    # No row count heads the block here, so the chances carry its label.
+    # Without a row count, the line of the overlap values has the label.
     overlap[[1L]]$label <- "overlap"
   }
   unverified <- names(x)[vapply(
@@ -1010,7 +1016,7 @@ stack_overlap_text <- function(x) {
   }
 }
 
-#' The lines of the overlap block that describe declared or resolved chances
+#' The lines of the overlap block that describe declared or computed values
 #' @noRd
 stack_overlap_entries <- function(overlaps) {
   if (is_null(overlaps)) {
@@ -1018,9 +1024,9 @@ stack_overlap_entries <- function(overlaps) {
   }
   chances <- if (is_resolved_overlaps(overlaps)) {
     if (any(overlaps$expectation_quality == "approximate")) {
-      "targets resolved from the registers, approximate probabilities accepted"
+      "targets computed from the registers, approximate probabilities accepted"
     } else {
-      paste(overlaps$scale, "resolved from the registers")
+      paste(overlaps$scale, "computed from the registers")
     }
   } else {
     paste(overlaps$scale, "declared in", paste(overlaps$cols, collapse = ", "))
@@ -1035,7 +1041,7 @@ stack_overlap_entries <- function(overlaps) {
         items = paste(
           fmt_count(n_uncovered),
           if (n_uncovered == 1) "register unit" else "register units",
-          "no frame can select, left out of the estimates"
+          "with probability 0 in every frame"
         )
       ))
     },
@@ -1043,9 +1049,8 @@ stack_overlap_entries <- function(overlaps) {
       list(list(
         label = "hits",
         items = paste(
-          paste(hits, collapse = ", "),
-          if (length(hits) == 1L) "can" else "can each",
-          "select a unit more than once, so the overlaps are expected hits"
+          "expected numbers of hits for",
+          paste(hits, collapse = ", ")
         )
       ))
     }
@@ -1120,7 +1125,7 @@ format.rotation_occasion <- function(x, ...) {
   )
   title <- fmt_anchor("Rotation occasion", meta, width)
   if (length(x) == 0L) {
-    return(c(title, "", "No selection is live at this occasion."))
+    return(c(title, "", "No selection is active at this occasion."))
   }
   table <- data.frame(
     selection = names(x),
@@ -1276,8 +1281,8 @@ plural_suffix <- function(n, word) {
 
 #' The sampling units of the nearest earlier clustered stage
 #'
-#' A later stage's `n` and `frac` apply within each unit that stage selected,
-#' so the print says "per ea_id". NULL at stage 1, or with no clustered
+#' A later stage's `n` and `frac` apply within each unit selected at that
+#' stage, so the print shows "per ea_id". NULL at stage 1, or with no clustered
 #' ancestor.
 #' @noRd
 nearest_parent_units <- function(design, stage_idx) {
@@ -1393,7 +1398,7 @@ comparison_subject <- function(level, kind, approximate) {
 #' tables and the block outside the verdict
 #'
 #' `fits` is `FALSE` when the columns do not fit the width, and each row then
-#' prints its two values on lines of their own.
+#' prints its two values on separate lines.
 #' @noRd
 comparison_columns <- function(staged, spec, width) {
   labels <- c(
@@ -1485,7 +1490,7 @@ format_comparison_rows <- function(rows, cols, width) {
   out
 }
 
-#' The lines under a check row that say where two designs part
+#' The lines under a check row that report where two designs differ
 #'
 #' A row that agrees, or did not run, has none.
 #' @noRd
@@ -1498,11 +1503,12 @@ comparison_note <- function(row, pools, spec) {
     units = "formed from different rows",
     pools = {
       split <- sub(
-        "^x forms [0-9,]+ pools? and y forms [0-9,]+[.] *",
+        "^The stage has [0-9,]+ pools? in x and [0-9,]+ in y[.] *",
         "",
         row$detail
       )
-      split <- sub("[.] (x|y) splits ", ", \\1 splits ", split)
+      split <- gsub("[.] (The pool|Split)", ", \\L\\1", split, perl = TRUE)
+      split <- sub("^(The pool|Split)", "\\L\\1", split, perl = TRUE)
       sub("[.]$", "", split)
     },
     targets = {
@@ -1524,16 +1530,17 @@ comparison_note <- function(row, pools, spec) {
         listed <- any(spec$stage == row$stage & spec$aspect == "reserve")
         if (row$stage == 1L) {
           paste(
-            "the takes agree, but x",
-            if (listed) "lists" else "expects",
+            "the sample sizes agree, but the",
+            if (listed) "lists have" else "expected sizes are",
             fmt_count(round(sum(stage_pools$n_expected_x), 2)),
-            "units in all and y",
-            fmt_count(round(sum(stage_pools$n_expected_y), 2))
+            "units in x and",
+            fmt_count(round(sum(stage_pools$n_expected_y), 2)),
+            "in y"
           )
         } else if (listed) {
-          "the takes agree, but the lists differ"
+          "the sample sizes agree, but the lists differ"
         } else {
-          "the takes agree, but the expected sizes differ"
+          "the sample sizes agree, but the expected sizes differ"
         }
       }
       c(where, why)
@@ -1627,9 +1634,9 @@ format_expectation_checks <- function(x, checks, width) {
 
 #' The settings outside the verdict that differ, one row each
 #'
-#' Rows hold `check` (the aspect, with its stage when the designs have
-#' several), `x`, `y` and a `note`. An unset value reads `none`, and a
-#' vector loses its `c()`. `kind` adds the kinds of expectation when they
+#' Rows have `check` (the aspect, with its stage when the designs have
+#' several), `x`, `y` and a `note`. An unset value is printed as `none`, and
+#' a vector without its `c()`. `kind` adds the kinds of expectation when they
 #' differ.
 #' @noRd
 comparison_spec_rows <- function(spec, kind = NULL) {

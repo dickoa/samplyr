@@ -122,11 +122,33 @@ execute_design <- function(
       empty_pools = empty_pools,
       emptied = loop$emptied,
       prn_record = prn_record,
+      stream_stages = loop$stream_stages,
       unit_columns = loop$unit_columns
     )
   )
   inform_prn_repeated_parent(result)
   result
+}
+
+#' Cut a replicated previous phase given again as a frame to the replicate of
+#' the sample
+#'
+#' A sample cut to one replicate has a previous phase cut to the same
+#' replicate. A frame that holds every replicate of that phase is cut too,
+#' so the stages below read the units of the replicate only.
+#' @noRd
+cut_phase1_frames <- function(frames, prev_phase) {
+  r <- attr(prev_phase$sample, "metadata")$extracted_from$replicate
+  if (is_null(r)) {
+    return(frames)
+  }
+  lapply(frames, function(f) {
+    if (!is_tbl_sample(f) || !has_multiple_replicates(f)) {
+      return(f)
+    }
+    cut <- normalize_extracted_replicate(f[f$.replicate %in% r, ], r = r)
+    if (stage_reads_phase1(cut, prev_phase)) cut else f
+  })
 }
 
 #' A replicate part skips its integrity record and digest validation. The
@@ -149,7 +171,13 @@ execute_continuation <- function(
   design <- get_design(sample)
   executed <- get_stages_executed(sample)
   stages <- schedule$stages
-  frames <- schedule_frames(schedule)
+  frames <- cut_phase1_frames(
+    schedule_frames(schedule),
+    sample_prev_phase(sample)
+  )
+  for (i in seq_along(frames)) {
+    schedule$entries[[i]]$frame <- frames[[i]]
+  }
 
   parent_meta <- attr(sample, "metadata")
   phase_link_vars <- phase_link_vars_of(sample_prev_phase(sample))
@@ -164,34 +192,31 @@ execute_continuation <- function(
   if (!is_null(panels) && (has_record || has_column)) {
     abort_samplyr(
       c(
-        "{.arg panels} cannot be declared on a sample that already carries a
-         panel assignment.",
-        "x" = "Panels are assigned once and carried forward by later
-               stages.",
-        "i" = "Continue without {.arg panels} to keep the assignment
-               recorded with the master draw."
+        "{.arg panels} cannot be given for a sample that already has panels.",
+        "x" = "Panels are assigned once, and the units of later stages have the
+               panel of their ancestor.",
+        "i" = "Omit {.arg panels} to keep the assignment of the master draw."
       ),
       class = "samplyr_error_panels_already_assigned",
       call = call
     )
   }
 
-  # Refuse incomplete inherited assignments.
+  # Reject incomplete inherited assignments.
   if (!identical(has_record, has_column)) {
     abort_samplyr(
       c(
         "This sample's panel assignment is incomplete.",
         "x" = if (has_record) {
-          "It carries an assignment record but no {.field .panel} column."
+          "The sample has an assignment record but no {.field .panel} column."
         } else {
-          "It carries a {.field .panel} column but no assignment record."
+          "The sample has a {.field .panel} column but no assignment record."
         },
-        "i" = "The record holds the pools, blocks and quotas an occasion is
-               computed from, and {.field .panel} says which panel each unit
-               is in. One without the other can be neither activated nor
-               replayed.",
-        "i" = "Design columns are removed by modifying a sample after it was
-               executed. Continue the sample {.fn execute} returned."
+        "i" = "Occasions are computed from the pools, blocks and quotas of the
+               record, and {.field .panel} gives the panel of each unit. A
+               sample with only one of them cannot be activated or replayed.",
+        "i" = "A design column is lost when a sample is modified after
+               execution. Continue the sample as returned by {.fn execute}."
       ),
       class = "samplyr_error_panel_assignment_incomplete",
       call = call
@@ -209,12 +234,12 @@ execute_continuation <- function(
   }
   prepare <- function(frame, current_sample) {
     # The previous phase's sample, given again to continue a later phase,
-    # carries the row positions and hit numbers its first stages read.
+    # has the row positions and hit numbers read at its first stages.
     if (stage_reads_phase1(frame, sample_prev_phase(sample))) {
       frame <- with_phase_carried_columns(frame)
     }
-    # Avoid collisions with inherited sample metadata, but keep the draws a
-    # derived listing was listed under and the columns a phase carries.
+    # Avoid collisions with inherited sample metadata, but keep the draws of
+    # a derived listing and the columns copied by a phase.
     internal <- setdiff(
       samplyr_internal_cols(frame),
       c(
@@ -336,14 +361,18 @@ execute_continuation <- function(
       },
       frame_schedule = schedule_record(schedule),
       empty_parents = c(inherited_empty, empty_parents),
-      # A parent without the record leaves it unknown.
+      # The value is unknown for a parent without the record.
       empty_pools = if (!is_null(parent_meta$empty_pools)) {
         c(parent_meta$empty_pools, empty_pools)
       },
       emptied = loop$emptied %||% parent_meta$emptied,
       prn_record = prn_record,
+      # Unknown when the parent has no record of its own stages.
+      stream_stages = if (!is_null(parent_meta$stream_stages)) {
+        c(parent_meta$stream_stages, loop$stream_stages)
+      },
       unit_columns = loop$unit_columns,
-      # The settlement carries over, but the call that settled replays it.
+      # `reserve_settlement` is kept and replayed by the call that finalized it.
       reserve_settlement = if (!is_null(sample_reserve_settlement(sample))) {
         utils::modifyList(
           sample_reserve_settlement(sample),
@@ -352,7 +381,7 @@ execute_continuation <- function(
       }
     )
   )
-  # Only a sample that recorded units carries the record.
+  # Only a sample with recorded units has the record.
   attr(result, "metadata")$dispositions <- carry_dispositions(
     sample_dispositions(sample)
   )
@@ -360,12 +389,13 @@ execute_continuation <- function(
   result
 }
 
-#' The call a continuation continued, as its receipt needs it
+#' The call continued by a continuation, as required by its receipt
 #'
-#' The parent's metadata, plus what a chained receipt needs to replay that call
-#' and the metadata does not hold: the seed and stages are attributes of the
-#' parent, which the continuation replaces, and whether the parent was modified
-#' decides whether replaying it can rebuild what was continued.
+#' The parent's metadata, plus the fields required by a chained receipt to
+#' replay that call and absent from the metadata: the seed and stages,
+#' attributes of the parent replaced in the continuation, and whether the
+#' parent was modified, which determines whether a replay can rebuild what
+#' was continued.
 #' @noRd
 continuation_parent_record <- function(sample) {
   record <- attr(sample, "metadata") %||% list()
@@ -435,7 +465,7 @@ prepare_multiphase_frame <- function(frame) {
 validate_design_complete <- function(design, call = rlang::caller_env()) {
   if (length(design$stages) == 0) {
     abort_samplyr(
-      "Design has no stages defined",
+      "The design has no stage. Specify one with {.fn draw}.",
       call = call,
       class = "samplyr_error_stage_incomplete"
     )
@@ -446,7 +476,7 @@ validate_design_complete <- function(design, call = rlang::caller_env()) {
     if (is_null(stage$draw_spec)) {
       label <- stage$label %||% paste("Stage", i)
       abort_samplyr(
-        "{.val {label}} is incomplete: missing {.fn draw}",
+        "{.val {label}} has no {.fn draw}. Each stage must end with {.fn draw}.",
         call = call,
         class = "samplyr_error_stage_incomplete"
       )
@@ -530,7 +560,7 @@ validate_stored_draw_spec <- function(stage, call = rlang::caller_env()) {
 
 #' Draw a run of stages in order, each linked to the sample above it
 #'
-#' Shared by a fresh draw and a continuation. `state` holds the sample drawn
+#' Shared by a fresh draw and a continuation. `state` contains the sample drawn
 #' so far, the stage above, the cluster columns above and the PRN record, all
 #' empty for a fresh draw. `prepare` adjusts each supplied frame, given the
 #' sample so far, before it is linked. The input, used and traced frames are
@@ -560,6 +590,7 @@ run_stage_loop <- function(
   empty_parents <- list()
   empty_pools <- list()
   emptied <- NULL
+  stream_stages <- integer(0)
   collect_trace <- !identical(frame_digest, "none")
   stage_traces <- if (collect_trace) vector("list", length(stages))
   stage_used_frames <- if (collect_trace) vector("list", length(stages))
@@ -611,6 +642,7 @@ run_stage_loop <- function(
 
     above <- union(schedule$entries[[i]]$unit_columns, above)
     seen <- union(seen, names(frame))
+    rng_before <- random_stream_state()
     step <- execute_single_stage(
       frame = frame,
       stage_spec = stage_spec,
@@ -623,6 +655,9 @@ run_stage_loop <- function(
       inherited_strata = collect_ancestor_strata_vars(design, stage_idx),
       trace_mode = frame_digest
     )
+    if (!identical(rng_before, random_stream_state())) {
+      stream_stages <- c(stream_stages, as.integer(stage_idx))
+    }
     empty_pools <- add_empty_pools(
       empty_pools,
       stage_idx,
@@ -677,6 +712,7 @@ run_stage_loop <- function(
     empty_pools = empty_pools,
     emptied = emptied,
     prn_record = prn_record,
+    stream_stages = stream_stages,
     traces = stage_traces,
     used_frames = stage_used_frames,
     input_frames = input_frames,
@@ -726,7 +762,7 @@ assign_panels_after_draw <- function(
   )
 }
 
-#' Fold the previous-phase weight carried by each row back into `.weight`
+#' Fold the previous-phase weight stored in each row back into `.weight`
 #' @noRd
 refold_phase_weight <- function(sample, call) {
   if (!"._prev_phase_weight" %in% names(sample)) {

@@ -55,7 +55,7 @@ deville_tille_by_hand <- function(z, p, a) {
   sum(c_k * stats::lm.wfit(a, z, c_k)$residuals^2)
 }
 
-test_that("a spatial stage takes the local mean form on its coordinates", {
+test_that("a spatial stage uses the local mean form on its coordinates", {
   skip_if_not_installed("survey")
   frame <- balanced_frame()
   checked <- character(0)
@@ -112,7 +112,7 @@ test_that("a pool smaller than its neighborhoods uses the units it has", {
   expect_equal(exact_variance(s), expected)
 })
 
-test_that("a spatial stage within primary units takes one block per unit", {
+test_that("a spatial stage within primary units has one block per unit", {
   skip_if_slow()
   skip_if_not_installed("survey")
   frame <- transform(balanced_frame(), psu = rep(1:20, each = 20))
@@ -140,6 +140,10 @@ test_that("a spatial stage within primary units takes one block per unit", {
   expect_equal(exact_variance(s), expected)
 })
 
+# Oracle: the Hidiroglou-Rao estimator by hand. The local mean form of
+# phase 1 is z' A z with A vanishing on constants, so its phase-1 term is
+# -1/2 sum over pairs of s2 of A_kl (z_k - z_l)^2 / q_kl, and phase 2 adds
+# Sen-Yates-Grundy for SRSWOR.
 test_that("a spatial first phase enters the two-phase form on pairs", {
   skip_if_slow()
   skip_if_not_installed("survey")
@@ -148,10 +152,6 @@ test_that("a spatial first phase enters the two-phase form on pairs", {
     draw(n = 40, method = "lpm2", spread = c(lon, lat)) |>
     execute(frame, seed = 1)
   s2 <- execute(sampling_design() |> draw(n = 16), s1, seed = 2)
-  # Oracle: the Hidiroglou-Rao estimator by hand. The local mean form of
-  # phase 1 is z' A z with A vanishing on constants, so its phase-1 term is
-  # -1/2 sum over pairs of s2 of A_kl (z_k - z_l)^2 / q_kl, and phase 2 adds
-  # Sen-Yates-Grundy for SRSWOR.
   coords <- cbind(s1$lon, s1$lat)
   d <- as.matrix(stats::dist(coords))
   n1 <- nrow(s1)
@@ -281,7 +281,7 @@ test_that("a bounded cube takes the cube's forms, its bound categories as balanc
     exact_variance(alone, balanced = "deville_tille"),
     by_hand(z, p, cbind(indicators(alone$region), indicators(alone$zone)))
   )
-  # The form reads the bound variables from the rows.
+  # The form uses the bound variables from the rows.
   expect_error(
     exact_variance(dplyr::select(s, -zone), balanced = "deville_tille"),
     class = "samplyr_error_variance_columns_missing"
@@ -340,10 +340,10 @@ test_that("a balanced first stage composes with the stage below it", {
     between + within
   )
   # Without the frame the clusters' sums are unknown, and the form that
-  # needs them is refused. The default reads none.
+  # needs them is an error. The default form uses none.
   expect_error(
     exact_variance(s, balanced = "deville_tille"),
-    regexp = "clusters' sums",
+    regexp = "cluster sums",
     class = "samplyr_error_variance_columns_missing"
   )
   expect_no_error(exact_variance(s))
@@ -400,7 +400,7 @@ test_that("clusters of unequal size take their own sums, not a row's value", {
   expect_equal(got, between + within)
   expect_false(isTRUE(all.equal(got, from_rows + within)))
   # A frame without the clusters' column is not the frame of the draw, and
-  # cannot give the sums when no digest says so.
+  # cannot give the sums without a digest.
   expect_error(
     exact_variance(
       s,
@@ -475,7 +475,7 @@ test_that("the landing form adds the variance of the fitted part over redraws", 
   )
   expect_equal(got, want)
   expect_gt(got, exact_variance(s, balanced = "deville_tille"))
-  # The same redraws give the same form, and Fay's replication carries it.
+  # The same redraws give the same form, and Fay's replication uses it.
   expect_equal(
     exact_variance(s, balanced = "landing", frame = frame, landing_draws = 200),
     got
@@ -634,7 +634,7 @@ test_that("the landing form keeps the independent columns, wherever they stand",
   )
 })
 
-test_that("the landing form is refused where no redraw gives it", {
+test_that("the landing form is an error where no redraw gives it", {
   skip_if_not_installed("survey")
   frame <- balanced_frame()
   cube <- sampling_design() |>
@@ -656,7 +656,7 @@ test_that("the landing form is refused where no redraw gives it", {
     export(s, balanced = "landing", frame = frame, landing_draws = 1),
     class = "samplyr_error_variance_options"
   )
-  # A frame the design cannot be drawn on is refused as another frame, and
+  # A frame the design cannot be drawn on is an error as another frame, and
   # as a failed redraw when the sample has no digest to compare it with.
   expect_error(
     export(s, balanced = "landing", frame = frame["id"]),
@@ -702,7 +702,8 @@ test_that("the landing form is refused where no redraw gives it", {
 ## The frame of the options against the frame of the draw
 
 ## Oracle: the frame of the draw is known here, and each altered copy
-## differs from it in one stated way.
+## differs from it in one stated way. A cube_wr stage of clusters was not
+## compared, and another frame changed its variance without an error.
 test_that("a frame that is not the frame of the draw is refused", {
   skip_if_slow()
   skip_if_not_installed("survey")
@@ -733,6 +734,13 @@ test_that("a frame that is not the frame of the draw is refused", {
       design = sampling_design() |>
         cluster_by(id) |>
         draw(n = 40, method = "cube", mos = size, aux = c(x1)),
+      frame = households,
+      form = "deville_tille"
+    ),
+    cluster_sums_wr = list(
+      design = sampling_design() |>
+        cluster_by(id) |>
+        draw(n = 40, method = "cube_wr", mos = size, aux = c(x1)),
       frame = households,
       form = "deville_tille"
     )
@@ -785,12 +793,12 @@ test_that("a frame that is not the frame of the draw is refused", {
       paste
     ))
   )
-  # A frame no stage reads is not compared.
+  # A frame that no stage uses is not compared.
   s <- execute(cases$landing$design, frame, seed = 1)
   expect_equal(exact_variance(s, frame = frame[1:5, ]), exact_variance(s))
 })
 
-test_that("the forms refuse what they cannot read", {
+test_that("the forms stop with an error on what they cannot use", {
   skip_if_not_installed("survey")
   frame <- balanced_frame()
   cube <- sampling_design() |>
@@ -944,6 +952,67 @@ test_that("a spatial or balanced second phase adds its own form to the first pha
   report <- variance_estimators(s2)
   expect_identical(
     report$status[report$call == 'as_svrepdesign(x, type = "fay_gen_rep")'],
-    "refused"
+    "unsupported"
+  )
+})
+
+## Under balanced = "deville_tille", a clustered cube stage reads its
+## cluster sums on a frame. The two-phase and occasion forms passed no frame
+## to the input of either phase, and the export stopped on missing columns
+## for a cube at phase 1, at phase 2 or in the master of an occasion.
+test_that("a clustered cube of a two-phase sample reads its cluster sums", {
+  skip_if_not_installed("survey")
+  pop <- data.frame(psu = rep(1:40, each = 5), id = 1:200)
+  pop$x <- (pop$id * 7) %% 9 + 1
+  pop$y <- pop$x * 2 + (pop$id %% 5) / 2
+  variance <- function(s, ...) {
+    d <- as_svrepdesign(
+      s,
+      type = "gen_boot",
+      variance_options = list(exact_vcov = TRUE, ...)
+    )
+    as.numeric(stats::vcov(survey::svytotal(~y, d)))
+  }
+  quiet <- function(expr) suppressWarnings(suppressMessages(expr))
+  cube <- sampling_design() |>
+    cluster_by(psu) |>
+    draw(n = 12, method = "cube", aux = x)
+  # Oracle: a phase 1 that takes every cluster has no variance, so the
+  # two-phase form is the form of the cube drawn on the phase-1 rows.
+  p1 <- execute(sampling_design() |> cluster_by(psu) |> draw(n = 40), pop)
+  rows1 <- as.data.frame(p1)[names(pop)]
+  p2 <- quiet(execute(cube, p1, seed = 2))
+  alone <- quiet(execute(cube, rows1, seed = 2))
+  expect_identical(sort(unique(p2$psu)), sort(unique(alone$psu)))
+  expect_equal(
+    quiet(variance(p2, balanced = "deville_tille")),
+    quiet(variance(alone, balanced = "deville_tille", frame = rows1))
+  )
+  # Oracle: a phase 2 that takes every unit adds no variance.
+  c1 <- quiet(execute(cube, pop, seed = 3))
+  all_rows <- sampling_design() |> draw(frac = 1, method = "bernoulli")
+  c2 <- quiet(execute(all_rows, c1, seed = 4))
+  expect_identical(nrow(c2), nrow(c1))
+  expect_equal(
+    quiet(variance(c2, balanced = "deville_tille", frame = pop)),
+    quiet(variance(c1, balanced = "deville_tille", frame = pop))
+  )
+  # The frame of phase 1 is compared with the frame of its draw.
+  wrong <- pop
+  wrong$x <- rev(wrong$x)
+  expect_error(
+    quiet(variance(c2, balanced = "deville_tille", frame = wrong)),
+    class = "samplyr_error_variance_frame_mismatch"
+  )
+  # The master of an occasion.
+  master <- quiet(execute(cube, pop, seed = 3, panels = subrounds(2)))
+  occasion <- execute(master, period = 1, subround = 1)
+  expect_gt(
+    quiet(variance(occasion, balanced = "deville_tille", frame = pop)),
+    0
+  )
+  expect_error(
+    quiet(variance(occasion, balanced = "deville_tille", frame = wrong)),
+    class = "samplyr_error_variance_frame_mismatch"
   )
 })

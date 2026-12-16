@@ -91,14 +91,15 @@ A design prints one block per stage, headed \verb{Stage k} or
 \verb{Stage k: label}, with one line for each of \code{stratify}, \code{cluster} and
 \code{draw} that the stage sets. A stage with no draw yet shows
 \verb{draw  (not set)}. A design read back with \code{\link[=read_design]{read_design()}} adds a
-\code{Receipt} block with the seed and the rows of its execution, and says
+\code{Receipt} block with the seed and the rows of its execution, and reports
 when no frame fingerprint was saved.
 
 The header of a \code{tbl_sample} keeps the layout of a tibble. Its \code{Sampling}
 line counts the units of the last stage, named as units, clusters or
 draws, over the units of the frame when the frame digest records them. A
-reserve list is counted apart, as in "65/44,570 units and 39 reserves",
-which describes the draw and stays the same once reserves are settled.
+reserve list is counted separately, as in "65/44,570 units and 39
+reserves", which describes the draw and stays the same once reserves are
+finalized.
 Its \code{Weights} line gives the mean and range of \code{.weight}, or the one
 value when every weight is equal. \code{\link[=summary.tbl_sample]{summary.tbl_sample()}} gives the
 figures of each stage.

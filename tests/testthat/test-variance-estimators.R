@@ -22,7 +22,7 @@ ve_check <- function(
     )
     for (i in seq_along(keys)) {
       row <- report[i, ]
-      if (row$status == "not applicable" || keys[i] == "random_groups") {
+      if (row$status == "not_applicable" || keys[i] == "random_groups") {
         next
       }
       outcome <- ve_outcome(keys[i], sample, frame)
@@ -58,8 +58,8 @@ test_that("the report made without a frame agrees too", {
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
   frame <- ve_frame()
-  # Only the frame shows that a systematic stage takes every unit, or one
-  # unit per pool, or that a size takes every unit.
+  # Only the frame shows that a systematic stage selects every unit, or one
+  # unit per pool, or that a size covers every unit.
   designs <- ve_designs()
   designs[c(
     "systematic_census",
@@ -82,7 +82,7 @@ test_that("the report made without a frame agrees too", {
 
 ## The report of an executed sample
 
-## An executed sample holds its frame digest, so what the digest decides is
+## An executed sample has its frame digest, so what the digest determines is
 ## a status and no longer a risk. The exports are the reference.
 test_that("the report of an executed sample agrees with its exports at every digest level", {
   skip_if_slow()
@@ -101,8 +101,8 @@ test_that("the report of an executed sample agrees with its exports at every dig
   )] <- NULL
   designs$cps <- sampling_design() |>
     draw(n = 6, method = "pps_cps", mos = mos)
-  # A summary keeps the cluster stage's chances and summarizes the element
-  # stage's, so the record of the second joint stage decides.
+  # A summary keeps the cluster stage's probabilities and summarizes the element
+  # stage's, so the record of the second joint stage is used.
   designs$cps_two_stage <- sampling_design() |>
     add_stage() |>
     cluster_by(cluster) |>
@@ -124,7 +124,7 @@ test_that("the report of an executed sample agrees with its exports at every dig
         # The joint row's matrix is computed from the frame here, and
         # random groups need a replicated execution.
         if (
-          row$status == "not applicable" ||
+          row$status == "not_applicable" ||
             keys[i] %in% c("joint", "random_groups")
         ) {
           next
@@ -146,7 +146,7 @@ test_that("the report of an executed sample agrees with its exports at every dig
 
 ## The report of a sample, alone and with its frame
 
-# Cases whose verdict turns on what a stratum drew, each on its own frame.
+# Cases whose verdict turns on what a stratum drew, each on a separate frame.
 ve_sample_cases <- function() {
   strata <- function(st, vg = NULL, y = seq_along(st)) {
     f <- data.frame(id = seq_along(st), st = st, y = y)
@@ -236,7 +236,7 @@ ve_sample_cases <- function() {
         draw(n = 1),
       later
     ),
-    # Partial samples: the exports read the stages drawn so far.
+    # Partial samples: the exports use the stages drawn so far.
     partial_before_bernoulli = list(
       sampling_design() |>
         cluster_by(ea) |>
@@ -288,7 +288,7 @@ ve_sweep_cases <- function() {
 }
 
 # One row per case, digest level, route and estimator: the report's status,
-# class, decider and the classes its risks name, beside what the export
+# class, decider and the classes its risks name, with what the export
 # raised. The joint row and random groups are left out, as above.
 ve_sample_sweep <- function(
   cases = ve_sweep_cases(),
@@ -322,7 +322,7 @@ ve_sample_sweep <- function(
         outcome <- NULL
         for (route in names(reports)) {
           row <- reports[[route]][i, ]
-          if (row$status == "not applicable") {
+          if (row$status == "not_applicable") {
             next
           }
           outcome <- outcome %||% ve_outcome(keys[i], sample, frame)
@@ -334,7 +334,7 @@ ve_sample_sweep <- function(
             key = keys[i],
             status = row$status,
             class = row$class,
-            decided_by = row$decided_by,
+            determined_by = row$determined_by,
             risk = paste(ve_allowed(row), collapse = " "),
             risk_text = row$sample_risk,
             export_error = outcome$error,
@@ -348,16 +348,20 @@ ve_sample_sweep <- function(
   do.call(rbind, rows)
 }
 
+# Only a sample without a digest still disagrees with its exports: the
+# sample alone does not show a census or one unit per stratum, and states
+# the warnings of a stage that draws. The set is exact, so a fix shrinks
+# it and a new entry is a regression.
+#
+# Warnings an export raised that its row reports as a risk form an exact
+# set as well: a row that stops stating a warning it states now is a
+# regression. Only a sample without a digest has them.
 test_that("a sample's report agrees with its exports, alone and with its frame", {
   skip_if_slow()
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
   sweep <- ve_sample_sweep()
   bad <- sweep[!is.na(sweep$disagreement), ]
-  # Only a sample without a digest still disagrees with its exports: the
-  # sample alone does not show a census or one unit per stratum, and states
-  # the warnings of a stage that draws. The set is exact, so a fix shrinks
-  # it and a new entry is a regression.
   no_digest <- c(
     "partial_census_first sample subbootstrap",
     "pps_census sample bootstrap",
@@ -388,9 +392,6 @@ test_that("a sample's report agrees with its exports, alone and with its frame",
     paste(bad$case, bad$route, bad$key, bad$level),
     paste(no_digest, "none")
   )
-  # Warnings an export raised that its row leaves to a risk, held as an
-  # exact set as well: a row that stops stating a warning it states now is
-  # a regression. Only a sample without a digest leaves them.
   st <- function(x) ifelse(is.na(x), "", x)
   unstated <- is.na(sweep$export_error) &
     mapply(
@@ -439,7 +440,11 @@ test_that("a sample's report agrees with its exports, alone and with its frame",
   )
 })
 
-test_that("a sample alone decides what its own draws fix", {
+# Declared variance strata are read from the sample's rows. A stratum of
+# three selected in full with a collapsed pair cannot be split into
+# half-samples, and collapsed strata give no stratum of one, at stage 1 and
+# within each selected parent at stage 2.
+test_that("the facts fixed by the draws of a sample are determined by the sample alone", {
   skip_if_not_installed("survey")
   quiet <- function(expr) {
     suppressMessages(expr, classes = "samplyr_message_singleton_pool")
@@ -454,28 +459,28 @@ test_that("a sample alone decides what its own draws fix", {
   }
   # A stratum drawing three units cannot be split into half-samples.
   r <- row(drawn("odd_take"), "Balanced repeated replication")
-  expect_identical(r$status, "refused")
+  expect_identical(r$status, "unsupported")
   expect_identical(r$class, "samplyr_error_svrep_conversion_failed")
-  expect_identical(r$decided_by, "sample")
+  expect_identical(r$determined_by, "sample")
   expect_error(
     quiet(as_svrepdesign(drawn("odd_take"), type = "BRR")),
     class = "samplyr_error_svrep_conversion_failed"
   )
-  # Ten units from one stratum leave no stratum of one to warn about.
+  # Ten units from one stratum give no stratum of one to warn about.
   report <- quiet(variance_estimators(drawn("srs_ten")))
   expect_false(any(grepl("one sampled unit", report$sample_risk)))
   # A stratum that drew one unit is one the export warns about.
   r <- row(drawn("lone_stratum"), "Taylor linearization")
   expect_identical(r$status, "approximate")
   expect_identical(r$class, "samplyr_warning_lonely_psu")
-  expect_identical(r$decided_by, "sample")
+  expect_identical(r$determined_by, "sample")
   # A PSU taken with certainty that keeps one stage-2 unit is a stratum of
   # one for the generalized replicates.
   s <- drawn("certain_psu_one_below")
   r <- row(s, "Fay's generalized replication")
-  expect_identical(r$status, "refused")
+  expect_identical(r$status, "unsupported")
   expect_identical(r$class, "samplyr_error_variance_singleton")
-  expect_identical(r$decided_by, "sample")
+  expect_identical(r$determined_by, "sample")
   expect_error(
     quiet(as_svrepdesign(s, type = "fay_gen_rep")),
     class = "samplyr_error_variance_singleton"
@@ -503,14 +508,10 @@ test_that("a sample alone decides what its own draws fix", {
     ],
     c("supported", "supported")
   )
-  # Declared variance strata are read from the sample's rows. A stratum of
-  # three taken whole beside a pooled pair cannot be split into
-  # half-samples, and pooled strata leave no stratum of one, at stage 1 and
-  # within each selected parent at stage 2.
   r <- row(drawn("odd_census_beside_pair"), "Balanced repeated replication")
-  expect_identical(r$status, "refused")
+  expect_identical(r$status, "unsupported")
   expect_identical(r$class, "samplyr_error_svrep_conversion_failed")
-  expect_identical(r$decided_by, "sample")
+  expect_identical(r$determined_by, "sample")
   for (case in c("pooled_pair", "later_declared")) {
     report <- quiet(variance_estimators(drawn(case)))
     expect_false(
@@ -518,14 +519,14 @@ test_that("a sample alone decides what its own draws fix", {
       label = case
     )
   }
-  # A stage drawn with minimum replacement and no certainty rule takes no
-  # unit for sure, so its strata of one are settled too.
+  # A stage drawn with minimum replacement and no certainty rule has no
+  # certainty unit, so its strata of one are determined too.
   s <- quiet(execute(ve_designs()$systematic_mr_one, ve_frame(), seed = 1))
   r <- row(s, "Taylor linearization")
   expect_identical(r$status, "approximate")
   expect_identical(r$class, "samplyr_warning_lonely_psu")
-  expect_identical(r$decided_by, "sample")
-  # Without a digest the draws are not read, and the refusal stays a risk.
+  expect_identical(r$determined_by, "sample")
+  # Without a digest the draws are not read, and the rejection stays a risk.
   r <- row(
     drawn("odd_take", frame_digest = "none"),
     "Balanced repeated replication"
@@ -536,7 +537,7 @@ test_that("a sample alone decides what its own draws fix", {
     "samplyr_error_svrep_conversion_failed",
     fixed = TRUE
   )
-  # survey's Poisson design reads no stratum's spread, so a stratum of one
+  # survey's Poisson design uses no stratum's spread, so a stratum of one
   # unit is no risk there.
   s <- quiet(execute(
     sampling_design() |>
@@ -549,29 +550,29 @@ test_that("a sample alone decides what its own draws fix", {
   expect_false(grepl("samplyr_warning_lonely_psu", r$sample_risk %|% ""))
 })
 
-test_that("the frame settles a stage-2 stratum of one under a PSU taken whole", {
+test_that("the frame determines a stage-2 stratum of one unit under a PSU selected in full", {
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
-  # Stratum A's two PSUs are taken whole and keep one stage-2 unit each.
+  # Stratum A's two PSUs are selected in full and keep one stage-2 unit each.
   case <- ve_sample_cases()$certain_psu_one_below
   report <- variance_estimators(case[[1]], case[[2]])
   s <- execute(case[[1]], case[[2]], seed = 1)
   expected <- list(
     linearization = c("approximate", "samplyr_warning_lonely_psu"),
-    mrbbootstrap = c("refused", "samplyr_error_svrep_conversion_failed"),
-    rwyb = c("refused", "samplyr_error_rwyb_singleton"),
-    fay_gen_rep = c("refused", "samplyr_error_variance_singleton")
+    mrbbootstrap = c("unsupported", "samplyr_error_svrep_conversion_failed"),
+    rwyb = c("unsupported", "samplyr_error_rwyb_singleton"),
+    fay_gen_rep = c("unsupported", "samplyr_error_variance_singleton")
   )
   keys <- vapply(samplyr:::estimator_catalog(), `[[`, "", "key")
   for (key in names(expected)) {
     row <- report[match(key, keys), ]
     expect_identical(c(row$status, row$class), expected[[key]], label = key)
-    expect_identical(row$decided_by, "frame", label = key)
+    expect_identical(row$determined_by, "frame", label = key)
     outcome <- ve_outcome(key, s, case[[2]])
     raised <- c(outcome$error, outcome$warnings)
     expect_true(expected[[key]][2] %in% raised, label = key)
   }
-  # Under PSUs a draw may leave out, a stratum of one stays a risk.
+  # Under PSUs that a draw may not select, a stratum of one stays a risk.
   report <- variance_estimators(
     sampling_design() |>
       cluster_by(psu) |>
@@ -581,10 +582,10 @@ test_that("the frame settles a stage-2 stratum of one under a PSU taken whole", 
     data.frame(psu = rep(1:6, c(2, 2, 4, 4, 4, 4)), y = 1:20)
   )
   expect_identical(report$status[1], "supported")
-  expect_match(report$sample_risk[1], "may be left with one sampled unit")
+  expect_match(report$sample_risk[1], "can have one sampled unit")
 })
 
-test_that("a first stage without strata gets JK1 whatever a later stage's strata", {
+test_that("JK1 applies to a first stage without strata, for any strata at a later stage", {
   skip_if_not_installed("survey")
   quiet <- function(expr) {
     suppressMessages(
@@ -627,11 +628,11 @@ test_that("a first stage without strata gets JK1 whatever a later stage's strata
       c('as_svrepdesign(x, type = "JK1")', 'as_svrepdesign(x, type = "JKn")'),
       report$call
     )]
-    expect_identical(status, c("approximate", "refused"))
+    expect_identical(status, c("approximate", "unsupported"))
   }
 })
 
-test_that("BRR and Fay refuse an unstratified first stage whatever a later stage's strata", {
+test_that("BRR and Fay require a stratified first stage, for any strata at a later stage", {
   skip_if_slow()
   skip_if_not_installed("survey")
   quiet <- function(expr) {
@@ -669,7 +670,11 @@ test_that("BRR and Fay refuse an unstratified first stage whatever a later stage
           ),
           report$call
         )
-        expect_identical(report$status[rows], rep("refused", 2L), label = label)
+        expect_identical(
+          report$status[rows],
+          rep("unsupported", 2L),
+          label = label
+        )
         expect_identical(
           report$class[rows],
           rep("samplyr_error_svrep_conversion_failed", 2L),
@@ -680,7 +685,7 @@ test_that("BRR and Fay refuse an unstratified first stage whatever a later stage
   }
 })
 
-test_that("a spatially balanced stage is refused as a method without variance form", {
+test_that("a spatially balanced stage is unsupported as a method without variance form", {
   skip_if_slow()
   skip_if_not_installed("survey")
   frame <- data.frame(id = 1:60, x = (1:60 %% 7) / 7, z = (1:60 %% 11) / 11)
@@ -709,7 +714,7 @@ test_that("a partial sample is reported for the stages it has drawn", {
   }
   case <- cases$partial_before_bernoulli
   s <- execute(case[[1]], case[[2]], stages = case$stages, seed = 13)
-  # Oracle: survey's one-stage design read from the sample's own columns.
+  # Oracle: survey's one-stage design built from the sample's columns.
   rows <- as.data.frame(s)
   first <- survey::svydesign(
     ids = ~ea,
@@ -733,7 +738,7 @@ test_that("a partial sample is reported for the stages it has drawn", {
   # The design's report still covers its Bernoulli stage.
   report <- variance_estimators(case[[1]], case[[2]])
   rows <- match(calls, report$call)
-  expect_identical(report$status[rows], c("refused", "refused"))
+  expect_identical(report$status[rows], c("unsupported", "unsupported"))
   expect_identical(
     report$class[rows],
     c(
@@ -750,7 +755,7 @@ test_that("a partial sample is reported for the stages it has drawn", {
   grouping <- "variance strata of stage 2"
   expect_true(any(grepl(grouping, notes(NULL), fixed = TRUE)))
   expect_false(any(grepl(grouping, notes(case$stages), fixed = TRUE)))
-  # The registers of every stage give the drawn stage its own.
+  # The registers of every stage give the drawn stage its register.
   s <- execute(case[[1]], case[[2]], stages = case$stages, seed = 1)
   eas <- unique(case[[2]]["ea"])
   expect_identical(
@@ -763,14 +768,14 @@ test_that("a partial sample is reported for the stages it has drawn", {
   )
 })
 
-test_that("a method with exact joint probabilities is settled by the sample's digest", {
+test_that("the status of a method with exact joint probabilities is determined by the digest of the sample", {
   skip_if_not_installed("survey")
   frame <- ve_frame()
   generalized <- c("Generalized bootstrap", "Fay's generalized replication")
   expected <- list(
-    none = list("refused", "samplyr_error_no_digest", "sample"),
+    none = list("unsupported", "samplyr_error_no_digest", "sample"),
     summary = list(
-      "refused",
+      "unsupported",
       "samplyr_error_variance_joint_unavailable",
       "sample"
     ),
@@ -803,7 +808,7 @@ test_that("a method with exact joint probabilities is settled by the sample's di
         label = label
       )
       expect_identical(
-        rows$decided_by,
+        rows$determined_by,
         rep(expected[[level]][[3]], 2),
         label = label
       )
@@ -824,7 +829,102 @@ test_that("a method with exact joint probabilities is settled by the sample's di
   }
 })
 
-test_that("an empty sample is refused in every row that names an export", {
+test_that("the joint-probability risk names the phase of its stage", {
+  skip_if_not_installed("survey")
+  frame <- data.frame(
+    psu = rep(1:40, each = 2),
+    size = rep(11:50, each = 2),
+    y = 1:80
+  )
+  first <- sampling_design() |> draw(n = 40) |> execute(frame, seed = 5)
+  cps <- sampling_design() |> draw(n = 10, method = "pps_cps", mos = size)
+  risk <- function(r) r$sample_risk[r$estimator == "Generalized bootstrap"]
+  expect_match(
+    risk(variance_estimators(cps, first)),
+    paste(
+      "Computing the joint probabilities of stage 1 of phase 2 requires",
+      "the inclusion probability of every unit"
+    ),
+    fixed = TRUE
+  )
+  expect_match(
+    risk(variance_estimators(cps)),
+    "Computing the joint probabilities of stage 1 requires",
+    fixed = TRUE
+  )
+  # The joint probabilities of pps_sps are approximations, so the export
+  # error does not call them exact.
+  clusters <- sampling_design() |>
+    cluster_by(psu) |>
+    draw(n = 30) |>
+    execute(frame, seed = 5)
+  sps <- sampling_design() |>
+    draw(n = 10, method = "pps_sps", mos = size) |>
+    execute(clusters, seed = 8, frame_digest = "summary")
+  err <- expect_error(
+    as_svrepdesign(sps, type = "fay_gen_rep"),
+    class = "samplyr_error_variance_joint_unavailable"
+  )
+  expect_match(
+    conditionMessage(err),
+    "Stage 1's joint probabilities cannot be computed",
+    fixed = TRUE
+  )
+})
+
+test_that("a summary digest suffices for clusters and constant probabilities", {
+  skip_if_not_installed("survey")
+  frame <- data.frame(
+    psu = rep(1:20, each = 2),
+    size = rep(11:30, each = 2),
+    y = 1:40
+  )
+  generalized <- c("Generalized bootstrap", "Fay's generalized replication")
+  design <- sampling_design() |>
+    cluster_by(psu) |>
+    draw(n = 6, method = "pps_cps", mos = size)
+  # A summary digest stores the probability of every cluster, so the design
+  # has no risk.
+  of_design <- variance_estimators(design)
+  of_design <- of_design[of_design$estimator %in% generalized, ]
+  expect_false(any(grepl("variance_joint_unavailable", of_design$sample_risk)))
+
+  totals <- lapply(c("summary", "full"), function(level) {
+    s <- execute(design, frame, seed = 1, frame_digest = level)
+    rows <- variance_estimators(s)
+    rows <- rows[rows$estimator %in% generalized, ]
+    expect_identical(rows$status, rep("supported", 2), label = level)
+    survey::svytotal(~y, as_svrepdesign(s, type = "fay_gen_rep"))
+  })
+  expect_identical(coef(totals[[1]]), coef(totals[[2]]))
+  expect_identical(survey::SE(totals[[1]]), survey::SE(totals[[2]]))
+
+  # The probabilities of an element stage can vary within a pool, which
+  # only the frame determines.
+  element <- sampling_design() |> draw(n = 6, method = "pps_cps", mos = size)
+  risk <- variance_estimators(element)
+  risk <- risk$sample_risk[risk$estimator == "Generalized bootstrap"]
+  expect_match(
+    risk,
+    "When the probabilities vary within a pool of an element stage",
+    fixed = TRUE
+  )
+  # A summary digest stores constant probabilities, and varying ones only
+  # as a summary.
+  frame$equal <- 1
+  status <- function(mos, level) {
+    s <- sampling_design() |>
+      draw(n = 6, method = "pps_cps", mos = {{ mos }}) |>
+      execute(frame, seed = 1, frame_digest = level)
+    rows <- variance_estimators(s)
+    rows$status[rows$estimator %in% generalized]
+  }
+  expect_identical(status(equal, "summary"), rep("supported", 2))
+  expect_identical(status(size, "summary"), rep("unsupported", 2))
+  expect_identical(status(size, "full"), rep("supported", 2))
+})
+
+test_that("an empty sample is unsupported in every row that names an export", {
   skip_if_not_installed("survey")
   frame <- ve_frame()
   design <- sampling_design() |>
@@ -832,14 +932,14 @@ test_that("an empty sample is refused in every row that names an export", {
   s <- execute(design, frame, seed = 1)
   expect_identical(nrow(s), 0L)
   report <- variance_estimators(s)
-  named <- report$status != "not applicable"
+  named <- report$status != "not_applicable"
   expect_gt(sum(named), 10L)
-  expect_identical(unique(report$status[named]), "refused")
+  expect_identical(unique(report$status[named]), "unsupported")
   expect_identical(
     unique(report$class[named]),
     "samplyr_error_survey_empty_sample"
   )
-  expect_identical(unique(report$decided_by[named]), "sample")
+  expect_identical(unique(report$determined_by[named]), "sample")
   # The design's own report is unchanged by what one sample drew.
   expect_false(
     "samplyr_error_survey_empty_sample" %in%
@@ -847,7 +947,7 @@ test_that("an empty sample is refused in every row that names an export", {
   )
 })
 
-test_that("registers with an empty candidate unit report its zero row", {
+test_that("the report gives the zero row of an empty candidate unit in the registers", {
   skip_if_slow()
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
@@ -865,13 +965,13 @@ test_that("registers with an empty candidate unit report its zero row", {
       draw(n = 1, on_empty = on_empty)
   }
   # A selected school with no class exports as a zero row, so no estimator
-  # is refused for it. The export says so under "warn".
+  # is rejected for it. The export says so under "warn".
   loud <- variance_estimators(design_for("warn"), frames)
   expect_match(
     loud$sample_risk[1],
     paste(
       "1 candidate unit has nothing to sample at stage 2, and a selected",
-      "one is exported as a zero row, so estimates need `na.rm = TRUE`",
+      "one is exported as a zero row, so estimates require `na.rm = TRUE`",
       "(samplyr_warning_export_empty_parent)"
     ),
     fixed = TRUE
@@ -885,7 +985,7 @@ test_that("registers with an empty candidate unit report its zero row", {
       character(0)
     )
   }
-  # A sample that drew the empty school is not refused for it, and exports.
+  # A sample that drew the empty school is not rejected for it, and exports.
   # Its three schools keep one class each, which the export warns about.
   sample <- suppressWarnings(
     execute(design_for("warn"), frames, seed = 3),
@@ -895,7 +995,7 @@ test_that("registers with an empty candidate unit report its zero row", {
   report <- variance_estimators(sample)
   expect_identical(report$status[1], "approximate")
   expect_identical(report$class[1], "samplyr_warning_lonely_psu")
-  expect_identical(report$decided_by[1], "sample")
+  expect_identical(report$determined_by[1], "sample")
   # Of the three schools it selected, one has nothing at stage 2.
   expect_match(
     report$sample_risk[1],
@@ -918,7 +1018,7 @@ test_that("registers with an empty candidate unit report its zero row", {
   )
 })
 
-test_that("an empty unit below a primary unit is reported under silent", {
+test_that("an empty unit below a primary unit is reported with on_empty = \"silent\"", {
   schools <- data.frame(school = 1:6, st = rep(c("a", "b"), each = 3))
   classes <- data.frame(school = rep(1:6, each = 2), class = 1:12)
   # Class 1 has no pupil.
@@ -939,7 +1039,7 @@ test_that("an empty unit below a primary unit is reported under silent", {
   }
   note <- paste(
     "1 candidate unit has nothing to sample at stage 3, and a selected one",
-    "has no row, so survey computes its parent's within-unit variance",
+    "has no row, so survey computes the within-unit variance of its parent",
     "without it"
   )
   # The export warns of it under "warn" alone.
@@ -953,7 +1053,7 @@ test_that("an empty unit below a primary unit is reported under silent", {
   expect_identical(quiet$status, loud$status)
 })
 
-test_that("registers missing a column get the error execute() gives", {
+test_that("registers missing a column get the error given by execute()", {
   schools <- data.frame(school = 1:6, st = rep(c("a", "b"), each = 3))
   classes <- data.frame(school = rep(1:6, each = 2), class = 1:12, sz = 1:12)
   pupils <- data.frame(class = 1:12, pupil = 1:12)
@@ -1014,7 +1114,7 @@ ve_check_twophase <- function(label, design1, design2, frame, seeds = 1:2) {
     # A subsample within phase 1's final pools exports as phase 1's design.
     composed <- samplyr:::composed_subsample(sample)
     for (i in seq_along(keys)) {
-      if (keys[i] == "random_groups" || report$status[i] == "not applicable") {
+      if (keys[i] == "random_groups" || report$status[i] == "not_applicable") {
         next
       }
       # Its stage-1 matrix is the phase-1 sample's.
@@ -1035,9 +1135,9 @@ ve_check_twophase <- function(label, design1, design2, frame, seeds = 1:2) {
   problems
 }
 
-## Each phase's record settles whether its exact joint probabilities are
-## kept. The report read neither, and called the generalized replicates
-## supported where the export refused a summarized phase.
+## Each phase's record determines whether its exact joint probabilities are
+## kept. The report used neither, and called the generalized replicates
+## supported where the export rejected a summarized phase.
 test_that("the report of a two-phase sample agrees with its exports at every digest level", {
   skip_if_slow()
   skip_if_not_installed("survey")
@@ -1075,7 +1175,7 @@ test_that("the report of a two-phase sample agrees with its exports at every dig
           report <- reports[[from]]
           for (i in seq_along(keys)) {
             if (
-              report$status[i] == "not applicable" ||
+              report$status[i] == "not_applicable" ||
                 keys[i] %in% c("joint", "random_groups")
             ) {
               next
@@ -1093,12 +1193,12 @@ test_that("the report of a two-phase sample agrees with its exports at every dig
           }
           label <- paste(method, phase, level, from)
           generalized <- report$status[keys %in% c("gen_boot", "fay_gen_rep")]
-          # A summarized phase 1 is refused from either report, and a
+          # A summarized phase 1 is rejected from either report, and a
           # summarized phase 2 from its sample only.
           refused <- level == "summary" && (phase == 1 || from == "sample")
           expect_identical(
             generalized,
-            rep(if (refused) "refused" else "supported", 2),
+            rep(if (refused) "unsupported" else "supported", 2),
             info = label
           )
           checked <- c(checked, label)
@@ -1112,7 +1212,7 @@ test_that("the report of a two-phase sample agrees with its exports at every dig
 
 ## A Brewer, SPS or Pareto phase 2 reads its pairs from the record as cps
 ## and Sampford do. The report checked the record for those two only.
-test_that("a second phase of the joint kind is refused from a summarized record", {
+test_that("a second phase of the joint kind is unsupported with a summarized digest", {
   skip_if_slow()
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
@@ -1148,7 +1248,7 @@ test_that("a second phase of the joint kind is refused from a summarized record"
         refused <- level == "summary" && from == "sample"
         expect_identical(
           report$status[generalized],
-          rep(if (refused) "refused" else "approximate", 2L),
+          rep(if (refused) "unsupported" else "approximate", 2L),
           info = paste(method, level, from)
         )
         if (refused) {
@@ -1163,9 +1263,9 @@ test_that("a second phase of the joint kind is refused from a summarized record"
   expect_identical(problems, character(0))
 })
 
-## Phase 1 of a two-phase export takes the forms of a single phase. The
-## report kept only its refusals, so an approximation there went unsaid.
-test_that("a first phase keeps its approximations in a two-phase report", {
+## Phase 1 of a two-phase export uses the forms of a single phase. The
+## report kept only its rejections, so an approximation there went unsaid.
+test_that("a two-phase report includes the approximations of the first phase", {
   skip_if_slow()
   skip_if_not_installed("survey")
   sondage::register_method(
@@ -1231,9 +1331,9 @@ test_that("a first phase keeps its approximations in a two-phase report", {
   }
 })
 
-## A second phase of elements across the clusters of phase 1 leaves the
-## stage-1 term off the pair form; the sum is projected on most samples,
-## far above the design's variance. The report called it supported.
+## In a second phase of elements across the clusters of phase 1, the stage-1
+## term is not on the pair form. The sum is projected on most samples, far
+## above the design's variance. The report called it supported.
 test_that("elements sampled across first-phase clusters make the form approximate", {
   skip_if_slow()
   skip_if_not_installed("survey")
@@ -1288,7 +1388,7 @@ test_that("elements sampled across first-phase clusters make the form approximat
         as_svrepdesign(
           s2,
           type = "fay_gen_rep",
-          variance_options = list(psd = "refuse")
+          variance_options = list(psd = "no_projection")
         ),
         class = "samplyr_error_variance_indefinite"
       )
@@ -1304,7 +1404,7 @@ test_that("every two-phase row agrees with what its export raises", {
   skip_if_not_installed("svrep")
   frame <- ve_frame()
   clusters <- sampling_design() |> cluster_by(cluster) |> draw(n = 8)
-  # Phase 1 takes whole clusters, so phase 2 declares the row-level unit.
+  # Phase 1 is drawn on clusters, so phase 2 declares the row-level unit.
   cases <- list(
     within = list(
       clusters,
@@ -1456,7 +1556,7 @@ test_that("every two-phase row agrees with what its export raises", {
   expect_identical(problems, character(0))
 })
 
-test_that("a drawn phase 2 settles the generalized replicates' one-unit refusal", {
+test_that("a drawn phase 2 determines the one-unit status of the generalized replicates", {
   skip_if_slow()
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
@@ -1465,7 +1565,7 @@ test_that("a drawn phase 2 settles the generalized replicates' one-unit refusal"
     data.frame(id = 1:40, y = 1:40),
     seed = 3
   )
-  # Pools of 1 to 5 units, the pool of one taken whole.
+  # Pools of 1 to 5 units, the pool of one selected in full.
   phase1$g <- rep(1:6, times = c(1, 2, 3, 4, 5, 5))
   draw2 <- function(n) {
     execute(
@@ -1485,7 +1585,7 @@ test_that("a drawn phase 2 settles the generalized replicates' one-unit refusal"
     row <- rows[
       rows$call == paste0("as_svrepdesign(x, type = \"", type, "\")"),
     ]
-    expect_identical(row$status, "refused")
+    expect_identical(row$status, "unsupported")
     expect_identical(row$class, "samplyr_error_variance_singleton")
     expect_match(row$note, "^5 second-phase strata")
     expect_error(
@@ -1503,7 +1603,7 @@ test_that("a drawn phase 2 settles the generalized replicates' one-unit refusal"
   expect_setequal(checked, c("gen_boot", "fay_gen_rep"))
 })
 
-test_that("random groups are reported as the replicated execution allows", {
+test_that("the random-groups row follows the replicated execution", {
   skip_if_not_installed("survey")
   frame <- ve_frame()
   design <- sampling_design() |>
@@ -1536,7 +1636,7 @@ test_that("random groups are reported as the replicated execution allows", {
 
 ## The report itself
 
-test_that("each design of the corpus gets the statuses its methods imply", {
+test_that("each design of the corpus has the statuses implied by its methods", {
   skip_if_slow()
   frame <- ve_frame()
   designs <- ve_designs()
@@ -1544,8 +1644,8 @@ test_that("each design of the corpus gets the statuses its methods imply", {
     c(
       supported = "S",
       approximate = "A",
-      refused = "R",
-      `not applicable` = "-"
+      unsupported = "U",
+      not_applicable = "-"
     )[status]
   }
   got <- vapply(
@@ -1560,69 +1660,70 @@ test_that("each design of the corpus gets the statuses its methods imply", {
   expect_identical(
     got,
     c(
-      srs = "S-SRRRSASSSSS",
-      stratified = "S-RSAASASSSSS",
-      two_per_stratum = "S-RSAASASSSSS",
-      two_stage = "S-RARRAASSSSS",
-      one_per_psu = "A-RARRAARRSRR",
+      srs = "S-SUUUSASSSSS",
+      stratified = "S-USAASASSSSS",
+      two_per_stratum = "S-USAASASSSSS",
+      two_stage = "S-UAUUAASSSSS",
+      one_per_psu = "A-UAUUAAUUSUU",
       # The rescaled bootstrap reads a PPS first stage with replacement, and
       # the multistage one has no single fraction to read in its strata.
-      brewer = "AARAAAAARASAA",
-      brewer_two_stage = "ARRAAAAARASAA",
-      sampford_clusters = "ARRAAAAARASSS",
-      pps_systematic = "AARAAAAARASAA",
-      systematic = "A-ARRRAAAASAA",
+      brewer = "AAUAAAAAUASAA",
+      brewer_two_stage = "AUUAAAAAUASAA",
+      sampford_clusters = "AUUAAAAAUASSS",
+      pps_systematic = "AAUAAAAAUASAA",
+      systematic = "A-AUUUAAAASAA",
       # A census adds no variance, and BRR, Fay and the rescaled bootstrap
       # keep its rows at their full weight.
-      systematic_census = "S-RRSSSSSSSSS",
-      bernoulli = "S-RRRRRRRSSSS",
-      pps_poisson = "SSRRRRRRRSSSS",
-      poisson_clusters = "R-RRRRRRRSSSS",
-      later_poisson = "R-RRRRRRRSSSS",
-      srswr = "S-SRRRSSSSSSS",
-      multinomial_two_stage = "S-SRRRSSSSSSS",
+      systematic_census = "S-UUSSSSSSSSS",
+      bernoulli = "S-UUUUUUUSSSS",
+      pps_poisson = "SSUUUUUUUSSSS",
+      poisson_clusters = "U-UUUUUUUSSSS",
+      later_poisson = "U-UUUUUUUSSSS",
+      srswr = "S-SUUUSSSSSSS",
+      multinomial_two_stage = "S-SUUUSSSSSSS",
       # Every replicate type reads minimum replacement as with replacement.
-      chromy = "A-ARRRAAARSAA",
+      chromy = "A-AUUUAAAUSAA",
       # One random start: no replicate type reproduces it.
-      systematic_mr = "A-ARRRAAARSAA",
-      systematic_mr_two_stage = "A-RAAAAAARSAA",
-      cube = "AARAAAAASRSAA",
-      # The generalized replicates take the local mean form.
-      lpm2 = "R-RRRRRAARSAA",
-      scps = "RRRRRRRARRSAA",
-      singleton_stratum = "A-RRRRRRRRSRR",
-      sps = "AARAAAAARRSAA",
-      certainty = "ARRRRRRRRRSRR",
-      # A draw of one per pool is refused or approximated as its non-systematic
+      systematic_mr = "A-AUUUAAAUSAA",
+      systematic_mr_two_stage = "A-UAAAAAAUSAA",
+      cube = "AAUAAAAASUSAA",
+      # The generalized replicates use the local mean form.
+      lpm2 = "U-UUUUUAAUSAA",
+      scps = "UUUUUUUAUUSAA",
+      singleton_stratum = "A-UUUUUUUUSUU",
+      sps = "AAUAAAAAUUSAA",
+      certainty = "AUUUUUUUUUSUU",
+      # A draw of one per pool is rejected or approximated as its non-systematic
       # counterpart is, for its lonely strata.
-      systematic_one = "A-RRRRRRRRSRR",
-      pps_systematic_one = "ARRRRRRRRRSRR",
-      systematic_mr_one = "A-RRRRRRRRSRR",
-      systematic_one_per_psu = "A-RARRAARRSRR",
-      systematic_certain_plus_one = "ARRRRRRRRRSRR",
-      # A certainty unit taken once is a take-all stratum of the stage.
-      multinomial_certainty = "S-RSRRSSSSSSS",
-      # Its certain PSU's pools are read from the frame, which shows an odd
-      # first-stage take that BRR and Fay cannot pair.
-      chromy_certainty_two_stage = "A-RARRAARRSAA",
-      systematic_mr_certainty = "A-RARRAAARSAA",
-      census = "S-SRRRSSSSSSS",
+      systematic_one = "A-UUUUUUUUSUU",
+      pps_systematic_one = "AUUUUUUUUUSUU",
+      systematic_mr_one = "A-UUUUUUUUSUU",
+      systematic_one_per_psu = "A-UAUUAAUUSUU",
+      systematic_certain_plus_one = "AUUUUUUUUUSUU",
+      # A certainty unit selected once is a take-all stratum of the stage.
+      multinomial_certainty = "S-USUUSSSSSSS",
+      # The frame of its certain PSU shows an odd first-stage sample size that
+      # BRR and Fay cannot pair.
+      chromy_certainty_two_stage = "A-UAUUAAUUSAA",
+      systematic_mr_certainty = "A-UAUUAAAUSAA",
+      census = "S-SUUUSSSSSSS",
       # survey's JKn stops on a stratified census.
-      stratified_census = "S-RRSSSSSSSSS",
-      stratified_census_clusters = "S-RRSSSSSSSSS",
-      # A first stage taken whole above a later stage is a set of certainty
+      stratified_census = "S-UUSSSSSSSSS",
+      stratified_census_clusters = "S-UUSSSSSSSSS",
+      # A first stage selected in full above a later stage is a set of certainty
       # units, which stratifies it for JK1.
-      census_two_stage = "S-RSSSSSSSSSS",
-      census_then_srs = "S-RSSSSSSSSSS",
-      stratum_taken_whole = "S-RSAASASSSSS",
-      pps_census = "AARSSSSSSASAA",
+      census_two_stage = "S-USSSSSSSSSS",
+      census_then_srs = "S-USSSSSSSSSS",
+      stratum_taken_whole = "S-USAASASSSSS",
+      pps_census = "AAUSSSSSSASAA",
       # Stage 2 inside a certainty PSU is read as drawn with replacement when
       # a stage below samples or stage 2 is PPS.
-      census_then_two_stages = "S-RAAAAASSSSS",
-      census_then_pps = "A-RAAAAARASAA",
-      certainty_then_pps = "ARRAAAAARASAA",
-      one_per_stratum = "A-RRRRRRRRSRR",
-      certainty_one_below = "AARRRRRRRRSRR"
+      census_then_two_stages = "S-UAAAAASSSSS",
+      census_then_pps = "A-UAAAAAUASAA",
+      certainty_then_pps = "AUUAAAAAUASAA",
+      one_per_stratum = "A-UUUUUUUUSUU",
+      # One unit outside certainty in a stratum gives a matrix no variance.
+      certainty_one_below = "AUUUUUUUUUSUU"
     )
   )
 })
@@ -1635,7 +1736,7 @@ test_that("the report has one row per estimator and fixed columns", {
       "estimator",
       "call",
       "status",
-      "decided_by",
+      "determined_by",
       "phase",
       "stage",
       "class",
@@ -1655,7 +1756,7 @@ test_that("the report has one row per estimator and fixed columns", {
   expect_type(report$phase, "integer")
 })
 
-test_that("a frame settles what the design alone leaves to the sample", {
+test_that("a frame determines what the design alone does not", {
   frame <- ve_frame()
   design <- ve_designs()$singleton_stratum
   alone <- variance_estimators(design)
@@ -1663,11 +1764,11 @@ test_that("a frame settles what the design alone leaves to the sample", {
   expect_identical(alone$status[1], "supported")
   expect_match(alone$sample_risk[1], "samplyr_warning_lonely_psu", fixed = TRUE)
   expect_identical(resolved$status[1], "approximate")
-  expect_identical(resolved$decided_by[1], "frame")
+  expect_identical(resolved$determined_by[1], "frame")
   expect_identical(resolved$class[1], "samplyr_warning_lonely_psu")
   expect_match(
     resolved$note[1],
-    "1 stratum at stage 1 takes a single unit",
+    "At stage 1, 1 stratum has a single unit",
     fixed = TRUE
   )
   withr::local_options(survey.lonely.psu = "adjust")
@@ -1711,14 +1812,14 @@ test_that("the JKn row follows survey.lonely.psu on a stratum of one unit", {
       )
       label <- paste(case, policy)
       expect_identical(exported, policy != "fail", info = label)
-      expect_identical(row$status == "refused", !exported, info = label)
+      expect_identical(row$status == "unsupported", !exported, info = label)
       sub <- report$status[report$estimator == "Rescaled bootstrap"]
-      expect_identical(sub, "refused", info = label)
+      expect_identical(sub, "unsupported", info = label)
     }
   }
 })
 
-test_that("a sample without a digest names the export's first-stage warning", {
+test_that("for a sample without a digest, the report names the first-stage warning of the export", {
   skip_if_not_installed("survey")
   frame <- data.frame(ea = 1:24, h = rep(c("A", "B", "C"), each = 8L))
   listing <- data.frame(ea = rep(frame$ea, each = 5L), hh = 1:120)
@@ -1730,7 +1831,7 @@ test_that("a sample without a digest names the export's first-stage warning", {
       add_stage() |>
       draw(n = 3)
   }
-  # A stratum taken whole, by Inf or by its size, against a stage scaled by
+  # A stratum selected in full, by Inf or by its size, against a stage scaled by
   # its correction.
   designs <- list(
     census_inf = layout(c(A = Inf, B = 4, C = 4)),
@@ -1774,10 +1875,10 @@ test_that("a sample without a digest names the export's first-stage warning", {
   }
 })
 
-test_that("a primary unit left empty below counts in the pools taken whole", {
+test_that("a primary unit empty below counts in the pools selected in full", {
   skip_if_not_installed("survey")
-  # Stratum A holds one EA, taken whole. An empty listing leaves a selected
-  # EA without rows, and the export reads it from its zero row.
+  # Stratum A has one EA, selected in full. With an empty listing, a selected
+  # EA has no rows, and the export uses its zero row.
   frame <- data.frame(ea = 1:17, h = c("A", rep(c("B", "C"), each = 8L)))
   listing <- data.frame(ea = rep(frame$ea, each = 5L), hh = 1:85)
   design <- sampling_design() |>
@@ -1817,28 +1918,28 @@ test_that("a primary unit left empty below counts in the pools taken whole", {
         expect_identical(warned, wr, info = label)
         expect_identical(row$status, "approximate", info = label)
         expect_identical(row$class, wr, info = label)
-        # The pool taken whole decides, and the sample shows it.
-        expect_identical(row$decided_by, "sample", info = label)
+        # The pool selected in full determines the row, and the sample shows it.
+        expect_identical(row$determined_by, "sample", info = label)
       }
     }
   }
-  # A frame decides the warning. A design alone leaves it to the frame,
-  # which may show B and C taken whole too.
+  # A frame determines the warning. With a design alone, it depends on the
+  # frame, which may show B and C selected in full too.
   by_frame <- variance_estimators(design, frame = list(frame, listing))
   by_design <- variance_estimators(design)
   for (type in names(estimator)) {
     row <- by_frame[by_frame$estimator == estimator[[type]], ]
     expect_identical(row$class, wr)
-    expect_identical(row$decided_by, "frame")
+    expect_identical(row$determined_by, "frame")
     row <- by_design[by_design$estimator == estimator[[type]], ]
     expect_identical(row$class, NA_character_)
     expect_match(row$sample_risk, wr, fixed = TRUE)
   }
 })
 
-test_that("an empty primary unit counts in its pooled variance stratum", {
+test_that("an empty primary unit counts in its collapsed variance stratum", {
   skip_if_not_installed("survey")
-  # B and C share a variance stratum, A keeps its own. Read in pooled strata,
+  # B and C share a variance stratum, A keeps its own. Read in collapsed strata,
   # the first stage is with replacement already, so the export does not warn.
   frame <- data.frame(
     ea = 1:17,
@@ -1870,7 +1971,7 @@ test_that("an empty primary unit counts in its pooled variance stratum", {
         row <- report[report$estimator == ve_labels[[type]], ]
         outcome <- ve_outcome(type, s, NULL)
         expect_identical(outcome$warnings, character(0), info = label)
-        # The pooled strata are an approximation the export does not warn of.
+        # The collapsed strata are an approximation the export does not warn of.
         expect_identical(row$status, "approximate", info = label)
         expect_identical(row$class, NA_character_, info = label)
       }
@@ -1878,10 +1979,10 @@ test_that("an empty primary unit counts in its pooled variance stratum", {
   }
 })
 
-test_that("a later stage every selected unit left empty adds no variance", {
+test_that("a later stage that is empty in every selected unit adds no variance", {
   skip_if_not_installed("survey")
-  # Every selected EA has an empty listing, so the export's zero rows take
-  # stage 2 as a census and no correction scales it.
+  # Every selected EA has an empty listing, so with the export's zero rows,
+  # stage 2 is a census and no correction scales it.
   frame <- data.frame(ea = 1:16, h = rep(c("B", "C"), each = 8L))
   listing <- data.frame(ea = rep(frame$ea, each = 6L), hh = 1:96)
   listing$block <- (listing$hh - 1L) %/% 3L
@@ -1949,7 +2050,7 @@ test_that("a later stage every selected unit left empty adds no variance", {
   expect_true(fpc %in% outcome$warnings)
 })
 
-test_that("a stratum declared whole sets the first-stage advice", {
+test_that("a stratum declared for selection in full sets the first-stage advice", {
   skip_if_not_installed("survey")
   frame <- data.frame(ea = 1:17, h = c("A", rep(c("B", "C"), each = 8L)))
   listing <- data.frame(ea = rep(frame$ea, each = 5L), hh = 1:85)
@@ -1963,13 +2064,13 @@ test_that("a stratum declared whole sets the first-stage advice", {
   }
   wr <- "samplyr_warning_replicate_wr_first_stage"
   fpc <- "samplyr_warning_replicate_first_stage_fpc"
-  # A is taken whole, so the jackknife and the bootstrap rebuild the first
+  # A is selected in full, so the jackknife and the bootstrap rebuild the first
   # stage and read B and C as drawn with replacement when they sample.
   mixed <- layout(c(A = Inf, B = 4, C = 4))
-  # Every declared pool is whole: no first-stage warning applies.
+  # Every declared pool is selected in full: no first-stage warning applies.
   whole <- layout(c(A = Inf, B = Inf, C = Inf))
   for (type in c("JKn", "bootstrap")) {
-    # B and C may take their pools whole too, which only the frame shows.
+    # B and C may select their pools in full too, which only the frame shows.
     row <- variance_estimators(mixed)
     row <- row[row$estimator == ve_labels[[type]], ]
     expect_identical(row$status, "supported", info = type)
@@ -1980,7 +2081,8 @@ test_that("a stratum declared whole sets the first-stage advice", {
     expect_false(wr %in% ve_allowed(row), info = type)
     expect_false(fpc %in% ve_allowed(row), info = type)
   }
-  # The frame settles the rest: B and C of four EAs each are whole too.
+  # The frame determines the rest: B and C of four EAs each are selected in full
+  # too.
   frames <- list(
     sampled = frame,
     whole = subset(frame, ea %in% c(1L, 2:5, 10:13))
@@ -2004,7 +2106,7 @@ test_that("a stratum declared whole sets the first-stage advice", {
   s <- execute(whole, list(frame, listing), seed = 12)
   outcome <- withr::with_seed(1, ve_outcome("bootstrap", s, NULL))
   expect_false(any(c(wr, fpc) %in% outcome$warnings))
-  # Stage 2 inside the EA taken whole is a risk when a stage below samples.
+  # Stage 2 inside the EA selected in full is a risk when a stage below samples.
   three <- sampling_design() |>
     stratify_by(h) |>
     cluster_by(ea) |>
@@ -2023,9 +2125,9 @@ test_that("a stratum declared whole sets the first-stage advice", {
   )
 })
 
-test_that("a sample without a digest risks stage 2 read with replacement", {
+test_that("for a sample without a digest, stage 2 treated as drawn with replacement is a risk", {
   skip_if_not_installed("survey")
-  # Stage 2 inside the EA of stratum A, taken whole, keeps no correction,
+  # Stage 2 inside the EA of stratum A, selected in full, keeps no correction,
   # since stage 3 samples inside its units.
   frame <- data.frame(ea = 1:17, h = c("A", rep(c("B", "C"), each = 8L)))
   listing <- data.frame(ea = rep(frame$ea, each = 6L), hh = 1:102)
@@ -2070,26 +2172,22 @@ test_that("a later-phase sample is assessed with its earlier phase", {
   phase2 <- execute(design2, phase1, seed = 2)
   from_sample <- variance_estimators(phase2)
   from_design <- variance_estimators(design2, phase1)
-  # The sample's own record settles the design report's risks for the joint
-  # probabilities and the strata of phase 2, and nothing else differs.
-  joint_risk <- paste(
-    ". A PPS stage's exact joint probabilities need the",
-    "record to keep them (samplyr_error_variance_joint_unavailable)"
-  )
+  # An SRS phase 2 requires no joint probabilities from the digest.
+  expect_false(any(grepl(
+    "variance_joint_unavailable",
+    from_design$sample_risk,
+    fixed = TRUE
+  )))
+  # The record of the sample determines the risk of the design report for
+  # the strata of phase 2, and nothing else differs.
   single_risk <- paste(
-    " A second-phase stratum left with one sampled unit is refused",
-    "(samplyr_error_variance_singleton)."
+    " The export stops with an error on a second-phase stratum with one",
+    "sampled unit (samplyr_error_variance_singleton)."
   )
   expect_identical(
     from_sample$sample_risk,
-    sub(
-      single_risk,
-      "",
-      sub(joint_risk, "", from_design$sample_risk, fixed = TRUE),
-      fixed = TRUE
-    )
+    sub(single_risk, "", from_design$sample_risk, fixed = TRUE)
   )
-  expect_true(any(grepl(joint_risk, from_design$sample_risk, fixed = TRUE)))
   expect_true(any(grepl(single_risk, from_design$sample_risk, fixed = TRUE)))
   from_sample$sample_risk <- NULL
   from_design$sample_risk <- NULL
@@ -2113,7 +2211,36 @@ test_that("a later-phase sample is assessed with its earlier phase", {
   )
 })
 
-test_that("variance_estimators() refuses what is not a design", {
+test_that("a second phase given as a design has the digest risk of its stage only", {
+  frame <- data.frame(
+    psu = rep(1:40, each = 2),
+    size = rep(11:50, each = 2),
+    y = 1:80
+  )
+  phase1 <- sampling_design() |>
+    cluster_by(psu) |>
+    draw(n = 30) |>
+    execute(frame, seed = 5)
+  generalized <- c("Generalized bootstrap", "Fay's generalized replication")
+  joint_risk <- function(design2) {
+    report <- variance_estimators(design2, phase1)
+    grepl(
+      "variance_joint_unavailable",
+      report$sample_risk[report$estimator %in% generalized],
+      fixed = TRUE
+    )
+  }
+  # A summary or full digest records the probability of every cluster.
+  clustered <- sampling_design() |>
+    cluster_by(psu) |>
+    draw(n = 10, method = "pps_cps", mos = size)
+  expect_identical(joint_risk(clustered), c(FALSE, FALSE))
+  # The probabilities of an element stage can vary within a pool.
+  element <- sampling_design() |> draw(n = 10, method = "pps_cps", mos = size)
+  expect_identical(joint_risk(element), c(TRUE, TRUE))
+})
+
+test_that("variance_estimators() requires a design or a sample", {
   expect_error(
     variance_estimators(data.frame(x = 1)),
     class = "samplyr_error_design_expected"
@@ -2124,13 +2251,13 @@ test_that("variance_estimators() refuses what is not a design", {
   )
 })
 
-test_that("a systematic stage that takes every unit is exempt once the frame shows it", {
+test_that("a systematic stage where every unit is selected is exempt when the frame is given", {
   frame <- ve_frame()
   design <- ve_designs()$systematic_census
   expect_identical(variance_estimators(design)$status[1], "approximate")
   expect_match(
     variance_estimators(design)$note[1],
-    "which the frame shows",
+    "which can be checked with `frame`",
     fixed = TRUE
   )
   expect_identical(variance_estimators(design, frame)$status[1], "supported")
@@ -2202,7 +2329,7 @@ test_that("a systematic draw of one unit per pool is not reported as systematic"
         info = paste(label, seed)
       )
       if (!systematic) {
-        # The refusing policy has nothing to refuse.
+        # The policy that stops with an error has nothing to reject.
         expect_no_error(suppressWarnings(
           as_svydesign(sample, systematic_variance = "error"),
           classes = "samplyr_warning_lonely_psu"
@@ -2258,11 +2385,10 @@ test_that("a two-phase systematic draw of one per pool is not reported as system
   expect_setequal(checked, c("n = 1", "n = 2"))
 })
 
-test_that("a phase 1 of minimum replacement is reported as read with replacement", {
+test_that("a phase 1 drawn with minimum replacement is reported as drawn with replacement", {
   skip_if_not_installed("survey")
-  # Hits of one unit are dependent, so reading them as independent draws
-  # approximates the variance however many phases follow. The export raises
-  # no warning, so the report alone tells it, as it does for one phase.
+  # Hits of one unit are dependent, so independent draws approximate the
+  # variance for any phases. Only the report states it, as for one phase.
   frame <- data.frame(id = 1:30, mos = c(1:29, 60), y = (1:30)^2)
   checked <- character(0)
   for (method in pmr_methods) {
@@ -2293,7 +2419,7 @@ test_that("a phase 1 of minimum replacement is reported as read with replacement
       fixed = TRUE,
       info = method
     )
-    # An approximation, not a refusal: the export still builds.
+    # An approximation, not a rejection: the export still builds.
     expect_s3_class(
       suppressWarnings(
         as_svydesign(phase2),
@@ -2312,8 +2438,8 @@ ve_certain_frame <- function() {
   data.frame(id = 1:30, mos = rep(1, 30), y = (1:30)^2)
 }
 
-# Every unit at or above `certainty_size` is taken with certainty, so a size
-# of 1 takes all 30. With n = 12 the forced certainties overflow the take.
+# Every unit at or above `certainty_size` is selected with certainty, so a
+# size of 1 selects all 30. With n = 12 the certainties exceed the sample size.
 ve_certain_design <- function(method, n = 30) {
   sampling_design() |>
     draw(
@@ -2397,7 +2523,7 @@ test_that("a stage of certainty units only adds no variance and no approximation
         label = label
       )
 
-      # No approximation to refuse.
+      # No approximation to reject.
       expect_no_error(as_svydesign(phase1, systematic_variance = "error"))
       expect_no_error(as_svydesign(phase2, systematic_variance = "error"))
       checked <- c(checked, label)
@@ -2414,11 +2540,10 @@ test_that("a stage of certainty units only adds no variance and no approximation
   )
 })
 
-test_that("hits not recorded as certain stay read with replacement", {
+test_that("hits not recorded as certain are still treated as drawn with replacement", {
   skip_if_not_installed("survey")
-  # A take of every unit without a certainty rule counts draws, and a mix of
-  # certainty units and random hits has random hits, so both stay
-  # approximated, alone and as phase 1.
+  # Every unit without a certainty rule counts as draws, and a mix has random
+  # hits, so both stay approximated, alone and as phase 1.
   frames <- list(
     census = ve_certain_frame(),
     mixed = data.frame(id = 1:30, mos = c(rep(1, 25), rep(50, 5)), y = (1:30)^2)
@@ -2461,7 +2586,7 @@ test_that("hits not recorded as certain stay read with replacement", {
   expect_length(checked, 4L)
 })
 
-test_that("each replicate type of a stage of certainty units does what the report says", {
+test_that("each replicate type of a stage of certainty units behaves as reported", {
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
   frame <- ve_certain_frame()
@@ -2490,7 +2615,7 @@ test_that("each replicate type of a stage of certainty units does what the repor
         samplyr_error = function(e) e
       )
       if (inherits(raised, "error")) {
-        expect_identical(row$status, "refused", label = label)
+        expect_identical(row$status, "unsupported", label = label)
         expect_true(
           grepl(class(raised)[1], row$class, fixed = TRUE),
           label = label
@@ -2517,7 +2642,7 @@ test_that("each replicate type of a stage of certainty units does what the repor
   expect_length(checked, 2L * length(types))
 })
 
-test_that("a phase 2 within the pools of an all-certain phase 1 keeps its evidence", {
+test_that("the facts of a phase 2 within the pools of an all-certain phase 1 are kept", {
   skip_if_slow()
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
@@ -2618,7 +2743,7 @@ test_that("a phase 2 within the pools of an all-certain phase 1 keeps its eviden
   expect_length(checked, 4L)
 })
 
-test_that("a frame given to the report decides over a sample's certainty", {
+test_that("a frame given to the report takes precedence over the certainty recorded in a sample", {
   frame_a <- data.frame(id = 1:30, m = 1, y = (1:30)^2)
   frame_b <- frame_a
   frame_b$m[1:15] <- 0.5
@@ -2633,7 +2758,7 @@ test_that("a frame given to the report decides over a sample's certainty", {
     }
     expect_identical(status(sample_a), "supported", label = method)
     expect_identical(status(sample_a, frame_a), "supported", label = method)
-    # Frame B leaves 15 units to a random draw, as the design reads it.
+    # In frame B, 15 units are left to a random draw, as the design implies.
     expect_identical(status(design, frame_b), "approximate", label = method)
     expect_identical(
       status(sample_a, frame_b),
@@ -2645,7 +2770,7 @@ test_that("a frame given to the report decides over a sample's certainty", {
   expect_setequal(checked, pmr_methods)
 })
 
-test_that("a stage-truncated export reads certainty from every executed stage", {
+test_that("with stages, the certainty of every executed stage is used", {
   skip_if_slow()
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
@@ -2743,6 +2868,11 @@ test_that("a stage-truncated export reads certainty from every executed stage", 
   }
 })
 
+# Stage 1 selects every PSU. Stage 2 selects every SSU with certainty
+# ("certain"), those of stratum 1 as a stratum ("stratum") or with random
+# hits in one pool ("pool"), or none ("random"). "census" selects every SSU
+# without replacement, the shape stage 2 represents when its units are all
+# certain.
 test_that("a certainty unit of a stage 2 drawn with replacement in a certainty PSU is a census", {
   skip_if_slow()
   skip_if_not_installed("survey")
@@ -2750,11 +2880,6 @@ test_that("a certainty unit of a stage 2 drawn with replacement in a certainty P
   frame <- expand.grid(psu = 1:3, ssu = 1:6, hh = 1:4)
   frame$g <- ifelse(frame$ssu <= 2, 1, 2)
   frame$y <- with(frame, (psu * 7 + ssu * 3 + hh)^2)
-  # Stage 1 takes every PSU. Stage 2 takes every SSU with certainty
-  # ("certain"), those of stratum 1 as a stratum ("stratum") or beside random
-  # hits in one pool ("pool"), or none ("random"). "census" takes every SSU
-  # without replacement, the shape stage 2 stands for when its units are all
-  # certain.
   stage2 <- function(d, method, case) {
     if (identical(case, "census")) {
       return(draw(d, frac = 1))
@@ -2837,13 +2962,13 @@ test_that("a certainty unit of a stage 2 drawn with replacement in a certainty P
           )
           row <- on_frame[on_frame$call == call, ]
           if (inherits(out, "error")) {
-            expect_identical(row$status, "refused", label = tl)
+            expect_identical(row$status, "unsupported", label = tl)
             next
           }
           expect_identical(key %in% out$warned, expected, label = tl)
           expect_identical(has_key(row$class), expected, label = tl)
           # The sample's digest shows the pools of certainty units, also
-          # beside random hits, as the frame does.
+          # with random hits, as the frame does.
           sample_row <- on_sample[on_sample$call == call, ]
           expect_identical(has_key(sample_row$class), expected, label = tl)
           if (!below && case %in% c("certain", "census")) {
@@ -2861,7 +2986,7 @@ test_that("a certainty unit of a stage 2 drawn with replacement in a certainty P
   expect_length(checked, 2L * 5L * 2L)
 })
 
-test_that("a frame of primary units settles the first stage only", {
+test_that("a frame of primary units determines the first stage only", {
   skip_if_slow()
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
@@ -2898,7 +3023,7 @@ test_that("a frame of primary units settles the first stage only", {
   expect_identical(report$status[2], variance_estimators(design)$status[2])
   expect_match(
     report$sample_risk[1],
-    "A frame that reaches every stage",
+    "Pass a frame that covers every stage",
     fixed = TRUE
   )
   expect_error(
@@ -2907,7 +3032,7 @@ test_that("a frame of primary units settles the first stage only", {
   )
 })
 
-test_that("a certainty PSU keeping one unit below it is refused by the stratified types", {
+test_that("a certainty PSU with one unit below it is unsupported by the stratified types", {
   skip_if_slow()
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
@@ -2955,30 +3080,30 @@ test_that("a certainty PSU keeping one unit below it is refused by the stratifie
 
   stratified <- c(4, 5, 6, 8)
   report <- variance_estimators(segments(1), full)
-  expect_identical(report$status[stratified], rep("refused", 4))
+  expect_identical(report$status[stratified], rep("unsupported", 4))
   expect_match(
     report$note[4],
-    "4 stage-2 pools under a PSU taken with certainty take a single unit",
+    "In 4 stage-2 pools under a PSU selected with certainty, a single unit",
     fixed = TRUE
   )
   # The bootstrap reads such a PSU as a stratum of its one stage-2 unit,
   # which keeps its weight in every replicate.
-  expect_identical(report$status[c(7, 9)], c("refused", "refused"))
+  expect_identical(report$status[c(7, 9)], c("unsupported", "unsupported"))
   expect_false(any(
-    variance_estimators(segments(2), full)$status[stratified] == "refused"
+    variance_estimators(segments(2), full)$status[stratified] == "unsupported"
   ))
   partial <- variance_estimators(segments(1), primary)
   expect_identical(partial$status[stratified], rep("approximate", 4))
   expect_match(
     partial$sample_risk[4],
-    "A PSU taken with certainty is a stratum of its stage-2 units",
+    "A PSU selected with certainty forms a stratum of its stage-2 units",
     fixed = TRUE
   )
 })
 
-## Samples whose export follows rules of its own
+## Samples exported under separate rules
 
-test_that("occasions and windows are refused, not reported as their master", {
+test_that("variance_estimators() rejects occasions and windows instead of reporting their master", {
   frame <- data.frame(id = 1:600, h = rep(c("a", "b", "c"), each = 200))
   schedule <- expand.grid(panel = 1:6, period = 1:3)
   schedule$active <- (schedule$period - 1) %% 3 == (schedule$panel - 1) %% 3
@@ -3001,7 +3126,7 @@ test_that("occasions and windows are refused, not reported as their master", {
   }
 })
 
-test_that("a shared-weight sample is refused, not reported as its source", {
+test_that("variance_estimators() rejects a shared-weight sample instead of reporting its source", {
   source_frame <- data.frame(unit = letters[1:12], mos = 1:12)
   source <- sampling_design() |>
     draw(n = 4, method = "pps_sampford", mos = mos) |>
@@ -3026,7 +3151,7 @@ test_that("a shared-weight sample is refused, not reported as its source", {
   )
 })
 
-test_that("a design with a reserve is refused, listed or settled", {
+test_that("variance_estimators() rejects a design with a reserve, listed or finalized", {
   frame <- data.frame(region = rep(c("a", "b"), each = 20), id = 1:40)
   design <- sampling_design() |>
     stratify_by(region) |>
@@ -3041,7 +3166,7 @@ test_that("a design with a reserve is refused, listed or settled", {
       class = "samplyr_error_variance_estimators_input"
     )
   }
-  # A second phase drawn from a settled reserve is refused too.
+  # A second phase drawn from a finalized reserve is rejected too.
   expect_error(
     variance_estimators(sampling_design() |> draw(n = 3), frame = settled),
     class = "samplyr_error_variance_estimators_input"
@@ -3049,7 +3174,7 @@ test_that("a design with a reserve is refused, listed or settled", {
   expect_no_error(variance_estimators(sampling_design() |> draw(n = 4)))
 })
 
-test_that("within-pool subsampling carries phase-2 pool facts into the composed report", {
+test_that("with within-pool subsampling, the composed report includes the pool facts of phase 2", {
   p1 <- sampling_design() |>
     stratify_by(region) |>
     draw(n = 6) |>
@@ -3069,7 +3194,10 @@ test_that("within-pool subsampling carries phase-2 pool facts into the composed 
   # Random groups of phase 2 alone share the one realized phase 1.
   other <- single_ref$estimator != "Random groups"
   expect_identical(two_pre$status[other], single_ref$status[other])
-  expect_identical(two_pre$decided_by[other], single_ref$decided_by[other])
+  expect_identical(
+    two_pre$determined_by[other],
+    single_ref$determined_by[other]
+  )
   expect_identical(two_pre$class[other], single_ref$class[other])
   expect_identical(two_pre$class[!other], "samplyr_error_random_groups_shared")
   # A phase 2 drawn once is no replicated execution, which only it shows.
@@ -3077,7 +3205,7 @@ test_that("within-pool subsampling carries phase-2 pool facts into the composed 
   expect_identical(two_post$class[!other], "samplyr_error_random_groups_input")
 })
 
-test_that("joint_estimator_row refuses a stage that draws one PSU per zone", {
+test_that("joint_estimator_row rejects a stage with one PSU per zone", {
   skip_if_slow()
   skip_if_not_installed("svyplan")
   skip_if_not_installed("survey")
@@ -3092,20 +3220,19 @@ test_that("joint_estimator_row refuses a stage that draws one PSU per zone", {
 
   rep_alone <- variance_estimators(design)
   rep_frame <- variance_estimators(design, register)
-  expect_identical(rep_alone$status[2], "refused")
+  expect_identical(rep_alone$status[2], "unsupported")
   expect_identical(rep_alone$class[2], "samplyr_error_joint_method_unsupported")
-  expect_identical(rep_frame$status[2], "refused")
+  expect_identical(rep_frame$status[2], "unsupported")
   expect_identical(rep_frame$class[2], "samplyr_error_joint_method_unsupported")
   expect_identical(ve_check("one_per_zone", design, register), character(0))
 })
 
-test_that("the preflight refuses exactly the replicate exports that fail", {
+test_that("the preflight marks unsupported exactly the replicate exports that fail", {
   skip_if_slow()
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
-  # Pools of 150 units keep their chances in quantile bins, which average a
-  # unit of chance one with its neighbors. Each stratum has one such unit,
-  # so a take of 2, 6 or 7 leaves 1, 5 or 6 units to resample.
+  # Quantile bins of pools of 150 units average a unit at 1 with its neighbors,
+  # one per stratum, so sample sizes 2, 6 or 7 leave 1, 5 or 6 to resample.
   n_pool <- 150
   frame <- data.frame(
     id = seq_len(2 * n_pool),
@@ -3139,7 +3266,7 @@ test_that("the preflight refuses exactly the replicate exports that fail", {
       for (type in names(types)) {
         refused <- identical(
           rows$status[rows$estimator == types[[type]]],
-          "refused"
+          "unsupported"
         )
         failed <- tryCatch(
           {
@@ -3164,13 +3291,13 @@ test_that("the preflight refuses exactly the replicate exports that fail", {
   expect_setequal(outcomes, c("failed", "exported"))
 })
 
+# PSU 1 is certain under pps_multinomial. The frame facts stopped at a
+# stage drawn with replacement, so every replicate type was reported as
+# the design alone determines it.
 test_that("the preflight reads the frame below a stage drawn with replacement", {
   skip_if_slow()
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
-  # PSU 1 is certain under pps_multinomial. The frame facts stopped at a
-  # stage drawn with replacement, so every replicate type was reported as
-  # the design alone decides it.
   psus <- data.frame(psu = 1:5, mos = c(100, 10, 10, 10, 10))
   hh <- data.frame(psu = rep(1:5, each = 4), id = 1:20, y = (1:20 %% 6) * 3)
   frames <- list(psus, hh)
@@ -3189,22 +3316,22 @@ test_that("the preflight reads the frame below a stage drawn with replacement", 
   expected <- list(
     `1` = c(
       linearization = "approximate",
-      JK1 = "refused",
-      JKn = "refused",
-      bootstrap = "refused",
-      subbootstrap = "refused",
-      mrbbootstrap = "refused",
-      rwyb = "refused"
+      JK1 = "unsupported",
+      JKn = "unsupported",
+      bootstrap = "unsupported",
+      subbootstrap = "unsupported",
+      mrbbootstrap = "unsupported",
+      rwyb = "unsupported"
     ),
     # The certain PSU is alone in its stratum, which the multistage
     # bootstrap cannot resample.
     `2` = c(
       linearization = "supported",
-      JK1 = "refused",
+      JK1 = "unsupported",
       JKn = "supported",
       bootstrap = "supported",
       subbootstrap = "supported",
-      mrbbootstrap = "refused",
+      mrbbootstrap = "unsupported",
       rwyb = "supported"
     )
   )
@@ -3230,7 +3357,7 @@ test_that("the preflight reads the frame below a stage drawn with replacement", 
     for (type in names(estimators)) {
       out <- exported(s, type)
       info <- paste(type, "take", take)
-      if (status[[type]] == "refused") {
+      if (status[[type]] == "unsupported") {
         expect_false(out %in% c("ok", "lonely"), info = info)
       } else if (status[[type]] == "approximate") {
         expect_true(out %in% c("ok", "lonely"), info = info)
@@ -3244,18 +3371,18 @@ test_that("the preflight reads the frame below a stage drawn with replacement", 
         "samplyr_error_rwyb_singleton"
       )
       expect_identical(
-        v$decided_by[v$estimator == estimators[["rwyb"]]],
+        v$determined_by[v$estimator == estimators[["rwyb"]]],
         "frame"
       )
     }
   }
-  # Without the frame, whether stage 1 takes a unit for sure is unknown:
-  # a risk, not a refusal the design would decide.
+  # Without the frame, whether stage 1 has a certainty unit is unknown:
+  # a risk, not a rejection the design would determine.
   v <- variance_estimators(design)
   row <- v[v$estimator == estimators[["JKn"]], ]
-  expect_false(identical(row$status, "refused"))
+  expect_false(identical(row$status, "unsupported"))
   expect_match(row$sample_risk, "depends on the frame")
-  # Without a certainty rule nothing below stage 1 is a stratum of its own.
+  # Without a certainty rule nothing below stage 1 is a separate stratum.
   plain <- sampling_design() |>
     add_stage() |>
     cluster_by(psu) |>
@@ -3263,18 +3390,18 @@ test_that("the preflight reads the frame below a stage drawn with replacement", 
     add_stage() |>
     draw(n = 1)
   v <- variance_estimators(plain, frames)
-  expect_identical(v$status[v$estimator == estimators[["JKn"]]], "refused")
+  expect_identical(v$status[v$estimator == estimators[["JKn"]]], "unsupported")
   expect_identical(v$status[v$estimator == estimators[["JK1"]]], "supported")
   expect_identical(v$status[v$estimator == estimators[["rwyb"]]], "supported")
 })
 
-test_that("a take of one from a pool of one under a WR certainty is a census", {
+# `n = 1` inside a certain PSU leaves a stratum of one unit only when the
+# PSU contains more than one. The preflight inferred it from `n = 1` alone
+# and rejected RWYB, the rescaled bootstrap and JKn, which export.
+test_that("a sample size of one from a pool of one unit under a WR certainty PSU is a census", {
   skip_if_slow()
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
-  # `n = 1` inside a certain PSU leaves a stratum of one unit only when the
-  # PSU holds more than one. The preflight inferred it from `n = 1` alone
-  # and refused RWYB, the rescaled bootstrap and JKn, which export.
   estimators <- ve_labels[c("linearization", "JKn", "subbootstrap", "rwyb")]
   exported <- function(s, type) {
     ve_probe(s, type, sized = names(ve_labels), mute = "warning", lonely = TRUE)
@@ -3296,7 +3423,7 @@ test_that("a take of one from a pool of one under a WR certainty is a census", {
       for (type in types) {
         out <- exported(s, type)
         info <- paste(label, type, seed)
-        if (status[[type]] == "refused") {
+        if (status[[type]] == "unsupported") {
           expect_false(out %in% c("ok", "lonely"), info = info)
         } else {
           expect_identical(out, "ok", info = info)
@@ -3318,7 +3445,7 @@ test_that("a take of one from a pool of one under a WR certainty is a census", {
     draw(n = 5, method = "pps_multinomial", mos = m, certainty_size = 60) |>
     add_stage() |>
     draw(n = 1)
-  # Every PSU holds one unit, as one register and as two.
+  # Every PSU contains one unit, as one register and as two.
   psus <- data.frame(psu = 1:6, m = m)
   units <- data.frame(psu = 1:6, id = 1:6, y = c(9, 4, 6, 2, 3, 1))
   for (form in c("single", "separate")) {
@@ -3354,14 +3481,14 @@ test_that("a take of one from a pool of one under a WR certainty is a census", {
       wr,
       frame,
       paste("single", form),
-      c(JKn = "refused", subbootstrap = "refused", rwyb = "refused")
+      c(JKn = "unsupported", subbootstrap = "unsupported", rwyb = "unsupported")
     )
     row <- v[v$estimator == estimators[["rwyb"]], ]
     expect_identical(row$class, "samplyr_error_rwyb_singleton")
-    expect_identical(row$decided_by, "frame")
+    expect_identical(row$determined_by, "frame")
   }
-  # The certain PSU holds one area, taken whole. Its replicate stratum is
-  # that one area, which adds no variance unless stage 3 draws inside it.
+  # The certain PSU contains one area, selected in full. Its replicate stratum
+  # is that one area, which adds no variance unless stage 3 draws inside it.
   psus <- data.frame(psu = 1:6, m = m)
   rows <- data.frame(psu = rep(1:6, c(3, 6, 6, 6, 6, 6)))
   rows$ea <- paste(rows$psu, c(1, 1, 1, rep(1:2, each = 3, times = 5)))
@@ -3389,15 +3516,15 @@ test_that("a take of one from a pool of one under a WR certainty is a census", {
     drawn,
     frame,
     "drawn below",
-    c(JKn = "refused", subbootstrap = "refused", rwyb = "supported")
+    c(JKn = "unsupported", subbootstrap = "unsupported", rwyb = "supported")
   )
-  expect_identical(v$decided_by[v$estimator == estimators[["JKn"]]], "frame")
+  expect_identical(v$determined_by[v$estimator == estimators[["JKn"]]], "frame")
   # A frame of stage 1 alone leaves the stage-2 pools unresolved: a risk,
   # also for the with-replacement reading of stage 2 inside the certain PSU.
   v <- variance_estimators(drawn, psus)
   row <- v[v$estimator == estimators[["JKn"]], ]
   expect_identical(row$status, "supported")
-  expect_match(row$sample_risk, "taken with certainty")
+  expect_match(row$sample_risk, "selected with certainty")
   expect_match(
     row$sample_risk,
     "samplyr_warning_replicate_certainty_stage_wr",
@@ -3417,13 +3544,18 @@ test_that("a take of one from a pool of one under a WR certainty is a census", {
   )
 })
 
-test_that("a pool of one unit taken whole is no singleton in the preflight", {
+# The preflight counted any sample size of one as a stratum of one unit, while
+# the exports treat a pool selected in full as a census. RWYB was rejected for
+# PSUs of one unit each, and it exports.
+#
+# Under a PSU selected with certainty, a pool of one unit selected in full is
+# a replicate stratum of one area, which survey cannot resample when stage 3
+# draws inside it. PSU 1 is certain by its size, and the two others drawn pair
+# up for BRR.
+test_that("a pool of one unit selected in full is not a singleton in the preflight", {
   skip_if_slow()
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
-  # The preflight counted any take of one as a stratum of one unit, while
-  # the exports read a pool taken whole as a census. RWYB was refused for
-  # PSUs of one unit each, and it exports.
   estimators <- ve_labels[c(
     "linearization",
     "JKn",
@@ -3458,7 +3590,7 @@ test_that("a pool of one unit taken whole is no singleton in the preflight", {
       for (type in types) {
         out <- exported(s, type)
         info <- paste(label, type, seed)
-        if (expected[[type]] == "refused") {
+        if (expected[[type]] == "unsupported") {
           expect_false(out %in% c("ok", "lonely"), info = info)
         } else if (out != "ok") {
           # A failure the preflight did not prove is one it names as a risk.
@@ -3495,9 +3627,8 @@ test_that("a pool of one unit taken whole is no singleton in the preflight", {
     "srswor ones",
     c(linearization = "supported", rwyb = "supported")
   )
-  # Exact: stage 2 adds nothing, so the variance estimator is the SRS one,
-  # 6^2 (1 - 3 / 6) s^2 / 3. Band fixed before running: four Monte Carlo
-  # standard errors of a variance from 2,000 replicates, 4 * sqrt(2 / 2000).
+  # Exact SRS estimator 6^2 (1 - 3 / 6) s^2 / 3, as stage 2 adds nothing.
+  # Band: four Monte Carlo SEs of 2,000 replicates, 4 * sqrt(2 / 2000).
   s <- suppressWarnings(
     execute(srs, ones, seed = 1),
     classes = "samplyr_warning_census"
@@ -3512,7 +3643,7 @@ test_that("a pool of one unit taken whole is no singleton in the preflight", {
     expect_lt(abs(ratio - 1), 4 * sqrt(2 / 2000), label = paste("seed", seed))
   }
   # Pools of one and of three: whether a singleton is drawn depends on the
-  # PSUs selected, a risk rather than a refusal.
+  # PSUs selected, a risk rather than a rejection.
   v <- agrees(
     srs,
     units(rep(c(1, 3), 4)),
@@ -3524,7 +3655,7 @@ test_that("a pool of one unit taken whole is no singleton in the preflight", {
     "samplyr_error_rwyb_singleton",
     fixed = TRUE
   )
-  agrees(srs, units(rep(3, 6)), "srswor threes", c(rwyb = "refused"))
+  agrees(srs, units(rep(3, 6)), "srswor threes", c(rwyb = "unsupported"))
   # A draw with replacement from a pool of one counts draws: no census.
   srswr <- sampling_design() |>
     add_stage() |>
@@ -3532,11 +3663,7 @@ test_that("a pool of one unit taken whole is no singleton in the preflight", {
     draw(n = 3) |>
     add_stage() |>
     draw(n = 1, method = "srswr")
-  agrees(srswr, ones, "srswr ones", c(rwyb = "refused"))
-  # Under a PSU taken with certainty, a pool of one unit taken whole is a
-  # replicate stratum of one area, which survey cannot resample when stage 3
-  # draws inside it. PSU 1 is certain by its size, and the two others drawn
-  # pair up for BRR.
+  agrees(srswr, ones, "srswr ones", c(rwyb = "unsupported"))
   m <- c(100, 10, 11, 12, 13, 14, 15)
   areas <- data.frame(psu = rep(1:7, each = 3), m = rep(m, each = 3))
   areas$ea <- paste0("e", areas$psu)
@@ -3569,13 +3696,13 @@ test_that("a pool of one unit taken whole is no singleton in the preflight", {
     areas,
     "drawn below",
     c(
-      JKn = "refused",
-      BRR = "refused",
-      subbootstrap = "refused",
+      JKn = "unsupported",
+      BRR = "unsupported",
+      subbootstrap = "unsupported",
       rwyb = "approximate"
     )
   )
-  expect_identical(v$decided_by[v$estimator == estimators[["JKn"]]], "frame")
+  expect_identical(v$determined_by[v$estimator == estimators[["JKn"]]], "frame")
   s <- suppressWarnings(
     execute(three("drawn"), areas, seed = 1),
     classes = "samplyr_warning_census"
@@ -3592,7 +3719,7 @@ test_that("a pool of one unit taken whole is no singleton in the preflight", {
     wr,
     units(rep(1, 6), c(100, 40, 30, 15, 10, 5)),
     "wr srswr ones",
-    c(JKn = "refused", subbootstrap = "refused", rwyb = "refused")
+    c(JKn = "unsupported", subbootstrap = "unsupported", rwyb = "unsupported")
   )
   expect_setequal(
     checked,
@@ -3608,15 +3735,15 @@ test_that("a pool of one unit taken whole is no singleton in the preflight", {
   )
 })
 
-test_that("a certain PSU's stratum counts the units it selects", {
+# The stratum a certain PSU makes of its stage-2 units was computed from the
+# sample size outside certainty. A size of two capped at a pool of one gave
+# two, and the one area selected with certainty by pps_brewer gave zero. Both
+# are a stratum of one area, which survey cannot resample when stage 3 draws
+# inside it.
+test_that("the units selected in a certainty PSU are counted in its stratum", {
   skip_if_slow()
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
-  # The stratum a certain PSU makes of its stage-2 units was read from the
-  # take outside certainty. A take of two capped at a pool of one read two,
-  # and the one area taken with certainty by pps_brewer read zero. Both are
-  # a stratum of one area, which survey cannot resample when stage 3 draws
-  # inside it.
   frame <- data.frame(
     psu = rep(1:7, each = 3),
     m = rep(c(100, rep(10, 6)), each = 3),
@@ -3679,15 +3806,15 @@ test_that("a certain PSU's stratum counts the units it selects", {
         row <- v[v$estimator == labels[[type]], ]
         out <- exported(s, type)
         if (last == "drawn" && type != "rwyb") {
-          expect_identical(row$status, "refused", info = info)
-          expect_identical(row$decided_by, "frame", info = info)
+          expect_identical(row$status, "unsupported", info = info)
+          expect_identical(row$determined_by, "frame", info = info)
           expect_identical(
             out,
             "samplyr_error_svrep_conversion_failed",
             info = info
           )
         } else {
-          expect_false(row$status == "refused", info = info)
+          expect_false(row$status == "unsupported", info = info)
           expect_identical(out, "ok", info = info)
         }
         checked <- c(checked, info)
@@ -3695,8 +3822,8 @@ test_that("a certain PSU's stratum counts the units it selects", {
     }
   }
   expect_length(unique(checked), 24L)
-  # One certain area and one area drawn beside it, in a certain PSU of five:
-  # a noncertainty singleton, refused whatever the stages below.
+  # One certain area and one area drawn with it, in a certain PSU of five:
+  # a noncertainty singleton, rejected for any stages below.
   five <- data.frame(psu = c(rep(1, 15), rep(2:7, each = 3)))
   five$m <- ifelse(five$psu == 1, 100, 10)
   five$ea <- paste(five$psu, c(rep(1:5, each = 3), rep(1, 18)))
@@ -3720,7 +3847,7 @@ test_that("a certain PSU's stratum counts the units it selects", {
   for (type in c("JKn", "BRR", "subbootstrap")) {
     expect_identical(
       v$status[v$estimator == labels[[type]]],
-      "refused",
+      "unsupported",
       info = type
     )
     expect_identical(
@@ -3731,14 +3858,14 @@ test_that("a certain PSU's stratum counts the units it selects", {
   }
 })
 
-test_that("any fixed take below a WR certainty PSU is read from the frame", {
+# The pools inside a PSU that a draw with replacement selects with certainty
+# were checked only for a scalar n = 1. A sample size by stratum,
+# `n = c(A = 1, B = 2)` or the same as a table, was called supported, with a
+# risk, and the replicate exports rejected it.
+test_that("any fixed sample size below a WR certainty PSU is read from the frame", {
   skip_if_slow()
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
-  # The pools inside a PSU a draw with replacement takes for sure were read
-  # only for a scalar n = 1. A take by stratum, n = c(A = 1, B = 2) or the
-  # same as a table, was called supported, with a risk, and the replicate
-  # exports refused it.
   labels <- ve_labels[c("JKn", "subbootstrap", "rwyb")]
   exported <- function(s, type) {
     ve_probe(
@@ -3792,11 +3919,19 @@ test_that("any fixed take below a WR certainty PSU is read from the frame", {
           out <- exported(s, type)
           if (a_size == 3) {
             # One of three units of A in the certain PSU: a singleton.
-            expect_identical(row$status, "refused", info = paste(info, type))
-            expect_identical(row$decided_by, "frame", info = paste(info, type))
+            expect_identical(
+              row$status,
+              "unsupported",
+              info = paste(info, type)
+            )
+            expect_identical(
+              row$determined_by,
+              "frame",
+              info = paste(info, type)
+            )
             expect_false(identical(out, "ok"), info = paste(info, type))
           } else {
-            # A's one unit is taken whole.
+            # A's one unit is selected in full.
             expect_identical(row$status, "supported", info = paste(info, type))
             expect_identical(out, "ok", info = paste(info, type))
           }
@@ -3807,9 +3942,8 @@ test_that("any fixed take below a WR certainty PSU is read from the frame", {
   }
   expect_length(checked, 8L)
 
-  # Two certain PSUs: one holds one area, whose units are all taken, and
-  # one takes two areas and subsamples inside them. Only a pool of one
-  # selected unit makes its PSU a stratum of one unit, so neither is one.
+  # Two certain PSUs, one area selected in full and two areas subsampled. Only
+  # a pool of one selected unit makes a stratum of one unit, so neither is one.
   areas <- function(p, n_areas, units_each) {
     out <- expand.grid(k = seq_len(units_each), a = seq_len(n_areas))
     data.frame(psu = p, ea = paste(p, out$a))
@@ -3831,7 +3965,7 @@ test_that("any fixed take below a WR certainty PSU is read from the frame", {
     draw(n = 2) |>
     add_stage() |>
     draw(n = 2)
-  # Stage 3 samples inside PSU 2's areas, so the replicates read its stage
+  # Stage 3 samples inside PSU 2's areas, so the replicates treat its stage
   # 2 as drawn with replacement, which the frame shows.
   v <- variance_estimators(mixed, frame)
   s <- suppressWarnings(
@@ -3846,7 +3980,7 @@ test_that("any fixed take below a WR certainty PSU is read from the frame", {
       expect_identical(row$status, "supported", info = type)
     } else {
       expect_identical(row$status, "approximate", info = type)
-      expect_identical(row$decided_by, "frame", info = type)
+      expect_identical(row$determined_by, "frame", info = type)
       expect_identical(
         row$class,
         "samplyr_warning_replicate_certainty_stage_wr",
@@ -3860,13 +3994,13 @@ test_that("any fixed take below a WR certainty PSU is read from the frame", {
   }
 })
 
-test_that("a stratum of one unit taken whole is refused by the rescaled bootstrap", {
+# The pool is a census, so it is no singleton, but survey's rescaled
+# bootstrap still divides by n - 1 there. The report called it
+# approximate.
+test_that("a stratum of one unit selected in full is unsupported by the rescaled bootstrap", {
   skip_if_slow()
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
-  # The pool is a census, so it is no singleton, but survey's rescaled
-  # bootstrap still divides by n - 1 there. The report called it
-  # approximate.
   frame <- data.frame(
     id = 1:17,
     h = rep(c("one", "many"), c(1, 16)),
@@ -3881,7 +4015,7 @@ test_that("a stratum of one unit taken whole is refused by the rescaled bootstra
   for (nm in names(designs)) {
     report <- variance_estimators(designs[[nm]], frame)
     row <- report[report$estimator == "Rescaled bootstrap", ]
-    expect_identical(row$status, "refused", info = nm)
+    expect_identical(row$status, "unsupported", info = nm)
     expect_identical(
       row$class,
       "samplyr_error_svrep_conversion_failed",
@@ -3894,7 +4028,7 @@ test_that("a stratum of one unit taken whole is refused by the rescaled bootstra
   }
 })
 
-test_that("an odd take inside a certainty PSU names that PSU's stratum", {
+test_that("an odd sample size inside a certainty PSU is reported with the stratum of that PSU", {
   skip_if_not_installed("survey")
   # Each certainty PSU is a half-sample stratum of its stage-2 units, so a
   # take of 3 below a census first stage cannot be paired.
@@ -3909,8 +4043,8 @@ test_that("an odd take inside a certainty PSU names that PSU's stratum", {
   s <- execute(design, frame, seed = 1)
   for (type in c("BRR", "Fay")) {
     row <- v[v$call == sprintf("as_svrepdesign(x, type = \"%s\")", type), ]
-    expect_identical(row$status, "refused")
-    expect_identical(row$decided_by, "frame")
+    expect_identical(row$status, "unsupported")
+    expect_identical(row$determined_by, "frame")
     expect_identical(row$stage, 2L)
     expect_match(row$note, "a stratum of its stage-2 units", fixed = TRUE)
     expect_error(
@@ -3918,7 +4052,7 @@ test_that("an odd take inside a certainty PSU names that PSU's stratum", {
       class = "samplyr_error_svrep_conversion_failed"
     )
   }
-  # The design alone leaves it to the sample, as a risk.
+  # With the design alone, it depends on the sample, as a risk.
   row <- variance_estimators(design)[5, ]
   expect_identical(row$status, "supported")
   expect_match(row$sample_risk, "Balanced half-samples", fixed = TRUE)
@@ -3939,16 +4073,16 @@ test_that("without a frame, a possible certainty PSU above a PPS stage 2 is a ri
   # The frame shows the certainty PSU, so the reading is stated.
   row <- variance_estimators(design, ve_frame())[4, ]
   expect_match(row$class, classes, fixed = TRUE)
-  expect_identical(row$decided_by, "frame")
+  expect_identical(row$determined_by, "frame")
 })
 
-test_that("a certainty PSU taken whole below needs no half-sample pairing", {
+# PSU 1 is certain and selects its three areas, each of two units, in full.
+# Sampling in the other PSUs' areas once cleared that exemption for
+# every certain PSU, and BRR was reported rejected for an odd sample size of 3
+# that the export never pairs.
+test_that("a certainty PSU selected in full below requires no half-sample pairing", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  # PSU 1 is certain and takes its three areas, each of two units, whole.
-  # Sampling in the other PSUs' areas once cleared that exemption for
-  # every certain PSU, and BRR was reported refused for an odd take of 3
-  # that the export never pairs.
   areas <- function(n_cert) {
     do.call(
       rbind,
@@ -3996,7 +4130,7 @@ test_that("a certainty PSU taken whole below needs no half-sample pairing", {
     row <- variance_estimators(design, frame)
     row <- row[row$call == call, ]
     s <- execute(design, frame, seed = 1)
-    expect_identical(row$status, "refused", info = type)
+    expect_identical(row$status, "unsupported", info = type)
     expect_identical(row$stage, 2L)
     expect_error(
       as_svrepdesign(s, type = type),
@@ -4004,7 +4138,7 @@ test_that("a certainty PSU taken whole below needs no half-sample pairing", {
     )
   }
   # A stage 3 drawn with replacement leaves the pools below unresolved, so
-  # the odd take that may need pairing is a risk the export realizes.
+  # the odd sample size that may need pairing is a risk the export realizes.
   wr <- sampling_design() |>
     add_stage() |>
     cluster_by(psu) |>
@@ -4017,7 +4151,7 @@ test_that("a certainty PSU taken whole below needs no half-sample pairing", {
   frame <- areas(4)
   row <- variance_estimators(wr, frame)
   row <- row[row$call == 'as_svrepdesign(x, type = "BRR")', ]
-  expect_false(identical(row$status, "refused"))
+  expect_false(identical(row$status, "unsupported"))
   expect_match(row$sample_risk, "Balanced half-samples", fixed = TRUE)
   s <- execute(wr, frame, seed = 1)
   expect_error(
@@ -4026,9 +4160,9 @@ test_that("a certainty PSU taken whole below needs no half-sample pairing", {
   )
 })
 
-test_that("a pool's units are read for sampling below them one by one", {
-  # Stage 2 pools: A holds a unit taken whole below and one with no stage-3
-  # pool, B one unit taken whole below and one sampled, C two sampled.
+test_that("the units of a pool are checked one by one for sampling below them", {
+  # Stage 2 pools: A has a unit selected in full below and one with no stage-3
+  # pool, B one unit selected in full below and one sampled, C two sampled.
   view <- list(
     stages = list(
       NULL,
@@ -4058,19 +4192,18 @@ test_that("a pool's units are read for sampling below them one by one", {
       census = census
     )
   }
-  # B is settled only when every unit is selected, so its census reads TRUE.
+  # B is determined only when every unit is selected, so its census is TRUE.
   expect_identical(below(c(FALSE, FALSE, FALSE)), c(FALSE, NA, TRUE))
   expect_identical(below(c(TRUE, TRUE, TRUE)), c(FALSE, TRUE, TRUE))
   # A stage drawn with replacement leaves every pool with a unit above it
-  # unsettled, a take of 2 from 2 included.
+  # undetermined, a sample of 2 from 2 included.
   traits[[3]]$kind <- "wr"
   expect_identical(below(c(TRUE, TRUE, TRUE)), c(NA, NA, NA))
 })
 
-test_that("a stage-2 stratum mixing units sampled and taken whole below is a risk", {
-  # Two of four areas are drawn in each certain PSU, two of them taking
-  # their units whole and two sampling them. Whether a drawn pair holds an
-  # area sampled below depends on the sample.
+test_that("a stage-2 stratum with units sampled below and units selected in full below is a risk", {
+  # Two of four areas are drawn in each certain PSU, some selected in full and
+  # some sampled, so whether a pair has an area sampled below is random.
   frame <- do.call(
     rbind,
     lapply(1:6, function(p) {
@@ -4104,23 +4237,23 @@ test_that("a stage-2 stratum mixing units sampled and taken whole below is a ris
     "samplyr_warning_replicate_certainty_stage_wr",
     fixed = TRUE
   )
-  # With every area sampled below, the frame settles it.
+  # With every area sampled below, the frame determines it.
   sampled <- frame[!duplicated(frame$area), ]
   sampled <- sampled[rep(seq_len(nrow(sampled)), each = 4), ]
   sampled$id <- seq_len(nrow(sampled))
   row <- variance_estimators(design, sampled)[4, ]
   expect_identical(row$status, "approximate")
-  expect_identical(row$decided_by, "frame")
+  expect_identical(row$determined_by, "frame")
 })
 
-test_that("an allocated first stage drawn with replacement still reads its certain PSUs' pools", {
+# PSUs 1 and 5 are certain and keep one unit below them, a singleton the
+# frame shows. The census view of stage 1 kept the allocation, which a
+# fraction rejects, so the pools went unread and both rows fell back to
+# a risk decided by the design.
+test_that("for an allocated first stage drawn with replacement, the pools of its certainty PSUs are still read", {
   skip_if_slow()
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
-  # PSUs 1 and 5 are certain and keep one unit below them, a singleton the
-  # frame shows. The census view of stage 1 kept the allocation, which a
-  # fraction refuses, so the pools went unread and both rows fell back to
-  # a risk decided by the design.
   psus <- data.frame(
     psu = 1:8,
     st = rep(c("A", "B"), each = 4),
@@ -4178,8 +4311,8 @@ test_that("an allocated first stage drawn with replacement still reads its certa
     expect_true(any(s$.certainty_1), info = alloc)
     for (type in names(labels)) {
       row <- report[report$estimator == labels[[type]], ]
-      expect_identical(row$status, "refused", info = paste(alloc, type))
-      expect_identical(row$decided_by, "frame", info = paste(alloc, type))
+      expect_identical(row$status, "unsupported", info = paste(alloc, type))
+      expect_identical(row$determined_by, "frame", info = paste(alloc, type))
       expect_error(
         if (type == "rwyb") {
           as_svrepdesign(s, type = type, replicates = 20)
@@ -4197,12 +4330,12 @@ test_that("an allocated first stage drawn with replacement still reads its certa
   }
 })
 
-test_that("the pools of a certain PSU drawn with replacement are read from the frame", {
+# Stage 1 takes PSU 1 with certainty and draws two other hits. Its
+# stage-2 pools were left unread below the draw with replacement, so
+# what the frame fixes there was reported as a risk.
+test_that("the pools of a certainty PSU drawn with replacement are read from the frame", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  # Stage 1 takes PSU 1 with certainty and draws two other hits. Its
-  # stage-2 pools were left unread below the draw with replacement, so
-  # what the frame fixes there was reported as a risk.
   psus <- data.frame(psu = 1:6, m = c(100, 40, 30, 15, 10, 5))
   units <- function(first) {
     do.call(
@@ -4239,32 +4372,32 @@ test_that("the pools of a certain PSU drawn with replacement are read from the f
     )
   }
   frame <- merge(psus, units(6))
-  # An odd take outside certainty: BRR refuses it.
+  # An odd take outside certainty: BRR rejects it.
   odd <- stage1 |> draw(n = 3)
   for (type in c("BRR", "Fay")) {
     row <- row_of(odd, frame, type)
-    expect_identical(row$status, "refused", info = type)
-    expect_identical(row$decided_by, "frame", info = type)
+    expect_identical(row$status, "unsupported", info = type)
+    expect_identical(row$determined_by, "frame", info = type)
     expect_identical(
       outcome(odd, frame, type),
       "samplyr_error_svrep_conversion_failed"
     )
   }
-  # A PPS stage 2 that does not take its pool whole is read as drawn with
+  # A PPS stage 2 that does not select its pool in full is treated as drawn with
   # replacement inside the certain PSU.
   pps <- stage1 |> draw(n = 2, method = "pps_brewer", mos = x)
   for (type in c("JKn", "BRR")) {
     row <- row_of(pps, frame, type)
     expect_identical(row$status, "approximate", info = type)
-    expect_identical(row$decided_by, "frame", info = type)
+    expect_identical(row$determined_by, "frame", info = type)
     expect_identical(row$class, "samplyr_warning_replicate_certainty_stage_wr")
   }
-  # PSU 1 holds three units, all taken, with nothing below: no pairing.
+  # PSU 1 has three units, all selected, with nothing below: no pairing.
   whole <- merge(psus, units(3))
   row <- row_of(odd, whole, "BRR")
   expect_identical(row$status, "supported")
   expect_identical(outcome(odd, whole, "BRR"), "ok")
-  # A stage 3 drawn with replacement leaves the descendants unsettled.
+  # A stage 3 drawn with replacement leaves the descendants undetermined.
   areas <- do.call(
     rbind,
     lapply(1:6, function(p) {
@@ -4292,7 +4425,7 @@ test_that("the pools of a certain PSU drawn with replacement are read from the f
     add_stage() |>
     draw(n = 2, method = "srswr")
   row <- row_of(wr_below, three, "BRR")
-  expect_false(identical(row$status, "refused"))
+  expect_false(identical(row$status, "unsupported"))
   expect_match(row$sample_risk, "Balanced half-samples", fixed = TRUE)
   expect_identical(
     outcome(wr_below, three, "BRR"),
@@ -4300,14 +4433,14 @@ test_that("the pools of a certain PSU drawn with replacement are read from the f
   )
 })
 
-test_that("a composed phase 2 reads phase 1's own draw of one unit", {
+# Phase 2 drawn inside the one PSU phase 1 drew from four is exported as
+# one phase whose stage 1 has that unit. The report used phase 1's rows
+# as the frame, where the PSU looked like a census, and called the
+# exports supported while they rejected it.
+test_that("a composed phase 2 uses the draw of one unit of phase 1", {
   skip_if_slow()
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
-  # Phase 2 drawn inside the one PSU phase 1 drew from four is exported as
-  # one phase whose stage 1 holds that unit. The report read phase 1's rows
-  # as the frame, where the PSU looked like a census, and called the
-  # exports supported while they refused it.
   frame <- data.frame(psu = rep(1:4, each = 5), id = 1:20, y = 1:20)
   first <- function(n) {
     sampling_design() |>
@@ -4338,15 +4471,15 @@ test_that("a composed phase 2 reads phase 1's own draw of one unit", {
     } else {
       "samplyr_error_export_one_unit"
     }
-    expect_identical(row$status, "refused", info = key)
+    expect_identical(row$status, "unsupported", info = key)
     expect_identical(row$class, expected, info = key)
-    expect_identical(row$decided_by, "frame", info = key)
+    expect_identical(row$determined_by, "frame", info = key)
     expect_identical(outcome(phase2, key), expected, info = key)
   }
   # Two PSUs in phase 1, and a census of a frame's only PSU, export.
   phase2 <- execute(within, execute(first(2), frame, seed = 1), seed = 2)
   row <- variance_estimators(phase2)[1, ]
-  expect_false(identical(row$status, "refused"))
+  expect_false(identical(row$status, "unsupported"))
   expect_identical(outcome(phase2, "linearization"), "ok")
   single <- data.frame(psu = 1, id = 1:12, y = 1:12)
   whole <- sampling_design() |>
@@ -4371,13 +4504,13 @@ test_that("a composed phase 2 reads phase 1's own draw of one unit", {
   }
 })
 
-test_that("a two-phase phase 2 held in one primary unit is refused with a class", {
+# survey builds the phase-2 design, and phase 1's design on phase 2's
+# rows. A phase 2 of one unit, or one drawn across the phase-1 PSUs that
+# fell in one of them, hit survey's unclassed "only one primary sampling
+# unit" while the report called linearization approximate.
+test_that("a phase 2 in one primary unit is unsupported with a class", {
   skip_if_slow()
   skip_if_not_installed("survey")
-  # survey builds the phase-2 design, and phase 1's design on phase 2's
-  # rows. A phase 2 of one unit, or one drawn across the phase-1 PSUs that
-  # fell in one of them, hit survey's unclassed "only one primary sampling
-  # unit" while the report called linearization approximate.
   frame <- data.frame(psu = rep(1:4, each = 5), id = 1:20, y = 1:20)
   phase1 <- execute(
     sampling_design() |>
@@ -4394,7 +4527,7 @@ test_that("a two-phase phase 2 held in one primary unit is refused with a class"
   }
   refused <- function(phase2, pattern) {
     row <- linearization(variance_estimators(phase2))
-    expect_identical(row$status, "refused")
+    expect_identical(row$status, "unsupported")
     expect_identical(row$class, "samplyr_error_export_one_unit")
     err <- expect_error(
       suppressWarnings(
@@ -4407,9 +4540,9 @@ test_that("a two-phase phase 2 held in one primary unit is refused with a class"
   }
   one <- sampling_design() |> draw(n = 1)
   row <- linearization(variance_estimators(one, phase1))
-  expect_identical(row$status, "refused")
-  expect_identical(row$decided_by, "design")
-  refused(execute(one, phase1, seed = 2), "Phase 2 holds a single primary unit")
+  expect_identical(row$status, "unsupported")
+  expect_identical(row$determined_by, "design")
+  refused(execute(one, phase1, seed = 2), "Phase 2 has a single primary unit")
 
   three <- sampling_design() |> draw(n = 3)
   row <- linearization(variance_estimators(three, phase1))
@@ -4425,12 +4558,12 @@ test_that("a two-phase phase 2 held in one primary unit is refused with a class"
   expect_true(any(landed == 1L) && any(landed == 2L))
   refused(
     execute(three, phase1, seed = seeds[which(landed == 1L)[1]]),
-    "fall in a single phase-1 primary unit"
+    "are in a single phase-1 primary unit"
   )
   spread <- execute(three, phase1, seed = seeds[which(landed == 2L)[1]])
   expect_false(identical(
     linearization(variance_estimators(spread))$status,
-    "refused"
+    "unsupported"
   ))
   expect_s3_class(
     suppressWarnings(
@@ -4447,14 +4580,14 @@ test_that("a two-phase phase 2 held in one primary unit is refused with a class"
   expect_false(grepl("samplyr_error_export_one_unit", row$sample_risk %|% ""))
 })
 
-test_that("a single hit with replacement is no certainty for the one-unit refusal", {
+# Phase 1 hits a frame's only PSU once with replacement, so its stage
+# weight is 1, an expected hit, with no certainty recorded. The report treated
+# that weight as a census of the PSU and called a composed phase 2
+# supported, while the export rejects its single primary unit.
+test_that("a single hit with replacement is not certainty for the one-unit check", {
   skip_if_slow()
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
-  # Phase 1 hits a frame's only PSU once with replacement, so its stage
-  # weight is 1, an expected hit, with no certainty recorded. The report read
-  # that weight as a census of the PSU and called a composed phase 2
-  # supported, while the export refuses its single primary unit.
   one_psu <- data.frame(psu = 1, id = 1:12, m = 5, y = 1:12)
   four_psus <- data.frame(psu = rep(1:4, each = 5), id = 1:20, m = 5, y = 1:20)
   within <- sampling_design() |> draw(n = 4)
@@ -4487,12 +4620,12 @@ test_that("a single hit with replacement is no certainty for the one-unit refusa
       )
       expect_identical(outcome(phase2, type), expected[[type]], info = info)
       if (expected[[type]] == "ok") {
-        expect_false(identical(row$status, "refused"), info = info)
+        expect_false(identical(row$status, "unsupported"), info = info)
       } else {
-        expect_identical(row$status, "refused", info = info)
+        expect_identical(row$status, "unsupported", info = info)
         expect_identical(row$class, expected[[type]], info = info)
         if (expected[[type]] %in% refused) {
-          expect_identical(row$decided_by, "frame", info = info)
+          expect_identical(row$determined_by, "frame", info = info)
         }
       }
     }
@@ -4501,7 +4634,7 @@ test_that("a single hit with replacement is no certainty for the one-unit refusa
     linearization = "samplyr_error_export_one_unit",
     rwyb = "samplyr_error_rwyb_singleton"
   )
-  # One hit, weight 1, no recorded certainty: refused as the export refuses.
+  # One hit, weight 1, no recorded certainty: rejected as the export rejects.
   check("srswr one hit", first(n = 1, method = "srswr"), one_psu, refused)
   check(
     "multinomial one hit",
@@ -4509,10 +4642,10 @@ test_that("a single hit with replacement is no certainty for the one-unit refusa
     one_psu,
     refused
   )
-  # One hit with a weight above 1 keeps its refusal.
+  # One hit with a weight above 1 keeps its rejection.
   check("srswr one of four", first(n = 1, method = "srswr"), four_psus, refused)
   # A census of the only PSU, and a recorded certainty, export. The census
-  # makes the first stage stratified, which JK1 refuses.
+  # makes the first stage stratified, which JK1 rejects.
   check(
     "srs census",
     first(frac = 1),
@@ -4530,9 +4663,8 @@ test_that("a single hit with replacement is no certainty for the one-unit refusa
     one_psu,
     c(linearization = "ok", JKn = "ok")
   )
-  # Two hits of the one PSU are two draws, not one unit. A phase 2 that pools
-  # them keeps the two-phase route and its own refusal of a phase 1 drawn
-  # with replacement above a later stage.
+  # Two hits of the one PSU are two draws. A phase 2 over both keeps the
+  # two-phase route, which rejects phase 1 with replacement above a stage.
   check(
     "srswr two hits",
     first(n = 2, method = "srswr"),
@@ -4540,7 +4672,7 @@ test_that("a single hit with replacement is no certainty for the one-unit refusa
     c(linearization = "samplyr_error_twophase_stage_probs")
   )
   # A genuine two-phase sample whose phase 1 is a census of the only PSU
-  # keeps its own refusal and its certainty wording.
+  # keeps its own rejection and its certainty wording.
   frame <- data.frame(psu = 1, id = 1:12, g = rep(c("a", "b"), 6), y = 1:12)
   phase1 <- execute(first(frac = 1), frame, seed = 1)
   phase2 <- execute(
@@ -4550,11 +4682,11 @@ test_that("a single hit with replacement is no certainty for the one-unit refusa
   )
   row <- variance_estimators(phase2)[1, ]
   expect_identical(row$class, "samplyr_error_export_one_unit")
-  expect_match(row$note, "taken with certainty", fixed = TRUE)
+  expect_match(row$note, "selected with certainty", fixed = TRUE)
   expect_error(as_svydesign(phase2), class = "samplyr_error_export_one_unit")
 })
 
-test_that("the joint route of a constrained unequal-probability stage is refused", {
+test_that("the joint route of a constrained unequal-probability stage is unsupported", {
   frame <- data.frame(
     id = 1:60,
     x1 = (1:60 %% 7) / 7,
@@ -4575,7 +4707,7 @@ test_that("the joint route of a constrained unequal-probability stage is refused
       draw(n = 12, method = "cube", mos = mos, aux = c(x1, bound(region)))
   )
   for (name in names(constrained)) {
-    expect_identical(joint(constrained[[name]]), "refused", info = name)
+    expect_identical(joint(constrained[[name]]), "unsupported", info = name)
     sample <- execute(constrained[[name]], frame, seed = 1)
     expect_error(
       joint_expectation(sample, frame),
@@ -4585,10 +4717,10 @@ test_that("the joint route of a constrained unequal-probability stage is refused
   }
   equal <- sampling_design() |>
     draw(n = 10, method = "lpm2", spread = c(x1, x2))
-  expect_identical(joint(equal), "not applicable")
+  expect_identical(joint(equal), "not_applicable")
 })
 
-test_that("a phase 1 taken whole leaves phase 2's own method to the export", {
+test_that("with a phase 1 selected in full, the export uses the method of phase 2", {
   skip_if_not_installed("survey")
   frame <- data.frame(id = 1:60, y = (1:60 * 7) %% 13)
   phase1 <- execute(
@@ -4626,7 +4758,7 @@ test_that("a draw of one above a later stage is a multistage bootstrap risk", {
   expect_identical(ex_ante$status, "supported")
   expect_match(
     ex_ante$sample_risk,
-    "A unit drawn alone at stage 1 is taken with probability 1",
+    "A unit drawn alone at stage 1 is selected with certainty",
     fixed = TRUE
   )
   expect_match(
@@ -4634,18 +4766,17 @@ test_that("a draw of one above a later stage is a multistage bootstrap risk", {
     "samplyr_error_svrep_conversion_failed",
     fixed = TRUE
   )
-  # The frame shows the pool holds that one unit, which the export refuses.
+  # The frame shows the pool contains that one unit, which the export rejects.
   settled <- row(variance_estimators(one, frame))
-  expect_identical(settled$status, "refused")
+  expect_identical(settled$status, "unsupported")
   expect_identical(settled$class, "samplyr_error_svrep_conversion_failed")
   sample <- execute(one, frame, seed = 2)
   expect_error(
     as_svrepdesign(sample, type = "mrbbootstrap"),
     class = "samplyr_error_svrep_conversion_failed"
   )
-  # A pool of two units, or a draw of one at the last stage, takes no unit
-  # with probability 1. A draw of one in each pool is a stratum of one
-  # sampled unit, which the bootstrap refuses for that reason instead.
+  # A pool of two units, or a draw of one at the last stage, has no certainty
+  # unit, and a draw of one per pool is a stratum of one the bootstrap rejects.
   pairs <- data.frame(psu = 1:4, g = rep(1:2, each = 2))
   strat <- sampling_design() |>
     stratify_by(g) |>
@@ -4654,10 +4785,10 @@ test_that("a draw of one above a later stage is a multistage bootstrap risk", {
     add_stage() |>
     draw(n = 2)
   strat_row <- row(variance_estimators(strat, pairs))
-  expect_identical(strat_row$status, "refused")
+  expect_identical(strat_row$status, "unsupported")
   expect_match(
     strat_row$note,
-    "2 strata at stage 1 take a single unit",
+    "At stage 1, 2 strata have a single unit",
     fixed = TRUE
   )
   expect_false(grepl("drawn alone", strat_row$sample_risk))
@@ -4669,10 +4800,10 @@ test_that("a draw of one above a later stage is a multistage bootstrap risk", {
   expect_false(grepl("drawn alone", row(variance_estimators(last))$sample_risk))
 })
 
-test_that("a realized Poisson sample reads its units as survey's Poisson design does", {
-  # The report read the take of a random-size draw from the frame, so it
-  # called one realized unit supported and warned of strata of one unit,
-  # which survey's diagonal Poisson variance never reads.
+# The report computed the sample size of a random-size draw from the frame, so
+# it called one realized unit supported and warned of strata of one unit, which
+# survey's diagonal Poisson variance never uses.
+test_that("the units of a realized Poisson sample are counted as in survey's Poisson design", {
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
   small <- data.frame(id = 1:12, h = rep(c("a", "b", "c"), 4), y = 1:12)
@@ -4693,9 +4824,9 @@ test_that("a realized Poisson sample reads its units as survey's Poisson design 
     function(s) nrow(s) == 1L
   )
   row <- variance_estimators(one)[1, ]
-  expect_identical(row$status, "refused")
+  expect_identical(row$status, "unsupported")
   expect_identical(row$class, "samplyr_error_export_one_unit")
-  expect_identical(row$decided_by, "sample")
+  expect_identical(row$determined_by, "sample")
   expect_match(row$note, "fay_gen_rep", fixed = TRUE)
   expect_error(as_svydesign(one), class = "samplyr_error_export_one_unit")
   expect_s3_class(as_svrepdesign(one, type = "fay_gen_rep"), "svyrep.design")
@@ -4721,10 +4852,10 @@ test_that("a realized Poisson sample reads its units as survey's Poisson design 
   )
 })
 
-test_that("one realized Poisson unit across declared strata is refused by class", {
-  # survey's Poisson design calls svydesign() again without nest, so it
-  # refuses one primary unit even within a stratum. The report called the
-  # sample supported and the export raised survey's unclassed error.
+# survey's Poisson design calls svydesign() again without nest, so it
+# rejects one primary unit even within a stratum. The report called the
+# sample supported and the export raised survey's unclassed error.
+test_that("one realized Poisson unit across declared strata is unsupported by class", {
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
   frame <- data.frame(
@@ -4739,22 +4870,35 @@ test_that("one realized Poisson unit across declared strata is refused by class"
   poisson <- sampling_design() |>
     stratify_by(h) |>
     draw(n = 1, mos = m, method = "pps_poisson", prn = u, on_empty = "silent")
+  # Without a frame digest the sample's rows give the realized count. The
+  # report called such a sample supported while the export stopped.
   for (design in list(bernoulli, poisson)) {
-    one <- execute(design, frame)
-    expect_identical(one$y, 3)
-    row <- variance_estimators(one)[1, ]
-    expect_identical(row$status, "refused")
-    expect_identical(row$class, "samplyr_error_export_one_unit")
-    expect_identical(row$decided_by, "sample")
-    expect_error(as_svydesign(one), class = "samplyr_error_export_one_unit")
+    for (digest in c("full", "summary", "none")) {
+      one <- execute(design, frame, frame_digest = digest)
+      expect_identical(one$y, 3)
+      row <- variance_estimators(one)[1, ]
+      expect_identical(row$status, "unsupported")
+      expect_identical(row$class, "samplyr_error_export_one_unit")
+      expect_identical(row$determined_by, "sample")
+      expect_false(grepl("can select a single primary unit", row$sample_risk))
+      expect_error(as_svydesign(one), class = "samplyr_error_export_one_unit")
+    }
   }
+  # Two realized units without a digest stay supported, and export.
+  two <- sampling_design() |>
+    stratify_by(h) |>
+    draw(frac = 0.5, method = "bernoulli", prn = v, on_empty = "silent") |>
+    execute(transform(frame, v = c(0.1, 0.9, 0.2, 0.8)), frame_digest = "none")
+  expect_identical(nrow(two), 2L)
+  expect_identical(variance_estimators(two)$status[1], "supported")
+  expect_s3_class(as_svydesign(two), "pps")
   # Poisson variance of the one unit: (1 - pi) y^2 / pi^2 at pi = 1/2.
   one <- execute(bernoulli, frame)
   rep <- as_svrepdesign(one, type = "fay_gen_rep")
   expect_equal(as.numeric(stats::vcov(survey::svytotal(~y, rep))), 18)
 })
 
-test_that("a random-size first stage lists the risk of one unit before the draw", {
+test_that("for a random-size first stage, the risk of one unit is listed before the draw", {
   frame <- data.frame(
     h = rep(c("a", "b"), each = 4L),
     m = c(1, 1, 1, 1, 1, 1, 1, 50),
@@ -4765,7 +4909,7 @@ test_that("a random-size first stage lists the risk of one unit before the draw"
     r <- variance_estimators(design, ...)
     r <- r[match(rows, r$estimator), ]
     expect_identical(r$status, c("supported", "supported"))
-    grepl("random size and can draw a single primary unit", r$sample_risk)
+    grepl("random size and can select a single primary unit", r$sample_risk)
   }
   bernoulli <- sampling_design() |>
     stratify_by(h) |>
@@ -4779,7 +4923,7 @@ test_that("a random-size first stage lists the risk of one unit before the draw"
   poisson <- sampling_design() |>
     draw(frac = 0.25, method = "pps_poisson", mos = m, certainty_size = 50)
   expect_identical(risk_of(poisson, frame), c(FALSE, FALSE))
-  # Without the threshold the unit of size 50 still has chance one.
+  # Without the threshold the unit of size 50 still has probability 1.
   expect_identical(
     risk_of(
       sampling_design() |> draw(frac = 0.25, method = "pps_poisson", mos = m),
@@ -4790,14 +4934,14 @@ test_that("a random-size first stage lists the risk of one unit before the draw"
   plain <- sampling_design() |>
     draw(frac = 0.25, method = "pps_poisson", mos = y)
   expect_identical(risk_of(plain, frame), c(TRUE, TRUE))
-  # A fixed-size first stage carries no such risk.
+  # A fixed-size first stage has no such risk.
   expect_identical(
     risk_of(sampling_design() |> draw(n = 2), frame),
     c(FALSE, FALSE)
   )
 })
 
-test_that("a single stratified unit exported with nest = FALSE is refused by class", {
+test_that("a single stratified unit exported with nest = FALSE is unsupported by class", {
   skip_if_not_installed("survey")
   frame <- data.frame(h = "a", id = 1:2, y = c(3, 5))
   one <- suppressMessages(
@@ -4821,9 +4965,9 @@ test_that("a single stratified unit exported with nest = FALSE is refused by cla
   )
 })
 
-## What settles a row without a frame
+## What determines a row without a frame
 
-test_that("no row is decided by the frame when no frame is given", {
+test_that("no row is determined by the frame when no frame is given", {
   shapes <- list(
     one = function(m, mos) {
       sampling_design() |>
@@ -4856,7 +5000,7 @@ test_that("no row is decided by the frame when no frame is given", {
       if (is.null(design)) {
         next
       }
-      # A design the report refuses whole has no rows to settle.
+      # A design rejected by variance_estimators() has no rows to determine.
       report <- tryCatch(
         variance_estimators(design),
         samplyr_error = function(e) NULL
@@ -4864,7 +5008,10 @@ test_that("no row is decided by the frame when no frame is given", {
       if (is.null(report)) {
         next
       }
-      expect_false(any(report$decided_by == "frame"), label = paste(m, shape))
+      expect_false(
+        any(report$determined_by == "frame"),
+        label = paste(m, shape)
+      )
       checked <- c(checked, paste(m, shape))
     }
   }
@@ -4873,4 +5020,38 @@ test_that("no row is decided by the frame when no frame is given", {
       checked
   ))
   expect_gte(length(checked), 40L)
+})
+
+## The generalized replication rows of a two-phase sample were unsupported
+## whenever phase 2 clustered an unclustered phase 1, also when each
+## phase-2 cluster is one phase-1 element, as in the ?as_svydesign example,
+## which as_svrepdesign() exports.
+test_that("the two-phase replication rows follow the phase-1 rows a cluster holds", {
+  skip_if_slow()
+  skip_if_not_installed("survey")
+  phase1 <- sampling_design() |> draw(n = 200) |> execute(bfa_eas, seed = 42)
+  cases <- list(
+    one_element = sampling_design() |>
+      stratify_by(region) |>
+      cluster_by(ea_id) |>
+      draw(frac = 0.5),
+    several = sampling_design() |> cluster_by(province) |> draw(n = 10)
+  )
+  for (name in names(cases)) {
+    p2 <- suppressWarnings(execute(cases[[name]], phase1, seed = 43))
+    report <- variance_estimators(p2)
+    for (type in c("gen_boot", "fay_gen_rep")) {
+      row <- report[grepl(paste0('"', type, '"'), report$call), ]
+      export <- function() {
+        suppressWarnings(as_svrepdesign(p2, type = type))
+      }
+      if (name == "one_element") {
+        expect_identical(row$status, "supported", label = paste(name, type))
+        expect_s3_class(export(), "svyrep.design")
+      } else {
+        expect_identical(row$status, "unsupported", label = paste(name, type))
+        expect_error(export(), class = "samplyr_error_genrep_unsupported")
+      }
+    }
+  }
 })

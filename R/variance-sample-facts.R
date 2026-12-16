@@ -1,17 +1,17 @@
 ## What a sample's own draws fix, for variance_estimators() without a frame
 
-#' Pool sizes and takes of each stage, read from what a sample drew
+#' Pool sizes and sample sizes of each stage, read from the draw of a sample
 #'
-#' The sample's recorded digest has the shape of the ex ante digest the
-#' frame route builds, so the same builder reads it. A later stage keeps
-#' only the pools of the parents the sample selected, each stage only the
-#' units it selected, and certainty counts
-#' come from the sample's rows, since a summary digest bins an element
-#' stage's chances. The sample's rows stand for the frame where declared
-#' variance strata are read, each pool found by its parent's key in the
-#' previous stage's record. A stage whose certainty counts or variance
-#' strata the record does not give has no fact and stays a risk. `NULL`
-#' without a complete digest.
+#' The recorded digest of the sample has the shape of the ex ante digest
+#' built by the frame route, so the same builder reads it. A later stage
+#' keeps only the pools of the parents that the sample selected, each stage
+#' only the units it selected, and certainty counts come from the rows of
+#' the sample, since a summary digest bins the first-order values of an
+#' element stage. The rows of the sample are used as the frame where
+#' declared variance strata are read, each pool found by the key of its
+#' parent in the record of the previous stage. A stage whose certainty
+#' counts or variance strata the record does not give has no fact and
+#' remains a risk. `NULL` without a complete digest.
 #' @noRd
 sample_variance_facts <- function(sample, design, traits, call = caller_env()) {
   digest <- get_frame_digest(sample)
@@ -28,7 +28,7 @@ sample_variance_facts <- function(sample, design, traits, call = caller_env()) {
   for (pos in seq_along(digest$stages)) {
     record <- digest$stages[[pos]]
     if (pos > 1L) {
-      # As the digest's summary reads it, a pool under a parent the sample
+      # As read in the digest's summary, a pool under a parent the sample
       # did not select is resolved from the design alone.
       drawn <- record$pools$chance_status != "design_resolved"
       record$pools <- record$pools[drawn, , drop = FALSE]
@@ -46,8 +46,8 @@ sample_variance_facts <- function(sample, design, traits, call = caller_env()) {
       as.character(above$key[match(record$pools$parent_unit, above$unit_id)])
     }
     counts <- pool_certainty_counts(record, sample = sample)
-    # Without a rule, a stage drawn with replacement takes no unit for sure,
-    # as the export reads `.certainty_k`.
+    # Without a rule, no unit of a stage drawn with replacement is selected
+    # with certainty, as `.certainty_k` is read at export.
     flag <- sample[[stage_column("certainty", traits[[pos]]$stage)]]
     if (
       anyNA(counts) &&
@@ -87,8 +87,8 @@ sample_variance_facts <- function(sample, design, traits, call = caller_env()) {
 
 #' The design-level variance description of each stage
 #'
-#' The same kind and unequal-probability rule the export reads through
-#' `export_stage_spec()`, without the rows.
+#' The same kind and unequal-probability rule as `export_stage_spec()`
+#' returns for the export, without the rows.
 #' @noRd
 stage_variance_traits <- function(design, stages) {
   n <- length(stages)
@@ -118,9 +118,10 @@ stage_variance_traits <- function(design, stages) {
   })
 }
 
-#' Pool sizes and takes of each stage, read from a digest
+#' Pool sizes and sample sizes of each stage, read from a digest
 #'
-#' The facts the preflight's findings read, built from an ex ante digest.
+#' The facts that the findings of the preflight read, built from an ex ante
+#' digest.
 #' `frame` gives the declared variance strata of each pool and the pools
 #' under certainty units drawn with replacement.
 #' @noRd
@@ -137,8 +138,8 @@ variance_facts_from_digest <- function(
     trait <- traits[[pos]]
     pools <- record$pools
     units <- record$units
-    # Count units of chance one before the digest bins an element stage's
-    # chances, since a bin can average them away.
+    # Count the units of first-order value one before the digest bins the
+    # values of an element stage, since a bin can average them away.
     n_cert <- rep(0, nrow(pools))
     if (trait$kind %in% c("pps_wor", "wr")) {
       n_cert <- as.numeric(pool_certainty_counts(
@@ -149,22 +150,22 @@ variance_facts_from_digest <- function(
     }
     fixed <- !trait$random_size
     if (draws_one_per_zone(trait$draw)) {
-      # Exports collapse one-per-zone draws into the plan's variance groups.
+      # Exports collapse one-per-zone draws into the plan's variance strata.
       reg <- trait$draw$certainty_plan$register
-      zoned <- !is.na(reg$variance_group)
+      zoned <- !is.na(reg$variance_stratum)
       cells <- unique(
         data.frame(
           zone = paste(reg$stratum, reg$zone),
-          variance_group = reg$variance_group
+          variance_stratum = reg$variance_stratum
         )[zoned, ]
       )
-      take <- as.numeric(tabulate(cells$variance_group))
+      take <- as.numeric(tabulate(cells$variance_stratum))
       whole_certain <- rep(FALSE, length(take))
       whole_pools <- integer(0)
       n_pools <- length(take)
     } else {
       take <- pools$n_target - n_cert
-      # As in as_svrepdesign(), a stage-1 pool taken whole above a later stage
+      # As in as_svrepdesign(), a take-all stage-1 pool above a later stage
       # is a set of certainty units.
       whole_certain <- pos == 1L &&
         length(traits) > 1L &&
@@ -174,7 +175,7 @@ variance_facts_from_digest <- function(
       whole_pools <- pools$pool_id[whole_certain]
       n_pools <- nrow(pools)
     }
-    # Pools taken whole, which an export reads as a take-all stratum.
+    # Take-all pools, which are exported as take-all strata.
     pool_census <- if (identical(trait$kind, "wr") || !fixed) {
       rep(FALSE, n_pools)
     } else if (draws_one_per_zone(trait$draw)) {
@@ -192,7 +193,7 @@ variance_facts_from_digest <- function(
         sum(pools$N)
       },
       n_certainty = sum(n_cert),
-      # Any unit of chance one, whatever the method, Poisson included.
+      # Any unit of first-order value one, for every method, Poisson included.
       any_certain = sum(
         pool_certainty_counts(record, attr(digest, "exante_pool_certain")),
         na.rm = TRUE
@@ -201,7 +202,7 @@ variance_facts_from_digest <- function(
       whole_certain = whole_certain,
       whole_pools = whole_pools,
       fixed = fixed,
-      # A pool of one unit taken whole is a census, as the exports read it.
+      # A take-all pool of one unit is a census, as it is read at export.
       singleton = if (fixed) take == 1 & !pool_census else rep(FALSE, n_pools),
       takes = take,
       pool_census = pool_census,
@@ -211,14 +212,14 @@ variance_facts_from_digest <- function(
       } else {
         n_cert
       },
-      # A take of N or more is a census only without replacement. With
-      # replacement it counts draws, and the stage still adds variance.
+      # A sample size of N or more is a census only without replacement.
+      # With replacement it counts draws, and the stage still adds variance.
       census = !identical(trait$kind, "wr") &&
         fixed &&
         nrow(pools) > 0 &&
         all(pools$n_target >= pools$N),
-      # A with-replacement stage that took every unit with certainty. Forced
-      # certainties can exceed the take, which leaves a negative quota.
+      # A with-replacement stage that selected every unit with certainty.
+      # Forced certainties can exceed the sample size and give a negative quota.
       all_certain = identical(trait$kind, "wr") &&
         !draws_one_per_zone(trait$draw) &&
         nrow(pools) > 0 &&
@@ -252,7 +253,7 @@ variance_facts_from_digest <- function(
     facts[[pos]]$certain_parent_census <- facts[[pos]]$pool_census[under]
     facts[[pos]]$certain_parent_certain <- facts[[pos]]$pool_certain[under]
     # Whether a later stage samples inside the selected units of each of
-    # those pools, NA when the frame or the sample decides it.
+    # those pools, NA when the frame or the sample determines it.
     facts[[pos]]$certain_parent_below <- pool_samples_below(
       digest,
       traits,
@@ -260,8 +261,8 @@ variance_facts_from_digest <- function(
       pool_ids = pools$pool_id[under],
       census = facts[[pos]]$pool_census[under]
     )
-    # One non-certain unit from a larger pool is a singleton. One unit taken
-    # whole or with certainty is harmless only when nothing is drawn inside it.
+    # One non-certainty unit from a larger pool is a singleton. A take-all or
+    # certainty unit is harmless only when nothing is drawn inside it.
     genuine <- (facts[[pos]]$takes == 1 & !facts[[pos]]$pool_census)[under]
     one <- (pools$n_expected == 1)[under] & !genuine
     below <- if (facts[[pos]]$fixed && any(one)) {
@@ -334,10 +335,10 @@ declared_digest_pool_groups <- function(design, k, frame, digest, pos) {
 
 #' Count the singletons of each stage by its declared variance strata
 #'
-#' survey reads a variance stratum as one stratum, so a design stratum that
-#' draws one unit is alone only when its whole variance stratum is. Under a
-#' PSU taken with certainty, the replicate strata of its next-stage units are
-#' those variance strata too.
+#' survey reads a variance stratum as one stratum, so a design stratum with
+#' one unit drawn is a singleton only when its variance stratum has one unit
+#' drawn. Under a PSU selected with certainty, the replicate strata of its
+#' next-stage units are those variance strata too.
 #' @noRd
 declared_singleton_facts <- function(facts, design, frame, digest) {
   for (pos in seq_along(facts)) {
@@ -355,8 +356,8 @@ declared_singleton_facts <- function(facts, design, frame, digest) {
     facts[[pos]]$singleton <- drawn > 0 &
       by_group[as.character(group)] == 1
     if (pos == 1L) {
-      # The takes of the variance strata, which half-samples split. A stratum
-      # taken whole is a stratum of its own within its variance stratum.
+      # The sample sizes of the variance strata, which half-samples split. A
+      # take-all stratum is a separate stratum within its variance stratum.
       whole <- tapply(ifelse(fact$pool_census, fact$takes, 0), group, sum)
       facts[[pos]]$variance_takes <- c(as.numeric(by_group), whole[whole > 0])
     }
@@ -370,6 +371,13 @@ declared_singleton_facts <- function(facts, design, frame, digest) {
   facts
 }
 
+#' Are units drawn at a later stage inside the units of some pools of stage
+#' `from`?
+#'
+#' `FALSE` when every pool below them is a census, `TRUE` when one of fixed
+#' size without replacement is not, and `NA` when the resolution does not
+#' reach those stages or one of them is drawn with replacement or at a
+#' random size.
 #' @noRd
 draws_below_pools <- function(view, pool_ids, traits, from = 2L) {
   last <- length(traits)
@@ -400,15 +408,15 @@ draws_below_pools <- function(view, pool_ids, traits, from = 2L) {
   FALSE
 }
 
-#' Does a later stage sample inside the units a pool selects?
+#' Are units sampled at a later stage inside the units selected in a pool?
 #'
-#' Read bottom up: a stage-k pool samples when its take is below its size,
-#' and a pool taken whole samples when one of its units does. A unit samples
-#' below when one of its child pools does. A pool of stage `from` is then
-#' `FALSE` when none of its units samples below, `TRUE` when every unit
-#' does or when it is taken whole and one does, and `NA` when the sample
-#' decides it, or the frame does not reach the last stage, or a stage below
-#' is drawn with replacement or at random size.
+#' Read bottom up: a stage-k pool samples when its sample size is below its
+#' size, and a take-all pool samples when one of its units does. A unit
+#' samples below when one of its child pools does. A pool of stage `from`
+#' is then `FALSE` when none of its units samples below, `TRUE` when every
+#' unit does or when it is a take-all pool and one does, and `NA` when the
+#' sample determines it, or the frame does not reach the last stage, or a
+#' stage below is drawn with replacement or at random size.
 #' @return A logical vector along `pool_ids`.
 #' @noRd
 pool_samples_below <- function(view, traits, from, pool_ids, census) {
@@ -451,7 +459,7 @@ pool_samples_below <- function(view, traits, from, pool_ids, census) {
           any3
         )
         out <- unname(by_pool[as.character(pools$pool_id)])
-        # A pool with no unit listed holds nothing below.
+        # A pool with no unit listed has no units below.
         out[is.na(match(pools$pool_id, kunits$pool_id))] <- FALSE
         out
       }
@@ -482,20 +490,21 @@ pool_samples_below <- function(view, traits, from, pool_ids, census) {
   )
 }
 
-#' The stage-2 pools under the PSUs a stage-1 draw with replacement takes
-#' for sure
+#' The stage-2 pools under the PSUs that a stage-1 draw with replacement
+#' selects with certainty
 #'
-#' A PSU taken with certainty is taken once, so its stage-2 pools are fixed,
-#' although the resolution stops below a draw with replacement because the
-#' other PSUs' hits are random. They are resolved with stage 1 read as a
-#' census, which builds the same units, and kept for the certain PSUs. The
-#' stages below are resolved the same way when the frame reaches them.
+#' A PSU selected with certainty is selected once, so its stage-2 pools are
+#' fixed, although the resolution stops below a draw with replacement
+#' because the hits of the other PSUs are random. They are resolved with
+#' stage 1 read as a census, which builds the same units, and kept for the
+#' certainty PSUs. The stages below are resolved the same way when the
+#' frame reaches them.
 #' @return `NULL` when the frame does not resolve those pools. Otherwise a
 #'   list of `pools`, a data frame with the population `N`, target
-#'   `n_target`, take outside certainty `take` and `census` (taken whole
-#'   without replacement) of each pool, and
-#'   `samples_below`, whether a later stage draws inside a pool of one
-#'   selected unit there (`NA` when the frame does not settle it).
+#'   `n_target`, sample size outside certainty `take` and `census` (take-all
+#'   without replacement) of each pool, and `samples_below`, whether a later
+#'   stage is drawn inside a pool of one selected unit there (`NA` when the
+#'   frame does not determine it).
 #' @noRd
 wr_certain_child_pools <- function(
   design,
@@ -562,14 +571,14 @@ wr_certain_child_pools <- function(
   # only its descendants are read.
   one <- under & pools$n_expected == 1
   below <- if (any(under & take == 0 & pools$N > 1)) {
-    # A stage-2 unit taken with certainty is not read here.
+    # A stage-2 unit selected with certainty is not read here.
     NA
   } else if (any(one)) {
     draws_below_pools(view, pools$pool_id[one], traits)
   } else {
     FALSE
   }
-  # A take of N with replacement counts draws, as the exports read it.
+  # A sample size of N with replacement counts draws, as it is read at export.
   census <- !identical(traits[[2]]$kind, "wr") & pools$n_target >= pools$N
   list(
     pools = data.frame(
@@ -592,8 +601,8 @@ wr_certain_child_pools <- function(
 
 #' A stage-1 draw with replacement above a stage of fixed size
 #'
-#' The design shape `wr_certain_parent_single()` reads: stage 1 drawn with
-#' replacement and a fixed take at stage 2, whatever its form, a number, a
+#' The design shape that `wr_certain_parent_single()` reads: stage 1 drawn
+#' with replacement and a fixed sample size at stage 2, given as a number, a
 #' vector or a table by stratum.
 #' @noRd
 wr_certain_single_shape <- function(traits) {
@@ -603,9 +612,9 @@ wr_certain_single_shape <- function(traits) {
   !traits[[2]]$random_size
 }
 
-#' The pools under a certain parent, merged into their variance strata
+#' The pools under a certainty parent, merged into their variance strata
 #'
-#' A pool taken whole stays a stratum of its own. A group of several pools
+#' A take-all pool remains a separate stratum. A group of several pools
 #' is one replicate stratum, a singleton when it draws one unit.
 #' @noRd
 declared_certain_parent_facts <- function(fact, group) {
@@ -655,12 +664,6 @@ declared_certain_parent_facts <- function(fact, group) {
   fact
 }
 
-#' Does a later stage draw inside the units of some pools of stage `from`?
-#'
-#' `FALSE` when every pool below them is taken whole, `TRUE` when one of
-#' fixed size without replacement is not, and `NA` when the resolution does
-#' not reach those stages or one of them is drawn with replacement or at a
-#' random size.
 #' The below-state of units, FALSE for a unit with no child pool
 #' @noRd
 lookup_below <- function(below, unit_ids) {

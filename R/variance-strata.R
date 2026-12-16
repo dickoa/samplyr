@@ -2,7 +2,7 @@
 
 ## Declared variance strata, checked before any draw
 
-#' The frame a stage draws from, in a single frame or a list of registers
+#' The frame of a stage, in a single frame or a list of registers
 #' @noRd
 variance_strata_stage_frame <- function(frame, stage_idx) {
   if (is.data.frame(frame)) {
@@ -11,10 +11,11 @@ variance_strata_stage_frame <- function(frame, stage_idx) {
   if (is.list(frame) && stage_idx <= length(frame)) frame[[stage_idx]]
 }
 
-#' The number of declared variance strata holding drawn units
+#' The number of declared variance strata containing drawn units
 #'
 #' Read from the frame as `check_variance_strata()` reads it, and `NA` when
-#' the grouping is missing where a stratum draws or splits a stratum.
+#' the grouping is missing in a pool with units drawn outside certainty, or
+#' differs between the rows of such a pool.
 #' @noRd
 count_declared_variance_strata <- function(design, stage_idx, frame) {
   x <- declared_variance_pools(design, stage_idx, frame)
@@ -42,7 +43,7 @@ design_declares_variance_strata <- function(design) {
 
 #' Whether the stages a sample has drawn declare variance strata
 #'
-#' A declaration on a stage not drawn yet takes no part in the variance.
+#' A declaration on a stage not drawn yet has no effect on the variance.
 #' @noRd
 sample_declares_variance_strata <- function(
   s,
@@ -76,8 +77,9 @@ sample_chain_declares_variance_strata <- function(x) {
 #' The route of a sample that composes declared variance strata, or NULL
 #'
 #' Phases (two-phase samples, occasions and windows), shared weights and
-#' settled reserves build their variance from more than the stage's own
-#' draw, and each needs its own derivation before it reads the declaration.
+#' finalized reserves build their variance from more than the draw of the
+#' stage, and each requires a separate derivation before it reads the
+#' declaration.
 #' @noRd
 variance_strata_route <- function(x) {
   if (!sample_chain_declares_variance_strata(x)) {
@@ -88,7 +90,7 @@ variance_strata_route <- function(x) {
   } else if (identical(sample_weight_contract(x), "shared")) {
     "a sample with shared weights"
   } else if (holds_settled_reserve(x)) {
-    "a settled reserve"
+    "a finalized reserve"
   } else if (holds_unfielded_units(x)) {
     "a sample with units recorded as not fielded"
   }
@@ -97,7 +99,8 @@ variance_strata_route <- function(x) {
 variance_strata_phase_route <-
   "a sample drawn in phases, such as an occasion or a window"
 
-#' Refuse a route that composes a sample with declared variance strata
+#' Stop with an error for a route that composes a sample with declared
+#' variance strata
 #' @noRd
 check_variance_strata_route <- function(x, fn_name, call = caller_env()) {
   route <- variance_strata_route(x)
@@ -117,22 +120,23 @@ check_variance_strata_route <- function(x, fn_name, call = caller_env()) {
   )
 }
 
-#' The row of an export that refuses declared variance strata on its route
+#' The row of an export that rejects declared variance strata on its route
 #'
-#' Both exports refuse the route right after PRNs reused across hits, and
+#' Both exports reject the route right after the check of PRNs reused
+#' across hits, and
 #' random groups repeat the whole design instead.
 #' @noRd
-variance_strata_route_row <- function(row, route, decided_by) {
+variance_strata_route_row <- function(row, route, determined_by) {
   if (
     is_null(route) ||
-      identical(row$status, "not applicable") ||
+      identical(row$status, "not_applicable") ||
       identical(row$estimator, "Random groups") ||
       identical(row$class, "samplyr_error_prn_repeated_parent")
   ) {
     return(row)
   }
-  row$status <- "refused"
-  row$decided_by <- decided_by
+  row$status <- "unsupported"
+  row$determined_by <- determined_by
   row$class <- "samplyr_error_variance_strata_unsupported"
   row$note <- paste0("Declared variance strata are not read for ", route)
   row$phase <- NA_integer_
@@ -141,7 +145,8 @@ variance_strata_route_row <- function(row, route, decided_by) {
   row
 }
 
-#' Refuse a frame stack whose components declare variance strata
+#' Stop with an error for a frame stack whose components declare variance
+#' strata
 #' @noRd
 check_stack_variance_strata <- function(x, fn_name, call = caller_env()) {
   declared <- vapply(x, sample_declares_variance_strata, logical(1))
@@ -154,7 +159,7 @@ check_stack_variance_strata <- function(x, fn_name, call = caller_env()) {
        stack.",
       "x" = "Frame{?s} {.val {names(x)[declared]}} declare{?s/} them, and
              the variance of a stack is not derived with them yet.",
-      "i" = "Export each frame's sample on its own, or remove
+      "i" = "Export the sample of each frame separately, or remove
              {.arg variance_strata}."
     ),
     class = "samplyr_error_variance_strata_unsupported",
@@ -162,7 +167,8 @@ check_stack_variance_strata <- function(x, fn_name, call = caller_env()) {
   )
 }
 
-#' Refuse a joint matrix for a stage read in pooled variance strata
+#' Stop with an error for a joint matrix of a stage read in collapsed
+#' variance strata
 #'
 #' Its units are read as drawn with replacement, which no joint inclusion
 #' probability describes.
@@ -175,11 +181,11 @@ check_collapsed_joint <- function(df, design, stage_idx, call = caller_env()) {
   abort_samplyr(
     c(
       "{.arg pps} cannot give joint inclusion probabilities to
-       {stage_token(design, stage_idx)}, which pools strata in its variance
-       strata.",
-      "x" = "The pooled units are read as drawn with replacement, which a
-             joint matrix does not describe.",
-      "i" = "Export without {.arg pps}, which reads the pooled strata with
+       {stage_token(design, stage_idx)}, which collapses strata into its
+       variance strata.",
+      "x" = "The units of collapsed strata are read as drawn with
+             replacement, which a joint matrix does not describe.",
+      "i" = "Export without {.arg pps}, which reads the collapsed strata with
              replacement."
     ),
     class = "samplyr_error_variance_strata_unsupported",
@@ -187,7 +193,7 @@ check_collapsed_joint <- function(df, design, stage_idx, call = caller_env()) {
   )
 }
 
-#' Whether every unit a stage drew outside certainty is read in pooled
+#' Whether every unit a stage drew outside certainty is read in collapsed
 #' variance strata
 #' @noRd
 stage_all_collapsed <- function(df, design, stage_idx) {
@@ -199,16 +205,17 @@ stage_all_collapsed <- function(df, design, stage_idx) {
 
 ## What the variance preflight reads of declared variance strata
 
-#' Whether each declaring stage pools design strata, from the sample or the
-#' frame
+#' Whether each declaring stage collapses design strata, from the sample or
+#' the frame
 #'
 #' One entry per stage that declares variance strata. `known` is FALSE from
-#' the design alone, which cannot tell whether a variance stratum holds one
-#' design stratum or several. `pooled` says some units are read in pooled
-#' strata, `kept` that some drawn units keep their design form, and
-#' `certain` that some units are certain or in a stratum taken whole. At a
-#' later stage the frame lists parents a draw may not select, so it decides
-#' only when every parent shows the same pattern.
+#' the design alone, which cannot show whether a variance stratum contains
+#' one design stratum or several. `pooled` indicates that some units are
+#' read in collapsed strata, `kept` that some drawn units keep their design
+#' form, and `certain` that some units are certainty units or in a take-all
+#' stratum. At a later stage the frame contains parents that a draw may not
+#' select, so the frame determines the facts only when every parent shows
+#' the same pattern.
 #' @noRd
 declared_variance_facts <- function(design, frame = NULL, sample = NULL) {
   declared <- which(vapply(
@@ -242,7 +249,7 @@ declared_stage_facts <- function(design, k, frame, sample) {
       certain = any(certain),
       rebuilt = first_stage_rebuilt(design, certain1),
       certain1 = certain1,
-      decided_by = "sample"
+      determined_by = "sample"
     ))
   }
   frame <- variance_strata_stage_frame(frame, k)
@@ -275,24 +282,25 @@ declared_stage_facts <- function(design, k, frame, sample) {
           (length(design$stages) > 1L &&
             any(x$pools_n > 0 & x$takes >= x$pools_n))
       ),
-    decided_by = "frame"
+    determined_by = "frame"
   )
 }
 
 #' Whether the generic replicate types rebuild stage 1 around certainty
 #'
-#' They do for a first stage drawn by PPS without replacement or holding
-#' certainty units, and then read each certainty unit as a stratum of its
-#' own, so a pooled stratum beside one is no mix of fractions there. With a
-#' stage below, a unit of probability one, as in a stratum taken whole, is
-#' such a unit.
+#' They do for a first stage drawn by PPS without replacement or with
+#' certainty units, and then read each certainty unit as a separate
+#' stratum, so a collapsed stratum with such a unit is not a mix of
+#' fractions there. With a stage below, a unit of probability one, as in a
+#' take-all stratum, is such a unit.
 #' @noRd
 first_stage_rebuilt <- function(design, certainty) {
   identical(survey_stage_kind(design$stages[[1]]$draw_spec), "pps_wor") ||
     isTRUE(certainty)
 }
 
-#' Does a sample's stage 1 hold units the generic types convert as certain?
+#' Does stage 1 of a sample contain units that the generic types convert as
+#' certainty units?
 #'
 #' Read from the spec the export builds, as it reads it.
 #' @noRd
@@ -306,10 +314,10 @@ export_stage1_certain <- function(sample) {
   any(spec$stage[[1]]$certainty %in% TRUE)
 }
 
-#' Whether every stage above `k` takes every unit of the frame
+#' Whether every stage above `k` selects every unit of the frame
 #'
-#' Then every parent the frame lists is selected, so the frame decides what
-#' stage `k` pools.
+#' Then every parent in the frame is selected, so the frame
+#' determines the collapsed strata of stage `k`.
 #' @noRd
 stages_take_every_parent <- function(design, k) {
   if (k <= 1L) {
@@ -325,11 +333,11 @@ stages_take_every_parent <- function(design, k) {
   TRUE
 }
 
-#' Whether every unit stage 1 drew outside certainty is read in pooled
-#' variance strata
+#' Whether every unit that stage 1 drew outside certainty is read in
+#' collapsed variance strata
 #'
 #' `FALSE` when stage 1 declares none or some drawn unit keeps its design
-#' stratum, `NA` when neither the frame nor the sample tells.
+#' stratum, `NA` when neither the frame nor the sample shows it.
 #' @noRd
 declared_first_stage_pooled <- function(declared, stage) {
   fact <- Find(function(f) identical(f$stage, stage), declared %||% list())
@@ -344,11 +352,12 @@ declared_first_stage_pooled <- function(declared, stage) {
 
 #' One preflight row, read with the declared variance strata of each stage
 #'
-#' Every export that reads pooled strata approximates the variance within
-#' each design stratum by the spread between them. survey's jackknife and
-#' bootstrap refuse a first stage with pooled units beside any fraction,
-#' RWYB a stage that pools some strata and keeps others, and a joint matrix
-#' any pooled unit. Without a frame these are risks.
+#' Every export that reads collapsed strata approximates the variance within
+#' each design stratum by the variation between them. The jackknife and
+#' bootstrap of survey reject a first stage with collapsed strata and any
+#' sampling fraction, RWYB a stage that collapses some strata and keeps
+#' others, and a joint matrix any collapsed stratum. Without a frame these
+#' are risks.
 #' @noRd
 declared_variance_row <- function(row, facts) {
   for (fact in facts) {
@@ -359,7 +368,7 @@ declared_variance_row <- function(row, facts) {
 
 #' @noRd
 declared_stage_row <- function(row, facts) {
-  if (is_null(facts) || identical(row$status, "not applicable")) {
+  if (is_null(facts) || identical(row$status, "not_applicable")) {
     return(row)
   }
   if (isTRUE(facts$known) && !facts$pooled) {
@@ -377,35 +386,44 @@ declared_stage_row <- function(row, facts) {
       !isTRUE(facts$rebuilt) &&
       (facts$kept %||% TRUE || facts$certain %||% TRUE)
   ) {
-    "survey's jackknife and bootstrap cannot read a pooled stratum beside
-     one that keeps a sampling fraction"
+    paste0(
+      "survey's jackknife and bootstrap cannot combine a collapsed stratum",
+      " with one that keeps its sampling fraction"
+    )
   } else if (identical(type, "rwyb") && (facts$kept %||% TRUE)) {
-    "RWYB takes one method per stage, and the stage pools some strata and
-     keeps others"
+    paste0(
+      "RWYB uses one method per stage, so it cannot combine collapsed strata",
+      " with strata that keep their sampling fraction"
+    )
   }
   if (identical(type, "random_groups")) {
     return(row)
   }
   if (!is_null(refusal)) {
     if (isTRUE(facts$known)) {
-      # The export refuses the mix before survey refuses JK1 on a stratified
+      # The export rejects the mix before survey rejects JK1 on a stratified
       # first stage.
-      first <- !identical(row$status, "refused") ||
+      first <- !identical(row$status, "unsupported") ||
         (identical(type, "JK1") &&
           identical(row$class, "samplyr_error_svrep_conversion_failed"))
       if (first) {
-        row$status <- "refused"
+        row$status <- "unsupported"
         row$class <- "samplyr_error_variance_strata_unsupported"
-        row$note <- paste0("Stage ", k, " pools design strata, and ", refusal)
-        row$decided_by <- facts$decided_by
+        row$note <- paste0(
+          "Design strata of stage ",
+          k,
+          " are collapsed, and ",
+          refusal
+        )
+        row$determined_by <- facts$determined_by
         row$stage <- k
       }
       return(row)
     }
     risk <- paste0(
-      "Refused when stage ",
+      "Not supported if design strata of stage ",
       k,
-      " pools design strata where ",
+      " are collapsed, because ",
       refusal,
       " (samplyr_error_variance_strata_unsupported)"
     )
@@ -415,7 +433,7 @@ declared_stage_row <- function(row, facts) {
       paste(row$sample_risk, risk, sep = ". ")
     }
   }
-  if (identical(row$status, "refused")) {
+  if (identical(row$status, "unsupported")) {
     return(row)
   }
   # These types replicate stage 1 and read a later stage only inside
@@ -427,8 +445,10 @@ declared_stage_row <- function(row, facts) {
   note <- paste0(
     "The variance strata of stage ",
     k,
-    if (first_only) " enter only inside PSUs taken with certainty, where they",
-    " read the units of pooled design strata as drawn with replacement, ",
+    if (first_only) {
+      " enter only inside PSUs selected with certainty, where they"
+    },
+    " read the units of collapsed design strata as drawn with replacement, ",
     "which adds a nonnegative term between the strata"
   )
   row$status <- "approximate"
