@@ -53,24 +53,22 @@ the sample is spread across the sorted order.
 \item \code{pps_brewer}: Brewer's method for any sample size, with exact
 inclusion probabilities. The joint probabilities are exact with two
 draws per stratum or in a stratum small enough to enumerate, and
-approximate otherwise. \code{PPS_BREWER} in SAS and SPSS selects two units
-per stratum.
+approximate otherwise.
 \item \code{pps_cps}: conditional Poisson sampling, the design of maximum entropy,
 with exact joint probabilities.
-\item \code{pps_sampford}: Sampford's method, with exact joint probabilities. It is
-the \code{PPS_SAMPFORD} method of SAS and SPSS.
+\item \code{pps_sampford}: Sampford's method, with exact joint probabilities.
 \item \code{pps_poisson}: Poisson sampling, the PPS form of \code{bernoulli}.
 \item \code{pps_sps} (sequential Poisson) and \code{pps_pareto}: order sampling, whose
 inclusion probabilities reach their targets only approximately.
 \item \code{pps_multinomial}: PPS with replacement, with any number of hits per
 unit and the Hansen-Hurwitz estimator.
 \item \code{pps_chromy}: Chromy's sequential method, which depends on the frame
-order. It is the \code{PPS_SEQ} method of SAS.
+order.
 \item \code{pps_systematic_mr}: systematic PPS without the limit of one hit per
-unit, the \code{PPS_SYS} method of SAS. Under \code{pps_systematic}, the
-inclusion probability of a large unit is limited to 1 and the unit is
-selected once. Under \code{pps_systematic_mr}, the unit receives one hit for
-each sampling interval that its size covers.
+unit. Under \code{pps_systematic}, the inclusion probability of a large unit
+is limited to 1 and the unit is selected once. Under
+\code{pps_systematic_mr}, the unit receives one hit for each sampling interval
+that its size covers.
 \item \code{cube}: the cube method of Deville and \enc{Tillé}{Tille} (2004). The
 sample is balanced on \code{aux}, so that the Horvitz-Thompson estimates of the
 auxiliary totals equal or nearly equal the population totals, with equal or

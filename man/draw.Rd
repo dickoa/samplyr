@@ -72,9 +72,8 @@ or \code{frac}, not both.}
 bound) by default.
 \itemize{
 \item With \code{frac}, each pool is bounded separately after rounding, with no
-fixed total, as \code{MINSIZE} and \code{MAXSIZE} in SPSS CSPLAN and \verb{NMIN=} and
-\verb{NMAX=} in SAS SURVEYSELECT. For a random-size method, the bounds apply
-to the target expected sample size.
+fixed total. For a random-size method, the bounds apply to the target
+expected sample size.
 \item With an allocation method, the sample size moved by a bound is
 reallocated over the other strata ("Population bounds and redistribution"
 in \code{\link[=stratify_by]{stratify_by()}}).
@@ -159,10 +158,9 @@ must be constant within each cluster.}
 \item{round}{Rounding of \code{frac * N} to the sample size of a fixed-size
 method:
 \itemize{
-\item \code{"up"} (default): ceiling, the default of SAS SURVEYSELECT.
+\item \code{"up"} (default): ceiling.
 \item \code{"down"}: floor.
-\item \code{"nearest"}: nearest integer, with halves rounded up, as SPSS CSPLAN
-rounds a rate.
+\item \code{"nearest"}: nearest integer, with halves rounded up.
 }
 
 After rounding, at least one unit is selected in each pool. A product
@@ -189,7 +187,7 @@ sorting".}
 a PPS method. Give one of the two:
 \itemize{
 \item \code{certainty_size}: units with a measure of size at or above this value are
-selected with certainty. Equivalent to \verb{CERTSIZE=} in SAS SURVEYSELECT.
+selected with certainty.
 \item \code{certainty_prop}: units whose share of the total size of the pool (\code{mos_i / sum(mos)}) is at or above this value, strictly between 0 and 1, are
 selected with certainty. The shares are computed again without the
 certainty units until no other unit reaches the threshold.
@@ -342,9 +340,7 @@ selected once, with weight 1, and the remaining \code{n - n_c} hits are drawn fr
 the other units, where a unit can still be selected more than once. A
 certainty PSU then has one subsample at the next stage. In the export, the
 certainty units form a take-all stratum and the other hits are treated as
-drawn with replacement. \code{pps_systematic_mr} with \code{certainty_size} corresponds
-to \code{METHOD=PPS_SYS} with \verb{CERTSIZE=} in SAS SURVEYSELECT, and
-\code{pps_multinomial} to \code{METHOD=PPS_WR}.
+drawn with replacement.
 
 For \code{pps_poisson}, \code{n} or \code{frac} gives the target expected sample size,
 certainty units included. The rest of the target is shared among the other

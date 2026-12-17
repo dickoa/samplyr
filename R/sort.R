@@ -3,8 +3,8 @@
 #' @description
 #' `serp()` implements hierarchic serpentine sorting (also called "snake" sorting),
 #' transforming a multi-dimensional hierarchy into a one-dimensional path that
-#' preserves spatial contiguity. This is the algorithm used by SAS PROC SURVEYSELECT
-#' with `SORT=SERP`.
+#' preserves spatial contiguity. The method is described in Williams and Chromy
+#' (1980).
 #'
 #' Serpentine sorting alternates direction at each hierarchy level:
 #' - First variable: ascending

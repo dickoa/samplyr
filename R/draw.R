@@ -48,24 +48,22 @@
 #' - `pps_brewer`: Brewer's method for any sample size, with exact
 #'   inclusion probabilities. The joint probabilities are exact with two
 #'   draws per stratum or in a stratum small enough to enumerate, and
-#'   approximate otherwise. `PPS_BREWER` in SAS and SPSS selects two units
-#'   per stratum.
+#'   approximate otherwise.
 #' - `pps_cps`: conditional Poisson sampling, the design of maximum entropy,
 #'   with exact joint probabilities.
-#' - `pps_sampford`: Sampford's method, with exact joint probabilities. It is
-#'   the `PPS_SAMPFORD` method of SAS and SPSS.
+#' - `pps_sampford`: Sampford's method, with exact joint probabilities.
 #' - `pps_poisson`: Poisson sampling, the PPS form of `bernoulli`.
 #' - `pps_sps` (sequential Poisson) and `pps_pareto`: order sampling, whose
 #'   inclusion probabilities reach their targets only approximately.
 #' - `pps_multinomial`: PPS with replacement, with any number of hits per
 #'   unit and the Hansen-Hurwitz estimator.
 #' - `pps_chromy`: Chromy's sequential method, which depends on the frame
-#'   order. It is the `PPS_SEQ` method of SAS.
+#'   order.
 #' - `pps_systematic_mr`: systematic PPS without the limit of one hit per
-#'   unit, the `PPS_SYS` method of SAS. Under `pps_systematic`, the
-#'   inclusion probability of a large unit is limited to 1 and the unit is
-#'   selected once. Under `pps_systematic_mr`, the unit receives one hit for
-#'   each sampling interval that its size covers.
+#'   unit. Under `pps_systematic`, the inclusion probability of a large unit
+#'   is limited to 1 and the unit is selected once. Under
+#'   `pps_systematic_mr`, the unit receives one hit for each sampling interval
+#'   that its size covers.
 #' - `cube`: the cube method of Deville and \enc{Tillé}{Tille} (2004). The
 #'   sample is balanced on `aux`, so that the Horvitz-Thompson estimates of the
 #'   auxiliary totals equal or nearly equal the population totals, with equal or
@@ -343,9 +341,8 @@ NULL
 #' @param min_n,max_n Minimum and maximum sample size per pool. `NULL` (no
 #'   bound) by default.
 #'   - With `frac`, each pool is bounded separately after rounding, with no
-#'     fixed total, as `MINSIZE` and `MAXSIZE` in SPSS CSPLAN and `NMIN=` and
-#'     `NMAX=` in SAS SURVEYSELECT. For a random-size method, the bounds apply
-#'     to the target expected sample size.
+#'     fixed total. For a random-size method, the bounds apply to the target
+#'     expected sample size.
 #'   - With an allocation method, the sample size moved by a bound is
 #'     reallocated over the other strata ("Population bounds and redistribution"
 #'     in [stratify_by()]).
@@ -423,10 +420,9 @@ NULL
 #'   must be constant within each cluster.
 #' @param round Rounding of `frac * N` to the sample size of a fixed-size
 #'   method:
-#'   - `"up"` (default): ceiling, the default of SAS SURVEYSELECT.
+#'   - `"up"` (default): ceiling.
 #'   - `"down"`: floor.
-#'   - `"nearest"`: nearest integer, with halves rounded up, as SPSS CSPLAN
-#'     rounds a rate.
+#'   - `"nearest"`: nearest integer, with halves rounded up.
 #'
 #'   After rounding, at least one unit is selected in each pool. A product
 #'   within rounding error of an integer is treated as that integer. For a
@@ -448,7 +444,7 @@ NULL
 #' @param certainty_size,certainty_prop Thresholds for certainty selection with
 #'   a PPS method. Give one of the two:
 #'   - `certainty_size`: units with a measure of size at or above this value are
-#'     selected with certainty. Equivalent to `CERTSIZE=` in SAS SURVEYSELECT.
+#'     selected with certainty.
 #'   - `certainty_prop`: units whose share of the total size of the pool (`mos_i
 #'     / sum(mos)`) is at or above this value, strictly between 0 and 1, are
 #'     selected with certainty. The shares are computed again without the
@@ -581,9 +577,7 @@ NULL
 #' the other units, where a unit can still be selected more than once. A
 #' certainty PSU then has one subsample at the next stage. In the export, the
 #' certainty units form a take-all stratum and the other hits are treated as
-#' drawn with replacement. `pps_systematic_mr` with `certainty_size` corresponds
-#' to `METHOD=PPS_SYS` with `CERTSIZE=` in SAS SURVEYSELECT, and
-#' `pps_multinomial` to `METHOD=PPS_WR`.
+#' drawn with replacement.
 #'
 #' For `pps_poisson`, `n` or `frac` gives the target expected sample size,
 #' certainty units included. The rest of the target is shared among the other

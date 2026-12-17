@@ -25,14 +25,12 @@ round_sample_size <- function(x, round_method = "up") {
 
 #' Size of one `frac` pool, bounded by `min_n` and `max_n`
 #'
-#' The rule of SPSS CSPLAN (`RATE` with `MINSIZE`/`MAXSIZE`) and SAS
-#' SURVEYSELECT (`SAMPRATE=` with `NMIN=`/`NMAX=`): the sample size of each pool
-#' is its rounded `N * frac`, raised to `min_n` and capped at `max_n`, with no
-#' fixed total and no units moved between pools. Without replacement a `min_n`
-#' above the pool makes it a census. A random-size method, built in or
-#' registered with `fixed_size = FALSE`, keeps its expected size `N * frac`
-#' unrounded, and the bounds apply to that expectation. `alloc` rejects `frac`,
-#' so these bounds never apply to an allocation.
+#' The sample size of each pool is its rounded `N * frac`, raised to `min_n` and
+#' capped at `max_n`, with no fixed total and no units moved between pools.
+#' Without replacement a `min_n` above the pool makes it a census. A random-size
+#' method, built in or registered with `fixed_size = FALSE`, keeps its expected
+#' size `N * frac` unrounded, and the bounds apply to that expectation. `alloc`
+#' rejects `frac`, so these bounds never apply to an allocation.
 #' @noRd
 frac_pool_size <- function(
   N,
