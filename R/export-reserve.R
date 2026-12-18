@@ -39,13 +39,12 @@ check_reserve_export_route <- function(x, fn_name, call = caller_env()) {
   )
 }
 
-#' Stop with an error for an export route that would build the stages of
+#' Stop with an error for an export route that does not add the rows of
 #' recorded units
 #'
-#' Units recorded as not fielded are exported by ultimate clusters, from the
-#' single phase in which they were recorded, once its last stage is selected.
-#' The exports of two phases, an occasion and shared weights build the stages
-#' one by one, and those units have no rows below their stage. Before the
+#' Units recorded as not fielded are exported from the single phase in which
+#' they were recorded, once its last stage is selected. The exports of two
+#' phases, an occasion and shared weights do not add their rows. Before the
 #' last stage, the fielded units are weighted in units of their stage and the
 #' others in final units.
 #' @noRd
@@ -68,13 +67,118 @@ check_disposition_export_route <- function(x, fn_name, call = caller_env()) {
   }
   abort_samplyr(
     c(
-      "{.fn {fn_name}} exports a sample with units recorded as not fielded by
-       ultimate clusters only, from the sample in which they were recorded.",
-      "x" = reason,
-      "i" = "Such a unit has no rows at the stages below it, and an export of
-             the stages one by one requires those rows."
+      "{.fn {fn_name}} exports units recorded as not fielded only from the
+       sample in which they were recorded, once its last stage is drawn.",
+      "x" = reason
     ),
     class = "samplyr_error_disposition_export",
+    call = call
+  )
+}
+
+#' Why a random-size Poisson stage rules out an export by ultimate clusters
+#'
+#' The number of primary units drawn by a Poisson stage is random, and a
+#' variance with replacement omits that part. This concerns the first stage,
+#' and the next one when its units are the primary units below a certainty
+#' unit.
+#' @return A problem, or `NULL`.
+#' @noRd
+ultimate_poisson_problem <- function(
+  design,
+  stages,
+  what,
+  fn_name,
+  split = FALSE
+) {
+  first <- is_poisson_stage(design, stages[1])
+  if (!first && !(split && is_poisson_stage(design, stages[2]))) {
+    return(NULL)
+  }
+  stage <- if (first) stages[1] else stages[2]
+  name <- stage_token(design, stage)
+  problem(
+    if (first) {
+      "samplyr_error_multistage_poisson_stage1"
+    } else {
+      "samplyr_error_multistage_poisson_later"
+    },
+    c(
+      "{.fn {fn_name}} exports {what} by ultimate clusters, which requires
+       primary units drawn with a fixed sample size.",
+      "x" = if (first) {
+        "The sample size of {name}, a Poisson stage, is random."
+      } else {
+        "The sample size of {name}, a Poisson stage, is random, and its units
+         are the primary units below a certainty unit."
+      },
+      "i" = "The variance would omit the variation of that sample size.",
+      "i" = "Draw this stage with a method of fixed size, such as {.val
+             srswor} or {.val pps_brewer}."
+    ),
+    paste0(
+      "The export by ultimate clusters omits the variance of the random sample
+       size of ",
+      name
+    ),
+    stage = as.integer(stage)
+  )
+}
+
+#' Stop with an error for a Poisson stage in the export of every stage of a
+#' sample with units not fielded
+#'
+#' The ordinary checks stop too, but their advice names the RWYB replicates,
+#' which a recorded sample does not support.
+#' @noRd
+check_unfielded_poisson <- function(design, stages, call = caller_env()) {
+  poisson <- vapply(
+    stages,
+    function(stage) is_poisson_stage(design, stage),
+    logical(1)
+  )
+  if (!any(poisson)) {
+    return(invisible(NULL))
+  }
+  stage <- stages[which(poisson)[length(which(poisson))]]
+  first <- poisson[1]
+  abort_samplyr(
+    c(
+      "{.fn as_svydesign} cannot export every stage of a sample with units
+       recorded as not fielded and a Poisson stage.",
+      "x" = "{.pkg survey} has no multi-stage design with {stage_token(design,
+             stage)}, whose sample size is random.",
+      "i" = if (!first) {
+        "Export with {.code stages = 1} to include the variance of that stage
+         in the totals of the primary units."
+      }
+    ),
+    class = if (identical(stage, stages[1])) {
+      "samplyr_error_multistage_poisson_stage1"
+    } else {
+      "samplyr_error_multistage_poisson_later"
+    },
+    call = call
+  )
+}
+
+#' Stop with an error for a `pps` object on a sample with units not fielded
+#'
+#' Such an object describes stage 1 alone.
+#' @noRd
+check_unfielded_pps <- function(pps, call = caller_env()) {
+  if (is_null(pps) || identical(pps, "brewer") || isFALSE(pps)) {
+    return(invisible(NULL))
+  }
+  abort_samplyr(
+    c(
+      "{.arg pps} must be {.code \"brewer\"} or {.code FALSE} for a sample with
+       units recorded as not fielded.",
+      "i" = "The other values describe the first stage alone, and the export of
+             units not fielded requires every stage.",
+      "i" = "Omit {.arg pps} for the default treatment of each stage."
+    ),
+    class = "samplyr_error_survey_argument",
     call = call
   )
 }
@@ -288,7 +392,7 @@ reserve_category_value <- function(x, n, code, word) {
   rep(word, n)
 }
 
-#' Export a finalized reserve by ultimate clusters
+#' Export a finalized reserve, or units not fielded, by ultimate clusters
 #'
 #' The first stage's units are the clusters, its variance strata the strata
 #' (its stratification, crossed with the zones of a zoned plan or replaced by
@@ -321,6 +425,19 @@ build_reserve_svydesign <- function(
   if (length(stages) > 1L && identical(entry$unit$kind, "element")) {
     abort_survey_midstage_element(stages[1], call = call)
   }
+  check_poisson <- function(split) {
+    found <- ultimate_poisson_problem(
+      design,
+      stages,
+      what = ultimate_route_label(x),
+      fn_name = fn_name,
+      split = split
+    )
+    if (!is_null(found)) {
+      abort_problem(found, call = call)
+    }
+  }
+  check_poisson(split = FALSE)
   if (!is_null(record)) {
     check_reserve_respondents(
       record$pools,
@@ -396,6 +513,7 @@ build_reserve_svydesign <- function(
   df <- sure$df
   entry <- sure$entry
   vars <- sure$vars
+  check_poisson(split = any(sure$sure))
   # A certainty unit not fielded, and a fully worked one-stage pool, are the
   # same in every sample and form separate census strata.
   census <- entry$certainty & first_added
@@ -600,6 +718,23 @@ warn_disposition_no_fielded <- function(record, call = caller_env()) {
   )
 }
 
+#' The rows of the units not fielded at a stage, for an export of every stage
+#'
+#' The row has the unit's values through its stage, and below it a single
+#' take-all unit, as for an empty unit, so it contributes to the variance of
+#' its stage and of the stages above, and adds none below.
+#' @noRd
+unfielded_stage_rows <- function(df, record, stages) {
+  rows <- disposition_unit_rows(df, record)
+  placeholder <- empty_unit_rows(
+    df,
+    list(stage = record$stage + 1L, replicate = NA, rows = record$units$rows),
+    stages
+  )
+  placeholder$.weight <- rows$.weight
+  placeholder
+}
+
 #' Rows that represent the units not fielded at a stage
 #'
 #' One row per unit coded 2, 3 or 4, with the values the unit had when it
@@ -614,6 +749,6 @@ disposition_unit_rows <- function(df, record) {
     out[[v]] <- vctrs::vec_cast(rows[[v]], df[[v]])
   }
   out$.weight <- rows$.weight * rows[[record$unit_size]]
-  out$.sample_id <- NA_integer_
+  out$.sample_id <- rep(NA_integer_, nrow(out))
   out
 }

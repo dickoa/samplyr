@@ -3436,3 +3436,22 @@ test_that("as_svrepdesign() rejects the ineligible row of a pool of unknowns in 
     class = "samplyr_error_stack_frames_membership"
   )
 })
+
+test_that("a finalized reserve below a Poisson first stage is not exported", {
+  skip_if_not_installed("survey")
+  frame <- data.frame(ea = rep(1:20, each = 10L), hh = 1:200)
+  listed <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(frac = 0.5, method = "bernoulli") |>
+    add_stage() |>
+    draw(n = 4, reserve = 2) |>
+    execute(frame, seed = 12)
+  listed$code <- 1
+  settled <- execute(listed, response_status = code)
+  class <- "samplyr_error_multistage_poisson_stage1"
+  expect_error(as_svydesign(settled), class = class)
+  for (type in c("auto", "JKn", "bootstrap", "subbootstrap")) {
+    expect_error(as_svrepdesign(settled, type = type), class = class)
+  }
+})

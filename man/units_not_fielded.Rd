@@ -61,17 +61,23 @@ can remain unknown, such as a school never confirmed to be open.
 }
 
 \section{Export}{
-Once the last stage is drawn, \code{\link[=as_svydesign]{as_svydesign()}} and \code{\link[=as_svrepdesign]{as_svrepdesign()}}
-export the sample by ultimate clusters, as for a finalized reserve.
-Before the last stage is drawn, both stop with an error. A sample in
-which every unit was fielded is exported as if it had not been recorded.
+Once the last stage is drawn, \code{\link[=as_svydesign]{as_svydesign()}} exports every stage of the
+sample, and \code{\link[=as_svrepdesign]{as_svrepdesign()}} replicates it by ultimate clusters. Before
+the last stage is drawn, both stop with an error. A sample in which every
+unit was fielded is exported as if it had not been recorded.
 Each unit coded 2, 3 or 4 is exported as one row with its frame columns
 and its code, at its weight through its stage times its \code{unit_size}. The
 columns of later stages and of joined outcomes are \code{NA}. A unit of the
 first stage is a separate primary unit in its stratum, and a unit of a
-later stage is in its primary unit. A unit selected with certainty is a
-separate census stratum, with no first-stage variance, and has its full
-weight in every replicate.
+later stage is in its primary unit. At the stages below its own, the row
+is one unit selected out of one, and adds no variance. A unit selected
+with certainty is a separate census stratum, with no first-stage variance,
+and has its full weight in every replicate.
+
+The linearized variance does not include the variation due to
+nonresponse, so it tends to be too small when a large share of the units
+of a stage is selected and many are not fielded. \code{stages = 1} gives the
+ultimate-cluster variance (\code{\link[=as_svydesign]{as_svydesign()}}).
 
 Until an adjustment moves it, the weight of those rows is left out of
 estimates, which require \code{na.rm = TRUE}. The export warns of each pool
@@ -92,8 +98,8 @@ not recorded, because its rows remain in the sample with their codes, as
 described in \code{vignette("survey-analysis")}.
 
 While a unit is not fielded, the \code{"rwyb"}, \code{"mrbbootstrap"} and
-generalized replicates are not available, because they build the stages
-one by one and a unit not fielded has no rows at the stages below it.
+generalized replicates are not available, because they replicate every
+stage and do not support a unit without rows at the stages below it.
 For the same reason an occasion, \code{\link[=share_weights]{share_weights()}}, \code{\link[=stack_frames]{stack_frames()}} and
 \code{\link[=varcomp]{varcomp()}} stop with an error. When every unit was fielded, they run as
 on a sample that was not recorded. \code{\link[=variance_estimators]{variance_estimators()}} reports the

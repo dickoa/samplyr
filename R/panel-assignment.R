@@ -116,7 +116,10 @@
 #' stratified by quota block instead, with the size of each block as finite
 #' population correction. In the export by ultimate clusters,
 #' [as_svydesign()] does not accept a `pps` specification, and an occasion
-#' with a single primary unit cannot be exported.
+#' with a single primary unit cannot be exported. An occasion of a master
+#' whose first stage is drawn by `bernoulli` or `pps_poisson` requires
+#' `type = "gen_boot"` or `"fay_gen_rep"` in [as_svrepdesign()], and a window
+#' of such occasions cannot be exported.
 #'
 #' With `method`, [as_svydesign()] exports the occasion through
 #' [survey::twophase()], with the activation as the second phase. This export

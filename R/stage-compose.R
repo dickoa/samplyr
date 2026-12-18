@@ -41,7 +41,14 @@ sample_every_unit_rows <- function(x, design, stages) {
   if (any(vapply(records, function(r) is_null(r$rows), logical(1)))) {
     return(NULL)
   }
-  export_rows(x, design, stages, every_level = TRUE, notify = FALSE)
+  export_rows(
+    x,
+    design,
+    stages,
+    every_level = TRUE,
+    unfielded = TRUE,
+    notify = FALSE
+  )
 }
 
 #' What execution recorded about the empty pools of a stage

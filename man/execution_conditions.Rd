@@ -419,6 +419,9 @@ this error on the two-phase export of an occasion whose later stages are
 not all drawn.}
 \item{\code{samplyr_error_occasion_one_unit}}{\code{\link[=as_svydesign]{as_svydesign()}} stops with this
 error on an occasion with a single primary unit.}
+\item{\code{samplyr_error_occasion_poisson}}{\code{\link[=as_svydesign]{as_svydesign()}} and the generic
+types of \code{\link[=as_svrepdesign]{as_svrepdesign()}} stop with this error on an occasion whose
+primary units are drawn by Poisson sampling.}
 \item{\code{samplyr_error_reserve_unsettled}}{\code{\link[=as_svydesign]{as_svydesign()}} and the other
 exports stop with this error on a sample whose reserve is not finalized.}
 \item{\code{samplyr_error_sample_incomplete}}{\code{\link[=design_effect]{design_effect()}} and

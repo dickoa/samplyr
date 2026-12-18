@@ -299,10 +299,11 @@ in the full export, unless its treatment is set with
 An occasion returned by \code{execute(master, period = )} is exported by
 ultimate clusters, with the stage-1 units of the master as clusters and its
 stage-1 strata, or as two phases with \code{method} (\link{panel_assignment}). A
-reserve finalized with \code{response_status}, and a sample that records the
-units not fielded, are exported by ultimate clusters, with rows added for
-the units found ineligible and for nonrespondents (\link{reserve_lists},
-\link{units_not_fielded}). Finalize a reserve before exporting it. A sample from
+reserve finalized with \code{response_status} is exported by ultimate clusters,
+with rows added for the units found ineligible and for nonrespondents
+(\link{reserve_lists}). Finalize a reserve before exporting it. A sample that
+records units not fielded is exported with a row for each of them
+(\link{units_not_fielded}). A sample from
 \code{\link[=share_weights]{share_weights()}} is exported as its links between source and target
 units, as described there.
 }

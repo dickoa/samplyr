@@ -85,6 +85,7 @@ check_activation_phase1_supported <- function(
     function(i) design$stages[[i]]$draw_spec$method,
     character(1)
   )
+  poisson <- is_poisson_stage(design, stages_executed[1])
   abort_samplyr(
     c(
       "An occasion of a master drawn with method{?s} {.val {unique(methods)}}
@@ -95,8 +96,13 @@ check_activation_phase1_supported <- function(
              equal probabilities and a fixed sample size.",
       "i" = "Only the variance is affected, and the weights in {.field .weight}
              are unchanged.",
-      "i" = "Omit {.arg method} for the export by ultimate clusters, or export
-             the master with {.code as_svydesign(master)}."
+      "i" = if (poisson) {
+        "Use {.code as_svrepdesign(x, type = \"gen_boot\")}, which replicates
+         the Poisson stage and the activation."
+      } else {
+        "Omit {.arg method} for the export by ultimate clusters, or export the
+         master with {.code as_svydesign(master)}."
+      }
     ),
     class = "samplyr_error_occasion_phase1_pps",
     call = call
@@ -431,6 +437,10 @@ build_activation_ultimate_cluster <- function(
   stages <- prev_phase$stages %||% get_stages_executed(prev_phase$sample)
   # A unit the master lost has a zero total in the occasions that activate it.
   df <- occasion_export_rows(x, prev_phase$sample, design, stages, call = call)
+  master <- as.data.frame(prev_phase$sample)
+  if (!all(stage1_sure_rows(master, design, stages))) {
+    check_occasion_poisson(x, design, stages[1], call = call)
+  }
   spec <- export_stage_spec(df, design, stages[1])
   entry <- spec$stage[[1]]
   # A window repeats a unit over its occasions, and the unit is the cluster.
@@ -489,6 +499,9 @@ build_activation_ultimate_cluster <- function(
   df <- sure$df
   entry <- sure$entry
   vars <- sure$vars
+  if (any(sure$sure)) {
+    check_occasion_poisson(x, design, stages[2], call = call)
+  }
   # A certainty unit with nothing selected inside it is fixed across samples
   # and forms a separate census stratum.
   if (any(census)) {
@@ -624,6 +637,48 @@ build_activation_ultimate_cluster <- function(
     return(list(design = result, spec = spec, ratio = ratio))
   }
   apply_window_ratio(result, ratio)
+}
+
+#' Stop with an error for an occasion whose ultimate clusters are the units of
+#' a Poisson stage
+#'
+#' The number of those units is random, and the variance with replacement
+#' omits that part. A master whose primary units are all certain has none.
+#' @noRd
+check_occasion_poisson <- function(x, design, stage, call = caller_env()) {
+  if (!is_poisson_stage(design, stage)) {
+    return(invisible(NULL))
+  }
+  window <- is_occasion_window(x)
+  abort_samplyr(
+    c(
+      "This sample contains {sample_occasion_phrase(x)}, and its export by
+       ultimate clusters requires primary units drawn with a fixed sample
+       size.",
+      "x" = "The sample size of {stage_token(design, stage)} of the master, a
+             Poisson stage, is random, and the variance would omit its
+             variation.",
+      "i" = if (window) {
+        "Return each occasion separately, with {.code execute(master, period =
+         )}, and export it with {.code as_svrepdesign(x, type =
+         \"gen_boot\")} or {.code \"fay_gen_rep\"}."
+      } else {
+        "Use {.code as_svrepdesign(x, type = \"gen_boot\")} or {.code
+         \"fay_gen_rep\"}, which replicate the Poisson stage and the
+         activation."
+      },
+      "i" = "Only the variance is affected, and the weights in {.field .weight}
+             are unchanged."
+    ),
+    class = "samplyr_error_occasion_poisson",
+    call = call
+  )
+}
+
+#' Is the sample size of a stage random, as in Poisson sampling?
+#' @noRd
+is_poisson_stage <- function(design, stage) {
+  identical(survey_stage_kind(design$stages[[stage]]$draw_spec), "rs_poisson")
 }
 
 #' The quota blocks of an occasion of a census master

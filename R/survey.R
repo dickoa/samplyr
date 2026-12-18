@@ -276,10 +276,11 @@
 #' An occasion returned by `execute(master, period = )` is exported by
 #' ultimate clusters, with the stage-1 units of the master as clusters and its
 #' stage-1 strata, or as two phases with `method` ([panel_assignment]). A
-#' reserve finalized with `response_status`, and a sample that records the
-#' units not fielded, are exported by ultimate clusters, with rows added for
-#' the units found ineligible and for nonrespondents ([reserve_lists],
-#' [units_not_fielded]). Finalize a reserve before exporting it. A sample from
+#' reserve finalized with `response_status` is exported by ultimate clusters,
+#' with rows added for the units found ineligible and for nonrespondents
+#' ([reserve_lists]). Finalize a reserve before exporting it. A sample that
+#' records units not fielded is exported with a row for each of them
+#' ([units_not_fielded]). A sample from
 #' [share_weights()] is exported as its links between source and target
 #' units, as described there.
 #'
@@ -399,7 +400,9 @@ as_svydesign.tbl_sample <- function(
     reason = "to convert a tbl_sample to a survey design object."
   )
 
-  if (holds_settled_reserve(x) || holds_unfielded_units(x)) {
+  recorded <- holds_unfielded_units(x)
+  by_ultimate <- is.numeric(stages) && identical(as.double(stages), 1)
+  if (holds_settled_reserve(x) || (recorded && by_ultimate)) {
     check_reserve_export_route(x, "as_svydesign")
     check_stages_ultimate_only(stages, ultimate_route_label(x))
     check_forwarded_args(
@@ -426,7 +429,7 @@ as_svydesign.tbl_sample <- function(
     systematic_stages <- systematic_approximated_stages(
       get_design(x),
       get_stages_executed(x)[1],
-      export_rows(x, notify = FALSE),
+      export_rows(x, unfielded = TRUE, notify = FALSE),
       sample = x
     )
     check_systematic_variance(
@@ -446,6 +449,10 @@ as_svydesign.tbl_sample <- function(
       systematic_variance,
       "ultimate_cluster"
     ))
+  }
+
+  if (recorded) {
+    check_disposition_export_route(x, "as_svydesign")
   }
 
   # Export shared weights through source-target contributions.
@@ -614,6 +621,12 @@ as_svydesign.tbl_sample <- function(
 
   design <- get_design(x)
   stages_executed <- get_stages_executed(x)
+  if (recorded) {
+    check_unfielded_pps(list(...)[["pps"]])
+    if (is_null(stages)) {
+      check_unfielded_poisson(design, stages_executed)
+    }
+  }
 
   # Inspect every contributing phase for systematic approximation, on the
   # rows read for the export. The rows of an occasion are read below.
@@ -621,7 +634,13 @@ as_svydesign.tbl_sample <- function(
     design,
     stages_executed,
     if (is_null(occasion_route)) {
-      export_rows(x, design, stages_executed, notify = FALSE)
+      export_rows(
+        x,
+        design,
+        stages_executed,
+        unfielded = TRUE,
+        notify = FALSE
+      )
     } else {
       as.data.frame(x)
     },
@@ -749,13 +768,17 @@ as_svydesign.tbl_sample <- function(
     check_systematic()
     record_systematic(result)
   } else {
-    record_systematic(build_singlephase_svydesign(
+    result <- build_singlephase_svydesign(
       x,
       dots = list(...),
       nest = nest,
       relax_pps_for_bootstrap = FALSE,
       stages = stages
-    ))
+    )
+    for (held in sample_dispositions(x)) {
+      warn_disposition_no_fielded(held)
+    }
+    record_systematic(result)
   }
 }
 
@@ -804,7 +827,7 @@ build_singlephase_svydesign <- function(
   rlang::local_error_call(caller_env())
   design <- get_design(x)
   stages_executed <- get_stages_executed(x)
-  df <- export_rows(x, design, stages_executed)
+  df <- export_rows(x, design, stages_executed, unfielded = TRUE)
   if (!is_null(stages)) {
     return(build_stages_svydesign(
       x,
@@ -1507,7 +1530,7 @@ as_svrepdesign.tbl_sample <- function(
     systematic_stages <- systematic_approximated_stages(
       get_design(x),
       get_stages_executed(x)[1],
-      export_rows(x, notify = FALSE),
+      export_rows(x, unfielded = TRUE, notify = FALSE),
       sample = x
     )
     check_systematic_variance(

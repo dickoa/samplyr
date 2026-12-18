@@ -73,9 +73,9 @@
 #' Occasions returned by `execute(master, period = )`, samples with shared
 #' weights, and designs with a reserve and their samples cannot be passed as `x` or as `frame`, because
 #' their exports follow other rules, given in [panel_assignment],
-#' [share_weights()] and [reserve_lists]. A sample with units recorded as
-#' not fielded is reported for its export by ultimate clusters
-#' ([units_not_fielded]).
+#' [share_weights()] and [reserve_lists]. For a sample with units recorded as
+#' not fielded, the replicate types are reported for their export by ultimate
+#' clusters ([units_not_fielded]).
 #'
 #' The report applies the same rules as the exports, and the package tests
 #' compare it with the conditions the exports raise on executed samples. It
@@ -1784,7 +1784,7 @@ realized_later_census <- function(design, traits, sample) {
 #' @noRd
 report_export_rows <- function(sample) {
   tryCatch(
-    export_rows(sample, notify = FALSE),
+    export_rows(sample, unfielded = TRUE, notify = FALSE),
     samplyr_error = null_unless_internal
   ) %||%
     as.data.frame(sample)
@@ -3007,8 +3007,9 @@ replicated_sample_row <- function(row, sample) {
 #'
 #' `NULL` when the sample is exported by its ordinary route. Otherwise `kind`
 #' is "lost" (a continuation that lost its record), "early" (the last stage
-#' is not drawn yet) or "ultimate" (by ultimate clusters), with the facts
-#' of that export that the report requires. A later phase drawn from a recorded
+#' is not drawn yet), "poisson" (a Poisson stage rules out the export, with
+#' the class of its error) or "ultimate" (by ultimate clusters), with the
+#' facts of that export that the report requires. A later phase drawn from a recorded
 #' sample is "earlier", which `variance_estimators()` sets itself.
 #' @noRd
 recorded_export_route <- function(x) {
@@ -3031,16 +3032,27 @@ recorded_export_route <- function(x) {
     },
     logical(1)
   ))
-  svy <- suppressWarnings(
-    build_reserve_svydesign(
-      x,
-      nest = TRUE,
-      dots = list(),
-      fn_name = "variance_estimators",
-      check_lonely = FALSE
+  svy <- tryCatch(
+    suppressWarnings(
+      build_reserve_svydesign(
+        x,
+        nest = TRUE,
+        dots = list(),
+        fn_name = "variance_estimators",
+        check_lonely = FALSE
+      ),
+      classes = "samplyr_warning_disposition_no_fielded"
     ),
-    classes = "samplyr_warning_disposition_no_fielded"
+    samplyr_error_multistage_poisson_stage1 = identity,
+    samplyr_error_multistage_poisson_later = identity
   )
+  if (inherits(svy, "condition")) {
+    return(list(
+      kind = "poisson",
+      class = class(svy)[[1]],
+      no_fielded = no_fielded
+    ))
+  }
   # The replicates resample the strata that are not census strata.
   drawn <- !attr(svy, "samplyr_census_rows")
   strata <- svy$strata[[1]][drawn]
@@ -3059,12 +3071,46 @@ recorded_export_route <- function(x) {
   )
 }
 
+#' How the linearization of a recorded sample answers its row
+#'
+#' The export represents every stage, as without a record, so the row is the
+#' ordinary one. Only the alternative to a Poisson stage differs, because RWYB
+#' does not support a recorded sample.
+#' @noRd
+recorded_taylor_row <- function(row, route) {
+  poisson <- c(
+    "samplyr_error_multistage_poisson_stage1",
+    "samplyr_error_multistage_poisson_later"
+  )
+  if (row$class %in% poisson) {
+    row$note <- "survey has no multi-stage linearization with a Poisson stage"
+    if (!identical(route$kind, "poisson")) {
+      row$note <- paste0(
+        row$note,
+        ". With `stages = 1`, the sample is exported by ultimate clusters"
+      )
+    }
+  }
+  if (!identical(row$status, "unsupported") && isTRUE(route$no_fielded)) {
+    risk <- "A pool has units not fielded and no fielded unit, so its weight is
+             excluded from estimates (samplyr_warning_disposition_no_fielded)"
+    risk <- gsub("[[:space:]]+", " ", risk)
+    row$sample_risk <- if (is.na(row$sample_risk)) {
+      risk
+    } else {
+      paste(row$sample_risk, risk, sep = ". ")
+    }
+  }
+  row
+}
+
 #' How the export of a recorded sample answers each row
 #'
-#' In the ultimate-cluster export, the first stage is read as drawn with
-#' replacement and the stages below are included in the totals, so the types
-#' that replicate every stage are not supported and the others raise no
-#' warning about the first stage.
+#' The linearization represents every stage. The replicates are by ultimate
+#' clusters, where the first stage is read as drawn with replacement and the
+#' stages below are included in the totals, so the types that replicate every
+#' stage are not supported and the others raise no warning about the first
+#' stage.
 #' @noRd
 recorded_sample_row <- function(row, route) {
   if (identical(row$status, "not_applicable")) {
@@ -3098,6 +3144,9 @@ recorded_sample_row <- function(row, route) {
       )
     ))
   }
+  if (identical(row$estimator, "Taylor linearization")) {
+    return(recorded_taylor_row(row, route))
+  }
   every_stage <- c(
     "Multistage rescaled bootstrap",
     "Rao-Wu-Yue-Beaumont bootstrap",
@@ -3116,8 +3165,19 @@ recorded_sample_row <- function(row, route) {
     return(refused_by_sample(
       row,
       "samplyr_error_survey_argument",
-      "`pps` is not available by ultimate clusters, where the first stage is
-       treated as drawn with replacement"
+      "A joint matrix describes the first stage alone, and the export of units
+       not fielded requires every stage"
+    ))
+  }
+  if (
+    identical(route$kind, "poisson") &&
+      !identical(row$estimator, "Random groups")
+  ) {
+    return(refused_by_sample(
+      row,
+      route$class,
+      "By ultimate clusters, the variance of the random sample size of a
+       Poisson stage would be omitted"
     ))
   }
   # survey's own rules on the ultimate clusters' strata.
@@ -3173,7 +3233,6 @@ recorded_sample_row <- function(row, route) {
     ))
   }
   ruled <- c(
-    "Taylor linearization",
     "Jackknife (JK1)",
     lonely_refused,
     half_samples,
@@ -3200,13 +3259,6 @@ recorded_sample_row <- function(row, route) {
       "samplyr_warning_lonely_psu"
     )
   )
-  if (
-    identical(row$estimator, "Taylor linearization") &&
-      route$genuine_lonely &&
-      identical(getOption("survey.lonely.psu", "fail"), "fail")
-  ) {
-    stated <- c(stated, "samplyr_warning_lonely_psu")
-  }
   if (route$no_fielded) {
     stated <- c(stated, "samplyr_warning_disposition_no_fielded")
   }

@@ -1272,6 +1272,88 @@ test_that("an occasion total's variance is positive and ignores the outcome's le
   expect_equal(coef(approx)[[1]], coef(survey::svytotal(~y, svy))[[1]])
 })
 
+## A master whose primary units are drawn by Poisson sampling
+
+test_that("an occasion of a Poisson master is exported by the generalized types only", {
+  skip_if_not_installed("survey")
+  skip_if_not_installed("svrep")
+  frame <- data.frame(id = 1:60)
+  design <- sampling_design() |> draw(frac = 0.5, method = "bernoulli")
+  count_se <- function(svy) {
+    total <- survey::svytotal(~ I(0 * .weight + 1), svy)
+    as.numeric(survey::SE(total))
+  }
+  for (seed in 1:3) {
+    master <- execute(design, frame, seed = seed, panels = subrounds(4))
+    one <- execute(master, period = 1, subround = 1)
+    window <- execute(master, period = 1)
+    for (s in list(one, window)) {
+      class <- "samplyr_error_occasion_poisson"
+      expect_error(as_svydesign(s), class = class)
+      for (type in c("auto", "JKn", "bootstrap", "subbootstrap")) {
+        expect_error(as_svrepdesign(s, type = type), class = class)
+      }
+    }
+    expect_error(
+      as_svydesign(one, method = "approx"),
+      "gen_boot",
+      class = "samplyr_error_occasion_phase1_pps"
+    )
+    # Closed form: the count varies with the master's size alone, whose
+    # estimated variance is the sum of (1 - p) / p^2 over the master.
+    fay <- as_svrepdesign(one, type = "fay_gen_rep")
+    expect_equal(count_se(fay), sqrt(nrow(master) * 0.5 / 0.5^2))
+  }
+})
+
+test_that("a Poisson stage below a certainty unit of the master is not an ultimate cluster", {
+  skip_if_not_installed("survey")
+  frame <- data.frame(
+    region = rep(c("A", "B"), c(400, 80)),
+    ea = rep(1:24, each = 20),
+    hh = 1:480
+  )
+  occasion <- function(n, panel_stage) {
+    sampling_design() |>
+      add_stage() |>
+      stratify_by(region) |>
+      cluster_by(ea) |>
+      draw(n = n) |>
+      add_stage() |>
+      cluster_by(hh) |>
+      draw(frac = 0.5, method = "bernoulli") |>
+      execute(
+        frame,
+        seed = 1,
+        panels = subrounds(2),
+        panel_stage = panel_stage
+      ) |>
+      execute(period = 1, subround = 1)
+  }
+  expect_error(
+    as_svydesign(occasion(c(A = 8, B = Inf), 2)),
+    class = "samplyr_error_occasion_poisson"
+  )
+  # Below sampled units, and below units that rotate, the Poisson draws are
+  # included in the totals of the primary units.
+  expect_s3_class(as_svydesign(occasion(c(A = 8, B = 3), 2)), "survey.design2")
+  expect_s3_class(
+    as_svydesign(occasion(c(A = 8, B = Inf), 1)),
+    "survey.design2"
+  )
+})
+
+test_that("an occasion of a Poisson master that took every unit is exported", {
+  skip_if_not_installed("survey")
+  one <- sampling_design() |>
+    draw(frac = 1, method = "bernoulli") |>
+    execute(data.frame(id = 1:40), seed = 1, panels = subrounds(4)) |>
+    execute(period = 1, subround = 1)
+  total <- survey::svytotal(~ I(0 * .weight + 1), as_svydesign(one))
+  expect_equal(as.numeric(coef(total)), 40)
+  expect_equal(as.numeric(survey::SE(total)), 0)
+})
+
 ## An occasion that activates every panel is the master's own design
 
 test_that("an occasion activating every panel is exported as its master", {

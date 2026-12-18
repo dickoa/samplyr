@@ -97,7 +97,12 @@ test_that("the nonempty replicate of a stack with empty replicates is finalized"
     code_take(dplyr::filter(stack, .replicate == 1), 2L),
     response_status = code
   )
-  expect_no_error(as_svydesign(settled))
+  expect_identical(c(table(settled$ea)), c("2" = 2L, "20" = 2L))
+  # The export reads one replicate, and is rejected for its Poisson stage.
+  expect_error(
+    as_svydesign(settled),
+    class = "samplyr_error_multistage_poisson_stage1"
+  )
 })
 
 test_that("a replicate shared to its targets exports like a lone sample", {

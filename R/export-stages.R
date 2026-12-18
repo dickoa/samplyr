@@ -159,7 +159,7 @@ check_stage_export_support <- function(
 #' Systematic stages approximated by a stage-truncated export
 #' @noRd
 stage_export_systematic_stages <- function(x, design, executed, stages) {
-  df <- export_rows(x, design, executed, notify = FALSE)
+  df <- export_rows(x, design, executed, unfielded = TRUE, notify = FALSE)
   out <- systematic_approximated_stages(design, stages, df, sample = x)
   if (length(stages) < length(executed)) {
     units <- stage_export_units(df, design, executed, stages, notify = FALSE)

@@ -418,6 +418,9 @@
 #'     not all drawn.}
 #'   \item{`samplyr_error_occasion_one_unit`}{[as_svydesign()] stops with this
 #'     error on an occasion with a single primary unit.}
+#'   \item{`samplyr_error_occasion_poisson`}{[as_svydesign()] and the generic
+#'     types of [as_svrepdesign()] stop with this error on an occasion whose
+#'     primary units are drawn by Poisson sampling.}
 #'   \item{`samplyr_error_reserve_unsettled`}{[as_svydesign()] and the other
 #'     exports stop with this error on a sample whose reserve is not finalized.}
 #'   \item{`samplyr_error_sample_incomplete`}{[design_effect()] and

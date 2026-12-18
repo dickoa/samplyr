@@ -119,7 +119,10 @@ strata. An occasion of a one-stage master that selected every unit is
 stratified by quota block instead, with the size of each block as finite
 population correction. In the export by ultimate clusters,
 \code{\link[=as_svydesign]{as_svydesign()}} does not accept a \code{pps} specification, and an occasion
-with a single primary unit cannot be exported.
+with a single primary unit cannot be exported. An occasion of a master
+whose first stage is drawn by \code{bernoulli} or \code{pps_poisson} requires
+\code{type = "gen_boot"} or \code{"fay_gen_rep"} in \code{\link[=as_svrepdesign]{as_svrepdesign()}}, and a window
+of such occasions cannot be exported.
 
 With \code{method}, \code{\link[=as_svydesign]{as_svydesign()}} exports the occasion through
 \code{\link[survey:twophase]{survey::twophase()}}, with the activation as the second phase. This export

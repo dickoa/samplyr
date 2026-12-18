@@ -133,9 +133,9 @@ later phase are assessed as for a design.
 Occasions returned by \code{execute(master, period = )}, samples with shared
 weights, and designs with a reserve and their samples cannot be passed as \code{x} or as \code{frame}, because
 their exports follow other rules, given in \link{panel_assignment},
-\code{\link[=share_weights]{share_weights()}} and \link{reserve_lists}. A sample with units recorded as
-not fielded is reported for its export by ultimate clusters
-(\link{units_not_fielded}).
+\code{\link[=share_weights]{share_weights()}} and \link{reserve_lists}. For a sample with units recorded as
+not fielded, the replicate types are reported for their export by ultimate
+clusters (\link{units_not_fielded}).
 
 The report applies the same rules as the exports, and the package tests
 compare it with the conditions the exports raise on executed samples. It

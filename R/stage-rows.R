@@ -142,12 +142,16 @@ check_export_primary_units <- function(
 #' stage on it is a placeholder, not a unit selected at any stage, and the
 #' `zero_from` attribute gives that stage for each row, `NA` for a row of
 #' the sample, so a count of a stage's selections can exclude them.
+#'
+#' `unfielded` adds a row in the same form for each unit recorded as not
+#' fielded (`unfielded_stage_rows()`), with its weight in final units.
 #' @noRd
 export_rows <- function(
   x,
   design = get_design(x),
   stages = get_stages_executed(x),
   every_level = FALSE,
+  unfielded = FALSE,
   notify = TRUE,
   call = caller_env()
 ) {
@@ -179,6 +183,13 @@ export_rows <- function(
     drawn <- add_draw_emptied_units(x, design, stages, df)
     zero_from <- c(zero_from, drawn$zero_from)
     df <- drawn$df
+  }
+  if (unfielded) {
+    for (held in sample_dispositions(x)) {
+      added <- unfielded_stage_rows(df, held, stages)
+      df <- vctrs::vec_rbind(df, added)
+      zero_from <- c(zero_from, rep(held$stage + 1L, nrow(added)))
+    }
   }
   df <- mark_placeholder_wr_stages(df, zero_from, design, stages)
   check_export_primary_units(x, design, stages, df = df, call = call)

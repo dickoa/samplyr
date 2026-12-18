@@ -723,7 +723,8 @@ test_that("the record is kept through a replicated stage to the next stage", {
     sample_dispositions(recorded)[["1"]]$units
   )
   one <- dplyr::filter(persons_stack, .replicate == 2)
-  expect_equal(sum(weights(as_svydesign(one))), 2 * sum(frame$households))
+  svy <- as_svydesign(one, stages = 1:2)
+  expect_equal(sum(weights(svy)), 2 * sum(frame$households))
 })
 
 test_that("replicates of a finalized reserve keep its finalization", {
@@ -1222,7 +1223,7 @@ test_that("a certainty unit not fielded has its full weight in every replicate",
   expect_identical(held$ea_id, 1L)
   expect_true(held$.certainty_1)
   taylor <- suppressWarnings(
-    as_svydesign(s2),
+    as_svydesign(s2, stages = 1),
     classes = "samplyr_warning_lonely_psu"
   )
   se <- function(svy) {
@@ -1444,58 +1445,262 @@ test_that("a drawn stratum of one primary unit is rejected by both report and ex
   }
 })
 
-test_that("a recorded Poisson sample reports no error class on the rows it exports", {
+test_that("a Poisson stage whose units are ultimate clusters is rejected by export and report", {
+  # The weights of a Bernoulli first stage sum to a random total, and the
+  # export gave that total a standard error of 0.
   skip_if_not_installed("survey")
-  frame <- data.frame(ea = 1:16, h = rep(c("B", "C"), each = 8L), size = 5L)
+  frame <- data.frame(ea = 1:24, h = rep(c("A", "B"), c(20L, 4L)), size = 10L)
   frame$mos <- 1 + (frame$ea * 3L) %% 5L
-  listing <- data.frame(ea = rep(frame$ea, each = 5L), hh = 1:80)
-  design <- sampling_design() |>
-    stratify_by(h) |>
-    cluster_by(ea) |>
-    draw(n = 3, method = "pps_poisson", mos = mos, on_empty = "silent") |>
-    add_stage() |>
-    draw(n = 3)
-  areas <- suppressMessages(execute(
-    design,
-    frame,
-    stages = 1,
-    seed = 12,
-    frame_digest = "none"
-  ))
-  areas$status <- ifelse(
-    seq_len(nrow(areas)) == 1L,
-    "noninterview",
-    "interview"
+  listing <- data.frame(ea = rep(frame$ea, each = 10L), hh = 1:240)
+  build <- function(first, second, codes = c(2, 1)) {
+    s1 <- sampling_design() |>
+      add_stage() |>
+      cluster_by(ea) |>
+      first() |>
+      add_stage() |>
+      second() |>
+      execute(frame, stages = 1, seed = 12)
+    s1$status <- rep_len(codes[2], nrow(s1))
+    s1$status[1] <- codes[1]
+    recorded <- execute(s1, response_status = status, unit_size = size)
+    execute(recorded, listing, seed = 13)
+  }
+  bernoulli <- function(d) draw(d, frac = 0.5, method = "bernoulli")
+  poisson <- function(d) draw(d, n = 12, method = "pps_poisson", mos = mos)
+  srs <- function(d) draw(d, n = 8)
+  take_all <- function(d) draw(stratify_by(d, h), n = c(A = 5, B = Inf))
+  four <- function(d) draw(d, n = 4)
+  stage1 <- "samplyr_error_multistage_poisson_stage1"
+  later <- "samplyr_error_multistage_poisson_later"
+  cases <- list(
+    bernoulli = list(build(bernoulli, four), stage1),
+    pps_poisson = list(build(poisson, four), stage1),
+    below_certainty = list(build(take_all, bernoulli), later),
+    # Below a sampled unit the Poisson draws are included in its total.
+    below_sampled = list(build(srs, bernoulli), NA_character_)
   )
-  recorded <- execute(areas, response_status = status, unit_size = size)
-  s <- execute(recorded, listing, seed = 13, frame_digest = "none")
-  report <- variance_estimators(s)
-  exported <- report[report$status != "unsupported", ]
-  expect_setequal(
-    exported$estimator,
-    c(
-      "Taylor linearization",
-      "Stratified jackknife (JKn)",
-      "Balanced repeated replication",
-      "Fay's balanced repeated replication",
-      "Bootstrap",
-      "Rescaled bootstrap"
+  keys <- c("linearization", "JKn", "BRR", "bootstrap", "subbootstrap")
+  checked <- character(0)
+  for (case in names(cases)) {
+    s <- cases[[case]][[1]]
+    class <- cases[[case]][[2]]
+    report <- variance_estimators(s)
+    taylor <- report[report$estimator == "Taylor linearization", ]
+    if (is.na(class)) {
+      expect_s3_class(as_svydesign(s, stages = 1), "survey.design2")
+      expect_error(as_svydesign(s), "stages = 1", class = later)
+      expect_identical(taylor$class, later)
+      checked <- c(checked, case)
+      next
+    }
+    expect_error(as_svydesign(s), class = class)
+    expect_error(as_svydesign(s, stages = 1), class = class)
+    expect_identical(taylor$class, class)
+    for (type in c("auto", "JK1", "JKn", "BRR", "bootstrap", "subbootstrap")) {
+      expect_error(as_svrepdesign(s, type = type), class = class)
+    }
+    for (key in intersect(keys, names(ve_labels))) {
+      row <- report[report$estimator == ve_labels[[key]], ]
+      expect_null(
+        ve_disagreement(row, ve_outcome(key, s, NULL)),
+        label = paste(case, key)
+      )
+    }
+    checked <- c(checked, case)
+  }
+  expect_setequal(checked, names(cases))
+  # With every unit fielded, the route that replicates each stage remains.
+  fielded <- build(bernoulli, four, codes = c(1, 1))
+  expect_s3_class(
+    as_svrepdesign(fielded, type = "rwyb", replicates = 10),
+    "svyrep.design"
+  )
+})
+
+## The export of every stage
+
+# The variance of the total of a three-stage sample drawn by SRSWOR at each
+# stage (Sarndal et al. 1992, sec. 4.4), from the frames and the codes alone.
+# A unit not fielded has a known total, `size` times `value`, and adds no
+# variance below its stage. No code is shared with the export.
+disp_hand_total <- function(s, value) {
+  srs <- function(t, below, n_pop) {
+    n <- length(t)
+    between <- if (n < n_pop) n_pop^2 * (1 - n / n_pop) * var(t) / n else 0
+    c(n_pop / n * sum(t), between + n_pop / n * sum(below))
+  }
+  ea <- function(i) {
+    size <- s$ea_frame$size[s$ea_frame$ea == i]
+    if (s$eas$ea_code[s$eas$ea == i] != 1) {
+      return(c(size * value, 0))
+    }
+    srs(s$rows$y[s$rows$ea == i], 0, size)
+  }
+  commune <- function(i) {
+    if (s$communes$code[s$communes$commune == i] != 1) {
+      return(c(s$frame$size[s$frame$commune == i] * value, 0))
+    }
+    parts <- vapply(s$eas$ea[s$eas$commune == i], ea, numeric(2))
+    srs(parts[1, ], parts[2, ], sum(s$ea_frame$commune == i))
+  }
+  region <- function(r) {
+    parts <- vapply(
+      s$communes$commune[s$communes$region == r],
+      commune,
+      numeric(2)
     )
+    srs(parts[1, ], parts[2, ], sum(s$frame$region == r))
+  }
+  rowSums(vapply(unique(s$frame$region), region, numeric(2)))
+}
+
+# Region C is taken whole. Communes are lost at stage 1 and EAs at stage 2.
+disp_three_srs <- function(seed) {
+  ea_frame <- data.frame(
+    commune = rep(1:16, each = 4L),
+    ea = 1:64,
+    size = 4L + (1:64 * 7L) %% 5L
   )
-  expect_true(all(is.na(exported$class)))
-  expect_s3_class(as_svydesign(s), "survey.design2")
-  boot <- as_svrepdesign(s, type = "bootstrap", replicates = 20)
-  expect_s3_class(boot, "svyrep.design")
-  # The same draw without a record keeps the ordinary Poisson errors.
-  ordinary <- variance_estimators(execute(
-    design,
-    list(frame, listing),
-    seed = 12,
-    frame_digest = "none"
-  ))
-  expect_identical(
-    ordinary$class[ordinary$estimator == "Bootstrap"],
-    "samplyr_error_poisson_replicates"
+  region <- rep(c("A", "B", "C"), c(7L, 6L, 3L))
+  ea_frame$region <- region[ea_frame$commune]
+  frame <- data.frame(
+    region = region,
+    commune = 1:16,
+    size = as.integer(tapply(ea_frame$size, ea_frame$commune, sum))
+  )
+  listing <- ea_frame[rep(1:64, ea_frame$size), c("region", "commune", "ea")]
+  listing$hh <- seq_len(nrow(listing))
+  listing$y <- listing$commune + (listing$hh * 13L) %% 11L
+  communes <- sampling_design() |>
+    add_stage() |>
+    stratify_by(region) |>
+    cluster_by(commune) |>
+    draw(n = c(A = 4, B = 3, C = Inf)) |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 3) |>
+    add_stage() |>
+    draw(n = 2) |>
+    execute(frame, stages = 1, seed = seed)
+  first <- !duplicated(communes$region)
+  communes$code <- ifelse(first, ifelse(communes$region == "B", 4, 2), 1)
+  recorded <- execute(communes, response_status = code, unit_size = size)
+  names(ea_frame)[names(ea_frame) == "size"] <- "ea_size"
+  eas <- execute(recorded, ea_frame, stages = 2, seed = seed + 100)
+  eas$ea_code <- ifelse(!duplicated(eas$commune) & eas$commune %% 2 == 0, 2, 1)
+  recorded <- execute(eas, response_status = ea_code, unit_size = ea_size)
+  names(ea_frame)[names(ea_frame) == "ea_size"] <- "size"
+  list(
+    sample = execute(recorded, listing, seed = seed + 200),
+    frame = frame,
+    ea_frame = ea_frame,
+    communes = as.data.frame(communes),
+    eas = as.data.frame(eas)
+  )
+}
+
+test_that("the linearization of units not fielded equals the multi-stage variance by hand", {
+  skip_if_not_installed("survey")
+  withr::local_options(survey.lonely.psu = "fail")
+  lost_eas <- 0L
+  for (seed in 1:6) {
+    s <- disp_three_srs(seed)
+    s$rows <- as.data.frame(s$sample)
+    svy <- expect_no_warning(as_svydesign(s$sample))
+    expect_identical(ncol(svy$cluster), 3L)
+    lost_eas <- lost_eas + sum(s$eas$ea_code != 1)
+    # The lost units count as zero, then as 9 per household.
+    for (value in c(0, 9)) {
+      svy$variables$z <- ifelse(
+        is.na(svy$variables$hh),
+        value,
+        svy$variables$y
+      )
+      total <- survey::svytotal(~z, svy)
+      hand <- disp_hand_total(s, value)
+      expect_equal(unname(coef(total)), hand[1], info = seed)
+      expect_equal(as.numeric(vcov(total)), hand[2], info = seed)
+    }
+  }
+  expect_gt(lost_eas, 0L)
+})
+
+test_that("stages has the same meaning with and without units not fielded", {
+  skip_if_not_installed("survey")
+  s <- disp_three_srs(3)$sample
+  depth <- function(...) ncol(as_svydesign(s, ...)$cluster)
+  expect_identical(depth(), 3L)
+  expect_identical(depth(stages = 1), 1L)
+  expect_identical(depth(stages = 1:2), 2L)
+  expect_identical(depth(stages = 1:3), 3L)
+  correction <- function(...) as_svydesign(s, ...)$fpc$popsize
+  # The last kept stage has no correction, and the stages above keep theirs.
+  two <- correction(stages = 1:2)
+  region <- as_svydesign(s, stages = 1:2)$variables$region
+  expect_equal(unique(two[region == "A", 1]), 7)
+  expect_true(any(is.infinite(two[, 2])))
+  expect_error(
+    as_svydesign(s, stages = 2),
+    class = "samplyr_error_survey_argument"
+  )
+})
+
+test_that("one unit not fielded leaves the standard error close to the full sample", {
+  # 18 of 20 areas are drawn, so the ultimate clusters overstate it.
+  skip_if_not_installed("survey")
+  frame <- data.frame(ea = 1:20, size = 10L)
+  listing <- data.frame(ea = rep(1:20, each = 10L), hh = 1:200)
+  listing$y <- listing$ea * 5 + listing$hh %% 7
+  areas <- sampling_design() |>
+    cluster_by(ea) |>
+    draw(n = 18) |>
+    add_stage() |>
+    draw(n = 5) |>
+    execute(frame, stages = 1, seed = 5)
+  se <- function(svy) {
+    as.numeric(survey::SE(survey::svymean(~y, svy, na.rm = TRUE)))
+  }
+  full <- se(as_svydesign(execute(areas, listing, seed = 6)))
+  areas$code <- ifelse(areas$ea == sort(areas$ea)[9], 2, 1)
+  recorded <- execute(areas, response_status = code, unit_size = size)
+  s <- execute(recorded, listing, seed = 6)
+  expect_lt(abs(se(as_svydesign(s)) / full - 1), 0.1)
+  expect_gt(se(as_svydesign(s, stages = 1)) / full, 2)
+})
+
+test_that("a first stage drawn with replacement has one variance with or without the later stages", {
+  skip_if_not_installed("survey")
+  frame <- disp_frame()
+  s1 <- sampling_design() |>
+    cluster_by(ea_id) |>
+    draw(n = 8, method = "pps_multinomial", mos = households) |>
+    add_stage() |>
+    draw(n = 4) |>
+    execute(frame, stages = 1, seed = 7)
+  s1$code <- rep(c(2, 1), c(2, nrow(s1) - 2))
+  recorded <- execute(s1, response_status = code, unit_size = households)
+  s <- execute(recorded, disp_listing(), seed = 8)
+  se <- function(...) {
+    svy <- as_svydesign(s, ...)
+    as.numeric(survey::SE(survey::svytotal(~income, svy, na.rm = TRUE)))
+  }
+  expect_equal(se(), se(stages = 1))
+})
+
+test_that("pps is brewer or FALSE for a sample with units not fielded", {
+  skip_if_not_installed("survey")
+  s <- execute(disp_recorded(), disp_listing(), seed = 12)
+  same <- function(svy) {
+    as.numeric(survey::SE(survey::svytotal(~income, svy, na.rm = TRUE)))
+  }
+  expect_equal(same(as_svydesign(s, pps = "brewer")), same(as_svydesign(s)))
+  expect_error(
+    as_svydesign(s, pps = "overton"),
+    class = "samplyr_error_survey_argument"
+  )
+  expect_error(
+    as_svydesign(s, pps = "brewer", stages = 1),
+    class = "samplyr_error_survey_argument"
   )
 })
 
@@ -1730,7 +1935,7 @@ test_that("a census unit not fielded is a certainty stratum under SRS", {
     class = "samplyr_warning_disposition_no_fielded"
   )
   taylor <- suppressWarnings(
-    as_svydesign(census),
+    as_svydesign(census, stages = 1),
     classes = "samplyr_warning_disposition_no_fielded"
   )
   held <- taylor$variables[is.na(taylor$variables$.sample_id), ]
@@ -1798,7 +2003,7 @@ test_that("a PPS certainty unit not fielded adds no variance to the Taylor expor
   recorded <- execute(s1, response_status = status, unit_size = size)
   s <- execute(recorded, listing, seed = 4)
   taylor <- suppressWarnings(
-    as_svydesign(s),
+    as_svydesign(s, stages = 1),
     classes = "samplyr_warning_disposition_no_fielded"
   )
   # The indicator is defined on the placeholder row as well.
