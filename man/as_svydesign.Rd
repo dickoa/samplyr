@@ -13,7 +13,8 @@ as_svydesign(x, ...)
   nest = TRUE,
   method = NULL,
   systematic_variance = c("warn", "approximate", "error"),
-  stages = NULL
+  stages = NULL,
+  empty_units = c("primary", "all")
 )
 }
 \arguments{
@@ -75,6 +76,16 @@ reserve, only \code{stages = 1} is accepted, which is their export in any
 case. \code{stages} cannot be combined
 with \code{pps}, and does not apply to a two-phase sample or a sample with
 shared weights.}
+
+\item{empty_units}{The selected units without units to sample below them
+that have a zero row in the export. With \code{"primary"} (default), only the
+empty units of a primary unit without rows have one, and the standard
+error of a total is too small when a large share of the primary units is
+selected. With \code{"all"}, every empty unit has one, such as a household
+with no eligible member. Estimates then require \code{na.rm = TRUE}, and
+\code{\link[survey:calibrate]{survey::calibrate()}} does not accept the design. \code{"all"} does not apply
+to an occasion exported with \code{method}, a two-phase sample or a sample
+with shared weights (\link{variance_estimation}).}
 }
 \value{
 A \code{survey.design2} object. With a \code{pps} object, and for the exact

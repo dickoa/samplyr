@@ -529,10 +529,10 @@ panel_assignment_context <- function(
   context
 }
 
-#' Assignment-stage units with no row left, from the records of empty parents
+#' Assignment-stage units with no row left, from the records of empty units
 #'
-#' A unit whose descendants were found empty at a later stage is absent from the
-#' sample, so the assignment would split the rest of its pool as if the unit
+#' A unit whose descendants were found empty at a later stage, or were not
+#' selected by a random-size draw, is absent from the sample, so the assignment would split the rest of its pool as if the unit
 #' were never drawn. One row per unit, from the recorded rows of the stage above
 #' the empty one.
 #' @noRd
@@ -566,6 +566,10 @@ vanished_assignment_units <- function(records, sample, context) {
 #' occasion with the panel of their unit.
 #' @noRd
 panel_empty_parents <- function(records, assigned, key_vars) {
+  # An unknown record stays `NULL`.
+  if (is_null(records)) {
+    return(NULL)
+  }
   units <- assigned[
     !duplicated(assigned[key_vars]),
     c(key_vars, ".panel"),

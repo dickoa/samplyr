@@ -17,6 +17,7 @@ build_stages_svydesign <- function(
   nest,
   relax_pps_for_bootstrap = FALSE,
   check_lonely = TRUE,
+  every_level = FALSE,
   call = caller_env()
 ) {
   rlang::local_error_call(call)
@@ -57,8 +58,9 @@ build_stages_svydesign <- function(
   # kept as a draw is read with replacement, as the stage itself is.
   df[[term]][!census] <- if (identical(fpc$scale, "count")) Inf else 0
   df[[term]][census] <- 1
-  if (check_lonely) {
+  if (check_lonely && !every_level) {
     warn_export_empty_parents(x, kept, id_info$stage_indices)
+    warn_certain_empty_units(x, design, executed)
   }
   resolved <- survey_resolve_pps(
     df = df,
@@ -158,8 +160,23 @@ check_stage_export_support <- function(
 
 #' Systematic stages approximated by a stage-truncated export
 #' @noRd
-stage_export_systematic_stages <- function(x, design, executed, stages) {
-  df <- export_rows(x, design, executed, unfielded = TRUE, notify = FALSE)
+stage_export_systematic_stages <- function(
+  x,
+  design,
+  executed,
+  stages,
+  every_level = FALSE,
+  below_certain = FALSE
+) {
+  df <- export_rows(
+    x,
+    design,
+    executed,
+    every_level = every_level,
+    below_certain = below_certain,
+    unfielded = TRUE,
+    notify = FALSE
+  )
   out <- systematic_approximated_stages(design, stages, df, sample = x)
   if (length(stages) < length(executed)) {
     units <- stage_export_units(df, design, executed, stages, notify = FALSE)
@@ -489,6 +506,23 @@ check_no_export_stages <- function(stages, what, call = caller_env()) {
       "{.arg stages} cannot be used for {what}.",
       "i" = "{.arg stages} keeps the first stages of a single-phase design, and
              such a sample is not exported in that form."
+    ),
+    class = "samplyr_error_survey_argument",
+    call = call
+  )
+}
+
+#' Stop with an error for `empty_units = "all"` on an export without that form
+#' @noRd
+check_no_empty_units <- function(empty_units, what, call = caller_env()) {
+  if (!identical(empty_units, "all")) {
+    return(invisible(NULL))
+  }
+  abort_samplyr(
+    c(
+      paste0("{.code empty_units = \"all\"} cannot be used for ", what, "."),
+      "i" = "Such a sample is exported with zero rows for its empty primary
+             units only, which is {.code empty_units = \"primary\"}."
     ),
     class = "samplyr_error_survey_argument",
     call = call

@@ -88,20 +88,8 @@ build_variance_input <- function(
     abort_survey_midstage_element(midstage[[1]]$stage, call = call)
   }
   kinds <- vapply(spec$stage, function(e) e$kind, character(1))
-  if (empty_pools_unrecorded(x, any(kinds[-1L] == "rs_poisson"))) {
-    abort_samplyr(
-      c(
-        "This sample does not record the pools left empty at its later
-         random-size stages.",
-        "i" = "A selected unit whose pools are all empty has no row, and
-               without that record it cannot be distinguished from a unit not
-               selected. Use the sample returned by {.fn execute}."
-      ),
-      class = "samplyr_error_variance_missing_parents",
-      call = call
-    )
-  }
-  digest <- get_frame_digest(x)
+  check_empty_pools_recorded(x, any(kinds[-1L] == "rs_poisson"), call = call)
+  digest <- read_frame_digest(x)
   multiplier <- rep(1, nrow(df))
   parent <- rep(1L, nrow(df))
   entries <- vector("list", length(stages))
@@ -584,7 +572,7 @@ variance_balanced_wr_hits <- function(pool, unit, draw, whole, frac, element) {
 #'   digest does not link the stage's rows.
 #' @noRd
 variance_hit_element <- function(x, i) {
-  digest <- get_frame_digest(x)
+  digest <- read_frame_digest(x)
   if (is_null(digest) || identical(digest$status, "invalidated")) {
     return(NULL)
   }
@@ -1119,11 +1107,10 @@ variance_stage_joint <- function(
 #' larger pool keeps Brewer's approximation, so the warning about its
 #' approximate matrix is not raised here. They require the inclusion
 #' probability of every unit, so a sample whose record does not give them,
-#' as when its digest summarized them or the stage is a draw of the zones of
-#' a certainty plan, keeps Brewer's approximation, and NULL is returned. Any
-#' error on the joint probabilities falls back the same way, since the
-#' approximation requires none, unless they are `required`, and the error
-#' is then raised.
+#' as when its digest summarized them, keeps Brewer's approximation, and NULL
+#' is returned. Any error on the joint probabilities falls back the same way,
+#' since the approximation requires none, unless they are `required`, and the
+#' error is then raised.
 #' @noRd
 variance_brewer_joint <- function(
   x,
@@ -1174,7 +1161,7 @@ variance_stage_order <- function(
   real = rep(TRUE, nrow(df))
 ) {
   i <- stages[pos]
-  digest <- get_frame_digest(x)
+  digest <- read_frame_digest(x)
   if (is_null(digest) || identical(digest$status, "invalidated")) {
     return(list(position = NULL, status = "no_digest"))
   }
@@ -1649,6 +1636,30 @@ variance_stage_family <- function(
 #' @noRd
 empty_pools_unrecorded <- function(x, later_random_size) {
   isTRUE(later_random_size) && is_null(attr(x, "metadata")$empty_pools)
+}
+
+#' Stop with an error when a later random-size stage may have left selected
+#' units without a row and without a record
+#' @noRd
+check_empty_pools_recorded <- function(
+  x,
+  later_random_size,
+  call = caller_env()
+) {
+  if (!empty_pools_unrecorded(x, later_random_size)) {
+    return(invisible(NULL))
+  }
+  abort_samplyr(
+    c(
+      "This sample does not record the pools left empty at its later
+       random-size stages.",
+      "i" = "A selected unit whose pools are all empty has no row, and
+             without that record it cannot be distinguished from a unit not
+             selected. Use the sample returned by {.fn execute}."
+    ),
+    class = "samplyr_error_variance_missing_parents",
+    call = call
+  )
 }
 
 #' Selected units of a stage that have no row, by the frame digest

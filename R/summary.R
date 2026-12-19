@@ -952,7 +952,7 @@ summary_seeds <- function(object) {
 #' A frame digest, or `NULL` when there is none or it was invalidated
 #' @noRd
 summary_valid_digest <- function(object) {
-  digest <- get_frame_digest(object)
+  digest <- read_frame_digest(object)
   if (!is_null(digest) && identical(digest$status, "invalidated")) {
     return(NULL)
   }

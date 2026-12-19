@@ -1237,11 +1237,11 @@ digest_quantile_bins <- function(chance_by_pool, pool_ids, pool_sizes) {
 #' Resolve a design's full ex-ante digest from a frame, without drawing
 #'
 #' Enumerates every pool of every stage over the universe frame and
-#' resolves the first-order chances the design would use, exactly as
-#' execution resolves them: parents split before strata, stratum
-#' allocation replayed, chances from the same formulas the selection
-#' engine applies. Nothing is drawn and no random numbers are
-#' consumed: every pool has `chance_status = "design_resolved"`,
+#' resolves the inclusion probabilities or expected numbers of hits the
+#' design would use, exactly as execution resolves them: parents split
+#' before strata, stratum allocation replayed, these values computed with
+#' the same formulas as the selection. Nothing is drawn and no random
+#' numbers are consumed: every pool has `chance_status = "design_resolved"`,
 #' `scope = "universe"` and `n_realized = 0`, with no selected trace.
 #'
 #' This is an extension API for packages that build on the digest
@@ -1278,7 +1278,7 @@ digest_quantile_bins <- function(chance_by_pool, pool_ids, pool_sizes) {
 #' digest$stages[[1]]$scope
 #' @export
 exante_digest <- function(design, frame, call = rlang::current_env()) {
-  resolve_exante_digest(design, frame, call = call)
+  as_printed_digest(resolve_exante_digest(design, frame, call = call))
 }
 
 #' Apply execution's checks of stage frame values to an ex-ante walk
@@ -2755,7 +2755,7 @@ build_stage_diagnostics <- function(
 #' The master's frame digest, if it still describes the master
 #' @noRd
 occasion_master_digest <- function(master) {
-  digest <- get_frame_digest(master)
+  digest <- read_frame_digest(master)
   if (is_null(digest) || identical(digest$status, "invalidated")) {
     return(NULL)
   }

@@ -1221,3 +1221,39 @@ test_that("a frame column named .draw_ splits no pool below a stage drawn once",
     joint_expectation(backwards(base), stages = 2)$stage_2
   )
 })
+
+## The solver of conditional Poisson sampling stops within a tolerance, so the
+## diagonal it returns is the inclusion probabilities up to that tolerance. On
+## this pool the gap was above the limit of the frame check, and the frame of
+## the sample was rejected.
+
+test_that("a conditional Poisson stage has its inclusion probabilities on the diagonal", {
+  pool <- withr::with_seed(10627, {
+    N <- sample(4:60, 1)
+    n <- sample(2:min(N - 2, 20), 1)
+    size <- exp(rnorm(N, 0, runif(1, 0.1, 1.2))) * 100
+    list(n = n, frame = data.frame(id = seq_len(N), size = size))
+  })
+  frame <- pool$frame
+  pik <- pool$n * frame$size / sum(frame$size)
+  expect_lt(max(pik), 1)
+  design <- sampling_design() |>
+    draw(n = pool$n, method = "pps_cps", mos = size)
+  for (seed in 1:5) {
+    s <- execute(design, frame, seed = seed, frame_digest = "full")
+    expect_no_error(with_frame <- joint_expectation(s, frame = frame)$stage_1)
+    expect_equal(diag(with_frame), pik[s$id], tolerance = 1e-13)
+    expect_equal(
+      diag(joint_expectation(s)$stage_1),
+      pik[s$id],
+      tolerance = 1e-13
+    )
+  }
+  # A frame with other sizes is still rejected.
+  other <- frame
+  other$size[s$id[1]] <- other$size[s$id[1]] * (1 + 1e-6)
+  expect_error(
+    joint_expectation(s, frame = other),
+    class = "samplyr_error_joint_frame_mismatch"
+  )
+})

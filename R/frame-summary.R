@@ -374,7 +374,7 @@ frame_summary <- function(
   if (is_tbl_sample(x)) {
     # One replicate filtered from a stack is reported as a separate sample.
     x <- normalize_extracted_replicate(x)
-    digest <- get_frame_digest(x)
+    digest <- read_frame_digest(x)
     occasion <- sample_occasion(x)
     if (is_null(digest) && !is_null(occasion)) {
       abort_samplyr(

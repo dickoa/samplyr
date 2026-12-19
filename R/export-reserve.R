@@ -413,13 +413,27 @@ build_reserve_svydesign <- function(
   fn_name,
   check_lonely = TRUE,
   census_fpc = FALSE,
+  every_level = FALSE,
+  below_certain = FALSE,
+  relax_unsupported = FALSE,
   call = caller_env()
 ) {
   rlang::local_error_call(call)
   design <- get_design(x)
   stages <- get_stages_executed(x)
   record <- sample_reserve_settlement(x)
-  df <- export_rows(x, design, stages, call = call)
+  if (every_level) {
+    later <- vapply(stages[-1L], is_poisson_stage, logical(1), design = design)
+    check_empty_pools_recorded(x, any(later), call = call)
+  }
+  df <- export_rows(
+    x,
+    design,
+    stages,
+    every_level = every_level,
+    below_certain = below_certain,
+    call = call
+  )
   spec <- export_stage_spec(df, design, stages[1])
   entry <- spec$stage[[1]]
   if (length(stages) > 1L && identical(entry$unit$kind, "element")) {
@@ -437,7 +451,20 @@ build_reserve_svydesign <- function(
       abort_problem(found, call = call)
     }
   }
+  unsupported <- function(stage) {
+    identical(
+      survey_stage_kind(design$stages[[stage]]$draw_spec),
+      "unsupported"
+    )
+  }
+  # A finalized reserve has no better export, so it has a warning instead.
+  check_unsupported <- function(stage) {
+    if (unsupported(stage) && is_null(record) && !relax_unsupported) {
+      abort_variance_method_unsupported(design, stage, call = call)
+    }
+  }
   check_poisson(split = FALSE)
+  check_unsupported(stages[1])
   if (!is_null(record)) {
     check_reserve_respondents(
       record$pools,
@@ -466,18 +493,26 @@ build_reserve_svydesign <- function(
     warn_disposition_no_fielded(held, call = call)
     blocks <- c(
       blocks,
-      list(list(stage = held$stage, rows = disposition_unit_rows(df, held)))
+      list(list(
+        stage = held$stage,
+        rows = disposition_unit_rows(df, held, design)
+      ))
     )
   }
   # Each hit of a primary unit selected with replacement is a separate unit.
   unit_vars <- reserve_primary_vars(design, stages[1], df)
   first_added <- rep(FALSE, nrow(df))
+  placeholder_from <- attr(df, "zero_from")
   for (block in blocks) {
     added <- block$rows
     if (nrow(added) == 0L) {
       next
     }
     first_added <- c(first_added, rep(block$stage == stages[1], nrow(added)))
+    placeholder_from <- c(
+      placeholder_from,
+      rep(as.integer(block$stage) + 1L, nrow(added))
+    )
     # At the first stage each added row is a separate unit.
     fresh <- max(c(entry$unit$id, 0L)) + seq_len(nrow(added))
     # Below the first stage an added row joins its primary unit, if exported.
@@ -508,15 +543,35 @@ build_reserve_svydesign <- function(
     vars,
     design,
     stages,
-    flag_only_stage = record$stage
+    flag_only_stage = record$stage,
+    placeholder_from = placeholder_from,
+    whole = if (length(stages) == 2L && isTRUE(record$stage == stages[2])) {
+      worked_whole_rows(df, record)
+    } else {
+      rep(FALSE, nrow(df))
+    }
   )
   df <- sure$df
   entry <- sure$entry
   vars <- sure$vars
-  check_poisson(split = any(sure$sure))
+  if (any(sure$split)) {
+    check_poisson(split = TRUE)
+    check_unsupported(stages[2])
+  }
+  if (!is_null(record)) {
+    resampled <- c(
+      if (!all(sure$sure)) stages[1],
+      if (any(sure$split)) stages[2]
+    )
+    warn_reserve_approximation(
+      design,
+      Filter(unsupported, resampled),
+      call = call
+    )
+  }
   # A certainty unit not fielded, and a fully worked one-stage pool, are the
   # same in every sample and form separate census strata.
-  census <- entry$certainty & first_added
+  census <- (entry$certainty & first_added) | sure$census
   if (length(stages) == 1L && !is_null(record)) {
     census <- census | worked_whole_rows(df, record)
   }
@@ -553,6 +608,9 @@ build_reserve_svydesign <- function(
       declare_hint = FALSE,
       call = call
     )
+    if (!every_level && !below_certain) {
+      warn_certain_empty_units(x, design, stages, call = call)
+    }
   }
   reserve_units <- df[[unit_col]]
   df[[unit_col]] <- NULL
@@ -688,6 +746,37 @@ worked_whole_rows <- function(df, record) {
   vctrs::vec_in(df[names(keys)], keys[whole, , drop = FALSE])
 }
 
+#' Warn that a finalized reserve's variance leaves out the constraints of the
+#' primary units' selection
+#'
+#' A spatial or bounded draw has no linearization, and the replicate types with
+#' a form for it require every stage, which a finalized reserve does not give.
+#' Its units are read as drawn with replacement in every export.
+#' @param stages The stages whose units are the ultimate clusters, cut to those
+#'   without a variance estimator.
+#' @noRd
+warn_reserve_approximation <- function(design, stages, call = caller_env()) {
+  for (stage in stages) {
+    method <- design$stages[[stage]]$draw_spec$method
+    warn_samplyr(
+      c(
+        "The variance of this finalized reserve does not include the effect of
+         the method {.val {method}} at {stage_token(design, stage)}.",
+        "x" = "The units of that stage are treated as drawn with replacement.
+               The standard error can be much too large for an outcome related
+               to the variables that the method spreads or balances.",
+        "i" = "No export of a finalized reserve estimates that effect. Estimates
+               are unchanged."
+      ),
+      class = "samplyr_warning_reserve_approximation",
+      stage = as.integer(stage),
+      method = method,
+      call = call
+    )
+  }
+  invisible(NULL)
+}
+
 #' Warn of the pools of a record where no unit was fielded
 #'
 #' The weight of such a pool is on the rows of its units not fielded, whose
@@ -724,11 +813,11 @@ warn_disposition_no_fielded <- function(record, call = caller_env()) {
 #' take-all unit, as for an empty unit, so it contributes to the variance of
 #' its stage and of the stages above, and adds none below.
 #' @noRd
-unfielded_stage_rows <- function(df, record, stages) {
-  rows <- disposition_unit_rows(df, record)
+unfielded_stage_rows <- function(df, record, design, stages) {
+  rows <- disposition_unit_rows(df, record, design)
   placeholder <- empty_unit_rows(
     df,
-    list(stage = record$stage + 1L, replicate = NA, rows = record$units$rows),
+    list(stage = record$stage + 1L, replicate = NA, rows = rows),
     stages
   )
   placeholder$.weight <- rows$.weight
@@ -740,12 +829,19 @@ unfielded_stage_rows <- function(df, record, stages) {
 #' One row per unit coded 2, 3 or 4, with the values the unit had when it
 #' was recorded, its code in the user's column, and a weight equal to its
 #' weight through its stage times its count of final units. The columns of
-#' later stages and of joined outcomes are `NA`.
+#' later stages and of joined outcomes are `NA`, and so is a column that
+#' varies within the units of the stage in the exported rows.
 #' @noRd
-disposition_unit_rows <- function(df, record) {
+disposition_unit_rows <- function(df, record, design) {
   rows <- record$units$rows
   out <- vctrs::vec_init(df, nrow(rows))
-  for (v in intersect(names(rows), names(df))) {
+  path <- unit_path_vars(design, record$stage, df)
+  own <- names(df)
+  if (length(path) > 0L) {
+    unit <- as.integer(vctrs::vec_group_id(df[path]))
+    own <- unit_level_columns(df, unit, c(path, record$column))
+  }
+  for (v in intersect(names(rows), own)) {
     out[[v]] <- vctrs::vec_cast(rows[[v]], df[[v]])
   }
   out$.weight <- rows$.weight * rows[[record$unit_size]]

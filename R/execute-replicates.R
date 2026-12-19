@@ -594,7 +594,7 @@ execute_replicated_continuation <- function(
   # Continued stages are replicate-specific.
   digest <- NULL
   if (!identical(frame_digest, "none")) {
-    prior <- get_frame_digest(sample)
+    prior <- read_frame_digest(sample)
     if (!is_null(prior) && !identical(prior$status, "invalidated")) {
       digest <- prior
       digest$status <- "partial"

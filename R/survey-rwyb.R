@@ -107,7 +107,7 @@ build_rwyb_svrepdesign <- function(
   factors <- matrix(1, nrow(df), replicates)
   prior_prob <- rep(1, nrow(df))
   parent <- rep(1L, nrow(df))
-  digest <- get_frame_digest(x)
+  digest <- read_frame_digest(x)
   # A unit a later Poisson stage emptied is a zero row only if execution
   # recorded the empty pools.
   if (empty_pools_unrecorded(x, any(methods[-1L] == "Poisson"))) {

@@ -196,8 +196,9 @@ that provide them.
 Systematic sampling uses an SRS-style variance approximation, systematic PPS
 uses Brewer's, and systematic PPS with minimum replacement is treated as drawn
 with replacement. None of them uses the frame order, so the direction of the
-error depends on it. `as_svydesign()` warns unless the caller explicitly accepts or
-refuses the approximation through `systematic_variance`.
+error depends on it. `as_svydesign()` warns by default. With
+`systematic_variance = "approximate"`, it applies the approximation without a
+warning, and with `"error"`, it stops with an error.
 
 Many survey programs publish standard errors computed as if the primary units
 were drawn with replacement within their strata, the ultimate-cluster
@@ -236,8 +237,7 @@ uses the sort.
 A stratum that ends up with one sampled unit outside certainty, because its
 allocation was one or because certainty units took the rest, has no
 within-stratum variance estimate. `execute()` reports it when it selects such a
-stratum, and `as_svydesign()` warns again at export
-(`samplyr_warning_lonely_psu`) while `survey` is left at its default
+stratum, and `as_svydesign()` warns again at export while `survey` is left at its default
 `survey.lonely.psu = "fail"`, under which estimation would stop. Setting the
 option, as below, also silences that export warning.
 

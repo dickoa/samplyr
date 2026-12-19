@@ -725,7 +725,7 @@ check_variance_frame <- function(
   if (!any(reads)) {
     return(invisible(NULL))
   }
-  digest <- get_frame_digest(x)
+  digest <- read_frame_digest(x)
   refs <- if (
     !is_null(digest) &&
       !identical(digest$status, "invalidated")

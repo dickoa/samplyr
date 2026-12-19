@@ -70,7 +70,13 @@ export_stage_spec <- function(df, design, stages, phase = NULL) {
   })
   names(entries) <- as.character(stages)
   structure(
-    list(phase = phase, stages = stages, n_rows = nrow(df), stage = entries),
+    list(
+      phase = phase,
+      stages = stages,
+      n_rows = nrow(df),
+      stage = entries,
+      zero_from = attr(df, "zero_from")
+    ),
     class = "samplyr_export_spec"
   )
 }

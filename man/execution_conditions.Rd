@@ -584,6 +584,13 @@ single sampled unit not selected with certainty, the case that the option
 \code{survey.lonely.psu} controls. Under the default \code{"fail"} of that option,
 survey stops with an error when a standard error is requested.
 \code{\link[=variance_estimators]{variance_estimators()}} reports the same class for these strata.
+
+For a finalized reserve whose primary units were drawn with a spatial
+method or a bounded cube, \code{\link[=as_svydesign]{as_svydesign()}} and \code{\link[=as_svrepdesign]{as_svrepdesign()}} give the
+warning \code{samplyr_warning_reserve_approximation}, with the fields \code{stage}
+and \code{method}. The variance treats those units as drawn with replacement,
+so it can be much too large for an outcome related to the spatial or
+bounded variables.
 }
 }
 

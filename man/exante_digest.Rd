@@ -24,11 +24,11 @@ An ex-ante frame digest list.
 }
 \description{
 Enumerates every pool of every stage over the universe frame and
-resolves the first-order chances the design would use, exactly as
-execution resolves them: parents split before strata, stratum
-allocation replayed, chances from the same formulas the selection
-engine applies. Nothing is drawn and no random numbers are
-consumed: every pool has \code{chance_status = "design_resolved"},
+resolves the inclusion probabilities or expected numbers of hits the
+design would use, exactly as execution resolves them: parents split
+before strata, stratum allocation replayed, these values computed with
+the same formulas as the selection. Nothing is drawn and no random
+numbers are consumed: every pool has \code{chance_status = "design_resolved"},
 \code{scope = "universe"} and \code{n_realized = 0}, with no selected trace.
 }
 \details{

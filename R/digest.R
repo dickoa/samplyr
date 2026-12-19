@@ -1324,6 +1324,24 @@ validate_digest_selected <- function(stage, pools, units) {
 #' get_frame_digest(bfa_eas)
 #' @export
 get_frame_digest <- function(x) {
+  as_printed_digest(read_frame_digest(x))
+}
+
+#' Add the class with a short print method to a returned digest
+#'
+#' Only a digest returned to the user has the class. The digest stored in a
+#' sample or written to a file is a plain list.
+#' @noRd
+as_printed_digest <- function(digest) {
+  if (!is_null(digest)) {
+    class(digest) <- c("samplyr_frame_digest", "list")
+  }
+  digest
+}
+
+#' The frame digest of a sample with its effective status, as a plain list
+#' @noRd
+read_frame_digest <- function(x) {
   if (!is_tbl_sample(x)) {
     return(NULL)
   }

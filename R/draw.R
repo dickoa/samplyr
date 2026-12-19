@@ -282,9 +282,9 @@
 #'   [joint_expectation()] for the methods with exact joint quantities.
 #'
 #' In the book *Survey Sampling Design with R*:
-#' - [Selection methods](https://www.ahmadoudicko.com/sampling-design-r-book/chapters/appendix-c-methods.html), for a comparison of
+#' - [Selection methods](https://www.stats4d.com/sampling-design-r-book/chapters/appendix-c-methods.html), for a comparison of
 #'   the methods.
-#' - [Custom selection methods](https://www.ahmadoudicko.com/sampling-design-r-book/chapters/appendix-d-custom-methods.html), for a
+#' - [Custom selection methods](https://www.stats4d.com/sampling-design-r-book/chapters/appendix-d-custom-methods.html), for a
 #'   registration with its variance family.
 NULL
 

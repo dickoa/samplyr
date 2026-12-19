@@ -19,6 +19,16 @@ svydesign_accepted_args <- c(
   "na_weights"
 )
 
+#' The arguments of `as_svydesign()` that are not passed to survey
+#' @noRd
+svydesign_owned_args <- c(
+  "nest",
+  "method",
+  "systematic_variance",
+  "stages",
+  "empty_units"
+)
+
 #' @noRd
 twophase_accepted_args <- c(
   # These are the only forwardable `survey::twophase()` arguments.

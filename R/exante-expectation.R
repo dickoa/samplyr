@@ -624,7 +624,7 @@ exante_parent_registry <- function(resolved) {
 #' - If the row count, a design column, a selection pool or a first-order
 #'   value differs, `stack_frames()` stops with an error.
 #' - A register with reordered rows or extra columns, with the same pools
-#'   and values, gives the warning `samplyr_warning_register_unverified`,
+#'   and values, gives a warning ([execution_conditions]),
 #'   because the digest contains no unit keys. The warning is not given when
 #'   the design of the frame uses no frame column, as with simple random
 #'   sampling without strata.
@@ -1015,7 +1015,7 @@ register_stage_prns <- function(sample, resolved, register_col, key_col) {
 #'   depend on, such as a PRN.
 #' @noRd
 check_register_record <- function(component, register, frame, call) {
-  digest <- get_frame_digest(component)
+  digest <- read_frame_digest(component)
   usable <- is.data.frame(register) &&
     !is_null(digest) &&
     !identical(digest$status, "invalidated") &&

@@ -102,11 +102,8 @@ At finalization, each pool is read in release order up to the unit that
 brought it to its main sample size. The eligible units of the pool are
 estimated from the units worked, and the estimate is shared among the
 respondents. For a pool of \code{N} units with \code{k} units worked, \code{e} of them
-eligible, \code{u} of unknown eligibility and \code{n_r} respondents,
-
-\if{html}{\out{<div class="sourceCode">}}\preformatted{weight = N * (e - s) / (k - s - u) / n_r
-}\if{html}{\out{</div>}}
-
+eligible, \code{u} of unknown eligibility and \code{n_r} respondents, the weight is
+\deqn{w = \frac{N (e - s)}{(k - s - u) \, n_r}}{w = N * (e - s) / ((k - s - u) * n_r)}
 where \code{s} is 1 when the pool stopped at its main sample size and 0
 otherwise. The eligible count is unbiased over the release order when the
 eligibility of every unit worked is resolved. A unit of unknown
@@ -311,7 +308,7 @@ Official Statistics}, 15(2), 335-350.
 
 For the conditions of the weights, the sizing of a reserve, the adjustment
 of pools without a respondent and reserve batches, see
-\href{https://www.ahmadoudicko.com/sampling-design-r-book/chapters/17-nonresponse-replacement.html#sec-reserve-lists}{Replacing from an ordered reserve list}
+\href{https://www.stats4d.com/sampling-design-r-book/chapters/17-nonresponse-replacement.html#sec-reserve-lists}{Replacing from an ordered reserve list}
 in the book \emph{Survey Sampling Design with R}.
 
 Other reference topics:

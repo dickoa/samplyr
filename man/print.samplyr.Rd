@@ -22,6 +22,7 @@
 \alias{print.samplyr_exante_overlap_spec}
 \alias{format.samplyr_design_comparison}
 \alias{print.samplyr_design_comparison}
+\alias{print.samplyr_frame_digest}
 \title{Print methods for samplyr objects}
 \usage{
 \method{format}{sampling_design}(x, ...)
@@ -63,6 +64,8 @@
 \method{format}{samplyr_design_comparison}(x, ...)
 
 \method{print}{samplyr_design_comparison}(x, ...)
+
+\method{print}{samplyr_frame_digest}(x, ...)
 }
 \arguments{
 \item{x}{Object to print}

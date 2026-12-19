@@ -343,7 +343,7 @@
 #' For the variance of an occasion and of a window, the collapsed cells and
 #' the calibration on the activation multipliers, and the weighting of new
 #' cohorts in retained primary units, see
-#' [Rotating panels and master samples](https://www.ahmadoudicko.com/sampling-design-r-book/chapters/20-panels-master-samples.html)
+#' [Rotating panels and master samples](https://www.stats4d.com/sampling-design-r-book/chapters/20-panels-master-samples.html)
 #' in the book *Survey Sampling Design with R*.
 #'
 #' @examples

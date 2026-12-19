@@ -145,7 +145,7 @@
 #'
 #' For the standard error of a change computed on the window and on the
 #' stack, see
-#' [Rotating panels and master samples](https://www.ahmadoudicko.com/sampling-design-r-book/chapters/20-panels-master-samples.html)
+#' [Rotating panels and master samples](https://www.stats4d.com/sampling-design-r-book/chapters/20-panels-master-samples.html)
 #' in the book *Survey Sampling Design with R*.
 #'
 #' @family panels and rotation

@@ -14,7 +14,7 @@
 #' remains a risk. `NULL` without a complete digest.
 #' @noRd
 sample_variance_facts <- function(sample, design, traits, call = caller_env()) {
-  digest <- get_frame_digest(sample)
+  digest <- read_frame_digest(sample)
   if (
     is_null(digest) ||
       !identical(digest$status, "complete") ||

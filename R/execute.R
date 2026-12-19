@@ -583,6 +583,13 @@
 #' survey stops with an error when a standard error is requested.
 #' [variance_estimators()] reports the same class for these strata.
 #'
+#' For a finalized reserve whose primary units were drawn with a spatial
+#' method or a bounded cube, [as_svydesign()] and [as_svrepdesign()] give the
+#' warning `samplyr_warning_reserve_approximation`, with the fields `stage`
+#' and `method`. The variance treats those units as drawn with replacement,
+#' so it can be much too large for an outcome related to the spatial or
+#' bounded variables.
+#'
 #' @name execution_conditions
 #' @family execution
 #' @seealso [execute()], which raises them, [frame_summary()], whose

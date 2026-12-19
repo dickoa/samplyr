@@ -109,6 +109,7 @@ pages:
     - mkdir -p $R_LIBS_USER
     - Rscript -e "install.packages(c('pak', 'pkgdown', 'bslib', 'rmarkdown', 'fs'), repos = 'https://cloud.r-project.org')"
     - Rscript -e 'pak::local_install_dev_deps(dependencies = TRUE)'
+    - Rscript -e 'pak::pkg_install("gitlab::stats4d/stats4dtemplate")'
   script:
     - Rscript -e "pkgdown::build_site()"
     - Rscript .gitlab/build-llm-docs.R

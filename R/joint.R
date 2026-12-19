@@ -127,8 +127,8 @@
 #' With a certainty rule at a stage drawn with replacement or minimum
 #' replacement, each certainty unit is selected once, and its number of hits
 #' is 1 in every sample:
-#' \eqn{E(n_i n_j) = 1}{E(n_i * n_j) = 1} for two certainty units, the
-#' diagonal included, and \eqn{E(n_i n_j) = E(n_j)}{E(n_i * n_j) = E(n_j)}
+#' \eqn{E(K_i K_j) = 1}{E(K_i * K_j) = 1} for two certainty units, the
+#' diagonal included, and \eqn{E(K_i K_j) = E(K_j)}{E(K_i * K_j) = E(K_j)}
 #' when only \eqn{i}{i} is a certainty unit. The other units are drawn with
 #' the remaining hits, in proportion to their sizes.
 #'
@@ -211,9 +211,9 @@
 #'
 #' At a stage drawn on the zones of a certainty plan, each zone is a separate
 #' draw, so PSUs of different zones have the product of their inclusion
-#' probabilities. The computation requires `frame`, because the digest does
-#' not record the other PSUs of the zone of a selected PSU. A plan with one
-#' PSU per zone stops with an error: two PSUs of one zone are never selected
+#' probabilities. Only `pps_systematic` requires `frame` there, because its
+#' joint probabilities depend on the order of the PSUs. A plan with one PSU
+#' per zone stops with an error: two PSUs of one zone are never selected
 #' together, so no unbiased variance estimator can use its matrix.
 #'
 #' # Joint expected hits of methods with replacement or minimum replacement
@@ -475,7 +475,7 @@ joint_expectation <- function(
 
   digest <- NULL
   if (is_null(frame)) {
-    digest <- get_frame_digest(drawn_from)
+    digest <- read_frame_digest(drawn_from)
     if (is_null(digest)) {
       abort_samplyr(
         c(
@@ -541,29 +541,17 @@ joint_expectation <- function(
       if (!is_null(zoned)) {
         abort_problem(zoned)
       }
-      if (!is_null(draw_spec$certainty_plan$n_psu_per_zone) && is_null(frame)) {
-        abort_samplyr(
-          c(
-            "The joint probabilities of a stage drawn on the zones of a
-             certainty plan cannot be computed from the frame digest.",
-            "i" = "The digest identifies the selected PSUs only, and the joint
-                   probabilities of a zone depend on all of its PSUs.",
-            "i" = "Pass the {.arg frame} used by {.fn execute}."
-          ),
-          class = "samplyr_error_digest_unavailable"
+      from_register <- is_null(frame) && draws_by_zone(draw_spec)
+      if (from_register && joint_order_dependent(draw_spec)) {
+        abort_zoned_joint(
+          "Those of {.val {method}} depend on the order of the PSUs in each
+           zone, which the sample does not record."
         )
       }
 
-      if (stage_spec$draw_spec$method %in% balanced_wr_methods) {
-        abort_samplyr(
-          c(
-            "Joint expected hits are not available for the selection method
-             {.val {stage_spec$draw_spec$method}}.",
-            "i" = "The balanced draw with replacement has no known joint
-                   expected hits."
-          ),
-          class = "samplyr_error_joint_method_unsupported"
-        )
+      balanced_wr <- joint_balanced_wr_problem(draw_spec, stage_idx)
+      if (!is_null(balanced_wr)) {
+        abort_problem(balanced_wr)
       }
       if (!stage_has_joint_matrix(stage_spec$draw_spec)) {
         next
@@ -576,7 +564,9 @@ joint_expectation <- function(
       defects <- numeric(0)
       result[stage_idx] <- list(drop_joint_first_moments(
         withCallingHandlers(
-          if (is_null(frame)) {
+          if (from_register) {
+            compute_stage_jip_register(stage_rows, draw_spec, stage_idx)
+          } else if (is_null(frame)) {
             compute_stage_jip_digest(
               digest,
               design,
@@ -756,6 +746,26 @@ joint_zone_problem <- function(draw_spec, stage = 1L) {
   )
 }
 
+#' No joint expected hits for a balanced draw with replacement
+#' @noRd
+joint_balanced_wr_problem <- function(draw_spec, stage = 1L) {
+  method <- draw_spec$method
+  if (!method %in% balanced_wr_methods) {
+    return(NULL)
+  }
+  problem(
+    "samplyr_error_joint_method_unsupported",
+    c(
+      "Joint expected hits are not available for the selection method {.val
+       {method}}.",
+      "i" = "The balanced draw with replacement has no known joint expected
+             hits."
+    ),
+    paste0("No joint expected hits for ", method),
+    stage = stage
+  )
+}
+
 #' Stop with an error for a frame that is not the frame of the draw
 #'
 #' The frame path recomputes every pool from the frame it receives, so a
@@ -780,7 +790,7 @@ check_joint_frame <- function(
   stages_requested,
   call = caller_env()
 ) {
-  digest <- get_frame_digest(x)
+  digest <- read_frame_digest(x)
   if (is_null(digest)) {
     warn_samplyr(
       c(
@@ -1131,6 +1141,79 @@ compute_stage_jip_digest <- function(
   order_by_joint_rank(assemble_block_diagonal(blocks))
 }
 
+#' Compute the joint matrix of a zoned stage from the plan's register
+#'
+#' The digest does not identify the PSUs that were not selected, so it cannot
+#' place them in their zones. The register of the certainty plan has every PSU
+#' with its size and zone, and its sizes are those of the frame, which
+#' `execute()` verified. It does not have the order of the frame, so the
+#' method must not depend on it. The probabilities are compared with those
+#' recorded for the selected PSUs.
+#' @param rows The stage's unit rows, in sample order.
+#' @noRd
+compute_stage_jip_register <- function(
+  rows,
+  draw_spec,
+  stage_idx,
+  call = caller_env()
+) {
+  plan <- draw_spec$certainty_plan
+  register <- plan$register
+  at <- register_id_positions(
+    rows[[plan$id_var]],
+    register$psu_id,
+    plan$id_var,
+    call = call
+  )
+  rank <- which(!duplicated(at))
+  if (length(rank) == 0L) {
+    return(NULL)
+  }
+  zone <- paste(match(register$stratum, register$stratum), register$zone)
+  zone[is.na(register$zone)] <- NA_character_
+  zoned <- !is.na(zone)
+  pik <- as.numeric(register$certainty)
+  pik[zoned] <- certainty_remainder_chance(
+    register$N[zoned],
+    n_draw = NULL,
+    zone = zone[zoned],
+    m = plan$n_psu_per_zone
+  )
+  if (
+    anyNA(at) ||
+      any(chances_differ(pik[at[rank]], rank, rows, stage_idx, draw_spec))
+  ) {
+    abort_zoned_joint(
+      "The register of the plan does not give the inclusion probabilities
+       recorded for the selected PSUs.",
+      call = call
+    )
+  }
+  # The units are in the order of their first rows, which is the sample's.
+  assemble_jip_zoned(pik, zone, draw_spec$method, at[rank])
+}
+
+#' Stop with an error for a zoned stage whose matrix requires the frame
+#' @param reason A cli string, read in the caller's environment.
+#' @noRd
+abort_zoned_joint <- function(
+  reason,
+  call = caller_env(),
+  .envir = parent.frame()
+) {
+  abort_samplyr(
+    c(
+      "The joint probabilities of a stage drawn on the zones of a certainty
+       plan cannot be computed without {.arg frame}.",
+      "x" = reason,
+      "i" = "Pass the {.arg frame} used by {.fn execute}."
+    ),
+    class = "samplyr_error_digest_unavailable",
+    call = call,
+    envir = .envir
+  )
+}
+
 #' Compute joint inclusion probabilities for a single stage
 #' @noRd
 compute_stage_jip <- function(
@@ -1305,22 +1388,17 @@ check_frame_chances <- function(
   draw_spec,
   call = caller_env()
 ) {
-  cols <- recorded_chance_cols(stage_idx)
   rank <- attr(joint, "rank")
-  if (is_null(joint) || is_null(rank) || !cols[1] %in% names(sample_df)) {
+  if (is_null(joint) || is_null(rank)) {
     return(invisible(NULL))
   }
-  recorded <- 1 / sample_df[[cols[1]]][rank]
-  computed <- attr(joint, "expected") %||% diag(joint)
-  hits <- is_multi_hit_method(draw_spec)
-  differs <- abs(computed - recorded) > 1e-9 * abs(recorded)
-  if (hits) {
-    differs <- differs |
-      whole_hit_parts(computed)$whole != whole_hit_parts(recorded)$whole
-  } else if (cols[2] %in% names(sample_df)) {
-    certain <- sample_df[[cols[2]]][rank] %in% TRUE
-    differs <- differs | is_certainty_probability(computed) != certain
-  }
+  differs <- chances_differ(
+    attr(joint, "expected") %||% diag(joint),
+    rank,
+    sample_df,
+    stage_idx,
+    draw_spec
+  )
   if (!any(differs)) {
     return(invisible(NULL))
   }
@@ -1337,6 +1415,32 @@ check_frame_chances <- function(
     class = "samplyr_error_joint_frame_mismatch",
     call = call
   )
+}
+
+#' Which units have another chance than the recorded one
+#'
+#' The comparison of `check_frame_chances()`.
+#' @param computed The inclusion probability or expected hits of each unit.
+#' @param rank The first row of each unit in `sample_df`.
+#' @return One logical value per unit, or `FALSE` when the sample has no
+#'   record to compare with.
+#' @noRd
+chances_differ <- function(computed, rank, sample_df, stage_idx, draw_spec) {
+  cols <- recorded_chance_cols(stage_idx)
+  if (!cols[1] %in% names(sample_df)) {
+    return(FALSE)
+  }
+  recorded <- 1 / sample_df[[cols[1]]][rank]
+  hits <- is_multi_hit_method(draw_spec)
+  differs <- abs(computed - recorded) > 1e-9 * abs(recorded)
+  if (hits) {
+    differs <- differs |
+      whole_hit_parts(computed)$whole != whole_hit_parts(recorded)$whole
+  } else if (cols[2] %in% names(sample_df)) {
+    certain <- sample_df[[cols[2]]][rank] %in% TRUE
+    differs <- differs | is_certainty_probability(computed) != certain
+  }
+  differs
 }
 
 #' Joint matrix of one parent's pool (or the whole stage-1 frame)
@@ -1748,6 +1852,10 @@ compute_jip_by_method <- function(pik, method, sampled_idx) {
     method = sondage_method_name(method),
     sample = as.integer(sampled_idx)
   ))
+  # The solver matches `pik` within a tolerance only.
+  if (identical(method, "pps_cps")) {
+    diag(jip) <- pik[sampled_idx]
+  }
   if (identical(method, "pps_brewer")) {
     attr(jip, "exact") <- rep(brewer_joint_is_exact(pik), nrow(jip))
   }
@@ -1804,7 +1912,7 @@ compute_jeh_by_method <- function(pik, n, method, sampled_idx, nsim = 10000L) {
     args$nsim <- nsim
   }
   jeh <- unname(do.call(sondage::joint_expected_hits, args))
-  # The diagonal contains E(n_i^2), so other pools require E(n_i).
+  # The diagonal contains E(K_i^2), so other pools require E(K_i).
   attr(jeh, "expected") <- hits[sampled_distinct]
   jeh
 }
@@ -1813,8 +1921,8 @@ compute_jeh_by_method <- function(pik, n, method, sampled_idx, nsim = 10000L) {
 #'
 #' A certainty unit is selected once, so its hit count is 1 regardless of
 #' the draw:
-#'   E(n_i n_j) = 1        if both i and j are certainty
-#'   E(n_i n_j) = E(n_j)   if only i is certainty
+#'   E(K_i K_j) = 1        if both i and j are certainty
+#'   E(K_i K_j) = E(K_j)   if only i is certainty
 #' The other units are drawn with `n_rest` hits over their sizes, which
 #' give the remaining block. `pik` contains 1 for certainty units and the
 #' expected hits of the remaining units, in pool order.
@@ -1944,17 +2052,24 @@ assemble_jip_zoned <- function(
   result <- outer(p, p)
   diag(result) <- p
   sampled_zone <- zone[sampled_idx]
+  # A certainty unit's pairs are exact, and so is a lone draw.
+  exact <- rep(TRUE, length(sampled_idx))
   for (z in unique(sampled_zone[!is.na(sampled_zone)])) {
     pos <- which(sampled_zone %in% z)
     if (length(pos) < 2L) {
       next
     }
     units <- which(zone %in% z)
-    result[pos, pos] <- compute_jip_by_method(
+    block <- compute_jip_by_method(
       pik = pik[units],
       method = method,
       sampled_idx = match(sampled_idx[pos], units)
     )
+    result[pos, pos] <- block
+    exact[pos] <- attr(block, "exact") %||% FALSE
+  }
+  if (identical(method, "pps_brewer")) {
+    attr(result, "exact") <- exact
   }
   result
 }

@@ -3455,3 +3455,114 @@ test_that("a finalized reserve below a Poisson first stage is not exported", {
     expect_error(as_svrepdesign(settled, type = type), class = class)
   }
 })
+
+## A first stage without a variance estimator
+
+test_that("the export of a reserve warns of a spatial or bounded first stage", {
+  skip_if_not_installed("survey")
+  class <- "samplyr_warning_reserve_approximation"
+  eas <- expand.grid(a = 1:6, b = 1:6)
+  eas$ea <- seq_len(nrow(eas))
+  eas$size <- 5 + eas$a
+  eas$half <- ifelse(eas$b <= 3, "x", "y")
+  frame <- merge(expand.grid(hh = 1:8, ea = eas$ea), eas)
+  frame$y <- frame$a + frame$b + frame$hh %% 3
+  settled <- function(first, ...) {
+    design <- sampling_design() |>
+      add_stage() |>
+      cluster_by(ea) |>
+      first() |>
+      add_stage(label = "Households") |>
+      draw(n = 3, reserve = 2)
+    s <- suppressMessages(suppressWarnings(execute(design, frame, seed = 1)))
+    s$code <- ifelse(s$.reserve_2 == 0, 1, NA)
+    execute(s, response_status = code)
+  }
+  # The stage and method of each such warning.
+  raised <- function(expr) {
+    out <- character(0)
+    withCallingHandlers(
+      expr,
+      samplyr_warning_reserve_approximation = function(w) {
+        out <<- c(out, paste(w$stage, w$method))
+        invokeRestart("muffleWarning")
+      }
+    )
+    out
+  }
+  warned <- list(
+    "1 lpm2" = function(d) draw(d, n = 10, method = "lpm2", spread = c(a, b)),
+    "1 scps" = function(d) {
+      draw(d, n = 10, method = "scps", mos = size, spread = c(a, b))
+    },
+    "1 cube" = function(d) {
+      draw(d, n = 10, method = "cube", aux = c(a, bound(half)))
+    }
+  )
+  for (name in names(warned)) {
+    s <- settled(warned[[name]])
+    expect_identical(raised(svy <- as_svydesign(s)), name)
+    expect_identical(raised(as_svydesign(s, stages = 1)), name)
+    for (type in c("JK1", "bootstrap", "subbootstrap")) {
+      expect_identical(raised(as_svrepdesign(s, type = type)), name)
+    }
+    # The export is the one by primary units drawn with replacement.
+    z <- tapply(s$y * s$.weight, s$ea, sum)
+    expect_equal(
+      as.numeric(survey::SE(survey::svytotal(~y, svy))),
+      sqrt(length(z) * stats::var(as.vector(z)))
+    )
+  }
+  expect_warning(
+    as_svydesign(settled(warned[[1]])),
+    "much too large",
+    class = class
+  )
+
+  silent <- list(
+    srswor = function(d) draw(d, n = 10),
+    brewer = function(d) draw(d, n = 10, method = "pps_brewer", mos = size),
+    # Every EA is selected, and the households are the ultimate clusters.
+    census = function(d) draw(d, n = 36, method = "lpm2", spread = c(a, b))
+  )
+  for (name in names(silent)) {
+    s <- settled(silent[[name]])
+    expect_identical(raised(as_svydesign(s)), character(0), info = name)
+  }
+})
+
+test_that("the export of a reserve warns of a spatial stage below certainty EAs", {
+  skip_if_not_installed("survey")
+  frame <- expand.grid(person = 1:4, hh = 1:10, ea = 1:12)
+  frame$size <- ifelse(frame$ea == 1, 1000, 10)
+  frame$u <- frame$hh %% 5
+  frame$v <- frame$hh %% 3
+  frame$y <- frame$hh + frame$person
+  settled <- function(mos) {
+    s <- sampling_design() |>
+      add_stage() |>
+      cluster_by(ea) |>
+      draw(n = 5, method = "pps_brewer", mos = {{ mos }}) |>
+      add_stage() |>
+      cluster_by(hh) |>
+      draw(n = 4, method = "lpm2", spread = c(u, v)) |>
+      add_stage() |>
+      draw(n = 2, reserve = 1) |>
+      execute(frame, seed = 1) |>
+      suppressWarnings() |>
+      suppressMessages()
+    s$code <- ifelse(s$.reserve_3 == 0, 1, NA)
+    execute(s, response_status = code)
+  }
+  expect_warning(
+    as_svydesign(settled(size)),
+    "stage 2",
+    class = "samplyr_warning_reserve_approximation"
+  )
+  # Without certainty EAs, the households are inside the primary units.
+  frame$size <- 10 + frame$ea
+  expect_no_warning(
+    as_svydesign(settled(size)),
+    class = "samplyr_warning_reserve_approximation"
+  )
+})

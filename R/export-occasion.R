@@ -209,6 +209,7 @@ build_activation_twophase <- function(
   prev_phase,
   method,
   dots,
+  every_level = FALSE,
   call = caller_env()
 ) {
   rlang::local_error_call(call)
@@ -225,7 +226,8 @@ build_activation_twophase <- function(
       x,
       dots = dots,
       nest = TRUE,
-      relax_pps_for_bootstrap = FALSE
+      relax_pps_for_bootstrap = FALSE,
+      every_level = every_level
     ))
   }
 
@@ -361,10 +363,19 @@ self_representing_rows <- function(
 
 #' Make each self-representing stage-1 cluster a separate stratum
 #'
-#' Their units of the next stage become the clusters. A row that identifies
-#' no such unit, as a row added for a reserve pool, is a separate unit.
-#' @return list(df, entry, vars, sure), with the stratum column added to
-#'   `vars` and `sure` flagging the self-representing rows.
+#' The stratum is crossed with the strata of the next stage, and the units of
+#' that stage become the clusters, as in `stage_export_units()`. A row that
+#' identifies no such unit, as a row added for a reserve pool, is a separate
+#' unit. A stratum in which every later stage selected all its units is the
+#' same in every sample and is returned as a census.
+#' @param placeholder_from The stage from which each row is a placeholder,
+#'   `NA` for a row of the sample.
+#' @param assigned Are the certainty units of the `flag_only_stage` stages
+#'   visited in one subround only?
+#' @param whole Rows whose pool of the next stage was worked in full.
+#' @return list(df, entry, vars, sure, split, census), with the stratum
+#'   columns added to `vars`. `sure` flags the self-representing rows, `split`
+#'   those whose next-stage units are clusters and `census` the others.
 #' @noRd
 self_represent <- function(
   df,
@@ -372,22 +383,105 @@ self_represent <- function(
   vars,
   design,
   stages,
-  flag_only_stage = NULL
+  flag_only_stage = NULL,
+  placeholder_from = rep(NA_integer_, nrow(df)),
+  assigned = FALSE,
+  whole = rep(FALSE, nrow(df))
 ) {
   sure <- self_representing_rows(df, design, stages, entry, flag_only_stage)
+  none <- rep(FALSE, nrow(df))
   if (!any(sure)) {
-    return(list(df = df, entry = entry, vars = vars, sure = sure))
+    return(list(
+      df = df,
+      entry = entry,
+      vars = vars,
+      sure = sure,
+      split = none,
+      census = none
+    ))
   }
   later <- reserve_primary_vars(design, stages[2], df)
   below <- if (length(later) > 0L) df[later] else df[".sample_id"]
-  below <- vctrs::vec_slice(below, sure)
   lone <- vctrs::vec_detect_missing(below)
   below$.lone <- ifelse(lone, seq_along(lone), 0L)
-  below$.unit <- entry$unit$id[sure]
+  below$.unit <- entry$unit$id
+  lower <- ultimate_lower_entries(
+    df,
+    design,
+    stages[-1L],
+    flag_only_stage = flag_only_stage,
+    placeholder_from = placeholder_from,
+    assigned = assigned,
+    whole = whole
+  )
+  lower[[1L]]$unit$id <- as.integer(vctrs::vec_group_id(below))
+  parent <- entry$unit$id
+  sub <- certainty_substage_split(
+    df = df,
+    parent_label = as.character(parent),
+    parent_id = parent,
+    sure = sure,
+    lower_entries = lower
+  )
   sure_col <- free_name(names(df), ".self_representing")
-  df[[sure_col]] <- ifelse(sure, entry$unit$id, 0L)
-  entry$unit$id[sure] <- max(entry$unit$id) + vctrs::vec_group_id(below)
-  list(df = df, entry = entry, vars = c(vars, sure_col), sure = sure)
+  df[[sure_col]] <- ifelse(sure, parent, 0L)
+  vars <- c(vars, sure_col)
+  cell <- sub$split | sub$cell_census
+  if (
+    vctrs::vec_unique_count(sub$cell_id[cell]) >
+      vctrs::vec_unique_count(parent[cell])
+  ) {
+    cell_col <- free_name(names(df), ".self_representing_stratum")
+    df[[cell_col]] <- ifelse(cell, sub$cell_id, 0L)
+    vars <- c(vars, cell_col)
+  }
+  top <- max(parent)
+  entry$unit$id[sub$split] <- top +
+    as.integer(vctrs::vec_group_id(vctrs::vec_slice(below, sub$split)))
+  top <- max(entry$unit$id)
+  entry$unit$id[sub$cell_census] <- top + sub$cell_id[sub$cell_census]
+  list(
+    df = df,
+    entry = entry,
+    vars = vars,
+    sure = sure,
+    split = sub$split,
+    census = sub$census
+  )
+}
+
+#' The stages below a self-representing cluster, with their certain units
+#'
+#' A unit of these stages is certain as in `stage1_sure_rows()`: by its
+#' recorded flag, or by a probability of 1 where the stage's weight gives its
+#' probability. A placeholder row is certain from its stage on.
+#' @noRd
+ultimate_lower_entries <- function(
+  df,
+  design,
+  stages,
+  flag_only_stage,
+  placeholder_from,
+  assigned,
+  whole
+) {
+  flags <- intersect(stage_column("certainty", stages), names(df))
+  df[flags] <- lapply(df[flags], function(flag) flag %in% TRUE)
+  entries <- export_stage_spec(df, design, stages)$stage
+  entries <- lapply(entries, function(e) {
+    certain <- e$certainty %||% rep(FALSE, nrow(df))
+    if (e$stage %in% as.integer(flag_only_stage)) {
+      e$prob <- NULL
+      certain <- certain & !assigned
+    }
+    if (!is_null(e$prob)) {
+      e$prob[is.na(e$prob)] <- 0
+    }
+    e$certainty <- certain | placeholder_from %in% seq_len(e$stage)
+    e
+  })
+  entries[[1L]]$certainty <- entries[[1L]]$certainty | whole
+  entries
 }
 
 #' Export an occasion as one phase, by ultimate clusters
@@ -424,6 +518,8 @@ build_activation_ultimate_cluster <- function(
   dots,
   check_lonely = TRUE,
   with_spec = FALSE,
+  every_level = FALSE,
+  below_certain = FALSE,
   call = caller_env()
 ) {
   rlang::local_error_call(call)
@@ -436,7 +532,15 @@ build_activation_ultimate_cluster <- function(
   design <- prev_phase$design %||% get_design(prev_phase$sample)
   stages <- prev_phase$stages %||% get_stages_executed(prev_phase$sample)
   # A unit the master lost has a zero total in the occasions that activate it.
-  df <- occasion_export_rows(x, prev_phase$sample, design, stages, call = call)
+  df <- occasion_export_rows(
+    x,
+    prev_phase$sample,
+    design,
+    stages,
+    every_level = every_level,
+    below_certain = below_certain,
+    call = call
+  )
   master <- as.data.frame(prev_phase$sample)
   if (!all(stage1_sure_rows(master, design, stages))) {
     check_occasion_poisson(x, design, stages[1], call = call)
@@ -458,8 +562,7 @@ build_activation_ultimate_cluster <- function(
   rotated <- record$assignment_stage %||% 1L
   # Under subrounds a certainty unit of the rotated stage is visited in one
   # subround only, so in an occasion it is a draw of its pool.
-  assigned <- identical(record$certainty, "assigned") &&
-    as.integer(stages[1]) %in% as.integer(rotated)
+  assigned <- certainty_assigned(record, stages[1])
   block_n <- NULL
   # A master that took every unit has no selection variance. An occasion
   # of it draws each quota block's units without replacement.
@@ -473,7 +576,14 @@ build_activation_ultimate_cluster <- function(
   )
   if (assigned || !is_null(blocks)) {
     census <- rep(FALSE, nrow(df))
-    sure <- list(df = df, entry = entry, vars = vars, sure = census)
+    sure <- list(
+      df = df,
+      entry = entry,
+      vars = vars,
+      sure = census,
+      split = census,
+      census = census
+    )
     if (!is_null(blocks)) {
       block_col <- free_name(names(df), ".quota_block")
       sure$df[[block_col]] <- blocks$block
@@ -493,13 +603,16 @@ build_activation_ultimate_cluster <- function(
       vars,
       design,
       stages,
-      flag_only_stage = rotated
+      flag_only_stage = rotated,
+      placeholder_from = attr(df, "zero_from") %||% rep(NA_integer_, nrow(df)),
+      assigned = identical(record$certainty, "assigned")
     )
+    census <- census | sure$census
   }
   df <- sure$df
   entry <- sure$entry
   vars <- sure$vars
-  if (any(sure$sure)) {
+  if (any(sure$split)) {
     check_occasion_poisson(x, design, stages[2], call = call)
   }
   # A certainty unit with nothing selected inside it is fixed across samples
@@ -595,6 +708,24 @@ build_activation_ultimate_cluster <- function(
       declare_hint = FALSE,
       call = call
     )
+    if (!every_level && !below_certain) {
+      warn_certain_empty_units(
+        x,
+        design,
+        stages,
+        rows = occasion_export_rows(
+          x,
+          prev_phase$sample,
+          design,
+          stages,
+          below_certain = TRUE,
+          notify = FALSE,
+          call = call
+        ),
+        flag_only_stage = rotated,
+        call = call
+      )
+    }
   }
 
   args <- c(
@@ -747,6 +878,7 @@ build_activation_ultimate_svrep <- function(
       prev_phase$sample,
       design,
       stages,
+      below_certain = TRUE,
       notify = FALSE,
       call = call
     ),
@@ -766,6 +898,7 @@ build_activation_ultimate_svrep <- function(
     dots = list(),
     check_lonely = FALSE,
     with_spec = TRUE,
+    below_certain = TRUE,
     call = call
   )
   svy <- built$design
@@ -827,25 +960,40 @@ occasion_export_route <- function(x, phase_info, method = NULL) {
   if (is_null(method)) "ultimate_cluster" else "twophase"
 }
 
+#' Are the certainty units of a stage visited in one subround only?
+#'
+#' Such a unit is a draw of its pool in an occasion, not a separate stratum.
+#' @noRd
+certainty_assigned <- function(record, stage) {
+  identical(record$certainty, "assigned") &&
+    as.integer(stage) %in% as.integer(record$assignment_stage %||% 1L)
+}
+
 #' An occasion's rows for export, with the zero rows its activation keeps
 #'
 #' A primary unit the master found empty is a zero row of every occasion that
 #' activates it, once for each occasion of a window at which its panel is
-#' active, as a unit with rows would be. With `notify = FALSE`, the warning
-#' is issued by the call that builds the export.
+#' active, as a unit with rows would be. `every_level` does the same for every
+#' empty unit. A unit above the stage of the panels has no panel of its own,
+#' and is in every occasion. With `notify = FALSE`, the warning is issued by
+#' the call that builds the export.
 #' @noRd
 occasion_export_rows <- function(
   x,
   master,
   design,
   stages,
+  every_level = FALSE,
+  below_certain = FALSE,
   notify = TRUE,
   call = caller_env()
 ) {
   df <- as.data.frame(x)
   # Stops with an error for a master unit with no row in its record.
   export_rows(master, design, stages, notify = FALSE, call = call)
-  records <- export_empty_records(master, design, stages, vanished = TRUE)
+  rotated <- as.integer(sample_panel_record(x)$assignment_stage %||% 1L)
+  found <- export_zero_records(master, design, stages, every_level = TRUE)
+  records <- c(found$parents, found$drawn)
   if (length(records) == 0L) {
     return(df)
   }
@@ -855,19 +1003,26 @@ occasion_export_rows <- function(
     call = call
   )
   occasions <- sample_occasion(x)$occasion
+  below_certain <- below_certain &&
+    !certainty_assigned(sample_panel_record(x), stages[1])
   kept <- lapply(records, function(r) {
     zero <- empty_unit_rows(df, r, stages)
     parts <- lapply(occasions, function(w) {
       active <- record$schedule$panel[
         record$schedule$occasion == w & record$schedule$active
       ]
-      on <- activate_panels(
-        zero,
-        record,
-        active,
-        allow_empty = TRUE,
-        call = call
-      )
+      on <- if (r$stage > rotated) {
+        activate_panels(
+          zero,
+          record,
+          active,
+          allow_empty = TRUE,
+          call = call
+        )
+      } else {
+        always <- rep(TRUE, nrow(zero))
+        list(keep = always, permanent = always)
+      }
       rows <- vctrs::vec_slice(zero, on$keep)
       if (".period" %in% names(rows)) {
         pairs <- grid_pairs(record$schedule)
@@ -891,17 +1046,44 @@ occasion_export_rows <- function(
           df$.visit
         )
       }
-      rows
+      if (every_level || nrow(rows) == 0L) {
+        return(rows)
+      }
+      # A primary unit can have rows in the master and none in the occasion.
+      when <- intersect(c(".period", ".subround"), names(rows))
+      here <- if (length(when) == 0L) {
+        df
+      } else {
+        vctrs::vec_slice(df, vctrs::vec_in(df[when], rows[when]))
+      }
+      r$rows <- rows
+      cut <- cut_empty_records(
+        list(r),
+        here,
+        design,
+        stages,
+        below_certain = below_certain,
+        flag_only_stage = rotated
+      )
+      if (length(cut) > 0L) cut[[1]]$rows else rows[0, , drop = FALSE]
     })
     r$rows <- vctrs::vec_rbind(!!!parts)
     r
   })
-  kept <- Filter(function(r) nrow(r$rows) > 0L, kept)
-  if (length(kept) == 0L) {
-    return(df)
+  kept <- split(kept, rep(1:2, c(length(found$parents), length(found$drawn))))
+  kept <- lapply(kept, function(part) {
+    Filter(function(r) nrow(r$rows) > 0L, part)
+  })
+  # Execution already said which units a random-size draw emptied.
+  if (notify && length(kept[["1"]]) > 0L) {
+    warn_export_empty_units(kept[["1"]], design, call = call)
   }
-  if (notify) {
-    warn_export_empty_units(kept, design, call = call)
-  }
-  vctrs::vec_rbind(df, !!!lapply(kept, function(r) r$rows))
+  kept <- unlist(unname(kept), recursive = FALSE)
+  zero_from <- c(
+    rep(NA_integer_, nrow(df)),
+    unlist(lapply(kept, function(r) rep(as.integer(r$stage), nrow(r$rows))))
+  )
+  df <- vctrs::vec_rbind(df, !!!lapply(kept, function(r) r$rows))
+  attr(df, "zero_from") <- zero_from
+  df
 }

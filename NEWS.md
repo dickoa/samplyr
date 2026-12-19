@@ -1,4 +1,4 @@
-# samplyr 0.50.0
+# samplyr 0.51.0
 
 Initial release. samplyr specifies survey sampling designs as pipelines,
 executes them against sampling frames, and keeps the design metadata
@@ -200,5 +200,5 @@ needed for weighting, replay, and export to the survey and srvyr packages.
 
 Four vignettes: get started, analysis with survey and srvyr, saving and
 replaying designs, and design semantics. The book
-[Survey Sampling Design with R](https://www.ahmadoudicko.com/sampling-design-r-book/)
+[Survey Sampling Design with R](https://www.stats4d.com/sampling-design-r-book/)
 covers planning, coordination, rotating panels and validation in depth.

@@ -388,16 +388,22 @@ register_unit_columns <- function(register, unit_vars, skip = character(0)) {
   if (n_units == nrow(register)) {
     return(vars)
   }
-  first <- match(seq_len(n_units), group)[group]
-  same <- vapply(
+  vars[columns_constant_within(register, vars, group)]
+}
+
+#' Whether each column has a single value within each group of rows
+#' @param group Integer group ids from 1, one per row.
+#' @noRd
+columns_constant_within <- function(data, vars, group) {
+  first <- match(seq_len(max(c(group, 0L))), group)[group]
+  vapply(
     vars,
     function(v) {
-      x <- register[[v]]
+      x <- data[[v]]
       all(vctrs::vec_equal(x, vctrs::vec_slice(x, first), na_equal = TRUE))
     },
     logical(1)
   )
-  vars[same]
 }
 
 #' The unit columns of each clustered register of a schedule

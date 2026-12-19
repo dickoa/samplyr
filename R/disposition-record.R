@@ -134,7 +134,7 @@
 #'
 #' For the weighting classes of the adjustment, the check of the
 #' replicates before it, and the adjustment over several stages, see
-#' [Recording the EAs not reached](https://www.ahmadoudicko.com/sampling-design-r-book/chapters/16-excluded-areas.html#sec-eas-not-reached)
+#' [Recording the EAs not reached](https://www.stats4d.com/sampling-design-r-book/chapters/16-excluded-areas.html#sec-eas-not-reached)
 #' in the book *Survey Sampling Design with R*.
 #'
 #' @examples
@@ -384,8 +384,16 @@ record_disposition_codes <- function(
     sizes = sizes[order(data$.sample_id)],
     pools = disposition_pools(index, unit_row, unit_cat),
     units = list(
-      # The columns alone, one row per unit, without the sample's metadata.
-      rows = tibble::as_tibble(lapply(data, vctrs::vec_slice, held)),
+      # The unit's own columns, one row per unit, without the sample's metadata.
+      rows = tibble::as_tibble(lapply(
+        data[unit_level_columns(
+          data,
+          index$unit,
+          always = c(index$unit_vars, column, unit_size)
+        )],
+        vctrs::vec_slice,
+        held
+      )),
       pool = index$pool[held],
       code = unit_cat[lost]
     )
@@ -398,6 +406,69 @@ record_disposition_codes <- function(
     seed = attr(sample, "seed"),
     metadata = meta
   )
+}
+
+#' The columns that describe the units of a stage
+#'
+#' The columns with one value per unit, in their order. A frame with the rows
+#' of the final units has other columns too, such as an outcome, which
+#' describe those rows and not the unit.
+#' @param unit The unit of each row, as integer ids from 1.
+#' @param always Columns kept without the check, such as the unit's keys.
+#' @noRd
+unit_level_columns <- function(data, unit, always = character(0)) {
+  nms <- names(data)
+  kept <- nms %in% always | is_samplyr_column(nms)
+  kept[!kept] <- columns_constant_within(data, nms[!kept], unit)
+  nms[kept]
+}
+
+#' The columns that identify a unit of a stage within the sample
+#' @noRd
+unit_path_vars <- function(design, stage, data) {
+  intersect(
+    c(
+      collect_ancestor_strata_vars(design, stage + 1L),
+      collect_ancestor_cluster_vars(design, stage + 1L),
+      draw_columns(seq_len(stage))
+    ),
+    names(data)
+  )
+}
+
+#' Drop from the records the columns whose values a later register replaced
+#'
+#' A register of a later stage can contain a column under the name of a column
+#' of the units above, with other values. In the sample that column then
+#' describes the later stage, so a unit not fielded has no value for it.
+#' @param parent,child The rows before and after the later stages.
+#' @noRd
+drop_replaced_columns <- function(records, parent, child, design) {
+  lapply(records, function(record) {
+    rows <- record$units$rows
+    path <- intersect(
+      unit_path_vars(design, record$stage, parent),
+      names(child)
+    )
+    checked <- setdiff(
+      intersect(names(rows), names(child)),
+      c(path, record$column, record$unit_size)
+    )
+    checked <- checked[!is_samplyr_column(checked)]
+    if (length(path) == 0L || length(checked) == 0L) {
+      return(record)
+    }
+    at <- vctrs::vec_match(child[path], parent[path])
+    same <- vapply(
+      checked,
+      function(v) {
+        all(values_agree(child[[v]], vctrs::vec_slice(parent[[v]], at)))
+      },
+      logical(1)
+    )
+    record$units$rows <- rows[setdiff(names(rows), checked[!same])]
+    record
+  })
 }
 
 #' Counts of each pool's units by category, for the summary and the export

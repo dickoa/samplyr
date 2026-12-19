@@ -476,7 +476,7 @@ digest_path_has_expected_hits <- function(digest, stage_ids) {
 #' between replicates.
 #' @noRd
 digest_coverage_line <- function(x) {
-  digest <- get_frame_digest(x)
+  digest <- read_frame_digest(x)
   if (is_null(digest) || identical(digest$status, "invalidated")) {
     return(character(0))
   }
@@ -1723,4 +1723,59 @@ unspread_sort_note <- function(spec, i) {
     paste(methods, collapse = " or "),
     " sample"
   )
+}
+
+#' @rdname print.samplyr
+#' @export
+print.samplyr_frame_digest <- function(x, ...) {
+  rlang::check_dots_empty()
+  # A subset such as `digest["frames"]` keeps the class.
+  if (length(x$stages) == 0L || is_null(x$status)) {
+    print(unclass(x))
+    return(invisible(x))
+  }
+  column <- function(f, type) vapply(x$stages, f, type)
+  previewed <- all(
+    x$stages[[1]]$pools$chance_status %in% "design_resolved"
+  )
+  hits <- column(function(s) s$chance_kind == "expected_hits", logical(1))
+  table <- data.frame(
+    stage = column(function(s) as.character(s$stage_id), ""),
+    level = column(function(s) s$unit_level, ""),
+    pools = column(function(s) fmt_count(nrow(s$pools)), ""),
+    units = column(function(s) fmt_count(sum(s$pools$N)), ""),
+    selected = column(function(s) fmt_count(sum(s$pools$n_realized)), ""),
+    values = paste0(
+      ifelse(hits, "expected hits", "inclusion probabilities"),
+      ", ",
+      column(function(s) s$probabilities, "")
+    )
+  )
+  right <- c("pools", "units", "selected")
+  if (previewed) {
+    table$selected <- NULL
+  }
+  width <- fmt_width()
+  source <- if (previewed) {
+    "Computed from a design and a frame, without a selection."
+  } else {
+    paste0("Recorded by execute(), status \"", x$status, "\".")
+  }
+  lines <- c(
+    "Frame digest",
+    fmt_wrap_prose(source, width = width),
+    "",
+    fmt_table(
+      table,
+      align = ifelse(names(table) %in% right, "right", "left"),
+      width = width
+    ),
+    "",
+    fmt_wrap_prose(
+      "frame_summary() returns a table of the stages.",
+      width = width
+    )
+  )
+  cat(paste0(lines, "\n"), sep = "")
+  invisible(x)
 }

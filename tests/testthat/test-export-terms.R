@@ -2065,3 +2065,104 @@ test_that("a joint matrix must describe the sample rows in their order", {
     total(s, joint)
   )
 })
+
+## Covariance and joint probability objects given in `pps`
+
+test_that("a poisson_sampling() object must describe the rows of the sample", {
+  skip_if_not_installed("survey")
+  class <- "samplyr_error_pps_argument"
+  frame <- data.frame(id = 1:60, size = 1:60, y = (1:60)^1.3)
+  s <- sampling_design() |>
+    draw(n = 15, method = "pps_poisson", mos = size) |>
+    execute(frame, seed = 3)
+  p <- 1 / s$.weight
+  pps <- survey::poisson_sampling
+  svy <- as_svydesign(s, pps = pps(p))
+  expect_equal(
+    as.numeric(survey::SE(survey::svytotal(~y, svy))),
+    sqrt(sum((1 - p) * (s$y / p)^2))
+  )
+  wrong <- list(
+    reversed = rev(p),
+    ones = rep(1, length(p)),
+    short = p[-1],
+    weights = s$.weight,
+    missing = replace(p, 1, NA)
+  )
+  for (case in names(wrong)) {
+    expect_error(
+      as_svydesign(s, pps = pps(wrong[[case]])),
+      class = class,
+      info = case
+    )
+  }
+})
+
+test_that("a ppscov() object must describe the rows of the sample", {
+  skip_if_not_installed("survey")
+  class <- "samplyr_error_pps_argument"
+  frame <- data.frame(id = 1:20, size = 1:20, y = (1:20)^1.5)
+  s <- sampling_design() |>
+    draw(n = 4, method = "pps_brewer", mos = size) |>
+    execute(frame, seed = 1)
+  joint <- joint_expectation(s, frame)[[1]]
+  p <- diag(joint)
+  delta <- joint - outer(p, p)
+  diag(delta) <- p * (1 - p)
+  weighted <- delta / joint
+  # The Sen-Yates-Grundy variance, with each pair's joint probability.
+  z <- s$y / p
+  by_hand <- sqrt(-sum(weighted * outer(z, z, "-")^2) / 2)
+  svy <- as_svydesign(
+    s,
+    pps = survey::ppscov(weighted, weighted = TRUE),
+    variance = "YG"
+  )
+  expect_equal(as.numeric(survey::SE(survey::svytotal(~y, svy))), by_hand)
+  expect_s3_class(as_svydesign(s, pps = survey::ppscov(delta)), "pps")
+
+  back <- 4:1
+  impossible <- weighted
+  impossible[1, 2] <- impossible[2, 1] <- 0.9
+  wrong <- list(
+    survey::ppscov(weighted[back, back], weighted = TRUE),
+    survey::ppscov(delta[back, back]),
+    survey::ppscov(weighted[-1, -1], weighted = TRUE),
+    survey::ppscov(weighted),
+    survey::ppscov(impossible, weighted = TRUE)
+  )
+  for (i in seq_along(wrong)) {
+    expect_error(as_svydesign(s, pps = wrong[[i]]), class = class, info = i)
+  }
+})
+
+test_that("joint probabilities must be possible for their inclusion probabilities", {
+  skip_if_not_installed("survey")
+  frame <- data.frame(id = 1:20, size = 1:20, y = (1:20)^1.5)
+  s <- sampling_design() |>
+    draw(n = 12, method = "pps_brewer", mos = size) |>
+    execute(frame, seed = 1)
+  joint <- joint_expectation(s, frame)[[1]]
+  p <- diag(joint)
+  pps <- function(value, i = 1, j = 2) {
+    joint[i, j] <- joint[j, i] <- value
+    survey::ppsmat(joint, tolerance = 0)
+  }
+  accepted <- as_svydesign(s, pps = survey::ppsmat(joint, tolerance = 0))
+  expect_s3_class(accepted, "pps")
+  at <- order(p, decreasing = TRUE)[1:2]
+  expect_gt(sum(p[at]), 1)
+  wrong <- list(
+    above = pps(min(p[1:2]) * 1.01),
+    below = pps(sum(p[at]) - 1 - 0.01, at[1], at[2]),
+    zero = pps(0),
+    negative = pps(-0.1)
+  )
+  for (case in names(wrong)) {
+    expect_error(
+      as_svydesign(s, pps = wrong[[case]]),
+      class = "samplyr_error_pps_argument",
+      info = case
+    )
+  }
+})

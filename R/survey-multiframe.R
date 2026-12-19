@@ -864,7 +864,7 @@ multiframe_pml_spec <- function(x, theta, call = caller_env()) {
 #' its size in final units is not known here.
 #' @noRd
 multiframe_frame_size <- function(component, nm, call = caller_env()) {
-  digest <- get_frame_digest(component)
+  digest <- read_frame_digest(component)
   stages <- get_stages_executed(component)
   stage <- if (!is_null(digest) && length(stages) == 1L) {
     Filter(function(s) identical(s$stage_id, stages), digest$stages)

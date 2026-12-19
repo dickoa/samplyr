@@ -364,7 +364,7 @@ periods.
 For the variance of an occasion and of a window, the collapsed cells and
 the calibration on the activation multipliers, and the weighting of new
 cohorts in retained primary units, see
-\href{https://www.ahmadoudicko.com/sampling-design-r-book/chapters/20-panels-master-samples.html}{Rotating panels and master samples}
+\href{https://www.stats4d.com/sampling-design-r-book/chapters/20-panels-master-samples.html}{Rotating panels and master samples}
 in the book \emph{Survey Sampling Design with R}.
 
 Other panels and rotation:

@@ -143,6 +143,10 @@ check_export_primary_units <- function(
 #' `zero_from` attribute gives that stage for each row, `NA` for a row of
 #' the sample, so a count of a stage's selections can exclude them.
 #'
+#' `below_certain` adds a zero row for each empty unit of the second stage
+#' inside a primary unit selected with certainty, for the replicate types
+#' that resample those units as primary units.
+#'
 #' `unfielded` adds a row in the same form for each unit recorded as not
 #' fielded (`unfielded_stage_rows()`), with its weight in final units.
 #' @noRd
@@ -151,42 +155,31 @@ export_rows <- function(
   design = get_design(x),
   stages = get_stages_executed(x),
   every_level = FALSE,
+  below_certain = FALSE,
   unfielded = FALSE,
   notify = TRUE,
   call = caller_env()
 ) {
   df <- as.data.frame(x)
   zero_from <- rep(NA_integer_, nrow(df))
-  records <- if (every_level) {
-    Filter(
-      function(r) !is_null(r$rows) && r$stage <= max(stages),
-      sample_empty_parents(x)
-    )
-  } else {
-    export_empty_records(x, design, stages, vanished = TRUE)
+  records <- export_zero_records(
+    x,
+    design,
+    stages,
+    every_level = every_level,
+    below_certain = below_certain
+  )
+  # Execution already said which units a random-size draw emptied.
+  if (notify && length(records$parents) > 0L) {
+    warn_export_empty_units(records$parents, design, call = call)
   }
-  if (length(records) > 0L) {
-    zero <- lapply(records, function(r) empty_unit_rows(df, r, stages))
-    df <- vctrs::vec_rbind(df, !!!zero)
-    zero_from <- c(
-      zero_from,
-      unlist(lapply(records, function(r) {
-        rep(as.integer(r$stage), nrow(r$rows))
-      }))
-    )
-    if (notify) {
-      warn_export_empty_units(records, design, call = call)
-    }
-  }
-  if (every_level) {
-    # Execution already said that the draw selected nothing.
-    drawn <- add_draw_emptied_units(x, design, stages, df)
-    zero_from <- c(zero_from, drawn$zero_from)
-    df <- drawn$df
+  for (r in c(records$parents, records$drawn)) {
+    df <- vctrs::vec_rbind(df, empty_unit_rows(df, r, stages))
+    zero_from <- c(zero_from, rep(as.integer(r$stage), nrow(r$rows)))
   }
   if (unfielded) {
     for (held in sample_dispositions(x)) {
-      added <- unfielded_stage_rows(df, held, stages)
+      added <- unfielded_stage_rows(df, held, design, stages)
       df <- vctrs::vec_rbind(df, added)
       zero_from <- c(zero_from, rep(held$stage + 1L, nrow(added)))
     }
@@ -195,6 +188,57 @@ export_rows <- function(
   check_export_primary_units(x, design, stages, df = df, call = call)
   attr(df, "zero_from") <- zero_from
   df
+}
+
+#' The records of the units an export adds as zero rows
+#'
+#' `parents` are the units without units to sample below them, and `drawn`
+#' the units a later random-size draw left without a row. Without
+#' `every_level`, both are cut to the units whose primary unit has no row,
+#' and with `below_certain` to those of `lost_below_certain()` too.
+#' @noRd
+export_zero_records <- function(
+  x,
+  design,
+  stages,
+  every_level = FALSE,
+  below_certain = FALSE,
+  flag_only_stage = NULL
+) {
+  parents <- if (every_level) {
+    Filter(
+      function(r) !is_null(r$rows) && r$stage <= max(stages),
+      sample_empty_parents(x)
+    )
+  } else {
+    export_empty_records(
+      x,
+      design,
+      stages,
+      vanished = TRUE,
+      below_certain = below_certain,
+      flag_only_stage = flag_only_stage
+    )
+  }
+  # Every export of a sample without rows stops with an error.
+  if (!every_level && nrow(x) == 0L) {
+    return(list(parents = parents, drawn = list()))
+  }
+  df <- as.data.frame(x)
+  zero <- lapply(parents, function(r) empty_unit_rows(df, r, stages))
+  df <- vctrs::vec_rbind(df, !!!zero)
+  drawn <- draw_emptied_records(x, design, stages, df)
+  if (!every_level) {
+    drawn <- cut_empty_records(
+      drawn,
+      df,
+      design,
+      stages,
+      below_certain = below_certain,
+      flag_only_stage = flag_only_stage
+    )
+  }
+  list(parents = parents, drawn = drawn)
 }
 
 #' Mark a zero row's stages drawn with replacement as no draw
@@ -223,7 +267,7 @@ mark_placeholder_wr_stages <- function(df, zero_from, design, stages) {
   df
 }
 
-#' Add a zero row for each unit left with no row by a random-size draw below
+#' Records of the units left with no row by a random-size draw below
 #'
 #' A unit with no selection in any of its pools at the next stage has no
 #' row, and no row below it either. `empty_pools` keeps its rows in the
@@ -236,10 +280,10 @@ mark_placeholder_wr_stages <- function(df, zero_from, design, stages) {
 #' it. A unit with a selected child in its later pools, emptied in turn at a
 #' deeper stage, is kept by that child's row, with no separate placeholder.
 #' @param df The rows of the export so far, zero rows included.
-#' @return A list of `df` with the zero rows added and `zero_from`, their
-#'   records' stages.
+#' @return A list of records in the form of `sample_empty_parents()`, deepest
+#'   stage first.
 #' @noRd
-add_draw_emptied_units <- function(x, design, stages, df) {
+draw_emptied_records <- function(x, design, stages, df) {
   records <- attr(x, "metadata")$empty_pools
   if (".replicate" %in% names(x)) {
     reps <- union(unique(x$.replicate), extracted_replicate_id(x))
@@ -257,7 +301,7 @@ add_draw_emptied_units <- function(x, design, stages, df) {
     records
   )
   order <- order(-vapply(records, function(r) as.integer(r$stage), 1L))
-  zero_from <- integer(0)
+  found <- list()
   for (r in records[order]) {
     k <- r$stage
     parent <- intersect(
@@ -282,25 +326,57 @@ add_draw_emptied_units <- function(x, design, stages, df) {
       n = sum(lost)
     )
     df <- vctrs::vec_rbind(df, empty_unit_rows(df, record, stages))
-    zero_from <- c(zero_from, rep(as.integer(k), sum(lost)))
+    found <- c(found, list(record))
   }
-  list(df = df, zero_from = zero_from)
+  found
 }
 
 #' The records of empty units, cut to those whose primary unit has no row
 #'
-#' `vanished = TRUE` keeps the rows of units whose primary unit lost every
-#' row, which the export turns into zero rows. `FALSE` keeps the others,
-#' empty units inside a primary unit that still has rows. Those stay
-#' without a row, since survey's calibration cannot take a row of weight 0
-#' and a household with no eligible member is the common case.
+#' `vanished = FALSE` keeps the others, empty units inside a primary unit
+#' that still has rows. Those stay without a row, since survey's calibration
+#' cannot take a row of weight 0 and a household with no eligible member is
+#' the common case.
 #' @noRd
-export_empty_records <- function(x, design, stages, vanished) {
-  df <- as.data.frame(x)
+export_empty_records <- function(
+  x,
+  design,
+  stages,
+  vanished,
+  below_certain = FALSE,
+  flag_only_stage = NULL
+) {
   records <- Filter(
     function(r) r$stage <= max(stages),
     sample_empty_parents(x)
   )
+  cut_empty_records(
+    records,
+    as.data.frame(x),
+    design,
+    stages,
+    vanished = vanished,
+    below_certain = below_certain,
+    flag_only_stage = flag_only_stage
+  )
+}
+
+#' Cut records of units without a row to those an export adds as zero rows
+#'
+#' `vanished = TRUE` keeps the rows of units whose primary unit has no row in
+#' `df`, which the export turns into zero rows, and `FALSE` the others.
+#' `below_certain` adds to the first set the rows of `lost_below_certain()`.
+#' @param df The rows of the sample or of the export so far.
+#' @noRd
+cut_empty_records <- function(
+  records,
+  df,
+  design,
+  stages,
+  vanished = TRUE,
+  below_certain = FALSE,
+  flag_only_stage = NULL
+) {
   vars <- reserve_primary_vars(design, stages[1], df)
   if (length(vars) == 0L) {
     return(if (vanished) list() else records)
@@ -310,6 +386,10 @@ export_empty_records <- function(x, design, stages, vanished) {
       return(if (vanished) NULL else r)
     }
     lost <- !vctrs::vec_in(r$rows[vars], df[vars])
+    if (below_certain) {
+      lost <- lost |
+        lost_below_certain(r$rows, df, design, stages, flag_only_stage)
+    }
     keep <- if (vanished) lost else !lost
     r$rows <- vctrs::vec_slice(r$rows, keep)
     r$n <- nrow(vctrs::vec_unique(r$rows[intersect(
@@ -319,6 +399,42 @@ export_empty_records <- function(x, design, stages, vanished) {
     if (nrow(r$rows) > 0L) r
   })
   Filter(Negate(is_null), records)
+}
+
+#' Rows of second-stage units with no row in the export, inside a primary
+#' unit selected with certainty
+#'
+#' The variance of such a primary unit comes from its second-stage units,
+#' which an ultimate-cluster form treats as the primary units, so one of
+#' them without a row is lost as an empty primary unit would be.
+#' @param rows Rows of empty units, with the columns of the stages above.
+#' @param df The rows of the export so far.
+#' @noRd
+lost_below_certain <- function(
+  rows,
+  df,
+  design,
+  stages,
+  flag_only_stage = NULL
+) {
+  none <- rep(FALSE, nrow(rows))
+  if (length(stages) < 3L || nrow(rows) == 0L) {
+    return(none)
+  }
+  second <- design$stages[[stages[2]]]$clusters$vars %||% character(0)
+  vars <- intersect(
+    c(
+      collect_ancestor_strata_vars(design, stages[3]),
+      collect_ancestor_cluster_vars(design, stages[3]),
+      draw_columns(stages[1:2])
+    ),
+    intersect(names(rows), names(df))
+  )
+  if (length(second) == 0L || !all(second %in% vars)) {
+    return(none)
+  }
+  stage1_sure_rows(rows, design, stages, flag_only_stage) &
+    !vctrs::vec_in(rows[vars], df[vars])
 }
 
 #' The zero rows of one record of empty units
@@ -422,7 +538,14 @@ warn_export_empty_parents <- function(
     function(r) {
       !identical(design$stages[[r$stage]]$draw_spec$on_empty, "silent")
     },
-    export_empty_records(x, design, get_stages_executed(x), vanished = FALSE)
+    # The units below certainty units have a separate warning.
+    export_empty_records(
+      x,
+      design,
+      get_stages_executed(x),
+      vanished = FALSE,
+      below_certain = TRUE
+    )
   )
   if (length(records) == 0L || length(id_stage_indices) < 2L) {
     return(invisible(NULL))
@@ -446,7 +569,9 @@ warn_export_empty_parents <- function(
                is zero.",
         "i" = "{.pkg survey} computes the variance of {parent} without
                {cli::qty(n_empty)}{?it/them}, and treats a parent with one
-               remaining unit as a stratum of one unit at that stage.",
+               remaining unit as a stratum of one unit at that stage. With
+               {.code empty_units = \"all\"}, {.fn as_svydesign} adds a zero
+               row for {cli::qty(n_empty)}{?it/each}.",
         "i" = "Both effects are on terms within units, which matter only when
                first-stage sampling fractions are large. With {.code
                options(survey.lonely.psu = \"adjust\")}, such a stratum is
@@ -459,6 +584,68 @@ warn_export_empty_parents <- function(
     )
   }
   invisible(NULL)
+}
+
+#' Warn of empty second-stage units left out below a certainty unit
+#'
+#' The variance of a primary unit selected with certainty comes from its
+#' second-stage units, so without a row for the empty ones it can be too
+#' small, and it is zero when the others have equal totals. Given regardless of
+#' `on_empty`, which concerns the selection.
+#' @param rows The rows of the export with a zero row for each such unit.
+#' @noRd
+warn_certain_empty_units <- function(
+  x,
+  design,
+  stages,
+  rows = export_rows(
+    x,
+    design,
+    stages,
+    below_certain = TRUE,
+    notify = FALSE
+  ),
+  flag_only_stage = NULL,
+  call = caller_env()
+) {
+  zero <- !is.na(attr(rows, "zero_from") %||% rep(NA, nrow(rows)))
+  primary <- reserve_primary_vars(design, stages[1], rows)
+  if (!any(zero) || length(primary) == 0L) {
+    return(invisible(NULL))
+  }
+  empty <- vctrs::vec_slice(rows, zero)
+  sampled <- vctrs::vec_slice(rows, !zero)
+  # A primary unit with no other row has its zero rows in every export.
+  omitted <- lost_below_certain(
+    empty,
+    sampled,
+    design,
+    stages,
+    flag_only_stage
+  ) &
+    vctrs::vec_in(empty[primary], sampled[primary])
+  if (!any(omitted)) {
+    return(invisible(NULL))
+  }
+  units <- empty[omitted, unit_path_vars(design, stages[2], empty)]
+  n <- vctrs::vec_unique_count(units)
+  warn_samplyr(
+    c(
+      "{n} empty unit{?s} of {stage_token(design, stages[2])}
+       {cli::qty(n)}{?is/are} left out of the variance of primary units
+       selected with certainty.",
+      "x" = "The variance of such a primary unit comes from its units at
+             {stage_token(design, stages[2])}. Without the empty ones, a
+             standard error can be too small or zero.",
+      "i" = "Use {.code empty_units = \"all\"} to add a zero row for
+             {cli::qty(n)}{?it/each}. Estimates then require {.code na.rm =
+             TRUE}."
+    ),
+    class = "samplyr_warning_export_empty_parent",
+    stage = as.integer(stages[2]),
+    n_empty = n,
+    call = call
+  )
 }
 
 #' The columns that identify a primary unit, each of its draws separately

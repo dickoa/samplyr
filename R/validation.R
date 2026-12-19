@@ -209,7 +209,7 @@ validate_frame <- function(
   # Preserve whether the caller supplied an executed sample.
   continuing <- is_tbl_sample(design)
   if (is_tbl_sample(design)) {
-    digest <- get_frame_digest(design)
+    digest <- read_frame_digest(design)
     if (!is_null(digest) && identical(digest$status, "invalidated")) {
       digest <- NULL
     }
@@ -2001,7 +2001,7 @@ drift_pool_rows <- function(frame, st, scope_keys = NULL, key_of_pool = NULL) {
 digest_chance_drift <- function(digest, design, frame) {
   none <- list(diffs = character(0), n_compared = 0L)
   exante <- tryCatch(
-    exante_digest(design, frame),
+    resolve_exante_digest(design, frame),
     error = function(e) NULL
   )
   if (is_null(exante)) {

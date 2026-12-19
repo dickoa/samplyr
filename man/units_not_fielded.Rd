@@ -176,7 +176,7 @@ export.
 
 For the weighting classes of the adjustment, the check of the
 replicates before it, and the adjustment over several stages, see
-\href{https://www.ahmadoudicko.com/sampling-design-r-book/chapters/16-excluded-areas.html#sec-eas-not-reached}{Recording the EAs not reached}
+\href{https://www.stats4d.com/sampling-design-r-book/chapters/16-excluded-areas.html#sec-eas-not-reached}{Recording the EAs not reached}
 in the book \emph{Survey Sampling Design with R}.
 
 Other reference topics:

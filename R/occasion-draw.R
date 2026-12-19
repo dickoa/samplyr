@@ -137,8 +137,12 @@ draw_occasion <- function(
       meta$empty_parents,
       length(meta$empty_parents) - length(master_parents)
     ),
+    empty_pools = utils::tail(
+      meta$empty_pools,
+      length(meta$empty_pools) - length(attr(master, "metadata")$empty_pools)
+    ),
     design = get_design(piece),
-    frame_digest = occasion_draw_digest_part(prior, get_frame_digest(piece))
+    frame_digest = occasion_draw_digest_part(prior, read_frame_digest(piece))
   )
   if (schedule_has_cohorts(record$schedule)) {
     draw$frame_digest <- record_cohort_exclusion(
@@ -975,6 +979,12 @@ complete_occasion_draws <- function(master, draws) {
         meta$empty_parents,
         unlist(lapply(draws, `[[`, "empty_parents"), recursive = FALSE)
       ),
+      empty_pools = if (!is_null(meta$empty_pools)) {
+        c(
+          meta$empty_pools,
+          unlist(lapply(draws, `[[`, "empty_pools"), recursive = FALSE)
+        )
+      },
       draw_seeds = draw_seeds(draws),
       per_occasion_draws = lapply(draws, function(d) {
         d$rows <- NULL
@@ -1296,14 +1306,18 @@ occasion_draw_source <- function(
   vars <- first$design$stages[[1L]]$clusters$vars
   units <- as.data.frame(master)
   opened <- cohort_opening(record, units$.panel, occasion)
-  empty_parents <- unlist(
-    lapply(draws, function(d) {
-      read <- (!permanent & units$.panel %in% active & opened %in% d$occasion) |
-        (permanent & isTRUE(d$permanent))
-      keep_empty_parents(d$empty_parents, vars, units[read, , drop = FALSE])
-    }),
-    recursive = FALSE
-  )
+  kept_records <- function(field) {
+    unlist(
+      lapply(draws, function(d) {
+        read <- (!permanent &
+          units$.panel %in% active &
+          opened %in% d$occasion) |
+          (permanent & isTRUE(d$permanent))
+        keep_empty_parents(d[[field]], vars, units[read, , drop = FALSE])
+      }),
+      recursive = FALSE
+    )
+  }
 
   new_tbl_sample(
     data = data,
@@ -1317,7 +1331,10 @@ occasion_draw_source <- function(
       panel_assignment = sample_panel_record(master),
       execution_environment = first$execution_environment,
       integrity = sample_integrity_record(data, first$design, stages),
-      empty_parents = empty_parents
+      empty_parents = kept_records("empty_parents"),
+      empty_pools = if (!is_null(meta$empty_pools)) {
+        kept_records("empty_pools") %||% list()
+      }
     )
   )
 }
@@ -1339,6 +1356,7 @@ keep_empty_parents <- function(records, vars, units, inside = TRUE) {
     if (is_null(r$rows) || length(hits) == 0L) {
       at <- vctrs::vec_in(r$keys[vars], units[vars]) == inside
       r$keys <- vctrs::vec_slice(r$keys, at)
+      r$N <- r$N[at]
       if (!is_null(r$rows)) {
         r$rows <- vctrs::vec_slice(
           r$rows,
@@ -1351,10 +1369,9 @@ keep_empty_parents <- function(records, vars, units, inside = TRUE) {
         r$rows,
         vctrs::vec_in(r$rows[by], units[by]) == inside
       )
-      r$keys <- vctrs::vec_slice(
-        r$keys,
-        vctrs::vec_in(r$keys[vars], r$rows[vars])
-      )
+      at <- vctrs::vec_in(r$keys[vars], r$rows[vars])
+      r$keys <- vctrs::vec_slice(r$keys, at)
+      r$N <- r$N[at]
     }
     r$n <- nrow(r$keys)
     r

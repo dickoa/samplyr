@@ -896,3 +896,94 @@ test_that("a partial digest may record frames its dropped stages used", {
     class = "samplyr_error_digest_frame_ref"
   )
 })
+
+## Printing a digest
+
+test_that("a returned digest prints one row per stage and stays a list", {
+  withr::local_options(width = 80, cli.width = 80)
+  frame <- data.frame(
+    ea = rep(1:60, each = 25),
+    hh = 1:1500,
+    size = rep(5 + 1:60 %% 7, each = 25)
+  )
+  design <- sampling_design() |>
+    add_stage(label = "EA") |>
+    cluster_by(ea) |>
+    draw(n = 6, method = "pps_chromy", mos = size) |>
+    add_stage(label = "Household") |>
+    draw(n = 4)
+  first <- sampling_design() |>
+    add_stage(label = "EA") |>
+    cluster_by(ea) |>
+    draw(n = 6, method = "pps_sps", mos = size)
+  sample <- execute(design, frame, seed = 1)
+
+  recorded <- get_frame_digest(sample)
+  expect_s3_class(recorded, "samplyr_frame_digest")
+  expect_type(recorded, "list")
+  lines <- capture.output(out <- withVisible(print(recorded)))
+  expect_false(out$visible)
+  expect_identical(out$value, recorded)
+  expect_lt(length(lines), 12)
+  expect_match(lines, "status \"complete\"", fixed = TRUE, all = FALSE)
+  expect_match(
+    lines,
+    "^ *1 +cluster +1 +60 +6 +expected hits, exact$",
+    all = FALSE
+  )
+  expect_match(
+    lines,
+    "^ *2 +element +6 +150 +24 +inclusion probabilities, exact$",
+    all = FALSE
+  )
+
+  # A preview has no selection, and a unit count of its own.
+  preview <- exante_digest(first, frame)
+  expect_s3_class(preview, "samplyr_frame_digest")
+  lines <- capture.output(print(preview))
+  expect_match(lines, "without a selection", all = FALSE)
+  expect_no_match(lines, "selected")
+  expect_match(
+    lines,
+    "^ *1 +cluster +1 +60 +inclusion probabilities, approximate$",
+    all = FALSE
+  )
+
+  sample$.weight <- sample$.weight * 2
+  expect_match(
+    capture.output(print(get_frame_digest(sample))),
+    "status \"invalidated\"",
+    fixed = TRUE,
+    all = FALSE
+  )
+
+  # A part of a digest prints as the list it is.
+  expect_identical(
+    capture.output(print(recorded["status"])),
+    capture.output(print(list(status = "complete")))
+  )
+  expect_no_error(capture.output(print(recorded[0])))
+  expect_null(get_frame_digest(frame))
+})
+
+test_that("the class of a returned digest is not stored or written", {
+  frame <- data.frame(id = 1:50, g = rep(c("a", "b"), 25))
+  design <- sampling_design() |>
+    stratify_by(g) |>
+    draw(n = 5)
+  sample <- execute(design, frame, seed = 1)
+  stored <- attr(sample, "metadata")$frame_digest
+  expect_identical(class(stored), "list")
+  expect_identical(stored, unclass(get_frame_digest(sample)))
+
+  # Executions that build on an earlier record store a plain list too.
+  panels <- execute(design, frame, seed = 1, panels = 2)
+  expect_identical(class(attr(panels, "metadata")$frame_digest), "list")
+  stack <- execute(design, frame, seed = 1, reps = 2)
+  expect_identical(class(attr(stack, "metadata")$frame_digest), "list")
+
+  path <- withr::local_tempfile(fileext = ".json")
+  write_design(sample, path, frame = frame)
+  receipt <- attr(read_design(path), "execution")$frame_digest
+  expect_false(inherits(receipt, "samplyr_frame_digest"))
+})

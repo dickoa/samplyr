@@ -152,7 +152,7 @@ with \code{period} for the overlap of two occasions.
 
 For the standard error of a change computed on the window and on the
 stack, see
-\href{https://www.ahmadoudicko.com/sampling-design-r-book/chapters/20-panels-master-samples.html}{Rotating panels and master samples}
+\href{https://www.stats4d.com/sampling-design-r-book/chapters/20-panels-master-samples.html}{Rotating panels and master samples}
 in the book \emph{Survey Sampling Design with R}.
 
 Other panels and rotation:

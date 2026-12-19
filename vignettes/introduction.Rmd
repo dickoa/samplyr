@@ -464,7 +464,7 @@ setequal(first$ea_id, second$ea_id)
 
 The seeds differ, but the samples do not. `?draw` gives the methods that
 accept `prn` and what fixes an `scps` selection. The book chapter
-[Coordinate samples with permanent random numbers](https://www.ahmadoudicko.com/sampling-design-r-book/chapters/21-prn-coordination.html)
+[Coordinate samples with permanent random numbers](https://www.stats4d.com/sampling-design-r-book/chapters/21-prn-coordination.html)
 covers negative coordination, register updates and response burden.
 
 ## Inspecting the result
@@ -501,18 +501,18 @@ Use the other articles when their task arises:
 
 | Task | Where |
 |:--|:--|
-| Choose sizes and allocations before selection | `vignette("svyplan", package = "svyplan")`, then [Precision targets and sample size](https://www.ahmadoudicko.com/sampling-design-r-book/chapters/08-sample-size.html) |
-| Coordinate new draws with permanent random numbers | `?draw`, argument `prn`, and [Coordinate samples with permanent random numbers](https://www.ahmadoudicko.com/sampling-design-r-book/chapters/21-prn-coordination.html) |
-| Schedule panels and refreshment selections | `?panel_assignment`, `?rotation_program`, and [Rotating panels and master samples](https://www.ahmadoudicko.com/sampling-design-r-book/chapters/20-panels-master-samples.html) |
+| Choose sizes and allocations before selection | `vignette("svyplan", package = "svyplan")`, then [Precision targets and sample size](https://www.stats4d.com/sampling-design-r-book/chapters/08-sample-size.html) |
+| Coordinate new draws with permanent random numbers | `?draw`, argument `prn`, and [Coordinate samples with permanent random numbers](https://www.stats4d.com/sampling-design-r-book/chapters/21-prn-coordination.html) |
+| Schedule panels and refreshment selections | `?panel_assignment`, `?rotation_program`, and [Rotating panels and master samples](https://www.stats4d.com/sampling-design-r-book/chapters/20-panels-master-samples.html) |
 | Spread fieldwork over months or quarters | `?subrounds` |
 | Save or replay a design | `vignette("serialization")` |
 
 For a method lookup, use `?selection_methods`, and for how each method's
 variance is estimated, `?variance_estimation`. Consult
 `vignette("design-semantics")` for the underlying contracts and
-[Virtual surveys](https://www.ahmadoudicko.com/sampling-design-r-book/chapters/06-virtual-surveys.html)
+[Virtual surveys](https://www.stats4d.com/sampling-design-r-book/chapters/06-virtual-surveys.html)
 for simulation diagnostics. The book
-[Survey Sampling Design with R](https://www.ahmadoudicko.com/sampling-design-r-book/) collects these
+[Survey Sampling Design with R](https://www.stats4d.com/sampling-design-r-book/) collects these
 chapters with the `svyplan` planning guides.
 
 ## A compact checklist

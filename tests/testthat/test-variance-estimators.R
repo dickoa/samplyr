@@ -5055,3 +5055,79 @@ test_that("the two-phase replication rows follow the phase-1 rows a cluster hold
     }
   }
 })
+
+test_that("the report of a Poisson draw of one unit reads the unit selected", {
+  skip_if_not_installed("survey")
+  frame <- data.frame(id = 1:4, size = c(100, 10, 1, 1), y = 1:4)
+  certain <- sampling_design() |>
+    draw(n = 3, method = "pps_poisson", mos = size)
+  # Only unit 1 has a probability of 1.
+  for (digest in c("none", "summary", "full")) {
+    lone <- function(seed) {
+      suppressWarnings(execute(
+        certain,
+        frame,
+        seed = seed,
+        frame_digest = digest
+      ))
+    }
+    s <- lone(1)
+    expect_identical(s$id, 1L)
+    expect_equal(s$.weight, 1)
+    row <- suppressMessages(variance_estimators(s))[1, ]
+    expect_identical(row$status, "supported", info = digest)
+    svy <- as_svydesign(s)
+    expect_equal(as.numeric(survey::SE(survey::svytotal(~y, svy))), 0)
+    expect_null(ve_disagreement(row, ve_outcome("linearization", s, frame)))
+
+    sampled <- sampling_design() |>
+      draw(frac = 0.25, method = "bernoulli", on_empty = "silent")
+    seeds <- Filter(
+      function(i) nrow(execute(sampled, frame, seed = i)) == 1L,
+      1:20
+    )
+    one <- execute(sampled, frame, seed = seeds[1], frame_digest = digest)
+    row <- suppressMessages(variance_estimators(one))[1, ]
+    expect_identical(row$status, "unsupported", info = digest)
+    expect_error(as_svydesign(one), class = "samplyr_error_export_one_unit")
+  }
+})
+
+test_that("the joint row names the stage without joint probabilities", {
+  skip_if_not_installed("survey")
+  frame <- expand.grid(hh = 1:20, ea = 1:24)
+  frame$size <- 5 + frame$ea %% 6
+  frame$u <- frame$hh %% 5
+  frame$v <- frame$hh %% 7
+  second <- list(
+    lpm2 = function(d, n) draw(d, n = n, method = "lpm2", spread = c(u, v)),
+    cube_wr = function(d, n) draw(d, n = n, method = "cube_wr", aux = u),
+    srswor = function(d, n) draw(d, n = n)
+  )
+  for (method in names(second)) {
+    # With one household per EA, the matrix has one row per EA.
+    for (n in c(1, 4)) {
+      design <- sampling_design() |>
+        add_stage() |>
+        cluster_by(ea) |>
+        draw(n = 6, method = "pps_brewer", mos = size) |>
+        add_stage() |>
+        second[[method]](n)
+      s <- suppressWarnings(execute(design, frame, seed = 3))
+      info <- paste(method, n)
+      outcome <- ve_outcome("joint", s, frame)
+      for (x in list(s, design)) {
+        report <- suppressMessages(variance_estimators(x, frame = frame))
+        row <- report[grepl("joint", report$estimator), ]
+        expect_null(ve_disagreement(row, outcome), label = info)
+        if (method != "srswor") {
+          expect_identical(
+            outcome$error,
+            "samplyr_error_joint_method_unsupported"
+          )
+          expect_identical(row$stage, 2L, label = info)
+        }
+      }
+    }
+  }
+})

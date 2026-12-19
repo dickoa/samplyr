@@ -287,9 +287,9 @@ Methodology}, 49(2), 363-384.
 
 In the book \emph{Survey Sampling Design with R}:
 \itemize{
-\item \href{https://www.ahmadoudicko.com/sampling-design-r-book/chapters/appendix-c-methods.html}{Selection methods}, for a comparison of
+\item \href{https://www.stats4d.com/sampling-design-r-book/chapters/appendix-c-methods.html}{Selection methods}, for a comparison of
 the methods.
-\item \href{https://www.ahmadoudicko.com/sampling-design-r-book/chapters/appendix-d-custom-methods.html}{Custom selection methods}, for a
+\item \href{https://www.stats4d.com/sampling-design-r-book/chapters/appendix-d-custom-methods.html}{Custom selection methods}, for a
 registration with its variance family.
 }
 

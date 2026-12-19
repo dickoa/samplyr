@@ -1756,7 +1756,7 @@ encode_execution <- function(sample, call = caller_env()) {
     receipt$modified <- TRUE
   }
   # Do not encode an invalidated frame digest.
-  digest <- get_frame_digest(sample)
+  digest <- read_frame_digest(sample)
   if (!is_null(digest) && !identical(digest$status, "invalidated")) {
     receipt$frame_digest <- digest
   }

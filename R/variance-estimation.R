@@ -284,10 +284,14 @@
 #' zero row, because a household with no eligible member is the usual case and
 #' its sample must be calibrated. The total of its primary unit is correct, and
 #' the empty unit is left out of the variance within that primary unit, which
-#' matters only at large first-stage sampling fractions. RWYB resamples every
-#' stage, so it gives such a unit a zero row too, as it does for a unit in which
-#' a later Poisson stage selected nothing. That requires the record of empty
-#' units written by [execute()], which a sample rebuilt from another does not
+#' matters only at large first-stage sampling fractions.
+#' `as_svydesign(sample, empty_units = "all")` adds a zero row for it, and the
+#' generic replicate types add one when the primary unit is selected with
+#' certainty, because they resample the units below it. RWYB and
+#' `"mrbbootstrap"` resample every stage, so they give such a unit a zero row
+#' too, as RWYB does for a unit in which a later Poisson stage selected
+#' nothing. That requires the record of empty units written by [execute()],
+#' which a sample rebuilt from another does not
 #' have.
 #'
 #' # Random-size Poisson methods
@@ -304,8 +308,8 @@
 #'
 #' # Minimum replacement
 #'
-#' `pps_chromy` and `pps_systematic_mr` give each unit `floor(E(n_i))` or
-#' `ceiling(E(n_i))` hits, which is neither with nor without replacement.
+#' `pps_chromy` and `pps_systematic_mr` give each unit `floor(E(K_i))` or
+#' `ceiling(E(K_i))` hits, which is neither with nor without replacement.
 #' Following Chromy (2009), linearization and the generic replicate types
 #' read both as drawn with replacement, with no finite population
 #' correction and no `pps` argument (Hansen and Hurwitz 1943). RWYB does
@@ -327,7 +331,7 @@
 #' reading with replacement applies, with the order caveat of the systematic
 #' stages. The estimator of a total is design-unbiased under both methods.
 #' `survey::ppsmat()` does not apply, because the diagonal of their joint matrix
-#' contains `E(n_i^2)`, not `E(n_i)`. Where independent samples can be drawn,
+#' contains `E(K_i^2)`, not `E(K_i)`. Where independent samples can be drawn,
 #' `execute(reps = R)` with `type = "random_groups"` repeats the selection,
 #' random start included.
 #'
@@ -466,6 +470,10 @@
 #'   "brewer"` adds the factor `1 - f_k` of each unit's fractional part, and
 #'   `"syg"` uses the Sen-Yates-Grundy form on the extra hits of
 #'   `pps_chromy`.
+#' - `cube_wr`: the with-replacement estimator over the extra hits, each
+#'   read as one draw, so the hits of the integer part add no variance. With
+#'   `balanced = "deville_tille"`, the residuals of the same hits on the
+#'   balancing variables.
 #'
 #' The Sen-Yates-Grundy terms require the exact joint probabilities of the
 #' stage, so the sample's record must give every unit's first-order value.
@@ -600,15 +608,15 @@
 #'   [selection_methods]
 #'
 #' In the book *Survey Sampling Design with R*:
-#' - [Weights, sampling errors and the hand-off](https://www.ahmadoudicko.com/sampling-design-r-book/chapters/13-weights-errors.html),
+#' - [Weights, sampling errors and the hand-off](https://www.stats4d.com/sampling-design-r-book/chapters/13-weights-errors.html),
 #'   for successive differences and minimum replacement.
-#' - [Rotating panels and master samples](https://www.ahmadoudicko.com/sampling-design-r-book/chapters/20-panels-master-samples.html),
+#' - [Rotating panels and master samples](https://www.stats4d.com/sampling-design-r-book/chapters/20-panels-master-samples.html),
 #'   for the variance of an occasion.
-#' - [Two-phase designs and subsamples](https://www.ahmadoudicko.com/sampling-design-r-book/chapters/22-two-phase.html).
-#' - [Notation and formulas](https://www.ahmadoudicko.com/sampling-design-r-book/chapters/appendix-a-formulas.html),
+#' - [Two-phase designs and subsamples](https://www.stats4d.com/sampling-design-r-book/chapters/22-two-phase.html).
+#' - [Notation and formulas](https://www.stats4d.com/sampling-design-r-book/chapters/appendix-a-formulas.html),
 #'   for the stage formulas and the replicate factors.
-#' - [Selection methods](https://www.ahmadoudicko.com/sampling-design-r-book/chapters/appendix-c-methods.html).
-#' - [Custom selection methods](https://www.ahmadoudicko.com/sampling-design-r-book/chapters/appendix-d-custom-methods.html),
+#' - [Selection methods](https://www.stats4d.com/sampling-design-r-book/chapters/appendix-c-methods.html).
+#' - [Custom selection methods](https://www.stats4d.com/sampling-design-r-book/chapters/appendix-d-custom-methods.html),
 #'   for the registered variance families.
 #'
 #' @family reference topics

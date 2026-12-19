@@ -189,8 +189,9 @@ window_ratio_spec <- function(svy, weights, cells = NULL) {
   unit <- as.character(svy$cluster[, 1])
   stratum <- as.character(svy$strata[, 1])
   occasion <- paste(df$.period, df$.subround)
-  rows_at <- stats::ave(rep(1, nrow(df)), unit, occasion, FUN = sum)
   known <- !is.na(master_weight) & master_weight > 0
+  # A zero row of a unit with other rows has no share of the auxiliary.
+  rows_at <- stats::ave(as.numeric(known), unit, occasion, FUN = sum)
   aux <- ifelse(known, 1 / (master_weight * rows_at), 0)
   units_in <- tapply(unit, stratum, function(u) length(unique(u)))
   alone <- as.vector(units_in[stratum]) < 2L

@@ -258,18 +258,20 @@ build_window_sample <- function(
   if (length(remaining) > 0L) {
     vars <- get_design(source)$stages[[1L]]$clusters$vars
     # The sources share the records of the draws before them.
-    records <- unlist(
-      lapply(sources, function(s) {
-        attr(s, "metadata")$empty_parents
-      }),
-      recursive = FALSE
-    )
-    attr(source, "metadata")$empty_parents <- keep_empty_parents(
-      records[!duplicated(records)],
-      vars,
-      data,
-      inside = FALSE
-    )
+    for (field in c("empty_parents", "empty_pools")) {
+      records <- unlist(
+        lapply(sources, function(s) attr(s, "metadata")[[field]]),
+        recursive = FALSE
+      )
+      if (!is_null(records)) {
+        attr(source, "metadata")[[field]] <- keep_empty_parents(
+          records[!duplicated(records)],
+          vars,
+          data,
+          inside = FALSE
+        )
+      }
+    }
   }
 
   new_occasion_sample(
@@ -510,6 +512,9 @@ new_occasion_sample <- function(
         # phase's design, so the primary units lost in that phase are rejected.
         empty_parents = if (activation_is_identity(occasion)) {
           attr(source, "metadata")$empty_parents
+        },
+        empty_pools = if (activation_is_identity(occasion)) {
+          attr(source, "metadata")$empty_pools
         },
         # The summary shows them, since the seed is the last call's.
         draw_seeds = occasion_draw_seeds(draws, record, data, occasion$occasion)

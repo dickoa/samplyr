@@ -154,8 +154,8 @@ another unit \eqn{j}{j}.
 With a certainty rule at a stage drawn with replacement or minimum
 replacement, each certainty unit is selected once, and its number of hits
 is 1 in every sample:
-\eqn{E(n_i n_j) = 1}{E(n_i * n_j) = 1} for two certainty units, the
-diagonal included, and \eqn{E(n_i n_j) = E(n_j)}{E(n_i * n_j) = E(n_j)}
+\eqn{E(K_i K_j) = 1}{E(K_i * K_j) = 1} for two certainty units, the
+diagonal included, and \eqn{E(K_i K_j) = E(K_j)}{E(K_i * K_j) = E(K_j)}
 when only \eqn{i}{i} is a certainty unit. The other units are drawn with
 the remaining hits, in proportion to their sizes.
 
@@ -237,9 +237,9 @@ drawn with \code{spread}, stops with an error.
 
 At a stage drawn on the zones of a certainty plan, each zone is a separate
 draw, so PSUs of different zones have the product of their inclusion
-probabilities. The computation requires \code{frame}, because the digest does
-not record the other PSUs of the zone of a selected PSU. A plan with one
-PSU per zone stops with an error: two PSUs of one zone are never selected
+probabilities. Only \code{pps_systematic} requires \code{frame} there, because its
+joint probabilities depend on the order of the PSUs. A plan with one PSU
+per zone stops with an error: two PSUs of one zone are never selected
 together, so no unbiased variance estimator can use its matrix.
 }
 

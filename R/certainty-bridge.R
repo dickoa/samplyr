@@ -809,6 +809,13 @@ draws_one_per_zone <- function(draw_spec) {
   identical(plan$role, "select") && identical(plan$n_psu_per_zone, 1L)
 }
 
+#' Is this stage drawn from the zones of a certainty plan?
+#' @noRd
+draws_by_zone <- function(draw_spec) {
+  plan <- draw_spec$certainty_plan
+  identical(plan$role, "select") && !is_null(plan$n_psu_per_zone)
+}
+
 #' Inclusion probabilities of a bridge stratum's noncertainty PSUs
 #'
 #' Unzoned, `n_draw` PSUs of the remainder are drawn proportional to size.

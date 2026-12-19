@@ -2144,3 +2144,158 @@ test_that("a record where every unit was fielded gives the same analysis as no r
   )
   expect_error(varcomp(held, ~y), class = "samplyr_error_disposition_export")
 })
+
+## Columns that do not describe the unit recorded
+
+test_that("a unit not fielded has no value of a column of its final units", {
+  skip_if_not_installed("survey")
+  frame <- disp_listing()
+  eas <- disp_frame()
+  frame <- merge(frame, eas, by = "ea_id")
+  # One file with a row per household is the frame of both stages.
+  s1 <- execute(disp_design(), frame, stages = 1, seed = 11)
+  s1$ea_result <- disp_codes(s1, b = c(1, 1, 1, 1))
+  s1$ea_result <- ifelse(
+    s1$ea_id %in% unique(s1$ea_id)[2:3],
+    "noninterview",
+    "interview"
+  )
+  s <- execute(s1, response_status = ea_result, unit_size = households) |>
+    execute(frame, seed = 12)
+  held <- sample_dispositions(s)[["1"]]$units$rows
+  expect_false("income" %in% names(held))
+  expect_true(all(c("region", "households", "ea_result") %in% names(held)))
+  fielded <- sum(s$.weight * s$income)
+  total <- function(svy) {
+    unname(coef(survey::svytotal(~income, svy, na.rm = TRUE)))
+  }
+  expect_equal(total(as_svydesign(s)), fielded)
+  expect_equal(total(as_svydesign(s, stages = 1)), fielded)
+  expect_equal(total(as_svrepdesign(s, type = "JKn")), fielded)
+})
+
+test_that("a column replaced by a later register has no value for the unit above", {
+  skip_if_not_installed("survey")
+  # The EA register has a column `income`, as the household register has.
+  eas <- disp_frame()
+  eas$income <- 1000
+  s1 <- execute(disp_design(), eas, stages = 1, seed = 11)
+  s1$ea_result <- disp_codes(s1)
+  recorded <- execute(s1, response_status = ea_result, unit_size = households)
+  # Until a later register replaces it, the column describes the EA.
+  held <- sample_dispositions(recorded)[["1"]]$units$rows
+  expect_identical(unique(held$income), 1000)
+  listing <- disp_listing()
+  check <- function(s) {
+    held <- sample_dispositions(s)[["1"]]$units$rows
+    expect_false("income" %in% names(held))
+    expect_true(all(c("region", "households") %in% names(held)))
+    for (svy in list(as_svydesign(s), as_svydesign(s, stages = 1))) {
+      expect_equal(
+        unname(coef(survey::svytotal(~income, svy, na.rm = TRUE))),
+        sum(s$.weight * s$income)
+      )
+    }
+  }
+  check(execute(recorded, listing, seed = 12))
+  stack <- execute(recorded, listing, seed = 12, reps = 2)
+  check(stack[stack$.replicate == 1, ])
+})
+
+## The report and the exports of methods without a variance estimator
+
+# Every row of the report against the export it describes, the joint
+# probabilities excepted.
+disp_expect_agreement <- function(s, label) {
+  keys <- c(
+    ve_labels,
+    gen_boot = "Generalized bootstrap",
+    fay_gen_rep = "Fay's generalized replication"
+  )
+  report <- suppressMessages(variance_estimators(s))
+  for (key in names(keys)) {
+    row <- report[report$estimator == keys[[key]], ]
+    if (!identical(row$status, "not_applicable")) {
+      expect_null(
+        ve_disagreement(row, ve_outcome(key, s, NULL)),
+        label = paste(label, key)
+      )
+    }
+  }
+  stats::setNames(report$status, report$estimator)
+}
+
+test_that("the report of a recorded sample with variance strata agrees with its exports", {
+  skip_if_not_installed("survey")
+  frame <- disp_frame()
+  frame$half <- rep(1:2, each = 6)
+  s1 <- sampling_design() |>
+    add_stage() |>
+    stratify_by(region, half, variance_strata = region) |>
+    cluster_by(ea_id) |>
+    draw(n = 2) |>
+    add_stage() |>
+    draw(n = 3) |>
+    execute(frame, stages = 1, seed = 3)
+  s1$code <- ifelse(seq_len(nrow(s1)) == 2, 2, 1)
+  s <- execute(s1, response_status = code, unit_size = households) |>
+    execute(disp_listing(frame), seed = 4)
+  status <- disp_expect_agreement(s, "variance strata")
+  expect_identical(
+    unname(status[ve_labels[c("JKn", "BRR", "Fay", "bootstrap")]]),
+    rep("unsupported", 4)
+  )
+})
+
+test_that("a recorded sample keeps the errors of a method without a variance estimator", {
+  skip_if_not_installed("survey")
+  class <- "samplyr_error_variance_method_unsupported"
+  frame <- disp_frame()
+  frame$x <- frame$ea_id %% 5
+  frame$z <- frame$ea_id %% 7
+  listing <- disp_listing(frame)
+  listing$y <- listing$income
+  first <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea_id) |>
+    draw(n = 8, method = "lpm2", spread = c(x, z)) |>
+    add_stage() |>
+    draw(n = 3)
+  s1 <- execute(first, frame, stages = 1, seed = 3)
+  s1$code <- ifelse(seq_len(nrow(s1)) == 2, 2, 1)
+  recorded <- execute(s1, response_status = code, unit_size = households) |>
+    execute(listing, seed = 4)
+  plain <- execute(s1, listing, seed = 4)
+  for (s in list(plain, recorded)) {
+    expect_error(as_svydesign(s, stages = 1), class = class)
+    for (type in c("JK1", "bootstrap")) {
+      expect_error(as_svrepdesign(s, type = type), class = class)
+    }
+    expect_s3_class(
+      suppressWarnings(as_svrepdesign(s, type = "subbootstrap")),
+      "svyrep.design"
+    )
+  }
+  status <- disp_expect_agreement(recorded, "lpm2")
+  expect_identical(
+    unname(status[ve_labels[c("JK1", "bootstrap", "subbootstrap")]]),
+    c("unsupported", "unsupported", "approximate")
+  )
+
+  # Below a certainty EA, the households are the primary units.
+  listing$u <- listing$hh_id %% 11
+  listing$v <- listing$hh_id %% 13
+  second <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea_id) |>
+    draw(n = 6, method = "pps_brewer", mos = mos, certainty_size = 500) |>
+    add_stage() |>
+    draw(n = 4, method = "lpm2", spread = c(u, v))
+  frame$mos <- ifelse(frame$ea_id == 1, 1000, 10)
+  s1 <- execute(second, frame, stages = 1, seed = 3)
+  s1$code <- ifelse(s1$ea_id == max(s1$ea_id), 2, 1)
+  s <- execute(s1, response_status = code, unit_size = households) |>
+    execute(listing, seed = 4)
+  expect_error(as_svydesign(s, stages = 1), class = class)
+  disp_expect_agreement(s, "lpm2 below certainty")
+})

@@ -57,12 +57,17 @@ execute_design <- function(
       design,
       panels$stage %||% stages[1],
       stages,
-      empty_parents,
+      c(empty_parents, empty_pools),
       call = call
     )
     current_sample <- assigned$sample
     empty_parents <- panel_empty_parents(
       empty_parents,
+      assigned$units,
+      assigned$key_vars
+    )
+    empty_pools <- panel_empty_parents(
+      empty_pools,
       assigned$units,
       assigned$key_vars
     )
@@ -282,6 +287,7 @@ execute_continuation <- function(
 
   panel_assignment <- sample_panel_record(sample)
   inherited_empty <- parent_meta$empty_parents
+  inherited_pools <- parent_meta$empty_pools
   if (!is_null(panels) && nrow(current_sample) > 0) {
     # A unit whose later stages found nothing is still a unit of its panel.
     assigned <- assign_panels_after_draw(
@@ -290,7 +296,7 @@ execute_continuation <- function(
       design,
       panels$stage %||% c(executed, stages)[1],
       c(executed, stages),
-      c(inherited_empty, empty_parents),
+      c(inherited_empty, empty_parents, inherited_pools, empty_pools),
       call = call
     )
     current_sample <- assigned$sample
@@ -304,6 +310,16 @@ execute_continuation <- function(
       assigned$units,
       assigned$key_vars
     )
+    inherited_pools <- panel_empty_parents(
+      inherited_pools,
+      assigned$units,
+      assigned$key_vars
+    )
+    empty_pools <- panel_empty_parents(
+      empty_pools,
+      assigned$units,
+      assigned$key_vars
+    )
     panel_assignment <- assigned$record
   }
 
@@ -312,7 +328,7 @@ execute_continuation <- function(
   digest <- NULL
   if (!identical(frame_digest, "none")) {
     # Extend only a digest that still describes its sample.
-    prior <- get_frame_digest(sample)
+    prior <- read_frame_digest(sample)
     if (!is_null(prior) && !identical(prior$status, "invalidated")) {
       digest <- tryCatch(
         merge_continuation_digest(
@@ -362,8 +378,8 @@ execute_continuation <- function(
       frame_schedule = schedule_record(schedule),
       empty_parents = c(inherited_empty, empty_parents),
       # The value is unknown for a parent without the record.
-      empty_pools = if (!is_null(parent_meta$empty_pools)) {
-        c(parent_meta$empty_pools, empty_pools)
+      empty_pools = if (!is_null(inherited_pools)) {
+        c(inherited_pools, empty_pools)
       },
       emptied = loop$emptied %||% parent_meta$emptied,
       prn_record = prn_record,
@@ -383,7 +399,12 @@ execute_continuation <- function(
   )
   # Only a sample with recorded units has the record.
   attr(result, "metadata")$dispositions <- carry_dispositions(
-    sample_dispositions(sample)
+    drop_replaced_columns(
+      sample_dispositions(sample),
+      as.data.frame(sample),
+      current_sample,
+      design
+    )
   )
   inform_prn_repeated_parent(result)
   result

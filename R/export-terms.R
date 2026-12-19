@@ -276,7 +276,8 @@ spec_survey_strata <- function(
       next
     }
     sources[[i]] <- vars
-    if (length(vars) == 1) {
+    # A placeholder row has no stratum below its unit, and survey rejects NA.
+    if (length(vars) == 1 && !anyNA(df[[vars]])) {
       terms[i] <- vars
       kinds[i] <- if (has_certainty) "certainty" else "user"
     } else {
@@ -811,9 +812,9 @@ check_poisson_variance_arg <- function(
 #'
 #' survey reads the matrix by row position. The diagonal must equal the
 #' stage-1 inclusion probabilities of the rows in export order, the matrix
-#' must be symmetric with finite entries, and two units of the sample must
-#' have a positive joint probability. Equal probabilities leave a permutation
-#' among their units undetected.
+#' must be symmetric with finite entries, and the joint probability of two
+#' units must satisfy `joint_probability_problem()`. Equal
+#' probabilities leave a permutation among their units undetected.
 #' @noRd
 check_joint_matrix <- function(pps, df, stage, call = caller_env()) {
   pij <- as.matrix(pps$pij)
@@ -830,20 +831,107 @@ check_joint_matrix <- function(pps, df, stage, call = caller_env()) {
   } else if (any(abs(diag(pij) - prob) > tol * prob)) {
     "Its diagonal differs from the stage-1 inclusion probabilities of the
      sample rows, in row order."
-  } else if (any(pij[upper.tri(pij)] <= 0)) {
-    "Two units of the sample have a joint inclusion probability of zero or
-     below."
+  } else {
+    pairs <- which(row(pij) != col(pij), arr.ind = TRUE)
+    joint_probability_problem(
+      pij[pairs],
+      prob[pairs[, 1]],
+      prob[pairs[, 2]]
+    )
   }
   if (is_null(problem)) {
     return(invisible(NULL))
   }
+  abort_pps_mismatch(
+    cli::format_inline(problem),
+    "Compute the matrix with {.code joint_expectation(x)} on the sample as it
+     is exported, after any reordering or filtering of its rows.",
+    call = call
+  )
+}
+
+#' Stop on a covariance object that does not describe the rows of the export
+#'
+#' `survey::ppscov()` gives a matrix of covariances of the selection
+#' indicators, divided by the joint probabilities with `weighted = TRUE`, as
+#' in `survey::poisson_sampling()`. survey reads it by row position. The
+#' diagonal must come from the stage-1 inclusion probabilities of the rows in
+#' export order, and the joint probability of each pair, recovered from its
+#' covariance, must satisfy `joint_probability_problem()`. A covariance of
+#' zero satisfies it, so only the other entries are read, and the diagonal
+#' matrix of a large Poisson sample is never expanded.
+#' @noRd
+check_pps_covariance <- function(pps, df, stage, call = caller_env()) {
+  weighted <- inherits(pps, "ppsdcheck")
+  cov <- if (weighted) pps$dcheck else pps$delta
+  prob <- 1 / df[[stage_column("weight", stage)]]
+  n <- nrow(df)
+  expected <- if (weighted) 1 - prob else prob * (1 - prob)
+  problem <- if (!identical(as.integer(dim(cov)), c(n, n))) {
+    "The matrix has {nrow(cov)} row{?s} and {ncol(cov)} column{?s} for
+     {n} sampled unit{?s}."
+  } else {
+    given <- as.numeric(Matrix::diag(cov))
+    at <- Matrix::which(is.na(cov) | cov != 0, arr.ind = TRUE)
+    at <- at[at[, 1] != at[, 2], , drop = FALSE]
+    value <- as.numeric(cov[at])
+    if (!all(is.finite(c(given, value)))) {
+      "The matrix has missing or infinite entries."
+    } else if (any(abs(given - expected) > 1e-6 * expected + 1e-12)) {
+      "Its diagonal does not correspond to the stage-1 inclusion
+       probabilities of the sample rows, in row order."
+    } else {
+      p_i <- prob[at[, 1]]
+      p_j <- prob[at[, 2]]
+      joint <- if (weighted) p_i * p_j / (1 - value) else value + p_i * p_j
+      joint_probability_problem(joint, p_i, p_j)
+    }
+  }
+  if (is_null(problem)) {
+    return(invisible(NULL))
+  }
+  abort_pps_mismatch(
+    cli::format_inline(problem),
+    paste0(
+      "Compute the object from the inclusion probabilities of the sample as it
+       is exported, {.code 1 / x$",
+      stage_column("weight", stage),
+      "}."
+    ),
+    call = call
+  )
+}
+
+#' Why joint probabilities are impossible for units with these inclusion
+#' probabilities, or `NULL`
+#'
+#' The joint probability of two sampled units is positive and within
+#' `max(0, p_i + p_j - 1)` and `min(p_i, p_j)`.
+#' @noRd
+joint_probability_problem <- function(joint, p_i, p_j, tol = 1e-6) {
+  if (!all(is.finite(joint)) || any(joint <= 0)) {
+    return(
+      "Two units of the sample have a joint inclusion probability of zero or
+       below."
+    )
+  }
+  upper <- pmin(p_i, p_j)
+  if (any(joint > upper * (1 + tol) | joint < p_i + p_j - 1 - tol)) {
+    return(
+      "Two units of the sample have a joint inclusion probability outside the
+       bounds set by their own inclusion probabilities."
+    )
+  }
+  NULL
+}
+
+#' @noRd
+abort_pps_mismatch <- function(problem, hint, call) {
   abort_samplyr(
     c(
-      "The {.arg pps} matrix does not match the rows of the sample.",
-      "x" = problem,
-      "i" = "Compute the matrix with {.code joint_expectation(x)} on the
-             sample as it is exported, after any reordering or filtering of
-             its rows."
+      "The {.arg pps} object does not match the rows of the sample.",
+      "x" = cli_literal(problem),
+      "i" = hint
     ),
     class = "samplyr_error_pps_argument",
     call = call

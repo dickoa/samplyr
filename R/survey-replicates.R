@@ -224,7 +224,13 @@ build_stage1_svrepdesign <- function(
   design <- get_design(x)
   executed <- get_stages_executed(x)
   preview_units <- stage_export_units(
-    export_rows(x, design, executed, notify = FALSE),
+    export_rows(
+      x,
+      design,
+      executed,
+      below_certain = TRUE,
+      notify = FALSE
+    ),
     design,
     executed,
     stages,
@@ -246,7 +252,8 @@ build_stage1_svrepdesign <- function(
     x,
     design,
     executed,
-    stages
+    stages,
+    below_certain = TRUE
   )
   check_systematic_variance(
     systematic_stages,
@@ -261,10 +268,17 @@ build_stage1_svrepdesign <- function(
     nest = TRUE,
     relax_pps_for_bootstrap = type %in% pps_safe_types,
     check_lonely = FALSE,
-    stages = stages
+    stages = stages,
+    below_certain = TRUE
   )
   units <- stage_export_units(
-    export_rows(x, design, executed, notify = FALSE),
+    export_rows(
+      x,
+      design,
+      executed,
+      below_certain = TRUE,
+      notify = FALSE
+    ),
     design,
     executed,
     stages
@@ -295,7 +309,13 @@ build_stage1_svrepdesign <- function(
         every_stage_hint(
           design,
           flag_probability_one(export_stage_spec(
-            export_rows(x, design, executed, notify = FALSE),
+            export_rows(
+              x,
+              design,
+              executed,
+              below_certain = TRUE,
+              notify = FALSE
+            ),
             design,
             executed
           ))
@@ -518,6 +538,9 @@ mrbbootstrap_refusal <- function(spec, design) {
     if (!identical(entry$kind, "wr") && !is_null(entry$prob)) {
       sure <- sure | is_certainty_probability(entry$prob)
     }
+    # A zero row is a placeholder from its record's stage on, no selection.
+    placeholder <- (spec$zero_from %||% NA) <= entry$stage
+    sure <- sure & !(placeholder %in% TRUE)
     if (!any(sure)) {
       next
     }

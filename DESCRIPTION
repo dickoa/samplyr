@@ -1,6 +1,6 @@
 Package: samplyr
 Title: A Tidy Grammar for Survey Sampling
-Version: 0.50.0
+Version: 0.51.0
 Authors@R: person(given = "Ahmadou",
                   family = "Dicko",
                   email = "mail@ahmadoudicko.com",
@@ -32,7 +32,7 @@ Imports:
     dplyr (>= 1.1.0),
     jsonlite,
     sondage (>= 0.17.0),
-    svyplan (>= 0.36.0),
+    svyplan (>= 0.37.0),
     withr
 Suggests:
    bit64,
@@ -55,4 +55,5 @@ BugReports: https://gitlab.com/dickoa/samplyr/-/work_items
 Remotes:
     gitlab::dickoa/sondage,
     gitlab::dickoa/svyplan
+Config/Needs/website: gitlab::stats4d/stats4dtemplate
 Config/roxygen2/version: 8.1.2

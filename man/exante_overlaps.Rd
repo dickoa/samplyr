@@ -74,7 +74,7 @@ row order, is verified unit by unit.
 \item If the row count, a design column, a selection pool or a first-order
 value differs, \code{stack_frames()} stops with an error.
 \item A register with reordered rows or extra columns, with the same pools
-and values, gives the warning \code{samplyr_warning_register_unverified},
+and values, gives a warning (\link{execution_conditions}),
 because the digest contains no unit keys. The warning is not given when
 the design of the frame uses no frame column, as with simple random
 sampling without strata.

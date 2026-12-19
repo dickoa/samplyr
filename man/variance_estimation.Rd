@@ -294,10 +294,14 @@ An empty unit below the first stage, in a primary unit that has rows, has no
 zero row, because a household with no eligible member is the usual case and
 its sample must be calibrated. The total of its primary unit is correct, and
 the empty unit is left out of the variance within that primary unit, which
-matters only at large first-stage sampling fractions. RWYB resamples every
-stage, so it gives such a unit a zero row too, as it does for a unit in which
-a later Poisson stage selected nothing. That requires the record of empty
-units written by \code{\link[=execute]{execute()}}, which a sample rebuilt from another does not
+matters only at large first-stage sampling fractions.
+\code{as_svydesign(sample, empty_units = "all")} adds a zero row for it, and the
+generic replicate types add one when the primary unit is selected with
+certainty, because they resample the units below it. RWYB and
+\code{"mrbbootstrap"} resample every stage, so they give such a unit a zero row
+too, as RWYB does for a unit in which a later Poisson stage selected
+nothing. That requires the record of empty units written by \code{\link[=execute]{execute()}},
+which a sample rebuilt from another does not
 have.
 }
 
@@ -314,8 +318,8 @@ the random size.
 }
 
 \section{Minimum replacement}{
-\code{pps_chromy} and \code{pps_systematic_mr} give each unit \code{floor(E(n_i))} or
-\code{ceiling(E(n_i))} hits, which is neither with nor without replacement.
+\code{pps_chromy} and \code{pps_systematic_mr} give each unit \code{floor(E(K_i))} or
+\code{ceiling(E(K_i))} hits, which is neither with nor without replacement.
 Following Chromy (2009), linearization and the generic replicate types
 read both as drawn with replacement, with no finite population
 correction and no \code{pps} argument (Hansen and Hurwitz 1943). RWYB does
@@ -336,7 +340,7 @@ then no design-unbiased variance estimator exists from one sample, so the
 reading with replacement applies, with the order caveat of the systematic
 stages. The estimator of a total is design-unbiased under both methods.
 \code{survey::ppsmat()} does not apply, because the diagonal of their joint matrix
-contains \code{E(n_i^2)}, not \code{E(n_i)}. Where independent samples can be drawn,
+contains \code{E(K_i^2)}, not \code{E(K_i)}. Where independent samples can be drawn,
 \code{execute(reps = R)} with \code{type = "random_groups"} repeats the selection,
 random start included.
 }
@@ -472,6 +476,10 @@ the units with an extra hit, each with the mean of the totals of its
 hits, so the hits of the integer part add no variance. \code{minimum_replacement = "brewer"} adds the factor \code{1 - f_k} of each unit's fractional part, and
 \code{"syg"} uses the Sen-Yates-Grundy form on the extra hits of
 \code{pps_chromy}.
+\item \code{cube_wr}: the with-replacement estimator over the extra hits, each
+read as one draw, so the hits of the integer part add no variance. With
+\code{balanced = "deville_tille"}, the residuals of the same hits on the
+balancing variables.
 }
 
 The Sen-Yates-Grundy terms require the exact joint probabilities of the
@@ -613,15 +621,15 @@ Springer.
 
 In the book \emph{Survey Sampling Design with R}:
 \itemize{
-\item \href{https://www.ahmadoudicko.com/sampling-design-r-book/chapters/13-weights-errors.html}{Weights, sampling errors and the hand-off},
+\item \href{https://www.stats4d.com/sampling-design-r-book/chapters/13-weights-errors.html}{Weights, sampling errors and the hand-off},
 for successive differences and minimum replacement.
-\item \href{https://www.ahmadoudicko.com/sampling-design-r-book/chapters/20-panels-master-samples.html}{Rotating panels and master samples},
+\item \href{https://www.stats4d.com/sampling-design-r-book/chapters/20-panels-master-samples.html}{Rotating panels and master samples},
 for the variance of an occasion.
-\item \href{https://www.ahmadoudicko.com/sampling-design-r-book/chapters/22-two-phase.html}{Two-phase designs and subsamples}.
-\item \href{https://www.ahmadoudicko.com/sampling-design-r-book/chapters/appendix-a-formulas.html}{Notation and formulas},
+\item \href{https://www.stats4d.com/sampling-design-r-book/chapters/22-two-phase.html}{Two-phase designs and subsamples}.
+\item \href{https://www.stats4d.com/sampling-design-r-book/chapters/appendix-a-formulas.html}{Notation and formulas},
 for the stage formulas and the replicate factors.
-\item \href{https://www.ahmadoudicko.com/sampling-design-r-book/chapters/appendix-c-methods.html}{Selection methods}.
-\item \href{https://www.ahmadoudicko.com/sampling-design-r-book/chapters/appendix-d-custom-methods.html}{Custom selection methods},
+\item \href{https://www.stats4d.com/sampling-design-r-book/chapters/appendix-c-methods.html}{Selection methods}.
+\item \href{https://www.stats4d.com/sampling-design-r-book/chapters/appendix-d-custom-methods.html}{Custom selection methods},
 for the registered variance families.
 }
 

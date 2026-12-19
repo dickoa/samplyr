@@ -1190,18 +1190,271 @@ test_that("a zoned sample is exported with one variance stratum per zone", {
   expect_no_warning(survey::svymean(~y, e))
 })
 
-test_that("the joint expectations of a zoned stage require the frame", {
+test_that("a zoned systematic stage requires the frame for its joint matrix", {
   plan <- certainty_zone_fixture()
   frame <- certainty_element_frame(certainty_zone_register())
-  s <- execute(certainty_zone_design(plan), frame, seed = 4)
-  # The digest identifies the selected PSUs only, not their zone mates.
+  s <- execute(certainty_zone_design(plan, "pps_systematic"), frame, seed = 4)
+  # The register does not have the order of the frame.
   expect_error(
     joint_expectation(s, stages = 1),
+    "order of the PSUs",
     class = "samplyr_error_digest_unavailable"
   )
-  expect_no_error(
-    quiet_joint_approximation(joint_expectation(s, frame = frame, stages = 1))
+  expect_no_error(joint_expectation(s, frame = frame, stages = 1))
+})
+
+## Joint probabilities of two draws, written from the definition of each
+## method and not from sondage.
+
+# Brewer's two ordered draws: the first with probabilities proportional to
+# P(1 - P) / (1 - 2P), the second to P among the others, with P = pi / 2.
+two_draw_brewer_jip <- function(pik) {
+  p <- pik / 2
+  first <- p * (1 - p) / (1 - 2 * p)
+  first <- first / sum(first)
+  ordered <- outer(first, p) / (1 - p)
+  out <- ordered + t(ordered)
+  diag(out) <- pik
+  out
+}
+
+# Conditional Poisson sampling of two units: the pair (i, j) has a
+# probability proportional to w_i w_j, with w solved from the pi_i.
+two_draw_cps_jip <- function(pik) {
+  w <- pik
+  for (k in seq_len(5000)) {
+    pairs <- outer(w, w)
+    diag(pairs) <- 0
+    pairs <- 2 * pairs / sum(pairs)
+    if (max(abs(rowSums(pairs) - pik)) < 1e-14) {
+      break
+    }
+    w <- w * pik / rowSums(pairs)
+  }
+  diag(pairs) <- pik
+  pairs
+}
+
+two_draw_jip <- list(
+  pps_brewer = two_draw_brewer_jip,
+  pps_cps = two_draw_cps_jip
+)
+
+# The matrix of the PSUs of a zoned plan at register rows `at`.
+zoned_oracle <- function(plan, at, pair_jip) {
+  reg <- plan$psu
+  pik <- certainty_zone_pik(plan)
+  key <- paste(reg$stratum, reg$.zone)
+  out <- outer(pik[at], pik[at])
+  diag(out) <- pik[at]
+  for (z in unique(key[!reg$.certainty])) {
+    members <- which(key == z)
+    pos <- which(at %in% members)
+    inside <- match(at[pos], members)
+    out[pos, pos] <- pair_jip(pik[members])[inside, inside]
+  }
+  out
+}
+
+test_that("a zoned stage has its joint probabilities without the frame", {
+  plan <- certainty_zone_fixture()
+  frame <- certainty_element_frame(certainty_zone_register())
+  shuffled <- withr::with_seed(3, frame[sample(nrow(frame)), ])
+  for (method in names(two_draw_jip)) {
+    s <- execute(certainty_zone_design(plan, method), shuffled, seed = 4)
+    at <- match(unique(s$psu_id), plan$psu$psu_id)
+    expect_true(any(plan$psu$.certainty[at]))
+    expect_setequal(plan$psu$stratum[at], c("A", "B"))
+    jip <- quiet_joint_approximation(joint_expectation(s, stages = 1)$stage_1)
+    expect_equal(
+      jip,
+      zoned_oracle(plan, at, two_draw_jip[[method]]),
+      tolerance = 1e-8,
+      label = method
+    )
+    expect_null(attr(jip, "exact"))
+  }
+})
+
+test_that("the joint matrix of a zoned stage is the same with and without the frame", {
+  plan <- certainty_zone_fixture()
+  frame <- certainty_element_frame(certainty_zone_register())
+  # The order of a zone differs between the two, within the solver tolerance.
+  for (method in c("pps_brewer", "pps_cps", "pps_sampford")) {
+    s <- execute(certainty_zone_design(plan, method), frame, seed = 6)
+    jip <- function(x, ...) {
+      quiet_joint_approximation(joint_expectation(x, stages = 1, ...)$stage_1)
+    }
+    expected <- jip(s, frame = frame)
+    expect_equal(jip(s), expected, tolerance = 1e-8, label = method)
+    brief <- execute(
+      certainty_zone_design(plan, method),
+      frame,
+      seed = 6,
+      frame_digest = "summary"
+    )
+    expect_equal(jip(brief), expected, tolerance = 1e-8, label = method)
+    path <- withr::local_tempfile(fileext = ".rds")
+    saveRDS(s, path)
+    expect_equal(jip(readRDS(path)), expected, tolerance = 1e-8)
+  }
+})
+
+test_that("the register matches numeric and factor ids and strata", {
+  register <- certainty_zone_register()
+  register$psu_id <- 100000 * seq_len(nrow(register))
+  register$stratum <- match(register$stratum, c("A", "B"))
+  frame <- certainty_element_frame(register)
+  plan <- certainty_zone_fixture()
+  plan$psu$psu_id <- as.integer(register$psu_id)
+  for (part in c("psu", "detail")) {
+    plan[[part]]$stratum <- as.character(match(
+      plan[[part]]$stratum,
+      c("A", "B")
+    ))
+  }
+  plan$integer$detail$stratum <- as.character(match(
+    plan$integer$detail$stratum,
+    c("A", "B")
+  ))
+  s <- execute(certainty_zone_design(plan, "pps_cps"), frame, seed = 4)
+  at <- match(unique(s$psu_id), plan$psu$psu_id)
+  expect_equal(
+    joint_expectation(s, stages = 1)$stage_1,
+    zoned_oracle(plan, at, two_draw_cps_jip),
+    tolerance = 1e-8
   )
+
+  labels <- certainty_element_frame(certainty_zone_register())
+  labels$psu_id <- factor(labels$psu_id, levels = rev(unique(labels$psu_id)))
+  labels$stratum <- factor(labels$stratum, levels = c("B", "A"))
+  plan <- certainty_zone_fixture()
+  s <- execute(certainty_zone_design(plan, "pps_cps"), labels, seed = 4)
+  at <- match(as.character(unique(s$psu_id)), plan$psu$psu_id)
+  expect_equal(
+    joint_expectation(s, stages = 1)$stage_1,
+    zoned_oracle(plan, at, two_draw_cps_jip),
+    tolerance = 1e-8
+  )
+})
+
+test_that("a register that contradicts the recorded weights is rejected", {
+  plan <- certainty_zone_fixture()
+  frame <- certainty_element_frame(certainty_zone_register())
+  s <- execute(certainty_zone_design(plan, "pps_cps"), frame, seed = 4)
+  design <- attr(s, "design")
+  spec <- design$stages[[1]]$draw_spec
+  drawn <- match(
+    s$psu_id[!s$.certainty_1][1],
+    spec$certainty_plan$register$psu_id
+  )
+  spec$certainty_plan$register$N[drawn] <- 1 +
+    spec$certainty_plan$register$N[drawn]
+  expect_error(
+    compute_stage_jip_register(as.data.frame(s), spec, 1L),
+    "inclusion probabilities",
+    class = "samplyr_error_digest_unavailable"
+  )
+})
+
+# The stage-1 Sen-Yates-Grundy form of the zones plus the stage-2 variance of
+# simple random samples, each PSU's weighted by its stage-1 weight.
+zoned_syg_variance <- function(plan, s, frame, y, pair_jip) {
+  ids <- unique(s$psu_id)
+  at <- match(ids, plan$psu$psu_id)
+  jip <- zoned_oracle(plan, at, pair_jip)
+  pik <- diag(jip)
+  per_psu <- function(f) vapply(ids, function(i) f(s[[y]][s$psu_id == i]), 0)
+  size <- as.numeric(table(frame$psu_id)[ids])
+  m <- per_psu(length)
+  z <- size * per_psu(mean) / pik
+  stage_1 <- sum((outer(pik, pik) / jip - 1) * outer(z, z, "-")^2) / 2
+  stage_2 <- sum(size^2 * (1 - m / size) * per_psu(stats::var) / m / pik)
+  stage_1 + stage_2
+}
+
+zoned_outcome_frame <- function() {
+  frame <- certainty_element_frame(certainty_zone_register())
+  frame$y <- 10 + (frame$person %% 7) + (frame$N %% 25)
+  frame
+}
+
+zoned_replicate_variance <- function(s, type, ...) {
+  options <- list(...)
+  if (type == "gen_boot") {
+    options$exact_vcov <- TRUE
+  }
+  reps <- quiet_joint_approximation(
+    as_svrepdesign(s, type = type, variance_options = options)
+  )
+  as.numeric(survey::SE(survey::svytotal(~y, reps)))^2
+}
+
+test_that("the generalized replicates read the joint probabilities of a zoned stage", {
+  skip_if_not_installed("survey")
+  skip_if_not_installed("svrep")
+  plan <- certainty_zone_fixture()
+  frame <- zoned_outcome_frame()
+  for (type in c("gen_boot", "fay_gen_rep")) {
+    s <- execute(certainty_zone_design(plan, "pps_cps"), frame, seed = 4)
+    expect_equal(
+      zoned_replicate_variance(s, type),
+      zoned_syg_variance(plan, s, frame, "y", two_draw_cps_jip),
+      tolerance = 1e-8,
+      label = type
+    )
+    s <- execute(certainty_zone_design(plan, "pps_brewer"), frame, seed = 4)
+    exact <- zoned_syg_variance(plan, s, frame, "y", two_draw_brewer_jip)
+    expect_equal(
+      zoned_replicate_variance(s, type, pps_brewer = "syg"),
+      exact,
+      tolerance = 1e-8,
+      label = type
+    )
+    approximate <- zoned_replicate_variance(
+      s,
+      type,
+      pps_brewer = "approximate"
+    )
+    expect_gt(abs(approximate / exact - 1), 0.001)
+    expect_equal(zoned_replicate_variance(s, type), exact, tolerance = 1e-8)
+    unrecorded <- execute(
+      certainty_zone_design(plan, "pps_brewer"),
+      frame,
+      seed = 4,
+      frame_digest = "none"
+    )
+    expect_equal(zoned_replicate_variance(unrecorded, type), approximate)
+  }
+})
+
+test_that("variance_estimators() agrees with the generalized replicates of a zoned stage", {
+  skip_if_not_installed("survey")
+  skip_if_not_installed("svrep")
+  plan <- certainty_zone_fixture()
+  frame <- zoned_outcome_frame()
+  for (method in c("pps_cps", "pps_sampford")) {
+    for (digest in c("full", "summary", "none")) {
+      s <- execute(
+        certainty_zone_design(plan, method),
+        frame,
+        seed = 4,
+        frame_digest = digest
+      )
+      report <- variance_estimators(s)
+      for (type in c("gen_boot", "fay_gen_rep")) {
+        row <- report[grepl(type, report$call, fixed = TRUE), ]
+        where <- paste(method, digest, type)
+        if (digest == "none") {
+          expect_identical(row$status, "unsupported", label = where)
+          expect_error(zoned_replicate_variance(s, type), class = row$class)
+        } else {
+          expect_identical(row$status, "supported", label = where)
+          expect_gt(zoned_replicate_variance(s, type), 0)
+        }
+      }
+    }
+  }
 })
 
 ## The exact joint inclusion probabilities of systematic PPS: a unit is

@@ -6,6 +6,7 @@ repo:
     issue: https://gitlab.com/dickoa/samplyr/-/work_items
     user: https://gitlab.com/
 template:
+  package: stats4dtemplate
   bootstrap: 5
   math-rendering: mathjax
 
@@ -15,7 +16,7 @@ navbar:
   components:
     book:
       text: Book
-      href: https://www.ahmadoudicko.com/sampling-design-r-book/
+      href: https://www.stats4d.com/sampling-design-r-book/
 
 articles:
   - title: "Start here"

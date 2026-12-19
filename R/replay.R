@@ -214,7 +214,7 @@ replay_design <- function(
     frame_info <- NULL
     execution_environment <- final$execution_environment %||%
       attr(x, "metadata")$execution_environment
-    recorded_digest <- get_frame_digest(x)
+    recorded_digest <- read_frame_digest(x)
   } else if (is_sampling_design(x)) {
     design <- x
     receipt <- attr(x, "execution")
@@ -389,7 +389,7 @@ replay_design <- function(
       fingerprint = fingerprint
     )
     if (check_digest) {
-      check_replay_digest(recorded_digest, get_frame_digest(result))
+      check_replay_digest(recorded_digest, read_frame_digest(result))
     }
     return(result)
   }
@@ -439,7 +439,7 @@ replay_design <- function(
     )
   }
   if (check_digest) {
-    check_replay_digest(recorded_digest, get_frame_digest(result))
+    check_replay_digest(recorded_digest, read_frame_digest(result))
   }
 
   result

@@ -941,11 +941,11 @@ collapsed_stage_findings <- function(traits) {
 #' the only unit of a take-all pool, is a census and is exported. Without
 #' the frame, a draw of one without strata is a risk, since only the frame
 #' shows whether the pool contains more units. `realized` gives the counts of a
-#' sample's random-size first stage when no record of it exists.
+#' sample's random-size first stage, read in place of the frame's facts.
 #' @noRd
 one_unit_findings <- function(traits, facts, realized = NULL) {
   first <- traits[[1]]
-  fact <- stage_fact(facts, first$stage) %||% realized
+  fact <- realized %||% stage_fact(facts, first$stage)
   random_realized <- isTRUE(fact$realized) && !fact$fixed
   if (first$stratified && !random_realized) {
     return(list())
@@ -1005,7 +1005,7 @@ one_unit_findings <- function(traits, facts, realized = NULL) {
 #' @noRd
 random_size_one_unit_risk <- function(traits, facts, realized = NULL) {
   first <- traits[[1]]
-  fact <- stage_fact(facts, first$stage) %||% realized
+  fact <- realized %||% stage_fact(facts, first$stage)
   if (!isTRUE(first$random_size) || isTRUE(fact$realized)) {
     return(list())
   }
@@ -1110,7 +1110,11 @@ empty_unit_findings <- function(traits, facts) {
   }
   out <- list()
   for (t in named) {
-    class <- if (identical(t$draw$on_empty, "warn")) {
+    # Below a certainty unit the export warns regardless of `on_empty`.
+    below_certain <- length(traits) >= 3L &&
+      identical(t$stage, traits[[3]]$stage) &&
+      first_stage_can_be_certain(traits, facts)
+    class <- if (identical(t$draw$on_empty, "warn") || below_certain) {
       "samplyr_warning_export_empty_parent"
     } else {
       NA_character_
@@ -1163,6 +1167,22 @@ empty_unit_findings <- function(traits, facts) {
     )
   }
   out
+}
+
+#' Whether the first stage has, or without a frame could have, units selected
+#' with certainty
+#' @noRd
+first_stage_can_be_certain <- function(traits, facts) {
+  fact <- stage_fact(facts, traits[[1]]$stage)
+  if (is_null(fact)) {
+    return(
+      !identical(traits[[1]]$kind, "wr") ||
+        has_certainty_rule(traits[[1]]$draw)
+    )
+  }
+  isTRUE(fact$census) ||
+    isTRUE(any(fact$whole_certain)) ||
+    isTRUE(fact$any_certain)
 }
 
 #' Linearization errors, in the order of the checks of the export
@@ -1541,15 +1561,17 @@ joint_estimator_row <- function(entry, traits, facts, common) {
       " tolerance = 0))"
     )
   }
+  # joint_expectation() computes every stage before the first is extracted.
+  problems <- lapply(traits, function(t) {
+    list(
+      joint_constraints_problem(t$draw, t$stage),
+      joint_registered_problem(t$draw, t$stage),
+      joint_zone_problem(t$draw, t$stage),
+      joint_balanced_wr_problem(t$draw, t$stage)
+    )
+  })
   out <- lapply(
-    Filter(
-      Negate(is_null),
-      list(
-        joint_constraints_problem(first$draw),
-        joint_registered_problem(first$draw),
-        joint_zone_problem(first$draw)
-      )
-    ),
+    Filter(Negate(is_null), unlist(unname(problems), recursive = FALSE)),
     problem_finding
   )
   registered <- !is_null(first$draw$method_type)
@@ -1710,20 +1732,16 @@ realized_first_whole <- function(traits, facts, sample) {
 
 #' The realized first stage of a random-size draw, read from the export
 #'
-#' A sample executed without a frame record has no fact for stage 1, but
-#' its rows contain the units counted at export, as `export_stage_spec()`
-#' identifies them, and those selected with certainty.
-#' @return `NULL` when a fact exists, without a sample, or for a fixed-size
-#'   first stage. Otherwise a fact with `realized`, `fixed`, `n_units` and
-#'   `n_certainty`.
+#' The rows contain the units counted at export, as `export_stage_spec()`
+#' identifies them, and those selected with certainty, by the recorded flag
+#' or by a probability of 1. A fact of the frame counts the certain units of
+#' the frame, selected or not.
+#' @return `NULL` without a sample or for a fixed-size first stage. Otherwise
+#'   a fact with `realized`, `fixed`, `n_units` and `n_certainty`.
 #' @noRd
 realized_first_units <- function(design, traits, facts, sample) {
   first <- traits[[1]]
-  if (
-    is_null(sample) ||
-      !isTRUE(first$random_size) ||
-      !is_null(stage_fact(facts, first$stage))
-  ) {
+  if (is_null(sample) || !isTRUE(first$random_size)) {
     return(NULL)
   }
   rows <- report_export_rows(sample)
@@ -1739,13 +1757,15 @@ realized_first_units <- function(design, traits, facts, sample) {
   if (is_null(ids)) {
     return(NULL)
   }
-  certain <- stage$certainty %||% rep(FALSE, length(ids))
+  certain <- (stage$certainty %||% rep(FALSE, length(ids))) %in%
+    TRUE |
+    is_certainty_probability(stage$prob %||% rep(0, length(ids)))
   list(
     realized = TRUE,
     fixed = FALSE,
     n_units = length(unique(ids)),
-    n_certainty = length(unique(ids[certain %in% TRUE])),
-    any_certain = any(certain %in% TRUE)
+    n_certainty = length(unique(ids[certain])),
+    any_certain = any(certain)
   )
 }
 
@@ -2808,7 +2828,7 @@ genrep_joint_record_finding <- function(trait, sample, phase = NULL) {
       )
     )))
   }
-  digest <- get_frame_digest(sample)
+  digest <- read_frame_digest(sample)
   if (identical(digest$status, "invalidated")) {
     return(list(finding(
       "risk",
@@ -3010,9 +3030,11 @@ replicated_sample_row <- function(row, sample) {
 #' is not drawn yet), "poisson" (a Poisson stage rules out the export, with
 #' the class of its error) or "ultimate" (by ultimate clusters), with the
 #' facts of that export that the report requires. A later phase drawn from a recorded
-#' sample is "earlier", which `variance_estimators()` sets itself.
+#' sample is "earlier", which `variance_estimators()` sets itself. The field
+#' `unsupported` is `TRUE` for primary units drawn by a method without a
+#' variance estimator, which the rescaled bootstrap alone accepts.
 #' @noRd
-recorded_export_route <- function(x) {
+recorded_export_route <- function(x, relax_unsupported = FALSE) {
   lost <- setdiff(chain_disposition_stages(x), names(sample_dispositions(x)))
   if (length(lost) > 0L) {
     return(list(kind = "lost"))
@@ -3039,13 +3061,21 @@ recorded_export_route <- function(x) {
         nest = TRUE,
         dots = list(),
         fn_name = "variance_estimators",
-        check_lonely = FALSE
+        check_lonely = FALSE,
+        below_certain = TRUE,
+        relax_unsupported = relax_unsupported
       ),
       classes = "samplyr_warning_disposition_no_fielded"
     ),
     samplyr_error_multistage_poisson_stage1 = identity,
-    samplyr_error_multistage_poisson_later = identity
+    samplyr_error_multistage_poisson_later = identity,
+    samplyr_error_variance_method_unsupported = identity
   )
+  if (inherits(svy, "samplyr_error_variance_method_unsupported")) {
+    route <- recorded_export_route(x, relax_unsupported = TRUE)
+    route$unsupported <- TRUE
+    return(route)
+  }
   if (inherits(svy, "condition")) {
     return(list(
       kind = "poisson",
@@ -3113,7 +3143,12 @@ recorded_taylor_row <- function(row, route) {
 #' stage.
 #' @noRd
 recorded_sample_row <- function(row, route) {
-  if (identical(row$status, "not_applicable")) {
+  # Both exports stop with these errors before they read the record.
+  earlier <- c(
+    "samplyr_error_prn_repeated_parent",
+    "samplyr_error_variance_strata_unsupported"
+  )
+  if (identical(row$status, "not_applicable") || row$class %in% earlier) {
     return(row)
   }
   class <- "samplyr_error_disposition_export"
@@ -3178,6 +3213,16 @@ recorded_sample_row <- function(row, route) {
       route$class,
       "By ultimate clusters, the variance of the random sample size of a
        Poisson stage would be omitted"
+    ))
+  }
+  if (
+    isTRUE(route$unsupported) &&
+      !row$estimator %in% c("Rescaled bootstrap", "Random groups")
+  ) {
+    return(refused_by_sample(
+      row,
+      "samplyr_error_variance_method_unsupported",
+      "The primary units are drawn by a method without a variance estimator"
     ))
   }
   # survey's own rules on the ultimate clusters' strata.
@@ -3378,7 +3423,7 @@ genrep_findings <- function(
           "Brewer's approximation at ",
           t$name,
           ", or Sen-Yates-Grundy in a stratum whose exact joint",
-          " probabilities can be computed from the frame digest"
+          " probabilities can be computed from the record of the sample"
         )
       } else {
         paste0("Brewer's approximation at ", t$name)

@@ -679,7 +679,14 @@ carry_dispositions <- function(records) {
 #' @noRd
 carry_replicated_records <- function(result, parent) {
   meta <- attr(result, "metadata")
-  meta$dispositions <- carry_dispositions(sample_dispositions(parent))
+  meta$dispositions <- carry_dispositions(
+    drop_replaced_columns(
+      sample_dispositions(parent),
+      as.data.frame(parent),
+      as.data.frame(result),
+      get_design(parent)
+    )
+  )
   settlement <- sample_reserve_settlement(parent)
   if (!is_null(settlement)) {
     meta$reserve_settlement <- utils::modifyList(

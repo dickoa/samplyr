@@ -454,7 +454,7 @@ the frames and names only the clusters no frame reaches.
 
 ### 1 Element sampling before later stages
 
-An unclustered element-sampling stage followed by further stages is not nested cluster sampling: the later selections operate on the realized element sample, not within larger units, so there is no hierarchy for the multi-stage variance recursion (or for replicate-weight resampling) to use. This is phase sampling. `execute()` stops with an error on this shape (`samplyr_error_stage_parent_id`), and the supported path is a two-phase sample: execute the element stage under its first-phase design, execute a new second-phase design with that sample as its frame, and export with `as_svydesign()`, which uses `survey::twophase()`. A *final* unclustered stage is fully supported: it is exported with a synthesized row-identity `ids` term and a separate FPC.
+An unclustered element-sampling stage followed by further stages is not nested cluster sampling: the later selections operate on the realized element sample, not within larger units, so there is no hierarchy for the multi-stage variance recursion (or for replicate-weight resampling) to use. This is phase sampling. `execute()` stops with an error on this shape, and the supported path is a two-phase sample: execute the element stage under its first-phase design, execute a new second-phase design with that sample as its frame, and export with `as_svydesign()`, which uses `survey::twophase()`. A *final* unclustered stage is fully supported: it is exported with a synthesized row-identity `ids` term and a separate FPC.
 
 ### 2 Variance by selection method
 
@@ -512,8 +512,7 @@ and small pools.
 Each stage of a design needs separate PRNs, because the first-order value of
 a unit is the product of its stage values only when each stage draws independently
 of the stages above it. A stage whose PRN equals, on any row, the value its
-unit was selected on at a stage above is an error,
-`samplyr_error_prn_shared`, for any column name, unless either
+unit was selected on at a stage above is an error for any column name, unless either
 stage selects that unit with certainty, as a census does. Under replacement an
 expected hit count of one is not certainty, so only the units a certainty rule
 selects are exempt there. A row no selection can reach, because a stage gives

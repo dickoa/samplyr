@@ -59,6 +59,15 @@
 #'   case. `stages` cannot be combined
 #'   with `pps`, and does not apply to a two-phase sample or a sample with
 #'   shared weights.
+#' @param empty_units The selected units without units to sample below them
+#'   that have a zero row in the export. With `"primary"` (default), only the
+#'   empty units of a primary unit without rows have one, and the standard
+#'   error of a total is too small when a large share of the primary units is
+#'   selected. With `"all"`, every empty unit has one, such as a household
+#'   with no eligible member. Estimates then require `na.rm = TRUE`, and
+#'   [survey::calibrate()] does not accept the design. `"all"` does not apply
+#'   to an occasion exported with `method`, a two-phase sample or a sample
+#'   with shared weights ([variance_estimation]).
 #'
 #' @return A `survey.design2` object. With a `pps` object, and for the exact
 #'   variance of a single-stage Poisson sample, the result is a `pps` design,
@@ -381,12 +390,18 @@ as_svydesign.tbl_sample <- function(
   nest = TRUE,
   method = NULL,
   systematic_variance = c("warn", "approximate", "error"),
-  stages = NULL
+  stages = NULL,
+  empty_units = c("primary", "all")
 ) {
   systematic_variance <- with_error_class(
     rlang::arg_match(systematic_variance),
     "samplyr_error_survey_argument"
   )
+  empty_units <- with_error_class(
+    rlang::arg_match(empty_units),
+    "samplyr_error_survey_argument"
+  )
+  every_level <- identical(empty_units, "all")
   check_single_replicate(x, "as_svydesign")
   check_sample_unmodified(x, "as_svydesign", provisional_ok = TRUE)
   check_prn_repeated_parent(x, "as_svydesign")
@@ -407,7 +422,7 @@ as_svydesign.tbl_sample <- function(
     check_stages_ultimate_only(stages, ultimate_route_label(x))
     check_forwarded_args(
       enquos(...),
-      owned = c("nest", "method", "systematic_variance", "stages"),
+      owned = svydesign_owned_args,
       accepted = svydesign_accepted_args,
       derived = svydesign_derived_args,
       forwarded_to = "survey::svydesign"
@@ -429,7 +444,12 @@ as_svydesign.tbl_sample <- function(
     systematic_stages <- systematic_approximated_stages(
       get_design(x),
       get_stages_executed(x)[1],
-      export_rows(x, unfielded = TRUE, notify = FALSE),
+      export_rows(
+        x,
+        every_level = every_level,
+        unfielded = TRUE,
+        notify = FALSE
+      ),
       sample = x
     )
     check_systematic_variance(
@@ -443,7 +463,8 @@ as_svydesign.tbl_sample <- function(
         nest = nest,
         dots = list(...),
         fn_name = "as_svydesign",
-        census_fpc = TRUE
+        census_fpc = TRUE,
+        every_level = every_level
       ),
       systematic_stages,
       systematic_variance,
@@ -458,9 +479,10 @@ as_svydesign.tbl_sample <- function(
   # Export shared weights through source-target contributions.
   if (identical(sample_weight_contract(x), "shared")) {
     check_no_export_stages(stages, "a sample with shared weights")
+    check_no_empty_units(empty_units, "a sample with shared weights")
     check_forwarded_args(
       enquos(...),
-      owned = c("nest", "method", "systematic_variance", "stages"),
+      owned = svydesign_owned_args,
       accepted = svydesign_accepted_args,
       derived = svydesign_derived_args,
       forwarded_to = "survey::svydesign"
@@ -540,6 +562,16 @@ as_svydesign.tbl_sample <- function(
   to_twophase <- is_twophase &&
     !identical(occasion_route, "ultimate_cluster")
 
+  if (to_twophase && !identical(occasion_route, "identity")) {
+    check_no_empty_units(
+      empty_units,
+      if (is_activation) {
+        "an occasion exported with {.arg method}"
+      } else {
+        "a two-phase sample"
+      }
+    )
+  }
   if (identical(occasion_route, "ultimate_cluster")) {
     check_stages_ultimate_only(stages, "an occasion")
   } else if (is_twophase) {
@@ -561,7 +593,7 @@ as_svydesign.tbl_sample <- function(
   # `subset` belongs only to the two-phase branch.
   check_forwarded_args(
     enquos(...),
-    owned = c("nest", "method", "systematic_variance", "stages"),
+    owned = svydesign_owned_args,
     accepted = if (to_twophase) {
       twophase_accepted_args
     } else {
@@ -638,6 +670,7 @@ as_svydesign.tbl_sample <- function(
         x,
         design,
         stages_executed,
+        every_level = every_level,
         unfielded = TRUE,
         notify = FALSE
       )
@@ -678,6 +711,7 @@ as_svydesign.tbl_sample <- function(
         prev_phase$sample,
         master_design,
         master_stages,
+        every_level = every_level,
         notify = FALSE
       ),
       sample = prev_phase$sample
@@ -701,7 +735,8 @@ as_svydesign.tbl_sample <- function(
       x,
       design,
       stages_executed,
-      stages
+      stages,
+      every_level = every_level
     )
   }
   approximation <- if (
@@ -743,7 +778,8 @@ as_svydesign.tbl_sample <- function(
       x,
       prev_phase = prev_phase,
       nest = nest,
-      dots = list(...)
+      dots = list(...),
+      every_level = every_level
     )))
   }
 
@@ -752,7 +788,8 @@ as_svydesign.tbl_sample <- function(
       x,
       prev_phase = prev_phase,
       method = method,
-      dots = list(...)
+      dots = list(...),
+      every_level = every_level
     )))
   }
 
@@ -773,7 +810,8 @@ as_svydesign.tbl_sample <- function(
       dots = list(...),
       nest = nest,
       relax_pps_for_bootstrap = FALSE,
-      stages = stages
+      stages = stages,
+      every_level = every_level
     )
     for (held in sample_dispositions(x)) {
       warn_disposition_no_fielded(held)
@@ -822,12 +860,30 @@ build_singlephase_svydesign <- function(
   relax_pps_for_bootstrap = FALSE,
   check_lonely = TRUE,
   omit_uncorrected_fpc = FALSE,
-  stages = NULL
+  stages = NULL,
+  every_level = FALSE,
+  below_certain = FALSE
 ) {
   rlang::local_error_call(caller_env())
   design <- get_design(x)
   stages_executed <- get_stages_executed(x)
-  df <- export_rows(x, design, stages_executed, unfielded = TRUE)
+  if (every_level) {
+    later <- vapply(
+      stages_executed[-1L],
+      is_poisson_stage,
+      logical(1),
+      design = design
+    )
+    check_empty_pools_recorded(x, any(later))
+  }
+  df <- export_rows(
+    x,
+    design,
+    stages_executed,
+    every_level = every_level,
+    below_certain = below_certain,
+    unfielded = TRUE
+  )
   if (!is_null(stages)) {
     return(build_stages_svydesign(
       x,
@@ -838,7 +894,8 @@ build_singlephase_svydesign <- function(
       dots = dots,
       nest = nest,
       relax_pps_for_bootstrap = relax_pps_for_bootstrap,
-      check_lonely = check_lonely
+      check_lonely = check_lonely,
+      every_level = every_level
     ))
   }
 
@@ -877,8 +934,9 @@ build_singlephase_svydesign <- function(
   fpc <- survey_fpc_info(df, design, stages_executed, id_info$stage_indices)
   df <- fpc$df
 
-  if (check_lonely) {
+  if (check_lonely && !every_level) {
     warn_export_empty_parents(x, design, id_info$stage_indices)
+    warn_certain_empty_units(x, design, get_stages_executed(x))
   }
 
   resolved <- survey_resolve_pps(
@@ -903,6 +961,8 @@ build_singlephase_svydesign <- function(
     check_collapsed_joint(df, design, stages_executed[1])
     check_joint_matrix(pps_arg, df, stages_executed[1])
     check_joint_singletons(spec, id_info$stage_indices, design)
+  } else if (inherits(user_pps$pps, c("ppsdcheck", "ppsdelta"))) {
+    check_pps_covariance(pps_arg, df, stages_executed[1])
   }
   if (
     inherits(pps_arg, "ppsmat") &&
@@ -1530,7 +1590,12 @@ as_svrepdesign.tbl_sample <- function(
     systematic_stages <- systematic_approximated_stages(
       get_design(x),
       get_stages_executed(x)[1],
-      export_rows(x, unfielded = TRUE, notify = FALSE),
+      export_rows(
+        x,
+        below_certain = TRUE,
+        unfielded = TRUE,
+        notify = FALSE
+      ),
       sample = x
     )
     check_systematic_variance(
@@ -1544,7 +1609,9 @@ as_svrepdesign.tbl_sample <- function(
       nest = TRUE,
       dots = list(),
       fn_name = "as_svrepdesign",
-      check_lonely = FALSE
+      check_lonely = FALSE,
+      below_certain = TRUE,
+      relax_unsupported = identical(type, "subbootstrap")
     )
     if (identical(type, "bootstrap")) {
       check_bootstrap_ultimate_singletons(svy, type)
@@ -1645,7 +1712,16 @@ as_svrepdesign.tbl_sample <- function(
     return(build_rwyb_svrepdesign(x, systematic_variance, ...))
   }
   # The rows the design below is built from, its zero rows included.
-  rows <- export_rows(x, design, notify = FALSE)
+  # The multistage bootstrap resamples every stage, so it has a zero row for
+  # every empty unit. The other types resample the primary units.
+  every_level <- identical(type, "mrbbootstrap")
+  rows <- export_rows(
+    x,
+    design,
+    every_level = every_level,
+    below_certain = !every_level,
+    notify = FALSE
+  )
   spec <- export_stage_spec(rows, design, get_stages_executed(x))
   if (any(vapply(spec$stage, function(e) e$kind, "") == "rs_poisson")) {
     abort_problem(poisson_replicates_problem())
@@ -1764,6 +1840,8 @@ as_svrepdesign.tbl_sample <- function(
     nest = TRUE,
     relax_pps_for_bootstrap = type %in% pps_safe_types,
     check_lonely = FALSE,
+    every_level = every_level,
+    below_certain = !every_level,
     # These types misread a first-stage no-correction term.
     omit_uncorrected_fpc = type %in% c("auto", "JK1", "JKn", "bootstrap")
   )

@@ -664,3 +664,795 @@ test_that("the export of a replicate has the replicate's empty units", {
   expect_identical(zero$psu, 1L)
   expect_identical(zero$.replicate, emptied[1])
 })
+
+## A zero row for every empty unit, with empty_units = "all"
+
+# A population where one household in five has no person, and `placeholder`
+# the same population with one person of value 0 in each of them. Stage 3
+# selects every person, so both give the same units at stages 1 and 2, and a
+# complete record of the empty households gives the same standard errors.
+eu_frames <- function(placeholder = FALSE) {
+  eas <- data.frame(
+    ea = 1:40,
+    region = rep(c("A", "B"), each = 20),
+    size = rep(c(12, 36, 12, 24), 10)
+  )
+  hhs <- data.frame(ea = rep(eas$ea, each = 12), hh = 1:480)
+  hhs <- cbind(hhs, eas[hhs$ea, c("region", "size")])
+  hhs$mos <- 1 + hhs$hh %% 4
+  empty <- hhs$hh %% 5 == 0 | hhs$ea %in% c(3, 24)
+  persons <- hhs[rep(hhs$hh, ifelse(empty, 0, 1 + hhs$hh %% 3)), ]
+  persons$y <- 10 + persons$ea %% 7 + (seq_len(nrow(persons)) %% 5) / 2
+  if (placeholder) {
+    extra <- hhs[empty, ]
+    extra$y <- 0
+    persons <- rbind(persons, extra)
+    persons <- persons[order(persons$hh), ]
+  }
+  list(eas, hhs, persons)
+}
+
+eu_se <- function(svy) {
+  withr::local_options(survey.lonely.psu = "adjust")
+  as.numeric(survey::SE(survey::svytotal(~y, svy, na.rm = TRUE)))
+}
+
+eu_designs <- function() {
+  villages <- function() sampling_design() |> add_stage()
+  households <- function(d, ...) {
+    d |>
+      add_stage() |>
+      cluster_by(hh) |>
+      draw(...) |>
+      add_stage() |>
+      draw(frac = 1, on_empty = "silent")
+  }
+  list(
+    take_all = villages() |>
+      stratify_by(region) |>
+      cluster_by(ea) |>
+      draw(n = c(A = 8, B = Inf)) |>
+      households(n = 4),
+    brewer = villages() |>
+      cluster_by(ea) |>
+      draw(n = 14, method = "pps_brewer", mos = size, certainty_size = 30) |>
+      households(n = 4, method = "pps_brewer", mos = mos),
+    replacement = villages() |>
+      cluster_by(ea) |>
+      draw(n = 15, method = "srswr") |>
+      households(n = 4),
+    systematic = villages() |>
+      cluster_by(ea) |>
+      draw(n = 12, method = "systematic") |>
+      households(n = 3, method = "systematic"),
+    one_household = villages() |>
+      cluster_by(ea) |>
+      draw(n = 20) |>
+      households(n = 1)
+  )
+}
+
+test_that("empty_units = 'all' gives the variance with the empty households", {
+  skip_if_not_installed("survey")
+  designs <- eu_designs()
+  for (name in names(designs)) {
+    s <- execute(designs[[name]], eu_frames(), seed = 1)
+    full <- execute(designs[[name]], eu_frames(TRUE), seed = 1)
+    for (stages in list(NULL, 1:2, 1)) {
+      export <- function(x, ...) {
+        suppressWarnings(suppressMessages(
+          as_svydesign(x, stages = stages, ...)
+        ))
+      }
+      svy <- export(s, empty_units = "all")
+      expect_equal(eu_se(svy), eu_se(export(full)), info = name)
+      expect_equal(sum(weights(svy)), sum(s$.weight), info = name)
+    }
+  }
+})
+
+test_that("empty_units = 'all' equals the three-stage variance by hand", {
+  skip_if_not_installed("survey")
+  frames <- eu_frames()
+  # Every village, 5 of 12 households, then 1 person per household.
+  s <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 40) |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 5) |>
+    add_stage() |>
+    draw(frac = 1, on_empty = "silent") |>
+    execute(frames, seed = 2)
+  totals <- matrix(0, 5, 40)
+  for (ea in unique(s$ea)) {
+    in_ea <- s$ea == ea
+    y <- tapply(s$y[in_ea], s$hh[in_ea], sum)
+    totals[seq_along(y), ea] <- y
+  }
+  by_hand <- sqrt(sum(12^2 * (1 - 5 / 12) * apply(totals, 2, stats::var) / 5))
+  expect_equal(eu_se(as_svydesign(s, empty_units = "all")), by_hand)
+  expect_warning(
+    svy <- as_svydesign(s),
+    class = "samplyr_warning_export_empty_parent"
+  )
+  expect_lt(eu_se(svy), 0.9 * by_hand)
+})
+
+test_that("empty_units = 'all' applies to units not fielded and to a reserve", {
+  skip_if_not_installed("survey")
+  selected <- function(frames, ...) {
+    sampling_design() |>
+      add_stage() |>
+      stratify_by(region) |>
+      cluster_by(ea) |>
+      draw(n = c(A = 8, B = Inf)) |>
+      add_stage() |>
+      cluster_by(hh) |>
+      draw(...) |>
+      add_stage() |>
+      draw(frac = 1, on_empty = "silent") |>
+      execute(frames[[1]], frames[[2]], stages = 1:2, seed = 1)
+  }
+  # Some households with persons are recorded as refusals.
+  unfielded <- function(placeholder) {
+    frames <- eu_frames(placeholder)
+    s <- selected(frames, n = 5)
+    s$result <- ifelse(s$hh %% 4 == 1 & s$hh %% 5 != 0, 2L, 1L)
+    s$persons <- 2
+    s |>
+      execute(response_status = result, unit_size = persons) |>
+      execute(frames[[3]], seed = 2)
+  }
+  # Each refusal releases one reserve household, which responds.
+  reserve <- function(placeholder) {
+    frames <- eu_frames(placeholder)
+    s <- selected(frames, n = 4, reserve = 3)
+    refused <- s$.reserve_2 == 0 & s$hh %% 4 == 1
+    released <- s$.reserve_2 > 0 &
+      s$.reserve_2 <= stats::ave(as.integer(refused), s$ea, FUN = sum)
+    s$result <- ifelse(refused, 2L, 1L)
+    s$result[s$.reserve_2 > 0 & !released] <- NA
+    s |>
+      execute(response_status = result) |>
+      execute(frames[[3]], seed = 2)
+  }
+  compare <- function(sample_of, stages) {
+    export <- function(x, ...) {
+      suppressWarnings(suppressMessages(
+        as_svydesign(x, stages = stages, ...)
+      ))
+    }
+    s <- sample_of(FALSE)
+    all <- eu_se(export(s, empty_units = "all"))
+    expect_equal(all, eu_se(export(sample_of(TRUE))))
+    expect_lt(eu_se(export(s)), all)
+    suppressWarnings(
+      expect_warning(
+        as_svydesign(s, stages = stages),
+        "too small or zero",
+        class = "samplyr_warning_export_empty_parent"
+      )
+    )
+  }
+  compare(unfielded, NULL)
+  compare(unfielded, 1:2)
+  compare(unfielded, 1)
+  compare(reserve, 1)
+})
+
+test_that("empty_units = 'all' stops where it has no form", {
+  skip_if_not_installed("survey")
+  class <- "samplyr_error_survey_argument"
+  eas <- eu_frames()[[1]]
+  plan <- function(n) sampling_design() |> cluster_by(ea) |> draw(n = n)
+  occasion <- execute(plan(20), eas, seed = 1, panels = subrounds(4)) |>
+    execute(period = 1, subround = 1)
+  expect_error(
+    as_svydesign(occasion, method = "full", empty_units = "all"),
+    class = class
+  )
+  phase2 <- sampling_design() |>
+    stratify_by(region) |>
+    cluster_by(ea) |>
+    draw(n = 5) |>
+    execute(execute(plan(30), eas, seed = 1), seed = 2)
+  expect_error(as_svydesign(phase2, empty_units = "all"), class = class)
+  expect_error(as_svydesign(phase2, empty_units = "every"), class = class)
+})
+
+test_that("empty_units = 'all' requires the record of empty Poisson pools", {
+  skip_if_not_installed("survey")
+  frames <- eu_frames(TRUE)
+  s <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 12) |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 5) |>
+    add_stage() |>
+    draw(frac = 0.4, method = "bernoulli", on_empty = "silent") |>
+    execute(frames, seed = 1)
+  svy <- as_svydesign(s, stages = 1:2, empty_units = "all")
+  # Every selected household is a unit of stage 2, with or without persons.
+  expect_length(unique(svy$cluster[[2]]), 60L)
+  expect_lt(length(unique(s$hh)), 60L)
+  attr(s, "metadata")$empty_pools <- NULL
+  expect_error(
+    as_svydesign(s, stages = 1:2, empty_units = "all"),
+    class = "samplyr_error_variance_missing_parents"
+  )
+})
+
+## Generic replicates below a primary unit selected with certainty
+
+test_that("the jackknife counts the empty households of a certainty village", {
+  skip_if_not_installed("survey")
+  jackknife <- function(x, ...) {
+    eu_se(suppressWarnings(suppressMessages(as_svrepdesign(x, ...))))
+  }
+  designs <- eu_designs()
+  for (name in names(designs)) {
+    s <- execute(designs[[name]], eu_frames(), seed = 1)
+    full <- execute(designs[[name]], eu_frames(TRUE), seed = 1)
+    expect_equal(jackknife(s), jackknife(full), info = name)
+    expect_equal(jackknife(s, stages = 1), jackknife(full, stages = 1))
+  }
+  # Only the households of certainty villages have a row of their own.
+  s <- execute(designs$take_all, eu_frames(), seed = 1)
+  svy <- suppressWarnings(suppressMessages(as_svrepdesign(s)))
+  zero <- zero_rows(svy)
+  expect_setequal(zero$region[!zero$ea %in% c(3, 24)], "B")
+  expect_length(
+    unique(svy$variables$hh[svy$variables$region == "B"]),
+    80L
+  )
+})
+
+test_that("village numbers repeated across regions are separate villages", {
+  skip_if_not_installed("survey")
+  renumber <- function(frames) {
+    lapply(frames, function(d) {
+      d$ea <- (d$ea - 1) %% 20 + 1
+      d
+    })
+  }
+  jackknife <- function(placeholder) {
+    s <- execute(
+      eu_designs()$take_all,
+      renumber(eu_frames(placeholder)),
+      seed = 1
+    )
+    eu_se(suppressWarnings(suppressMessages(as_svrepdesign(s))))
+  }
+  expect_equal(jackknife(FALSE), jackknife(TRUE))
+})
+
+test_that("a household emptied by a Poisson draw is counted below certainty", {
+  skip_if_not_installed("survey")
+  s <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 40) |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 5) |>
+    add_stage() |>
+    draw(frac = 0.4, method = "bernoulli", on_empty = "silent") |>
+    execute(eu_frames(TRUE), seed = 1)
+  expect_lt(length(unique(s$hh)), 200L)
+  svy <- suppressWarnings(as_svrepdesign(s, type = "JKn", stages = 1))
+  expect_length(unique(svy$variables$hh), 200L)
+  totals <- tapply(
+    ifelse(
+      is.na(svy$variables$y),
+      0,
+      svy$variables$y * weights(svy, "sampling")
+    ),
+    svy$variables$hh,
+    sum
+  )
+  ea <- tapply(svy$variables$ea, svy$variables$hh, function(v) v[1])
+  by_hand <- sqrt(sum(5 * tapply(totals, ea, stats::var)))
+  expect_equal(eu_se(svy), by_hand)
+})
+
+test_that("replicates of recorded units and occasions count those households", {
+  skip_if_not_installed("survey")
+  # The panels are assigned before stage 3, so both populations share them.
+  two_stages <- function(design, frames, ...) {
+    execute(design, frames[[1]], frames[[2]], stages = 1:2, seed = 1, ...)
+  }
+  occasion <- function(placeholder, design, panel_stage, ...) {
+    frames <- eu_frames(placeholder)
+    two_stages(
+      design,
+      frames,
+      panels = subrounds(2),
+      panel_stage = panel_stage
+    ) |>
+      execute(frames[[3]], seed = 2) |>
+      execute(period = 1, ...)
+  }
+  unfielded <- function(placeholder) {
+    frames <- eu_frames(placeholder)
+    s <- two_stages(eu_designs()$take_all, frames)
+    s$result <- ifelse(s$hh %% 4 == 1 & s$hh %% 5 != 0, 2L, 1L)
+    s$persons <- 2
+    s |>
+      execute(response_status = result, unit_size = persons) |>
+      execute(frames[[3]], seed = 2)
+  }
+  jackknife <- function(x) {
+    eu_se(suppressWarnings(suppressMessages(as_svrepdesign(x))))
+  }
+  expect_equal(jackknife(unfielded(FALSE)), jackknife(unfielded(TRUE)))
+  for (design in eu_designs()[c("take_all", "brewer")]) {
+    for (stage in 1:2) {
+      expect_equal(
+        jackknife(occasion(FALSE, design, stage, subround = 1)),
+        jackknife(occasion(TRUE, design, stage, subround = 1))
+      )
+      expect_equal(
+        jackknife(occasion(FALSE, design, stage)),
+        jackknife(occasion(TRUE, design, stage))
+      )
+    }
+  }
+})
+
+test_that("mrbbootstrap resamples every empty unit of every stage", {
+  skip_if_not_installed("survey")
+  sampled <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 20) |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 4) |>
+    add_stage() |>
+    draw(frac = 1, on_empty = "silent")
+  designs <- c(
+    list(sampled = sampled),
+    eu_designs()[c("take_all", "replacement")]
+  )
+  for (name in names(designs)) {
+    s <- execute(designs[[name]], eu_frames(), seed = 1)
+    full <- execute(designs[[name]], eu_frames(TRUE), seed = 1)
+    withr::local_seed(1)
+    svy <- suppressWarnings(suppressMessages(
+      as_svrepdesign(s, type = "mrbbootstrap", replicates = 600)
+    ))
+    units <- function(d) unique(d[c("ea", "hh")])
+    expect_identical(
+      nrow(units(svy$variables)),
+      nrow(units(as.data.frame(full))),
+      info = name
+    )
+    # The replicates are random, and 600 have a relative error of 3 percent.
+    exact <- eu_se(suppressWarnings(as_svydesign(full)))
+    expect_equal(eu_se(svy), exact, tolerance = 0.1, info = name)
+  }
+})
+
+test_that("mrbbootstrap accepts an empty unit at any stage", {
+  skip_if_not_installed("survey")
+  # Village 1 has no household, and one segment in four has none.
+  persons <- expand.grid(person = 1:3, hh = 1:6, segment = 1:4, ea = 1:10)
+  persons$y <- 5 + persons$hh %% 3 + persons$ea %% 4
+  persons <- persons[persons$ea != 1 & persons$segment != 2, ]
+  segments <- expand.grid(segment = 1:4, ea = 1:10)
+  hhs <- unique(persons[c("ea", "segment", "hh")])
+  s <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 10) |>
+    add_stage() |>
+    cluster_by(segment) |>
+    draw(n = 3) |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 3, on_empty = "silent") |>
+    add_stage() |>
+    draw(n = 2) |>
+    execute(data.frame(ea = 1:10), segments, hhs, persons, seed = 1)
+  withr::local_seed(1)
+  svy <- suppressWarnings(
+    as_svrepdesign(s, type = "mrbbootstrap", replicates = 600)
+  )
+  replicates <- as.matrix(weights(svy, "analysis"))
+  expect_true(all(is.finite(replicates)))
+  expect_true(all(replicates[is.na(svy$variables$.sample_id), ] == 0))
+  exact <- eu_se(as_svydesign(s, empty_units = "all"))
+  expect_equal(eu_se(svy), exact, tolerance = 0.1)
+})
+
+## Empty units at a stage with strata
+
+test_that("an empty unit above a stage with one stratification variable is exported", {
+  skip_if_not_installed("survey")
+  eas <- data.frame(ea = 1:6)
+  hhs <- expand.grid(hh = 1:4, ea = 1:6)
+  hhs$id <- 10 * hhs$ea + hhs$hh
+  persons <- expand.grid(sex = c("f", "m"), id = hhs$id, p = 1:3)
+  persons <- merge(hhs, persons)
+  persons$y <- persons$id %% 7 + persons$p
+  design <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 3) |>
+    add_stage() |>
+    cluster_by(id) |>
+    draw(n = 2) |>
+    add_stage() |>
+    stratify_by(sex) |>
+    draw(n = 1, on_empty = "silent")
+  s2 <- execute(design, eas, hhs, stages = 1:2, seed = 1)
+  gone <- c(s2$id[1], s2$id[s2$ea == s2$ea[3]])
+  # The reference has those households with one person of each sex, at zero.
+  zero <- persons[persons$id %in% gone & persons$p == 1, ]
+  zero$y <- 0
+  kept <- persons[!persons$id %in% gone, ]
+  s <- execute(s2, kept, seed = 2)
+  full <- execute(s2, rbind(kept, zero), seed = 2)
+  expect_gt(eu_se(as_svydesign(full)), 0)
+  expect_equal(
+    eu_se(as_svydesign(s, empty_units = "all")),
+    eu_se(as_svydesign(full))
+  )
+  for (type in c("JK1", "subbootstrap")) {
+    se <- function(x) {
+      withr::with_seed(
+        3,
+        eu_se(suppressWarnings(as_svrepdesign(x, type = type)))
+      )
+    }
+    expect_equal(se(s), se(full), info = type)
+  }
+})
+
+## Empty units of an occasion
+
+# Eight villages in stratum a and eight in b, with large and small sizes. The
+# households without persons have a row at y = 0 with `placeholder`.
+eo_master <- function(
+  first,
+  panel_stage,
+  schedule,
+  placeholder,
+  seed,
+  last = function(d) draw(d, frac = 1, on_empty = "silent")
+) {
+  eas <- data.frame(
+    ea = 1:16,
+    st = rep(c("a", "b"), each = 8),
+    size = c(100, 90, 3:8, 100, 80, 4:9)
+  )
+  hhs <- expand.grid(hh = 1:12, ea = 1:16)
+  persons <- cbind(hhs, p = 1)
+  row <- seq_len(nrow(persons))
+  persons$y <- 1 + (row * 7) %% 19
+  empty <- (row * row) %% 11 < 5
+  persons$y[empty] <- 0
+  if (!placeholder) {
+    persons <- persons[!empty, ]
+  }
+  sampling_design() |>
+    add_stage() |>
+    stratify_by(st) |>
+    cluster_by(ea) |>
+    first() |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 4) |>
+    add_stage() |>
+    last() |>
+    execute(
+      eas,
+      hhs,
+      stages = 1:2,
+      seed = seed,
+      panels = schedule,
+      panel_stage = panel_stage
+    ) |>
+    suppressMessages() |>
+    execute(persons, seed = 99)
+}
+
+eo_firsts <- list(
+  certainty = function(d) draw(d, n = 6, method = "pps_brewer", mos = size),
+  srs = function(d) draw(d, n = 6),
+  take_all = function(d) draw(d, n = c(a = Inf, b = 6))
+)
+eo_rotating <- data.frame(period = 1:2, panel = 1:2, active = TRUE)
+eo_identity <- data.frame(
+  period = c(1, 1, 2),
+  panel = c(1, 2, 1),
+  active = TRUE
+)
+
+# Without a treatment of lonely strata, so that none is hidden.
+eo_se <- function(svy) {
+  as.numeric(survey::SE(survey::svytotal(~y, svy, na.rm = TRUE)))
+}
+
+test_that("an occasion counts the households without persons", {
+  skip_if_not_installed("survey")
+  routes <- list(
+    occasion = list(eo_rotating, 1),
+    window = list(eo_rotating, 1:2),
+    identity = list(eo_identity, 1)
+  )
+  se <- function(x, ...) eo_se(suppressWarnings(as_svydesign(x, ...)))
+  jackknife <- function(x) {
+    eo_se(suppressWarnings(suppressMessages(as_svrepdesign(x))))
+  }
+  for (first in names(eo_firsts)) {
+    for (stage in 1:2) {
+      for (route in names(routes)) {
+        for (seed in 1:2) {
+          occasion <- function(placeholder) {
+            eo_master(
+              eo_firsts[[first]],
+              stage,
+              routes[[route]][[1]],
+              placeholder,
+              seed
+            ) |>
+              execute(period = routes[[route]][[2]])
+          }
+          s <- occasion(FALSE)
+          full <- occasion(TRUE)
+          info <- paste(first, stage, route, seed)
+          expect_lt(nrow(s), nrow(full))
+          expect_equal(se(s, empty_units = "all"), se(full), info = info)
+          expect_equal(jackknife(s), jackknife(full), info = info)
+        }
+      }
+    }
+  }
+})
+
+test_that("a village with no row in an occasion keeps its zero total", {
+  skip_if_not_installed("survey")
+  # Panels of households: every village is in both periods.
+  eas <- data.frame(ea = 1:6)
+  hhs <- expand.grid(hh = 1:4, ea = 1:6)
+  s2 <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 4) |>
+    add_stage() |>
+    cluster_by(hh) |>
+    draw(n = 4) |>
+    add_stage() |>
+    draw(frac = 1, on_empty = "silent") |>
+    execute(
+      eas,
+      hhs,
+      stages = 1:2,
+      seed = 1,
+      panels = eo_rotating,
+      panel_stage = 2
+    )
+  persons <- data.frame(s2[c("ea", "hh")], y = 1 + s2$ea)
+  # The households of period 1 in one village have no person.
+  at <- s2$ea == s2$ea[1] & s2$.panel == 1
+  o <- execute(s2, persons[!at, ], seed = 2) |> execute(period = 1)
+  expect_length(unique(o$ea), 3L)
+  totals <- tapply(
+    o$y * o$.weight,
+    factor(o$ea, unique(s2$ea)),
+    sum,
+    default = 0
+  )
+  by_hand <- sqrt(4 * stats::var(as.vector(totals)))
+  expect_equal(eo_se(as_svydesign(o)), by_hand)
+  expect_equal(
+    eo_se(suppressWarnings(as_svrepdesign(o, type = "JK1"))),
+    by_hand
+  )
+})
+
+## Units emptied by a random-size draw
+
+test_that("a village emptied by a Bernoulli draw keeps its zero total", {
+  skip_if_not_installed("survey")
+  eas <- data.frame(ea = 1:20)
+  persons <- expand.grid(p = 1:3, ea = 1:20)
+  persons$y <- 10 + persons$ea
+  s <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 12) |>
+    add_stage() |>
+    draw(frac = 0.3, method = "bernoulli", on_empty = "silent") |>
+    execute(eas, persons, seed = 1)
+  expect_lt(length(unique(s$ea)), 12L)
+  totals <- c(
+    tapply(s$y * s$.weight, s$ea, sum),
+    rep(0, 12L - length(unique(s$ea)))
+  )
+  by_hand <- sqrt(12 * stats::var(totals))
+  expect_equal(eo_se(as_svydesign(s, stages = 1)), by_hand)
+  svy <- suppressWarnings(as_svrepdesign(s, type = "JK1", stages = 1))
+  expect_equal(eo_se(svy), by_hand)
+})
+
+test_that("an occasion counts the units emptied by a Bernoulli draw", {
+  skip_if_not_installed("survey")
+  half <- function(d) {
+    draw(d, frac = 0.5, method = "bernoulli", on_empty = "silent")
+  }
+  for (first in names(eo_firsts)) {
+    for (stage in 1:2) {
+      m <- eo_master(
+        eo_firsts[[first]],
+        stage,
+        eo_rotating,
+        TRUE,
+        1,
+        last = half
+      )
+      o <- execute(m, period = 1)
+      # Every selected household of the occasion is in the jackknife, through
+      # its village or below a certainty village as its own unit.
+      drawn <- eo_master(eo_firsts[[first]], stage, eo_rotating, TRUE, 1)
+      ref <- execute(drawn, period = 1)
+      key <- function(x) paste(x$ea, x$hh)
+      y <- tapply(o$y * o$.weight, factor(key(o), key(ref)), sum, default = 0)
+      ref$y <- as.vector(y[key(ref)]) / ref$.weight
+      expect_lt(nrow(o), nrow(ref))
+      jackknife <- function(x) {
+        eo_se(suppressWarnings(suppressMessages(as_svrepdesign(x))))
+      }
+      info <- paste(first, stage)
+      expect_equal(jackknife(o), jackknife(ref), info = info)
+      expect_equal(
+        eo_se(as_svydesign(o, empty_units = "all")),
+        eo_se(as_svydesign(ref)),
+        info = info
+      )
+    }
+  }
+})
+
+test_that("a village emptied by a Bernoulli draw is in its panel's occasions", {
+  skip_if_not_installed("survey")
+  eas <- data.frame(ea = 1:40)
+  persons <- expand.grid(p = 1:3, ea = 1:40)
+  persons$y <- 10 + persons$ea
+  design <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 16) |>
+    add_stage() |>
+    draw(frac = 0.3, method = "bernoulli", on_empty = "silent")
+  selected <- execute(design, eas, stages = 1, seed = 1, panels = eo_rotating)
+  panel <- split(selected$ea, selected$.panel)
+  # Village totals, zero for a village without a row.
+  totals <- function(x, ea) {
+    as.vector(tapply(x$y * x$.weight, factor(x$ea, ea), sum, default = 0))
+  }
+  between <- function(z) length(z) * stats::var(z)
+
+  # Both persons' draws in one call, then each occasion's in its own call.
+  master <- execute(selected, persons, seed = 2)
+  by_period <- execute(selected, persons, period = 1, seed = 2) |>
+    execute(persons, period = 2, seed = 3)
+  for (m in list(master, by_period)) {
+    for (p in 1:2) {
+      o <- execute(m, period = p)
+      by_hand <- sqrt(between(totals(o, panel[[p]])))
+      expect_equal(eo_se(as_svydesign(o)), by_hand)
+      svy <- suppressWarnings(as_svrepdesign(o, type = "JK1"))
+      expect_equal(eo_se(svy), by_hand)
+    }
+    w <- execute(m, period = 1:2)
+    expect_lt(length(unique(w$ea)), 16L)
+    # The strata of a window are the quota blocks of the panels, which are
+    # pairs of villages here.
+    svy <- as_svydesign(w)
+    at <- match(selected$ea, svy$variables$ea)
+    stratum <- svy$variables$.window_cell[at]
+    expect_identical(as.vector(table(stratum)), rep(2L, 8))
+    by_hand <- sqrt(sum(tapply(totals(w, selected$ea), stratum, between)))
+    expect_equal(eo_se(svy), by_hand)
+  }
+
+  # Panels assigned after the draw of the persons contain every village.
+  late <- execute(design, eas, persons, seed = 1, panels = eo_rotating)
+  expect_lt(length(unique(late$ea)), 16L)
+  units <- vapply(
+    1:2,
+    function(p) {
+      svy <- as_svydesign(execute(late, period = p))
+      length(unique(svy$variables$ea))
+    },
+    integer(1)
+  )
+  expect_identical(units, c(8L, 8L))
+})
+
+## The warning of units left out below certainty
+
+test_that("the default warns of a standard error without the empty units below certainty", {
+  skip_if_not_installed("survey")
+  class <- "samplyr_warning_export_empty_parent"
+  # Every village is selected, and every household with persons has total 10.
+  hhs <- expand.grid(hh = 1:10, ea = 1:5)
+  persons <- cbind(hhs, y = 10)[hhs$hh %% 3 != 0, ]
+  build <- function(on_empty = "silent", ...) {
+    sampling_design() |>
+      add_stage() |>
+      cluster_by(ea) |>
+      draw(n = 5, method = "pps_brewer", mos = size) |>
+      add_stage() |>
+      cluster_by(hh) |>
+      draw(n = 5) |>
+      add_stage() |>
+      draw(frac = 1, on_empty = on_empty) |>
+      execute(
+        data.frame(ea = 1:5, size = 1),
+        hhs,
+        persons,
+        seed = 1,
+        ...
+      ) |>
+      suppressWarnings() |>
+      suppressMessages()
+  }
+  count <- function(expr) {
+    n <- 0L
+    withCallingHandlers(
+      expr,
+      samplyr_warning_export_empty_parent = function(w) {
+        certain <- grepl("too small or zero", conditionMessage(w))
+        n <<- n + certain
+        expect_identical(
+          grepl('empty_units = "all"', conditionMessage(w), fixed = TRUE),
+          certain
+        )
+        invokeRestart("muffleWarning")
+      },
+      samplyr_warning_lonely_psu = function(w) invokeRestart("muffleWarning")
+    )
+    n
+  }
+  for (on_empty in c("silent", "warn")) {
+    s <- build(on_empty)
+    expect_equal(eo_se(suppressWarnings(as_svydesign(s))), 0)
+    expect_identical(count(as_svydesign(s)), 1L)
+    expect_identical(count(as_svydesign(s, stages = 1:2)), 1L)
+    by_hand <- sqrt(sum(
+      tapply(
+        ifelse(paste(hhs$ea, hhs$hh) %in% paste(s$ea, s$hh), 10, NA),
+        hhs$ea,
+        function(v) {
+          n <- sum(!is.na(v))
+          10^2 * (1 - 5 / 10) * stats::var(rep(c(10, 0), c(n, 5 - n))) / 5
+        }
+      )
+    ))
+    expect_identical(count(svy <- as_svydesign(s, empty_units = "all")), 0L)
+    expect_equal(eo_se(svy), by_hand)
+  }
+  # The report states the same class.
+  row <- suppressMessages(variance_estimators(build()))[1, ]
+  expect_null(ve_disagreement(row, ve_outcome("linearization", build(), NULL)))
+
+  # A single occasion, a window and an occasion that activates every unit.
+  for (schedule in list(eo_rotating, eo_identity)) {
+    m <- build(panels = schedule, panel_stage = 2)
+    o <- execute(m, period = 1)
+    expect_identical(count(as_svydesign(o)), 1L)
+    expect_identical(count(as_svydesign(o, empty_units = "all")), 0L)
+  }
+  w <- execute(build(panels = eo_rotating, panel_stage = 2), period = 1:2)
+  expect_identical(count(as_svydesign(w)), 1L)
+  # Below a sampled village the household is in the village's total.
+  srs <- eo_master(eo_firsts$srs, 1, eo_rotating, FALSE, 1)
+  expect_no_warning(as_svydesign(execute(srs, period = 1)), class = class)
+})
