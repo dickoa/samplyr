@@ -1777,8 +1777,7 @@ test_that("later-stage certainty units form their own stratum", {
     expect_true(any(sample$.certainty_2))
     expect_false(all(sample$.certainty_2))
 
-    # survey pairs corrections with units in the text order of their labels,
-    # so element labels are padded to sort in row order.
+    # The element labels are padded to sort in row order.
     df <- as.data.frame(sample)
     df$eid <- formatC(seq_len(nrow(df)), width = 4, flag = "0")
     df$one <- 1

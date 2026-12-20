@@ -1725,14 +1725,19 @@ unspread_sort_note <- function(spec, i) {
   )
 }
 
+#' Whether a digest is a subset such as `digest["frames"]`, which keeps the
+#' class
+#' @noRd
+is_partial_digest <- function(x) {
+  length(x$stages) == 0L || is_null(x$status)
+}
+
 #' @rdname print.samplyr
 #' @export
-print.samplyr_frame_digest <- function(x, ...) {
+format.samplyr_frame_digest <- function(x, ...) {
   rlang::check_dots_empty()
-  # A subset such as `digest["frames"]` keeps the class.
-  if (length(x$stages) == 0L || is_null(x$status)) {
-    print(unclass(x))
-    return(invisible(x))
+  if (is_partial_digest(x)) {
+    return(format(unclass(x)))
   }
   column <- function(f, type) vapply(x$stages, f, type)
   previewed <- all(
@@ -1761,7 +1766,7 @@ print.samplyr_frame_digest <- function(x, ...) {
   } else {
     paste0("Recorded by execute(), status \"", x$status, "\".")
   }
-  lines <- c(
+  c(
     "Frame digest",
     fmt_wrap_prose(source, width = width),
     "",
@@ -1776,6 +1781,15 @@ print.samplyr_frame_digest <- function(x, ...) {
       width = width
     )
   )
-  cat(paste0(lines, "\n"), sep = "")
-  invisible(x)
+}
+
+#' @rdname print.samplyr
+#' @export
+print.samplyr_frame_digest <- function(x, ...) {
+  rlang::check_dots_empty()
+  if (is_partial_digest(x)) {
+    print(unclass(x))
+    return(invisible(x))
+  }
+  print_formatted(x)
 }

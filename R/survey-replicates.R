@@ -19,24 +19,20 @@ single_stage_whole_rows <- function(spec) {
 #' Keep the self-representing rows at their full weight in every replicate
 #'
 #' survey marks a row self-representing when its first-stage stratum is a
-#' census, and excludes it from the replicate estimates. Under `mse = TRUE`
-#' the replicates are then centered on a full-sample estimate that includes
-#' the row, which overstates the variance. The mark is set from the first
-#' stage only, so for a census first stage with a stage drawn below, the
-#' variance of that stage is lost under `"mrbbootstrap"`, and survey's ratio
-#' fails on a design whose rows are all marked. The mark is therefore
-#' removed. Instead, the rows of `sure` keep their full weight in every
-#' replicate, which BRR, Fay and the rescaled bootstrap do not give them
-#' because they have no first-stage correction. Each type resamples its
-#' strata independently, so this removes the variance of those strata only.
+#' census, and excludes it from the replicate estimates. The export states
+#' this in the replicate weights instead: the mark is removed and the rows of
+#' `sure` keep their full weight in every replicate. The replicate estimates
+#' then include the same rows as the full-sample estimate, as `mse = TRUE`
+#' requires, and the variance of a stage drawn below a census first stage is
+#' kept. Each type resamples its strata independently, so this removes the
+#' variance of the strata of `sure` only.
 #' @noRd
 hold_self_representing <- function(design, sure) {
   design$selfrep <- NULL
   if (!any(sure)) {
     return(design)
   }
-  # A census, for which survey can set an infinite replicate scale on a
-  # stratum of one unit.
+  # A census has zero variance for every type.
   if (all(sure)) {
     return(zero_variance_svrep(
       design$variables,
@@ -55,11 +51,10 @@ hold_self_representing <- function(design, sure) {
 
 #' Two replicate columns at the full-sample weights for a design with none
 #'
-#' survey's jackknife gives a census no replicate column, and
-#' `survey::svrepdesign()` cannot take a matrix without one, so the census
-#' could be neither shared nor calibrated. Columns at the full-sample
-#' weights deviate by zero, so the variance stays zero. Two of them, because
-#' survey's compressor drops the matrix shape of a single column.
+#' The jackknife gives a census no replicate column, whereas sharing and
+#' calibration require one. Columns at the full-sample weights deviate by
+#' zero, so the variance stays zero. There are two of them, because
+#' compressed weights require two columns to keep a matrix.
 #' @noRd
 pad_zero_width_replicates <- function(design) {
   if (ncol(design$repweights) > 0L) {
@@ -114,12 +109,11 @@ check_sample_not_empty <- function(x, fn_name, call = caller_env()) {
 #' A replicate design of zero variance, labeled with its type
 #'
 #' Built as type `"other"`, which takes the scale and replicate scales given
-#' here, since survey ignores them for BRR and warns. Only the label then
-#' names the type. Every column is at the full-sample weights. There are
-#' `replicates` of them, so a design asked for a number of replicates has
-#' that many and its columns can be matched with another export's, and two
-#' when no number was asked for, since survey's compressor drops the matrix
-#' shape of a single column.
+#' here, whereas BRR has a fixed scale. Only the label then names the type.
+#' Every column is at the full-sample weights. There are `replicates` of them,
+#' so a design asked for a number of replicates has that many and its columns
+#' can be matched with another export's. There are two when no number was asked
+#' for, because compressed weights require two columns to keep a matrix.
 #' @noRd
 zero_variance_svrep <- function(
   variables,
@@ -143,16 +137,14 @@ zero_variance_svrep <- function(
   design
 }
 
-#' Store replicate weights compressed, as survey's calibration requires
+#' Store replicate weights compressed
 #'
-#' `survey::calibrate()`, `survey::postStratify()` and `survey::rake()` read
-#' how a replicate design stores its weights, and calibration fails on a
-#' plain matrix ("missing value where TRUE/FALSE needed" in survey 4.5)
-#' because its check of the `compress` argument evaluates to `NA`. A design
-#' built with `survey::svrepdesign()`, or the multistage rescaled bootstrap
-#' of `survey::as.svrepdesign()`, has a plain matrix. Compressing keeps
-#' every weight. survey 4.5's compressor drops the matrix dimension when
-#' every row is the same, so such a design keeps its matrix. An explicit
+#' By default `survey::calibrate()`, `survey::postStratify()` and
+#' `survey::rake()` keep the storage of the replicate weights and expect them
+#' compressed. A design built with `survey::svrepdesign()`, or the multistage
+#' rescaled bootstrap of `survey::as.svrepdesign()`, has a plain matrix.
+#' Compressing keeps every weight. It requires two distinct rows, so a design
+#' whose rows are all the same keeps its matrix. An explicit
 #' `compress = FALSE` keeps the plain matrix.
 #' @noRd
 compress_replicate_weights <- function(design, compress = TRUE) {
@@ -195,9 +187,8 @@ first_stage_fpc_scales_later_stages <- function(svydesign_obj, spec, type) {
 #' The first-stage types resample the stage-1 units of
 #' `as_svydesign(x, stages = 1)`, so the correction is omitted by design and
 #' no warning is issued. A unit selected with probability 1 with no rows below
-#' it is excluded from the resampling and keeps its weight, because survey's
-#' jackknife and bootstrap misread the infinite correction that the other
-#' units would have.
+#' it is excluded from the resampling and keeps its weight, so no infinite
+#' correction is passed for the other units.
 #' @noRd
 build_stage1_svrepdesign <- function(
   x,
@@ -365,16 +356,14 @@ every_stage_hint <- function(design, spec = NULL) {
   }
 }
 
-#' Stop with an error for designs that survey's multistage rescaled bootstrap
-#' misreads
+#' Stop with an error for designs outside the multistage rescaled bootstrap
 #'
-#' `survey::mrbweights()` reads one sampling fraction per stratum and stage,
-#' from the stratum's first row, so a stage drawn with unequal probabilities
-#' without replacement gets a fraction that depends on the order of the
-#' rows. It resamples `floor(n / 2)` units of a stratum, none of a stratum of
-#' one unit, and then omits the stages below that stratum, so for a unit
-#' selected with probability 1 alone in its stratum, the variance of the
-#' selection inside it is lost.
+#' The method has one sampling fraction per stratum and stage, so it does not
+#' apply to a stage drawn with unequal probabilities without replacement. It
+#' resamples `floor(n / 2)` units of a stratum, none of a stratum of one unit,
+#' and the stages below that stratum are then not resampled. For a unit
+#' selected with probability 1 alone in its stratum, the replicates would not
+#' include the variance of the selection inside it.
 #' @noRd
 check_mrbbootstrap_supported <- function(spec, design, call = caller_env()) {
   rlang::local_error_call(call)
@@ -420,9 +409,9 @@ check_mrbbootstrap_supported <- function(spec, design, call = caller_env()) {
 #' and corrected rows
 #'
 #' A unit read in collapsed variance strata has a sampling fraction of 0. With
-#' any stratum that keeps a fraction, certainty units included, survey's
-#' jackknife cannot convert the design and its bootstrap gives the collapsed
-#' stratum no variance. For a stage whose units are all in collapsed strata, the
+#' any stratum that keeps a fraction, certainty units included, the jackknife
+#' and bootstrap conversions do not apply, because they require a correction
+#' for every stratum or for none. For a stage whose units are all in collapsed strata, the
 #' correction is dropped and the stage is accepted. The rescaled bootstraps read
 #' the fraction themselves.
 #' @noRd

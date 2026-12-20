@@ -271,7 +271,7 @@ build_genrep_svrepdesign <- function(
     rscales = rep(1, ncol(rep$factors))
   )
   # Type "other" stays for svrep and survey, and the record names the method.
-  # survey 4.5's compressor drops the matrix dimension for one distinct row.
+  # Compression requires two distinct rows to keep a matrix of weights.
   if (compress && attr(degrees, "distinct_rows") > 1L) {
     result <- survey::compressWeights(result)
   }

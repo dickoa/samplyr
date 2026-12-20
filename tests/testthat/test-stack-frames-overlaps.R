@@ -208,9 +208,10 @@ test_that("as_svydesign() passes the overlaps to survey as weights", {
   expect_true(all(supplied[["a"]][, "a"] == 1 / overlap_pi_a))
 })
 
-test_that("the weights passed to survey are correct where survey infers the wrong scale", {
+test_that("the weights passed to survey are correct where the values do not indicate the scale", {
   skip_if_not_installed("survey")
-  # Frame a's matrix is all ones, so survey would read probabilities as weights.
+  # Frame a's matrix is all ones, which does not distinguish probabilities from
+  # weights.
   population <- data.frame(
     id = 1:60,
     y = as.numeric(1:60),

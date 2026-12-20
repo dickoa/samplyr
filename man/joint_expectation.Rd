@@ -76,12 +76,12 @@ assignment, described in the section on the activation mode. Otherwise,
 a named list with one element per executed stage.
 \itemize{
 \item For a PPS stage drawn without replacement, the element is a square
-matrix of joint inclusion probabilities \eqn{\pi_{kl}}{pi_kl}, for
+matrix of joint inclusion probabilities \eqn{\pi_{ij}}{pi_ij}, for
 use with \code{\link[survey:ppsmat]{survey::ppsmat()}}.
 \item For a PPS stage drawn with replacement or minimum replacement
 (\code{pps_multinomial}, \code{pps_chromy}, \code{pps_systematic_mr}), the element is
 a square matrix of joint expected hits
-\eqn{E(n_k \cdot n_l)}{E(n_k * n_l)}.
+\eqn{E(K_i K_j)}{E(K_i * K_j)}.
 \item For a stage without unequal probabilities (SRS, systematic), or a
 stage not in \code{stages}, the element is \code{NULL}.
 }
@@ -106,8 +106,8 @@ large stage, request only the stages needed with \code{stages}.
 \description{
 \code{joint_expectation()} computes the second-order design quantities of the
 PPS stages of a sample: the joint inclusion probabilities
-\eqn{\pi_{kl}}{pi_kl} of a stage drawn without replacement, and the joint
-expected hits \eqn{E(n_k \cdot n_l)}{E(n_k * n_l)} of a stage drawn with
+\eqn{\pi_{ij}}{pi_ij} of a stage drawn without replacement, and the joint
+expected hits \eqn{E(K_i K_j)}{E(K_i * K_j)} of a stage drawn with
 replacement or minimum replacement. With \code{period}, it computes how two
 occasions of a scheduled master overlap.
 }
@@ -193,9 +193,9 @@ Every matrix here comes from \code{sondage::joint_inclusion_prob()}.\tabular{ll}
 
 
 Poisson draws are independent, so
-\eqn{\pi_{kl} = \pi_k \pi_l}{pi_kl = pi_k * pi_l} for
-\eqn{k \neq l}{k != l}, and the diagonal contains the first-order
-probabilities \eqn{\pi_k}{pi_k}. Unconstrained cube also uses the
+\eqn{\pi_{ij} = \pi_i \pi_j}{pi_ij = pi_i * pi_j} for
+\eqn{i \neq j}{i != j}, and the diagonal contains the first-order
+probabilities \eqn{\pi_i}{pi_i}. Unconstrained cube also uses the
 high-entropy approximation.
 
 Under systematic PPS, some pairs often have a joint probability of zero.
@@ -218,12 +218,12 @@ intended design and population. SPS and Pareto also use the
 approximation, with approximate first-order targets.
 
 Under a fixed sample size, the joint probabilities of a unit with the
-others sum to \eqn{(n - 1) \pi_k}{(n - 1) pi_k}. When the approximate
+others sum to \eqn{(n - 1) \pi_i}{(n - 1) pi_i}. When the approximate
 matrix of a selection pool departs from that sum beyond the tolerance of
 sondage, \code{joint_expectation()} reports the stage in one warning. The check
 uses row sums, so a matrix that passes it can still be far from the exact
 values for some pairs. The approximation can give two units with large
-probabilities a joint probability above \eqn{\pi_k \pi_l}{pi_k pi_l}, so a
+probabilities a joint probability above \eqn{\pi_i \pi_j}{pi_i pi_j}, so a
 Sen-Yates-Grundy variance computed from it can be negative.
 
 Bounded cube, LPM2 and SCPS designs stop with an error, because count
@@ -254,8 +254,8 @@ The matrices come from \code{sondage::joint_expected_hits()}.\tabular{ll}{
 }
 
 
-For \code{pps_multinomial}, \eqn{E(n_k \cdot n_l) = n(n-1) p_k p_l + n p_k
-\mathbf{1}_{k=l}}{E(n_k * n_l) = n(n-1) p_k p_l + n p_k 1(k=l)}. For
+For \code{pps_multinomial}, \eqn{E(K_i K_j) = n(n-1) p_i p_j + n p_i
+\mathbf{1}_{i=j}}{E(K_i * K_j) = n(n-1) p_i p_j + n p_i 1(i=j)}. For
 \code{pps_chromy}, sondage assigns the integer part of the expected hits of each
 unit deterministically and applies Chromy's procedure to the fractional parts
 from a random start in the circular list. Chauvet (2021) gives the joint
@@ -265,7 +265,7 @@ is exact.
 \code{pps_systematic_mr} uses one random start, so its matrix follows from the
 overlap of the intervals of the units on the cumulated sizes, in the order
 of the pool. Two units whose intervals are never covered by one random
-start have \eqn{E(n_k n_l) = 0}{E(n_k * n_l) = 0}. Such a pair is never in
+start have \eqn{E(K_i K_j) = 0}{E(K_i * K_j) = 0}. Such a pair is never in
 one sample, so the matrix of the sampled units does not show the zero. The
 zero still rules out a design-unbiased variance estimator from one sample,
 so the export treats the stage as drawn with replacement

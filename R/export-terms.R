@@ -27,10 +27,9 @@ survey_formula_from_vars <- function(vars) {
 #' A with-replacement first stage (or one demoted to that approximation) has
 #' no finite population correction, written as an infinite population size
 #' on the count scale or a zero sampling fraction on the fraction scale.
-#' Linearization reads both. survey's jackknife and Rao-Wu bootstrap
-#' conversions do not: the jackknife stops with a missing-value error and the
-#' bootstrap returns a standard error of zero. Those conversions use only the
-#' first stage's correction, so leaving the term out is exact for them.
+#' Linearization reads both. The jackknife and Rao-Wu bootstrap conversions
+#' require a finite correction or none. They use only the first stage's
+#' correction, so leaving the term out is exact for them.
 #' @noRd
 first_stage_uncorrected <- function(df, fpc) {
   if (is_null(fpc$formula) || length(fpc$fpc_vars) == 0) {
@@ -631,9 +630,7 @@ survey_demote_rs_poisson_stage1 <- function(df, fpc, first_idx) {
 #' there is no PPS stage, which is true or a contradiction.
 #' `"overton"`, `HR()` and the matrix objects are survey's single-stage
 #' specifications. The matrix objects (`ppsmat()`, `poisson_sampling()`) are
-#' indexed by row, so they need one row per stage-1 unit: with several, survey
-#' fails ("incorrect length for 'group'") or, row-expanded, reads the matrix
-#' diagonal as the weights.
+#' indexed by row, so they require one row per stage-1 unit.
 #'
 #' @return list(kind = "default" | "single_stage", pps = the value to forward
 #'   to the resolver, NULL for the default).
@@ -689,6 +686,14 @@ survey_user_pps <- function(
        survey::poisson_sampling}."
     )
   }
+  if (inherits(pps, c("ppsdelta", "ppsdcheck")) && !is_poisson_spec(pps)) {
+    refuse(
+      "{.arg pps} cannot be a covariance object from {.fn survey::ppscov}. Pass
+       the joint inclusion probabilities of the sampled units in {.fn
+       survey::ppsmat}, or use {.fn survey::poisson_sampling} for a stage 1
+       drawn by Poisson sampling."
+    )
+  }
   # These specifications describe stage 1 alone, from its inclusion
   # probabilities, so a PPS stage further down does not justify them.
   first_kind <- survey_stage_kind(design$stages[[stages_executed[1]]]$draw_spec)
@@ -736,11 +741,7 @@ survey_user_pps <- function(
        approximation, or pass an object from {.fn survey::ppsmat}."
     ))
   }
-  # poisson_sampling() is ppscov() on a diagonal matrix: independent
-  # selections, which a fixed-size stage does not have.
-  poisson_spec <- inherits(pps, "ppsdcheck") &&
-    inherits(pps$dcheck, "ddiMatrix")
-  if (identical(first_kind, "pps_wor") && poisson_spec) {
+  if (identical(first_kind, "pps_wor") && is_poisson_spec(pps)) {
     refuse(
       "Stage 1 has a fixed sample size, so its selections are not independent.
        {.fn survey::poisson_sampling} treats them as independent and would add
@@ -813,10 +814,18 @@ check_poisson_variance_arg <- function(
 #' survey reads the matrix by row position. The diagonal must equal the
 #' stage-1 inclusion probabilities of the rows in export order, the matrix
 #' must be symmetric with finite entries, and the joint probability of two
-#' units must satisfy `joint_probability_problem()`. Equal
+#' units must satisfy `joint_probability_problem()`. The units of a Poisson
+#' stage (`independent`) are selected independently, so their joint
+#' probability is the product of their inclusion probabilities. Equal
 #' probabilities leave a permutation among their units undetected.
 #' @noRd
-check_joint_matrix <- function(pps, df, stage, call = caller_env()) {
+check_joint_matrix <- function(
+  pps,
+  df,
+  stage,
+  independent = FALSE,
+  call = caller_env()
+) {
   pij <- as.matrix(pps$pij)
   prob <- 1 / df[[stage_column("weight", stage)]]
   n <- nrow(df)
@@ -833,11 +842,16 @@ check_joint_matrix <- function(pps, df, stage, call = caller_env()) {
      sample rows, in row order."
   } else {
     pairs <- which(row(pij) != col(pij), arr.ind = TRUE)
-    joint_probability_problem(
-      pij[pairs],
-      prob[pairs[, 1]],
-      prob[pairs[, 2]]
-    )
+    joint <- pij[pairs]
+    p_i <- prob[pairs[, 1]]
+    p_j <- prob[pairs[, 2]]
+    if (independent && any(abs(joint - p_i * p_j) > tol * p_i * p_j)) {
+      "Stage 1 is drawn by Poisson sampling, whose units are selected
+       independently, and the joint inclusion probability of two units differs
+       from the product of their inclusion probabilities."
+    } else {
+      joint_probability_problem(joint, p_i, p_j)
+    }
   }
   if (is_null(problem)) {
     return(invisible(NULL))
@@ -850,42 +864,34 @@ check_joint_matrix <- function(pps, df, stage, call = caller_env()) {
   )
 }
 
-#' Stop on a covariance object that does not describe the rows of the export
+#' Whether a `pps` object describes independent selections
 #'
-#' `survey::ppscov()` gives a matrix of covariances of the selection
-#' indicators, divided by the joint probabilities with `weighted = TRUE`, as
-#' in `survey::poisson_sampling()`. survey reads it by row position. The
-#' diagonal must come from the stage-1 inclusion probabilities of the rows in
-#' export order, and the joint probability of each pair, recovered from its
-#' covariance, must satisfy `joint_probability_problem()`. A covariance of
-#' zero satisfies it, so only the other entries are read, and the diagonal
-#' matrix of a large Poisson sample is never expanded.
+#' `survey::poisson_sampling()` returns a `survey::ppscov()` object, the
+#' covariances of the selection indicators divided by their joint
+#' probabilities. The covariance of two independent indicators is zero, so the
+#' matrix is diagonal.
 #' @noRd
-check_pps_covariance <- function(pps, df, stage, call = caller_env()) {
-  weighted <- inherits(pps, "ppsdcheck")
-  cov <- if (weighted) pps$dcheck else pps$delta
-  prob <- 1 / df[[stage_column("weight", stage)]]
+is_poisson_spec <- function(pps) {
+  inherits(pps, "ppsdcheck") && Matrix::isDiagonal(pps$dcheck)
+}
+
+#' Stop on a Poisson object that does not describe the rows of the export
+#'
+#' survey reads the diagonal of a `survey::poisson_sampling()` object by row
+#' position. Each entry must be one minus the stage-1 inclusion probability of
+#' its row, in export order.
+#' @noRd
+check_poisson_spec <- function(pps, df, stage, call = caller_env()) {
+  given <- as.numeric(Matrix::diag(pps$dcheck))
+  expected <- 1 - 1 / df[[stage_column("weight", stage)]]
   n <- nrow(df)
-  expected <- if (weighted) 1 - prob else prob * (1 - prob)
-  problem <- if (!identical(as.integer(dim(cov)), c(n, n))) {
-    "The matrix has {nrow(cov)} row{?s} and {ncol(cov)} column{?s} for
-     {n} sampled unit{?s}."
-  } else {
-    given <- as.numeric(Matrix::diag(cov))
-    at <- Matrix::which(is.na(cov) | cov != 0, arr.ind = TRUE)
-    at <- at[at[, 1] != at[, 2], , drop = FALSE]
-    value <- as.numeric(cov[at])
-    if (!all(is.finite(c(given, value)))) {
-      "The matrix has missing or infinite entries."
-    } else if (any(abs(given - expected) > 1e-6 * expected + 1e-12)) {
-      "Its diagonal does not correspond to the stage-1 inclusion
-       probabilities of the sample rows, in row order."
-    } else {
-      p_i <- prob[at[, 1]]
-      p_j <- prob[at[, 2]]
-      joint <- if (weighted) p_i * p_j / (1 - value) else value + p_i * p_j
-      joint_probability_problem(joint, p_i, p_j)
-    }
+  problem <- if (length(given) != n) {
+    "The object describes {length(given)} unit{?s}, and the sample has {n}."
+  } else if (!all(is.finite(given))) {
+    "The object has missing or infinite entries."
+  } else if (any(abs(given - expected) > 1e-6 * expected + 1e-12)) {
+    "Its inclusion probabilities differ from the stage-1 inclusion
+     probabilities of the sample rows, in row order."
   }
   if (is_null(problem)) {
     return(invisible(NULL))

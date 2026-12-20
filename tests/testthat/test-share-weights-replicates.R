@@ -335,9 +335,8 @@ test_that("RWYB Poisson factors propagate through the recorded sharing operator"
   )
 })
 
-# survey's jackknife gave the source census no replicate column, and the
-# shared export failed in survey's constructor with "missing value where
-# TRUE/FALSE needed".
+# A census has no replicate column under the jackknife, and the shared export
+# requires at least one.
 test_that("the result of share_weights() on a census is exported with variance 0 for every type", {
   skip_if_not_installed("survey")
   frame <- data.frame(id = 1:8, g = rep(c("a", "b"), 4), y = 1:8)
@@ -360,7 +359,7 @@ test_that("the result of share_weights() on a census is exported with variance 0
     }
     expect_equal(unname(coef(survey::svytotal(~y, design))), 36)
     expect_lt(as.numeric(stats::vcov(survey::svytotal(~y, design))), 1e-20)
-    # Every weight is 1, so survey 4.5's calibrate() needs compress = FALSE.
+    # Every weight is 1, so the weights are not compressed.
     calibrated <- survey::calibrate(
       design,
       ~g,

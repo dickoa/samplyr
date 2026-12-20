@@ -242,6 +242,36 @@ test_that("a window is exported by ultimate clusters with the unit as cluster", 
   )
 })
 
+test_that("`variables` selects the columns of a window after its calibration", {
+  skip_if_not_installed("survey")
+  window <- execute(window_master(), period = 1:3)
+  full <- as_svydesign(window)
+  # The window has the calibration that reads the recorded columns.
+  expect_length(full$postStrata, 1)
+  selected <- list(
+    formula = as_svydesign(window, variables = ~ y + h),
+    list = as_svydesign(window, variables = list(y = window$y, h = window$h))
+  )
+  for (input in names(selected)) {
+    svy <- selected[[input]]
+    expect_named(svy$variables, c("y", "h"), label = input)
+    expect_identical(
+      rownames(svy$variables),
+      names(weights(svy)),
+      label = input
+    )
+    expect_equal(
+      survey::svytotal(~y, svy),
+      survey::svytotal(~y, full),
+      label = input
+    )
+  }
+  expect_error(
+    as_svydesign(window, variables = list(y = 1:2)),
+    class = "samplyr_error_survey_argument"
+  )
+})
+
 test_that("the standard error of a window excludes the differences between occasions", {
   skip_if_not_installed("survey")
   # 12 per stratum fill the blocks evenly, so a stratum's weights are equal

@@ -26,8 +26,12 @@ random-size draw can return a sample with no rows under \code{on_empty}.}
 name that the receiving function accepts. \code{nest} and \code{method} are matched
 by exact name. The design arguments \code{ids}, \code{strata}, \code{weights}, \code{probs},
 \code{fpc} and \code{data}, and \code{subset} for a two-phase sample, are computed from
-the sample and cannot be given. Joint inclusion probabilities are given
-with \code{pps} (see "Joint inclusion probabilities").}
+the sample and cannot be given. \code{calibrate.formula} is not accepted,
+because \code{.weight} contains design weights. Calibrate the exported design
+with \code{\link[survey:calibrate]{survey::calibrate()}}. \code{variables} is a formula, or a list of columns
+with one value per exported row, and the names of their values are
+ignored. Joint inclusion probabilities are given with \code{pps} (see "Joint
+inclusion probabilities").}
 
 \item{nest}{If \code{TRUE} (default), cluster identifiers are relabeled to be
 nested within strata. Passed to \code{\link[survey:svydesign]{survey::svydesign()}}. It has no effect on
@@ -157,8 +161,11 @@ for the phase-2 variance.
 The other values are single-stage treatments in survey: \code{"overton"},
 \code{\link[survey:HR]{survey::HR()}}, \code{\link[survey:ppsmat]{survey::ppsmat()}} and \code{\link[survey:poisson_sampling]{survey::poisson_sampling()}}. They
 describe stage 1 only, so a multi-stage sample is exported at stage 1,
-with a warning. They require a stage 1 drawn with unequal probabilities,
-without replacement or by Poisson sampling with a measure of size.
+with a warning. The exported weights are the final weights of the sample, so
+totals and means include every stage, and the variance omits the contribution
+of the later stages. These values require a stage 1 drawn with unequal
+probabilities, without replacement or by Poisson sampling with a measure of
+size.
 \code{"overton"} and \code{\link[survey:HR]{survey::HR()}} require an unstratified first stage of fixed
 size without certainty units, because survey computes them for one stratum
 and a certainty unit is placed in a separate stratum.

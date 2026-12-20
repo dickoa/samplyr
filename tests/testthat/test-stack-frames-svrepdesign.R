@@ -664,12 +664,10 @@ test_that("the dropped units of a finalized reserve are composited with their me
 # beside a sampled frame as with two censuses.
 #
 # One-to-one complete links leave each weight as it was. The source's
-# replicate system had no column either, and survey's constructor failed
-# on it with "missing value where TRUE/FALSE needed".
+# replicate system has no column either.
 #
-# Disjoint frames give every row the weight 1. survey 4.5's calibrate()
-# then reads compress = NA as NA || FALSE on the uncompressed matrix and
-# fails, so it needs compress = FALSE.
+# Disjoint frames give every row the weight 1. The matrix of equal weights is
+# not compressed, so calibrate() is called with compress = FALSE.
 test_that("a census component composites with no replicate column", {
   skip_if_slow()
   skip_if_not_installed("survey")

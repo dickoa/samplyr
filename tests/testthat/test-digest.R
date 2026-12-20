@@ -957,7 +957,11 @@ test_that("a returned digest prints one row per stage and stays a list", {
     all = FALSE
   )
 
+  expect_identical(capture.output(print(recorded)), format(recorded))
+  expect_error(format(recorded, digits = 2), class = "rlib_error_dots_nonempty")
+
   # A part of a digest prints as the list it is.
+  expect_identical(format(recorded["status"]), c(status = "complete"))
   expect_identical(
     capture.output(print(recorded["status"])),
     capture.output(print(list(status = "complete")))

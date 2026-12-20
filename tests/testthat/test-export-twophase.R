@@ -1723,9 +1723,8 @@ test_that("pps is not supported for an occasion export", {
 #
 # An occasion has a fixed share of each phase-1 stratum, so its weights add up
 # to the stratum size in every sample, and adding a constant to the outcome
-# cannot change the variance of its total. With unequal sample sizes, the
-# phase-1 term of survey 4.5 changed by a factor of 190 under that shift and
-# was negative in 283 of 300 samples.
+# cannot change the variance of its total. With unequal sample sizes, this
+# requires the count of each phase-1 stratum to be matched to its own rows.
 
 unequal_take_occasion <- function(takes, seed = 3) {
   pop <- data.frame(
@@ -1766,4 +1765,77 @@ test_that("the phase-1 term is that of survey where its stratum counts agree", {
     as.matrix(as_built$dcheck$full),
     tolerance = 1e-12
   )
+})
+
+## Domains after a calibration of phase 2
+#
+# Reference: the two-phase variance from the joint terms of a simple random
+# phase 1 and a stratified phase 2, computed from the sizes of the design. The
+# phase-2 term applies to the residuals of the domain variable.
+
+test_that("a domain of a calibrated two-phase export has the variance of its residuals", {
+  skip_if_not_installed("survey")
+  frame <- data.frame(
+    g = rep(1:4, 100),
+    h = rep(1:2, each = 200),
+    x = 1 + (1:400) %% 7
+  )
+  frame$y <- 5 + 3 * frame$x + frame$g + (1:400) %% 5
+  phase1 <- sampling_design() |>
+    draw(n = 200) |>
+    execute(frame, seed = 2)
+  phase2 <- sampling_design() |>
+    stratify_by(h) |>
+    draw(n = 20) |>
+    execute(phase1, seed = 3)
+  p1 <- 200 / 400
+  p2 <- 20 / as.vector(table(phase1$h))[phase2$h]
+  n <- nrow(phase2)
+  d1 <- matrix(-(1 - p1) / (200 - 1), n, n)
+  diag(d1) <- 1 - p1
+  d2 <- -outer(phase2$h, phase2$h, "==") * (1 - p2) / (20 - 1)
+  diag(d2) <- 1 - p2
+  full <- d1 + d2 - d1 * d2
+
+  population <- c(nrow(phase1), sum(phase1$x))
+  x <- cbind(1, phase2$x)
+  inside <- phase2$g <= 2
+  z <- phase2$y * inside
+  g <- 1 +
+    x %*% solve(crossprod(x, x / p2)) %*% (population - colSums(x / p2))
+  value <- as.vector(g) * z / (p1 * p2)
+  residual <- calibrated_residuals(z, x, 1 / p2, population) / p1
+  variance <- function(e) {
+    as.numeric(value %*% (full - d2) %*% value + e %*% d2 %*% e)
+  }
+
+  svy <- as_svydesign(phase2, method = "full")
+  expect_equal(
+    as.numeric(stats::vcov(survey::svytotal(~y, subset(svy, g <= 2)))),
+    as.numeric((z / (p1 * p2)) %*% full %*% (z / (p1 * p2)))
+  )
+  calibrated <- survey::calibrate(svy, ~x, phase = 2)
+  by <- survey::svyby(~y, ~ g <= 2, calibrated, survey::svytotal)
+  # The export has the rows of phase 2 in the order of phase 1.
+  kept <- calibrated$phase1$sample$variables$g <= 2
+  errors <- list(
+    subset = survey::svytotal(~y, subset(calibrated, g <= 2)),
+    logical = survey::svytotal(~y, calibrated[kept, ]),
+    numeric = survey::svytotal(~y, calibrated[which(kept), ]),
+    svyby = by[by[[1]], ]
+  )
+  for (route in names(errors)) {
+    expect_equal(
+      as.numeric(survey::SE(errors[[route]]))[1],
+      sqrt(variance(residual)),
+      label = route
+    )
+  }
+  expect_equal(
+    coef(errors$subset),
+    sum(value),
+    ignore_attr = TRUE
+  )
+  # Columns are selected in both phases.
+  expect_named(svy[, "y"]$phase1$sample$variables, "y")
 })

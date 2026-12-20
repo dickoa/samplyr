@@ -297,9 +297,8 @@ validate_multiframe_theta <- function(theta, call = caller_env()) {
 #' What the expected estimator requires, and what it does not accept
 #'
 #' Each error prevents a wrong number: the estimator has no meaning without
-#' overlaps, survey ignores `theta` with it without a warning, and neither a
-#' shared weight nor a weight adjusted at finalization is an inverse
-#' inclusion probability.
+#' overlaps, it does not use `theta`, and neither a shared weight nor a weight
+#' adjusted at finalization is an inverse inclusion probability.
 #' @noRd
 check_multiframe_estimator <- function(
   x,
@@ -1442,10 +1441,11 @@ frame_stack_export_variables <- function(x, components, rows_of) {
 #'
 #' # Means of a variable with missing values
 #'
-#' In survey 4.5, `svymean(..., na.rm = TRUE)` on the returned design keeps the
-#' rows with a missing value in the denominator, so the mean is wrong.
-#' `svytotal(..., na.rm = TRUE)` gives the correct total, and the design
-#' returned by [as_svrepdesign()] gives the correct mean.
+#' Use the design returned by [as_svrepdesign()] for the mean of the observed
+#' values. With `svymean(..., na.rm = TRUE)` on the design returned by
+#' [as_svydesign()], the denominator also includes the rows with a missing
+#' value. `svytotal(..., na.rm = TRUE)` gives the total of the observed values
+#' on both.
 #'
 #' @param x A `frame_stack` from [stack_frames()].
 #' @param ... Passed to `survey::svydesign()` for every component. `pps` is

@@ -2,8 +2,8 @@
 #'
 #' `joint_expectation()` computes the second-order design quantities of the
 #' PPS stages of a sample: the joint inclusion probabilities
-#' \eqn{\pi_{kl}}{pi_kl} of a stage drawn without replacement, and the joint
-#' expected hits \eqn{E(n_k \cdot n_l)}{E(n_k * n_l)} of a stage drawn with
+#' \eqn{\pi_{ij}}{pi_ij} of a stage drawn without replacement, and the joint
+#' expected hits \eqn{E(K_i K_j)}{E(K_i * K_j)} of a stage drawn with
 #' replacement or minimum replacement. With `period`, it computes how two
 #' occasions of a scheduled master overlap.
 #'
@@ -74,12 +74,12 @@
 #'   assignment, described in the section on the activation mode. Otherwise,
 #'   a named list with one element per executed stage.
 #'   - For a PPS stage drawn without replacement, the element is a square
-#'     matrix of joint inclusion probabilities \eqn{\pi_{kl}}{pi_kl}, for
+#'     matrix of joint inclusion probabilities \eqn{\pi_{ij}}{pi_ij}, for
 #'     use with [survey::ppsmat()].
 #'   - For a PPS stage drawn with replacement or minimum replacement
 #'     (`pps_multinomial`, `pps_chromy`, `pps_systematic_mr`), the element is
 #'     a square matrix of joint expected hits
-#'     \eqn{E(n_k \cdot n_l)}{E(n_k * n_l)}.
+#'     \eqn{E(K_i K_j)}{E(K_i * K_j)}.
 #'   - For a stage without unequal probabilities (SRS, systematic), or a
 #'     stage not in `stages`, the element is `NULL`.
 #'
@@ -167,9 +167,9 @@
 #' | registered       | From the method's `joint_fn`                  |
 #'
 #' Poisson draws are independent, so
-#' \eqn{\pi_{kl} = \pi_k \pi_l}{pi_kl = pi_k * pi_l} for
-#' \eqn{k \neq l}{k != l}, and the diagonal contains the first-order
-#' probabilities \eqn{\pi_k}{pi_k}. Unconstrained cube also uses the
+#' \eqn{\pi_{ij} = \pi_i \pi_j}{pi_ij = pi_i * pi_j} for
+#' \eqn{i \neq j}{i != j}, and the diagonal contains the first-order
+#' probabilities \eqn{\pi_i}{pi_i}. Unconstrained cube also uses the
 #' high-entropy approximation.
 #'
 #' Under systematic PPS, some pairs often have a joint probability of zero.
@@ -192,12 +192,12 @@
 #' approximation, with approximate first-order targets.
 #'
 #' Under a fixed sample size, the joint probabilities of a unit with the
-#' others sum to \eqn{(n - 1) \pi_k}{(n - 1) pi_k}. When the approximate
+#' others sum to \eqn{(n - 1) \pi_i}{(n - 1) pi_i}. When the approximate
 #' matrix of a selection pool departs from that sum beyond the tolerance of
 #' sondage, `joint_expectation()` reports the stage in one warning. The check
 #' uses row sums, so a matrix that passes it can still be far from the exact
 #' values for some pairs. The approximation can give two units with large
-#' probabilities a joint probability above \eqn{\pi_k \pi_l}{pi_k pi_l}, so a
+#' probabilities a joint probability above \eqn{\pi_i \pi_j}{pi_i pi_j}, so a
 #' Sen-Yates-Grundy variance computed from it can be negative.
 #'
 #' Bounded cube, LPM2 and SCPS designs stop with an error, because count
@@ -228,8 +228,8 @@
 #' | `cube_wr`           | Unavailable, no known joint expected hits     |
 #' | registered          | From the method's `joint_fn`                  |
 #'
-#' For `pps_multinomial`, \eqn{E(n_k \cdot n_l) = n(n-1) p_k p_l + n p_k
-#' \mathbf{1}_{k=l}}{E(n_k * n_l) = n(n-1) p_k p_l + n p_k 1(k=l)}. For
+#' For `pps_multinomial`, \eqn{E(K_i K_j) = n(n-1) p_i p_j + n p_i
+#' \mathbf{1}_{i=j}}{E(K_i * K_j) = n(n-1) p_i p_j + n p_i 1(i=j)}. For
 #' `pps_chromy`, sondage assigns the integer part of the expected hits of each
 #' unit deterministically and applies Chromy's procedure to the fractional parts
 #' from a random start in the circular list. Chauvet (2021) gives the joint
@@ -239,7 +239,7 @@
 #' `pps_systematic_mr` uses one random start, so its matrix follows from the
 #' overlap of the intervals of the units on the cumulated sizes, in the order
 #' of the pool. Two units whose intervals are never covered by one random
-#' start have \eqn{E(n_k n_l) = 0}{E(n_k * n_l) = 0}. Such a pair is never in
+#' start have \eqn{E(K_i K_j) = 0}{E(K_i * K_j) = 0}. Such a pair is never in
 #' one sample, so the matrix of the sampled units does not show the zero. The
 #' zero still rules out a design-unbiased variance estimator from one sample,
 #' so the export treats the stage as drawn with replacement
@@ -2227,9 +2227,9 @@ refuse_unmatched_units <- function(n_unmatched, match_vars) {
 #' Initializes the full matrix with the products of the first moments, then
 #' overwrites each diagonal block with the within-group joint matrix.
 #' Groups are drawn independently, so units in different groups have
-#' `E(n_k n_l) = E(n_k) E(n_l)`, which is `pi_k pi_l` without replacement.
+#' `E(K_i K_j) = E(K_i) E(K_j)`, which is `pi_i pi_j` without replacement.
 #' A without-replacement block's diagonal is its first moment. A WR or PMR
-#' block's diagonal is `E(n_k^2)`, so it stores its first moments in the
+#' block's diagonal is `E(K_i^2)`, so it stores its first moments in the
 #' `"expected"` attribute, and the assembled matrix keeps them for the next
 #' level of nesting.
 #' @noRd

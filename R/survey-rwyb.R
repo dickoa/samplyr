@@ -259,7 +259,7 @@ build_rwyb_svrepdesign <- function(
     scale = if (mse) 1 / replicates else 1 / (replicates - 1),
     rscales = rep(1, replicates)
   )
-  # survey 4.5's compressor drops the matrix dimension for one distinct row.
+  # Compression requires two distinct rows to keep a matrix of weights.
   if (compress && distinct > 1L) {
     result <- survey::compressWeights(result)
   }

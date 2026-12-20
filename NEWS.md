@@ -1,4 +1,4 @@
-# samplyr 0.51.0
+# samplyr 0.52.0
 
 Initial release. samplyr specifies survey sampling designs as pipelines,
 executes them against sampling frames, and keeps the design metadata

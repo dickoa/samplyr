@@ -13,7 +13,7 @@ zero_rows <- function(svy) {
   data[is.na(data$.sample_id), , drop = FALSE]
 }
 
-test_that("an empty primary unit is a zero row where survey would drop it", {
+test_that("an empty primary unit is a zero row where it has no row of its own", {
   skip_if_not_installed("survey")
   design <- sampling_design() |>
     cluster_by(psu) |>

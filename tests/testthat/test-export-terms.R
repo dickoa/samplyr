@@ -220,16 +220,16 @@ test_that("a pps specification must match a fixed or random size at stage 1", {
     ),
     srswor = draw(sampling_design(), n = 40)
   )
-  # Overton and HR require a fixed-size PPS stage 1, poisson_sampling() a
-  # Poisson one, and a joint matrix or covariance a PPS stage 1 of either size.
+  # Overton and HR require a fixed-size PPS stage 1, poisson_sampling() and the
+  # diagonal ppscov() object equal to it a Poisson one, and a joint matrix a PPS
+  # stage 1 of either size.
   accepted <- c(
     "pps_poisson ppsmat",
     "pps_poisson poisson_sampling",
     "pps_poisson ppscov",
     "pps_brewer overton",
     "pps_brewer hr",
-    "pps_brewer ppsmat",
-    "pps_brewer ppscov"
+    "pps_brewer ppsmat"
   )
   forms <- c("overton", "hr", "ppsmat", "poisson_sampling", "ppscov")
   seen <- character(0)
@@ -983,6 +983,438 @@ test_that("a single-stage pps specification on a multi-stage sample exports stag
   expect_error(
     as_svydesign(s, pps = survey::ppsmat(jip[idx, idx])),
     class = "samplyr_error_pps_rows_per_psu"
+  )
+})
+
+# The variance expected is that of stage 1, on unit totals estimated with the
+# final weights.
+test_that("a single-stage pps specification keeps the weights of the sample", {
+  skip_if_not_installed("survey")
+  samples <- pps_unit_samples()
+  for (name in names(samples)) {
+    s <- samples[[name]]
+    for (form in c("overton", "hr")) {
+      pps <- if (form == "hr") survey::HR() else "overton"
+      svy <- quiet_single_stage(as_svydesign(s, pps = pps))
+      total <- survey::svytotal(~y, svy)
+      label <- paste(name, form)
+      expect_equal(unname(weights(svy)), s$.weight, label = label)
+      expect_equal(unname(coef(total)), sum(s$.weight * s$y), label = label)
+      expect_equal(
+        unname(vcov(total)[1, 1]),
+        pps_sample_variance(s, s$y, form = form),
+        label = label
+      )
+    }
+  }
+
+  # The matrix objects take one row per stage-1 unit.
+  s <- samples$one_of_four
+  joint <- joint_expectation(s, stages = 1)[[1]]
+  svy <- quiet_single_stage(
+    as_svydesign(s, pps = survey::ppsmat(joint, tolerance = 0))
+  )
+  expect_equal(unname(weights(svy)), s$.weight)
+
+  poisson <- sampling_design() |>
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(frac = 0.3, method = "pps_poisson", mos = x) |>
+    add_stage() |>
+    draw(n = 1) |>
+    execute(pps_fixture(), seed = 1)
+  svy <- quiet_single_stage(
+    as_svydesign(poisson, pps = survey::poisson_sampling(1 / poisson$.weight_1))
+  )
+  total <- survey::svytotal(~y, svy)
+  expect_equal(unname(weights(svy)), poisson$.weight)
+  expect_equal(
+    unname(vcov(total)[1, 1]),
+    sum((1 - 1 / poisson$.weight_1) * (poisson$.weight * poisson$y)^2)
+  )
+})
+
+# A row outside the domain contributes a value of zero, so the reference is
+# the variance of the total of y times the domain indicator. The domains
+# split clusters, keep whole clusters, or do both.
+test_that("a domain of a single-stage pps export has the variance of its zero-extended variable", {
+  skip_if_not_installed("survey")
+  samples <- pps_unit_samples()
+  seen <- character()
+  for (name in names(samples)) {
+    s <- samples[[name]]
+    median_unit <- stats::median(s$psu)
+    domains <- list(
+      within = s$h <= 2,
+      units = s$psu <= median_unit,
+      both = s$psu <= median_unit & s$h != 2
+    )
+    for (form in c("overton", "hr")) {
+      pps <- if (form == "hr") survey::HR() else "overton"
+      for (variance in c("HT", "YG")) {
+        svy <- quiet_single_stage(
+          as_svydesign(s, pps = pps, variance = variance)
+        )
+        for (domain in names(domains)) {
+          inside <- domains[[domain]]
+          if (!any(inside) || all(inside)) {
+            next
+          }
+          label <- paste(name, form, variance, domain)
+          seen <- c(seen, label)
+          svy$variables$inside <- inside
+          part <- subset(svy, inside)
+
+          total <- survey::svytotal(~y, part)
+          expect_equal(
+            unname(coef(total)),
+            sum((s$.weight * s$y)[inside]),
+            label = label
+          )
+          expect_equal(
+            unname(vcov(total)[1, 1]),
+            pps_sample_variance(
+              s,
+              s$y * inside,
+              form = form,
+              yg = variance == "YG"
+            ),
+            label = label
+          )
+
+          size <- sum(s$.weight[inside])
+          average <- survey::svymean(~y, part)
+          m <- sum((s$.weight * s$y)[inside]) / size
+          expect_equal(unname(coef(average)), m, label = label)
+          expect_equal(
+            unname(vcov(average)[1, 1]),
+            pps_sample_variance(
+              s,
+              (s$y - m) / size * inside,
+              form = form,
+              yg = variance == "YG"
+            ),
+            label = label
+          )
+        }
+      }
+    }
+  }
+  # With one element per cluster, a domain cannot split a cluster.
+  forms <- c("overton HT", "overton YG", "hr HT", "hr YG")
+  expected <- c(
+    outer(
+      c("clusters", "two_of_four"),
+      outer(forms, c("within", "units", "both"), paste),
+      paste
+    ),
+    outer(
+      "one_of_four",
+      outer(forms, c("within", "units", "both"), paste),
+      paste
+    ),
+    outer("one_row", outer(forms, c("units", "both"), paste), paste)
+  )
+  expect_setequal(seen, expected)
+})
+
+test_that("`variables` selects the columns of every export", {
+  skip_if_not_installed("survey")
+  s <- pps_unit_samples()$one_row
+  s$y[2] <- NA
+  joint <- as.matrix(joint_expectation(
+    s,
+    subset(transform(pps_fixture(), h = 1:4), h == 1)
+  )[[1]])
+  specs <- list(
+    default = NULL,
+    overton = "overton",
+    hr = survey::HR(),
+    ppsmat = survey::ppsmat(joint, tolerance = 0)
+  )
+  for (name in names(specs)) {
+    export <- function(...) {
+      as_svydesign(s, pps = specs[[name]], ...)
+    }
+    by_formula <- export(variables = ~ y + x)
+    expect_named(by_formula$variables, c("y", "x"), label = name)
+    expect_equal(by_formula$variables$y, s$y, label = name)
+    expect_named(
+      export(variables = list(z = s$x))$variables,
+      "z",
+      label = name
+    )
+    expect_equal(
+      survey::svytotal(~x, by_formula),
+      survey::svytotal(~x, export()),
+      label = name
+    )
+  }
+})
+
+test_that("`variables` keeps the rows of the export", {
+  skip_if_not_installed("survey")
+  class <- "samplyr_error_survey_argument"
+  frame <- data.frame(size = 1:20, y = (1:20)^1.5)
+  drawn <- function(...) {
+    execute(draw(sampling_design(), ...), frame, seed = 1)
+  }
+  brewer <- drawn(n = 4, method = "pps_brewer", mos = size)
+  joint <- as.matrix(joint_expectation(brewer, frame)[[1]])
+  srs <- drawn(n = 4)
+  exports <- list(
+    srs = list(srs),
+    ultimate = list(srs, stages = 1),
+    reordered = list(dplyr::arrange(srs, dplyr::desc(y))),
+    brewer = list(brewer),
+    overton = list(brewer, pps = "overton"),
+    hr = list(brewer, pps = survey::HR()),
+    ppsmat = list(brewer, pps = survey::ppsmat(joint, tolerance = 0)),
+    poisson = list(drawn(n = 5, method = "pps_poisson", mos = size))
+  )
+  for (name in names(exports)) {
+    s <- exports[[name]][[1]]
+    n <- nrow(s)
+    export <- function(variables = NULL) {
+      do.call(as_svydesign, c(exports[[name]], list(variables = variables)))
+    }
+    accepted <- list(
+      all = NULL,
+      formula = ~y,
+      list = list(y = s$y),
+      reversed = list(y = stats::setNames(s$y, rev(seq_len(n)))),
+      letters = list(y = stats::setNames(s$y, letters[seq_len(n)])),
+      missing = list(y = replace(s$y, 2, NA), z = seq_len(n))
+    )
+    for (input in names(accepted)) {
+      label <- paste(name, input)
+      svy <- export(accepted[[input]])
+      expect_identical(
+        rownames(svy$variables),
+        names(weights(svy)),
+        label = label
+      )
+      expect_equal(
+        unname(weights(svy)[rownames(svy$variables)]),
+        s$.weight,
+        label = label
+      )
+      expected <- if (input == "missing") accepted$missing$y else s$y
+      expect_equal(unname(svy$variables$y), expected, label = label)
+    }
+    refused <- list(
+      short = list(y = 1:2),
+      long = list(y = seq_len(n + 2)),
+      recycled = list(y = s$y, z = 1),
+      scalar_frame = data.frame(y = 1),
+      vector = s$y,
+      name = "y"
+    )
+    for (input in names(refused)) {
+      expect_error(
+        export(refused[[input]]),
+        class = class,
+        info = paste(name, input)
+      )
+    }
+  }
+  expect_error(
+    as_svydesign(srs, variables = list(y = srs$y, z = 1:2)),
+    "z has 2 values, and the export has 4 rows",
+    class = class
+  )
+})
+
+test_that("`variables` accepts columns named as the arguments of data.frame()", {
+  skip_if_not_installed("survey")
+  s <- execute(
+    draw(sampling_design(), n = 4),
+    data.frame(y = (1:20)^1.5),
+    seed = 1
+  )
+  arguments <- setdiff(names(formals(data.frame)), "...")
+  expect_true(all(c("row.names", "stringsAsFactors") %in% arguments))
+  for (name in arguments) {
+    svy <- as_svydesign(
+      s,
+      variables = stats::setNames(list(s$y, c(1, 1, 2, 2)), c("y", name))
+    )
+    expect_named(svy$variables, c("y", name), label = name)
+    expect_identical(svy$variables[[name]], c(1, 1, 2, 2), label = name)
+    expect_identical(
+      rownames(svy$variables),
+      names(weights(svy)),
+      label = name
+    )
+  }
+  # A data frame keeps its names and its list columns.
+  columns <- data.frame(`a b` = s$y, check.names = FALSE)
+  columns$l <- as.list(1:4)
+  svy <- as_svydesign(s, variables = columns)
+  expect_named(svy$variables, c("a b", "l"))
+  expect_identical(svy$variables$l, as.list(1:4))
+})
+
+test_that("`variables` describes the rows that the export adds", {
+  skip_if_not_installed("survey")
+  units <- data.frame(psu = 1:6)
+  listing <- data.frame(psu = rep(1:5, each = 4), y = 1:20)
+  s <- sampling_design() |>
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 6) |>
+    add_stage() |>
+    draw(n = 2, on_empty = "silent") |>
+    execute(units, listing, seed = 1)
+  full <- as_svydesign(s)
+  expect_gt(nrow(full$variables), nrow(s))
+  # A column of the sample is too short, and a formula reads the added rows.
+  expect_error(
+    as_svydesign(s, variables = list(y = s$y)),
+    class = "samplyr_error_survey_argument"
+  )
+  expect_equal(
+    survey::svytotal(~y, as_svydesign(s, variables = ~y), na.rm = TRUE),
+    survey::svytotal(~y, full, na.rm = TRUE)
+  )
+})
+
+test_that("the weights of a pps export are named by row", {
+  skip_if_not_installed("survey")
+  samples <- pps_unit_samples()
+  frame <- data.frame(size = 1:40, y = (1:40)^1.5)
+  poisson <- sampling_design() |>
+    draw(n = 10, method = "pps_poisson", mos = size) |>
+    execute(frame, seed = 1)
+  exports <- list(
+    poisson = list(poisson, as_svydesign(poisson)),
+    overton = list(
+      samples$two_of_four,
+      quiet_single_stage(as_svydesign(samples$two_of_four, pps = "overton"))
+    ),
+    hr = list(
+      samples$clusters,
+      as_svydesign(samples$clusters, pps = survey::HR())
+    ),
+    brewer = list(samples$clusters, as_svydesign(samples$clusters))
+  )
+  for (name in names(exports)) {
+    svy <- exports[[name]][[2]]
+    expect_equal(
+      unname(weights(svy)[rownames(svy$variables)]),
+      exports[[name]][[1]]$.weight,
+      label = name
+    )
+  }
+})
+
+test_that("every route to a domain of a pps export gives the same estimate", {
+  skip_if_not_installed("survey")
+  skip_if_not_installed("srvyr")
+  s <- pps_unit_samples()$clusters
+  s$inside <- s$psu <= stats::median(s$psu) & s$h != 2
+  for (form in c("overton", "hr")) {
+    pps <- if (form == "hr") survey::HR() else "overton"
+    svy <- as_svydesign(s, pps = pps)
+    variance <- pps_sample_variance(s, s$y * s$inside, form = form)
+    standard_error <- function(design) {
+      unname(survey::SE(survey::svytotal(~y, design))[1])
+    }
+    by <- survey::svyby(~y, ~inside, svy, survey::svytotal)
+    tbl <- srvyr::as_survey_design(s, pps = pps)
+    grouped <- srvyr::summarise(
+      srvyr::group_by(tbl, inside),
+      total = srvyr::survey_total(y)
+    )
+    errors <- c(
+      logical = standard_error(svy[s$inside, ]),
+      numeric = standard_error(svy[which(s$inside), ]),
+      negative = standard_error(svy[-which(!s$inside), ]),
+      twice = standard_error(subset(subset(svy, h != 2), inside)),
+      svyby = unname(survey::SE(by)[by$inside]),
+      filter = standard_error(srvyr::filter(tbl, inside)),
+      group_by = grouped$total_se[grouped$inside]
+    )
+    for (route in names(errors)) {
+      expect_equal(
+        errors[[route]],
+        sqrt(variance),
+        label = paste(form, route)
+      )
+    }
+  }
+})
+
+# Reference: the Horvitz-Thompson or Sen-Yates-Grundy form applied to the
+# residuals of the domain variable, computed from the sample rows.
+test_that("a domain of a calibrated pps export has the variance of its residuals", {
+  skip_if_not_installed("survey")
+  frame <- data.frame(g = rep(1:4, 25), x = 1 + (1:100) %% 7, size = 1:100)
+  frame$y <- 5 + 3 * frame$x + frame$g + (1:100) %% 5
+  population <- c(nrow(frame), sum(frame$x))
+  draws <- list(
+    bernoulli = draw(sampling_design(), frac = 0.3, method = "bernoulli"),
+    pps_poisson = draw(
+      sampling_design(),
+      n = 30,
+      method = "pps_poisson",
+      mos = size
+    ),
+    ppsmat = draw(
+      sampling_design(),
+      n = 20,
+      method = "pps_brewer",
+      mos = size
+    )
+  )
+  seen <- character(0)
+  for (name in names(draws)) {
+    s <- suppressMessages(execute(draws[[name]], frame, seed = 4))
+    p <- 1 / s$.weight
+    if (name == "ppsmat") {
+      joint <- as.matrix(joint_expectation(s, frame)[[1]])
+      svy <- as_svydesign(s, pps = survey::ppsmat(joint, tolerance = 0))
+      check <- 1 - outer(p, p) / joint
+      variance <- function(e) -sum(check * outer(e, e, "-")^2) / 2
+    } else {
+      svy <- as_svydesign(s)
+      variance <- function(e) sum((1 - p) * e^2)
+    }
+    calibrated <- survey::calibrate(svy, ~x, population)
+    inside <- s$g <= 2
+    expect_true(any(inside) && any(!inside))
+    residuals <- calibrated_residuals(
+      s$y * inside,
+      cbind(1, s$x),
+      s$.weight,
+      population
+    )
+    by <- survey::svyby(~y, ~ g <= 2, calibrated, survey::svytotal)
+    missing_outside <- calibrated
+    missing_outside$variables$y[!inside] <- NA
+    errors <- list(
+      subset = survey::svytotal(~y, subset(calibrated, g <= 2)),
+      logical = survey::svytotal(~y, calibrated[inside, ]),
+      numeric = survey::svytotal(~y, calibrated[which(inside), ]),
+      svyby = by[by[[1]], ],
+      na.rm = survey::svytotal(~y, missing_outside, na.rm = TRUE)
+    )
+    for (route in names(errors)) {
+      seen <- c(seen, paste(name, route))
+      expect_equal(
+        as.numeric(survey::SE(errors[[route]]))[1],
+        sqrt(variance(residuals)),
+        label = paste(name, route)
+      )
+    }
+  }
+  expect_setequal(
+    seen,
+    outer(
+      names(draws),
+      c("subset", "logical", "numeric", "svyby", "na.rm"),
+      paste
+    )
   )
 })
 
@@ -1754,11 +2186,10 @@ test_that("occasion generated names never overwrite a user column", {
   )
 })
 
-## Relabeling clusters does not change the exported variance
+## The exported variance depends on neither cluster labels nor row order
 #
-# survey pairs cluster corrections with totals in sorted label order, so
-# units are labeled in the export so that sorted order is the order of first
-# appearance, and a relabeled frame or a reordered sample gives the same design.
+# The export puts the cluster levels in order of first appearance, so each
+# cluster total is matched with the correction of the same cluster.
 
 test_that("permuting cluster labels leaves the variance unchanged", {
   skip_if_not_installed("survey")
@@ -1866,6 +2297,115 @@ test_that("Brewer variance does not depend on stratum size or row order", {
     vcov(survey::svytotal(~y, as_svydesign(shuffled))),
     reference
   )
+})
+
+# Four areas taken in full, four of eight blocks by Brewer with
+# pi = b / 9, and two of four households. The expected variance is computed
+# from the sample rows alone.
+test_that("Brewer at stage 2 with codes restarting in each area has the variance computed by hand", {
+  skip_if_not_installed("survey")
+  frame <- expand.grid(h = 1:4, b = 1:8, a = 1:4)
+  frame$y <- 5 * frame$a + frame$b^2 + frame$h
+  s <- sampling_design() |>
+    add_stage() |>
+    cluster_by(a) |>
+    draw(n = 4) |>
+    add_stage() |>
+    cluster_by(b) |>
+    draw(n = 4, method = "pps_brewer", mos = b) |>
+    add_stage() |>
+    draw(n = 2) |>
+    execute(frame, seed = 12)
+  df <- as.data.frame(s)
+  expected <- sum(vapply(
+    split(df, df$a),
+    function(area) {
+      pi <- sort(unique(area$b)) / 9
+      t <- as.vector(tapply(4 / 2 * area$y, area$b, sum)) / pi
+      s2 <- as.vector(tapply(area$y, area$b, stats::var))
+      between <- 4 / 3 * sum((1 - pi) * (t - mean(t))^2)
+      between + sum(4^2 * (1 - 2 / 4) * s2 / 2 / pi)
+    },
+    numeric(1)
+  ))
+  for (rows in row_orders(nrow(s))) {
+    design <- as_svydesign(s[rows, ])
+    total <- survey::svytotal(~y, design)
+    expect_equal(unname(vcov(total)[1, 1]), expected)
+    expect_identical(design$variables$y, s$y[rows])
+  }
+})
+
+# The reference reads the strata and the population sizes from the design, so
+# this test covers the calculation of survey and not the terms of the export.
+test_that("the variance matches each cluster with its own correction", {
+  skip_if_not_installed("survey")
+  samples <- cluster_order_samples()
+  for (name in names(samples)) {
+    s <- samples[[name]]
+    orders <- row_orders(nrow(s))
+    for (order in names(orders)) {
+      design <- suppressMessages(as_svydesign(
+        s[orders[[order]], ],
+        systematic_variance = "approximate"
+      ))
+      y <- design$variables$y
+      domain <- design$variables$h <= 2
+      label <- paste(name, order)
+      expect_equal(
+        unname(vcov(survey::svytotal(~y, design))[1, 1]),
+        reference_taylor_variance(design, y),
+        tolerance = 1e-10,
+        label = label
+      )
+      expect_equal(
+        unname(vcov(survey::svytotal(~y, design[domain, ]))[1, 1]),
+        reference_taylor_variance(design, y * domain),
+        tolerance = 1e-10,
+        label = paste(label, "domain")
+      )
+    }
+  }
+})
+
+test_that("cluster levels are in order of first appearance", {
+  skip_if_not_installed("survey")
+  expect_row_order <- function(cluster, label) {
+    for (id in cluster) {
+      expect_identical(levels(id), unique(as.character(id)), label = label)
+    }
+  }
+  samples <- cluster_order_samples()
+  for (name in names(samples)) {
+    s <- samples[[name]]
+    for (rows in row_orders(nrow(s))) {
+      design <- suppressMessages(as_svydesign(
+        s[rows, ],
+        systematic_variance = "approximate"
+      ))
+      expect_row_order(design$cluster, name)
+    }
+  }
+  for (code in c("b", "bu")) {
+    s <- cluster_order_two_phase(code)
+    design <- quiet_across(quiet_approx(as_svydesign(s, method = "approx")))
+    expect_row_order(design$phase1$sample$cluster, paste("two-phase", code))
+  }
+})
+
+# The two codings identify the same clusters. The export reads the phase-1
+# rows in their stored order, so the order of the phase-2 rows has no effect.
+test_that("an approximate two-phase variance does not depend on the cluster codes", {
+  skip_if_not_installed("survey")
+  restarting <- cluster_order_two_phase("b")
+  unique_codes <- cluster_order_two_phase("bu")
+  expect_identical(restarting$y, unique_codes$y)
+  totals <- lapply(list(restarting, unique_codes), function(s) {
+    design <- quiet_across(quiet_approx(as_svydesign(s, method = "approx")))
+    survey::svytotal(~y, design)
+  })
+  expect_equal(coef(totals[[1]]), coef(totals[[2]]))
+  expect_equal(vcov(totals[[1]]), vcov(totals[[2]]))
 })
 
 test_that("pps = 'brewer' is the default multi-stage export", {
@@ -1978,9 +2518,8 @@ test_that("overton and HR require an unstratified stage 1 without certainty unit
 })
 
 ## With one unit selected outside certainty, no two units of a stratum are
-## selected together, and survey's matrix form gave the stratum no variance:
-## an SE of 0 for a total whose design variance is 32, with a warning that
-## pointed to survey.lonely.psu, which does not apply to a matrix.
+## selected together, so a joint matrix gives the stratum no variance. The
+## design variance of the total is 32.
 test_that("a joint matrix with a stratum of one unit outside certainty is an error", {
   skip_if_not_installed("survey")
   one <- suppressMessages(
@@ -2066,6 +2605,33 @@ test_that("a joint matrix must describe the sample rows in their order", {
   )
 })
 
+test_that("the joint matrix of a Poisson stage must be that of independent units", {
+  skip_if_not_installed("survey")
+  frame <- data.frame(size = 1:20, y = (1:20)^1.5)
+  s <- sampling_design() |>
+    draw(n = 5, method = "pps_poisson", mos = size) |>
+    execute(frame, seed = 1)
+  p <- 1 / s$.weight
+  joint <- outer(p, p)
+  diag(joint) <- p
+  export <- function(pij) {
+    as_svydesign(s, pps = survey::ppsmat(pij, tolerance = 0))
+  }
+  expect_equal(
+    as.numeric(survey::SE(survey::svytotal(~y, export(joint)))),
+    sqrt(sum((1 - p) * (s$y / p)^2))
+  )
+  # Within the bounds of a joint probability, and not the product.
+  dependent <- joint
+  dependent[1, 2] <- dependent[2, 1] <- joint[1, 2] / 2
+  expect_null(joint_probability_problem(dependent[1, 2], p[1], p[2]))
+  expect_error(
+    export(dependent),
+    "Poisson sampling",
+    class = "samplyr_error_pps_argument"
+  )
+})
+
 ## Covariance and joint probability objects given in `pps`
 
 test_that("a poisson_sampling() object must describe the rows of the sample", {
@@ -2098,41 +2664,77 @@ test_that("a poisson_sampling() object must describe the rows of the sample", {
   }
 })
 
-test_that("a ppscov() object must describe the rows of the sample", {
+test_that("`pps` requires joint probabilities and not their covariances", {
   skip_if_not_installed("survey")
   class <- "samplyr_error_pps_argument"
   frame <- data.frame(id = 1:20, size = 1:20, y = (1:20)^1.5)
   s <- sampling_design() |>
     draw(n = 4, method = "pps_brewer", mos = size) |>
     execute(frame, seed = 1)
-  joint <- joint_expectation(s, frame)[[1]]
+  joint <- as.matrix(joint_expectation(s, frame)[[1]])
   p <- diag(joint)
   delta <- joint - outer(p, p)
   diag(delta) <- p * (1 - p)
-  weighted <- delta / joint
-  # The Sen-Yates-Grundy variance, with each pair's joint probability.
+  check <- delta / joint
+  refused <- list(
+    raw = survey::ppscov(delta),
+    weighted = survey::ppscov(check, weighted = TRUE),
+    sparse = survey::ppscov(Matrix::Matrix(check, sparse = TRUE), TRUE),
+    raw_diagonal = survey::ppscov(diag(p * (1 - p)))
+  )
+  for (case in names(refused)) {
+    expect_error(
+      as_svydesign(s, pps = refused[[case]]),
+      "ppscov",
+      class = class,
+      info = case
+    )
+  }
+  # A fixed-size stage does not select its units independently.
+  expect_error(
+    as_svydesign(s, pps = survey::ppscov(diag(1 - p), weighted = TRUE)),
+    "fixed sample size",
+    class = class
+  )
+  # The supported form: the Sen-Yates-Grundy variance from the same pairs.
   z <- s$y / p
-  by_hand <- sqrt(-sum(weighted * outer(z, z, "-")^2) / 2)
-  svy <- as_svydesign(
-    s,
-    pps = survey::ppscov(weighted, weighted = TRUE),
-    variance = "YG"
+  svy <- as_svydesign(s, pps = survey::ppsmat(joint, tolerance = 0))
+  expect_equal(
+    as.numeric(survey::SE(survey::svytotal(~y, svy))),
+    sqrt(-sum(check * outer(z, z, "-")^2) / 2)
   )
-  expect_equal(as.numeric(survey::SE(survey::svytotal(~y, svy))), by_hand)
-  expect_s3_class(as_svydesign(s, pps = survey::ppscov(delta)), "pps")
+})
 
-  back <- 4:1
-  impossible <- weighted
-  impossible[1, 2] <- impossible[2, 1] <- 0.9
-  wrong <- list(
-    survey::ppscov(weighted[back, back], weighted = TRUE),
-    survey::ppscov(delta[back, back]),
-    survey::ppscov(weighted[-1, -1], weighted = TRUE),
-    survey::ppscov(weighted),
-    survey::ppscov(impossible, weighted = TRUE)
+test_that("a Poisson stage accepts only the covariances of independent units", {
+  skip_if_not_installed("survey")
+  class <- "samplyr_error_pps_argument"
+  frame <- data.frame(id = 1:60, size = 1:60, y = (1:60)^1.3)
+  s <- sampling_design() |>
+    draw(n = 15, method = "pps_poisson", mos = size) |>
+    execute(frame, seed = 3)
+  p <- 1 / s$.weight
+  # The matrix is checked, not the function that built the object.
+  svy <- as_svydesign(s, pps = survey::ppscov(diag(1 - p), weighted = TRUE))
+  expect_equal(
+    as.numeric(survey::SE(survey::svytotal(~y, svy))),
+    sqrt(sum((1 - p) * (s$y / p)^2))
   )
-  for (i in seq_along(wrong)) {
-    expect_error(as_svydesign(s, pps = wrong[[i]]), class = class, info = i)
+  one_triangle <- dependent <- missing <- diag(1 - p)
+  one_triangle[1, 2] <- 0.1
+  dependent[1, 2] <- dependent[2, 1] <- 0.1
+  missing[1, 2] <- NA
+  wrong <- list(
+    one_triangle = survey::ppscov(one_triangle, weighted = TRUE),
+    dependent = survey::ppscov(dependent, weighted = TRUE),
+    missing = survey::ppscov(missing, weighted = TRUE),
+    raw = survey::ppscov(diag(p * (1 - p)))
+  )
+  for (case in names(wrong)) {
+    expect_error(
+      as_svydesign(s, pps = wrong[[case]]),
+      class = class,
+      info = case
+    )
   }
 })
 

@@ -13,8 +13,12 @@
 #'   name that the receiving function accepts. `nest` and `method` are matched
 #'   by exact name. The design arguments `ids`, `strata`, `weights`, `probs`,
 #'   `fpc` and `data`, and `subset` for a two-phase sample, are computed from
-#'   the sample and cannot be given. Joint inclusion probabilities are given
-#'   with `pps` (see "Joint inclusion probabilities").
+#'   the sample and cannot be given. `calibrate.formula` is not accepted,
+#'   because `.weight` contains design weights. Calibrate the exported design
+#'   with [survey::calibrate()]. `variables` is a formula, or a list of columns
+#'   with one value per exported row, and the names of their values are
+#'   ignored. Joint inclusion probabilities are given with `pps` (see "Joint
+#'   inclusion probabilities").
 #' @param nest If `TRUE` (default), cluster identifiers are relabeled to be
 #'   nested within strata. Passed to [survey::svydesign()]. It has no effect on
 #'   a two-phase sample, where setting it gives a warning.
@@ -132,8 +136,11 @@
 #' The other values are single-stage treatments in survey: `"overton"`,
 #' [survey::HR()], [survey::ppsmat()] and [survey::poisson_sampling()]. They
 #' describe stage 1 only, so a multi-stage sample is exported at stage 1,
-#' with a warning. They require a stage 1 drawn with unequal probabilities,
-#' without replacement or by Poisson sampling with a measure of size.
+#' with a warning. The exported weights are the final weights of the sample, so
+#' totals and means include every stage, and the variance omits the contribution
+#' of the later stages. These values require a stage 1 drawn with unequal
+#' probabilities, without replacement or by Poisson sampling with a measure of
+#' size.
 #' `"overton"` and [survey::HR()] require an unstratified first stage of fixed
 #' size without certainty units, because survey computes them for one stratum
 #' and a certainty unit is placed in a separate stratum.
@@ -959,10 +966,15 @@ build_singlephase_svydesign <- function(
   check_poisson_variance_arg(dots[["variance"]], design, stages_executed[1])
   if (inherits(pps_arg, "ppsmat")) {
     check_collapsed_joint(df, design, stages_executed[1])
-    check_joint_matrix(pps_arg, df, stages_executed[1])
+    check_joint_matrix(
+      pps_arg,
+      df,
+      stages_executed[1],
+      independent = is_poisson_stage(design, stages_executed[1])
+    )
     check_joint_singletons(spec, id_info$stage_indices, design)
-  } else if (inherits(user_pps$pps, c("ppsdcheck", "ppsdelta"))) {
-    check_pps_covariance(pps_arg, df, stages_executed[1])
+  } else if (inherits(user_pps$pps, "ppsdcheck")) {
+    check_poisson_spec(pps_arg, df, stages_executed[1])
   }
   if (
     inherits(pps_arg, "ppsmat") &&

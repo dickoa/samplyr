@@ -859,15 +859,14 @@ test_that("replicates keep a matrix column as in the frame", {
   expect_identical(s$xy, plain$xy[s$id, , drop = FALSE])
 })
 
-# A census total has variance zero. Under the jackknife survey gives an
-# unstratified census no replicate column, which neither sharing nor
-# calibration could read, and it now takes two columns at the full
-# weights. survey 4.5's calibrate() needs compress = FALSE on the
-# uncompressed matrix of equal weights, so it is called that way.
+# A census total has variance zero. An unstratified census has no replicate
+# column under the jackknife, so the export gives it two columns at the full
+# weights, as sharing and calibration require. The matrix of equal weights is
+# not compressed, so calibrate() is called with compress = FALSE.
 #
-# BRR and Fay resampled a stratified census, which their missing
-# correction made positive, and the rescaled bootstrap warned of that
-# correction although survey left the census out.
+# BRR and Fay have no correction, so the export keeps the full weights of a
+# stratified census in every replicate, and the rescaled bootstrap gives no
+# warning about a correction.
 test_that("a census is exported with zero variance or a classed error", {
   skip_if_slow()
   skip_if_not_installed("survey")
@@ -1567,8 +1566,7 @@ test_that("one unit drawn from several is a classed error in every single-sample
 
 test_that("a census of every stage converts without survey's scale warning", {
   skip_if_not_installed("survey")
-  # The census branch passed a scale to survey's BRR constructor, which
-  # ignores it and warned "type='BRR' does not use 'scale=' argument".
+  # BRR has a fixed scale, so the census branch passes none.
   frame <- data.frame(id = 1:16, psu = rep(1:8, each = 2), y = 1:16)
   s <- execute(
     sampling_design() |>

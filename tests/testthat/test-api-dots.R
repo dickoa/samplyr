@@ -341,6 +341,65 @@ test_that("as_survey_design() inherits the as_svydesign() guard", {
   expect_s3_class(srvyr::as_survey_design(s), "tbl_svy")
 })
 
+test_that("no export accepts the design weights as already calibrated", {
+  skip_if_not_installed("survey")
+  skip_if_not_installed("srvyr")
+  frame <- data.frame(id = 1:40, g = rep(1:2, 20), x = 1:40, y = (1:40)^1.5)
+  element <- sampling_design() |> draw(n = 10)
+  srs <- execute(element, frame, seed = 1)
+  poisson <- sampling_design() |>
+    draw(frac = 0.3, method = "bernoulli") |>
+    execute(frame, seed = 1)
+  twophase <- sampling_design() |>
+    stratify_by(g) |>
+    draw(n = 3) |>
+    execute(
+      execute(sampling_design() |> draw(n = 20), frame, seed = 1),
+      seed = 2
+    )
+  units <- transform(frame, in_a = id <= 30, in_b = id > 10)
+  stack <- stack_frames(
+    a = execute(element, units[units$in_a, ], seed = 1),
+    b = execute(element, units[units$in_b, ], seed = 2),
+    membership = c(a = "in_a", b = "in_b"),
+    key = id
+  )
+  exports <- list(
+    srs = \(...) as_svydesign(srs, ...),
+    stages = \(...) as_svydesign(srs, stages = 1, ...),
+    poisson = \(...) as_svydesign(poisson, ...),
+    twophase = \(...) as_svydesign(twophase, ...),
+    stack = \(...) as_svydesign(stack, ...),
+    srvyr = \(...) srvyr::as_survey_design(srs, ...),
+    replicates = \(...) as_svrepdesign(srs, ...),
+    stack_replicates = \(...) as_svrepdesign(stack, ...)
+  )
+  for (name in names(exports)) {
+    expect_error(
+      exports[[name]](calibrate.formula = ~x),
+      "survey::calibrate",
+      class = "samplyr_error_survey_argument",
+      info = name
+    )
+  }
+
+  # The supported route: the weights add up to the population totals, and the
+  # variance is that of the residuals.
+  population <- c(nrow(frame), sum(frame$x))
+  calibrated <- survey::calibrate(as_svydesign(srs), ~x, population)
+  expect_equal(sum(weights(calibrated) * srs$x), population[2])
+  e <- calibrated_residuals(
+    srs$y,
+    cbind(1, srs$x),
+    srs$.weight,
+    population
+  )
+  expect_equal(
+    as.numeric(survey::SE(survey::svytotal(~y, calibrated))),
+    sqrt((1 - 10 / 40) * 10 * stats::var(e))
+  )
+})
+
 test_that("the accepted survey argument sets exist in the installed survey", {
   skip_if_not_installed("survey")
 
@@ -361,6 +420,10 @@ test_that("the accepted survey argument sets exist in the installed survey", {
     character()
   )
 
+  expect_setequal(
+    samplyr:::svydesign_accepted_args,
+    c("variables", "nest", "check.strata", "pps", "variance", "na_weights")
+  )
   # Pinned literally because the loops above are vacuous on an empty set.
   expect_setequal(
     samplyr:::svydesign_derived_args,

@@ -127,10 +127,11 @@ inverse inclusion probabilities, so the export stops with an error.
 }
 
 \section{Means of a variable with missing values}{
-In survey 4.5, \code{svymean(..., na.rm = TRUE)} on the returned design keeps the
-rows with a missing value in the denominator, so the mean is wrong.
-\code{svytotal(..., na.rm = TRUE)} gives the correct total, and the design
-returned by \code{\link[=as_svrepdesign]{as_svrepdesign()}} gives the correct mean.
+Use the design returned by \code{\link[=as_svrepdesign]{as_svrepdesign()}} for the mean of the observed
+values. With \code{svymean(..., na.rm = TRUE)} on the design returned by
+\code{\link[=as_svydesign]{as_svydesign()}}, the denominator also includes the rows with a missing
+value. \code{svytotal(..., na.rm = TRUE)} gives the total of the observed values
+on both.
 }
 
 \examples{

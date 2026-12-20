@@ -764,7 +764,7 @@ test_that("a stratum selected in full next to a collapsed pair has no variance",
   for (type in list(NULL, "fay_gen_rep")) {
     expect_equal(vs_variance(s, type), expected, tolerance = 1e-10)
   }
-  # survey's jackknife and bootstrap cannot use a zero fraction with one.
+  # JKn and the bootstrap require a correction for every stratum or for none.
   for (type in c("JKn", "bootstrap")) {
     expect_error(
       as_svrepdesign(s, type = type),

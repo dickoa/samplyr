@@ -152,6 +152,20 @@ check_forwarded_args <- function(
     return(invisible(NULL))
   }
 
+  if ("calibrate.formula" %in% stray) {
+    abort_samplyr(
+      c(
+        "{.arg calibrate.formula} cannot be given in {.code ...}.",
+        "x" = "It declares that the sampling weights have already been
+               calibrated, and {.field .weight} contains design weights.",
+        "i" = "Export the sample first, then use {.fn survey::calibrate} with
+               the known population totals."
+      ),
+      class = "samplyr_error_survey_argument",
+      call = call
+    )
+  }
+
   if (stray[[1]] %in% derived) {
     abort_samplyr(
       c(

@@ -315,8 +315,8 @@ apply_window_ratio <- function(design, ratio) {
     population = ratio$population,
     variance = ratio$variance
   )
-  # survey's default compress = NA fails on uncompressed replicate weights,
-  # as a design spliced around certainty units has.
+  # `compress` states how the replicate weights are stored. They are not
+  # compressed in a design spliced around certainty units.
   if (inherits(design, "svyrep.design")) {
     args$compress <- inherits(design$repweights, "repweights_compressed")
   }

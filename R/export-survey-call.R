@@ -5,8 +5,10 @@
 #' of being forwarded without a warning. Each set is the formals of the function
 #' named, plus the formals of the helpers that function forwards its own `...`
 #' to, minus the ones samplyr supplies itself (the `derived_args` sets below).
-#' Taken from survey 4.5. `test-survey-arguments.R` checks them against the
-#' installed version.
+#' `calibrate.formula` is left out, because it declares the weights as already
+#' calibrated and `.weight` contains design weights.
+#' Taken from survey 4.5. `test-api-dots.R` checks them against the installed
+#' version.
 #' @noRd
 svydesign_accepted_args <- c(
   # survey::svydesign() and its default method
@@ -14,7 +16,6 @@ svydesign_accepted_args <- c(
   "nest",
   "check.strata",
   "pps",
-  "calibrate.formula",
   "variance",
   "na_weights"
 )
@@ -91,22 +92,21 @@ twophase_derived_args <- c(
 #' @noRd
 svrepdesign_derived_args <- "design"
 
-#' Restate a census correction that survey cannot read
+#' State a census correction as counts
 #'
-#' survey 4.5 stops with an error on a correction whose entries are all one,
-#' which is the case for the sampling fractions of a census at every stage,
-#' and for the population counts when each stratum contains one unit. Such a
-#' design has no sampling variance. Its correction is restated as counts
-#' equal to the units sampled in each stratum and stage, which survey reads
-#' as a census. When every stratum contains one unit, as when each certainty
+#' A correction whose entries are all one does not indicate its scale, count
+#' or fraction. This is the case for the sampling fractions of a census at
+#' every stage, and for the population counts when each stratum contains one
+#' unit. Such a design has no sampling variance. Its correction is stated as
+#' counts equal to the units sampled in each stratum and stage, which survey
+#' reads as a census. When every stratum contains one unit, as when each certainty
 #' unit is a separate stratum, the strata are dropped and the units keep
 #' survey's nested labels, because strata change neither the estimates of a
 #' census nor their zero variance. A single primary unit keeps its stratum,
 #' which survey requires to accept it. When its counts are all one too, as
 #' for a census of one element, no correction can state the census, and
 #' `certain` indicates that the caller must mark the unit as selected with
-#' certainty. Any other correction is unchanged, so the export remains valid
-#' when survey reads all-one values.
+#' certainty. Any other correction is unchanged.
 #' @param rows The rows on which survey builds this design.
 #' @return `NULL` when `fpc` requires no change, else a list of `data`, `fpc`
 #'   (`NULL` when `certain`), `ids` (`NULL` when unchanged), `strata` and
@@ -277,48 +277,153 @@ survey_svydesign <- function(args, call = caller_env()) {
   ) {
     abort_one_primary_unit("The sample", call = call)
   }
-  result <- do.call(survey::svydesign, survey_sortable_ids(args))
-  if (is_null(args$variables)) {
-    result$variables <- args$data
-  }
+  variables <- survey_variables(args$variables, args$data, call = call)
+  result <- do.call(
+    survey::svydesign,
+    args[setdiff(names(args), "variables")]
+  )
+  result$variables <- variables
   if (isTRUE(restated$certain)) {
     result$fpc$popsize <- result$fpc$sampsize
+  }
+  result$cluster <- clusters_in_row_order(result$cluster)
+  # A single-stage `pps` design takes its probabilities from the correction.
+  if (inherits(result, "pps")) {
+    weights <- stats::model.frame(args$weights, data = args$data)[[1]]
+    result$prob[] <- 1 / weights
+  }
+  if (inherits(result, "pps")) {
+    class(result) <- c("samplyr_pps", class(result))
   }
   result$call <- survey_export_call("svydesign", args)
   result
 }
 
-#' Identifiers whose text order is their order of first appearance
+#' The analysis columns of an export
 #'
-#' survey pastes the stratum, and the units above, onto each identifier and
-#' sorts the labels as text. Its variance then pairs each unit's correction,
-#' taken in order of first appearance, with the unit totals taken in that
-#' sorted order. The two orders differ when a group contains ten units or
-#' more, or when its rows are not in identifier order. Under Brewer's
-#' approximation the corrections differ within a group, so a unit total
-#' would be paired with the correction of another unit. Zero-padded labels
-#' numbered by first appearance make the two orders agree and do not change
-#' the partition. A design with no label to paste keeps its identifiers, and
-#' only the copy passed to survey changes.
+#' `variables` is a formula on the exported data, or a list of columns in the
+#' order of the exported rows, as in survey::svydesign(). The columns must
+#' have one value per exported row and take the row names of the export, so
+#' the names of a supplied vector do not identify rows.
+#' @return `data` when `variables` is `NULL`, otherwise a data frame of the
+#'   columns.
 #' @noRd
-survey_sortable_ids <- function(args) {
-  vars <- all.vars(args$ids)
-  nested <- !is_null(args$strata) && isTRUE(args$nest)
-  if (!nested && length(vars) < 2L) {
-    return(args)
+survey_variables <- function(variables, data, call = caller_env()) {
+  if (is_null(variables)) {
+    return(data)
   }
-  data <- args$data
-  if (length(vars) == 0L) {
-    vars <- free_name(names(data), ".row")
-    data[[vars]] <- seq_len(nrow(data))
-    args$ids <- survey_formula_from_vars(vars)
+  if (inherits(variables, "formula")) {
+    columns <- stats::model.frame(
+      variables,
+      data = data,
+      na.action = stats::na.pass
+    )
+    size <- stats::setNames(nrow(columns), deparse1(variables))
+  } else if (is.list(variables)) {
+    size <- vapply(variables, NROW, integer(1))
+    names(size) <- rlang::names2(variables)
+  } else {
+    abort_samplyr(
+      c(
+        "{.arg variables} must be a formula or a list of columns.",
+        "x" = "It is {.obj_type_friendly {variables}}.",
+        "i" = "Select columns of the sample with a formula, as in {.code
+               variables = ~y}."
+      ),
+      class = "samplyr_error_survey_argument",
+      call = call
+    )
   }
-  for (v in vars) {
-    key <- match(data[[v]], unique(data[[v]]))
-    data[[v]] <- formatC(key, width = nchar(max(key, 1L)), flag = "0")
+  wrong <- which(size != nrow(data))
+  if (length(wrong) > 0L) {
+    at <- wrong[[1L]]
+    column <- names(size)[[at]]
+    if (!nzchar(column)) {
+      column <- paste("column", at)
+    }
+    abort_samplyr(
+      c(
+        "{.arg variables} must have one value per exported row.",
+        "x" = "{.field {column}} has {size[[at]]} value{?s}, and the export has
+               {nrow(data)} row{?s}.",
+        "i" = "The export can have more rows than the sample, such as the rows
+               of empty units. Add the values to the sample as columns, and
+               select them with a formula, as in {.code variables = ~y}."
+      ),
+      class = "samplyr_error_survey_argument",
+      call = call
+    )
   }
-  args$data <- data
-  args
+  if (!inherits(variables, "formula")) {
+    columns <- if (length(variables) > 0L) {
+      as.data.frame(variables)
+    } else {
+      data[0L]
+    }
+  }
+  rownames(columns) <- rownames(data)
+  columns
+}
+
+#' Domains of an exported design with a matrix of joint terms
+#'
+#' A domain keeps every row and gives the rows outside it an infinite
+#' probability, so they contribute zero to a total, and the matrix applies
+#' unchanged. After calibration, the rows outside the domain have nonzero
+#' residuals, whose joint terms enter the variance. The matrix of an
+#' `"overton"` or `HR()` export is indexed by primary unit, not by row.
+#' @noRd
+#' @export
+`[.samplyr_pps` <- function(x, i, j, ..., drop = TRUE) {
+  if (!missing(i)) {
+    x$prob[rows_outside(x$variables, i)] <- Inf
+  }
+  if (!missing(j)) {
+    x$variables <- x$variables[, j, drop = FALSE]
+  }
+  x
+}
+
+#' Domains of an exported two-phase design with joint terms of both phases
+#'
+#' As for the `pps` exports, the rows outside the domain contribute zero to a
+#' total, and the matrices of both phases apply unchanged.
+#' @noRd
+#' @export
+`[.samplyr_twophase2` <- function(x, i, j, ..., drop = TRUE) {
+  if (!missing(i)) {
+    outside <- rows_outside(x$phase1$sample$variables, i)
+    x$prob[outside] <- Inf
+    x$phase2$prob[outside] <- Inf
+  }
+  if (!missing(j)) {
+    for (part in c("full", "sample")) {
+      variables <- x$phase1[[part]]$variables
+      x$phase1[[part]]$variables <- variables[, j, drop = FALSE]
+    }
+  }
+  x
+}
+
+#' Which rows of a data frame an index leaves out
+#' @noRd
+rows_outside <- function(data, i) {
+  rows <- seq_len(nrow(data))
+  names(rows) <- rownames(data)
+  !rows %in% rows[i]
+}
+
+#' Put the cluster levels of a survey design in order of first appearance
+#'
+#' The variance of a stage matches the corrections and the totals of its
+#' clusters by position, and the corrections differ within a stratum under
+#' Brewer's approximation. The levels are set on the finished design, whose
+#' labels combine the strata and the units above with each identifier. The
+#' partition into clusters and the rows do not change.
+#' @noRd
+clusters_in_row_order <- function(cluster) {
+  cluster[] <- lapply(cluster, function(id) factor(id, levels = unique(id)))
+  cluster
 }
 
 #' Does survey read the strata as nested when it counts primary units?
@@ -540,6 +645,13 @@ survey_twophase <- function(args, call = caller_env()) {
     abort_twophase_phase2_one_unit(within_one = TRUE, call = call)
   }
   result <- twophase_phase1_aligned(do.call(survey::twophase, args))
+  phase1 <- result$phase1$sample$cluster
+  if (!is_null(phase1)) {
+    result$phase1$sample$cluster <- clusters_in_row_order(phase1)
+  }
+  if (inherits(result, "twophase2")) {
+    class(result) <- c("samplyr_twophase2", class(result))
+  }
   result$call <- survey_export_call("twophase", args)
   result
 }
@@ -584,8 +696,8 @@ survey_twophase_args <- function(args, call = caller_env()) {
 #' error in three places, which are checked here in survey's order and only
 #' where the zero rows cause them. survey builds phase 1 again on the
 #' phase-2 rows, so a phase 2 inside one primary unit whose only other unit
-#' is empty has a single primary unit. survey reads a phase-2 census with
-#' the joint probabilities as an all-one correction that it cannot parse.
+#' is empty has a single primary unit. A phase-2 census with the joint
+#' probabilities has an all-one correction, which does not indicate its scale.
 #' survey also requires every phase-2 stratum value of a phase-1 row to
 #' have a phase-2 row, and the zero row has a different value or none. The
 #' selection is valid in each case, and the export does not represent it
@@ -655,22 +767,18 @@ check_twophase_zero_rows <- function(args, subset, call = caller_env()) {
   invisible(NULL)
 }
 
-#' Rebuild the phase-1 term of a two-phase variance
+#' Compute the phase-1 term of a two-phase variance
 #'
-#' survey 4.5 counts the units of each phase-1 stratum over every phase-1
-#' row but reads those counts by position among the phase-2 rows. Once
-#' phase 2 drops units unevenly, later strata take a neighbor's count, the
-#' matrix stops canceling a constant, and the variance of a total depends
-#' on the outcome's level. It can then be negative in every sample. The
-#' phase-1 matrix is rebuilt here by survey's own formula with the counts
-#' aligned, and the full matrix recombined from it as survey combines them.
-#' Where the counts were already aligned the result is survey's own, so the
-#' export stays right once survey corrects this.
+#' The phase-1 matrix is computed by survey's formula, with the number of
+#' units of each phase-1 stratum matched to the phase-2 rows by stratum. The
+#' full matrix is then combined from the two phases as in survey. With the
+#' counts matched, the phase-1 matrix cancels a constant within each stratum,
+#' so the variance of a total does not depend on the level of the outcome.
 #'
 #' A stage drawn with replacement has no finite population correction, and
 #' its units pair as in a stratum drawn with probability zero, as in the
-#' one-phase export. survey would instead read its expected hits as
-#' a probability, which is no probability once a unit can be hit twice.
+#' one-phase export. Its expected hits are not a probability, because a unit
+#' can be hit twice.
 #' @noRd
 twophase_phase1_aligned <- function(result) {
   design1 <- result$phase1$full
@@ -728,9 +836,10 @@ twophase_phase1_aligned <- function(result) {
 #' survey stores the call on the design and prints it. Through `do.call()`
 #' every argument is passed as its value, which would print the data frame in
 #' full. The data, and any other object passed as a value (a `ppsmat`, for
-#' example), are replaced by a name. Formulas, lists of
-#' formulas and single settings stay as given, so the call still states the
-#' design it built, and evaluating it with those names bound rebuilds it.
+#' example), are replaced by a name. Formulas, lists of formulas and single
+#' settings stay as given. The call describes the survey constructor only.
+#' Evaluating it does not rebuild the export, whose weights, cluster levels
+#' and class are set after that call.
 #' @noRd
 survey_export_call <- function(fn, args) {
   args <- args[!vapply(args, is_null, logical(1))]

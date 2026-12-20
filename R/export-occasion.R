@@ -750,6 +750,11 @@ build_activation_ultimate_cluster <- function(
     args$data[[fpc_col]] <- block_n
     args$fpc <- stats::as.formula(paste0("~", fpc_col))
   }
+  # The ratio calibration of a window reads columns `variables` can leave out.
+  variables <- if (is_occasion_window(x)) args$variables
+  if (!is_null(variables)) {
+    args$variables <- NULL
+  }
   result <- survey_svydesign(args)
   # A primary unit not rotated has no activation multiplier to adjust for.
   ratio <- if (
@@ -767,7 +772,9 @@ build_activation_ultimate_cluster <- function(
     spec$stage[[1]]$certainty <- census
     return(list(design = result, spec = spec, ratio = ratio))
   }
-  apply_window_ratio(result, ratio)
+  result <- apply_window_ratio(result, ratio)
+  result$variables <- survey_variables(variables, result$variables, call = call)
+  result
 }
 
 #' Stop with an error for an occasion whose ultimate clusters are the units of

@@ -630,10 +630,9 @@ test_that("a component's added rows line up with its overlap matrix", {
   )
 })
 
-# survey's dual-frame variance reads a component's units as drawn without
-# replacement for every correction. For a draw with replacement it gave
-# an SE about 7% below the components' own variances, while the methods
-# with a finite correction match them to the last digit.
+# The dual-frame variance applies to components drawn without replacement.
+# For a draw with replacement it differs from the components' own variances,
+# whereas the methods with a finite correction match them.
 test_that("a frame drawn with replacement is not composited by linearization", {
   skip_if_not_installed("survey")
   frame_a <- data.frame(

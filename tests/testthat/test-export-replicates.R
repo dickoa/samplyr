@@ -78,8 +78,8 @@ test_that("subbootstrap reads a PPS first stage as drawn with replacement", {
 
 test_that("mrbbootstrap is an error for a stage drawn with unequal probabilities", {
   skip_if_not_installed("survey")
-  # survey reads one fraction per stratum from its first row, so the
-  # variance would follow the row order.
+  # The method has one fraction per stratum, and the fractions of this stage
+  # differ within a stratum.
   expect_error(
     as_svrepdesign(fix_pps_brewer, type = "mrbbootstrap"),
     class = "samplyr_error_svrep_conversion_failed"
@@ -92,8 +92,8 @@ test_that("mrbbootstrap is an error for a stage drawn with unequal probabilities
 })
 
 # Stratum A has one EA, selected in full, whose households are drawn.
-# survey's multistage bootstrap resamples none of a stratum of one and
-# drops the stage below it, which gave that EA a standard error of 0.
+# The multistage bootstrap does not resample a stratum of one or the stage
+# below it, so its replicates would give that EA a standard error of 0.
 test_that("mrbbootstrap is an error for a take-all unit alone in its stratum", {
   skip_if_not_installed("survey")
   eas <- data.frame(
@@ -494,7 +494,7 @@ test_that("an explicit compress = FALSE keeps the replicate weights a matrix", {
 test_that("every replicate design can be calibrated", {
   skip_if_not_installed("survey")
   skip_if_not_installed("svrep")
-  # survey's calibration fails on replicate weights held as a plain matrix.
+  # Calibration by default expects compressed replicate weights.
   calibrates <- function(rep, label) {
     total <- sum(weights(rep, type = "sampling"))
     calibrated <- survey::calibrate(
@@ -583,9 +583,9 @@ test_that("every replicate design can be calibrated", {
   )
 })
 
-# A stage drawn with replacement has an infinite correction, which
-# survey's jackknife cannot use. JK1, JKn and the bootstrap left it out,
-# but "auto", survey's own choice between them, kept it and failed.
+# A stage drawn with replacement has an infinite correction, which the
+# export leaves out for JK1, JKn and the bootstrap. "auto" chooses between
+# these types, so it requires the same treatment.
 test_that("the default replicate type exports a stage drawn with replacement", {
   skip_if_not_installed("survey")
   frame <- data.frame(id = 1:30, m = rep(1:5, 6) + 2, y = (1:30) %% 7 + 1)

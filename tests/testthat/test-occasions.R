@@ -1236,8 +1236,8 @@ test_that("an occasion of a master with no schedule is rejected, so `panel` is n
 
 test_that("an occasion total's variance is positive and ignores the outcome's level", {
   skip_if_not_installed("survey")
-  # Unequal stratum sample sizes: survey 4.5's own phase-1 term made this
-  # variance negative and dependent on the outcome's level.
+  # The stratum sample sizes are unequal, so the phase-1 term requires the
+  # count of each stratum to be matched to its own rows.
   set.seed(20260820)
   population <- data.frame(
     uid = sprintf("a%04d", 1:1000),

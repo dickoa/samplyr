@@ -929,8 +929,8 @@ twophase_svydesign_args <- function(
       fpc2$scale
     )
 
-  # A phase 2 taking every phase-1 row adds no variance, and survey cannot
-  # read its all-one probabilities next to a matrix.
+  # A phase 2 taking every phase-1 row adds no variance, so it requires no
+  # joint matrix.
   if (
     joint_route &&
       all(in_phase2) &&
