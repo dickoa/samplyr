@@ -1,7 +1,5 @@
 ^.*\.Rproj$
 ^\.Rproj\.user$
-^NEWS\.md$
-^NEWS$
 ^cran-comments\.md$
 ^README\.qmd$
 ^README\.html$
@@ -24,6 +22,7 @@
 ^doc$
 ^Meta$
 ^air\.toml$
+^tools$
 .*~$
 .*~undo-tree~$
 \.Rhistory$
