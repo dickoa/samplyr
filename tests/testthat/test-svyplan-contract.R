@@ -316,7 +316,7 @@ test_that("the svyplan varcomp contract changed: the estimator choices", {
     getS3method("varcomp", "default", envir = asNamespace("svyplan"))
   )
   expect_true("estimator" %in% names(formals_default))
-  expect_identical(eval(formals_default$estimator), c("expansion", "ratio"))
+  expect_identical(eval(formals_default$estimator), c("ratio", "expansion"))
   expect_identical(
     eval(formals(varcomp.tbl_sample)$estimator),
     eval(formals_default$estimator)

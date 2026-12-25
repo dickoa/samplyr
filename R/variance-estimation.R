@@ -166,8 +166,8 @@
 #' later stage samples inside its units, [as_svrepdesign()] scales the
 #' deviations of the replicate weights from the full-sample weight by the
 #' square root of 1 - f. The jackknife and balanced types then give the
-#' stratum's variance of a total without replacement exactly, and the
-#' bootstraps give it in expectation. A stratum with a unit sampled below
+#' stratum's variance of a total without replacement exactly, and
+#' `"subbootstrap"` gives it in expectation. A stratum with a unit sampled below
 #' it, or a PPS stage 2, keeps the reading with replacement, which tends
 #' to overstate its contribution, with a warning.
 #'

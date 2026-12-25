@@ -176,7 +176,8 @@ needed for weighting, replay, and export to the survey and srvyr packages.
   multi-domain and certainty-aware plans, and allocations over strata
   crossed from several variables.
 * `design_effect()`, `effective_n()` and `varcomp()` measure an executed
-  sample for the next round of planning.
+  sample for the next round of planning. `varcomp()` describes a mean or a
+  proportion by default, and a total with `estimator = "expansion"`.
 
 ## Indirect sampling and multiple frames
 

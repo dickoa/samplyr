@@ -425,7 +425,22 @@ test_that("a sample's report agrees with its exports, alone and with its frame",
         "systematic_certain_plus_one sample linearization",
         "systematic_mr_one sample linearization",
         "systematic_one sample linearization",
-        "systematic_one_per_psu sample linearization"
+        "systematic_one_per_psu sample linearization",
+        # The numbers of units that scale the bootstrap require the digest.
+        "two_per_stratum sample bootstrap",
+        "two_stage sample bootstrap",
+        "one_per_psu sample bootstrap",
+        "systematic_one_per_psu sample bootstrap",
+        "multinomial_certainty sample bootstrap",
+        "chromy_certainty_two_stage sample bootstrap",
+        "systematic_mr_certainty sample bootstrap",
+        "stratum_taken_whole sample bootstrap",
+        "odd_take sample bootstrap",
+        "later_declared sample bootstrap",
+        "later_stratified sample bootstrap",
+        "partial_before_bernoulli sample bootstrap",
+        "partial_before_declared sample bootstrap",
+        "partial_two_of_three sample bootstrap"
       ),
       "none"
     )
@@ -1662,7 +1677,7 @@ test_that("each design of the corpus has the statuses implied by its methods", {
     c(
       srs = "S-SUUUSASSSSS",
       stratified = "S-USAASASSSSS",
-      two_per_stratum = "S-USAASASSSSS",
+      two_per_stratum = "S-USAAAASSSSS",
       two_stage = "S-UAUUAASSSSS",
       one_per_psu = "A-UAUUAAUUSUU",
       # The rescaled bootstrap reads a PPS first stage with replacement, and
@@ -1701,7 +1716,7 @@ test_that("each design of the corpus has the statuses implied by its methods", {
       systematic_one_per_psu = "A-UAUUAAUUSUU",
       systematic_certain_plus_one = "AUUUUUUUUUSUU",
       # A certainty unit selected once is a take-all stratum of the stage.
-      multinomial_certainty = "S-USUUSSSSSSS",
+      multinomial_certainty = "S-USUUASSSSSS",
       # The frame of its certain PSU shows an odd first-stage sample size that
       # BRR and Fay cannot pair.
       chromy_certainty_two_stage = "A-UAUUAAUUSAA",
@@ -1714,7 +1729,7 @@ test_that("each design of the corpus has the statuses implied by its methods", {
       # units, which stratifies it for JK1.
       census_two_stage = "S-USSSSSSSSSS",
       census_then_srs = "S-USSSSSSSSSS",
-      stratum_taken_whole = "S-USAASASSSSS",
+      stratum_taken_whole = "S-USAAAASSSSS",
       pps_census = "AAUSSSSSSASAA",
       # Stage 2 inside a certainty PSU is read as drawn with replacement when
       # a stage below samples or stage 2 is PPS.
@@ -1868,8 +1883,17 @@ test_that("for a sample without a digest, the report names the first-stage warni
           warning = function(w) invokeRestart("muffleWarning")
         )
         label <- paste(case, digest, type)
-        expect_identical(warned, expected[[case]], info = label)
-        expect_identical(row$class, expected[[case]], info = label)
+        classes <- strsplit(row$class, ", ", fixed = TRUE)[[1]]
+        # Without a digest, the scale of the bootstrap is reported as a risk.
+        scale <- if (type == "bootstrap") "samplyr_warning_bootstrap_scale"
+        expect_setequal(warned, c(expected[[case]], scale))
+        expect_setequal(
+          classes,
+          c(expected[[case]], if (digest == "summary") scale)
+        )
+        if (type == "bootstrap" && digest == "none") {
+          expect_match(row$sample_risk, scale, fixed = TRUE, info = label)
+        }
       }
     }
   }
@@ -1915,9 +1939,17 @@ test_that("a primary unit empty below counts in the pools selected in full", {
           },
           warning = function(w) invokeRestart("muffleWarning")
         )
-        expect_identical(warned, wr, info = label)
+        # Strata of 4, 4 and 3 units give the bootstrap another scale. An empty
+        # EA of A leaves two strata of 4 units, which it scales correctly.
+        scale <- if (type == "bootstrap" && layout != "empty_certainty") {
+          "samplyr_warning_bootstrap_scale"
+        }
+        expect_setequal(warned, c(wr, scale))
         expect_identical(row$status, "approximate", info = label)
-        expect_identical(row$class, wr, info = label)
+        expect_setequal(
+          strsplit(row$class, ", ", fixed = TRUE)[[1]],
+          c(wr, if (digest == "summary") scale)
+        )
         # The pool selected in full determines the row, and the sample shows it.
         expect_identical(row$determined_by, "sample", info = label)
       }
@@ -1929,7 +1961,10 @@ test_that("a primary unit empty below counts in the pools selected in full", {
   by_design <- variance_estimators(design)
   for (type in names(estimator)) {
     row <- by_frame[by_frame$estimator == estimator[[type]], ]
-    expect_identical(row$class, wr)
+    expect_setequal(
+      strsplit(row$class, ", ", fixed = TRUE)[[1]],
+      c(wr, if (type == "bootstrap") "samplyr_warning_bootstrap_scale")
+    )
     expect_identical(row$determined_by, "frame")
     row <- by_design[by_design$estimator == estimator[[type]], ]
     expect_identical(row$class, NA_character_)
@@ -1970,10 +2005,19 @@ test_that("an empty primary unit counts in its collapsed variance stratum", {
         label <- paste(layout, digest, type)
         row <- report[report$estimator == ve_labels[[type]], ]
         outcome <- ve_outcome(type, s, NULL)
-        expect_identical(outcome$warnings, character(0), info = label)
+        # The households of A are a stratum of 3 units, BC one of 8 EAs.
+        scale <- if (type == "bootstrap" && layout == "empty_drawn") {
+          "samplyr_warning_bootstrap_scale"
+        }
+        expect_identical(outcome$warnings, scale %||% character(0))
         # The collapsed strata are an approximation the export does not warn of.
         expect_identical(row$status, "approximate", info = label)
         expect_identical(row$class, NA_character_, info = label)
+        # The empty EAs have no variance stratum in the sample, so the report
+        # gives the scale as a risk.
+        if (!is_null(scale)) {
+          expect_match(row$sample_risk, scale, fixed = TRUE, info = label)
+        }
       }
     }
   }

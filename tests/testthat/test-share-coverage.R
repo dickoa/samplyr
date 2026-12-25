@@ -98,7 +98,7 @@ test_that("a frame reaching every cluster does not warn", {
   shared <- coverage_component(1:12, seed = 11)
 
   expect_no_warning(
-    as_svrepdesign(shared, type = "bootstrap", replicates = 10)
+    as_svrepdesign(shared, type = "auto")
   )
   coverage <- coverage_of(shared)
   expect_identical(coverage$status, "known")
@@ -111,7 +111,7 @@ test_that("a reached-scope transformation states nothing and does not warn", {
   shared <- coverage_component(1:9, seed = 11, scope = "reached")
 
   expect_no_warning(
-    as_svrepdesign(shared, type = "bootstrap", replicates = 10)
+    as_svrepdesign(shared, type = "auto")
   )
   expect_identical(coverage_of(shared)$status, "unknown")
 })
@@ -123,7 +123,7 @@ test_that("an ordinary sample has no coverage finding at all", {
     execute(data.frame(id = 1:40, y = as.numeric(1:40)), seed = 3)
 
   expect_no_warning(
-    as_svrepdesign(ordinary, type = "bootstrap", replicates = 10)
+    as_svrepdesign(ordinary, type = "auto")
   )
   expect_null(
     attr(
@@ -153,7 +153,7 @@ test_that("frames that cover each other's gaps produce no finding", {
   )
 
   expect_no_warning(
-    as_svrepdesign(frames, type = "bootstrap", replicates = 10)
+    as_svrepdesign(frames, type = "auto")
   )
   coverage <- coverage_of(frames)
   expect_identical(coverage$status, "known")
@@ -220,7 +220,7 @@ test_that("one component that cannot answer leaves the union unknown", {
   )
 
   expect_no_warning(
-    as_svrepdesign(frames, type = "bootstrap", replicates = 10)
+    as_svrepdesign(frames, type = "auto")
   )
   expect_identical(coverage_of(frames)$status, "unknown")
 })
@@ -236,7 +236,7 @@ test_that("components describing different populations are incompatible", {
   )
 
   expect_no_warning(
-    as_svrepdesign(frames, type = "bootstrap", replicates = 10)
+    as_svrepdesign(frames, type = "auto")
   )
   expect_identical(coverage_of(frames)$status, "incompatible")
 })
@@ -269,7 +269,7 @@ test_that("a frame sampling the target directly cannot answer for it", {
 
   frames <- coverage_stack(coverage_component(1:9, seed = 11), direct)
   expect_no_warning(
-    as_svrepdesign(frames, type = "bootstrap", replicates = 10)
+    as_svrepdesign(frames, type = "auto")
   )
   expect_identical(coverage_of(frames)$status, "unknown")
 })
@@ -283,7 +283,7 @@ test_that("a collection with no link structure reports nothing to cover", {
   )
 
   expect_no_warning(
-    as_svrepdesign(frames, type = "bootstrap", replicates = 10)
+    as_svrepdesign(frames, type = "auto")
   )
   expect_identical(coverage_of(frames)$status, "not_applicable")
 })

@@ -142,15 +142,16 @@ test_that("the estimator is passed to svyplan and changes the components", {
       estimator = estimator
     ))
   }
-  expansion <- quiet_unidentified(varcomp(s, ~y))
+  expansion <- quiet_unidentified(varcomp(s, ~y, estimator = "expansion"))
   expect_equal(
     expansion$between_relvar,
     manual("expansion")$between_relvar,
     tolerance = 1e-12
   )
-  named <- quiet_unidentified(varcomp(s, ~y, estimator = "expansion"))
-  expect_equal(named$between_relvar, expansion$between_relvar)
-  ratio <- quiet_unidentified(varcomp(s, ~y, estimator = "ratio"))
+  # The default describes a mean or a proportion.
+  ratio <- quiet_unidentified(varcomp(s, ~y))
+  named <- quiet_unidentified(varcomp(s, ~y, estimator = "ratio"))
+  expect_equal(named$between_relvar, ratio$between_relvar)
   expect_equal(
     ratio$between_relvar,
     manual("ratio")$between_relvar,
@@ -770,7 +771,7 @@ test_that("varcomp() of a total is an error when a selected cluster has no rows"
       n_empty <- cases[[case]]$n - nrow(unique(as.data.frame(s)[by_hit]))
       expect_gt(n_empty, 1L)
       err <- expect_error(
-        varcomp(s, ~y),
+        varcomp(s, ~y, estimator = "expansion"),
         class = "samplyr_error_varcomp_empty_units"
       )
       text <- cli::ansi_strip(conditionMessage(err))
@@ -800,7 +801,7 @@ test_that("varcomp() of a ratio warns and describes the clusters with rows", {
   ))
   classes <- character()
   withCallingHandlers(
-    vc <- varcomp(s, ~y, estimator = "ratio"),
+    vc <- varcomp(s, ~y),
     warning = function(w) {
       classes <<- c(classes, class(w)[1])
       invokeRestart("muffleWarning")
@@ -847,7 +848,7 @@ test_that("varcomp() counts the empty clusters of a second clustered stage", {
   n_empty <- 16L * 2L - nrow(unique(as.data.frame(s)[c("ea", "seg")]))
   expect_gt(n_empty, 1L)
   err <- expect_error(
-    varcomp(s, ~y),
+    varcomp(s, ~y, estimator = "expansion"),
     class = "samplyr_error_varcomp_empty_units"
   )
   text <- gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err)))
@@ -875,7 +876,7 @@ test_that("varcomp() counts the empty clusters of a second clustered stage", {
     seed = 5
   ))
   err <- expect_error(
-    varcomp(s, ~y),
+    varcomp(s, ~y, estimator = "expansion"),
     class = "samplyr_error_varcomp_empty_units"
   )
   expect_match(
@@ -896,7 +897,10 @@ test_that("an empty certainty cluster is an error of varcomp() for a total", {
   )))
   # EA 5 is selected with certainty and has no row, so no row is flagged.
   expect_false(any(s$.certainty_1))
-  expect_error(varcomp(s, ~y), class = "samplyr_error_varcomp_empty_units")
+  expect_error(
+    varcomp(s, ~y, estimator = "expansion"),
+    class = "samplyr_error_varcomp_empty_units"
+  )
 })
 
 test_that("a random-size draw leaves an empty cluster only without any row", {
@@ -920,7 +924,7 @@ test_that("a random-size draw leaves an empty cluster only without any row", {
     if (any(rowSums(rows) == 0)) {
       seen[["empty"]] <- seen[["empty"]] + 1L
       err <- expect_error(
-        varcomp(s, ~y),
+        varcomp(s, ~y, estimator = "expansion"),
         class = "samplyr_error_varcomp_empty_units"
       )
       # Both parts of the EA are empty, and it is counted once.
@@ -931,7 +935,10 @@ test_that("a random-size draw leaves an empty cluster only without any row", {
       )
     } else if (any(rows == 0)) {
       seen[["partial"]] <- seen[["partial"]] + 1L
-      expect_s3_class(suppressWarnings(varcomp(s, ~y)), "svyplan_varcomp")
+      expect_s3_class(
+        suppressWarnings(varcomp(s, ~y, estimator = "expansion")),
+        "svyplan_varcomp"
+      )
     }
   }
   expect_true(all(seen > 0L))
@@ -963,7 +970,7 @@ test_that("a segment empty in one hit of its EA is an empty cluster", {
     }
     found <- found + 1L
     err <- expect_error(
-      varcomp(s, ~y),
+      varcomp(s, ~y, estimator = "expansion"),
       class = "samplyr_error_varcomp_empty_units"
     )
     expect_match(
@@ -996,10 +1003,13 @@ test_that("varcomp() reads the empty clusters of its own replicate only", {
   for (r in 1:12) {
     one <- dplyr::filter(s, .replicate == r)
     if (n_ea[r] == 5L) {
-      expect_s3_class(suppressWarnings(varcomp(one, ~y)), "svyplan_varcomp")
+      expect_s3_class(
+        suppressWarnings(varcomp(one, ~y, estimator = "expansion")),
+        "svyplan_varcomp"
+      )
     } else {
       expect_error(
-        varcomp(one, ~y),
+        varcomp(one, ~y, estimator = "expansion"),
         class = "samplyr_error_varcomp_empty_units"
       )
     }

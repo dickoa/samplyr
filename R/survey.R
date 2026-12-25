@@ -1161,7 +1161,7 @@ build_singlephase_svydesign <- function(
 #' totals within first-stage strata. That spread includes the variance of
 #' the later stages. It needs no finite population correction for a first
 #' stage drawn with replacement, and unequal probabilities at later stages
-#' enter through the weights. Three cases are approximate, and each raises
+#' enter through the weights. Four cases are approximate, and each raises
 #' a warning:
 #' - A first stage drawn with unequal probabilities without replacement is
 #'   treated as drawn with replacement, and so is an equal-probability first
@@ -1177,6 +1177,9 @@ build_singlephase_svydesign <- function(
 #'   are treated as drawn with replacement, as in linearization, which
 #'   ignores the dependence between hits. `"mrbbootstrap"` uses the same
 #'   treatment, with the same warning.
+#' - `"bootstrap"` applies one scale to all first-stage strata, so its
+#'   variance is too small in the strata with few sampled units and too large
+#'   in the others.
 #'
 #' A first-stage unit selected with certainty above a later stage, by a
 #' certainty rule or in a take-all stratum, forms a separate stratum, in

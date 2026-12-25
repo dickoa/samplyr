@@ -1217,9 +1217,9 @@ reconcile_certainty_register <- function(
 #'   whole sample without strata, requires two first-stage clusters, since
 #'   one cluster gives no variance between clusters.
 #' @param estimator The estimator the components describe, passed to
-#'   [svyplan::varcomp()]: `"expansion"` (default) for an estimated total,
-#'   or `"ratio"` for a mean or a proportion, an estimated total over an
-#'   estimated number of units. The two differ only when PSU sizes vary and
+#'   [svyplan::varcomp()]: `"ratio"` (default) for a mean or a proportion,
+#'   an estimated total over an estimated number of units, or `"expansion"`
+#'   for an estimated total. The two differ only when PSU sizes vary and
 #'   PSUs are not drawn proportional to size.
 #'
 #' @return A `svyplan_varcomp` object. Pass it as `icc` to

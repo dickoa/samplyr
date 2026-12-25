@@ -360,6 +360,7 @@ declared_singleton_facts <- function(facts, design, frame, digest) {
       # take-all stratum is a separate stratum within its variance stratum.
       whole <- tapply(ifelse(fact$pool_census, fact$takes, 0), group, sum)
       facts[[pos]]$variance_takes <- c(as.numeric(by_group), whole[whole > 0])
+      facts[[pos]]$variance_groups <- group
     }
     if (length(fact$certain_parent_pool) > 0L) {
       facts[[pos]] <- declared_certain_parent_facts(

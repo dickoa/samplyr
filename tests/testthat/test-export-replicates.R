@@ -271,9 +271,17 @@ test_that("a first-stage correction scaling later-stage variance warns", {
     )
     classes
   }
-  for (type in c("auto", "JK1", "bootstrap")) {
+  for (type in c("auto", "JK1")) {
     expect_identical(raised(type), "samplyr_warning_replicate_first_stage_fpc")
   }
+  # A population of 8 units also changes the scale of the bootstrap.
+  expect_setequal(
+    raised("bootstrap"),
+    c(
+      "samplyr_warning_replicate_first_stage_fpc",
+      "samplyr_warning_bootstrap_scale"
+    )
+  )
   # The rescaled bootstrap drops the correction instead, reading the first
   # stage as drawn with replacement.
   expect_identical(

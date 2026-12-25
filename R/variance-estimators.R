@@ -2075,7 +2075,10 @@ generic_replicate_findings <- function(type, traits, facts, common) {
         advice = "survey's bootstrap would give such a unit no variance"
       ),
       if (identical(type, "bootstrap")) {
-        certainty_singleton_findings(traits, facts)
+        c(
+          certainty_singleton_findings(traits, facts),
+          bootstrap_scale_findings(traits, facts, spliced)
+        )
       }
     )
   }
@@ -2083,6 +2086,76 @@ generic_replicate_findings <- function(type, traits, facts, common) {
     out <- c(out, brr_findings(traits, facts))
   }
   c(out, common$collapsed, common$risks)
+}
+
+#' The factor that survey's bootstrap applies to the variance of each stratum
+#'
+#' The strata of the replicate design are the first-stage strata outside
+#' certainty and the stage-2 pools of the PSUs selected with certainty, read as
+#' in `brr_findings()`.
+#' @param spliced Whether take-all pools are converted as certainty units, which
+#'   drops the first-stage correction.
+#' @noRd
+bootstrap_scale_findings <- function(traits, facts, spliced) {
+  risk <- list(finding(
+    "risk",
+    "samplyr_warning_bootstrap_scale",
+    "survey's bootstrap applies one scale to all strata, so the variance of a
+     stratum is too small or too large when the numbers of sampled units differ
+     or the stratum has a small population"
+  ))
+  first <- traits[[1]]
+  fact <- stage_fact(facts, first$stage)
+  if (is_null(fact)) {
+    return(risk)
+  }
+  if (!fact$fixed) {
+    return(list())
+  }
+  keep <- !fact$whole_certain & fact$takes > 0
+  n <- fact$takes[keep]
+  N <- if (identical(first$kind, "equal_wor") && !spliced) {
+    fact$pool_sizes[keep]
+  }
+  # Units of collapsed strata are one stratum, read as drawn with replacement.
+  groups <- fact$variance_groups[keep]
+  if (anyDuplicated(groups[!fact$pool_census[keep]])) {
+    n <- as.numeric(tapply(n, groups, sum))
+    N <- NULL
+  }
+  if (
+    length(traits) > 1L && (fact$n_certainty > 0 || any(fact$whole_certain))
+  ) {
+    second <- certain_parent_pools(traits, facts)
+    if (is_null(second) || !second$fixed) {
+      return(risk)
+    }
+    resampled <- !second$one & second$takes > 0
+    if (any(resampled & second$census & is.na(second$below))) {
+      return(risk)
+    }
+    resampled <- resampled & !(second$census & second$below %in% FALSE)
+    n <- c(n, second$takes[resampled])
+  }
+  # The findings on single units describe the error of such a stratum.
+  if (any(n == 1 & (if (is_null(N)) TRUE else N > 1))) {
+    return(list())
+  }
+  text <- bootstrap_scale_text(n, N)
+  if (is_null(text)) {
+    return(list())
+  }
+  list(finding(
+    "approximate",
+    "samplyr_warning_bootstrap_scale",
+    paste(
+      "survey's bootstrap applies one scale to all strata, which multiplies the
+       variance",
+      text
+    ),
+    stage = first$stage,
+    determined_by = "frame"
+  ))
 }
 
 #' The effect of a stratum of one unit on JKn under `survey.lonely.psu`
@@ -3096,7 +3169,8 @@ recorded_export_route <- function(x, relax_unsupported = FALSE) {
     unstratified = any(drawn) && !isTRUE(svy$has.strata),
     paired = all(n_psu >= 2L & n_psu %% 2L == 0L),
     genuine_lonely = any(n_psu == 1L),
-    contrast = any(n_psu >= 2L)
+    contrast = any(n_psu >= 2L),
+    bootstrap_scale = bootstrap_scale_text(as.numeric(n_psu))
   )
 }
 
@@ -3300,9 +3374,15 @@ recorded_sample_row <- function(row, route) {
     c(
       "samplyr_warning_replicate_wr_first_stage",
       "samplyr_warning_replicate_first_stage_fpc",
+      "samplyr_warning_bootstrap_scale",
       "samplyr_warning_lonely_psu"
     )
   )
+  scaled <- identical(row$estimator, "Bootstrap") &&
+    !is_null(route$bootstrap_scale)
+  if (scaled) {
+    stated <- c(stated, "samplyr_warning_bootstrap_scale")
+  }
   if (route$no_fielded) {
     stated <- c(stated, "samplyr_warning_disposition_no_fielded")
   }
@@ -3317,6 +3397,14 @@ recorded_sample_row <- function(row, route) {
     "By ultimate clusters: the first-stage units are treated as drawn",
     "with replacement, and the stages below are included in their totals"
   )
+  if (scaled) {
+    row$note <- paste0(
+      row$note,
+      ". survey's bootstrap applies one scale to all strata, which multiplies",
+      " the variance ",
+      route$bootstrap_scale
+    )
+  }
   row$sample_risk <- NA_character_
   row$phase <- NA_integer_
   row$stage <- 1L

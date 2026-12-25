@@ -225,7 +225,7 @@ varcomp.tbl_sample <- function(
   x,
   ...,
   strata = NULL,
-  estimator = c("expansion", "ratio")
+  estimator = c("ratio", "expansion")
 ) {
   check_single_replicate(x, "varcomp")
   check_sample_unmodified(x, "varcomp")

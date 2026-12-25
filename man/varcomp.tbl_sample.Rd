@@ -7,7 +7,7 @@
 \usage{
 varcomp(x, ...)
 
-\method{varcomp}{tbl_sample}(x, ..., strata = NULL, estimator = c("expansion", "ratio"))
+\method{varcomp}{tbl_sample}(x, ..., strata = NULL, estimator = c("ratio", "expansion"))
 }
 \arguments{
 \item{x}{A \code{tbl_sample} with at least one executed clustered stage.}
@@ -28,9 +28,9 @@ whole sample without strata, requires two first-stage clusters, since
 one cluster gives no variance between clusters.}
 
 \item{estimator}{The estimator the components describe, passed to
-\code{\link[svyplan:varcomp]{svyplan::varcomp()}}: \code{"expansion"} (default) for an estimated total,
-or \code{"ratio"} for a mean or a proportion, an estimated total over an
-estimated number of units. The two differ only when PSU sizes vary and
+\code{\link[svyplan:varcomp]{svyplan::varcomp()}}: \code{"ratio"} (default) for a mean or a proportion,
+an estimated total over an estimated number of units, or \code{"expansion"}
+for an estimated total. The two differ only when PSU sizes vary and
 PSUs are not drawn proportional to size.}
 }
 \value{

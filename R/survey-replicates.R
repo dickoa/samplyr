@@ -521,7 +521,84 @@ survey_as_svrepdesign <- function(design, type, ...) {
       }
     }
   }
-  survey::as.svrepdesign(design, type = type, ...)
+  replicated <- survey::as.svrepdesign(design, type = type, ...)
+  if (identical(type, "bootstrap")) {
+    warn_bootstrap_scale(design)
+  }
+  replicated
+}
+
+#' Factor that survey's bootstrap applies to the variance of each stratum
+#'
+#' `survey::bootweights()` uses one scale for all strata, the inverse of
+#' 1 - mean(1 / n), where a stratum with `n` sampled units requires
+#' n / (n - 1). With population sizes, it draws the `n` units without
+#' replacement from a population of `N` copies of the sampled units, which
+#' multiplies the variance by N / (N - 1), and reduces it when `N` is not a
+#' multiple of `n` and the numbers of copies differ. The factor is an
+#' expectation over the units that receive the additional copy.
+#' @param n Number of sampled units of each stratum.
+#' @param N Population size of each stratum, `NULL` when the units are read as
+#'   drawn with replacement.
+#' @return The factor of each stratum, `NA` for a census stratum.
+#' @noRd
+bootstrap_scale_factors <- function(n, N = NULL) {
+  out <- (1 - 1 / n) / (1 - mean(1 / n))
+  if (is_null(N)) {
+    return(out)
+  }
+  extra <- (N %% n) / n
+  uneven <- extra * (1 - extra) * n^2 / ((n - 1) * N^2)
+  out <- out * N / (N - 1) * (1 - uneven)
+  out[n >= N] <- NA_real_
+  out
+}
+
+#' State the strata where survey's bootstrap changes the variance
+#'
+#' @inheritParams bootstrap_scale_factors
+#' @return `NULL` when every factor is within 5 percent of one, otherwise a
+#'   phrase with the smallest and the largest factor.
+#' @noRd
+bootstrap_scale_text <- function(n, N = NULL) {
+  factors <- bootstrap_scale_factors(n, N)
+  if (!any(abs(factors - 1) > 0.05, na.rm = TRUE)) {
+    return(NULL)
+  }
+  ends <- c(which.min(factors), which.max(factors))
+  phrases <- sprintf(
+    "by about %.2f in a stratum with %d sampled units",
+    factors[ends],
+    as.integer(n[ends])
+  )
+  paste(unique(phrases), collapse = " and ")
+}
+
+#' Warn that survey's bootstrap does not scale each stratum
+#'
+#' @param design The linearized design that survey resampled.
+#' @noRd
+warn_bootstrap_scale <- function(design) {
+  strata <- !duplicated(design$strata[[1]])
+  text <- bootstrap_scale_text(
+    design$fpc$sampsize[strata, 1],
+    design$fpc$popsize[strata, 1]
+  )
+  if (is_null(text)) {
+    return(invisible(NULL))
+  }
+  other <- if (is_null(design$fpc$popsize)) "subbootstrap" else "mrbbootstrap"
+  warn_samplyr(
+    c(
+      "{.code type = \"bootstrap\"} multiplies the variance {text}.",
+      "i" = "survey's bootstrap applies one scale to all strata. The correct
+             scale depends on the number of sampled units, and on the
+             population size in a small stratum.",
+      "i" = "{.val auto} gives a jackknife without this error, and
+             {.val {other}} a bootstrap without it."
+    ),
+    class = "samplyr_warning_bootstrap_scale"
+  )
 }
 
 #' @noRd

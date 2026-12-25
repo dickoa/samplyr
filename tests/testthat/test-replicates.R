@@ -2068,3 +2068,221 @@ test_that("a replicated continuation has the same added columns in every replica
   expect_identical(s$by_rep, s$ea * 10L + s$.replicate)
   expect_setequal(unique(s$.replicate), 1:8)
 })
+
+## The scale of survey's bootstrap in each stratum
+
+# The factor by which survey's bootstrap changes the variance of one stratum's
+# total, over every draw it can make and every unit that can receive the
+# additional copy. survey gives the scale.
+enumerated_bootstrap_factor <- function(sizes, h, N = NULL) {
+  n <- sizes[h]
+  y <- c(3, 8, 4, 15, 1)[seq_len(n)]
+  strata <- rep(seq_along(sizes), sizes)
+  scale <- survey::bootweights(strata, seq_along(strata), replicates = 3)$scale
+  scale <- scale * (3 - 1)
+  population_variance <- function(x) mean((x - mean(x))^2)
+  if (is.null(N)) {
+    draws <- as.matrix(expand.grid(rep(list(y), n)))
+    return(scale * population_variance(rowSums(draws)) / (n * var(y)))
+  }
+  orders <- as.matrix(expand.grid(rep(list(seq_len(n)), n)))
+  orders <- orders[apply(orders, 1, function(o) !anyDuplicated(o)), ]
+  drawn <- apply(orders, 1, function(o) {
+    copies <- rep(y[o], length.out = N)
+    population_variance(colSums(utils::combn(copies, n)))
+  })
+  scale * mean(drawn) / (n * (1 - n / N) * var(y))
+}
+
+test_that("the factor of each stratum equals the variance over every draw", {
+  skip_if_not_installed("survey")
+  factors <- samplyr:::bootstrap_scale_factors
+  for (sizes in list(c(2, 5), c(3, 3), c(2, 3, 4), 4)) {
+    expect_equal(
+      factors(sizes),
+      vapply(
+        seq_along(sizes),
+        function(h) enumerated_bootstrap_factor(sizes, h),
+        numeric(1)
+      ),
+      tolerance = 1e-10
+    )
+  }
+  # Population sizes that are and are not multiples of the sample sizes.
+  sizes <- c(2, 3, 4)
+  for (N in list(c(4, 9, 8), c(5, 7, 6), c(3, 4, 11))) {
+    expect_equal(
+      factors(sizes, N),
+      vapply(
+        seq_along(sizes),
+        function(h) enumerated_bootstrap_factor(sizes, h, N[h]),
+        numeric(1)
+      ),
+      tolerance = 1e-10
+    )
+  }
+  # A census stratum has no factor, but it changes the scale of the others.
+  expect_equal(
+    factors(c(1, 10), c(1, 1e6)),
+    c(NA, 0.9 / 0.45),
+    tolerance = 1e-5
+  )
+})
+
+test_that("the bootstrap warns where its scale changes the variance of a stratum", {
+  skip_if_not_installed("survey")
+  frame <- data.frame(h = rep(c("a", "b"), each = 2000), y = rep(1:8, 500))
+  drawn <- function(n, method = "srswor") {
+    sampling_design() |>
+      stratify_by(h) |>
+      draw(n = c(a = n[1], b = n[2]), method = method) |>
+      execute(frame, seed = 1)
+  }
+  class <- "samplyr_warning_bootstrap_scale"
+  uneven <- drawn(c(2, 50))
+  expect_warning(
+    as_svrepdesign(uneven, type = "bootstrap", replicates = 5),
+    "0.68 in a stratum with 2 sampled units and by about 1.32 in a\\s+stratum with 50",
+    class = class
+  )
+  for (type in c("auto", "mrbbootstrap")) {
+    expect_no_warning(
+      as_svrepdesign(uneven, type = type, replicates = replicates_for(type, 5))
+    )
+  }
+  expect_no_warning(
+    as_svrepdesign(uneven, type = "subbootstrap", replicates = 5),
+    class = class
+  )
+  # Equal sizes, and sizes whose factors are within 5 percent of one.
+  for (n in list(c(10, 10), c(12, 16))) {
+    for (method in c("srswor", "srswr")) {
+      expect_no_warning(
+        as_svrepdesign(drawn(n, method), type = "bootstrap", replicates = 5),
+        class = class
+      )
+    }
+  }
+  # A bootstrap that has no correction proposes the rescaled one.
+  expect_warning(
+    as_svrepdesign(
+      drawn(c(2, 50), "srswr"),
+      type = "bootstrap",
+      replicates = 5
+    ),
+    "subbootstrap",
+    class = class
+  )
+  report <- variance_estimators(uneven)
+  row <- report[report$estimator == "Bootstrap", ]
+  expect_identical(row$status, "approximate")
+  expect_identical(row$class, class)
+  expect_match(row$note, "0.68 in a stratum with 2 sampled units")
+})
+
+# The factors stated by the report and by the warning of the export.
+bootstrap_factors <- function(text) {
+  pattern <- "[0-9.]+\\s+in\\s+a\\s+stratum\\s+with\\s+[0-9]+"
+  gsub("\\s+", " ", regmatches(text, gregexpr(pattern, text))[[1]])
+}
+
+test_that("the report gives the factors of the export's warning", {
+  skip_if_not_installed("survey")
+  frame <- data.frame(
+    ea = 1:60,
+    h = rep(c("a", "b", "c"), c(10, 20, 30)),
+    v = rep(c("a", "bc"), c(10, 50)),
+    size = c(400, rep(c(20, 35, 50), length.out = 59))
+  )
+  listing <- data.frame(ea = rep(1:60, each = 8), hh = 1:480)
+  n <- c(a = 3, b = 5, c = 12)
+  first <- list(
+    small = \(d) d |> stratify_by(h) |> cluster_by(ea) |> draw(n = n),
+    collapsed = \(d) {
+      d |>
+        stratify_by(h, variance_strata = v) |>
+        cluster_by(ea) |>
+        draw(n = c(a = Inf, b = 5, c = 12))
+    },
+    certainty = \(d) {
+      d |>
+        stratify_by(h) |>
+        cluster_by(ea) |>
+        draw(n = n, method = "pps_brewer", mos = size)
+    }
+  )
+  expected <- list(
+    small = c("0.92 in a stratum with 3", "1.19 in a stratum with 12"),
+    # The households of each EA of a are a stratum, b and c are one.
+    collapsed = c("0.98 in a stratum with 4", "1.23 in a stratum with 17"),
+    # The certainty EA of a is a stratum of its 4 households.
+    certainty = c("0.67 in a stratum with 2", "1.24 in a stratum with 12")
+  )
+  for (case in names(first)) {
+    s <- sampling_design() |>
+      add_stage() |>
+      first[[case]]() |>
+      add_stage() |>
+      draw(n = 4) |>
+      execute(list(frame, listing), seed = 1) |>
+      suppressMessages()
+    text <- character()
+    withCallingHandlers(
+      as_svrepdesign(s, type = "bootstrap", replicates = 5),
+      warning = function(w) {
+        if (inherits(w, "samplyr_warning_bootstrap_scale")) {
+          text <<- c(text, conditionMessage(w))
+        }
+        invokeRestart("muffleWarning")
+      }
+    )
+    report <- suppressWarnings(variance_estimators(s))
+    row <- report[report$estimator == "Bootstrap", ]
+    expect_identical(bootstrap_factors(text), expected[[case]], info = case)
+    expect_identical(bootstrap_factors(row$note), expected[[case]], info = case)
+  }
+})
+
+test_that("the report gives the factors of the bootstrap of a recorded sample", {
+  skip_if_not_installed("survey")
+  recorded <- function(n, size) {
+    frame <- data.frame(ea = seq_len(2 * size), size = 5)
+    frame$h <- rep(c("a", "b"), each = size)
+    listing <- data.frame(ea = rep(frame$ea, each = 5))
+    listing$hh <- seq_len(nrow(listing))
+    areas <- sampling_design() |>
+      stratify_by(h) |>
+      cluster_by(ea) |>
+      draw(n = n) |>
+      add_stage() |>
+      draw(n = 3) |>
+      execute(frame, stages = 1, seed = 1)
+    areas$status <- "interview"
+    areas$status[c(1, nrow(areas))] <- "noninterview"
+    areas |>
+      execute(response_status = status, unit_size = size) |>
+      execute(listing, seed = 2)
+  }
+  row <- function(s) {
+    report <- variance_estimators(s)
+    report[report$estimator == "Bootstrap", ]
+  }
+  class <- "samplyr_warning_bootstrap_scale"
+  uneven <- recorded(c(a = 5, b = 40), 100)
+  warning <- expect_warning(
+    as_svrepdesign(uneven, type = "bootstrap", replicates = 5),
+    class = class
+  )
+  expect_match(row(uneven)$class, class, fixed = TRUE)
+  factors <- bootstrap_factors(conditionMessage(warning))
+  expect_length(factors, 2L)
+  expect_identical(bootstrap_factors(row(uneven)$note), factors)
+  # The ultimate clusters are read as drawn with replacement, so the size of
+  # the population does not change the scale.
+  even <- recorded(c(a = 4, b = 4), 8)
+  expect_no_warning(
+    as_svrepdesign(even, type = "bootstrap", replicates = 5),
+    class = class
+  )
+  expect_identical(row(even)$class, NA_character_)
+})
