@@ -508,7 +508,7 @@ NULL
 #'
 #' A precision object from a `prec_*()` function and an [svyplan::n_panel()]
 #' plan are not sample sizes. For a panel, pass the number of units to select:
-#' `ceiling(plan$n_issued)` for a fixed panel, and for a rotating panel the
+#' `plan$n_issued` for a fixed panel, and for a rotating panel the
 #' `integer_issue` of each selection in the `selections` table of
 #' [svyplan::design_schedule()], a number of PSUs when the schedule was built
 #' with `take`. [rotation_program()] checks these numbers against the schedule.

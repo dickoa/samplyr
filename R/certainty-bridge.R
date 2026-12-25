@@ -86,11 +86,11 @@ certainty_bridge_spec <- function(
 
   register <- normalize_certainty_register(plan, refuse)
 
-  detail <- plan$integer$detail
+  detail <- plan$detail
   needed <- c("stratum", ".n_psu_certain", ".n_psu_draw")
   if (!all(needed %in% names(detail))) {
     refuse(
-      "{.code $integer$detail} of the plan must contain the columns {.val {needed}}."
+      "{.code $detail} of the plan must contain the columns {.val {needed}}."
     )
   }
 
@@ -105,7 +105,7 @@ certainty_bridge_spec <- function(
   )
   if (!isTRUE(all.equal(unname(held), unname(n_psu_certain)))) {
     refuse(
-      "The register and {.code $integer$detail} of the plan give different numbers of certainty PSUs.",
+      "The register and {.code $detail} of the plan give different numbers of certainty PSUs.",
       "i" = "The plan object is inconsistent. Rebuild it with {.code svyplan::n_alloc_joint()}."
     )
   }
@@ -134,7 +134,7 @@ certainty_bridge_spec <- function(
         ))
     ) {
       refuse(
-        "In {.code $integer$detail} of the plan, {.code .n_psu_draw} is not {zone_m} PSU{?s} per zone.",
+        "In {.code $detail} of the plan, {.code .n_psu_draw} is not {zone_m} PSU{?s} per zone.",
         "i" = "The plan object is inconsistent. Rebuild it with {.code svyplan::n_alloc_joint()}."
       )
     }
@@ -178,11 +178,11 @@ certainty_bridge_spec <- function(
 #'
 #' Provenance only: the sample size fielded in each PSU is the register's
 #' `.take_2`, which differs from the nominal size for a certainty PSU. The
-#' nominal size is `$integer$detail$.take_2` per stratum, for a solved or a
+#' nominal size is `$detail$.take_2` per stratum, for a solved or a
 #' fixed size. NA when the plan has none.
 #' @noRd
 certainty_nominal_take <- function(plan, strata) {
-  detail <- plan$integer$detail
+  detail <- plan$detail
   if (is_null(detail$.take_2)) {
     return(rep(NA_real_, length(strata)))
   }

@@ -1711,7 +1711,7 @@ check_digest_drift <- function(digest, design, frame, fingerprint) {
   }
   msg <- c(
     "Frame structure differs from the digest recorded at execution:",
-    setNames(diffs, rep("*", length(diffs))),
+    setNames(cli_literal(diffs), rep("*", length(diffs))),
     "i" = "This is informational. The design remains executable, but
            replaying or extending the recorded sample on this frame
            would not reproduce it."
@@ -2179,7 +2179,7 @@ check_frame_fingerprint <- function(design, frames, fingerprint) {
   msg <- c(
     "{cli::qty(length(frames))}Frame{?s} differ{?s/} from what was recorded
      when the design was saved:",
-    setNames(diffs, rep("*", length(diffs))),
+    setNames(cli_literal(diffs), rep("*", length(diffs))),
     "i" = "This is informational. The design remains executable on any
            {cli::qty(length(frames))}frame{?s} that pass{?es/} the variable
            checks."

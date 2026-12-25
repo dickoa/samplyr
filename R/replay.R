@@ -354,7 +354,7 @@ replay_design <- function(
       msg <- c(
         "{.arg frame} differs from the
          {cli::qty(length(frames))}frame{?s} recorded with the design:",
-        setNames(diffs, rep("*", length(diffs))),
+        setNames(cli_literal(diffs), rep("*", length(diffs))),
         "i" = "The replay yields a valid sample from this frame, but
                not the recorded one."
       )
@@ -541,7 +541,7 @@ check_replay_digest <- function(recorded, replayed) {
     warn_samplyr(
       c(
         "The replay does not match the digest recorded at execution:",
-        setNames(diffs, rep("*", length(diffs))),
+        setNames(cli_literal(diffs), rep("*", length(diffs))),
         "i" = "The replay used other pool sizes or probabilities. Either
              the frame differs, or this version of samplyr or its
              dependencies resolves the design differently from the one that
@@ -642,7 +642,10 @@ check_replay_environment <- function(recorded, call = caller_env()) {
     warn_samplyr(
       c(
         "The replay environment differs from the recorded execution:",
-        setNames(differences, rep("*", length(differences))),
+        setNames(
+          cli_literal(differences),
+          rep("*", length(differences))
+        ),
         "i" = "The replay runs, but an identical sample is not guaranteed."
       ),
       call = call,

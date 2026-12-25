@@ -347,3 +347,9 @@ calibrated_residuals <- function(z, x, weight, population) {
   fitted <- x %*% inverse %*% crossprod(x, weight * z)
   as.vector(g * weight * (z - fitted))
 }
+
+# The number of replicates for a loop over replicate types. The jackknife types
+# do not use one, and as_svrepdesign() warns when it is given.
+replicates_for <- function(type, n) {
+  if (type %in% c("auto", "JK1", "JKn")) NULL else n
+}

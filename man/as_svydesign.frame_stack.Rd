@@ -87,6 +87,9 @@ as \code{pps_brewer} or \code{pps_systematic}, is not exported.
 \code{survey::multiframe()} treats it as drawn with equal probabilities, and
 the variance can then be negative. A Poisson component keeps its
 variance.
+\item A component with a single sampled unit in a stratum, not selected with
+certainty, is not exported. \code{survey::multiframe()} does not center the
+value of that unit, and the variance is usually too large.
 \item A component whose weights were shared from another population with
 \code{\link[=share_weights]{share_weights()}} is not exported. \code{survey::multiframe()} requires one
 selection probability per row.

@@ -1860,7 +1860,7 @@ test_that("for a sample without a digest, the report names the first-stage warni
         row <- report[report$estimator == estimator[[type]], ]
         warned <- character()
         withCallingHandlers(
-          as_svrepdesign(s, type = type, replicates = 20),
+          as_svrepdesign(s, type = type, replicates = replicates_for(type, 20)),
           samplyr_warning = function(w) {
             warned <<- c(warned, class(w)[1])
             invokeRestart("muffleWarning")
@@ -1908,7 +1908,7 @@ test_that("a primary unit empty below counts in the pools selected in full", {
         row <- report[report$estimator == estimator[[type]], ]
         warned <- character()
         withCallingHandlers(
-          as_svrepdesign(s, type = type, replicates = 20),
+          as_svrepdesign(s, type = type, replicates = replicates_for(type, 20)),
           samplyr_warning = function(w) {
             warned <<- c(warned, class(w)[1])
             invokeRestart("muffleWarning")
@@ -2611,7 +2611,11 @@ test_that("each replicate type of a stage of certainty units behaves as reported
       ]
       expect_identical(nrow(row), 1L, label = label)
       raised <- tryCatch(
-        ve_export(as_svrepdesign(sample, type = type, replicates = 20)),
+        ve_export(as_svrepdesign(
+          sample,
+          type = type,
+          replicates = replicates_for(type, 20)
+        )),
         samplyr_error = function(e) e
       )
       if (inherits(raised, "error")) {
@@ -3987,7 +3991,7 @@ test_that("any fixed sample size below a WR certainty PSU is read from the frame
         info = type
       )
       expect_warning(
-        as_svrepdesign(s, type = type, replicates = 20),
+        as_svrepdesign(s, type = type, replicates = replicates_for(type, 20)),
         class = "samplyr_warning_replicate_certainty_stage_wr"
       )
     }
@@ -4580,6 +4584,114 @@ test_that("a phase 2 in one primary unit is unsupported with a class", {
   expect_false(grepl("samplyr_error_export_one_unit", row$sample_risk %|% ""))
 })
 
+# The two rejections applied only to a phase without strata. survey rejects one
+# primary unit in total with strata too, so its unclassed error reached the user
+# while the report called linearization approximate.
+test_that("strata do not change the rule on a phase 2 in one primary unit", {
+  skip_if_slow()
+  skip_if_not_installed("survey")
+  frame <- expand.grid(id = 1:6, psu = 1:4, h = c("a", "b"))
+  frame$one <- "all"
+  frame$sex <- rep(1:2, length.out = nrow(frame))
+  frame$y <- 50 + seq_len(nrow(frame)) %% 7
+  first <- list(
+    none = sampling_design() |> add_stage() |> cluster_by(h, psu),
+    one = sampling_design() |>
+      add_stage() |>
+      stratify_by(one) |>
+      cluster_by(h, psu),
+    two = sampling_design() |>
+      add_stage() |>
+      stratify_by(h) |>
+      cluster_by(psu)
+  )
+  second <- list(
+    plain = sampling_design() |> draw(n = 2),
+    frac = sampling_design() |> draw(frac = 0.2),
+    single = sampling_design() |> stratify_by(one) |> draw(n = 1),
+    by_sex = sampling_design() |> stratify_by(sex) |> draw(n = 1)
+  )
+  class <- "samplyr_error_export_one_unit"
+  linearization <- function(report) {
+    report[report$estimator == "Taylor linearization", ]
+  }
+  refused <- character(0)
+  for (i in names(first)) {
+    phase1 <- first[[i]] |>
+      draw(n = 2) |>
+      add_stage() |>
+      draw(n = 5) |>
+      execute(frame, seed = 4)
+    for (j in names(second)) {
+      before <- linearization(variance_estimators(second[[j]], phase1))
+      for (seed in 11:22) {
+        label <- paste(i, j, seed)
+        phase2 <- execute(second[[j]], phase1, seed = seed)
+        # Counted on the selected rows, not with the package's rule.
+        one_unit <- nrow(unique(as.data.frame(phase2)[c("h", "psu")])) == 1L
+        after <- linearization(variance_estimators(phase2))
+        exported <- tryCatch(
+          suppressWarnings(as_svydesign(phase2)),
+          error = function(e) e
+        )
+        expect_identical(inherits(exported, class), one_unit, info = label)
+        expect_identical(inherits(exported, "error"), one_unit, info = label)
+        expect_identical(after$class %in% class, one_unit, info = label)
+        if (one_unit) {
+          expect_identical(after$status, "unsupported", info = label)
+          notice <- if (j == "single") before$class else before$sample_risk
+          expect_match(notice, class, fixed = TRUE, info = label)
+          refused <- union(refused, paste(i, j))
+        }
+      }
+    }
+  }
+  expect_true(all(
+    c("one plain", "two plain", "one frac", "two single", "two by_sex") %in%
+      refused
+  ))
+})
+
+# The notice before phase 2 is drawn compares the size of each phase-2 stratum
+# with the units of each phase-1 unit.
+test_that("a phase 2 that must reach two primary units has no notice", {
+  skip_if_not_installed("survey")
+  class <- "samplyr_error_export_one_unit"
+  # Each PSU has 4 rows of sex 1 and 1 row of sex 2.
+  frame <- data.frame(
+    h = "all",
+    psu = rep(1:4, each = 5),
+    sex = rep(c(1, 1, 1, 1, 2), 4),
+    y = 1:20
+  )
+  phase1 <- sampling_design() |>
+    stratify_by(h) |>
+    cluster_by(psu) |>
+    draw(n = 2) |>
+    execute(frame, seed = 1)
+  notice <- function(design) {
+    report <- variance_estimators(design, phase1)
+    row <- report[report$estimator == "Taylor linearization", ]
+    grepl(class, paste(row$class, row$sample_risk), fixed = TRUE)
+  }
+  by_sex <- sampling_design() |> stratify_by(sex)
+  expect_true(notice(by_sex |> draw(n = c(`1` = 4, `2` = 1))))
+  expect_false(notice(by_sex |> draw(n = c(`1` = 5, `2` = 1))))
+  expect_false(notice(by_sex |> draw(n = c(`1` = 1, `2` = 2))))
+  # The order of the names does not change the stratum of a size.
+  expect_true(notice(by_sex |> draw(n = c(`2` = 1, `1` = 4))))
+  expect_true(notice(sampling_design() |> draw(n = 5)))
+  expect_false(notice(sampling_design() |> draw(n = 6)))
+  # Sex 2 has one row, so a sample size of 3 selects that row only.
+  frame$sex <- c(2, rep(1, 19))
+  phase1 <- sampling_design() |>
+    stratify_by(h) |>
+    cluster_by(psu) |>
+    draw(n = 4) |>
+    execute(frame, seed = 1)
+  expect_true(notice(by_sex |> draw(n = c(`1` = 2, `2` = 3))))
+})
+
 # Phase 1 hits a frame's only PSU once with replacement, so its stage
 # weight is 1, an expected hit, with no certainty recorded. The report treated
 # that weight as a census of the PSU and called a composed phase 2
@@ -4941,28 +5053,141 @@ test_that("for a random-size first stage, the risk of one unit is listed before 
   )
 })
 
-test_that("a single stratified unit exported with nest = FALSE is unsupported by class", {
-  skip_if_not_installed("survey")
-  frame <- data.frame(h = "a", id = 1:2, y = c(3, 5))
-  one <- suppressMessages(
-    execute(
-      sampling_design() |> stratify_by(h) |> draw(n = 1),
-      frame,
-      seed = 1
-    ),
+## A single primary unit in total
+
+one_psu_frame <- function() {
+  data.frame(
+    h = "a",
+    region = rep(c("a", "b"), each = 12L),
+    psu = rep(1:4, each = 6L),
+    # Labels restart in each region.
+    label = rep(c(1, 2, 1, 2), each = 6L),
+    g = rep(c("u", "v"), 12L),
+    m = 5,
+    y = (1:24)^1.5
+  )
+}
+
+# The first stage of `stratum`, then 3 elements per primary unit.
+one_psu_design <- function(stratum, unit, ...) {
+  sampling_design() |>
+    add_stage() |>
+    stratify_by({{ stratum }}) |>
+    cluster_by({{ unit }}) |>
+    draw(...) |>
+    add_stage() |>
+    draw(n = 3)
+}
+
+quiet_lonely <- function(expr) {
+  suppressMessages(
+    suppressWarnings(expr, classes = "samplyr_warning_lonely_psu"),
     classes = "samplyr_message_singleton_pool"
   )
-  expect_s3_class(
-    suppressWarnings(as_svydesign(one), classes = "samplyr_warning_lonely_psu"),
-    "survey.design"
+}
+
+# One primary unit drawn in the only stratum was exported. Its standard error
+# omitted the variance between primary units.
+test_that("one primary unit drawn in a single stratum is refused and reported", {
+  skip_if_not_installed("survey")
+  skip_if_not_installed("svrep")
+  frame <- one_psu_frame()
+  refused <- "samplyr_error_export_one_unit"
+  elements <- sampling_design() |> stratify_by(h) |> draw(n = 1)
+  later <- sampling_design() |>
+    add_stage() |>
+    cluster_by(psu) |>
+    draw(n = 1) |>
+    add_stage() |>
+    stratify_by(g) |>
+    draw(n = 2)
+  designs <- list(
+    srswor = one_psu_design(h, psu, n = 1),
+    srswr = one_psu_design(h, psu, n = 1, method = "srswr"),
+    brewer = one_psu_design(h, psu, n = 1, method = "pps_brewer", mos = m),
+    elements = elements,
+    later = later
   )
-  expect_error(
-    suppressWarnings(
-      as_svydesign(one, nest = FALSE),
-      classes = "samplyr_warning_lonely_psu"
-    ),
-    class = "samplyr_error_export_one_unit"
+  for (name in names(designs)) {
+    one <- quiet_lonely(execute(designs[[name]], frame, seed = 1))
+    for (lonely in c("fail", "adjust")) {
+      withr::local_options(survey.lonely.psu = lonely)
+      expect_error(quiet_lonely(as_svydesign(one)), class = refused)
+      expect_error(
+        quiet_lonely(as_svrepdesign(one, type = "JKn")),
+        class = refused
+      )
+    }
+    expect_error(quiet_lonely(as_svydesign(one, nest = FALSE)), class = refused)
+    expect_error(quiet_lonely(as_svydesign(one, stages = 1)), class = refused)
+    for (report in list(
+      variance_estimators(one),
+      variance_estimators(designs[[name]], frame)
+    )) {
+      expect_identical(report$status[1], "unsupported", info = name)
+      expect_identical(report$class[1], refused, info = name)
+    }
+  }
+})
+
+test_that("a certain primary unit and one primary unit per stratum are exported", {
+  skip_if_not_installed("survey")
+  withr::local_options(survey.lonely.psu = "adjust")
+  frame <- one_psu_frame()
+  # Oracle: the SRS variance of 3 of the 6 elements of the only primary unit.
+  only <- frame[frame$psu == 1L, ]
+  sure <- execute(one_psu_design(h, psu, n = 1), only, seed = 1)
+  est <- survey::svytotal(~y, as_svydesign(sure))
+  expect_equal(
+    as.vector(survey::SE(est))^2,
+    6^2 * (1 - 3 / 6) * stats::var(sure$y) / 3
   )
+  expect_identical(variance_estimators(sure)$status[1], "supported")
+
+  # Labels restart in each region, so seeds give equal and distinct labels.
+  design <- one_psu_design(region, label, n = 1)
+  labels <- integer(0)
+  for (seed in 1:8) {
+    two <- quiet_lonely(execute(design, frame, seed = seed))
+    labels <- c(labels, length(unique(two$label)))
+    expect_s3_class(quiet_lonely(as_svydesign(two)), "survey.design")
+    expect_identical(variance_estimators(two)$status[1], "supported")
+  }
+  expect_setequal(labels, 1:2)
+})
+
+test_that("a phase 1 of one primary unit in a stratum is refused by class", {
+  skip_if_not_installed("survey")
+  frame <- one_psu_frame()
+  refused <- "samplyr_error_export_one_unit"
+  within <- sampling_design() |> draw(n = 2)
+  across <- sampling_design() |> stratify_by(g) |> draw(n = 1)
+  check <- function(phase2, wording) {
+    err <- expect_error(quiet_lonely(as_svydesign(phase2)), class = refused)
+    expect_match(conditionMessage(err), wording, fixed = TRUE)
+    row <- variance_estimators(phase2)[1, ]
+    expect_identical(row$status, "unsupported")
+    expect_identical(row$class, refused)
+  }
+  drawn <- quiet_lonely(execute(one_psu_design(h, psu, n = 1), frame, seed = 6))
+  check(execute(within, drawn, seed = 2), "not selected with certainty")
+  check(execute(across, drawn, seed = 2), "not selected with certainty")
+  # survey's two-phase design also rejects a single certain unit.
+  sure <- execute(
+    one_psu_design(h, psu, n = 1),
+    frame[frame$psu == 1L, ],
+    seed = 6
+  )
+  check(execute(across, sure, seed = 2), "unit, selected with certainty")
+
+  # One hit in each of two strata is two units, although both are hit 1.
+  hits <- sampling_design() |>
+    stratify_by(region) |>
+    draw(n = 1, method = "srswr")
+  phase1 <- quiet_lonely(execute(hits, frame, seed = 1))
+  expect_identical(phase1$.draw_1, c(1L, 1L))
+  row <- variance_estimators(execute(within, phase1, seed = 2))[1, ]
+  expect_false(identical(row$class, refused))
 })
 
 ## What determines a row without a frame

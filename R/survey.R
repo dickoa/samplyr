@@ -1552,6 +1552,10 @@ as_svrepdesign.tbl_sample <- function(
     derived = svrepdesign_derived_args,
     forwarded_to = "survey::as.svrepdesign"
   )
+  if (type %in% bootstrap_types && "replicates" %in% names(list(...))) {
+    check_replicate_count(list(...)$replicates)
+  }
+  warn_replicate_argument_ignored(type, list(...))
 
   if (type %in% genrep_types) {
     return(build_genrep_svrepdesign(
@@ -1625,15 +1629,12 @@ as_svrepdesign.tbl_sample <- function(
       below_certain = TRUE,
       relax_unsupported = identical(type, "subbootstrap")
     )
-    if (identical(type, "bootstrap")) {
-      check_bootstrap_ultimate_singletons(svy, type)
-    }
     call <- current_env()
     result <- tryCatch(
       if (any(attr(svy, "samplyr_census_rows"))) {
         svrep_census_kept(svy, type, ...)
       } else {
-        survey::as.svrepdesign(design = svy, type = type, ...)
+        survey_as_svrepdesign(svy, type = type, ...)
       },
       error = function(e) {
         abort_svrep_conversion_failed(e, call)
@@ -1860,7 +1861,6 @@ as_svrepdesign.tbl_sample <- function(
   if (identical(type, "mrbbootstrap")) {
     check_mrbbootstrap_supported(spec, design)
   }
-  check_bootstrap_singletons(spec, design, type)
   if (!needs_first_stage_rebuild(spec, type)) {
     check_collapsed_survey_route(spec, design, type)
   }
@@ -1941,7 +1941,7 @@ as_svrepdesign.tbl_sample <- function(
       } else if (first_stage_strata_placeholder(svydesign_obj, spec, type)) {
         svrep_from_unstratified_first_stage(svydesign_obj, type, ...)
       } else {
-        survey::as.svrepdesign(design = svydesign_obj, type = type, ...)
+        survey_as_svrepdesign(svydesign_obj, type = type, ...)
       },
       # The classed warning above already reports the dropped correction, and
       # a census gets its full weight back afterwards.

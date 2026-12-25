@@ -141,9 +141,7 @@ svyplan_draw_occasions <- function(plan, tab) {
 #'   A stage-aware context reads the value of its stage, and a flat
 #'   single-stage design the product (integer element total). For
 #'   per-domain plans, each domain's integer stage sizes are read from
-#'   `$integer$domains`, which svyplan rounds within the domain's
-#'   budget, matched on the domain columns. A plan without them has only
-#'   continuous sizes, which are rounded up.
+#'   `$domains`, which svyplan rounds within the domain's budget.
 #' - Other svyplan objects: scalar total via `as.integer()`.
 #' @noRd
 coerce_svyplan_n <- function(
@@ -260,7 +258,7 @@ coerce_svyplan_n <- function(
   if (inherits(n, "svyplan_cluster")) {
     stage_cols <- names(n$n)
     if (!is_null(n$domains)) {
-      dom <- as.data.frame(n, solution = "continuous")
+      dom <- as.data.frame(n, solution = "integer")
       keep <- setdiff(
         names(dom),
         c(stage_cols, grep("^\\.", names(dom), value = TRUE))
@@ -281,32 +279,9 @@ coerce_svyplan_n <- function(
           class = "samplyr_error_svyplan_stage"
         )
       }
-      out <- dom[, keep, drop = FALSE]
       stage_col <- stage_cols[stage_index]
-      whole <- n$integer$domains
-      # Rounding each stage up can exceed the budget the plan was sized to.
-      if (is_null(whole)) {
-        out$n <- as.integer(ceiling(dom[[stage_col]]))
-        return(out)
-      }
-      at <- if (all(c(keep, stage_col) %in% names(whole))) {
-        vctrs::vec_match(out[keep], whole[keep])
-      }
-      if (is_null(at) || anyNA(at)) {
-        abort_samplyr(
-          c(
-            "This svyplan plan's whole domain sizes do not match its domains.",
-            "x" = if (is_null(at)) {
-              "{.code $integer$domains} lacks {.val {setdiff(c(keep, stage_col), names(whole))}}."
-            } else {
-              "{.code $integer$domains} has no row for {sum(is.na(at))} domain{?s} of {.code $domains}."
-            },
-            "i" = "The plan object is inconsistent. Rebuild it with {.fn svyplan::n_cluster}."
-          ),
-          class = "samplyr_error_svyplan_domains"
-        )
-      }
-      out$n <- svyplan_counts(whole[[stage_col]][at], stage_col)
+      out <- dom[, keep, drop = FALSE]
+      out$n <- svyplan_counts(dom[[stage_col]], stage_col)
       return(out)
     }
     stages <- as.integer(n)
@@ -348,12 +323,12 @@ panel_size_hint <- function(n) {
       "schedule with {.fn svyplan::design_schedule} and pass the",
       "{.field integer_issue} of each selection in",
       "{.code schedule$selections} as {.arg n}, for the startup and for each",
-      "later selection. Without a schedule, {.code ceiling(plan$n_entrants)}",
+      "later selection. Without a schedule, {.code plan$n_entrants}",
       "is the number of elements of one selection."
     ))
   }
   "A panel plan contains the number of units to issue in {.field n_issued}.
-   Pass {.code ceiling(plan$n_issued)}."
+   Pass {.code plan$n_issued}."
 }
 
 #' Is this an svyplan object draw() takes as a size?
@@ -393,6 +368,16 @@ check_svyplan_size <- function(n, call = caller_env()) {
         "i" = "Or pass the stage counts as {.arg n} directly."
       ),
       class = "samplyr_error_svyplan_assessment",
+      call = call
+    )
+  }
+  if (is_svyplan_size(n) && !is_null(n[["integer"]])) {
+    abort_samplyr(
+      c(
+        "{.arg n} was fitted by an earlier version of svyplan.",
+        "i" = "Fit the plan again with the installed version."
+      ),
+      class = "samplyr_error_svyplan_legacy_plan",
       call = call
     )
   }
@@ -711,13 +696,16 @@ multi_rate_values <- function(plan, name, rows) {
     where <- paste0(where, " in ", col, " ", tab[[col]])
   }
   detail <- plan$detail
+  # `$detail` contains continuous requirements, compared with continuous sizes.
+  # A plan of natural domains stores its requirements only in `$domains`.
+  sizes <- plan$continuous
   at <- NULL
   if (is.data.frame(detail) && all(c(names(key), ".n") %in% names(detail))) {
     size <- if (length(domain_cols) > 0L) {
-      dom <- plan$domains
+      dom <- sizes$domains %||% plan$domains
       dom$.n[vctrs::vec_match(detail[domain_cols], dom[domain_cols])]
     } else {
-      rep_len(as.numeric(plan$n), nrow(detail))
+      rep_len(as.numeric(sizes$n), nrow(detail))
     }
     sets <- which(abs(detail$.n - size) <= sqrt(.Machine$double.eps) * size)
     at <- tryCatch(

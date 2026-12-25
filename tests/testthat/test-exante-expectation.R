@@ -1792,11 +1792,7 @@ test_that("the expected estimator weighs rows by the summed expectations", {
   checked <- character()
   for (frames in list(c("a", "b"), c("a", "b", "c"))) {
     stack <- hits_stack(frames)
-    replicates <- as_svrepdesign(
-      stack,
-      estimator = "expected",
-      replicates = 20
-    )
+    replicates <- as_svrepdesign(stack, estimator = "expected")
     total <- rowSums(expected[, frames, drop = FALSE])
     expect_gt(max(total[replicates$variables$pid]), 1)
     expect_equal(

@@ -55,12 +55,18 @@ svrep_from_shared_weights <- function(
     call = call
   )
 
-  source_rep <- rlang::exec(
-    as_svrepdesign,
-    record$source_sample,
-    type = type,
-    systematic_variance = systematic_variance,
-    !!!dots
+  # The export of the shared weights has already warned about its arguments.
+  source_rep <- withCallingHandlers(
+    rlang::exec(
+      as_svrepdesign,
+      record$source_sample,
+      type = type,
+      systematic_variance = systematic_variance,
+      !!!dots
+    ),
+    samplyr_warning_replicate_argument_ignored = function(w) {
+      rlang::cnd_muffle(w)
+    }
   )
 
   # The zero rows of empty units follow the source rows and have no target.

@@ -1730,3 +1730,140 @@ test_that("the sample sizes of a later cohort are computed on its primary units"
   first <- execute(master, wider, period = 1, seed = 10)
   expect_no_error(execute(first, wider, period = 2, seed = 11))
 })
+
+## Units selected by a cohort and left without rows
+
+# Ten dwellings per EA, of which the first six are occupied by three persons.
+# Every panel opens a cohort of `n` dwellings in each of the two periods.
+vacant_dwellings <- expand.grid(dw = 1:10, ea = 1:12)
+vacant_persons <- expand.grid(person = 1:3, dw = 1:6, ea = 1:12)
+
+vacant_master <- function(n = 5, first = "srswor", last = "srswor") {
+  design <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 8, method = first) |>
+    add_stage() |>
+    cluster_by(dw) |>
+    draw(n = n) |>
+    add_stage()
+  design <- if (last == "srswor") {
+    draw(design, n = 1, on_empty = "silent")
+  } else {
+    draw(design, frac = 0.5, method = last, on_empty = "silent")
+  }
+  schedule <- data.frame(
+    panel = rep(1:2, times = 2),
+    period = rep(1:2, each = 2),
+    visit = 1
+  )
+  execute(
+    design,
+    data.frame(ea = 1:12),
+    stages = 1,
+    seed = 1,
+    panels = schedule,
+    frame_digest = "full"
+  )
+}
+
+test_that("a dwelling without persons is not drawn by a later cohort", {
+  skip_if_slow()
+  for (first in c("srswor", "srswr")) {
+    master <- vacant_master(first = first)
+    for (t in 1:2) {
+      master <- execute(
+        master,
+        vacant_dwellings,
+        vacant_persons,
+        period = t,
+        seed = 10 + t
+      )
+    }
+    drawn <- rbind(
+      as.data.frame(execute(master, period = 1)),
+      as.data.frame(execute(master, period = 2))
+    )
+    # Two cohorts of five divide the ten dwellings of an EA, so each occupied
+    # dwelling is in one of them.
+    hit <- if (first == "srswr") drawn$.draw_1 else 1
+    found <- split(drawn$dw, paste(drawn$ea, hit))
+    expect_length(found, 8L)
+    for (dwellings in found) {
+      expect_identical(sort(dwellings), 1:6)
+    }
+    expect_equal(unique(drawn$.weight_2), 2)
+  }
+})
+
+test_that("a cohort leaves out every dwelling drawn before, with or without rows", {
+  skip_if_slow()
+  for (last in c("srswor", "bernoulli")) {
+    master <- vacant_master(last = last)
+    for (t in 1:2) {
+      master <- execute(
+        master,
+        vacant_dwellings,
+        vacant_persons,
+        period = t,
+        seed = 10 + t
+      )
+    }
+    first <- as.data.frame(execute(master, period = 1))
+    # Some dwellings of the first cohort have no row.
+    expect_lt(nrow(unique(first[c("ea", "dw")])), 40)
+    pools <- get_frame_digest(master)$stages[[2]]$pools
+    second <- pools[pools$cohort == 2, ]
+    expect_equal(second$n_excluded, rep(5, 8))
+    expect_equal(second$N, rep(5, 8))
+  }
+})
+
+test_that("the shortfall of a later cohort counts the dwellings without rows", {
+  draw_first <- function(n) {
+    execute(
+      vacant_master(n = n),
+      vacant_dwellings,
+      vacant_persons,
+      period = 1,
+      seed = 11
+    )
+  }
+  # Six dwellings of ten are drawn, so four are left in each of the 8 EAs.
+  shortfall <- expect_warning(
+    draw_first(6),
+    class = "samplyr_warning_cohort_shortfall"
+  )
+  expect_equal(shortfall$payload$n_left, rep(4, 8))
+  expect_equal(shortfall$payload$n_needed, rep(6, 8))
+  expect_no_warning(draw_first(5), class = "samplyr_warning_cohort_shortfall")
+})
+
+test_that("a listing can lack the vacant dwellings, not the sampled ones", {
+  skip_if_slow()
+  master <- vacant_master()
+  vacant <- master$ea[1]
+  persons <- vacant_persons[vacant_persons$ea != vacant, ]
+  master <- execute(master, vacant_dwellings, persons, period = 1, seed = 11)
+  # The dwellings of an EA, all vacant, are replaced by new ones.
+  rebuilt <- vacant_dwellings
+  at <- rebuilt$ea == vacant
+  rebuilt$dw[at] <- rebuilt$dw[at] + 10L
+  expect_warning(
+    second <- execute(master, rebuilt, persons, period = 2, seed = 12),
+    "lacks 5 units",
+    class = "samplyr_warning_cohort_listing"
+  )
+  expect_equal(unique(execute(second, period = 2)$.weight_2), 2)
+  # A listing without the dwellings of the sample is still rejected.
+  sampled <- as.data.frame(execute(master, period = 1))
+  cut <- vacant_dwellings[
+    !paste(vacant_dwellings$ea, vacant_dwellings$dw) %in%
+      paste(sampled$ea, sampled$dw),
+  ]
+  expect_error(
+    execute(master, cut, persons, period = 2, seed = 12),
+    "7 primary units",
+    class = "samplyr_error_cohort_listing"
+  )
+})

@@ -83,7 +83,7 @@ test_that("certainty-plan previews use stored PSU classifications and takes", {
   pi1 <- rep(1, nrow(psu))
   for (h in plan$detail$stratum) {
     at <- psu$stratum == h & !psu$.certainty
-    n_draw <- plan$integer$detail$.n_psu_draw[plan$integer$detail$stratum == h]
+    n_draw <- plan$detail$.n_psu_draw[plan$detail$stratum == h]
     pi1[at] <- n_draw * psu$N[at] / sum(psu$N[at])
   }
   at <- match(frame$psu_id, psu$psu_id)

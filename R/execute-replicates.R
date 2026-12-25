@@ -86,7 +86,7 @@ execute_replicated <- function(
           c(
             "The frame digest could not be recorded for this replicated
            execution.",
-            "i" = conditionMessage(e)
+            "i" = cli_literal(conditionMessage(e))
           ),
           class = "samplyr_warning_digest_unavailable"
         )

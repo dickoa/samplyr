@@ -2632,7 +2632,7 @@ decode_design_payload <- function(payload, call = caller_env()) {
           c(
             "The frame digest stored with this design could not be read
            and was dropped.",
-            "i" = conditionMessage(e)
+            "i" = cli_literal(conditionMessage(e))
           ),
           class = "samplyr_warning_digest_unavailable"
         )

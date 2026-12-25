@@ -105,6 +105,112 @@ check_varcomp_dots <- function(dots, call = rlang::caller_env()) {
   invisible(NULL)
 }
 
+#' Columns that identify the units of a clustered stage in varcomp()
+#'
+#' With replacement or minimum replacement, each hit is a unit, identified by
+#' its draw index within the pool.
+#' @noRd
+varcomp_stage_vars <- function(x, design, k) {
+  above <- intersect(collect_ancestor_cluster_vars(design, k), names(x))
+  draw_col <- stage_column("draw", k)
+  if (
+    is_multi_hit_method(design$stages[[k]]$draw_spec) && draw_col %in% names(x)
+  ) {
+    strata <- intersect(design$stages[[k]]$strata$vars, names(x))
+    return(c(above, strata, draw_col))
+  }
+  unique(c(above, design$stages[[k]]$clusters$vars))
+}
+
+#' Stop or warn when a selected cluster has no rows in the sample
+#'
+#' The estimated total of such a cluster is zero. The components of a total
+#' need this zero, so they are an error. Those of a ratio are the components
+#' of the clusters with rows, so they give a warning, except when every stage
+#' concerned has `on_empty = "silent"`.
+#' @param clustered The executed clustered stages, one or two.
+#' @noRd
+check_varcomp_empty_units <- function(
+  x,
+  design,
+  clustered,
+  estimator,
+  call = caller_env()
+) {
+  check_empty_parent_rows(x, call = call)
+  df <- as.data.frame(x)
+  records <- c(
+    sample_empty_parents(x),
+    sample_empty_parents(x, "empty_pools")
+  )
+  n_empty <- list()
+  silent <- TRUE
+  for (r in records) {
+    k <- max(clustered[clustered < r$stage], 0L)
+    if (k == 0L) {
+      next
+    }
+    vars <- union(
+      varcomp_stage_vars(x, design, k),
+      intersect(draw_columns(clustered[clustered <= k]), names(df))
+    )
+    n <- sum(!vctrs::vec_in(r$rows[vars], df[vars]))
+    if (n > 0L) {
+      level <- as.character(k)
+      n_empty[[level]] <- (n_empty[[level]] %||% 0L) + n
+      on_empty <- design$stages[[r$stage]]$draw_spec$on_empty
+      silent <- silent && identical(on_empty, "silent")
+    }
+  }
+  if (length(n_empty) == 0L) {
+    return(invisible(NULL))
+  }
+
+  counts <- vapply(
+    names(n_empty),
+    function(k) {
+      cli::format_inline(
+        "In {stage_token(design, as.integer(k))}, {n_empty[[k]]} selected
+         cluster{?s} {?has/have} no rows in the sample."
+      )
+    },
+    character(1)
+  )
+  counts <- stats::setNames(cli_literal(counts), rep("x", length(counts)))
+  if (identical(estimator, "expansion")) {
+    abort_samplyr(
+      c(
+        "{.fn varcomp} requires rows in every selected cluster to estimate the
+         components of a total.",
+        counts,
+        "i" = "The estimated total of such a cluster is zero. Without it, the
+               variance between clusters is too small.",
+        "i" = "For a mean or a proportion, use
+               {.code estimator = \"ratio\"}."
+      ),
+      class = "samplyr_error_varcomp_empty_units",
+      call = call
+    )
+  }
+  if (!silent) {
+    warn_samplyr(
+      c(
+        "The components from {.fn varcomp} describe the clusters with rows
+         only.",
+        counts,
+        "i" = "A number of clusters planned from them, as with
+               {.fn svyplan::n_cluster}, counts clusters with rows. Select more
+               to allow for clusters without rows.",
+        "i" = "With {.code on_empty = \"silent\"} in {.fn draw}, this warning
+               is not given."
+      ),
+      class = "samplyr_warning_varcomp_empty_units",
+      call = call
+    )
+  }
+  invisible(NULL)
+}
+
 #' @rdname varcomp.tbl_sample
 #' @references
 #' Hansen, M. H., Hurwitz, W. N. and Madow, W. G. (1953). *Sample Survey
@@ -216,30 +322,12 @@ varcomp.tbl_sample <- function(
       class = "samplyr_error_varcomp_stages"
     )
   }
-  stage_key <- function(k) {
-    # WR/PMR occurrences are keyed by draw index, qualified by their pool.
-    draw_col <- stage_column("draw", k)
-    if (
-      is_multi_hit_method(design$stages[[k]]$draw_spec) &&
-        draw_col %in% names(x)
-    ) {
-      vars <- c(
-        intersect(collect_ancestor_cluster_vars(design, k), names(x)),
-        intersect(design$stages[[k]]$strata$vars, names(x)),
-        draw_col
-      )
-      if (length(vars) == 1L) {
-        return(x[[draw_col]])
-      }
-      return(make_group_key(x, vars))
-    }
-    vars <- unique(c(
-      intersect(collect_ancestor_cluster_vars(design, k), names(x)),
-      design$stages[[k]]$clusters$vars
-    ))
+  stage_ids <- lapply(clustered, function(k) {
+    vars <- varcomp_stage_vars(x, design, k)
     if (length(vars) == 1L) x[[vars]] else make_group_key(x, vars)
-  }
-  stage_ids <- lapply(clustered, stage_key)
+  })
+  check_varcomp_empty_units(x, design, clustered, estimator)
+
   psu_key <- stage_ids[[1]]
   if (!any(duplicated(psu_key))) {
     abort_samplyr(

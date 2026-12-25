@@ -639,36 +639,6 @@ build_reserve_svydesign <- function(
   result
 }
 
-#' Stop with an error for survey's bootstrap on a sampled stratum of one
-#' ultimate cluster
-#'
-#' Census strata are excluded from the resampling, so only the sampled strata
-#' are counted, as for the first-stage strata of the ordinary export.
-#' @noRd
-check_bootstrap_ultimate_singletons <- function(
-  svy,
-  type,
-  call = caller_env()
-) {
-  drawn <- !attr(svy, "samplyr_census_rows")
-  if (!any(drawn)) {
-    return(invisible(NULL))
-  }
-  n_psu <- tapply(svy$cluster[[1]][drawn], svy$strata[[1]][drawn], function(p) {
-    length(unique(p))
-  })
-  n_lonely <- sum(n_psu == 1L)
-  if (n_lonely > 0L) {
-    abort_bootstrap_singletons(
-      type,
-      "{.code type = \"bootstrap\"} cannot replicate {n_lonely} strat{?um/a}
-       of the ultimate clusters with a single primary unit.",
-      call = call
-    )
-  }
-  invisible(NULL)
-}
-
 #' Replicate the ultimate clusters of a recorded sample, census strata kept
 #'
 #' A census stratum is excluded from the resampling and keeps its full weight
@@ -705,7 +675,7 @@ svrep_census_kept <- function(svy, type, ...) {
     data = conv,
     nest = TRUE
   )
-  replicated <- survey::as.svrepdesign(drawn_design, type = type, ...)
+  replicated <- survey_as_svrepdesign(drawn_design, type = type, ...)
   analysis <- stats::weights(replicated, type = "analysis")
   full <- matrix(weight, nrow(df), ncol(analysis))
   full[drawn, ] <- analysis

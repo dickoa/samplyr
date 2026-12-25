@@ -346,7 +346,7 @@ test_that("a census is exported with zero variance for every method", {
         as_svrepdesign(
           sample,
           type = type,
-          replicates = 20,
+          replicates = replicates_for(type, 20),
           systematic_variance = "approximate"
         )
       )
@@ -452,7 +452,7 @@ test_that("a single primary unit selected with certainty is exported", {
       rep <- suppressWarnings(
         withr::with_seed(
           1,
-          as_svrepdesign(one, type = type, replicates = 5)
+          as_svrepdesign(one, type = type, replicates = replicates_for(type, 5))
         ),
         classes = "samplyr_warning_rwyb_pps_approximation"
       )

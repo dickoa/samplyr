@@ -1953,3 +1953,198 @@ test_that("errors of a finalization and of a replicated phase name execute()", {
   )
   expect_identical(err$call[[1]], quote(execute))
 })
+
+## Text of a file, a frame or a condition in messages
+
+# cli evaluates the code between braces of a message template. The message of
+# another condition can contain frame or file values, so it enters a template
+# as an interpolated value or through cli_literal().
+test_that("no message uses the text of another condition as its template", {
+  raising <- c("abort_samplyr", "warn_samplyr", "inform_samplyr")
+  raising <- c(raising, "abort_internal")
+  found <- character(0)
+  seen <- 0L
+  scan <- function(e, where, inside = FALSE) {
+    if (!is.call(e)) {
+      return(invisible(NULL))
+    }
+    name <- if (is.name(e[[1L]])) as.character(e[[1L]]) else ""
+    if (identical(name, "cli_literal")) {
+      return(invisible(NULL))
+    }
+    if (inside && identical(name, "conditionMessage")) {
+      found <<- c(found, where)
+    }
+    if (name %in% raising && length(e) > 1L) {
+      seen <<- seen + 1L
+      scan(e[[2L]], where, inside = TRUE)
+    }
+    for (part in as.list(e)[-1L]) {
+      if (!missing(part)) scan(part, where, inside)
+    }
+  }
+  ns <- asNamespace("samplyr")
+  for (nm in ls(ns, all.names = TRUE)) {
+    fn <- get(nm, envir = ns)
+    if (is.function(fn)) scan(body(fn), nm)
+  }
+  expect_gt(seen, 500L)
+  expect_identical(found, character(0))
+})
+
+# A column name, a stratum label, a stage label and a frame name can contain
+# braces. Each case raises a message that shows such a text. The text must
+# appear unchanged, and the call it contains must never run.
+test_that("text of a frame or a label is never evaluated in a message", {
+  skip_if_slow()
+  skip_if_not_installed("survey")
+  ran <- 0L
+  assign(
+    "samplyr_probe",
+    function() {
+      ran <<- ran + 1L
+      "x"
+    },
+    envir = globalenv()
+  )
+  withr::defer(rm("samplyr_probe", envir = globalenv()))
+  probe <- "{samplyr_probe()}"
+  cli::format_inline(probe)
+  expect_identical(ran, 1L)
+  ran <- 0L
+
+  shows_probe <- function(expr, class) {
+    shown <- character(0)
+    keep <- function(cnd) {
+      if (inherits(cnd, class)) {
+        shown <<- c(shown, conditionMessage(cnd))
+      }
+    }
+    tryCatch(
+      withCallingHandlers(
+        expr,
+        warning = function(w) {
+          keep(w)
+          invokeRestart("muffleWarning")
+        },
+        message = function(m) {
+          keep(m)
+          invokeRestart("muffleMessage")
+        }
+      ),
+      error = keep
+    )
+    expect_true(any(grepl(probe, shown, fixed = TRUE)), info = class[[1]])
+    expect_identical(ran, 0L, info = class[[1]])
+    ran <<- 0L
+  }
+
+  frame <- withr::with_seed(
+    1,
+    data.frame(id = 1:60, h = c("a", probe), x = runif(60), size = 1:60)
+  )
+  names(frame)[3] <- probe
+
+  ## Column names
+  cube <- sampling_design() |>
+    draw(n = 20, method = "cube", mos = size, aux = !!as.name(probe)) |>
+    execute(frame, seed = 1)
+  shows_probe(
+    joint_expectation(cube, frame[-3]),
+    "samplyr_error_joint_frame_mismatch"
+  )
+  shows_probe(
+    as_svrepdesign(
+      cube,
+      type = "gen_boot",
+      variance_options = list(balanced = "landing", frame = frame[-3])
+    ),
+    "samplyr_error_variance_frame_mismatch"
+  )
+  unrecorded <- sampling_design() |>
+    draw(n = 20, method = "cube", mos = size, aux = !!as.name(probe)) |>
+    execute(frame, seed = 1, frame_digest = "none")
+  shows_probe(
+    as_svrepdesign(
+      unrecorded,
+      type = "gen_boot",
+      variance_options = list(balanced = "landing", frame = frame[-3])
+    ),
+    "samplyr_error_variance_method_unsupported"
+  )
+  simple <- sampling_design() |> draw(n = 5) |> execute(frame, seed = 1)
+  restored <- read_design(design_json(simple, frame = frame))
+  shows_probe(
+    validate_frame(restored, frame[-3]),
+    "samplyr_message_frame_fingerprint"
+  )
+  shows_probe(
+    replay_design(restored, frame[-3]),
+    "samplyr_error_replay_frame_mismatch"
+  )
+
+  ## Stratum labels
+  stratified <- sampling_design() |>
+    stratify_by(h) |>
+    draw(n = 4) |>
+    execute(frame, seed = 1)
+  shows_probe(
+    validate_frame(
+      read_design(design_json(stratified, frame = frame)),
+      frame[-2, ]
+    ),
+    "samplyr_message_digest_drift"
+  )
+
+  sondage::register_method(
+    "labelstop",
+    "wor",
+    sample_fn = function(pik, n = NULL, prn = NULL, ...) stop("no sample"),
+    probabilities = "exact"
+  )
+  withr::defer(sondage::unregister_method("labelstop"))
+  shows_probe(
+    sampling_design() |>
+      stratify_by(h) |>
+      draw(n = 4, method = "pps_labelstop", mos = size) |>
+      execute(frame[frame$h == probe, ], seed = 1),
+    "samplyr_error_method_failed"
+  )
+
+  ## Stage labels
+  areas <- data.frame(area = 1:10)
+  households <- data.frame(area = rep(1:8, each = 4), household = 1:32)
+  empty <- sampling_design() |>
+    add_stage(probe) |>
+    cluster_by(area) |>
+    draw(n = 9) |>
+    add_stage("Households") |>
+    draw(n = 2, on_empty = "warn") |>
+    execute(areas, households, seed = 1) |>
+    suppressWarnings()
+  shows_probe(as_svydesign(empty), "samplyr_warning_export_empty_parent")
+
+  ## Frame names
+  people <- data.frame(id = 1:200, in_a = TRUE, in_b = c(TRUE, FALSE))
+  samples <- list(
+    sampling_design() |> draw(n = 20) |> execute(people, seed = 1),
+    sampling_design() |>
+      draw(n = 20) |>
+      execute(people[people$in_b, ], seed = 2)
+  )
+  names(samples) <- c("a", probe)
+  stack <- stack_frames(
+    !!!samples,
+    membership = stats::setNames(c("in_a", "in_b"), names(samples)),
+    key = id
+  )
+  shows_probe(
+    as_svrepdesign(stack, estimator = "pml", replicates = 10),
+    "samplyr_error_survey_multiframe_unsupported"
+  )
+  attr(stack[[2]], "metadata")$weight_share <- TRUE
+  shows_probe(
+    check_multiframe_pml(stack, theta = NULL),
+    "samplyr_error_survey_weight_contract"
+  )
+})

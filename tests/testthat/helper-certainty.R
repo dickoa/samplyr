@@ -51,10 +51,10 @@ certainty_altered_register <- function() {
 ## stored, edited or older plan can still contain this split.
 certainty_disagreement_fixture <- function() {
   plan <- certainty_plan_fixture(certainty_altered_register())
-  b <- plan$integer$detail$stratum == "B"
+  b <- plan$detail$stratum == "B"
   plan$psu$.certainty[plan$psu$psu_id == "B02"] <- FALSE
-  plan$integer$detail$.n_psu_certain[b] <- 1
-  plan$integer$detail$.n_psu_draw[b] <- 5
+  plan$detail$.n_psu_certain[b] <- 1
+  plan$detail$.n_psu_draw[b] <- 5
   plan
 }
 

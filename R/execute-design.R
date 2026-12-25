@@ -97,7 +97,7 @@ execute_design <- function(
         warn_samplyr(
           c(
             "The frame digest could not be recorded for this execution.",
-            "i" = conditionMessage(e)
+            "i" = cli_literal(conditionMessage(e))
           ),
           class = "samplyr_warning_digest_unavailable"
         )
@@ -347,7 +347,7 @@ execute_continuation <- function(
             c(
               "The frame digest could not be extended for this
              continuation.",
-              "i" = conditionMessage(e)
+              "i" = cli_literal(conditionMessage(e))
             ),
             class = "samplyr_warning_digest_unavailable"
           )

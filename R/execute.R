@@ -378,9 +378,8 @@
 #'     [as_svrepdesign()], [design_effect()], [effective_n()] and [varcomp()]
 #'     stop with this error on a sample with no rows.}
 #'   \item{`samplyr_error_export_one_unit`}{[as_svydesign()] stops with this
-#'     error on a first stage with a single unit not selected with certainty,
-#'     outside any stratum, or a first stage of random size that selected one
-#'     unit.}
+#'     error on a first stage with a single unit not selected with certainty, or
+#'     a first stage of random size that selected one unit.}
 #'   \item{`samplyr_error_lonely_psu`}{[as_svydesign()] stops with this error on
 #'     a phase-1 stratum of one unit under `method = "full"`.}
 #'   \item{`samplyr_error_pps_argument`}{[as_svydesign()] stops with this error
@@ -508,8 +507,10 @@
 #'     multiple-frame export requires.}
 #'   \item{`samplyr_error_survey_multiframe_stages`}{[as_svydesign()] stops with
 #'     this error on a component drawn in several stages.}
-#'   \item{`samplyr_error_survey_multiframe_unsupported`}{[as_svydesign()] stops
-#'     with this error on a component exported as drawn with replacement.}
+#'   \item{`samplyr_error_survey_multiframe_unsupported`}{[as_svydesign()]
+#'     and [as_svrepdesign()] stop with this error on a stack that they do not
+#'     export, as described in [as_svydesign.frame_stack()] and
+#'     [as_svrepdesign.frame_stack()].}
 #'   \item{`samplyr_error_register_mismatch`}{[stack_frames()] stops with
 #'     this error on a register given with [exante_overlaps()] whose row
 #'     count, design columns, selection pools or first-order values differ
@@ -582,6 +583,11 @@
 #' `survey.lonely.psu` controls. Under the default `"fail"` of that option,
 #' survey stops with an error when a standard error is requested.
 #' [variance_estimators()] reports the same class for these strata.
+#'
+#' [as_svrepdesign()] gives the warning
+#' `samplyr_warning_replicate_argument_ignored` on `replicates` under a
+#' jackknife type, and on `fay.rho` under a jackknife or bootstrap type, which
+#' do not use them.
 #'
 #' For a finalized reserve whose primary units were drawn with a spatial
 #' method or a bounded cube, [as_svydesign()] and [as_svrepdesign()] give the

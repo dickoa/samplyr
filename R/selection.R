@@ -990,7 +990,7 @@ sample_stratified_impl <- function(
             stop(e)
           }
           abort_samplyr(
-            c("{conditionMessage(e)}", "i" = where),
+            c("{conditionMessage(e)}", "i" = "{where}"),
             call = NULL,
             class = "samplyr_error_method_failed"
           )
@@ -1498,7 +1498,7 @@ draw_cube_with_bounds <- function(pik, aux, bounds) {
       abort_samplyr(
         c(
           "Controlled count bounds could not all be satisfied.",
-          "i" = conditionMessage(w),
+          "i" = cli_literal(conditionMessage(w)),
           "i" = "Reduce or widen the {.fn bound} constraints."
         ),
         class = "samplyr_error_relaxed_bounds",

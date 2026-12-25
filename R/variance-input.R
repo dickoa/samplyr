@@ -760,7 +760,7 @@ variance_landing_covariance <- function(
     error = function(e) {
       refuse(paste0(
         "The design could not be drawn again on the frame: ",
-        conditionMessage(e)
+        cli_literal(conditionMessage(e))
       ))
     }
   )

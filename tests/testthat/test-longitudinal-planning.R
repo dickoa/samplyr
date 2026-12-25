@@ -124,7 +124,7 @@ test_that("a fixed panel plan is an error that names the count to pass instead",
   )
   expect_match(
     cli::ansi_strip(conditionMessage(err)),
-    "ceiling(plan$n_issued)",
+    "plan$n_issued",
     fixed = TRUE
   )
   expect_no_error(sampling_design() |> draw(n = ceiling(plan$n_issued)))

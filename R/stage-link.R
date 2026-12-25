@@ -961,13 +961,9 @@ link_stage_frame <- function(
     call = call
   )
 
-  # The selected rows of the empty parents, which an export represents.
+  # The empty parents, one row per hit, which an export represents.
   empty_rows <- if (!is_null(empty_parents) && nrow(empty_parents) > 0L) {
-    at <- vctrs::vec_in(
-      previous_sample[parent_vars],
-      empty_parents[parent_vars]
-    )
-    as.data.frame(vctrs::vec_slice(previous_sample, at))
+    parent_hit_rows(previous_sample, empty_parents, parent_vars)
   }
 
   list(
@@ -1977,6 +1973,20 @@ sliced_row_names <- function(frame) {
   frame
 }
 
+#' The rows of some parents in the previous sample, one per hit
+#'
+#' A register with one row per unit below the parent repeats the parent.
+#' @param keys A data frame of the parents' `vars`.
+#' @noRd
+parent_hit_rows <- function(previous_sample, keys, vars) {
+  rows <- as.data.frame(vctrs::vec_slice(
+    previous_sample,
+    vctrs::vec_in(previous_sample[vars], keys[vars])
+  ))
+  by <- unique(c(vars, hit_columns(names(rows))))
+  vctrs::vec_slice(rows, vctrs::vec_unique_loc(rows[by]))
+}
+
 #' Selected units a later stage found empty, per stage and replicate
 #'
 #' Kept in the sample's metadata instead of its digest, which
@@ -2078,10 +2088,7 @@ add_empty_pools <- function(records, stage, found, previous_sample) {
   }
   parent <- intersect(found$parent_vars, names(previous_sample))
   rows <- if (!is_null(previous_sample) && length(parent) > 0L) {
-    as.data.frame(vctrs::vec_slice(
-      previous_sample,
-      vctrs::vec_in(previous_sample[parent], found$keys[parent])
-    ))
+    parent_hit_rows(previous_sample, found$keys, parent)
   }
   c(
     records,

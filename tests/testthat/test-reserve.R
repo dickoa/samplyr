@@ -3136,7 +3136,7 @@ test_that("draw() warns for a slack indicator with a low rate", {
   targets <- data.frame(name = c("y", "z"), cv = c(0.05, 0.3))
   strata <- sampling_design() |> stratify_by(stratum)
   slack <- svyplan::n_alloc_joint(frame, measures, targets = targets)
-  expect_identical(slack$constraints$.binding, c(TRUE, FALSE))
+  expect_identical(slack$continuous$constraints$.binding, c(TRUE, FALSE))
   msg <- plan_message(strata |> draw(n = slack, reserve = 2))
   expect_match(
     msg,
@@ -3190,8 +3190,8 @@ test_that("draw() warns for a slack indicator with a low rate", {
     targets = domain_targets,
     min_n_stratum = 30
   )
-  expect_identical(split$constraints$.binding, c(TRUE, FALSE))
-  expect_identical(split$integer$detail$.n, neutral$integer$detail$.n)
+  expect_identical(split$continuous$constraints$.binding, c(TRUE, FALSE))
+  expect_identical(split$detail$.n, neutral$detail$.n)
   msg <- plan_message(strata |> draw(n = split, reserve = 2))
   expect_match(
     msg,

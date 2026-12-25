@@ -822,7 +822,7 @@ check_joint_frame <- function(
       abort_samplyr(
         c(
           "This frame is not the one the sample was drawn from.",
-          "x" = problem,
+          "x" = "{problem}",
           "i" = "Pass the frame used by {.fn execute}, in its original row
                  order, or omit {.arg frame} to use the digest. To preview
                  inclusion probabilities on another frame, use {.fn
@@ -1774,7 +1774,7 @@ compute_joint_matrix <- function(
       abort_internal(
         c(
           "Internal error: the inclusion probabilities or expected hits of the stage could not be resolved.",
-          "x" = conditionMessage(e)
+          "x" = cli_literal(conditionMessage(e))
         )
       )
     }

@@ -2491,7 +2491,7 @@ cohort_master_digest <- function(master, draws) {
       warn_samplyr(
         c(
           "The frame digest could not be extended for this cohort.",
-          "i" = conditionMessage(e)
+          "i" = cli_literal(conditionMessage(e))
         ),
         class = "samplyr_warning_digest_unavailable"
       )

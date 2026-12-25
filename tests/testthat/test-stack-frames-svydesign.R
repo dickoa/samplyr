@@ -411,7 +411,7 @@ test_that("a frame drawn with unequal probabilities without replacement is rejec
       refused <- c(refused, method)
       expect_s3_class(
         suppressWarnings(
-          as_svrepdesign(frames, replicates = 10),
+          as_svrepdesign(frames),
           classes = c(
             "samplyr_warning_replicate_wr_first_stage",
             "samplyr_warning_systematic_variance"
@@ -697,6 +697,111 @@ test_that("a frame drawn with replacement is not composited by linearization", {
     checked <- c(checked, method)
   }
   expect_setequal(checked, names(designs))
+})
+
+# survey::multiframe() kept the uncentered square of the only sampled unit of a
+# stratum. For an outcome far from zero, the standard error was two to three
+# times the true one, without an error under any value of survey.lonely.psu.
+single_unit_frame <- function() {
+  frame <- data.frame(id = 1:80, h = rep(1:4, each = 20), y = 100 + (1:80) %% 7)
+  frame$in_a <- frame$id %% 10 != 0
+  frame$in_b <- frame$id %% 3 != 0
+  frame
+}
+
+single_unit_stack <- function(a, frame) {
+  stack_frames(
+    a = a,
+    b = execute(
+      sampling_design() |> draw(n = 12),
+      frame[frame$in_b, ],
+      seed = 2
+    ),
+    membership = c(a = "in_a", b = "in_b"),
+    key = id
+  )
+}
+
+# The variance of the multiplicity total from the rows of an SRS frame.
+srs_stack_variance <- function(sample, other, strata, population) {
+  z <- sample$y * ifelse(sample[[other]], 1 / 2, 1)
+  sum(vapply(
+    unique(strata),
+    function(h) {
+      n <- sum(strata == h)
+      size <- population[[as.character(h)]]
+      if (n == size) {
+        return(0)
+      }
+      size^2 * (1 - n / size) * stats::var(z[strata == h]) / n
+    },
+    numeric(1)
+  ))
+}
+
+test_that("a frame with one sampled unit in a stratum is not composited", {
+  skip_if_not_installed("survey")
+  frame <- single_unit_frame()
+  units <- sampling_design() |>
+    stratify_by(h) |>
+    draw(n = c(`1` = 1, `2` = 4, `3` = 4, `4` = 4))
+  frame$cl <- ceiling(frame$id / 4)
+  clusters <- sampling_design() |>
+    stratify_by(h) |>
+    cluster_by(cl) |>
+    draw(n = c(`1` = 1, `2` = 2, `3` = 2, `4` = 2))
+  for (design in list(units, clusters)) {
+    a <- suppressMessages(execute(design, frame[frame$in_a, ], seed = 1))
+    stack <- single_unit_stack(a, frame)
+    for (policy in c("fail", "adjust", "remove")) {
+      withr::local_options(survey.lonely.psu = policy)
+      # The warning on lonely strata would announce an error of survey.
+      cnd <- expect_no_warning(expect_error(
+        as_svydesign(stack),
+        class = "samplyr_error_survey_multiframe_unsupported"
+      ))
+      expect_match(conditionMessage(cnd), "\"a\"", fixed = TRUE)
+      expect_match(conditionMessage(cnd), "single sampled unit", fixed = TRUE)
+    }
+    # The export that the message names gives a standard error.
+    withr::local_options(survey.lonely.psu = "adjust")
+    total <- survey::svytotal(~y, as_svrepdesign(stack))
+    expect_gt(as.numeric(survey::SE(total)), 0)
+  }
+})
+
+test_that("a stratum of one unit in the population is still composited", {
+  skip_if_not_installed("survey")
+  frame <- single_unit_frame()
+  # Unit 1 is alone in stratum 1, so it is a census.
+  frame$h[2:20] <- 2
+  a <- sampling_design() |>
+    stratify_by(h) |>
+    draw(n = c(`1` = 1, `2` = 4, `3` = 4, `4` = 4)) |>
+    execute(frame[frame$in_a, ], seed = 1)
+  stack <- single_unit_stack(a, frame)
+  b <- stack[["b"]]
+  expected <- srs_stack_variance(a, "in_b", a$h, table(frame$h[frame$in_a])) +
+    srs_stack_variance(b, "in_a", rep(1, nrow(b)), c(`1` = sum(frame$in_b)))
+  total <- survey::svytotal(~y, as_svydesign(stack))
+  expect_equal(as.numeric(vcov(total)), expected)
+})
+
+test_that("a Poisson stratum with one sampled unit is still composited", {
+  skip_if_not_installed("survey")
+  frame <- single_unit_frame()
+  a <- sampling_design() |>
+    stratify_by(h) |>
+    draw(frac = 0.15, method = "bernoulli") |>
+    execute(frame[frame$in_a, ], seed = 1)
+  expect_true(any(table(a$h) == 1L))
+  stack <- single_unit_stack(a, frame)
+  b <- stack[["b"]]
+  z <- a$y * a$.weight * ifelse(a$in_b, 1 / 2, 1)
+  expected <- sum((1 - 1 / a$.weight) * z^2) +
+    srs_stack_variance(b, "in_a", rep(1, nrow(b)), c(`1` = sum(frame$in_b)))
+  total <- survey::svytotal(~y, as_svydesign(stack))
+  expect_equal(as.numeric(vcov(total)), expected)
 })
 
 # The expected estimator weights a unit by one over the sum of its

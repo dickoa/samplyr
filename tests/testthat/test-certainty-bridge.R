@@ -17,7 +17,7 @@ test_that("a certainty plan is fielded exactly at a clustered stage 1", {
   psu <- unique(s[, c("psu_id", "stratum", "N", ".weight_1", ".certainty_1")])
 
   got <- table(psu$stratum)
-  want <- plan$integer$detail$.n_psu_certain + plan$integer$detail$.n_psu_draw
+  want <- plan$detail$.n_psu_certain + plan$detail$.n_psu_draw
   expect_equal(as.integer(got[plan$detail$stratum]), as.integer(want))
 
   expect_setequal(
@@ -32,7 +32,7 @@ test_that("a certainty plan is fielded exactly at a clustered stage 1", {
     cert_ids <- plan$psu$psu_id[plan$psu$.certainty & plan$psu$stratum == h]
     rest <- register[register$stratum == h & !register$psu_id %in% cert_ids, ]
     drawn <- psu[psu$stratum == h & !psu$.certainty_1, ]
-    n_draw <- plan$integer$detail$.n_psu_draw[plan$integer$detail$stratum == h]
+    n_draw <- plan$detail$.n_psu_draw[plan$detail$stratum == h]
     expect_equal(drawn$.weight_1, sum(rest$N) / (n_draw * drawn$N))
   }
 
@@ -54,7 +54,7 @@ test_that("the PSUs selected under a certainty plan are the same from a frame of
   expect_equal(
     as.integer(table(s$stratum)[plan$detail$stratum]),
     as.integer(
-      plan$integer$detail$.n_psu_certain + plan$integer$detail$.n_psu_draw
+      plan$detail$.n_psu_certain + plan$detail$.n_psu_draw
     )
   )
   expect_true(all(plan$psu$psu_id[plan$psu$.certainty] %in% s$psu_id))
@@ -92,7 +92,7 @@ test_that("a single size at stage 2 runs below a stage 1 with a certainty plan",
     execute(frame, seed = 7)
 
   n_psu <- sum(
-    plan$integer$detail$.n_psu_certain + plan$integer$detail$.n_psu_draw
+    plan$detail$.n_psu_certain + plan$detail$.n_psu_draw
   )
   expect_equal(nrow(s), n_psu * 10L)
 })
@@ -667,10 +667,10 @@ test_that("the stage within PSUs reproduces the operational design exactly", {
     execute(frame, seed = 7)
 
   # Each PSU contributes exactly its sample size, so stratum totals equal n_int.
-  expect_equal(nrow(s), sum(plan$integer$detail$.n))
+  expect_equal(nrow(s), sum(plan$detail$.n))
   expect_equal(
     as.integer(table(s$stratum)[plan$detail$stratum]),
-    as.integer(plan$integer$detail$.n)
+    as.integer(plan$detail$.n)
   )
   takes <- stats::setNames(plan$psu$.take_2, plan$psu$psu_id)
   per_psu <- table(s$psu_id)
@@ -700,7 +700,7 @@ test_that("a stratified stage within PSUs allocates the number of units of each 
 
   # The allocation runs within each pool and must return the full PSU sample
   # size.
-  expect_equal(nrow(s), sum(plan$integer$detail$.n))
+  expect_equal(nrow(s), sum(plan$detail$.n))
   takes <- stats::setNames(plan$psu$.take_2, plan$psu$psu_id)
   per_psu <- table(s$psu_id)
   expect_equal(
@@ -726,7 +726,7 @@ test_that("a continuation applies the numbers of units per PSU to the result of 
 
   s1 <- execute(d, frame, stages = 1, seed = 7)
   s2 <- execute(s1, frame, seed = 8)
-  expect_equal(nrow(s2), sum(plan$integer$detail$.n))
+  expect_equal(nrow(s2), sum(plan$detail$.n))
   takes <- stats::setNames(plan$psu$.take_2, plan$psu$psu_id)
   per_psu <- table(s2$psu_id)
   expect_equal(
@@ -942,7 +942,7 @@ test_that("the print shows the certainty classification and the numbers of units
   printed <- cli::ansi_strip(utils::capture.output(print(d)))
 
   n_certain <- sum(plan$psu$.certainty)
-  n_drawn <- sum(plan$integer$detail$.n_psu_draw)
+  n_drawn <- sum(plan$detail$.n_psu_draw)
   expect_equal(c(n_certain, n_drawn), c(9, 4))
   expect_true(any(grepl(
     "n = <svyplan plan, 9 certainty, 4 drawn, per stratum>",
@@ -978,7 +978,7 @@ test_that("the print shows the zone size of a zoned plan", {
   expected <- sprintf(
     "n = <svyplan plan, %d certainty, %d drawn, 2 per zone, per stratum>",
     sum(plan$psu$.certainty),
-    sum(plan$integer$detail$.n_psu_draw)
+    sum(plan$detail$.n_psu_draw)
   )
   expect_true(any(grepl(expected, printed, fixed = TRUE)))
 })
@@ -1079,7 +1079,7 @@ test_that("two PSUs are selected from every zone of a zoned plan with the planne
     expect_equal(1 / psu$.weight_1, pik[at], tolerance = 1e-12)
     expect_identical(
       as.vector(table(s$stratum)[plan$detail$stratum]),
-      as.integer(plan$integer$detail$.n)
+      as.integer(plan$detail$.n)
     )
   }
 })
@@ -1313,10 +1313,6 @@ test_that("the register matches numeric and factor ids and strata", {
       c("A", "B")
     ))
   }
-  plan$integer$detail$stratum <- as.character(match(
-    plan$integer$detail$stratum,
-    c("A", "B")
-  ))
   s <- execute(certainty_zone_design(plan, "pps_cps"), frame, seed = 4)
   at <- match(unique(s$psu_id), plan$psu$psu_id)
   expect_equal(
@@ -1601,7 +1597,7 @@ test_that("a plan whose zones do not form a valid design is rejected by draw()",
   refused(p)
   # The detail's zone count disagrees with the draw.
   p <- plan
-  p$integer$detail$.n_zone[p$integer$detail$stratum == "A"] <- 3
+  p$detail$.n_zone[p$detail$stratum == "A"] <- 3
   refused(p)
 })
 
@@ -1811,7 +1807,7 @@ test_that("one PSU is selected from every zone of a one-per-zone plan with the p
     expect_equal(1 / psu$.weight_1, pik[at], tolerance = 1e-12)
     expect_identical(
       as.vector(table(s$stratum)[plan$detail$stratum]),
-      as.integer(plan$integer$detail$.n)
+      as.integer(plan$detail$.n)
     )
   }
 })
@@ -2505,7 +2501,7 @@ test_that("a frame merged by svyplan::merge_psus() is selected with its plan", {
   s <- execute(design, merged, seed = 1)
   expect_identical(
     as.vector(table(s$stratum)[plan$detail$stratum]),
-    as.integer(plan$integer$detail$.n)
+    as.integer(plan$detail$.n)
   )
   expect_true(all(s$psu_id %in% merged_register$psu_id))
 
@@ -2550,8 +2546,8 @@ certainty_free_take_fixture <- function() {
 certainty_planned_chances <- function(plan, s) {
   psu <- plan$psu
   draw <- stats::setNames(
-    plan$integer$detail$.n_psu_draw,
-    plan$integer$detail$stratum
+    plan$detail$.n_psu_draw,
+    plan$detail$stratum
   )
   rest <- ave(ifelse(psu$.certainty, 0, psu$N), psu$stratum, FUN = sum)
   pik <- ifelse(psu$.certainty, 1, draw[psu$stratum] * psu$N / rest)
@@ -2577,7 +2573,7 @@ test_that("a register fit reports two stages, and both are selected with the cer
       c(table(factor(psus$stratum, c("A", "B")))),
       stats::setNames(
         as.integer(
-          plan$integer$detail$.n_psu_certain + plan$integer$detail$.n_psu_draw
+          plan$detail$.n_psu_certain + plan$detail$.n_psu_draw
         ),
         plan$detail$stratum
       )
@@ -2604,14 +2600,14 @@ test_that("the spec records the nominal number of units per PSU given to or comp
   expect_identical(
     solved$take_2,
     stats::setNames(
-      as.numeric(plan$integer$detail$.take_2),
-      plan$integer$detail$stratum
+      as.numeric(plan$detail$.take_2),
+      plan$detail$stratum
     )
   )
   # A plan that records no PSU sample size keeps NA, and each PSU's take_2 is
   # still fielded at stage 2.
   untaken <- plan
-  untaken$integer$detail$.take_2 <- NULL
+  untaken$detail$.take_2 <- NULL
   spec <- certainty_bridge_design(untaken)$stages[[1]]$draw_spec$certainty_plan
   expect_identical(spec$take_2, c(A = NA_real_, B = NA_real_))
 })
@@ -2642,8 +2638,8 @@ test_that("a register fit rebuilt from its assessment selects the same sample", 
   rebuilt <- svyplan::n_alloc_joint(svyplan::prec_alloc_joint(plan))
   expect_identical(rebuilt$psu, plan$psu)
   expect_identical(
-    rebuilt$integer$detail[c(".n_psu_certain", ".n_psu_draw")],
-    plan$integer$detail[c(".n_psu_certain", ".n_psu_draw")]
+    rebuilt$detail[c(".n_psu_certain", ".n_psu_draw")],
+    plan$detail[c(".n_psu_certain", ".n_psu_draw")]
   )
   frame <- certainty_element_frame()
   expect_identical(
@@ -2670,7 +2666,7 @@ test_that("a one-per-zone plan with every PSU certain writes, reads and replays"
     n_psu_per_zone = 1
   )
   # No remainder is drawn, so the plan has no zones and no variance strata.
-  expect_identical(plan$integer$detail$.n_psu_draw, 0)
+  expect_identical(plan$detail$.n_psu_draw, 0)
   expect_true(all(is.na(plan$psu$.variance_stratum)))
   frame <- psus[rep(seq_len(nrow(psus)), times = psus$N), ]
   frame$id <- seq_len(nrow(frame))

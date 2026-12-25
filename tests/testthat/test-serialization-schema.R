@@ -761,3 +761,123 @@ test_that("the expected hits of a cube sample drawn with replacement are kept in
     class = "samplyr_error_design_file_malformed"
   )
 })
+
+## Text of a file in messages
+
+# cli evaluates the code between braces of a message template. Every key and
+# every string of a document is replaced in turn by a call that counts its
+# evaluations, and the document is read, printed, validated, executed and
+# replayed. A string kept as a value must appear unchanged, and never run.
+test_that("text of a design file is never evaluated", {
+  skip_if_slow()
+  frame <- data.frame(id = 1:24, h = rep(c("a", "b"), 12), x = 1:24)
+  design <- sampling_design(title = "t") |>
+    stratify_by(h, alloc = "equal") |>
+    draw(n = 6)
+  sample <- suppressWarnings(execute(design, frame, seed = 1))
+  documents <- lapply(
+    list(
+      design = design_json(design, frame = frame),
+      sample = design_json(sample, frame = frame)
+    ),
+    jsonlite::fromJSON,
+    simplifyVector = FALSE
+  )
+
+  # The counter is found from any environment, as a base function would be.
+  ran <- 0L
+  assign(
+    "samplyr_probe",
+    function() {
+      ran <<- ran + 1L
+      "x"
+    },
+    envir = globalenv()
+  )
+  withr::defer(rm("samplyr_probe", envir = globalenv()))
+  probe <- "{samplyr_probe()}"
+  cli::format_inline(probe)
+  expect_identical(ran, 1L)
+  ran <- 0L
+
+  paths_of <- function(x, path = integer(0)) {
+    if (!is.list(x)) {
+      return(if (is.character(x)) list(path))
+    }
+    c(
+      if (length(path) > 0L) list(path),
+      unlist(
+        lapply(seq_along(x), function(i) paths_of(x[[i]], c(path, i))),
+        recursive = FALSE
+      )
+    )
+  }
+  use <- function(document) {
+    file <- withr::local_tempfile(fileext = ".json")
+    writeLines(schema_json(document), file)
+    quiet <- function(expr) {
+      try(suppressWarnings(suppressMessages(expr)), silent = TRUE)
+    }
+    restored <- quiet(read_design(file))
+    if (inherits(restored, "try-error")) {
+      return(FALSE)
+    }
+    utils::capture.output(quiet(print(restored)))
+    quiet(validate_frame(restored, frame))
+    quiet(replay_design(restored, frame))
+    quiet(replay_design(restored, frame, fingerprint = "ignore"))
+    TRUE
+  }
+
+  tried <- 0L
+  for (nm in names(documents)) {
+    document <- documents[[nm]]
+    for (path in paths_of(document)) {
+      edited <- list()
+      if (is.character(document[[path]])) {
+        edited$value <- document
+        edited$value[[path]] <- probe
+      }
+      parent <- path[-length(path)]
+      keys <- names(if (length(parent)) document[[parent]] else document)
+      if (!is.null(keys)) {
+        keys[path[length(path)]] <- probe
+        edited$key <- document
+        if (length(parent)) {
+          names(edited$key[[parent]]) <- keys
+        } else {
+          names(edited$key) <- keys
+        }
+      }
+      for (kind in names(edited)) {
+        use(edited[[kind]])
+        tried <- tried + 1L
+        expect_identical(
+          ran,
+          0L,
+          info = paste(nm, kind, paste(path, collapse = "."))
+        )
+        ran <- 0L
+      }
+    }
+  }
+  expect_gt(tried, 200L)
+})
+
+test_that("a frame whose column names contain braces is reported", {
+  frame <- data.frame(id = 1:10, x = 1:10)
+  names(frame)[2] <- "a{b}"
+  file <- withr::local_tempfile(fileext = ".json")
+  sample <- sampling_design() |> draw(n = 3) |> execute(frame, seed = 1)
+  write_design(sample, file, frame = frame)
+  restored <- read_design(file)
+  error <- expect_error(
+    replay_design(restored, frame["id"]),
+    class = "samplyr_error_replay_frame_mismatch"
+  )
+  expect_match(conditionMessage(error), "a{b}", fixed = TRUE)
+  expect_message(
+    validate_frame(restored, frame["id"]),
+    class = "samplyr_message_frame_fingerprint"
+  )
+})

@@ -45,7 +45,7 @@ test_that("an empty primary unit is a zero row where it has no row of its own", 
     se <- function(x) {
       set.seed(3)
       rep <- suppressWarnings(
-        as_svrepdesign(x, type = type, replicates = 20),
+        as_svrepdesign(x, type = type, replicates = replicates_for(type, 20)),
         classes = c("samplyr_warning_replicate_wr_first_stage", "simpleWarning")
       )
       unname(survey::SE(survey::svytotal(~y, rep, na.rm = TRUE)))
@@ -205,7 +205,7 @@ test_that("a record that keeps no row is an error, not dropped", {
   expect_match(conditionMessage(cnd), "earlier version", fixed = TRUE)
   for (type in c("bootstrap", "JK1", "rwyb")) {
     expect_error(
-      as_svrepdesign(sample, type = type, replicates = 5),
+      as_svrepdesign(sample, type = type, replicates = replicates_for(type, 5)),
       class = "samplyr_error_export_empty_psu",
       info = type
     )
@@ -1455,4 +1455,127 @@ test_that("the default warns of a standard error without the empty units below c
   # Below a sampled village the household is in the village's total.
   srs <- eo_master(eo_firsts$srs, 1, eo_rotating, FALSE, 1)
   expect_no_warning(as_svydesign(execute(srs, period = 1)), class = class)
+})
+
+test_that("an empty primary unit is one unit when its register has several rows", {
+  skip_if_not_installed("survey")
+  register <- expand.grid(hh = 1:10, ea = 1:12)
+  register$y <- (register$hh * 7 + register$ea * 3) %% 11
+  listing <- register[register$ea %% 3 != 0, ]
+  for (method in c("srswor", "srswr")) {
+    design <- sampling_design() |>
+      add_stage() |>
+      cluster_by(ea) |>
+      draw(n = 6) |>
+      add_stage() |>
+      draw(n = 3, method = method, on_empty = "warn")
+    exports <- lapply(list(register, unique(register["ea"])), function(frame) {
+      sample <- suppressWarnings(
+        design |>
+          execute(frame, stages = 1, seed = 1) |>
+          execute(listing, seed = 2),
+        classes = "samplyr_warning_empty_parent"
+      )
+      n_empty <- 6 - length(unique(sample$ea))
+      expect_warning(
+        svy <- as_svydesign(sample),
+        paste(n_empty, "selected"),
+        class = "samplyr_warning_export_empty_parent"
+      )
+      list(sample = sample, svy = svy)
+    })
+    drawn <- as.data.frame(exports[[1]]$sample)
+    selected <- unique(
+      as.data.frame(execute(design, register, stages = 1, seed = 1))$ea
+    )
+    expect_true(any(!selected %in% drawn$ea))
+    # The two-stage variance by hand, with a zero total for an empty EA.
+    totals <- vapply(selected, function(i) 10 * mean(drawn$y[drawn$ea == i]), 0)
+    totals[is.nan(totals)] <- 0
+    within <- vapply(
+      selected,
+      function(i) {
+        y <- drawn$y[drawn$ea == i]
+        if (length(y) == 0) {
+          return(0)
+        }
+        100 * stats::var(y) / 3 * if (method == "srswor") 0.7 else 1
+      },
+      0
+    )
+    by_hand <- 144 * (1 - 6 / 12) * stats::var(totals) / 6 + 2 * sum(within)
+    for (export in exports) {
+      total <- survey::svytotal(~y, export$svy, na.rm = TRUE)
+      expect_equal(as.numeric(survey::SE(total))^2, by_hand)
+    }
+  }
+})
+
+test_that("an empty unit has one zero row per hit with a register of several rows", {
+  skip_if_not_installed("survey")
+  register <- expand.grid(hh = 1:10, ea = 1:12)
+  register$y <- (register$hh * 7 + register$ea * 3) %% 11
+  # Empty because the listing has no household, or because none was drawn.
+  second <- list(
+    listing = list(
+      frame = register[register$ea %% 3 != 0, ],
+      draw = \(d) draw(d, n = 3, on_empty = "silent")
+    ),
+    draw = list(
+      frame = register,
+      draw = \(d) {
+        draw(d, frac = 0.12, method = "bernoulli", on_empty = "silent")
+      }
+    )
+  )
+  for (method in c("srswor", "srswr")) {
+    for (case in second) {
+      design <- sampling_design() |>
+        add_stage() |>
+        cluster_by(ea) |>
+        draw(n = 8, method = method) |>
+        add_stage() |>
+        case$draw()
+      first <- execute(design, register, stages = 1, seed = 2)
+      sample <- execute(first, case$frame, seed = 1)
+      hit <- c("ea", if (method == "srswr") ".draw_1")
+      selected <- unique(as.data.frame(first)[hit])
+      drawn <- unique(as.data.frame(sample)[hit])
+      n_empty <- nrow(selected) - nrow(drawn)
+      expect_gt(n_empty, 0)
+      svy <- as_svrepdesign(sample, type = "rwyb", replicates = 10)
+      zero <- svy$variables[svy$variables$.weight == 0, hit, drop = FALSE]
+      expect_equal(nrow(zero), n_empty)
+      # With replacement, one unit is empty in two of its hits.
+      expect_equal(anyDuplicated(zero$ea) > 0, method == "srswr")
+      expect_equal(nrow(unique(rbind(zero, drawn))), nrow(selected))
+    }
+  }
+})
+
+test_that("a phase 2 is exported when an empty unit has several register rows", {
+  skip_if_not_installed("survey")
+  register <- expand.grid(hh = 1:10, ea = 1:24)
+  register$y <- (register$hh * 7 + register$ea * 3) %% 11
+  listing <- register[register$ea %% 3 != 0, ]
+  design <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 16) |>
+    add_stage() |>
+    draw(n = 3, on_empty = "silent")
+  variances <- vapply(
+    list(register, unique(register["ea"])),
+    function(frame) {
+      phase1 <- design |>
+        execute(frame, stages = 1, seed = 3) |>
+        execute(listing, seed = 4)
+      expect_lt(length(unique(phase1$ea)), 16)
+      phase2 <- sampling_design() |> draw(n = 12) |> execute(phase1, seed = 5)
+      total <- survey::svytotal(~y, as_svydesign(phase2), na.rm = TRUE)
+      as.numeric(survey::SE(total))
+    },
+    0
+  )
+  expect_equal(variances[1], variances[2])
 })

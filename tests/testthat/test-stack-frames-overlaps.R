@@ -804,11 +804,7 @@ test_that("declared expected hits give the weights of exante_overlaps()", {
     overlaps = exante_overlaps(frames = registers, by = c(pid = "pid"))
   )
   export <- function(stack) {
-    as_svrepdesign(
-      stack,
-      estimator = "expected",
-      replicates = 20
-    )
+    as_svrepdesign(stack, estimator = "expected")
   }
   reference <- export(resolved)
   for (scale in c("probabilities", "weights")) {

@@ -24,7 +24,7 @@ build_genrep_svrepdesign <- function(
   rlang::local_error_call(caller_env())
   call <- current_env()
   if (identical(type, "gen_boot")) {
-    check_genrep_replicates(replicates, call = call)
+    check_replicate_count(replicates, call = call)
   }
   for (arg in c("mse", "compress")) {
     val <- get(arg)
@@ -409,7 +409,7 @@ genrep_finish <- function(
 }
 
 #' @noRd
-check_genrep_replicates <- function(replicates, call = caller_env()) {
+check_replicate_count <- function(replicates, call = caller_env()) {
   if (
     !is.numeric(replicates) ||
       length(replicates) != 1L ||
@@ -768,7 +768,7 @@ check_variance_frame <- function(
         c(
           "The {.field frame} of {.arg variance_options} is not the one the
            sample was drawn from.",
-          "x" = problem,
+          "x" = "{problem}",
           "i" = "Pass the frame {.fn execute} used, unchanged and in its
                  original row order."
         ),

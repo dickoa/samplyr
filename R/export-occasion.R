@@ -927,7 +927,7 @@ build_activation_ultimate_svrep <- function(
           "{.fn as_svydesign} gives the linearization variance."
         )
       } else {
-        survey::as.svrepdesign(design = svy, type = type, ...)
+        survey_as_svrepdesign(svy, type = type, ...)
       },
       built$ratio
     ),

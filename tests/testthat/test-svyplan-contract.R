@@ -283,7 +283,8 @@ test_that("the svyplan rate contract changed: n_multi() rates per indicator", {
   expect_identical(plain$indicators$resp_rate, c(1, 0.5))
   expect_null(plain$indicators$eligibility_rate)
   expect_identical(plain$detail$name, c("a", "b"))
-  expect_identical(plain$detail$.n[plain$detail$.binding], plain$n)
+  expect_identical(plain$detail$.n[plain$detail$.binding], plain$continuous$n)
+  expect_equal(plain$n, ceiling(plain$continuous$n))
   scoped <- svyplan::n_multi(
     indicators[c("name", "p", "moe")],
     eligibility_rate = 0.9
@@ -301,7 +302,8 @@ test_that("the svyplan rate contract changed: n_multi() rates per indicator", {
   split <- svyplan::n_multi(domains, domains = "region")
   expect_identical(split$params$domain_cols, "region")
   expect_identical(split$detail$region, c("N", "S"))
-  expect_identical(split$detail$.n, split$domains$.n)
+  expect_identical(split$detail$.n, split$continuous$domains$.n)
+  expect_equal(split$domains$.n, ceiling(split$continuous$domains$.n))
   expect_identical(
     svyplan::n_multi(domains[-1], domains = "region")$detail$name,
     1:2

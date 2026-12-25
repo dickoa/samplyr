@@ -39,7 +39,7 @@ execute_single_stage <- function(
           c(
             "Stage {stage_num}'s registered method returned an invalid
              sample.",
-            "x" = conditionMessage(e)
+            "x" = cli_literal(conditionMessage(e))
           ),
           class = "samplyr_error_method_failed",
           parent = e,

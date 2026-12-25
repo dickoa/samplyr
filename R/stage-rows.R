@@ -55,9 +55,11 @@ vanished_primary_units <- function(
 #' Recorded at execution regardless of the frame digest, one per stage and
 #' replicate. A sample that contains one replicate keeps that replicate's
 #' records.
+#' @param field `"empty_parents"`, or `"empty_pools"` for the units left empty
+#'   by a random-size draw.
 #' @noRd
-sample_empty_parents <- function(x) {
-  records <- attr(x, "metadata")$empty_parents
+sample_empty_parents <- function(x, field = "empty_parents") {
+  records <- attr(x, "metadata")[[field]]
   if (length(records) == 0L || !".replicate" %in% names(x)) {
     return(records)
   }
@@ -502,7 +504,7 @@ warn_export_empty_units <- function(records, design, call = caller_env()) {
     c(
       "{n} selected unit{?s} had no units to sample below {?it/them}, and a
        zero row is added for {?it/each} in the export.",
-      stats::setNames(bullets, rep("*", length(bullets))),
+      stats::setNames(cli_literal(bullets), rep("*", length(bullets))),
       "i" = "A zero row has weight 0, so totals and counts are unchanged, and
              its unit enters the variance as a zero total.",
       "i" = "Its analysis variables are {.code NA}, so estimates require {.code

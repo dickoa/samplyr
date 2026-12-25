@@ -256,7 +256,11 @@ test_that("a first-stage correction scaling later-stage variance warns", {
   raised <- function(type) {
     classes <- character(0)
     withCallingHandlers(
-      as_svrepdesign(sample, type = type, replicates = 20),
+      as_svrepdesign(
+        sample,
+        type = type,
+        replicates = replicates_for(type, 20)
+      ),
       warning = function(w) {
         classes <<- c(
           classes,
@@ -420,7 +424,7 @@ test_that("BRR, Fay and the rescaled bootstrap disclose a dropped correction", {
   expect_lt(ratio, 4.5)
   for (type in c("bootstrap", "JK1")) {
     expect_identical(
-      warned(sample, type, replicates = 50)$classes,
+      warned(sample, type, replicates = replicates_for(type, 50))$classes,
       character(0)
     )
   }
@@ -741,7 +745,11 @@ test_that("a certainty unit with no stage below keeps its weight", {
   )
 
   for (type in c("JKn", "bootstrap", "subbootstrap")) {
-    rep <- quiet_rep(as_svrepdesign(s, type = type, replicates = 30))
+    rep <- quiet_rep(as_svrepdesign(
+      s,
+      type = type,
+      replicates = replicates_for(type, 30)
+    ))
     w <- stats::weights(rep, type = "analysis")
     expect_true(
       all(abs(w[cert, , drop = FALSE] - df$.weight[cert]) < 1e-12),

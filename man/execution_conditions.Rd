@@ -379,9 +379,8 @@ a two-phase sample.}
 \code{\link[=as_svrepdesign]{as_svrepdesign()}}, \code{\link[=design_effect]{design_effect()}}, \code{\link[=effective_n]{effective_n()}} and \code{\link[=varcomp]{varcomp()}}
 stop with this error on a sample with no rows.}
 \item{\code{samplyr_error_export_one_unit}}{\code{\link[=as_svydesign]{as_svydesign()}} stops with this
-error on a first stage with a single unit not selected with certainty,
-outside any stratum, or a first stage of random size that selected one
-unit.}
+error on a first stage with a single unit not selected with certainty, or
+a first stage of random size that selected one unit.}
 \item{\code{samplyr_error_lonely_psu}}{\code{\link[=as_svydesign]{as_svydesign()}} stops with this error on
 a phase-1 stratum of one unit under \code{method = "full"}.}
 \item{\code{samplyr_error_pps_argument}}{\code{\link[=as_svydesign]{as_svydesign()}} stops with this error
@@ -510,8 +509,10 @@ with this error on a component without the frame size that a
 multiple-frame export requires.}
 \item{\code{samplyr_error_survey_multiframe_stages}}{\code{\link[=as_svydesign]{as_svydesign()}} stops with
 this error on a component drawn in several stages.}
-\item{\code{samplyr_error_survey_multiframe_unsupported}}{\code{\link[=as_svydesign]{as_svydesign()}} stops
-with this error on a component exported as drawn with replacement.}
+\item{\code{samplyr_error_survey_multiframe_unsupported}}{\code{\link[=as_svydesign]{as_svydesign()}}
+and \code{\link[=as_svrepdesign]{as_svrepdesign()}} stop with this error on a stack that they do not
+export, as described in \code{\link[=as_svydesign.frame_stack]{as_svydesign.frame_stack()}} and
+\code{\link[=as_svrepdesign.frame_stack]{as_svrepdesign.frame_stack()}}.}
 \item{\code{samplyr_error_register_mismatch}}{\code{\link[=stack_frames]{stack_frames()}} stops with
 this error on a register given with \code{\link[=exante_overlaps]{exante_overlaps()}} whose row
 count, design columns, selection pools or first-order values differ
@@ -584,6 +585,11 @@ single sampled unit not selected with certainty, the case that the option
 \code{survey.lonely.psu} controls. Under the default \code{"fail"} of that option,
 survey stops with an error when a standard error is requested.
 \code{\link[=variance_estimators]{variance_estimators()}} reports the same class for these strata.
+
+\code{\link[=as_svrepdesign]{as_svrepdesign()}} gives the warning
+\code{samplyr_warning_replicate_argument_ignored} on \code{replicates} under a
+jackknife type, and on \code{fay.rho} under a jackknife or bootstrap type, which
+do not use them.
 
 For a finalized reserve whose primary units were drawn with a spatial
 method or a bounded cube, \code{\link[=as_svydesign]{as_svydesign()}} and \code{\link[=as_svrepdesign]{as_svrepdesign()}} give the

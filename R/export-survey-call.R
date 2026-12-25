@@ -212,6 +212,19 @@ count_survey_psus <- function(ids, strata, data) {
   nrow(unique(data[c(first_strata, all.vars(ids)[1])]))
 }
 
+#' Is every first-stage correction one?
+#'
+#' A correction of one is a census of the units it covers. Without a correction
+#' formula, no unit is known to be selected with certainty.
+#' @noRd
+first_stage_certain <- function(fpc, data) {
+  if (!inherits(fpc, "formula")) {
+    return(FALSE)
+  }
+  first <- stats::model.frame(fpc, data = data, na.action = stats::na.pass)[[1]]
+  isTRUE(all(first == 1))
+}
+
 #' Let survey accept a single primary unit selected with certainty
 #'
 #' survey rejects a design with one primary unit unless that unit is nested
@@ -221,18 +234,10 @@ count_survey_psus <- function(ids, strata, data) {
 #' still rejects one unit drawn from several.
 #' @noRd
 single_certain_psu <- function(args) {
-  if (!inherits(args$fpc, "formula")) {
-    return(args)
-  }
   data <- args$data
-  first <- stats::model.frame(
-    args$fpc,
-    data = data,
-    na.action = stats::na.pass
-  )[[1]]
   if (
     count_survey_psus(args$ids, args$strata, data) != 1L ||
-      !isTRUE(all(first == 1))
+      !first_stage_certain(args$fpc, data)
   ) {
     return(args)
   }
@@ -250,9 +255,12 @@ single_certain_psu <- function(args) {
 #' A census has no variance under any formula, so `pps` is dropped with it.
 #' A unit no correction can state is marked as taken with certainty, its
 #' population size set to its sample size as survey reads a certainty
-#' stratum.
+#' stratum. A single primary unit drawn from several has no variance estimate,
+#' with or without strata, so the export stops with a classed error.
 #' @noRd
 survey_svydesign <- function(args, call = caller_env()) {
+  one_drawn <- count_survey_psus(args$ids, NULL, args$data) == 1L &&
+    !first_stage_certain(args$fpc, args$data)
   args <- single_certain_psu(args)
   restated <- census_fpc_restated(
     args$ids,
@@ -269,12 +277,7 @@ survey_svydesign <- function(args, call = caller_env()) {
     args$pps <- FALSE
     args$variance <- NULL
   }
-  # survey rejects one primary unit outside a nested stratum, so samplyr
-  # raises a classed error that states the alternative.
-  if (
-    !survey_nests_strata(args) &&
-      count_survey_psus(args$ids, NULL, args$data) == 1L
-  ) {
+  if (one_drawn && !isTRUE(restated$certain)) {
     abort_one_primary_unit("The sample", call = call)
   }
   variables <- survey_variables(args$variables, args$data, call = call)
@@ -426,26 +429,10 @@ clusters_in_row_order <- function(cluster) {
   cluster
 }
 
-#' Does survey read the strata as nested when it counts primary units?
-#'
-#' `svydesign()` rejects a single primary unit unless `nest` is true and the
-#' design has strata. A `pps` object or `"overton"` sends the call through
-#' survey's `pps_design()`, which calls `svydesign()` again without `nest`.
-#' @noRd
-survey_nests_strata <- function(args) {
-  pps <- args$pps
-  via_pps_design <- if (is.character(pps)) {
-    identical(pmatch(pps, c("brewer", "overton", "other")), 2L)
-  } else {
-    !is_null(pps) && !is.logical(pps)
-  }
-  !is_null(args$strata) && isTRUE(args$nest) && !via_pps_design
-}
-
 #' Stop with an error for a design with a single primary unit
 #'
-#' survey rejects a design with one primary unit outside a stratum, with an
-#' unclassed error. In the one-phase export, a census of that unit is passed as
+#' The variance between primary units cannot be estimated from one unit, with or
+#' without strata. In the one-phase export, a census of that unit is passed as
 #' a certainty stratum, so there only a unit not selected with certainty stops
 #' with an error, a single hit of a draw with replacement included. survey's
 #' two-phase design rejects a phase 1 of one unit even when that unit is
@@ -499,8 +486,8 @@ abort_twophase_phase2_one_unit <- function(within_one, call = caller_env()) {
   } else {
     c(
       "Phase 2 has a single primary unit.",
-      "x" = "{.fn survey::twophase} requires at least two phase-2 primary units
-             outside a stratum.",
+      "x" = "{.fn survey::twophase} requires at least two phase-2 primary
+             units.",
       "i" = "The weights in {.field .weight} are unchanged. For a variance,
              draw at least two phase-2 units, or replicate the whole design
              with {.code execute(reps = )} and use {.code as_svrepdesign(type =
@@ -611,10 +598,7 @@ survey_twophase <- function(args, call = caller_env()) {
   restated <- survey_twophase_args(args, call = call)
   args <- restated$args
   check_twophase_zero_rows(args, restated$subset, call = call)
-  if (
-    is_null(args$strata[[1]]) &&
-      count_survey_psus(args$id[[1]], NULL, args$data) == 1L
-  ) {
+  if (count_survey_psus(args$id[[1]], NULL, args$data) == 1L) {
     # A first-stage correction of one is a census of that unit.
     first <- if (inherits(args$fpc[[1]], "formula")) {
       stats::model.frame(
@@ -630,18 +614,12 @@ survey_twophase <- function(args, call = caller_env()) {
     )
   }
   # survey builds the phase-2 design, and phase 1's design on phase 2's
-  # rows, and rejects either with one primary unit outside a stratum.
+  # rows, and rejects either with one primary unit in total.
   rows2 <- args$data[restated$subset, , drop = FALSE]
-  if (
-    is_null(args$strata[[2]]) &&
-      count_survey_psus(args$id[[2]], NULL, rows2) == 1L
-  ) {
+  if (count_survey_psus(args$id[[2]], NULL, rows2) == 1L) {
     abort_twophase_phase2_one_unit(within_one = FALSE, call = call)
   }
-  if (
-    is_null(args$strata[[1]]) &&
-      count_survey_psus(args$id[[1]], NULL, rows2) == 1L
-  ) {
+  if (count_survey_psus(args$id[[1]], NULL, rows2) == 1L) {
     abort_twophase_phase2_one_unit(within_one = TRUE, call = call)
   }
   result <- twophase_phase1_aligned(do.call(survey::twophase, args))

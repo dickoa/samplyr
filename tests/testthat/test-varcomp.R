@@ -719,3 +719,289 @@ test_that("varcomp() rejects a stratum of one first-stage cluster", {
   expect_match(text, paste0('"', single[1], '"'), fixed = TRUE)
   expect_match(text, "with a neighboring stratum", fixed = TRUE)
 })
+
+## Selected clusters without rows
+
+# EAs whose number is a multiple of 5 have no household, and segment 2 of
+# every EA has none. All of them are in the registers.
+empty_eas <- data.frame(ea = 1:40, size = rep(c(6, 8, 10, 12), 10))
+empty_segments <- expand.grid(seg = 1:4, ea = 1:40)
+empty_listing <- function(segments) {
+  withr::with_seed(4, {
+    out <- expand.grid(hh = 1:4, seg = 1:4, ea = 1:40)
+    out$y <- rnorm(nrow(out), 20, 5)
+    out[out$ea %% 5 != 0 & !(segments & out$seg == 2), ]
+  })
+}
+empty_design <- function(on_empty = "warn", segments = FALSE, ...) {
+  design <- sampling_design() |>
+    add_stage("EAs") |>
+    cluster_by(ea) |>
+    draw(...) |>
+    add_stage("Next")
+  if (segments) {
+    design <- design |>
+      cluster_by(seg) |>
+      draw(n = 2) |>
+      add_stage("Households")
+  }
+  design |> draw(n = 2, on_empty = on_empty)
+}
+
+test_that("varcomp() of a total is an error when a selected cluster has no rows", {
+  drawn <- function(seed, ...) {
+    suppressWarnings(execute(
+      empty_design(...),
+      empty_eas,
+      empty_listing(FALSE),
+      seed = seed
+    ))
+  }
+  cases <- list(
+    srs = list(n = 20),
+    pps = list(n = 12, method = "pps_brewer", mos = quote(size)),
+    srswr = list(n = 30, method = "srswr")
+  )
+  for (case in names(cases)) {
+    for (on_empty in c("warn", "silent")) {
+      s <- rlang::inject(drawn(3, on_empty = on_empty, !!!cases[[case]]))
+      # The units drawn at stage 1, less those with rows, counted by hit.
+      by_hit <- intersect(c("ea", ".draw_1"), names(s))
+      n_empty <- cases[[case]]$n - nrow(unique(as.data.frame(s)[by_hit]))
+      expect_gt(n_empty, 1L)
+      err <- expect_error(
+        varcomp(s, ~y),
+        class = "samplyr_error_varcomp_empty_units"
+      )
+      text <- cli::ansi_strip(conditionMessage(err))
+      expect_match(
+        gsub("\\s+", " ", text),
+        paste0(
+          'In stage 1 "EAs", ',
+          n_empty,
+          " selected clusters have no rows"
+        ),
+        fixed = TRUE,
+        info = paste(case, on_empty)
+      )
+      expect_match(text, 'estimator = "ratio"', fixed = TRUE)
+      expect_identical(err$call[[1]], quote(varcomp))
+    }
+  }
+})
+
+test_that("varcomp() of a ratio warns and describes the clusters with rows", {
+  design <- function(on_empty) empty_design(on_empty, n = 20)
+  s <- suppressWarnings(execute(
+    design("warn"),
+    empty_eas,
+    empty_listing(FALSE),
+    seed = 3
+  ))
+  classes <- character()
+  withCallingHandlers(
+    vc <- varcomp(s, ~y, estimator = "ratio"),
+    warning = function(w) {
+      classes <<- c(classes, class(w)[1])
+      invokeRestart("muffleWarning")
+    }
+  )
+  expect_true("samplyr_warning_varcomp_empty_units" %in% classes)
+  by_hand <- suppressWarnings(svyplan::varcomp(
+    s$y,
+    stage_id = list(s$ea),
+    weights = s$.weight_2,
+    estimator = "ratio"
+  ))
+  parts <- c("between_relvar", "within_relvar", "icc", "unit_relvar")
+  expect_equal(vc[parts], by_hand[parts])
+
+  quiet <- execute(
+    design("silent"),
+    empty_eas,
+    empty_listing(FALSE),
+    seed = 3
+  )
+  classes <- character()
+  withCallingHandlers(
+    varcomp(quiet, ~y, estimator = "ratio"),
+    warning = function(w) {
+      classes <<- c(classes, class(w)[1])
+      invokeRestart("muffleWarning")
+    }
+  )
+  expect_false("samplyr_warning_varcomp_empty_units" %in% classes)
+})
+
+test_that("varcomp() counts the empty clusters of a second clustered stage", {
+  # Every EA has households, so only segment 2 can be empty.
+  listing <- empty_listing(TRUE)
+  eas <- empty_eas[empty_eas$ea %% 5 != 0, ]
+  s <- suppressWarnings(execute(
+    empty_design(segments = TRUE, n = 16),
+    eas,
+    empty_segments[empty_segments$ea %in% eas$ea, ],
+    listing,
+    seed = 5
+  ))
+  n_empty <- 16L * 2L - nrow(unique(as.data.frame(s)[c("ea", "seg")]))
+  expect_gt(n_empty, 1L)
+  err <- expect_error(
+    varcomp(s, ~y),
+    class = "samplyr_error_varcomp_empty_units"
+  )
+  text <- gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err)))
+  expect_match(
+    text,
+    paste0('In stage 2 "Next", ', n_empty, " selected clusters have no rows"),
+    fixed = TRUE
+  )
+  expect_no_match(text, "stage 1", fixed = TRUE)
+
+  # An EA absent from the register of segments is an empty cluster of stage 1.
+  s <- suppressWarnings(execute(
+    sampling_design() |>
+      add_stage("EAs") |>
+      cluster_by(ea) |>
+      draw(n = 20) |>
+      add_stage("Segments") |>
+      cluster_by(seg) |>
+      draw(n = 2, on_empty = "warn") |>
+      add_stage() |>
+      draw(n = 2),
+    empty_eas,
+    empty_segments[empty_segments$ea %% 5 != 0, ],
+    empty_listing(FALSE),
+    seed = 5
+  ))
+  err <- expect_error(
+    varcomp(s, ~y),
+    class = "samplyr_error_varcomp_empty_units"
+  )
+  expect_match(
+    gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err))),
+    paste0('In stage 1 "EAs", ', 20L - length(unique(s$ea)), " selected"),
+    fixed = TRUE
+  )
+})
+
+test_that("an empty certainty cluster is an error of varcomp() for a total", {
+  eas <- empty_eas
+  eas$size[5] <- 1e5
+  s <- suppressMessages(suppressWarnings(execute(
+    empty_design(n = 12, method = "pps_brewer", mos = size),
+    eas,
+    empty_listing(FALSE),
+    seed = 3
+  )))
+  # EA 5 is selected with certainty and has no row, so no row is flagged.
+  expect_false(any(s$.certainty_1))
+  expect_error(varcomp(s, ~y), class = "samplyr_error_varcomp_empty_units")
+})
+
+test_that("a random-size draw leaves an empty cluster only without any row", {
+  listing <- empty_listing(FALSE)
+  listing <- listing[listing$ea %in% 1:4, ]
+  listing$part <- ifelse(listing$seg <= 2, "a", "b")
+  design <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 4) |>
+    add_stage() |>
+    stratify_by(part) |>
+    draw(frac = 0.15, method = "bernoulli", on_empty = "silent")
+  seen <- c(partial = 0L, empty = 0L)
+  for (seed in 1:40) {
+    s <- execute(design, data.frame(ea = 1:4), listing, seed = seed)
+    rows <- table(factor(s$ea, 1:4), factor(s$part, c("a", "b")))
+    if (sum(rowSums(rows) > 0) < 2L || !any(rowSums(rows) > 1)) {
+      next
+    }
+    if (any(rowSums(rows) == 0)) {
+      seen[["empty"]] <- seen[["empty"]] + 1L
+      err <- expect_error(
+        varcomp(s, ~y),
+        class = "samplyr_error_varcomp_empty_units"
+      )
+      # Both parts of the EA are empty, and it is counted once.
+      expect_match(
+        gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err))),
+        paste0("In stage 1, ", sum(rowSums(rows) == 0), " selected cluster"),
+        fixed = TRUE
+      )
+    } else if (any(rows == 0)) {
+      seen[["partial"]] <- seen[["partial"]] + 1L
+      expect_s3_class(suppressWarnings(varcomp(s, ~y)), "svyplan_varcomp")
+    }
+  }
+  expect_true(all(seen > 0L))
+})
+
+test_that("a segment empty in one hit of its EA is an empty cluster", {
+  segments <- expand.grid(seg = 1:3, ea = 1:3)
+  design <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 4, method = "srswr") |>
+    add_stage() |>
+    cluster_by(seg) |>
+    draw(n = 2) |>
+    add_stage() |>
+    draw(frac = 0.4, method = "bernoulli", on_empty = "silent")
+  listing <- merge(segments, data.frame(hh = 1:4))
+  listing$y <- withr::with_seed(6, rnorm(nrow(listing), 20, 5))
+  found <- 0L
+  for (seed in 1:60) {
+    s <- execute(design, data.frame(ea = 1:3), segments, listing, seed = seed)
+    rows <- as.data.frame(s)
+    by_hit <- nrow(unique(rows[c("ea", ".draw_1", "seg")]))
+    drawn <- attr(s, "metadata")$empty_pools
+    drawn <- do.call(rbind, lapply(drawn, function(r) r$rows[c("ea", "seg")]))
+    # Every empty segment has rows through another hit of the EA.
+    if (by_hit == 8L || !all(vctrs::vec_in(drawn, rows[c("ea", "seg")]))) {
+      next
+    }
+    found <- found + 1L
+    err <- expect_error(
+      varcomp(s, ~y),
+      class = "samplyr_error_varcomp_empty_units"
+    )
+    expect_match(
+      gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err))),
+      paste0("In stage 2, ", 8L - by_hit, " selected cluster"),
+      fixed = TRUE
+    )
+  }
+  expect_gt(found, 0L)
+})
+
+test_that("varcomp() reads the empty clusters of its own replicate only", {
+  design <- sampling_design() |>
+    add_stage() |>
+    cluster_by(ea) |>
+    draw(n = 5) |>
+    add_stage() |>
+    draw(frac = 0.15, method = "bernoulli", on_empty = "silent")
+  listing <- empty_listing(FALSE)
+  listing <- listing[listing$ea %% 5 != 0, ]
+  eas <- data.frame(ea = unique(listing$ea))
+  s <- execute(design, eas, listing, seed = 8, reps = 12)
+  n_ea <- vapply(
+    1:12,
+    function(r) length(unique(s$ea[s$.replicate == r])),
+    integer(1)
+  )
+  # Some replicates have an empty EA and others have none.
+  expect_true(any(n_ea == 5L) && any(n_ea < 5L))
+  for (r in 1:12) {
+    one <- dplyr::filter(s, .replicate == r)
+    if (n_ea[r] == 5L) {
+      expect_s3_class(suppressWarnings(varcomp(one, ~y)), "svyplan_varcomp")
+    } else {
+      expect_error(
+        varcomp(one, ~y),
+        class = "samplyr_error_varcomp_empty_units"
+      )
+    }
+  }
+})

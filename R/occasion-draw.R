@@ -120,7 +120,6 @@ draw_occasion <- function(
   # Numbered after the earlier draws, so an occasion or window that reads
   # several cohorts names each unit once.
   rows <- cohort_reweight(as.data.frame(piece), exclusion$pools)
-  warn_cohort_shortfall(master, record, draws, listing, rows, occasion, call)
   used <- unlist(lapply(draws, function(d) d$rows$.sample_id))
   rows$.sample_id <- rows$.sample_id + max(c(0L, used))
   draw <- list(
@@ -144,6 +143,7 @@ draw_occasion <- function(
     design = get_design(piece),
     frame_digest = occasion_draw_digest_part(prior, read_frame_digest(piece))
   )
+  warn_cohort_shortfall(master, record, draws, listing, draw, occasion, call)
   if (schedule_has_cohorts(record$schedule)) {
     draw$frame_digest <- record_cohort_exclusion(
       draw$frame_digest,
@@ -310,16 +310,35 @@ abort_occasion_opens_nothing <- function(
   )
 }
 
+#' The units one cohort's draw selected, with or without rows
+#'
+#' A unit in which a later stage found or drew nothing has no row. Its draw
+#' records it, among the parents without units or the pools without a
+#' selection, and it was selected as the others were.
+#' @param vars The columns of the units and of their parents.
+#' @param stage The first stage of the draw, which selected the units.
+#' @return A data frame of `vars`, with one row per row of the draw and of
+#'   its records.
+#' @noRd
+cohort_draw_units <- function(draw, vars, stage) {
+  records <- Filter(
+    function(r) r$stage > stage && all(vars %in% names(r$rows)),
+    c(draw$empty_parents, draw$empty_pools)
+  )
+  parts <- c(list(draw$rows), lapply(records, `[[`, "rows"))
+  dplyr::bind_rows(lapply(parts, function(p) as.data.frame(p)[vars]))
+}
+
 #' Leave out of a cohort's listing the units drawn by earlier cohorts
 #'
 #' Only under a schedule with cohorts, and only in a primary unit drawn
 #' before. Each pool's count of units left out is kept, so the draw can be
 #' weighted to the entire listing. A primary unit drawn before with none of
-#' its earlier units in the listing is rejected: that listing was already
-#' cut, and those units could not be counted again. One missing some of them
-#' is drawn, and they are read as removed from the population. A warning is
-#' given only for the units of a primary unit's latest cohort, so each is
-#' reported once.
+#' its earlier units in the listing is rejected, judged on the units with
+#' rows: that listing was already cut, and those units could not be counted
+#' again. One missing some of them is drawn, and they are read as removed
+#' from the population. A warning is given only for the units of a primary
+#' unit's latest cohort, so each is reported once.
 #' @return The frames to draw from and the pools' counts, or `NULL` counts
 #'   when nothing is left out.
 #' @noRd
@@ -381,21 +400,28 @@ cohort_exclusion <- function(
   # separate ids numbered within each stratum.
   unit_vars <- unique(c(psu_vars, strata_vars, spec$clusters$vars))
   pool_vars <- unique(c(psu_vars, strata_vars))
-  earlier <- dplyr::bind_rows(lapply(draws, `[[`, "rows"))
   # A listing without them is rejected by the draw itself.
   if (length(psu_vars) == 0L || !all(unit_vars %in% names(listing))) {
     return(none)
   }
 
+  selected <- lapply(draws, cohort_draw_units, vars = unit_vars, stage = stage)
+  earlier <- dplyr::bind_rows(selected)
   used <- make_group_key(earlier, unit_vars)
   listed <- make_group_key(listing, unit_vars)
   dropped <- listed %in% used
   psu_listed <- make_group_key(listing, psu_vars)
   psu_used <- make_group_key(earlier, psu_vars)
-  kept_psu <- unique(psu_listed[dropped])
   psu_now <- make_group_key(as.data.frame(view), psu_vars)
   drawn_now <- intersect(unique(psu_now), unique(psu_used))
-  cut <- setdiff(intersect(drawn_now, unique(psu_listed)), kept_psu)
+  # A listing can lack every vacant unit, so only units with rows count here.
+  sampled <- dplyr::bind_rows(lapply(draws, `[[`, "rows"))
+  psu_sampled <- make_group_key(sampled, psu_vars)
+  kept_psu <- psu_sampled[make_group_key(sampled, unit_vars) %in% listed]
+  cut <- setdiff(
+    intersect(drawn_now, intersect(psu_listed, psu_sampled)),
+    kept_psu
+  )
   if (length(cut) > 0L) {
     abort_samplyr(
       c(
@@ -411,10 +437,7 @@ cohort_exclusion <- function(
   }
   # Warn once of latest-cohort units missing from the listing, reading the
   # cohort from the panels each draw opened, since an empty cohort has no row.
-  position <- rep(
-    seq_along(draws),
-    vapply(draws, function(d) nrow(d$rows), integer(1))
-  )
+  position <- rep(seq_along(selected), vapply(selected, nrow, integer(1)))
   master_rows <- as.data.frame(master)
   at <- match(psu_used, make_group_key(master_rows, psu_vars))
   panel <- master_rows$.panel[at]
@@ -495,10 +518,11 @@ warn_cohort_shortfall <- function(
   record,
   draws,
   frames,
-  rows,
+  draw,
   occasion,
   call = caller_env()
 ) {
+  rows <- draw$rows
   if (!schedule_has_cohorts(record$schedule) || nrow(rows) == 0L) {
     return(invisible(NULL))
   }
@@ -531,10 +555,12 @@ warn_cohort_shortfall <- function(
   # Each hit of a unit drawn with replacement is a pool of the entire listing.
   hits <- intersect(stage_columns(record$key_vars, "draw"), names(rows))
   units <- vctrs::vec_unique(listing[unit_vars])
-  drawn <- dplyr::bind_rows(c(lapply(draws, `[[`, "rows"), list(rows)))
-  drawn <- vctrs::vec_unique(drawn[c(unit_vars, hits)])
+  selected <- function(d) cohort_draw_units(d, c(unit_vars, hits), stage)
+  drawn <- vctrs::vec_unique(dplyr::bind_rows(
+    lapply(c(draws, list(draw)), selected)
+  ))
   drawn <- drawn[vctrs::vec_in(drawn[unit_vars], units), , drop = FALSE]
-  taken <- vctrs::vec_unique(rows[c(unit_vars, hits)])
+  taken <- vctrs::vec_unique(selected(draw))
   pools <- vctrs::vec_unique(taken[c(pool_vars, hits)])
   pool_key <- make_group_key(pools, c(pool_vars, hits))
   count <- function(x, vars, key) {
@@ -950,7 +976,7 @@ complete_occasion_draws <- function(master, draws) {
         warn_samplyr(
           c(
             "The frame digest could not be extended for this continuation.",
-            "i" = conditionMessage(e)
+            "i" = cli_literal(conditionMessage(e))
           ),
           class = "samplyr_warning_digest_unavailable"
         )

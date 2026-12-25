@@ -612,7 +612,7 @@ check_alloc_inputs_used <- function(alloc, inputs, call = caller_env()) {
   }
   abort_samplyr(
     c(
-      problem,
+      "{problem}",
       "i" = cli::format_inline(
         "Remove {.arg {unused}}, or choose an allocation method that uses
          {cli::qty(length(unused))}{?it/them}: {.val {readers}}."
@@ -647,7 +647,7 @@ check_alloc_method <- function(alloc, call = caller_env()) {
     abort_samplyr(
       c(
         "{.arg alloc} must be one of {.val {valid_alloc_methods}}.",
-        "x" = given
+        "x" = "{given}"
       ),
       class = "samplyr_error_alloc_unknown_method",
       call = call

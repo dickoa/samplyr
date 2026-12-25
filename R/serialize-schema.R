@@ -219,7 +219,7 @@ validate_design_document <- function(payload, call = caller_env()) {
     abort_samplyr(
       c(
         "The properties of a design file must be valid and consistent.",
-        "x" = paste(details, collapse = "\n")
+        "x" = cli_literal(paste(details, collapse = "\n"))
       ),
       class = classes,
       call = call

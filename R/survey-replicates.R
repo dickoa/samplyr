@@ -275,7 +275,6 @@ build_stage1_svrepdesign <- function(
     stages
   )
   spec <- units$spec
-  check_bootstrap_singletons(spec, design, type, call = call)
   if (identical(type, "JK1") && any(units$apart)) {
     abort_samplyr(
       c(
@@ -313,7 +312,7 @@ build_stage1_svrepdesign <- function(
         )
       )
     } else {
-      survey::as.svrepdesign(design = svy, type = type, ...)
+      survey_as_svrepdesign(svy, type = type, ...)
     },
     error = function(e) {
       abort_svrep_conversion_failed(e, call)
@@ -444,61 +443,101 @@ check_collapsed_survey_route <- function(
   )
 }
 
-#' Stop with an error for a bootstrap that omits a stratum of one sampled
-#' unit
+#' Warn about a replicate argument that the type does not use
 #'
-#' survey's bootstrap resamples n of the n units of a stratum, and its
-#' multistage rescaled bootstrap half of them, so a stratum of one keeps its
-#' weight in every replicate and adds no variance, regardless of the value
-#' of `survey.lonely.psu`. The bootstrap reads the first stage only, the
-#' multistage one every stage.
+#' survey ignores `replicates` under the jackknife, and `fay.rho` under the
+#' jackknife and the bootstraps. `fay.rho = 0` is survey's default and gives no
+#' warning.
 #' @noRd
-check_bootstrap_singletons <- function(
-  spec,
-  design,
-  type,
-  call = caller_env()
-) {
-  if (!type %in% c("bootstrap", "mrbbootstrap")) {
+warn_replicate_argument_ignored <- function(type, args) {
+  jackknife <- type %in% c("auto", "JK1", "JKn")
+  ignored <- c(
+    if (jackknife && !is_null(args[["replicates"]])) "replicates",
+    if (
+      (jackknife || type %in% bootstrap_types) &&
+        !is_null(args[["fay.rho"]]) &&
+        !identical(as.numeric(args[["fay.rho"]]), 0)
+    ) {
+      "fay.rho"
+    }
+  )
+  if (length(ignored) == 0L) {
     return(invisible(NULL))
   }
-  stages <- if (identical(type, "bootstrap")) spec$stages[1] else spec$stages
-  lonely <- spec_singletons(spec, stages)
-  lonely <- lonely[lonely > 0L]
-  if (length(lonely) == 0L) {
-    return(invisible(NULL))
-  }
-  n_lonely <- lonely[[1]]
-  token <- stage_token(design, as.integer(names(lonely)[[1]]))
-  abort_bootstrap_singletons(
-    type,
-    "{.code type = \"{type}\"} cannot replicate {n_lonely} strat{?um/a}
-     at {token} with a single sampled unit outside certainty.",
-    call = call
+  warn_samplyr(
+    c(
+      "{.arg {ignored}} {?is/are} ignored under {.code type = \"{type}\"}.",
+      if ("replicates" %in% ignored) {
+        c(
+          "i" = "This type is a jackknife, whose number of replicates is the
+                 number of resampled units. For a chosen number, use a bootstrap
+                 type, such as {.code type = \"bootstrap\"}."
+        )
+      },
+      if ("fay.rho" %in% ignored) {
+        c("i" = "{.arg fay.rho} applies to {.code type = \"Fay\"}.")
+      }
+    ),
+    class = "samplyr_warning_replicate_argument_ignored"
   )
 }
 
+#' Rows of an exported design in a stratum with a single sampled unit
+#'
+#' A stratum whose population is one unit is a census and has no variance to
+#' estimate, so its row is not counted.
 #' @noRd
-abort_bootstrap_singletons <- function(
-  type,
-  header,
-  ...,
-  call = caller_env()
-) {
+single_unit_rows <- function(design, stage) {
+  single <- design$fpc$sampsize[, stage] == 1
+  if (!is_null(design$fpc$popsize)) {
+    single <- single & design$fpc$popsize[, stage] != 1
+  }
+  single
+}
+
+#' survey's bootstrap types
+#' @noRd
+bootstrap_types <- c("bootstrap", "subbootstrap", "mrbbootstrap")
+
+#' Convert a linearized design with survey::as.svrepdesign()
+#'
+#' Every route converts its design here, so the check of single units applies to
+#' the design that survey resamples. The bootstraps resample the units within
+#' each stratum, and a stratum of one sampled unit adds no variance or gives
+#' missing weights, regardless of `survey.lonely.psu`. The multistage bootstrap
+#' reads every stage, the others the first stage only.
+#' @noRd
+survey_as_svrepdesign <- function(design, type, ...) {
+  if (type %in% bootstrap_types) {
+    n_stages <- ncol(design$fpc$sampsize)
+    stages <- if (identical(type, "mrbbootstrap")) seq_len(n_stages) else 1L
+    for (k in stages) {
+      single <- single_unit_rows(design, k)
+      if (any(single)) {
+        abort_bootstrap_singletons(
+          type,
+          n_lonely = length(unique(design$strata[single, k]))
+        )
+      }
+    }
+  }
+  survey::as.svrepdesign(design, type = type, ...)
+}
+
+#' @noRd
+abort_bootstrap_singletons <- function(type, n_lonely, call = caller_env()) {
   abort_samplyr(
     c(
-      header,
-      ...,
-      "x" = "survey's bootstrap resamples within each stratum, so the unit of
-             such a stratum keeps its weight in every replicate, and its
-             variance would be lost.",
+      "{.code type = \"{type}\"} cannot replicate {n_lonely} strat{?um/a} with
+       a single sampled unit outside certainty.",
+      "x" = "survey's bootstrap resamples the units within each stratum, so it
+             cannot estimate the variance of a stratum with one unit.",
       "i" = "{.fn as_svydesign} and {.code type = \"JKn\"} give such a
              stratum a variance under
              {.code options(survey.lonely.psu = \"adjust\")}."
     ),
     class = "samplyr_error_svrep_conversion_failed",
-    call = call,
-    envir = parent.frame()
+    call = call
   )
 }
 
@@ -615,7 +654,7 @@ svrep_from_unstratified_first_stage <- function(svydesign_obj, type, ...) {
     fpc = if (!is_null(popsize)) stats::as.formula(paste0("~", fpc_col)),
     data = df
   )
-  replicated <- survey::as.svrepdesign(first_stage, type = type, ...)
+  replicated <- survey_as_svrepdesign(first_stage, type = type, ...)
   replicated$variables[intersect(
     c(psu_col, weight_col, fpc_col),
     names(replicated$variables)
@@ -701,20 +740,6 @@ svrep_from_first_stage <- function(svydesign_obj, spec, type, ...) {
   conv[[psu_col]] <- psu[drawn]
   conv[[stratum_col]] <- stratum[drawn]
   conv[[weight_col]] <- weight[drawn]
-  if (identical(type, "bootstrap")) {
-    n_lonely <- sum(tapply(conv[[psu_col]], conv[[stratum_col]], function(u) {
-      length(unique(u)) == 1L
-    }))
-    if (n_lonely > 0L) {
-      abort_bootstrap_singletons(
-        type,
-        "{.code type = \"bootstrap\"} cannot replicate {n_lonely}
-         first-stage strat{?um/a} with a single unit.",
-        "i" = "A unit selected with certainty forms a stratum of its next-stage
-               units there."
-      )
-    }
-  }
   first_stage <- survey::svydesign(
     ids = stats::as.formula(paste0("~", psu_col)),
     strata = stats::as.formula(paste0("~", stratum_col)),
@@ -722,7 +747,7 @@ svrep_from_first_stage <- function(svydesign_obj, spec, type, ...) {
     data = conv,
     nest = TRUE
   )
-  replicated <- survey::as.svrepdesign(first_stage, type = type, ...)
+  replicated <- survey_as_svrepdesign(first_stage, type = type, ...)
   replicated$variables[c(psu_col, stratum_col, weight_col)] <- NULL
   if (all(drawn) && !corrected) {
     attr(replicated, "samplyr_certainty_lower_wr") <- uncorrected

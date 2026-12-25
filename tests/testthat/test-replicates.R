@@ -1720,9 +1720,9 @@ test_that("an error raised inside the conversion keeps its message", {
   err <- tryCatch(as_svrepdesign(s, type = "bootstrap"), error = identity)
   expect_s3_class(err, "samplyr_error_svrep_conversion_failed")
   expect_identical(err$call[[1]], quote(as_svrepdesign))
-  expect_match(conditionMessage(err), "first-stage", fixed = TRUE)
+  expect_match(conditionMessage(err), "single sampled unit", fixed = TRUE)
   expect_no_match(conditionMessage(err), "could not convert", fixed = TRUE)
-  expect_identical(names(err$body), c("i", "x", "i"))
+  expect_identical(names(err$body), c("x", "i"))
 })
 
 test_that("a bootstrap stops with an error on a first-stage stratum of one sampled unit", {
@@ -1783,6 +1783,193 @@ test_that("a bootstrap stops with an error on a first-stage stratum of one sampl
     ))
     expect_true(is.finite(se) && se > 0)
   }
+})
+
+# survey's bootstraps accepted 0 and 1.5 replicates with a standard error of 0,
+# and divided the variance by 1.9 for 2 replicates built from 2.9.
+test_that("the bootstrap types require a whole number of at least two replicates", {
+  skip_if_not_installed("survey")
+  frame <- data.frame(id = 1:40, h = rep(c("a", "b"), 20), y = (1:40)^1.5)
+  frame$in_a <- frame$id <= 30
+  frame$in_b <- frame$id > 10
+  design <- sampling_design() |> stratify_by(h) |> draw(n = 4)
+  s <- execute(design, frame, seed = 1)
+  occasion <- design |>
+    execute(
+      frame,
+      seed = 1,
+      panels = data.frame(panel = 1:2, period = 1:2)
+    ) |>
+    execute(period = 1)
+  frames <- stack_frames(
+    a = execute(design, frame[frame$in_a, ], seed = 1),
+    b = execute(design, frame[frame$in_b, ], seed = 2),
+    membership = c(a = "in_a", b = "in_b"),
+    key = id
+  )
+  invalid <- list(0, 1, 1.5, 2.9, -5, NA_real_, Inf, "50", c(20, 30), NULL)
+  for (type in c("bootstrap", "subbootstrap", "mrbbootstrap")) {
+    for (value in invalid) {
+      err <- expect_error(
+        as_svrepdesign(s, type = type, replicates = value),
+        class = "samplyr_error_survey_argument"
+      )
+      expect_match(conditionMessage(err), "at least 2", fixed = TRUE)
+    }
+    rep <- suppressWarnings(
+      as_svrepdesign(s, type = type, replicates = 2),
+      classes = "samplyr_warning_replicate_wr_first_stage"
+    )
+    expect_identical(ncol(stats::weights(rep, type = "analysis")), 2L)
+  }
+  for (x in list(occasion, frames)) {
+    expect_error(
+      as_svrepdesign(x, type = "bootstrap", replicates = 0),
+      class = "samplyr_error_survey_argument"
+    )
+  }
+})
+
+# The jackknife ignored `replicates` without a warning, including the default
+# type, so a chosen number of replicates was not used.
+test_that("an argument that the replicate type does not use gives one warning", {
+  skip_if_not_installed("survey")
+  frame <- data.frame(id = 1:40, y = (1:40)^1.5, in_a = TRUE, in_b = TRUE)
+  s <- execute(sampling_design() |> draw(n = 8), frame, seed = 1)
+  shared <- share_weights(
+    s,
+    targets = data.frame(pid = 1:20, hh = 1:20),
+    links = data.frame(id = 1:40, pid = rep(1:20, 2)),
+    by = c(id = "id"),
+    to = c(pid = "pid"),
+    within = hh,
+    multiplicity = complete_links()
+  )
+  frames <- stack_frames(
+    a = s,
+    b = execute(sampling_design() |> draw(n = 6), frame, seed = 2),
+    membership = c(a = "in_a", b = "in_b"),
+    key = id
+  )
+  ignored <- "samplyr_warning_replicate_argument_ignored"
+  warned <- function(x, ...) {
+    found <- list()
+    result <- withCallingHandlers(
+      as_svrepdesign(x, ...),
+      samplyr_warning_replicate_argument_ignored = function(w) {
+        found <<- c(found, list(conditionMessage(w)))
+        rlang::cnd_muffle(w)
+      }
+    )
+    list(messages = unlist(found), weights = stats::weights(result, "analysis"))
+  }
+  for (x in list(s, shared, frames)) {
+    given <- warned(x, replicates = 500)
+    expect_length(given$messages, 1L)
+    expect_match(given$messages, "type = \"bootstrap\"", fixed = TRUE)
+    # The result is the one of the call without the argument.
+    expect_no_warning(plain <- as_svrepdesign(x), class = ignored)
+    expect_equal(given$weights, stats::weights(plain, "analysis"))
+  }
+  for (type in c("JK1", "bootstrap")) {
+    given <- warned(s, type = type, fay.rho = 0.3)
+    expect_match(given$messages, "fay.rho", fixed = TRUE)
+    expect_null(warned(s, type = type, fay.rho = 0)$messages)
+  }
+  expect_null(warned(s, type = "bootstrap", replicates = 10)$messages)
+})
+
+# The bootstrap of an occasion kept the weight of the only unit of a stratum
+# in every replicate, and its variance was omitted.
+test_that("a bootstrap stops with an error on an occasion with one unit in a stratum", {
+  skip_if_not_installed("survey")
+  frame <- data.frame(id = 1:60, h = rep(c("a", "b"), c(40, 20)))
+  frame$y <- (frame$id * 7) %% 23 + 10
+  occasions <- function(n_b, period) {
+    master <- sampling_design() |>
+      stratify_by(h) |>
+      draw(n = c(a = 12, b = n_b)) |>
+      execute(
+        frame,
+        seed = 3,
+        panels = data.frame(panel = 1:2, period = 1:2)
+      )
+    execute(master, period = period)
+  }
+  lone <- occasions(2, 1)
+  expect_identical(sum(lone$h == "b"), 1L)
+  for (type in c("bootstrap", "subbootstrap")) {
+    for (lonely in c("fail", "adjust")) {
+      withr::local_options(survey.lonely.psu = lonely)
+      err <- expect_error(
+        as_svrepdesign(lone, type = type),
+        class = "samplyr_error_svrep_conversion_failed"
+      )
+      expect_match(
+        conditionMessage(err),
+        "1 stratum with a single sampled unit",
+        fixed = TRUE
+      )
+      expect_identical(err$call[[1]], quote(as_svrepdesign))
+    }
+    # Two units in the stratum, at one occasion or in a window, are replicated.
+    for (s in list(occasions(4, 1), occasions(2, 1:2))) {
+      set.seed(1)
+      se <- survey::SE(survey::svytotal(
+        ~y,
+        as_svrepdesign(s, type = type, replicates = 50)
+      ))
+      expect_true(is.finite(se) && se > 0)
+    }
+  }
+})
+
+test_that("a bootstrap accepts a stratum whose population is one unit", {
+  skip_if_not_installed("survey")
+  frame <- data.frame(h = rep(c("a", "b"), c(12, 1)), y = c(1:12, 50))
+  s <- sampling_design() |>
+    stratify_by(h) |>
+    draw(n = c(a = 6, b = 1)) |>
+    execute(frame, seed = 1)
+  for (type in c("bootstrap", "mrbbootstrap")) {
+    rep <- as_svrepdesign(s, type = type, replicates = 20)
+    weights <- stats::weights(rep, type = "analysis")[s$h == "b", ]
+    expect_equal(as.numeric(weights), rep(1, 20), info = type)
+  }
+})
+
+# With stages = 1, the bootstrap omitted the variance of a certain primary unit
+# with one of several dwellings drawn, and rejected one with all of them.
+test_that("stages = 1 finds a single unit below a certain primary unit", {
+  skip_if_not_installed("survey")
+  frame <- data.frame(
+    h = rep(c("a", "b"), c(24, 4)),
+    psu = rep(1:7, each = 4),
+    m = 5,
+    y = (1:28)^1.5
+  )
+  # The only primary unit of stratum b is certain.
+  export <- function(n_below, ...) {
+    s <- sampling_design() |>
+      add_stage() |>
+      stratify_by(h) |>
+      cluster_by(psu) |>
+      draw(n = c(a = 3, b = 1), ...) |>
+      add_stage() |>
+      draw(n = n_below) |>
+      execute(frame, seed = 1) |>
+      suppressMessages(classes = "samplyr_message_certainty_selected")
+    rep <- as_svrepdesign(s, type = "bootstrap", stages = 1, replicates = 20)
+    stats::weights(rep, type = "analysis")[s$h == "b", ]
+  }
+  refused <- "samplyr_error_svrep_conversion_failed"
+  expect_error(export(1), class = refused)
+  expect_error(export(1, method = "pps_brewer", mos = m), class = refused)
+  expect_equal(unique(as.numeric(export(4))), 1)
+  expect_equal(
+    unique(as.numeric(export(4, method = "pps_brewer", mos = m))),
+    1
+  )
 })
 
 test_that("a bootstrap stops with an error on a unit selected with certainty that keeps one unit below", {

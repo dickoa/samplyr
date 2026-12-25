@@ -102,6 +102,44 @@ check_multiframe_component_unequal <- function(
   )
 }
 
+#' Stop with an error for a component with a single sampled unit in a stratum
+#'
+#' `survey::multiframe()` estimates the variance of a stratum from the pairs of
+#' its sampled units. With one unit, only the square of its value is left, not
+#' centered at a mean, and `survey.lonely.psu` is not read. The units of a
+#' Poisson frame, exported as a `pps` object, are independent and form no pairs.
+#' @noRd
+check_multiframe_component_single <- function(
+  designs,
+  frames,
+  call = caller_env()
+) {
+  single <- vapply(
+    designs,
+    function(d) !inherits(d, "pps") && any(single_unit_rows(d, 1L)),
+    logical(1)
+  )
+  if (!any(single)) {
+    return(invisible(NULL))
+  }
+  single <- frames[single]
+  abort_samplyr(
+    c(
+      "{.fn as_svydesign} cannot composite a frame with a single sampled unit in
+       a stratum.",
+      "x" = "{cli::qty(length(single))}Frame{?s} {.val {single}} {?has/have}
+             such a stratum. {.fn survey::multiframe} does not center the value
+             of its unit, regardless of {.code survey.lonely.psu}, and the
+             variance is usually too large.",
+      "i" = "Set {.code options(survey.lonely.psu = \"adjust\")} and use
+             {.fn as_svrepdesign} on the stack, or select at least two units in
+             each stratum."
+    ),
+    class = "samplyr_error_survey_multiframe_unsupported",
+    call = call
+  )
+}
+
 #' Stop with an error for a component whose stages the dual-frame estimator
 #' of survey cannot read
 #'
@@ -808,7 +846,7 @@ check_multiframe_pml <- function(x, theta, call = caller_env()) {
       refuse(
         paste0(
           "Frame ",
-          nm,
+          cli_literal(nm),
           " has shared weights or weights adjusted at the",
           " finalization of a reserve, which are not the inverse inclusion",
           " probabilities that the estimator adjusts."
@@ -823,7 +861,7 @@ check_multiframe_pml <- function(x, theta, call = caller_env()) {
     if (!any(overlap) || all(overlap)) {
       refuse(paste0(
         "The sample of frame ",
-        names(x)[[q]],
+        cli_literal(names(x)[[q]]),
         " has ",
         if (any(overlap)) {
           "no unit outside the other frame"
@@ -1402,6 +1440,9 @@ frame_stack_export_variables <- function(x, components, rows_of) {
 #'   `survey::multiframe()` treats it as drawn with equal probabilities, and
 #'   the variance can then be negative. A Poisson component keeps its
 #'   variance.
+#' - A component with a single sampled unit in a stratum, not selected with
+#'   certainty, is not exported. `survey::multiframe()` does not center the
+#'   value of that unit, and the variance is usually too large.
 #' - A component whose weights were shared from another population with
 #'   [share_weights()] is not exported. `survey::multiframe()` requires one
 #'   selection probability per row.
@@ -1548,13 +1589,19 @@ as_svydesign.frame_stack <- function(
 
   designs <- stats::setNames(
     lapply(names(x), function(nm) {
-      do.call(
-        as_svydesign,
-        c(
-          list(x[[nm]]),
-          list(...),
-          list(nest = nest, systematic_variance = systematic_variance)
-        )
+      # A stratum with a single sampled unit is an error below.
+      withCallingHandlers(
+        do.call(
+          as_svydesign,
+          c(
+            list(x[[nm]]),
+            list(...),
+            list(nest = nest, systematic_variance = systematic_variance)
+          )
+        ),
+        samplyr_warning_lonely_psu = function(w) {
+          rlang::cnd_muffle(w)
+        }
       )
     }),
     names(x)
@@ -1563,6 +1610,7 @@ as_svydesign.frame_stack <- function(
   check_multiframe_component_stages(designs, names(x))
   check_multiframe_component_replacement(designs, names(x))
   check_multiframe_component_unequal(x, designs, names(x))
+  check_multiframe_component_single(designs, names(x))
   result <- survey::multiframe(
     unname(designs),
     if (identical(estimator, "constant")) {
@@ -1827,6 +1875,7 @@ as_svrepdesign.frame_stack <- function(
     reason = "to convert a frame stack to a replicate-weight survey design."
   )
   check_multiframe_rep_dots(enquos(...))
+  warn_replicate_argument_ignored(type, list(...))
   check_multiframe_rep_support(x, "as_svrepdesign")
   check_stack_prn_coupling(x, "as_svrepdesign")
   check_stack_variance_strata(x, "as_svrepdesign")
@@ -1843,7 +1892,7 @@ as_svrepdesign.frame_stack <- function(
   }
 
   components <- lapply(names(x), function(nm) {
-    # Report coverage once over the frame union.
+    # Report coverage and ignored arguments once over the frame union.
     withCallingHandlers(
       do.call(
         as_svrepdesign,
@@ -1858,6 +1907,9 @@ as_svrepdesign.frame_stack <- function(
         )
       ),
       samplyr_warning_unlinked_cluster = function(w) {
+        rlang::cnd_muffle(w)
+      },
+      samplyr_warning_replicate_argument_ignored = function(w) {
         rlang::cnd_muffle(w)
       }
     )

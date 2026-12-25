@@ -102,7 +102,7 @@ test_that("a svyplan allocation on numeric strata is drawn as planned", {
     design <- sampling_design() |> stratify_by(st) |> draw(n = plan)
     expect_identical(
       sl_take(design, frame),
-      as.integer(plan$integer$detail$.n),
+      as.integer(plan$detail$.n),
       info = paste("scipen", scipen)
     )
   }

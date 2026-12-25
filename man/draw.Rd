@@ -272,7 +272,7 @@ copied from the character and factor columns of the frame. A stratum marked
 
 A precision object from a \verb{prec_*()} function and an \code{\link[svyplan:n_panel]{svyplan::n_panel()}}
 plan are not sample sizes. For a panel, pass the number of units to select:
-\code{ceiling(plan$n_issued)} for a fixed panel, and for a rotating panel the
+\code{plan$n_issued} for a fixed panel, and for a rotating panel the
 \code{integer_issue} of each selection in the \code{selections} table of
 \code{\link[svyplan:design_schedule]{svyplan::design_schedule()}}, a number of PSUs when the schedule was built
 with \code{take}. \code{\link[=rotation_program]{rotation_program()}} checks these numbers against the schedule.

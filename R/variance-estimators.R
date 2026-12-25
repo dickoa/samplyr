@@ -933,21 +933,20 @@ collapsed_stage_findings <- function(traits) {
 
 #' A first stage of one unit not selected with certainty
 #'
-#' The survey package stops with an error on a design with a single primary
-#' unit outside a stratum, and the exports raise the same error
-#' (`samplyr_error_export_one_unit`). Its Poisson design also rejects one
-#' unit within a stratum, so a realized random-size first stage of one unit
-#' is rejected regardless of its strata. A unit selected with certainty, or
-#' the only unit of a take-all pool, is a census and is exported. Without
-#' the frame, a draw of one without strata is a risk, since only the frame
-#' shows whether the pool contains more units. `realized` gives the counts of a
-#' sample's random-size first stage, read in place of the frame's facts.
+#' The exports stop with an error on a design with a single primary unit in
+#' total (`samplyr_error_export_one_unit`), with or without strata. A unit
+#' selected with certainty, or the only unit of a take-all pool, is a census
+#' and is exported. Without the frame, a draw of one without strata is a risk,
+#' since only the frame shows whether the pool contains more units, and a
+#' stratified draw has no finding, since the number of strata is unknown.
+#' `realized` gives the counts of a sample's random-size first stage, read in
+#' place of the frame's facts.
 #' @noRd
 one_unit_findings <- function(traits, facts, realized = NULL) {
   first <- traits[[1]]
   fact <- realized %||% stage_fact(facts, first$stage)
   random_realized <- isTRUE(fact$realized) && !fact$fixed
-  if (first$stratified && !random_realized) {
+  if (first$stratified && is_null(fact)) {
     return(list())
   }
   note <- "Stage 1 has a single primary unit not recorded as selected with
@@ -3847,25 +3846,19 @@ genrep_twophase_findings <- function(
 
 #' A phase 1 of one first-stage unit
 #'
-#' The two-phase design of survey rejects a phase 1 with a single primary
-#' unit outside a stratum, whether that unit was drawn or selected with
-#' certainty. A phase 1 that could select no other unit is exported as one
-#' phase and never reaches it, and a certainty rule makes the unit a
-#' separate stratum. A second phase drawn within the final-stage pools of
-#' phase 1 is exported as one phase (`twophase = FALSE`), which passes
-#' survey a census of that unit as a certainty stratum, so only a unit not
-#' selected with certainty is rejected there, by the certainty rule of the
-#' export (`stage1_sure_rows()`), under which a single hit with replacement
+#' The two-phase export stops with an error on a phase 1 with a single primary
+#' unit in total, with or without strata, whether that unit was drawn or
+#' selected with certainty. A phase 1 that could select no other unit is
+#' exported as one phase and never reaches it. A second phase drawn within the
+#' final-stage pools of phase 1 is exported as one phase (`twophase = FALSE`),
+#' which passes survey a census of that unit as a certainty stratum, so only a
+#' unit not selected with certainty is rejected there, by the certainty rule of
+#' the export (`stage1_sure_rows()`), under which a single hit with replacement
 #' is not certainty.
 #' @noRd
 phase1_one_unit_findings <- function(design1, stages1, df1, twophase = TRUE) {
   first <- design1$stages[[stages1[1]]]
-  certain <- df1[[stage_column("certainty", stages1[1])]]
-  if (!is_null(first$strata) || any(certain %in% TRUE)) {
-    return(list())
-  }
-  units <- spec_stage_unit(df1, first, stages1[1])$id
-  if (vctrs::vec_unique_count(units) != 1L) {
+  if (vctrs::vec_unique_count(primary_units(df1, first, stages1[1])) != 1L) {
     return(list())
   }
   # The export's rule: a draw with replacement is certain only when its
@@ -3917,81 +3910,62 @@ phase1_lonely_findings <- function(phase1, design1, stages1) {
 #' A phase 2 that survey's two-phase design cannot build
 #'
 #' survey builds the phase-2 design, and the phase-1 design on the phase-2
-#' rows, and rejects either with a single primary unit outside a stratum.
-#' A realized phase 2 determines both. Before it is drawn, a phase 2 of one
-#' unit without strata is rejected, and a draw small enough to fall in one
-#' phase-1 unit, when phase 1 has no strata, is a risk.
+#' rows, and rejects either with a single primary unit in total, with or
+#' without strata. A realized phase 2 determines both. Before it is drawn, a
+#' phase 2 of one unit is rejected, and one that a single phase-1 unit can
+#' contain is a risk. A phase 2 of random size has no size to compare.
 #' @noRd
 phase2_one_unit_findings <- function(
   design,
   design1,
   stages1,
   df1,
+  traits,
+  phase1,
   sample2 = NULL
 ) {
   first1 <- design1$stages[[stages1[1]]]
   first2 <- design$stages[[1]]
-  certain1 <- df1[[stage_column("certainty", stages1[1])]]
-  plain1 <- is_null(first1$strata) && !any(certain1 %in% TRUE)
-  plain2 <- is_null(first2$strata)
   note2 <- "Phase 2 has a single primary unit, and survey's two-phase design
             requires at least two"
   note_rows <- "survey's two-phase design requires the rows of phase 2 to be in
                 at least two phase-1 primary units"
-  if (!is_null(sample2)) {
-    df2 <- as.data.frame(sample2)
-    if (
-      plain2 &&
-        vctrs::vec_unique_count(
-          spec_stage_unit(df2, first2, 1L)$id
-        ) ==
-          1L
-    ) {
-      return(list(finding(
-        "unsupported",
-        "samplyr_error_export_one_unit",
-        note2,
-        stage = 1L,
-        phase = 2L,
-        determined_by = "frame"
-      )))
-    }
-    units1 <- spec_stage_unit(df2, first1, stages1[1])$id
-    if (plain1 && vctrs::vec_unique_count(units1) == 1L) {
-      return(list(finding(
-        "unsupported",
-        "samplyr_error_export_one_unit",
-        note_rows,
-        stage = 1L,
-        phase = 2L,
-        determined_by = "frame"
-      )))
-    }
-    return(list())
-  }
-  n2 <- first2$draw_spec$n
-  if (
-    !plain2 ||
-      !is.numeric(n2) ||
-      length(n2) != 1L ||
-      !is_null(first2$draw_spec$frac)
-  ) {
-    return(list())
-  }
-  if (n2 == 1) {
-    return(list(finding(
+  refused <- function(note, determined_by) {
+    list(finding(
       "unsupported",
       "samplyr_error_export_one_unit",
-      note2,
+      note,
       stage = 1L,
-      phase = 2L
-    )))
+      phase = 2L,
+      determined_by = determined_by
+    ))
   }
-  rows1 <- spec_stage_unit(df1, first1, stages1[1])$id
+  if (!is_null(sample2)) {
+    df2 <- as.data.frame(sample2)
+    if (vctrs::vec_unique_count(primary_units(df2, first2, 1L)) == 1L) {
+      return(refused(note2, "frame"))
+    }
+    if (vctrs::vec_unique_count(primary_units(df2, first1, stages1[1])) == 1L) {
+      return(refused(note_rows, "frame"))
+    }
+    return(list())
+  }
+  fact <- stage_fact(twophase_phase2_facts(design, traits, phase1), 1L)
+  if (is_null(fact) || !isTRUE(fact$fixed)) {
+    return(list())
+  }
+  # A stratum smaller than its sample size is selected in full.
+  pools <- fact$record$pools
+  takes <- pmin(pools$n_target, pools$N)
+  if (sum(takes) == 1) {
+    by_design <- length(first2$strata$vars) == 0L &&
+      is_null(first2$draw_spec$frac)
+    return(refused(note2, if (by_design) "design" else "frame"))
+  }
+  units1 <- primary_units(df1, first1, stages1[1])
+  pool <- group_ids(df1, first2$strata$vars)
   if (
-    plain1 &&
-      vctrs::vec_unique_count(rows1) > 1L &&
-      n2 <= max(tabulate(match(rows1, unique(rows1))))
+    one_unit_can_contain(units1, primary_units(df1, first2, 1L), pool, takes)
   ) {
     return(list(finding(
       "risk",
@@ -4000,6 +3974,36 @@ phase2_one_unit_findings <- function(
     )))
   }
   list()
+}
+
+#' The primary unit of each row, one table row per unit and stratum
+#'
+#' Hit numbers restart in each stratum, so the stratum is part of the unit.
+#' @noRd
+primary_units <- function(df, stage, k) {
+  data.frame(
+    stratum = group_ids(df, stage$strata$vars),
+    unit = spec_stage_unit(df, stage, k)$id
+  )
+}
+
+#' Can a phase 2 be drawn entirely within one of several phase-1 units?
+#'
+#' It can when a phase-1 unit has at least the sample size of every phase-2
+#' stratum among its own phase-2 units.
+#' @param units1,units2 The unit of each phase-1 row in phases 1 and 2, from
+#'   `primary_units()`.
+#' @param pool The phase-2 stratum of each row, from 1 to `length(takes)`.
+#' @param takes The sample size of each phase-2 stratum.
+#' @noRd
+one_unit_can_contain <- function(units1, units2, pool, takes) {
+  units1 <- vctrs::vec_group_id(units1)
+  if (vctrs::vec_unique_count(units1) == 1L) {
+    return(FALSE)
+  }
+  first <- vctrs::vec_unique_loc(data.frame(units1, units2))
+  held <- table(units1[first], factor(pool[first], levels = seq_along(takes)))
+  any(apply(held, 1L, function(n) all(n >= takes)))
 }
 
 #' @noRd
@@ -4036,7 +4040,15 @@ twophase_estimator_rows <- function(design, traits, phase1, sample2 = NULL) {
           ),
           phase1_one_unit_findings(design1, stages1, df1),
           phase1_lonely_findings(phase1, design1, stages1),
-          phase2_one_unit_findings(design, design1, stages1, df1, sample2),
+          phase2_one_unit_findings(
+            design,
+            design1,
+            stages1,
+            df1,
+            traits,
+            phase1,
+            sample2
+          ),
           twophase_phase2_lonely_findings(sample2, design, traits, phase1)
         )
       ),
